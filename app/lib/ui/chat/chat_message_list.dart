@@ -19,6 +19,7 @@ import 'package:resonchat/ui/chat/message_bubble.dart';
 import 'package:resonchat/ui/chat/message_merge.dart';
 import 'package:resonchat/ui/chat/read_ring.dart';
 import 'package:resonchat/ui/chat/reply_quote.dart';
+import 'package:resonchat/ui/chat/thread_identicon.dart';
 import 'package:resonchat/ui/chat/transcript_rows.dart';
 import 'package:resonchat/ui/chats/unread.dart';
 import 'package:resonchat/ui/contact_avatar.dart';
@@ -67,10 +68,15 @@ class ChatMessageList extends StatefulWidget {
     required this.peerName,
     required this.selfNick,
     this.loadingOlder = false,
+    this.showThreadFeature = false,
   });
 
   final String chatKey;
   final List<Message> messages;
+
+  /// When true, show Github-style thread identicons on bubbles that have a
+  /// RFC 6121 `<thread/>` id (monocles `show_thread_feature`).
+  final bool showThreadFeature;
   final ScrollController scroll;
   final VoidCallback onRetryDecrypt;
 
@@ -459,6 +465,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
       room: widget.room,
       highlightNicks: widget.highlightNicks,
       showSenderChrome: !mergeChrome,
+      showThreadFeature: widget.showThreadFeature,
       translation:
           widget.translations[cacheKey] ??
           (m.incoming
@@ -577,6 +584,7 @@ class _ChatReactionBubble extends ConsumerWidget {
     required this.room,
     required this.highlightNicks,
     required this.showSenderChrome,
+    this.showThreadFeature = false,
     this.translation,
     this.translating = false,
     required this.onReact,
@@ -592,6 +600,7 @@ class _ChatReactionBubble extends ConsumerWidget {
 
   final String chatKey;
   final Message message;
+  final bool showThreadFeature;
 
   /// The bubble text after removing the reply's leading quote block.
   final String text;
@@ -730,6 +739,10 @@ class _ChatReactionBubble extends ConsumerWidget {
       bubbleStyle: bubbleStyle,
       message: message,
       chatKey: chatKey,
+      threadIdenticon:
+          showThreadFeature && message.threadId.isNotEmpty && !message.retracted
+          ? ThreadIdenticon(threadId: message.threadId, size: 14)
+          : null,
       replyTo: message.replyTo,
       replyBody: replyBody,
       replyAuthor: replyAuthor,

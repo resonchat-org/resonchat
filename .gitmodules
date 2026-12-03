@@ -7,3 +7,6 @@
 [submodule "vendor/moxlib"]
 	path = vendor/moxlib
 	url = https://github.com/resonchat-org/moxlib
+[submodule "vendor/materialyoucolor"]
+	path = vendor/materialyoucolor
+	url = https://github.com/resonchat-org/materialyoucolor

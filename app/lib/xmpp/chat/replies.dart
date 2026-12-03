@@ -122,6 +122,8 @@ Future<SendOutcome> sendReply(
   String? quoteBody,
   String messageType = 'chat',
   String? originId,
+  String? threadId,
+  String? threadParent,
 }) async {
   final outcome = await xmpp.sendOnTrack(
     to,
@@ -131,6 +133,8 @@ Future<SendOutcome> sendReply(
     quoteBody: quoteBody,
     messageType: messageType,
     originId: originId,
+    threadId: threadId,
+    threadParent: threadParent,
   );
   return outcome;
 }

@@ -29,6 +29,8 @@ import 'package:resonchat/persistence/omemo_device_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/xmpp/chat/peertrans_manager.dart';
 import 'package:resonchat/xmpp/chat/replies.dart';
+import 'package:resonchat/xmpp/chat/thread_manager.dart';
+import 'package:resonchat/xmpp/chat/threads.dart';
 import 'package:resonchat/xmpp/connect_failure.dart';
 import 'package:resonchat/xmpp/encryption/b_track_manager.dart';
 import 'package:resonchat/xmpp/encryption/capabilities.dart';
@@ -395,6 +397,8 @@ class XmppService {
     String? quoteBody,
     String? quoteAuthor,
     String? oobUrl,
+    String? threadId,
+    String? threadParent,
 
     /// Pre-allocated origin-id from [allocateStanzaId]; generated when null.
     String? originId,
@@ -412,6 +416,8 @@ class XmppService {
         replyTo: replyTo,
         quoteBody: quoteBody,
         oobUrl: oobUrl,
+        threadId: threadId,
+        threadParent: threadParent,
         originId: originId,
       );
     }
@@ -460,6 +466,8 @@ class XmppService {
           replyTo: replyTo,
           quoteBody: quoteBody,
           replyFallback: fallback,
+          threadId: threadId,
+          threadParent: threadParent,
           originId: originId,
         );
       case Track.standard:
@@ -470,6 +478,8 @@ class XmppService {
           replyTo: replyTo,
           quoteBody: quoteBody,
           replyFallback: fallback,
+          threadId: threadId,
+          threadParent: threadParent,
           originId: originId,
         );
       case Track.none:
@@ -481,6 +491,8 @@ class XmppService {
           quoteBody: quoteBody,
           replyFallback: fallback,
           oobUrl: wireOob,
+          threadId: threadId,
+          threadParent: threadParent,
           originId: originId,
         );
     }
@@ -1618,6 +1630,8 @@ class XmppService {
     String? replyTo,
     String? quoteBody,
     String? oobUrl,
+    String? threadId,
+    String? threadParent,
 
     /// Pre-allocated origin-id from [allocateStanzaId]; generated when null.
     String? originId,
@@ -1636,6 +1650,8 @@ class XmppService {
         quoteBody: quoteBody,
         replyFallback: fallback,
         oobUrl: oobUrl,
+        threadId: threadId,
+        threadParent: threadParent,
         messageType: 'groupchat',
         originId: originId,
       );
@@ -1671,6 +1687,8 @@ class XmppService {
         replyTo: replyTo,
         quoteBody: quoteBody,
         replyFallback: fallback,
+        threadId: threadId,
+        threadParent: threadParent,
         originId: originId,
       );
       if (stanzaId == null) {
@@ -1691,6 +1709,8 @@ class XmppService {
       replyTo: replyTo,
       quoteBody: quoteBody,
       replyFallback: fallback,
+      threadId: threadId,
+      threadParent: threadParent,
       originId: originId,
     );
     if (stanzaId == null) {
@@ -1723,6 +1743,8 @@ class XmppService {
     String? replyTo,
     String? quoteBody,
     ReplyFallback? replyFallback,
+    String? threadId,
+    String? threadParent,
     String? originId,
   }) async {
     final track = bTrack;
@@ -1741,6 +1763,7 @@ class XmppService {
     final mm = _connection?.getManagerById<MessageManager>(messageManager);
     if (mm == null) throw StateError('not connected');
     final id = originId ?? _nextStanzaId();
+    final thread = _threadExt(threadId, threadParent);
     // monocles generateOmemo2Chat: OMEMO2 ciphertext only — never hand the
     // fallback body to classic axolotl (MessageManager defaults shouldEncrypt).
     await mm.sendMessage(
@@ -1758,6 +1781,7 @@ class XmppService {
             start: replyFallback.start,
             end: replyFallback.end,
           ),
+        ?thread,
         const EmeData(Track.pq, name: 'OMEMO-PQ'),
         PqEncryptedData(encrypted),
         if (sendReadReceipts &&
@@ -1778,6 +1802,8 @@ class XmppService {
     String? replyTo,
     String? quoteBody,
     ReplyFallback? replyFallback,
+    String? threadId,
+    String? threadParent,
     String? originId,
   }) async {
     final connection = _connection;
@@ -1789,6 +1815,8 @@ class XmppService {
       StableIdData(id, const []).toOriginIdElement(),
       if (replyTo != null && replyFallback != null)
         ...replyNodes(targetId: replyTo, fallback: replyFallback),
+      if (threadId != null && threadId.isNotEmpty)
+        threadNode(id: threadId, parent: threadParent ?? ''),
       if (sendReadReceipts &&
           (_privateNonAnonymous[roomBare.toBare().toString()] ?? false))
         const MarkableData(true).toXML(),
@@ -2317,6 +2345,7 @@ class XmppService {
     // the "encrypted, use another client" body - the worst possible outcome:
     // it looks like it worked.
     messageManager.registerMessageSendingCallback(pqSendingCallback);
+    messageManager.registerMessageSendingCallback(threadSendingCallback);
     await connection.registerManagers([
       ?sm,
       PresenceManager(),
@@ -2386,6 +2415,8 @@ class XmppService {
       LanguageTranslationManager(),
       // Peer Message Translation (receive-only merge under parent).
       PeerTransManager(),
+      // RFC 6121 <thread/> (monocles message threads).
+      ThreadManager(),
       // XEP-0191 blocking. Push events matter: another of our devices
       // blocking someone has to take effect here too.
       BlockingManager(),
@@ -3633,6 +3664,8 @@ class XmppService {
     String? replyTo,
     String? quoteBody,
     ReplyFallback? replyFallback,
+    String? threadId,
+    String? threadParent,
     String? originId,
   }) async {
     final track = bTrack;
@@ -3647,6 +3680,7 @@ class XmppService {
     final mm = _connection?.getManagerById<MessageManager>(messageManager);
     if (mm == null) throw StateError('not connected');
     final id = originId ?? _nextStanzaId();
+    final thread = _threadExt(threadId, threadParent);
 
     // monocles generateOmemo2Chat: mutually exclusive with classic axolotl.
     // Without shouldEncrypt:false the OmemoManager re-wraps the fallback body
@@ -3665,6 +3699,7 @@ class XmppService {
             start: replyFallback.start,
             end: replyFallback.end,
           ),
+        ?thread,
         if (requestReceipt && sendDeliveryReceipts)
           const MessageDeliveryReceiptData(true),
         // XEP-0333: peers may answer with <displayed/> (Conversations markable).
@@ -3698,11 +3733,14 @@ class XmppService {
     String? replyTo,
     String? quoteBody,
     ReplyFallback? replyFallback,
+    String? threadId,
+    String? threadParent,
     String? originId,
   }) async {
     final mm = _connection?.getManagerById<MessageManager>(messageManager);
     if (mm == null) throw StateError('not connected');
     final id = originId ?? _nextStanzaId();
+    final thread = _threadExt(threadId, threadParent);
     await mm.sendMessage(
       to,
       TypedMap<StanzaHandlerExtension>.fromList([
@@ -3716,6 +3754,7 @@ class XmppService {
             start: replyFallback.start,
             end: replyFallback.end,
           ),
+        ?thread,
         if (requestReceipt && sendDeliveryReceipts)
           const MessageDeliveryReceiptData(true),
         if (sendReadReceipts) const MarkableData(true),
@@ -3775,6 +3814,8 @@ class XmppService {
     String? quoteBody,
     ReplyFallback? replyFallback,
     String? oobUrl,
+    String? threadId,
+    String? threadParent,
 
     /// `chat` (1:1) or `groupchat` (XEP-0045 to bare room).
     String messageType = 'chat',
@@ -3798,6 +3839,8 @@ class XmppService {
       StableIdData(id, const []).toOriginIdElement(),
       if (replyTo != null && replyFallback != null)
         ...replyNodes(targetId: replyTo, fallback: replyFallback),
+      if (threadId != null && threadId.isNotEmpty)
+        threadNode(id: threadId, parent: threadParent ?? ''),
       if (oobUrl != null && oobUrl.isNotEmpty) OOBData(oobUrl, null).toXML(),
       // XEP-0184 receipts are 1:1. A private non-anonymous room does take
       // XEP-0333 `<markable/>` so members can answer with `<displayed/>`
@@ -3883,6 +3926,13 @@ class XmppService {
   String _nextStanzaId() {
     _stanzaCounter++;
     return 'resonchat-${DateTime.now().microsecondsSinceEpoch}-$_stanzaCounter';
+  }
+
+  /// Optional [ThreadData] for MessageManager extension maps.
+  ThreadData? _threadExt(String? threadId, String? threadParent) {
+    final id = threadId?.trim() ?? '';
+    if (id.isEmpty) return null;
+    return ThreadData(id: id, parent: threadParent?.trim() ?? '');
   }
 
   /// XEP-0199 ping for [AccountConnectionController]. Returns true if any

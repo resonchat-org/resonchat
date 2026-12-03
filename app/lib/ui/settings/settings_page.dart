@@ -24,6 +24,7 @@ import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/ui/accent_theme.dart';
 import 'package:resonchat/ui/archive/archive_page.dart';
 import 'package:resonchat/ui/chat/send_shortcut_prefs.dart';
+import 'package:resonchat/ui/chat/thread_prefs.dart';
 import 'package:resonchat/ui/settings/app_lock_pin_sheet.dart';
 import 'package:resonchat/ui/settings/auto_reply_page.dart';
 import 'package:resonchat/ui/settings/settings_viewmodel.dart';
@@ -329,6 +330,25 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             value: chatStates,
             onChanged: (v) => unawaited(vm.setChatStates(v)),
           ),
+          SwitchListTile(
+            secondary: const Icon(Icons.tag),
+            title: Text(l10n.messageThreads),
+            subtitle: Text(l10n.messageThreadsSummary),
+            value: ref.watch(showThreadFeatureProvider),
+            onChanged: (v) => unawaited(
+              ref.read(showThreadFeatureProvider.notifier).setEnabled(v),
+            ),
+          ),
+          if (ref.watch(showThreadFeatureProvider))
+            SwitchListTile(
+              secondary: const Icon(Icons.alt_route),
+              title: Text(l10n.followThreadInChannel),
+              subtitle: Text(l10n.followThreadInChannelSummary),
+              value: ref.watch(followThreadInChannelProvider),
+              onChanged: (v) => unawaited(
+                ref.read(followThreadInChannelProvider.notifier).setEnabled(v),
+              ),
+            ),
           ListTile(
             leading: const Icon(Icons.history),
             title: Text(l10n.historySyncTitle),

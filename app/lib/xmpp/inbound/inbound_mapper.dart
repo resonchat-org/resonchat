@@ -7,6 +7,7 @@ import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/crypto/dual/track.dart';
 import 'package:resonchat/xmpp/chat/peertrans.dart';
+import 'package:resonchat/xmpp/chat/threads.dart';
 import 'package:resonchat/xmpp/inbound/forward_info.dart';
 import 'package:resonchat/xmpp/inbound/inbound_message.dart';
 import 'package:resonchat/xmpp/inbound/reaction_update.dart';
@@ -36,6 +37,7 @@ InboundMessage? inboundFromMessageEvent(
   final reactionData = event.get<MessageReactionsData>();
   final stable = event.get<StableIdData>();
   final replyData = event.get<ReplyData>();
+  final threadData = event.get<ThreadData>();
   final forwardData = event.get<UserForwardedData>();
   final forward = ForwardInfo.fromUserForwarded(forwardData);
   final retraction = event.get<MessageRetractionData>();
@@ -163,6 +165,7 @@ InboundMessage? inboundFromMessageEvent(
                 ),
           ],
     reply: reply,
+    thread: tombstone ? null : threadData,
     forward: tombstone ? null : forward,
     peerTrans: tombstone ? null : peerTrans,
     reactions: reactionData == null

@@ -25,6 +25,21 @@ part 'database.g.dart';
 /// sync and cold start used to stamp login time onto every contact.
 final DateTime chatActivityEpoch = DateTime.fromMillisecondsSinceEpoch(0);
 
+/// One RFC 6121 thread summary for profile "recent threads" lists.
+class RecentMessageThread {
+  const RecentMessageThread({
+    required this.threadId,
+    required this.threadParent,
+    required this.preview,
+    required this.lastTime,
+  });
+
+  final String threadId;
+  final String threadParent;
+  final String preview;
+  final DateTime lastTime;
+}
+
 /// One conversation: a 1:1 contact or a MUC room (Conversations MODE_MULTI).
 ///
 /// Rooms are **not** roster contacts. [isGroup] + [mucNick] are what distinguish
@@ -317,6 +332,12 @@ class Messages extends Table {
 
   /// Nickname of the quoted message's author, for the same reason.
   TextColumn get replyAuthor => text().withDefault(const Constant(''))();
+
+  /// RFC 6121 `<thread/>` id (message threads / monocles 消息串), or empty.
+  TextColumn get threadId => text().withDefault(const Constant(''))();
+
+  /// Optional `parent` on `<thread/>` when forking a sub-thread.
+  TextColumn get threadParent => text().withDefault(const Constant(''))();
 
   /// Origin chat/room bare JID for a XEP-0297 user forward (empty if none).
   ///
@@ -634,12 +655,17 @@ class AppDatabase extends _$AppDatabase {
 
   @override
   // Keep in sync with [kAccountSchemaVersion] in database_connection_io.dart.
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async => m.createAll(),
-    onUpgrade: (m, from, to) async {},
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.addColumn(messages, messages.threadId);
+        await m.addColumn(messages, messages.threadParent);
+      }
+    },
   );
 
   /// True when the user has acknowledged, for this conversation, that
@@ -1760,6 +1786,40 @@ class AppDatabase extends _$AppDatabase {
               (m) => OrderingTerm.asc(m.id),
             ]))
           .watch();
+
+  /// Up to [limit] distinct non-empty threads in [chatJid], newest last-message first.
+  ///
+  /// Monocles `Conversation.recentThreads()` — used on contact / room profile.
+  Future<List<RecentMessageThread>> recentMessageThreads(
+    String chatJid, {
+    int limit = 5,
+  }) async {
+    final rows =
+        await (select(messages)
+              ..where(
+                (m) => m.chatJid.equals(chatJid) & m.threadId.equals('').not(),
+              )
+              ..orderBy([
+                (m) => OrderingTerm.desc(m.timestamp),
+                (m) => OrderingTerm.desc(m.id),
+              ]))
+            .get();
+    final seen = <String>{};
+    final out = <RecentMessageThread>[];
+    for (final m in rows) {
+      if (!seen.add(m.threadId)) continue;
+      out.add(
+        RecentMessageThread(
+          threadId: m.threadId,
+          threadParent: m.threadParent,
+          preview: m.body,
+          lastTime: m.timestamp,
+        ),
+      );
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
 
   /// Makes [needle] safe to interpolate into a `LIKE` pattern.
   ///

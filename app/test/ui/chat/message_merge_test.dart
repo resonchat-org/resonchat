@@ -45,6 +45,8 @@ Message _msg({
     mediaName: '',
     localPath: '',
     mentionsMe: false,
+    threadId: '',
+    threadParent: '',
   );
 }
 

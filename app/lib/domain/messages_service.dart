@@ -334,6 +334,8 @@ class MessagesService {
               ? msg.from.resource
               : msg.from.toBare().toString(),
         ),
+        threadId: Value(msg.thread?.id ?? ''),
+        threadParent: Value(msg.thread?.parent ?? ''),
         forwardFromJid: Value(msg.forward?.fromJid ?? ''),
         forwardAuthor: Value(msg.forward?.author ?? ''),
         forwardBody: Value(msg.forward?.body ?? ''),

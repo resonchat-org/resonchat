@@ -45,6 +45,8 @@ import 'package:resonchat/ui/chat/message_actions.dart';
 import 'package:resonchat/ui/chat/quoted_transcript.dart';
 import 'package:resonchat/ui/chat/reaction_recents.dart';
 import 'package:resonchat/ui/chat/sticker_panel.dart';
+import 'package:resonchat/ui/chat/thread_identicon.dart';
+import 'package:resonchat/ui/chat/thread_prefs.dart';
 import 'package:resonchat/ui/chat/track_dialogs.dart';
 import 'package:resonchat/ui/chat/transcript_rows.dart';
 import 'package:resonchat/ui/chats/chats_viewmodel.dart';
@@ -63,6 +65,7 @@ import 'package:resonchat/untracker/untracker.dart';
 import 'package:resonchat/xmpp/chat/forwarding.dart';
 import 'package:resonchat/xmpp/chat/reactions.dart';
 import 'package:resonchat/xmpp/chat/sticker_link.dart';
+import 'package:resonchat/xmpp/chat/threads.dart';
 import 'package:resonchat/xmpp/connection.dart';
 import 'package:resonchat/xmpp/muc/muc.dart';
 import 'package:resonchat/xmpp/roster/last_seen.dart';
@@ -73,6 +76,8 @@ class ChatPage extends ConsumerStatefulWidget {
     super.key,
     required this.chatJid,
     this.focusMessageAnchor,
+    this.initialThreadId,
+    this.initialLockThread = false,
     this.embedded = false,
   });
 
@@ -82,6 +87,12 @@ class ChatPage extends ConsumerStatefulWidget {
   /// When set (e.g. from search), open scrolled to this message instead of
   /// unread / bottom. Same encoding as [unreadAnchorOf].
   final String? focusMessageAnchor;
+
+  /// RFC 6121 thread to adopt on open (profile recent threads / deep link).
+  final String? initialThreadId;
+
+  /// When true with [initialThreadId], lock the list to that thread.
+  final bool initialLockThread;
 
   /// Shown in the home shell side pane (column mode); no route stack back.
   final bool embedded;
@@ -452,6 +463,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// longer holds would quote nothing.
   ({String id, String body, String author})? _replyingTo;
 
+  /// Composer / filter thread (monocles `Conversation.thread` / `lockThread`).
+  String _currentThreadId = '';
+  String _currentThreadParent = '';
+  bool _lockThread = false;
+  bool _userSelectedThread = false;
+
   /// Stanza ids currently selected, in selection order.
   ///
   /// An ordered set rather than a bool per message because the order the user
@@ -469,6 +486,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     super.initState();
     // Own the open-chat focus so clearing the column provider does not drop it.
     _focusMessageAnchor = widget.focusMessageAnchor;
+    _applyInitialThread(widget.initialThreadId, widget.initialLockThread);
     _scroll.addListener(_onScroll);
     _focus.addListener(_onComposerFocus);
     _bindViewModel();
@@ -490,6 +508,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       ref.read(openChatKeyProvider.notifier).state = widget.chatJid;
       _clearShadeForOpenChat();
       _clearColumnFocusIfOurs();
+      _updateThreadFromLastMessage();
       unawaited(_vm.sendDisplayedForLatest());
       // A message left on the clock by an earlier disconnected send must not
       // stay there forever now that the app is running again.
@@ -499,12 +518,27 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     });
   }
 
+  void _applyInitialThread(String? threadId, bool lock) {
+    final id = threadId?.trim() ?? '';
+    if (id.isEmpty) return;
+    _currentThreadId = id;
+    _currentThreadParent = '';
+    _userSelectedThread = true;
+    _lockThread = lock;
+  }
+
   /// Consumes [selectedChatFocusAnchorProvider] after copying into local state.
   void _clearColumnFocusIfOurs() {
     final focus = widget.focusMessageAnchor;
     if (focus == null || focus.isEmpty) return;
     if (ref.read(selectedChatFocusAnchorProvider) == focus) {
       ref.read(selectedChatFocusAnchorProvider.notifier).state = null;
+    }
+    final thread = ref.read(selectedChatThreadProvider);
+    if (thread != null &&
+        thread.threadId == widget.initialThreadId &&
+        thread.lock == widget.initialLockThread) {
+      ref.read(selectedChatThreadProvider.notifier).state = null;
     }
   }
 
@@ -547,6 +581,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _initialScrollScheduled = false;
       _focusMessageAnchor = widget.focusMessageAnchor;
       _replyHighlightAnchor = widget.focusMessageAnchor;
+      _currentThreadId = '';
+      _currentThreadParent = '';
+      _lockThread = false;
+      _userSelectedThread = false;
+      _applyInitialThread(widget.initialThreadId, widget.initialLockThread);
       // Reverse list: min extent is latest. Reset so the new chat opens there.
       if (_scroll.hasClients) {
         _scroll.jumpTo(_scroll.position.minScrollExtent);
@@ -1371,6 +1410,136 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
   }
 
+  bool get _threadsEnabled => ref.read(showThreadFeatureProvider);
+
+  /// Monocles `populateWithMessages` lock-filter (+ keep reply targets).
+  List<Message> _visibleMessages(List<Message> list) {
+    if (!_lockThread || _currentThreadId.isEmpty) return list;
+    final extra = <String>{};
+    for (final m in list) {
+      if (m.threadId != _currentThreadId) continue;
+      if (m.replyTo.isNotEmpty) extra.add(m.replyTo);
+    }
+    return [
+      for (final m in list)
+        if (messageVisibleInLockedThread(
+          messageThreadId: m.threadId,
+          lockedThreadId: _currentThreadId,
+          stanzaId: m.stanzaId,
+          roomStanzaId: m.roomStanzaId,
+          extraIds: extra,
+        ))
+          m,
+    ];
+  }
+
+  void _setThread(String? id, {String parent = '', bool userSelected = true}) {
+    setState(() {
+      _currentThreadId = id?.trim() ?? '';
+      _currentThreadParent = parent;
+      _userSelectedThread = userSelected;
+    });
+  }
+
+  void _newThread({bool toast = true}) {
+    if (!_threadsEnabled) return;
+    final id = newThreadId();
+    setState(() {
+      _lockThread = false;
+      _currentThreadId = id;
+      _currentThreadParent = '';
+      _userSelectedThread = true;
+    });
+    if (toast && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.switchedToNewThread)),
+      );
+    }
+  }
+
+  void _clearThread({bool toast = true}) {
+    setState(() {
+      _lockThread = false;
+      _currentThreadId = '';
+      _currentThreadParent = '';
+      _userSelectedThread = true;
+    });
+    if (toast && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.clearedThread)),
+      );
+    }
+  }
+
+  void _lockToThread(String threadId) {
+    if (threadId.isEmpty) return;
+    setState(() {
+      _currentThreadId = threadId;
+      _userSelectedThread = true;
+      _lockThread = true;
+    });
+  }
+
+  void _unlockThread() {
+    if (!_lockThread) return;
+    setState(() {
+      _lockThread = false;
+      _userSelectedThread = false;
+    });
+    _updateThreadFromLastMessage();
+  }
+
+  /// Monocles `updateThreadFromLastMessage`.
+  void _updateThreadFromLastMessage() {
+    if (!_threadsEnabled || _userSelectedThread || _input.text.trim().isNotEmpty) {
+      return;
+    }
+    final list = ref.read(messagesProvider(widget.chatJid)).value;
+    // Empty chat: stay unthreaded so "send normally" works without visiting
+    // Settings. Monocles pre-creates a UUID here; we wait for an explicit +.
+    if (list == null || list.isEmpty) {
+      _setThread(null, userSelected: false);
+      return;
+    }
+    final last = list.last;
+    if (_ui.isGroup) {
+      final follow = ref.read(followThreadInChannelProvider);
+      // Incoming rows: only auto-follow when the pref is on.
+      if (last.incoming && !follow) return;
+    }
+    _setThread(
+      last.threadId.isEmpty ? null : last.threadId,
+      parent: last.threadParent,
+      userSelected: false,
+    );
+  }
+
+  /// Adopt [message]'s thread when replying (monocles `quoteMessage`).
+  void _adoptThreadForReply(Message message) {
+    if (!_threadsEnabled) return;
+    var id = message.threadId;
+    var parent = message.threadParent;
+    // MUC + no thread on the target: try a sibling reply's thread, else fork.
+    if (id.isEmpty && _ui.isGroup) {
+      final list = ref.read(messagesProvider(widget.chatJid)).value ?? const [];
+      final forked = forkNullThreadId(
+        isGroup: true,
+        targetThreadId: '',
+        targetReplyId: message.stanzaId,
+        messages: list.map(
+          (m) => (replyTo: m.replyTo, threadId: m.threadId),
+        ),
+      );
+      id = forked ?? newThreadId();
+      parent = '';
+    }
+    setState(() {
+      _currentThreadId = id;
+      _currentThreadParent = parent;
+      _userSelectedThread = true;
+    });
+  }
+
   Future<void> _send() async {
     if (_ui.sending) return;
     final raw = _input.text;
@@ -1397,11 +1566,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // first, so the bubble does not exist yet at the next frame.
     _followNewest = true;
     _vm.onMessageSent();
+    final threadOn = _threadsEnabled && _currentThreadId.isNotEmpty;
     final result = await _vm.sendText(
       body,
       confirm: _confirm,
       l10n: context.l10n,
       reply: reply,
+      threadId: threadOn ? _currentThreadId : '',
+      threadParent: threadOn ? _currentThreadParent : '',
     );
     if (!mounted) return;
     final failure = result.failureReason;
@@ -1705,6 +1877,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       canSaveSticker: _canSaveSticker(message),
       canCopySelection: !isFileMessage && body.trim().isNotEmpty && decrypted,
       canTranslate: offerTranslate,
+      canOnlyThisThread:
+          _threadsEnabled && !message.retracted && message.threadId.isNotEmpty,
     );
     if (actions.isEmpty) return;
 
@@ -1741,6 +1915,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     switch (choice) {
       case MessageAction.reply:
+        _adoptThreadForReply(message);
         setState(() {
           _replyingTo = (
             id: message.stanzaId,
@@ -1753,6 +1928,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => _focus.requestFocus(),
         );
+      case MessageAction.onlyThisThread:
+        _lockToThread(message.threadId);
       case MessageAction.copy:
         unawaited(_copyToClipboard(body));
       case MessageAction.copySelection:
@@ -2322,6 +2499,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final l10n = context.l10n;
     final ui = ref.watch(chatViewModelProvider(widget.chatJid));
     final messages = ref.watch(messagesProvider(widget.chatJid));
+    final threadsOn = ref.watch(showThreadFeatureProvider);
+    // Turning the pref on mid-chat must seed a composer thread, or the user
+    // never gets a + to tap.
+    ref.listen(showThreadFeatureProvider, (previous, next) {
+      if (next && previous != true) {
+        _userSelectedThread = false;
+        _updateThreadFromLastMessage();
+      }
+    });
     // Follow a row that appears after a send. Doing this from the provider
     // rather than a one-shot post-frame callback is what makes the glide start
     // *after* the bubble is laid out: the row is written only once the track
@@ -2358,12 +2544,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     ref.watch(draftProvider(widget.chatJid));
     _restoreDraft();
 
-    // Telegram ChatActivity action mode: back clears selection instead of
-    // leaving the chat.
+    // Telegram ChatAction mode: back clears selection. Monocles: back also
+    // leaves "only this thread" before leaving the chat.
     return PopScope(
-      canPop: !_selectionMode,
+      canPop: !_selectionMode && !_lockThread,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _selectionMode) _clearSelection();
+        if (didPop) return;
+        if (_selectionMode) {
+          _clearSelection();
+        } else if (_lockThread) {
+          _unlockThread();
+        }
       },
       child: Stack(
         children: [
@@ -2538,7 +2729,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                               children: [
                                 messages.when(
                                   data: (list) {
-                                    if (list.isEmpty) {
+                                    final visible = _visibleMessages(list);
+                                    if (visible.isEmpty) {
                                       return Center(
                                         child: Text(context.l10n.noMessagesYet),
                                       );
@@ -2553,7 +2745,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                       onNotification: _onScrollNotification,
                                       child: ChatMessageList(
                                         chatKey: widget.chatJid,
-                                        messages: list,
+                                        messages: visible,
+                                        showThreadFeature: threadsOn,
                                         scroll: _scroll,
                                         onRetryDecrypt: () => _loadHistory(),
                                         onReact: _toggleReaction,
@@ -2706,6 +2899,53 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                   tooltip: l10n.cancel,
                                   onPressed: () => _vm.setMucPmNick(null),
                                 ),
+                              ),
+                            ),
+                          ),
+                          // Always visible when the feature is on so users can
+                          // start a thread (tap) without hunting for a menu.
+                          MotionCollapse(
+                            visible: threadsOn,
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                              child: Row(
+                                children: [
+                                  GestureDetector(
+                                    onTap: () {
+                                      if (_lockThread) {
+                                        _unlockThread();
+                                      } else {
+                                        _newThread();
+                                      }
+                                    },
+                                    onLongPress: _clearThread,
+                                    child: _currentThreadId.isEmpty
+                                        ? Icon(
+                                            Icons.add_box_outlined,
+                                            size: 22,
+                                            color: tg.accent,
+                                          )
+                                        : ThreadIdenticon(
+                                            threadId: _currentThreadId,
+                                            size: 22,
+                                            locked: _lockThread,
+                                          ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      _lockThread
+                                          ? l10n.onlyThisThread
+                                          : (_currentThreadId.isEmpty
+                                                ? l10n.tapToStartThread
+                                                : l10n.longPressClearThread),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: tg.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),

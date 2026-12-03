@@ -7,6 +7,7 @@ import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/crypto/dual/track.dart';
 import 'package:resonchat/xmpp/chat/peertrans.dart';
+import 'package:resonchat/xmpp/chat/threads.dart';
 import 'package:resonchat/xmpp/inbound/forward_info.dart';
 import 'package:resonchat/xmpp/inbound/reaction_update.dart';
 import 'package:resonchat/xmpp/inbound/reply_info.dart';
@@ -51,6 +52,7 @@ class InboundMessage {
     this.roomStanzaId,
     this.corrects,
     this.reply,
+    this.thread,
     this.forward,
     this.mediaUrl = '',
     this.mediaMime = '',
@@ -112,6 +114,9 @@ class InboundMessage {
   /// be retracted, and a quote that empties out when its target is deleted is
   /// worse than no quote.
   final ReplyInfo? reply;
+
+  /// RFC 6121 `<thread/>` (monocles message threads), or null.
+  final ThreadData? thread;
 
   /// Plaintext XEP-0297 user-forward payload, or null.
   ///

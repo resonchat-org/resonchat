@@ -35,7 +35,7 @@ ResonChat 的标志是一个**聊天气泡 + 一个完整正弦周期**：气泡
 | Ink | `#0C1324` | 12, 19, 36 | 深色界面背景（图标取色不使用固定值） |
 | White | `#FFFFFF` | 255, 255, 255 | 蓝底上的图形 |
 
-应用图标使用 **Material 3 dynamic color**：从系统主题色取 seed，经 HCT 生成色调板，再按 M3 role 取色。图标固定使用 `primaryContainer` 作底色、`onPrimaryContainer` 作线条（浅色为“浅色块 + 深色线”，深色自动反转），因此主题色换成绿、橙、紫时图标会跟着变色。引擎是 vendored 的 `materialyoucolor`（见 `scripts/_vendor/materialyoucolor/LICENSE`），`scripts/m3_theme.py` 是唯一取色入口。Android 12+ 映射到 `system_accent1_100/900`（浅色）与 `system_accent1_700/100`（深色）。品牌蓝只作为读不到系统色时的 fallback seed；标志是粗线条图形，小字号正文使用 `#1F6FA8`（对浅色底 5.33:1）。
+应用图标使用 **Material 3 dynamic color**：从系统主题色取 seed，经 HCT 生成色调板，再按 M3 role 取色。图标固定使用 `primaryContainer` 作底色、`onPrimaryContainer` 作线条（浅色为“浅色块 + 深色线”，深色自动反转），因此主题色换成绿、橙、紫时图标会跟着变色。引擎是 vendored 的 `materialyoucolor`（见 `vendor/materialyoucolor/LICENSE`），`scripts/m3_theme.py` 是唯一取色入口。Android 12+ 映射到 `system_accent1_100/900`（浅色）与 `system_accent1_700/100`（深色）。品牌蓝只作为读不到系统色时的 fallback seed；标志是粗线条图形，小字号正文使用 `#1F6FA8`（对浅色底 5.33:1）。
 
 ## 3. 资产
 
@@ -55,7 +55,7 @@ ResonChat 的标志是一个**聊天气泡 + 一个完整正弦周期**：气泡
 | `app/android/app/src/main/res/drawable/ic_launcher_monochrome.xml` | 单色层；Android 13+ 主题图标由此取系统色 |
 | `app/lib/ui/resonchat_logo.dart` | `ResonChatLogo` 组件（无额外依赖） |
 | `scripts/m3_theme.py` | M3 dynamic color 取色入口（HCT / tonal spot） |
-| `scripts/_vendor/materialyoucolor/` | vendored M3 颜色引擎（MIT） |
+| `vendor/materialyoucolor/` | vendored M3 颜色引擎 submodule（MIT） |
 
 ## 4. 各平台如何跟随系统色
 

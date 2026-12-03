@@ -25,6 +25,7 @@ import 'package:resonchat/xmpp/chat/reactions.dart';
 class MessageActions {
   const MessageActions({
     required this.canReply,
+    required this.canOnlyThisThread,
     required this.canForward,
     required this.canReact,
     required this.canCopy,
@@ -43,6 +44,9 @@ class MessageActions {
   /// replied to by reference — offering it would produce a reply whose
   /// `> ` quote is the only link to its target.
   final bool canReply;
+
+  /// Monocles "Show only this thread" — needs a non-empty thread id + feature.
+  final bool canOnlyThisThread;
 
   /// XEP-0297 user forward: plaintext only (never ciphertext / decrypt-error).
   final bool canForward;
@@ -103,9 +107,11 @@ class MessageActions {
     bool moderate = false,
     bool groupchat = false,
     bool hasRoomStanzaId = true,
+    bool canOnlyThisThread = false,
   }) {
     return MessageActions(
       canReply: !retracted && addressable,
+      canOnlyThisThread: canOnlyThisThread,
       canForward: !retracted && decrypted && plaintext,
       canReact: !retracted && addressable,
       canCopy: decrypted && !retracted,
@@ -127,6 +133,7 @@ class MessageActions {
 
   bool get isEmpty =>
       !canReply &&
+      !canOnlyThisThread &&
       !canReact &&
       !canCopy &&
       !canCopySelection &&
@@ -163,6 +170,7 @@ class MessageMenuReaction extends MessageMenuResult {
 /// A command picked from the message menu.
 enum MessageAction {
   reply,
+  onlyThisThread,
   copy,
   copySelection,
   translate,
@@ -358,6 +366,12 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
           icon: Icons.reply,
           label: l10n.reply,
           action: MessageAction.reply,
+        ),
+      if (actions.canOnlyThisThread)
+        _MenuItem(
+          icon: Icons.filter_list,
+          label: l10n.onlyThisThread,
+          action: MessageAction.onlyThisThread,
         ),
       if (actions.canCopy)
         _MenuItem(

@@ -13,12 +13,23 @@ import 'package:resonchat/ui/column_mode.dart';
 
 /// Arguments for `/chat` — same shape in portrait and landscape.
 class OpenChatArgs {
-  const OpenChatArgs(this.chatKey, {this.focusMessageAnchor});
+  const OpenChatArgs(
+    this.chatKey, {
+    this.focusMessageAnchor,
+    this.threadId,
+    this.lockThread = false,
+  });
 
   final String chatKey;
 
   /// Scroll target ([unreadAnchorOf] / room stanza-id). Null = open at unread.
   final String? focusMessageAnchor;
+
+  /// RFC 6121 thread to adopt (monocles `EXTRA_THREAD`).
+  final String? threadId;
+
+  /// When true with [threadId], filter the list to that thread only.
+  final bool lockThread;
 }
 
 /// Opens [chatKey] ([ChatRef.key] or legacy bare JID).
@@ -32,17 +43,29 @@ void openChat(
   BuildContext context,
   String chatKey, {
   String? focusMessageAnchor,
+  String? threadId,
+  bool lockThread = false,
 }) {
   if (chatKey.isEmpty) return;
   final nav = Navigator.of(context);
   final trimmed = focusMessageAnchor?.trim();
   final focus = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
-  final args = OpenChatArgs(chatKey, focusMessageAnchor: focus);
+  final thread = threadId?.trim();
+  final args = OpenChatArgs(
+    chatKey,
+    focusMessageAnchor: focus,
+    threadId: (thread == null || thread.isEmpty) ? null : thread,
+    lockThread: lockThread && thread != null && thread.isNotEmpty,
+  );
 
   if (isColumnMode(context)) {
     final container = ProviderScope.containerOf(context);
     // Set focus before the key so the pane rebuild sees both together.
     container.read(selectedChatFocusAnchorProvider.notifier).state = focus;
+    container.read(selectedChatThreadProvider.notifier).state = (
+      threadId: args.threadId,
+      lock: args.lockThread,
+    );
     container.read(selectedChatKeyProvider.notifier).state = chatKey;
     // Side pane is only built on the Chats tab — leave Contacts/Me first.
     container.read(homeTabIndexProvider.notifier).state = 0;
@@ -58,5 +81,6 @@ void openChat(
 void clearSelectedChat(BuildContext context) {
   final container = ProviderScope.containerOf(context);
   container.read(selectedChatFocusAnchorProvider.notifier).state = null;
+  container.read(selectedChatThreadProvider.notifier).state = null;
   container.read(selectedChatKeyProvider.notifier).state = null;
 }

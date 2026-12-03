@@ -465,9 +465,13 @@ class _AppState extends ConsumerState<App> {
                 final arg = settings.arguments;
                 final String key;
                 String? focus;
+                String? threadId;
+                var lockThread = false;
                 if (arg is OpenChatArgs) {
                   key = arg.chatKey;
                   focus = arg.focusMessageAnchor;
+                  threadId = arg.threadId;
+                  lockThread = arg.lockThread;
                 } else if (arg is ChatRef) {
                   key = arg.key;
                 } else if (arg is String) {
@@ -477,8 +481,12 @@ class _AppState extends ConsumerState<App> {
                 }
                 return MaterialPageRoute<void>(
                   settings: settings,
-                  builder: (_) =>
-                      ChatPage(chatJid: key, focusMessageAnchor: focus),
+                  builder: (_) => ChatPage(
+                    chatJid: key,
+                    focusMessageAnchor: focus,
+                    initialThreadId: threadId,
+                    initialLockThread: lockThread,
+                  ),
                 );
               case '/profile':
                 return MaterialPageRoute<void>(

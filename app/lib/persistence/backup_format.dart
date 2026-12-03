@@ -325,6 +325,8 @@ const Map<BackupTable, BackupTableSpec> kBackupTables = {
     BackupColumn('reply_to', BackupColumnKind.text),
     BackupColumn('reply_body', BackupColumnKind.text),
     BackupColumn('reply_author', BackupColumnKind.text),
+    BackupColumn('thread_id', BackupColumnKind.text),
+    BackupColumn('thread_parent', BackupColumnKind.text),
     BackupColumn('edited_at', BackupColumnKind.stamp, nullable: true),
     BackupColumn('media_url', BackupColumnKind.text),
     BackupColumn('media_mime', BackupColumnKind.text),

@@ -41,12 +41,19 @@ class HomeShell extends ConsumerWidget {
             mainView: ChatsPage(activeChatKey: selected),
             sideView: selected == null || selected.isEmpty
                 ? const EmptyChatPane()
-                : ChatPage(
-                    chatJid: selected,
-                    embedded: true,
-                    focusMessageAnchor: ref.watch(
-                      selectedChatFocusAnchorProvider,
-                    ),
+                : Builder(
+                    builder: (context) {
+                      final thread = ref.watch(selectedChatThreadProvider);
+                      return ChatPage(
+                        chatJid: selected,
+                        embedded: true,
+                        focusMessageAnchor: ref.watch(
+                          selectedChatFocusAnchorProvider,
+                        ),
+                        initialThreadId: thread?.threadId,
+                        initialLockThread: thread?.lock ?? false,
+                      );
+                    },
                   ),
           )
         : const ChatsPage();

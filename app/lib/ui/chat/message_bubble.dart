@@ -156,6 +156,7 @@ class MessageBubble extends StatelessWidget {
     this.mine = false,
     this.readFraction,
     this.onReadRing,
+    this.threadIdenticon,
     this.replyTo = '',
     this.replyBody = '',
     this.replyAuthor = '',
@@ -256,6 +257,9 @@ class MessageBubble extends StatelessWidget {
   /// mode exists — and the reason a selected bubble still has to be drawn, since
   /// the user needs to see what they picked.
   final bool selectionMode;
+
+  /// Optional monocles thread identicon badge (shown when feature is on).
+  final Widget? threadIdenticon;
 
   /// Origin-id of the message this one replies to, or empty.
   final String replyTo;
@@ -412,6 +416,16 @@ class MessageBubble extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (threadIdenticon != null)
+                    Align(
+                      alignment: mine
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: threadIdenticon!,
+                      ),
+                    ),
                   if (forwardBody.isNotEmpty && !retracted)
                     _ExcludeFromIntrinsicWidth(
                       child: Padding(

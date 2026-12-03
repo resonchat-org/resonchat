@@ -816,12 +816,22 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
     required ChatTrackConfirm confirm,
     required AppLocalizations l10n,
     ChatReplyTarget? reply,
+    String threadId = '',
+    String threadParent = '',
   }) async {
     if (state.sending) return const ChatSendResult();
     _set((s) => s.copyWith(sending: true));
     try {
       final track = await ref.read(chatTrackProvider(arg).future);
-      return await _sendOn(track, text.trim(), confirm, reply, l10n);
+      return await _sendOn(
+        track,
+        text.trim(),
+        confirm,
+        reply,
+        l10n,
+        threadId: threadId,
+        threadParent: threadParent,
+      );
     } finally {
       _set((s) => s.copyWith(sending: false));
     }
@@ -832,8 +842,10 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
     String text,
     ChatTrackConfirm confirm,
     ChatReplyTarget? reply,
-    AppLocalizations l10n,
-  ) async {
+    AppLocalizations l10n, {
+    String threadId = '',
+    String threadParent = '',
+  }) async {
     if (text.isEmpty) return const ChatSendResult();
 
     var chosen = track;
@@ -874,6 +886,8 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
         replyTo: Value(reply?.id ?? ''),
         replyBody: Value(reply?.body ?? ''),
         replyAuthor: Value(reply?.author ?? ''),
+        threadId: Value(threadId),
+        threadParent: Value(threadParent),
       ),
     );
     if (_disposed) {
@@ -942,6 +956,8 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
               track: chosen,
               messageType: messageType,
               originId: stanzaId,
+              threadId: threadId.isEmpty ? null : threadId,
+              threadParent: threadParent.isEmpty ? null : threadParent,
             )
           : await sendReply(
               xmpp,
@@ -952,6 +968,8 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
               quoteBody: reply.body,
               messageType: messageType,
               originId: stanzaId,
+              threadId: threadId.isEmpty ? null : threadId,
+              threadParent: threadParent.isEmpty ? null : threadParent,
             );
     } catch (e, st) {
       // Sending while the socket is down can throw (or the connection can be

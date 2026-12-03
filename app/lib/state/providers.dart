@@ -53,6 +53,10 @@ final selectedChatKeyProvider = StateProvider<String?>((ref) => null);
 /// Cleared by [ChatPage] after it is applied.
 final selectedChatFocusAnchorProvider = StateProvider<String?>((ref) => null);
 
+/// Thread to adopt / lock when opening a chat in column mode ([openChat]).
+final selectedChatThreadProvider =
+    StateProvider<({String? threadId, bool lock})?>((ref) => null);
+
 /// Home shell tab: 0 = Chats, 1 = Contacts, 2 = Me.
 ///
 /// Shared so [openChat] can switch back to Chats when opening from Contacts

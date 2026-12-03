@@ -18,7 +18,10 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/chat/appearance.dart';
+import 'package:resonchat/ui/chat/thread_identicon.dart';
+import 'package:resonchat/ui/chat/thread_prefs.dart';
 import 'package:resonchat/ui/chats/notify_mode_sheet.dart';
+import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/theme.dart';
 import 'package:resonchat/xmpp/chat_notify_mode.dart';
 import 'package:resonchat/xmpp/encryption/capabilities.dart';
@@ -331,6 +334,55 @@ void openChatAppearanceSheet(
       ),
     ),
   );
+}
+
+/// Monocles "recent threads" list (≤5), opens chat locked to that thread.
+class ChatRecentThreadsSection extends ConsumerWidget {
+  const ChatRecentThreadsSection({super.key, required this.chatJid});
+
+  final String chatJid;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final show = ref.watch(showThreadFeatureProvider);
+    if (!show) return const SizedBox.shrink();
+    final db = ref.watch(databaseOrNullProvider);
+    if (db == null) return const SizedBox.shrink();
+    final peer = resolveChatKey(chatJid).jid;
+    return FutureBuilder(
+      future: db.recentMessageThreads(peer),
+      builder: (context, snapshot) {
+        final threads = snapshot.data;
+        if (threads == null || threads.isEmpty) {
+          return const SizedBox.shrink();
+        }
+        final l10n = context.l10n;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ChatProfileSectionTitle(l10n.recentThreads),
+            for (final t in threads)
+              ListTile(
+                leading: ThreadIdenticon(threadId: t.threadId, size: 28),
+                title: Text(
+                  t.preview.trim().isEmpty ? t.threadId : t.preview,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () {
+                  openChat(
+                    context,
+                    chatJid,
+                    threadId: t.threadId,
+                    lockThread: true,
+                  );
+                },
+              ),
+          ],
+        );
+      },
+    );
+  }
 }
 
 /// Load MAM + clear local transcript (server archive untouched).

@@ -150,6 +150,7 @@ class ProfilePage extends ConsumerWidget {
 
           ChatEncryptionSection(chatJid: chatJid),
           ChatNotifySection(chatJid: chatJid),
+          ChatRecentThreadsSection(chatJid: chatJid),
           ChatAutoTranslateSection(chatJid: chatJid),
           ChatAppearanceSection(chatJid: chatJid),
 

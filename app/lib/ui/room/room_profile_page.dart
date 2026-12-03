@@ -510,6 +510,7 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
 
                 ChatEncryptionSection(chatJid: widget.chatJid),
                 ChatNotifySection(chatJid: widget.chatJid),
+                ChatRecentThreadsSection(chatJid: widget.chatJid),
                 ChatAutoTranslateSection(chatJid: widget.chatJid),
                 ChatAppearanceSection(chatJid: widget.chatJid),
 

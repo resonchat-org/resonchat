@@ -3,9 +3,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # Material 3 dynamic colour helpers for the brand assets and the Linux
-# launcher icon. The colour engine is a vendored copy of materialyoucolor
-# (MIT, see scripts/_vendor/materialyoucolor/LICENSE), so builds do not need
-# any extra Python packages.
+# launcher icon. The colour engine is the vendored materialyoucolor submodule
+# (MIT, see vendor/materialyoucolor/LICENSE), so builds do not need any extra
+# Python packages.
 #
 # Everything here is derived from a seed colour at call time: there is no
 # hard-coded palette. The icon uses the M3 roles
@@ -16,7 +16,11 @@ from __future__ import annotations
 import os
 import sys
 
-_VENDOR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_vendor")
+_VENDOR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "vendor",
+    "materialyoucolor",
+)
 if _VENDOR not in sys.path:
     sys.path.insert(0, _VENDOR)
 

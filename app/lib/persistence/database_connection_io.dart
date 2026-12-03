@@ -21,7 +21,7 @@ Future<QueryExecutor> openPrefsDatabaseConnection() =>
     _openFile('resonchat.sqlite3', maxReadableVersion: 1);
 
 /// Must match [AppDatabase.schemaVersion] in `database.dart`.
-const int kAccountSchemaVersion = 1;
+const int kAccountSchemaVersion = 2;
 
 /// Per-account DB (`resonchat_<accountId>.sqlite3`). [accountId] is required.
 Future<QueryExecutor> openAccountDatabaseConnection(String accountId) {
