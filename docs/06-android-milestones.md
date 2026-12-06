@@ -54,7 +54,7 @@
 - [x] 纯 Dart ML-KEM（`pqcrypto`：1024 发版 / 768 诊断）——后改为生产 KEM 走 `libsignal`，纯 Dart 仅测试/诊断
 - [x] PQXDH / SessionCipher / SPQR 经 `libsignal`（native）
 - [x] PQXDH + B 轨设备列表/bundle 发布
-- [x] 双账号跨服务器真实互测（`tool/pq_interop.dart`）
+- [x] 双账号跨服务器真实互测（`integration_test/b_track_interop_test.dart`）
 
 **验收**
 - 设备端 `pqcrypto` round-trip（`native_pq_test`）

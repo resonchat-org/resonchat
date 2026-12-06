@@ -6,16 +6,15 @@
 // omemo_dart; this class owns lifecycle and event fan-out.
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' show min;
 import 'dart:typed_data';
 
-import 'package:hex/hex.dart';
 import 'package:logging/logging.dart';
 import 'package:moxlib/moxlib.dart';
 import 'package:moxxmpp/moxxmpp.dart';
-import 'package:omemo_dart/omemo_dart_axolotl.dart' as axolotl;
-import 'package:omemo_dart/omemo_dart_omemo2.dart' show hybridOmemo2Fingerprint;
+import 'package:omemo_dart/omemo_dart.dart' as axolotl;
+import 'package:omemo_pq/omemo_pq.dart' as pqo;
+import 'package:xml/xml.dart' show XmlDocument, XmlElement;
 
 import 'package:resonchat/crypto/axolotl/defacto.dart';
 import 'package:resonchat/crypto/dual/dual_track_manager.dart';
@@ -23,7 +22,6 @@ import 'package:resonchat/crypto/dual/fingerprint_trust.dart';
 import 'package:resonchat/crypto/dual/negotiation.dart';
 import 'package:resonchat/crypto/dual/track.dart';
 import 'package:resonchat/crypto/dual/track_resolver.dart';
-import 'package:resonchat/crypto/omemo2/protocol.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/omemo_device_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
@@ -1751,38 +1749,42 @@ class XmppService {
     if (track == null || !track.ready) return null;
     if (recipientJids.isEmpty) return null;
 
-    // Include our bare JID so our other devices can open the copy
-    // (mirrors OMEMO MUC encryptToJids + ownBare).
-    final peers = <String>{...recipientJids, ?myJid}.toList();
-    final encrypted = await track.encryptForPeers(
-      peerJids: peers,
-      plaintext: body,
+    // monocles encryptOmemo2 in a MUC: keys for every member's sessions (our
+    // own other devices are always added), SCE <to> is the room.
+    final room = roomBare.toBare().toString();
+    final result = await track.encrypt(
+      recipients: recipientJids,
+      to: room,
+      body: body,
+      extraContent: _pqExtraContent(
+        replyTo: replyTo,
+        replyFallback: replyFallback,
+        threadId: threadId,
+        threadParent: threadParent,
+      ),
     );
-    if (encrypted == null) return null;
+    final encrypted = result.message;
+    if (encrypted == null) {
+      _log.warning(
+        'PQ groupchat send to $room blocked: ${result.blockedReason?.name} '
+        '${result.blockedJid ?? ''}',
+      );
+      return null;
+    }
 
     final mm = _connection?.getManagerById<MessageManager>(messageManager);
     if (mm == null) throw StateError('not connected');
     final id = originId ?? _nextStanzaId();
-    final thread = _threadExt(threadId, threadParent);
-    // monocles generateOmemo2Chat: OMEMO2 ciphertext only — never hand the
-    // fallback body to classic axolotl (MessageManager defaults shouldEncrypt).
+    // monocles generateOmemo2Chat: everything but routing lives inside the
+    // SCE envelope. shouldEncrypt:false keeps classic OMEMO from wrapping
+    // the fallback body.
     await mm.sendMessage(
       roomBare,
       TypedMap<StanzaHandlerExtension>.fromList([
-        MessageBodyData(encryptedBodyFallback),
+        const MessageBodyData(pqo.omemo2FallbackBody),
         MessageIdData(id),
         StableIdData(id, const []),
-        if (replyTo != null && replyFallback != null)
-          ReplyData(
-            replyTo,
-            // Metadata only — single <body/> is MessageBodyData above
-            // (vendor MessageRepliesManager no longer emits a body).
-            body: encryptedBodyFallback,
-            start: replyFallback.start,
-            end: replyFallback.end,
-          ),
-        ?thread,
-        const EmeData(Track.pq, name: 'OMEMO-PQ'),
+        const EmeData(Track.pq, name: pqo.omemo2EmeName),
         PqEncryptedData(encrypted),
         if (sendReadReceipts &&
             (_privateNonAnonymous[roomBare.toBare().toString()] ?? false))
@@ -2284,7 +2286,7 @@ class XmppService {
       (toJid, stanza) async =>
           stanza.tag == 'message' &&
           stanza.firstTag('body') != null &&
-          stanza.firstTag('encrypted', xmlns: omemo2Xmlns) == null &&
+          stanza.firstTag('encrypted', xmlns: pqo.omemo2Xmlns) == null &&
           await _shouldEncrypt(toJid),
     );
     // Default to the capability-driven decision so encryption turns on by
@@ -2472,7 +2474,7 @@ class XmppService {
     connection.getManagerById<DiscoManager>(discoManager)?.addFeatures([
       '$omemoDefactoDevicesNode+notify',
       for (final node in omemoSpecDevicesNodes) '$node+notify',
-      '$omemo2DevicesXmlns+notify',
+      '${pqo.omemo2DevicesNode}+notify',
     ]);
 
     final eventEpoch = _connectionEpoch;
@@ -2665,8 +2667,8 @@ class XmppService {
   static const List<String> _subscribedPepNodes = <String>[
     omemoDefactoDevicesNode,
     ...omemoSpecDevicesNodes,
-    omemo2DevicesXmlns,
-    omemo2BundlesXmlns,
+    pqo.omemo2DevicesNode,
+    pqo.omemo2BundlesNode,
   ];
 
   /// Subscribes to our own OMEMO device list so the server pushes device
@@ -3158,62 +3160,25 @@ class XmppService {
 
   /// Cache → PEP bundle → remember. [omemo2] only switches A/B fetch+store.
   ///
-  /// OMEMO2: even when the classical trust key is already cached, still fetch
-  /// the PEP bundle to TOFU-pin `<pq-ik>` if missing — otherwise the security
-  /// UI stays on classical forever and cannot be compared to monocles' hybrid
-  /// own-device page.
+  /// OMEMO2 goes through the B track, which builds the session from the PEP
+  /// bundle (monocles `buildSessionFromPEP`) and records the identity and the
+  /// PQ pin itself.
   Future<String?> _fingerprintFor(
     String bare,
     int deviceId, {
     required bool omemo2,
   }) async {
+    if (omemo2) {
+      final fp = await bTrack?.peerFingerprint(bare, deviceId);
+      return fp == null ? null : FingerprintTrustStore.normalize(fp);
+    }
+
     final trust = fingerprintTrust;
     final cached = await trust?.fingerprintOfDevice(
       bare,
       deviceId,
-      omemo2: omemo2,
+      omemo2: false,
     );
-
-    if (omemo2) {
-      final pins = bTrack?.pqPins;
-      // Already have hybrid-as-trust (legacy rows) or a pin → no PEP needed.
-      final needPin =
-          pins != null &&
-          (cached == null ||
-              cached.isEmpty ||
-              (cached.length != 128 &&
-                  await pins.pinnedPqIdentity(bare, cached) == null));
-      if (!needPin && cached != null && cached.isNotEmpty) {
-        return FingerprintTrustStore.normalize(cached);
-      }
-
-      final bundle = await tracks?.getPqBundle(JID.fromString(bare), deviceId);
-      if (bundle == null || !bundle.hasPqIdentity) {
-        return cached != null && cached.isNotEmpty
-            ? FingerprintTrustStore.normalize(cached)
-            : null;
-      }
-      // Trust keyed on classical IK (monocles); hybrid is display-only via pin.
-      final fp = HEX.encode(bundle.ikSerialized).toLowerCase();
-      if (pins != null) {
-        try {
-          await pins.pinIfAbsent(
-            bare,
-            fp,
-            Uint8List.fromList(base64Decode(bundle.pqIk)),
-          );
-        } catch (_) {
-          // Pin store errors must not block remembering the classical key.
-        }
-      }
-      await trust?.rememberDevice(
-        jid: bare,
-        deviceId: deviceId,
-        fingerprint: fp,
-        omemo2: true,
-      );
-      return FingerprintTrustStore.normalize(fp);
-    }
 
     if (cached != null && cached.isNotEmpty) return cached;
 
@@ -3289,27 +3254,13 @@ class XmppService {
     final trust = fingerprintTrust;
     if (trust == null) return const [];
     final stored = await trust.identitiesFor(bare);
-    final pins = bTrack?.pqPins;
+    final track = bTrack;
     final rows = <PeerFingerprintRow>[];
     for (final r in stored) {
       if (r.fingerprint.isEmpty || r.deviceId == 0) continue;
-      String? display;
-      if (r.omemo2) {
-        // Legacy rows may still hold the 128-char hybrid as the trust key.
-        if (r.fingerprint.length == 128) {
-          display = r.fingerprint;
-        } else if (pins != null) {
-          final pqIk = await pins.pinnedPqIdentity(r.bareJid, r.fingerprint);
-          if (pqIk != null && pqIk.isNotEmpty) {
-            try {
-              final ik = Uint8List.fromList(HEX.decode(r.fingerprint));
-              display = hybridOmemo2Fingerprint(ik, pqIk);
-            } catch (_) {
-              display = null;
-            }
-          }
-        }
-      }
+      final display = r.omemo2 && track != null
+          ? await track.hybridFingerprintFor(r.bareJid, r.fingerprint)
+          : null;
       rows.add(
         PeerFingerprintRow(
           peerJid: r.bareJid,
@@ -3367,7 +3318,7 @@ class XmppService {
     final bare = myJid;
     if (bare == null) return const [];
     final classicId = _omemo == null ? null : await _omemo!.getDeviceId();
-    final pqId = bTrack?.device?.id;
+    final pqId = bTrack?.deviceId;
     final all = await peerFingerprintRows(
       bare,
       refreshFromNetwork: refreshFromNetwork,
@@ -3578,6 +3529,9 @@ class XmppService {
     if (bare == null) return false;
     // Same registration id on both stacks (monocles); keys stay separate.
     final classicId = omemo == null ? null : await omemo!.getDeviceId();
+    track
+      ..sendKeyTransport = _sendPqKeyTransport
+      ..trustedOrPreviouslyResponded = _trustedOrPreviouslyResponded;
     return track.initialise(bare, classicDeviceId: classicId);
   }
 
@@ -3603,28 +3557,114 @@ class XmppService {
   /// The roster store in use, so [requestRoster] can read the full list.
   BaseRosterStateManager? _rosterState;
 
-  /// Opens an inbound B-track message, if this device is a recipient.
-  Future<String?> _decryptIncomingPq(
+  /// Opens an inbound B-track message (monocles `parseOmemo2Chat`).
+  Future<PqIncomingResult> _decryptIncomingPq(
     Stanza stanza,
     DateTime? stanzaTimestamp,
+    bool live,
   ) async {
     final payload = extractPqPayload(stanza);
-    if (payload == null) return null;
+    if (payload == null) {
+      throw StateError('invalid OMEMO2 message');
+    }
+    // Key transport (no payload): not dispatched for chat messages.
+    if (!payload.hasPayload) return const PqIncomingResult.ignore();
     final track = bTrack;
-    if (track == null || !track.ready) return null;
+    if (track == null || !track.ready) {
+      throw StateError('the post-quantum track is not ready');
+    }
     final senderBare = await _pqSenderBareJid(stanza);
-    if (senderBare == null) return null;
-    final plaintext = await track.decryptIfPossible(
-      payload,
-      senderBareJid: senderBare,
-      stanzaTimestamp: stanzaTimestamp,
+    if (senderBare == null) {
+      throw StateError('OMEMO2 message in anonymous conference, no origin');
+    }
+    // XEP-0420 §4.5 expected <to>: the room in a MUC, our bare JID for an
+    // incoming 1:1 message, the counterpart for a carbon of our own message.
+    final own = myJid?.toLowerCase();
+    final String? expectedTo;
+    if (stanza.attributes['type'] == 'groupchat') {
+      expectedTo = JID.fromString(stanza.from!).toBare().toString();
+    } else if (senderBare.toLowerCase() == own) {
+      final to = stanza.to;
+      expectedTo = to == null ? own : JID.fromString(to).toBare().toString();
+    } else {
+      expectedTo = own;
+    }
+    try {
+      final result = await track.decrypt(
+        payload,
+        from: senderBare,
+        expectedTo: expectedTo,
+        stanzaTimestamp: stanzaTimestamp,
+        live: live,
+      );
+      final content = result.content;
+      if (content == null) return const PqIncomingResult.ignore();
+      return PqIncomingResult.content(content);
+    } on pqo.Omemo2CryptoException catch (e) {
+      // A copy of a message we already opened (MAM + live, carbon + archive):
+      // the original is already shown.
+      if (e.isDuplicate) return const PqIncomingResult.ignore();
+      rethrow;
+    }
+  }
+
+  /// Sends an OMEMO2 key-transport stanza (monocles
+  /// `generateOmemo2KeyTransportMessage`): no body, a store hint and EME.
+  Future<void> _sendPqKeyTransport(
+    String bareJid,
+    pqo.Omemo2EncryptedMessage message,
+  ) async {
+    final connection = _connection;
+    if (connection == null) return;
+    await connection.sendStanza(
+      StanzaDetails(
+        Stanza.message(
+          to: bareJid,
+          type: 'chat',
+          id: _nextStanzaId(),
+          children: [
+            PqEncryptedData(message).toXml(),
+            pqStoreHint(),
+            const EmeData(Track.pq, name: pqo.omemo2EmeName).toXML(),
+          ],
+        ),
+        awaitable: false,
+      ),
     );
-    if (plaintext == null) return null;
-    // Each new inbound PQ session burns one one-time prekey; refilling keeps
-    // forward secrecy from quietly degrading to the signed prekey for the
-    // rest of this device's life.
-    unawaited(track.replenishPrekeys());
-    return plaintext;
+  }
+
+  /// monocles `trustedOrPreviouslyResponded`: a roster contact, ourselves, or
+  /// a chat we have sent messages in.
+  Future<bool> _trustedOrPreviouslyResponded(String bareJid) async {
+    final bare = bareJid.toLowerCase();
+    if (bare == myJid?.toLowerCase()) return true;
+    final roster = await _rosterState?.loadRosterCache();
+    if (roster?.roster.any((i) => i.jid.toLowerCase() == bare) ?? false) {
+      return true;
+    }
+    return await accountDb?.hasSentMessagesTo(bare) ?? false;
+  }
+
+  /// SCE content elements of an outgoing PQ message besides the body
+  /// (monocles `message.getPayloads()` minus processing hints).
+  List<XmlElement> _pqExtraContent({
+    String? replyTo,
+    ReplyFallback? replyFallback,
+    String? threadId,
+    String? threadParent,
+  }) {
+    XmlElement element(XMLNode node) =>
+        XmlDocument.parse(node.toXml()).rootElement;
+    return [
+      if (replyTo != null && replyFallback != null)
+        for (final node in replyNodes(
+          targetId: replyTo,
+          fallback: replyFallback,
+        ))
+          element(node),
+      if (threadId != null && threadId.isNotEmpty)
+        element(threadNode(id: threadId, parent: threadParent ?? '')),
+    ];
   }
 
   /// Bare JID whose PQ bundle binds the inbound session.
@@ -3648,8 +3688,6 @@ class XmppService {
     return real.toBare().toString();
   }
 
-  /// Serialises the B track's ciphertext
-
   /// Encrypts and sends [body] on the PQ track when [to] has at least one
   /// PQ-capable device; otherwise returns null so the caller can fall back.
   ///
@@ -3671,43 +3709,48 @@ class XmppService {
     final track = bTrack;
     if (track == null || !track.ready) return null;
 
-    final encrypted = await track.encryptIfPossible(
-      peerJid: to.toBare().toString(),
-      plaintext: body,
+    final peer = to.toBare().toString();
+    final withSelf = peer.toLowerCase() == myJid?.toLowerCase();
+    final result = await track.encrypt(
+      recipients: [peer],
+      to: peer,
+      body: body,
+      extraContent: _pqExtraContent(
+        replyTo: replyTo,
+        replyFallback: replyFallback,
+        threadId: threadId,
+        threadParent: threadParent,
+      ),
+      acceptEmpty: withSelf,
     );
-    if (encrypted == null) return null;
+    final encrypted = result.message;
+    if (encrypted == null) {
+      _log.warning(
+        'PQ send to $peer blocked: ${result.blockedReason?.name} '
+        '${result.blockedJid ?? ''}',
+      );
+      return null;
+    }
 
     final mm = _connection?.getManagerById<MessageManager>(messageManager);
     if (mm == null) throw StateError('not connected');
     final id = originId ?? _nextStanzaId();
-    final thread = _threadExt(threadId, threadParent);
 
-    // monocles generateOmemo2Chat: mutually exclusive with classic axolotl.
-    // Without shouldEncrypt:false the OmemoManager re-wraps the fallback body
-    // and the peer decrypts to "Use a supported client…" instead of the PQ
-    // payload.
+    // monocles generateOmemo2Chat: reply, thread and every other content
+    // element are inside the SCE envelope; outside is only routing, the
+    // receipt request, markable, origin-id, the store hint and EME. Without
+    // shouldEncrypt:false the OmemoManager re-wraps the fallback body.
     await mm.sendMessage(
       to,
       TypedMap<StanzaHandlerExtension>.fromList([
-        MessageBodyData(encryptedBodyFallback),
+        const MessageBodyData(pqo.omemo2FallbackBody),
         MessageIdData(id),
         StableIdData(id, const []),
-        if (replyTo != null && replyFallback != null)
-          ReplyData(
-            replyTo,
-            body: encryptedBodyFallback,
-            start: replyFallback.start,
-            end: replyFallback.end,
-          ),
-        ?thread,
-        if (requestReceipt && sendDeliveryReceipts)
+        if (requestReceipt && sendDeliveryReceipts && !withSelf)
           const MessageDeliveryReceiptData(true),
         // XEP-0333: peers may answer with <displayed/> (Conversations markable).
         if (sendReadReceipts) const MarkableData(true),
-        // XEP-0380: declare the track so the receiver can label the message
-        // without decrypting it, and so a client that does not know this
-        // namespace shows our name rather than guessing.
-        const EmeData(Track.pq, name: 'OMEMO-PQ'),
+        const EmeData(Track.pq, name: pqo.omemo2EmeName),
         PqEncryptedData(encrypted),
       ]),
       type: 'chat',
@@ -4430,7 +4473,21 @@ class XmppService {
     final owner = JID.fromString(event.from).toBare();
     _log.info('PEP change on $node by $owner; dropping cached capabilities');
     _capabilities?.invalidate(owner);
-    bTrack?.invalidatePeer(owner);
+    final track = bTrack;
+    track?.invalidatePeer(owner);
+    if (track != null && node == pqo.omemo2DevicesNode) {
+      final payload = event.item.payload;
+      final ids = pqo.omemo2DeviceListFromXml(
+        payload.tag == 'devices' && payload.xmlns == pqo.omemo2Xmlns
+            ? XmlDocument.parse(payload.toXml()).rootElement
+            : null,
+      );
+      unawaited(
+        track.registerDevices(owner.toString(), ids).catchError((Object e) {
+          _log.warning('could not apply OMEMO2 device list of $owner: $e');
+        }),
+      );
+    }
     if (!_capabilityChanges.isClosed) _capabilityChanges.add(owner);
   }
 }

@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Sealed OMEMO2 (PQ) device blob — same wrapping pattern as [OmemoDeviceStore].
-// Without this, every connect minted a new classical IK and the hybrid
-// fingerprint drifted from what peers had pinned.
+// Holds the omemo_pq device state and its sessions. Without this, every
+// connect minted a new classical IK and the hybrid fingerprint drifted from
+// what peers had pinned.
 
 import 'dart:convert';
 import 'dart:math';
@@ -11,9 +12,18 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:omemo_dart/omemo_dart_omemo2.dart';
+import 'package:omemo_pq/omemo_pq.dart';
 
-/// Sealed OMEMO2 device snapshot (classical IK + ML-KEM material).
+/// Device state plus session records, as sealed together.
+class Omemo2SealedState {
+  Omemo2SealedState(this.device, [Map<(String, int), Uint8List>? sessions])
+    : sessions = sessions ?? {};
+
+  final Omemo2DeviceState device;
+  final Map<(String, int), Uint8List> sessions;
+}
+
+/// Sealed OMEMO2 device snapshot.
 class Omemo2DeviceStore {
   Omemo2DeviceStore({
     required this.accountId,
@@ -30,7 +40,7 @@ class Omemo2DeviceStore {
   final FlutterSecureStorage _secure;
 
   /// Same epoch policy as [OmemoDeviceStore]: mismatch → discard, no migrate.
-  static const _formatVersion = 1;
+  static const _formatVersion = 2;
 
   late final AesGcm _cipher = AesGcm.with256bits();
 
@@ -45,26 +55,30 @@ class Omemo2DeviceStore {
     return fresh;
   }
 
-  Future<void> save(Omemo2Device device) async {
-    final snap = await device.snapshot();
-    final json = jsonEncode({'v': _formatVersion, ...snap.toJson()});
-    final key = SecretKey(await _sealingKey());
-    final nonce = _randomBytes(12);
+  Future<void> save(Omemo2SealedState state) async {
+    final json = jsonEncode({
+      'v': _formatVersion,
+      'device': state.device.toJson(),
+      'sessions': [
+        for (final e in state.sessions.entries)
+          {'jid': e.key.$1, 'rid': e.key.$2, 'record': base64Encode(e.value)},
+      ],
+    });
     final sealed = await _cipher.encrypt(
       utf8.encode(json),
-      secretKey: key,
-      nonce: nonce,
+      secretKey: SecretKey(await _sealingKey()),
+      nonce: _randomBytes(12),
     );
     await saveSecret(sealed.concatenation());
   }
 
   Future<void> clear() => deleteSecret();
 
-  Future<Omemo2Device?> load() async {
+  /// The device state, or null when there is none. A blob that does not
+  /// open or parse is discarded.
+  Future<Omemo2SealedState?> load() async {
     final packed = await loadSecret();
     if (packed == null || packed.length < 12 + 16 + 1) return null;
-
-    final key = SecretKey(await _sealingKey());
     try {
       final opened = await _cipher.decrypt(
         SecretBox.fromConcatenation(
@@ -72,16 +86,24 @@ class Omemo2DeviceStore {
           nonceLength: _cipher.nonceLength,
           macLength: _cipher.macAlgorithm.macLength,
         ),
-        secretKey: key,
+        secretKey: SecretKey(await _sealingKey()),
       );
       final map = jsonDecode(utf8.decode(opened)) as Map<String, dynamic>;
       if (map['v'] != _formatVersion) {
         await deleteSecret();
         return null;
       }
-      return await Omemo2Device.fromSnapshot(
-        Omemo2DeviceSnapshot.fromJson(map),
+      final device = Omemo2DeviceState.fromJson(
+        map['device'] as Map<String, dynamic>,
       );
+      final sessions = <(String, int), Uint8List>{};
+      for (final s in map['sessions'] as List<dynamic>? ?? const []) {
+        final m = s as Map<String, dynamic>;
+        sessions[(m['jid'] as String, m['rid'] as int)] = base64Decode(
+          m['record'] as String,
+        );
+      }
+      return Omemo2SealedState(device, sessions);
     } catch (_) {
       await deleteSecret();
       return null;

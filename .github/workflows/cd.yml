@@ -11,6 +11,10 @@
 # the existing Release named by `tag` (nothing is rewritten).
 #
 #   gh workflow run CD -f tag=0.0.4
+#
+# Every build compiles the omemo_pq Rust crate (vendor/pq-omemo-2/dart/rust)
+# through its build hook, so each job installs protoc and runs
+# scripts/setup_rust.sh with the targets it needs.
 
 name: CD
 
@@ -67,7 +71,15 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y ffmpeg protobuf-compiler
+
+      - name: Set up Rust
+        run: ./scripts/setup_rust.sh --android ${{ matrix.abi }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vendor/pq-omemo-2/dart/rust -> target
+          key: android-${{ matrix.abi }}
 
       - name: Generate submodule code
         run: ./scripts/generate_submodule_code.sh
@@ -125,7 +137,15 @@ jobs:
           sudo apt-get install -y \
             clang cmake ninja-build pkg-config \
             libgtk-3-dev liblzma-dev libsecret-1-dev \
-            curl ffmpeg
+            curl ffmpeg protobuf-compiler
+
+      - name: Set up Rust
+        run: ./scripts/setup_rust.sh
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vendor/pq-omemo-2/dart/rust -> target
+          key: linux
 
       - name: Generate submodule code
         run: ./scripts/generate_submodule_code.sh
@@ -190,7 +210,16 @@ jobs:
 
       - name: Install Inno Setup
         shell: pwsh
-        run: choco install innosetup --no-progress -y
+        run: choco install innosetup protoc --no-progress -y
+
+      - name: Set up Rust
+        shell: bash
+        run: ./scripts/setup_rust.sh
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vendor/pq-omemo-2/dart/rust -> target
+          key: windows
 
       - name: Generate submodule code
         shell: bash
@@ -246,8 +275,17 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Install ffmpeg
-        run: brew install ffmpeg
+      - name: Install ffmpeg + protoc
+        run: brew install ffmpeg protobuf
+
+      # flutter build macos is universal: the hook runs for both arches.
+      - name: Set up Rust
+        run: ./scripts/setup_rust.sh aarch64-apple-darwin x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vendor/pq-omemo-2/dart/rust -> target
+          key: macos-${{ matrix.artifact }}
 
       - name: Generate submodule code
         run: ./scripts/generate_submodule_code.sh
@@ -292,6 +330,21 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Install protoc
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack@0.15.0
+
+      - name: Set up Rust
+        run: ./scripts/setup_rust.sh --web
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vendor/pq-omemo-2/dart/rust -> target
+          key: wasm32
+
       - name: Generate submodule code
         run: ./scripts/generate_submodule_code.sh
 
@@ -311,6 +364,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           test -f app/build/web/index.html
+          test -f app/build/web/pkg/omemo_pq_frb_bg.wasm
           tar -C app/build/web -czf "dist/resonchat-${TAG}-wasm.tar.gz" .
           ls -lh "dist/resonchat-${TAG}-wasm.tar.gz"
 

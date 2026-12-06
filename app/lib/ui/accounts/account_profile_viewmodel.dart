@@ -107,20 +107,12 @@ class AccountProfileViewModel
       final device = om != null ? await om.getDevice() : await store.load();
       if (device == null) return;
       final id = await device.deviceId;
-      final hybridFromTrack = await session.xmpp.bTrack?.hybridFingerprint();
-      List<int>? omemo2Ik;
-      final bDev = session.xmpp.bTrack?.device;
-      if (bDev != null) {
-        omemo2Ik = await bDev.identityPublicSerialized();
-      }
+      final omemo2Ik = session.xmpp.bTrack?.identityKey;
       final fps = await loadOwnFingerprints(
         legacyDevice: device,
-        pqStore: store.pqIdentity,
-        omemo2IkSerialized: omemo2Ik,
+        hybrid: session.xmpp.bTrack?.hybridFingerprint,
       );
-      final hybrid = (hybridFromTrack?.isNotEmpty ?? false)
-          ? hybridFromTrack
-          : (fps.hybrid.isEmpty ? null : fps.hybrid);
+      final hybrid = fps.hybrid.isEmpty ? null : fps.hybrid;
       final legacy = fps.legacy;
       final omemo2Classical = omemo2Ik == null
           ? null

@@ -13,17 +13,21 @@
 // So this asserts the actual XML that left the client, not merely that we
 // produced a ciphertext.
 
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
+import 'package:omemo_pq/omemo_pq.dart' as pqo;
 
 import 'package:resonchat/crypto/dual/dual_track_manager.dart';
+import 'package:resonchat/crypto/dual/fingerprint_trust.dart';
 import 'package:resonchat/crypto/dual/track.dart';
 import 'package:resonchat/crypto/dual/track_resolver.dart';
-import 'package:resonchat/crypto/omemo2/protocol.dart';
+import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/omemo2_device_store.dart';
-import 'package:resonchat/persistence/pq_identity_store.dart';
+import 'package:resonchat/persistence/omemo2_pq_pin_store.dart';
+import 'package:resonchat/persistence/omemo2_store.dart';
 import 'package:resonchat/xmpp/connection.dart';
 import 'package:resonchat/xmpp/encryption/b_track_manager.dart';
 import 'package:resonchat/xmpp/encryption/capabilities.dart';
@@ -45,16 +49,21 @@ void check(String name, bool ok, [String detail = '']) {
 }) {
   late XmppService service;
   List<int>? sealedBlob;
+  final db = AppDatabase(NativeDatabase.memory());
+  final sealed = Omemo2DeviceStore(
+    accountId: accountId,
+    loadSecret: () async => sealedBlob,
+    saveSecret: (bytes) async => sealedBlob = bytes,
+    deleteSecret: () async => sealedBlob = null,
+  );
   final bTrack = BTrackManager(
     tracks: () => service.tracks!,
     pubsubOf: () => service.pubsub!,
     accountId: accountId,
-    pqIdentity: PqIdentityStore(accountId: accountId),
-    deviceStore: Omemo2DeviceStore(
-      accountId: accountId,
-      loadSecret: () async => sealedBlob,
-      saveSecret: (bytes) async => sealedBlob = bytes,
-      deleteSecret: () async => sealedBlob = null,
+    store: AppOmemo2Store(
+      sealed: sealed,
+      pins: Omemo2PqPinDatabase(db),
+      trust: FingerprintTrustStore(db),
     ),
   );
   service = XmppService(bTrack: bTrack);
@@ -180,8 +189,8 @@ void main() {
       final pqB = await b.bTrack.initialise(
         JID.fromString(peerJidB).toBare().toString(),
       );
-      check('A published a PQ device', pqA, 'device ${a.bTrack.device?.id}');
-      check('B published a PQ device', pqB, 'device ${b.bTrack.device?.id}');
+      check('A published a PQ device', pqA, 'device ${a.bTrack.deviceId}');
+      check('B published a PQ device', pqB, 'device ${b.bTrack.deviceId}');
       expect(pqA, isTrue);
       expect(pqB, isTrue);
 
@@ -193,11 +202,15 @@ void main() {
         const Duration(seconds: waitSeconds),
       );
       while (DateTime.now().isBefore(discoverDeadline) && !visible) {
-        final devicesB = await a.service.tracks!.loadPqDevices(otherOfA);
-        visible = devicesB.isNotEmpty;
+        final devicesB = await a.service.tracks!.fetchPqDeviceIds(otherOfA);
+        visible = devicesB.devices.isNotEmpty;
         if (!visible) await Future<void>.delayed(const Duration(seconds: 2));
       }
-      check("A can see B's PQ device", visible, 'node $pomemoDevicesXmlns');
+      check(
+        "A can see B's PQ device",
+        visible,
+        'node ${pqo.omemo2DevicesNode}',
+      );
       expect(visible, isTrue, reason: 'B track would decline to send');
 
       // The send path refuses to send when it knows nothing about the peer,
@@ -205,14 +218,14 @@ void main() {
       // wiring does it. Without this the test would fail at the gate rather
       // than at the thing it is measuring.
       final ourOmemoId = await a.service.ensureOmemoDevice();
-      final ourPqId = b.bTrack.device?.id;
+      final ourPqId = b.bTrack.deviceId;
       a.service.attachCapabilities(
         CapabilityService(
           tracks: () => a.service.tracks!,
           ourDeviceId: () async => ourOmemoId,
           ourPqDevices: () async =>
-              (a.bTrack.ready && a.bTrack.device?.id != null)
-              ? {a.bTrack.device!.id}
+              (a.bTrack.ready && a.bTrack.deviceId != null)
+              ? {a.bTrack.deviceId!}
               : const <int>{},
         ),
       );
@@ -256,13 +269,13 @@ void main() {
       // using? When these disagree the sender encrypts to nobody and the
       // receiver reports "not addressed to us" — a mismatch that looks like
       // a crypto bug and is really a bookkeeping one.
-      final aSees = await a.service.tracks!.loadPqDevices(otherOfA);
-      final seenIds = aSees.map((d) => d.id).toSet();
+      final seenIds = (await a.service.tracks!.fetchPqDeviceIds(otherOfA))
+          .devices;
       // ignore: avoid_print
       print(
         'A sees ${seenIds.length} B device(s); '
-        'B current ${b.bTrack.device?.id} among them: '
-        '${seenIds.contains(b.bTrack.device?.id)}',
+        'B current ${b.bTrack.deviceId} among them: '
+        '${seenIds.contains(b.bTrack.deviceId)}',
       );
 
       const body = 'pq-round-trip-Ω 42 · 后量子';
@@ -338,13 +351,13 @@ void main() {
 
       // --- what actually left the socket ---------------------------------
       final mine = sent.where((s) => s.contains(otherOfA.toString()));
-      final pqStanzas = mine.where((s) => s.contains(pomemoXmlns)).toList();
+      final pqStanzas = mine.where((s) => s.contains(pqo.omemo2Xmlns)).toList();
       if (pqSendable) {
         check(
           'the PQ ciphertext was on the wire',
           pqStanzas.isNotEmpty,
           '${mine.length} message(s) to B, ${pqStanzas.length} with '
-              '$pomemoXmlns',
+              '${pqo.omemo2Xmlns}',
         );
         check(
           'the message declared its track (EME)',
@@ -413,14 +426,14 @@ void main() {
           'the message never went out in the clear',
           sent
               .where((s) => s.contains(body))
-              .every((s) => s.contains(pomemoXmlns)),
+              .every((s) => s.contains(pqo.omemo2Xmlns)),
           '${sent.where((s) => s.contains(body)).length} stanza(s) carried '
-              'the plaintext, ${sent.where((s) => s.contains(body) && s.contains(pomemoXmlns)).length} '
+              'the plaintext, ${sent.where((s) => s.contains(body) && s.contains(pqo.omemo2Xmlns)).length} '
               'of them with ciphertext',
         );
         check(
           'the placeholder is offered alongside the ciphertext',
-          pqStanzas.any((s) => s.contains(encryptedBodyFallback)),
+          pqStanzas.any((s) => s.contains(pqo.omemo2FallbackBody)),
         );
       }
     } finally {

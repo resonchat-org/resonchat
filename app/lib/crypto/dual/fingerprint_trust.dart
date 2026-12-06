@@ -170,6 +170,57 @@ class FingerprintTrustStore {
         .getSingleOrNull();
   }
 
+  /// The stored row for ([jid], [fingerprint]), if any.
+  Future<OmemoIdentity?> identity(String jid, String fingerprint) =>
+      _row(jid, fingerprint);
+
+  /// Writes an OMEMO2 row (monocles `storeIdentityKey` / `setFingerprintTrust`).
+  /// [deviceId] null keeps the stored device id (0 for a new row);
+  /// [lastActivation] null keeps the stored activation time.
+  Future<void> writeOmemo2Identity(
+    String jid,
+    String fingerprint, {
+    int? deviceId,
+    required FingerprintTrust trust,
+    required bool active,
+    DateTime? lastActivation,
+  }) async {
+    final existing = await _row(jid, fingerprint);
+    await _db
+        .into(_db.omemoIdentities)
+        .insertOnConflictUpdate(
+          OmemoIdentitiesCompanion.insert(
+            bareJid: jid.toLowerCase(),
+            fingerprint: normalize(fingerprint),
+            deviceId: deviceId ?? existing?.deviceId ?? 0,
+            omemo2: true,
+            trust: trust.wire,
+            active: active,
+            lastActivation: Value(
+              lastActivation?.millisecondsSinceEpoch ??
+                  existing?.lastActivation ??
+                  0,
+            ),
+          ),
+        );
+  }
+
+  /// Any verified key for [jid], on either stack (monocles `hasVerifiedKeys`).
+  Future<bool> hasVerifiedKeys(String jid) async {
+    await _ensureLegacyMigrated();
+    final rows =
+        await (_db.select(_db.omemoIdentities)..where(
+              (t) =>
+                  t.bareJid.equals(jid.toLowerCase()) &
+                  t.trust.equals(FingerprintTrust.verified.wire),
+            ))
+            .get();
+    return rows.isNotEmpty;
+  }
+
+  /// The blind-trust-before-verification preference.
+  Future<bool> blindTrustEnabled() => _blindTrustEnabled();
+
   /// Gajim `get_default_trust` for a newly seen identity under [jid].
   Future<FingerprintTrust> defaultTrustFor(String jid) async {
     await _ensureLegacyMigrated();

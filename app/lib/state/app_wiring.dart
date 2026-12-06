@@ -184,7 +184,7 @@ class _AppWiringState extends ConsumerState<AppWiring>
         ourDeviceId: () async => xmpp.omemo?.getDeviceId(),
         ourPqDevices: () async {
           final b = xmpp.bTrack;
-          final id = b?.device?.id;
+          final id = b?.deviceId;
           return (b?.ready ?? false) && id != null ? {id} : const <int>{};
         },
       );

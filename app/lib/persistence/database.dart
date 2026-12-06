@@ -955,6 +955,19 @@ class AppDatabase extends _$AppDatabase {
     return setMetaValue(key, '1');
   }
 
+  /// Whether we have sent at least one message in the chat with [chatJid]
+  /// (Conversations `conversation.sentMessagesCount() > 0`).
+  Future<bool> hasSentMessagesTo(String chatJid) async {
+    final row =
+        await (select(messages)
+              ..where(
+                (m) => m.chatJid.equals(chatJid) & m.incoming.equals(false),
+              )
+              ..limit(1))
+            .getSingleOrNull();
+    return row != null;
+  }
+
   Future<String?> metaValue(String key) async {
     final row = await (select(
       meta,

@@ -12,7 +12,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:omemo_dart/omemo_dart_axolotl.dart' show AxolotlBundle;
+import 'package:omemo_dart/omemo_dart.dart' show AxolotlBundle;
 import 'package:xml/xml.dart';
 
 import 'package:resonchat/crypto/axolotl/defacto.dart';

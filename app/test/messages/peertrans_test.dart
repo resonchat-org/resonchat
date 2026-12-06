@@ -7,7 +7,6 @@ import 'package:moxxmpp/moxxmpp.dart';
 import 'package:test/test.dart';
 
 import 'package:resonchat/crypto/dual/track.dart';
-import 'package:resonchat/crypto/omemo2/sce.dart';
 import 'package:resonchat/domain/messages_service.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/xmpp/chat/peertrans.dart';
@@ -179,28 +178,6 @@ void main() {
         );
       },
     );
-  });
-
-  group('SCE reinject', () {
-    test('parses content children from an envelope', () {
-      final kids = sceContentChildren('''
-<envelope xmlns='urn:xmpp:sce:1'>
-  <content>
-    <body xml:lang='zh'>早上好</body>
-    <x xmlns='urn:xmpp:langtrans'>
-      <translation destination_lang='zh' source_lang='en'/>
-    </x>
-    <peertrans xmlns='urn:resonchat:peertrans:0' priority='3'/>
-  </content>
-</envelope>
-''');
-      expect(kids, isNotNull);
-      expect(kids!.map((c) => c.tag), containsAll(['body', 'x', 'peertrans']));
-    });
-
-    test('plain string is not SCE', () {
-      expect(sceContentChildren('早上好'), isNull);
-    });
   });
 
   group('store merge', () {

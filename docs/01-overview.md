@@ -51,7 +51,7 @@
 - **理由**：三者均为纯 Dart、跨平台；moxxmpp / omemo_dart 为 MIT，moxlib 为 GPL-3.0，与 GPLv3 兼容。上游不在 pub.dev，fork 删除 `publish_to`，由 `dependency_overrides` 指向本地路径。
 - **要点**：
   - moxxmpp 上游：`codeberg.org/moxxy/moxxmpp`（MIT）。
-  - omemo_dart 上游：`github.com/PapaTutuWawa/omemo_dart`（MIT）；A 轨走 axolotl（`omemo_dart_axolotl`）；B 轨 PQXDH/SessionCipher 走 `omemo_dart_omemo2`。
+  - omemo_dart 上游：`github.com/PapaTutuWawa/omemo_dart`（MIT）；A 轨走 axolotl（`omemo_dart`）；B 轨（monocles PQ-OMEMO2）走 `omemo_pq`（`vendor/pq-omemo-2/dart`）。
   - moxlib 上游：`codeberg.org/moxxy/moxlib`（GPL-3.0）。
   - MAM（XEP-0313）已从上游 `feat/mam` 并入 moxxmpp fork。
   - TCP 传输在 `package:moxxmpp/socket_tcp.dart`（`dart:io`，不进主库导出）。

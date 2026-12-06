@@ -3,7 +3,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # Fetch Drift WASM assets into web/ (not committed), then flutter build web
-# with Dart→Wasm (--wasm). Pass --no-wasm for JS-only.
+# with Dart→Wasm (--wasm). Pass --no-wasm for JS-only. The omemo_pq build hook
+# runs wasm-pack and drops omemo_pq_frb{.js,_bg.wasm} into web/pkg/ (not
+# committed); set it up with ./scripts/setup_rust.sh --web.
 #
 # Usage (from repo root):
 #   ./scripts/build_web.sh
@@ -41,7 +43,7 @@ for arg in "$@"; do
     --no-wasm) USE_WASM=0 ;;
     --wasm) USE_WASM=1 ;;
     -h|--help)
-      sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,16p' "$HERE/$(basename "$0")" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -64,4 +66,4 @@ if [[ "$USE_WASM" -eq 1 ]]; then
 else
   echo "==> flutter build web (JS only)"
 fi
-exec flutter "${BUILD_ARGS[@]}" "${FLUTTER_ARGS[@]}"
+exec flutter "${BUILD_ARGS[@]}" "${FLUTTER_ARGS[@]+"${FLUTTER_ARGS[@]}"}"

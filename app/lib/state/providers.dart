@@ -113,7 +113,7 @@ final capabilityServiceProvider = Provider<CapabilityService>((ref) {
     ourDeviceId: () async => ref.read(xmppServiceProvider).omemo?.getDeviceId(),
     ourPqDevices: () async {
       final b = ref.read(xmppServiceProvider).bTrack;
-      final id = b?.device?.id;
+      final id = b?.deviceId;
       return (b?.ready ?? false) && id != null ? {id} : const <int>{};
     },
   );

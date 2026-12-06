@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Shared fingerprint *display* helpers (both tracks). Digests themselves live
-// in omemo_dart: legacy → `axolotlFingerprint` / `AxolotlDevice.fingerprint`;
-// hybrid → `hybridOmemo2Fingerprint` (`omemo_dart_omemo2`).
+// in omemo_dart (legacy: `axolotlFingerprint` / `AxolotlDevice.fingerprint`)
+// and omemo_pq (hybrid: `omemo2HybridFingerprint`).
 
 import 'package:cryptography/cryptography.dart';
 import 'package:hex/hex.dart';

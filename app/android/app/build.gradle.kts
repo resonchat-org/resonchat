@@ -57,8 +57,8 @@ android {
                 ?: listOf("arm64-v8a", "x86_64")
             abiFilters += abis
         }
-        // OMEMO2 uses pure-Dart pqcrypto ML-KEM-1024 (+ libsignal native
-        // Kyber for PQXDH/SPQR).
+        // The omemo_pq build hook cross-compiles its Rust crate for each ABI
+        // above (rustup targets: ./scripts/setup_rust.sh --android ...).
     }
 
     buildTypes {

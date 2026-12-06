@@ -26,6 +26,7 @@ import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/omemo2_device_store.dart';
 import 'package:resonchat/persistence/omemo2_pq_pin_store.dart';
+import 'package:resonchat/persistence/omemo2_store.dart';
 import 'package:resonchat/persistence/omemo_device_store.dart';
 import 'package:resonchat/persistence/roster_state.dart';
 import 'package:resonchat/platform/android_keepalive.dart';
@@ -271,15 +272,15 @@ class AccountHub extends ChangeNotifier {
       db,
       blindTrustEnabled: loadOmemoBlindTrust,
     );
-    final pqPins = Omemo2PqPinStore(db);
     final bTrack = BTrackManager(
       tracks: () => xmpp.tracks!,
       pubsubOf: () => xmpp.pubsub,
       accountId: accountId,
-      pqIdentity: deviceStore.pqIdentity,
-      deviceStore: omemo2Store,
-      fingerprintTrust: fingerprintTrust,
-      pqPins: pqPins,
+      store: AppOmemo2Store(
+        sealed: omemo2Store,
+        pins: Omemo2PqPinDatabase(db),
+        trust: fingerprintTrust,
+      ),
     );
     xmpp = XmppService(
       deviceStore: deviceStore,

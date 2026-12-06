@@ -5,13 +5,13 @@
 // (monocles `DatabaseBackend.pinOmemo2PqIdentityIfAbsent`).
 
 import 'package:drift/drift.dart';
+import 'package:omemo_pq/omemo_pq.dart' as pq;
 
-import 'package:resonchat/crypto/omemo2/pq_auth.dart';
 import 'package:resonchat/persistence/database.dart';
 
 /// Persists OMEMO2 PQ identity pins in [Omemo2PqPins].
-class Omemo2PqPinStore implements PqIdentityPins {
-  Omemo2PqPinStore(this._db);
+class Omemo2PqPinDatabase implements pq.Omemo2PqPinStore {
+  Omemo2PqPinDatabase(this._db);
 
   final AppDatabase _db;
 
@@ -37,7 +37,7 @@ class Omemo2PqPinStore implements PqIdentityPins {
   Future<Uint8List> pinIfAbsent(
     String name,
     String ikFingerprint,
-    Uint8List pqIdentityKey,
+    Uint8List key,
   ) async {
     final bare = _normJid(name);
     final fp = _normFp(ikFingerprint);
@@ -48,30 +48,28 @@ class Omemo2PqPinStore implements PqIdentityPins {
           Omemo2PqPinsCompanion.insert(
             bareJid: bare,
             classicalFingerprint: fp,
-            pqIk: pqIdentityKey,
+            pqIk: key,
           ),
           mode: InsertMode.insertOrIgnore,
         );
     final pinned = await pinnedPqIdentity(bare, fp);
-    // Row must exist after insert-or-ignore (either ours or a prior pin).
-    return pinned ?? Uint8List.fromList(pqIdentityKey);
+    return pinned ?? Uint8List.fromList(key);
   }
 
-  /// Replace pin — only for out-of-band hybrid fingerprint verification.
-  Future<void> pinReplace(
+  /// Replace a pin — only for out-of-band hybrid fingerprint verification.
+  @override
+  Future<void> replacePin(
     String name,
     String ikFingerprint,
-    Uint8List pqIdentityKey,
+    Uint8List key,
   ) async {
-    final bare = _normJid(name);
-    final fp = _normFp(ikFingerprint);
     await _db
         .into(_db.omemo2PqPins)
         .insertOnConflictUpdate(
           Omemo2PqPinsCompanion.insert(
-            bareJid: bare,
-            classicalFingerprint: fp,
-            pqIk: pqIdentityKey,
+            bareJid: _normJid(name),
+            classicalFingerprint: _normFp(ikFingerprint),
+            pqIk: key,
           ),
         );
   }

@@ -63,9 +63,6 @@ class _FakeTracks implements DualTrackManager {
   }
 
   @override
-  Future<Set<int>> getPqCapableDevices(JID jid) async => pqDevices;
-
-  @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnsupportedError('${invocation.memberName} is not used here');
 }

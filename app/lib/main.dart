@@ -10,7 +10,7 @@ import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
-import 'package:omemo_dart/omemo_dart_omemo2.dart' show omemo2EnsureLibSignal;
+import 'package:omemo_pq/omemo_pq.dart' show OmemoPq;
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/account/chat_ref.dart';
@@ -99,8 +99,8 @@ Future<StartupResult> bootApp() async {
   // Other platforms keep emojiTextStyle's Apple/Segoe/Noto name list.
   await ensureSystemColorEmojiFont();
 
-  // Native libsignal (PQXDH + SPQR) before any B-track crypto.
-  await omemo2EnsureLibSignal();
+  // Native pq-omemo-2 (PQXDH + SPQR) before any B-track crypto.
+  await OmemoPq.init();
 
   // Shared prefs DB first (SOCKS / locale), before any account session.
   final prefs = await openAppPrefs();

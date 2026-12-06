@@ -1451,9 +1451,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _userSelectedThread = true;
     });
     if (toast && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.switchedToNewThread)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.switchedToNewThread)));
     }
   }
 
@@ -1465,9 +1465,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _userSelectedThread = true;
     });
     if (toast && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.clearedThread)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(context.l10n.clearedThread)));
     }
   }
 
@@ -1491,7 +1490,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// Monocles `updateThreadFromLastMessage`.
   void _updateThreadFromLastMessage() {
-    if (!_threadsEnabled || _userSelectedThread || _input.text.trim().isNotEmpty) {
+    if (!_threadsEnabled ||
+        _userSelectedThread ||
+        _input.text.trim().isNotEmpty) {
       return;
     }
     final list = ref.read(messagesProvider(widget.chatJid)).value;
@@ -1526,9 +1527,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         isGroup: true,
         targetThreadId: '',
         targetReplyId: message.stanzaId,
-        messages: list.map(
-          (m) => (replyTo: m.replyTo, threadId: m.threadId),
-        ),
+        messages: list.map((m) => (replyTo: m.replyTo, threadId: m.threadId)),
       );
       id = forked ?? newThreadId();
       parent = '';

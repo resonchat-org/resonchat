@@ -1,55 +1,75 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Owns the local B-track (PQ-OMEMO) device and wires it into the message
-// path: publish our bundle, encrypt on the B track when the chat qualifies,
-// and decrypt inbound PQ messages.
+// Owns the local B-track (monocles PQ-OMEMO2) device on top of omemo_pq and
+// wires it into the message path: publish our bundle, build sessions, encrypt
+// on the B track when the chat qualifies, and decrypt inbound PQ messages.
 //
 // The A track keeps going through moxxmpp untouched, so standard clients
 // stay interoperable.
 
-import 'dart:convert';
-import 'dart:math';
+import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
-import 'package:omemo_dart/omemo_dart_omemo2.dart';
+import 'package:omemo_pq/omemo_pq.dart';
+import 'package:xml/xml.dart';
 
+import 'package:resonchat/crypto/dual/bounded.dart';
 import 'package:resonchat/crypto/dual/dual_track_manager.dart';
-import 'package:resonchat/crypto/dual/fingerprint_trust.dart';
 import 'package:resonchat/crypto/dual/pq_device_list_snapshot.dart';
-import 'package:resonchat/crypto/omemo2/bundle_codec.dart';
-import 'package:resonchat/crypto/omemo2/message_codec.dart';
-import 'package:resonchat/crypto/omemo2/pq_message_layer.dart';
-import 'package:resonchat/crypto/omemo2/pq_peer_resolver.dart';
-import 'package:resonchat/crypto/omemo2/pq_session.dart';
-import 'package:resonchat/persistence/omemo2_device_store.dart';
 import 'package:resonchat/persistence/omemo2_pq_pin_store.dart';
-import 'package:resonchat/persistence/pq_identity_store.dart';
+import 'package:resonchat/persistence/omemo2_store.dart';
 import 'package:resonchat/xmpp/encryption/capabilities.dart';
 
-/// The local B-track device plus its session and message layer.
-class BTrackSession {
-  BTrackSession({
-    required this.device,
-    required this.sessions,
-    required this.layer,
-  });
+/// Why a PQ send cannot proceed.
+enum PqBlockReason {
+  notReady,
+  invalidTarget,
+  deviceListUnreadable,
+  noAnnouncedDevices,
 
-  final PqDevice device;
-  final PqSessionManager sessions;
-  final PqMessageLayer layer;
+  /// An active device of a recipient is UNDECIDED: the user has to decide
+  /// first (monocles TrustKeysActivity).
+  undecidedDevice,
+
+  /// No trusted and active recipient device has a session.
+  noTrustedDevice,
 }
+
+/// Outcome of [BTrackManager.encrypt].
+class PqSendResult {
+  const PqSendResult.sent(Omemo2EncryptedMessage this.message)
+    : blockedReason = null,
+      blockedJid = null,
+      blockedDeviceId = null;
+
+  const PqSendResult.blocked(
+    PqBlockReason this.blockedReason, {
+    this.blockedJid,
+    this.blockedDeviceId,
+  }) : message = null;
+
+  final Omemo2EncryptedMessage? message;
+  final PqBlockReason? blockedReason;
+  final String? blockedJid;
+  final int? blockedDeviceId;
+}
+
+/// Sends an OMEMO2 key-transport stanza (empty SCE envelope) to [bareJid]
+/// (monocles `generateOmemo2KeyTransportMessage`).
+typedef PqKeyTransportSender = Future<void> Function(
+  String bareJid,
+  Omemo2EncryptedMessage message,
+);
 
 class BTrackManager {
   BTrackManager({
     required this.tracks,
     required this.pubsubOf,
     required this.accountId,
-    required this.pqIdentity,
-    required this.deviceStore,
-    this.fingerprintTrust,
-    this.pqPins,
+    required this.store,
   });
 
   final Logger _log = Logger('BTrackManager');
@@ -57,362 +77,455 @@ class BTrackManager {
   final PubSubManager? Function() pubsubOf;
   final String accountId;
 
-  /// Shared with [OmemoDeviceStore.pqIdentity] so UI and publish use one ML-DSA key.
-  final PqIdentityStore pqIdentity;
+  final AppOmemo2Store store;
 
-  final Omemo2DeviceStore deviceStore;
+  /// Set by the connection: sends heal / completion / heartbeat stanzas.
+  PqKeyTransportSender? sendKeyTransport;
 
-  /// When set, skip devices whose fingerprint the user marked untrusted.
-  final FingerprintTrustStore? fingerprintTrust;
+  /// monocles `trustedOrPreviouslyResponded(jid)`: roster contact, ourselves,
+  /// or a chat we have sent to. Gates automatic session completion.
+  Future<bool> Function(String bareJid)? trustedOrPreviouslyResponded;
 
-  /// Never-overwrite `<pq-ik>` pins (monocles OMEMO2 PQ identities table).
-  final Omemo2PqPinStore? pqPins;
-
-  BTrackSession? _session;
-  PqPeerResolver? _resolver;
+  Omemo2Manager? _manager;
   CapabilityService? _capabilities;
 
-  /// Our B-track device once it exists.
-  PqDevice? get device => _session?.device;
+  /// Devices whose bundle fetch / session build failed (`FetchStatus.ERROR`);
+  /// retried once the owner's device list changes.
+  final Set<(String, int)> _fetchFailed = {};
 
-  bool get ready => _session != null;
+  /// `healingAttempts`: at most one heal per device per run.
+  final Set<(String, int)> _healingAttempts = {};
+
+  bool get ready => _manager != null;
+
+  Omemo2Manager? get manager => _manager;
+  int? get deviceId => _manager?.deviceId;
+
+  /// Classical identity key (33 bytes, `05` ‖ X25519).
+  Uint8List? get identityKey => _manager?.identityKey;
+
+  /// Classical fingerprint (trust key, hex of [identityKey]).
+  String? get fingerprint => _manager?.fingerprint;
+
+  Omemo2PqPinDatabase get pqPins => store.pins;
 
   /// The single device-list owner is wired after the XmppService exists.
-  ///
-  /// The resolver is created with a callback, so attaching later still routes
-  /// every lookup through this CapabilityService.
   void attachCapabilities(CapabilityService capabilities) {
     _capabilities = capabilities;
   }
 
-  /// PEP told us this peer changed. The resolver must forget its fingerprint
-  /// and announced-view caches before the next send.
-  void invalidatePeer(JID jid) => _resolver?.invalidate(jid);
+  /// PEP told us [jid] changed its device list or bundles: retry devices whose
+  /// fetch failed (monocles `clearErrorsInFetchStatusMap`).
+  void invalidatePeer(JID jid) {
+    final bare = omemo2BareJid(jid.toBare().toString());
+    _fetchFailed.removeWhere((k) => k.$1 == bare);
+  }
 
-  Future<PqDeviceListSnapshot> _snapshotFor(JID jid) {
+  Future<PqDeviceListSnapshot> _snapshotFor(String jid) {
     final capabilities = _capabilities;
     if (capabilities == null) {
       throw StateError('CapabilityService is not attached to BTrackManager');
     }
-    return capabilities.pqSnapshotFor(jid);
+    return capabilities.pqSnapshotFor(JID.fromString(jid));
   }
 
-  /// Creates (or restores) the local B-track device and publishes it.
+  // ------------------------------------------------------------ lifecycle
+
+  /// Opens (or creates) the local B-track device and publishes it.
   ///
-  /// Called after connect; safe to call again to refresh the bundle.
-  ///
-  /// [classicDeviceId] — when provided, reused as the OMEMO2 registration id
-  /// (monocles `getOwnDeviceId()` on both stacks). Keys remain independent.
+  /// [classicDeviceId] is reused as the OMEMO2 device id for a new device
+  /// (monocles `getOwnDeviceId()` on both stacks); keys stay independent.
   Future<bool> initialise(
     String bareJid, {
-    int opkCount = 20,
-    int pqCount = 5,
     int? classicDeviceId,
     bool forceNew = false,
   }) async {
-    final pm = pubsubOf();
-    if (pm == null) {
+    if (pubsubOf() == null) {
       _log.warning('no PubSub manager; B track unavailable');
       return false;
     }
-
-    Omemo2Device? device;
-    if (!forceNew) {
-      device = await deviceStore.load();
-      if (device != null && device.jid != bareJid) {
-        _log.warning('OMEMO2 device jid mismatch; regenerating');
-        device = null;
+    try {
+      final Omemo2Manager manager;
+      try {
+        manager = await Omemo2Manager.open(
+          store,
+          jid: bareJid,
+          deviceId: classicDeviceId,
+        );
+      } on StateError {
+        _log.warning('OMEMO2 device belongs to another JID; regenerating');
+        await store.clear();
+        return await initialise(bareJid, classicDeviceId: classicDeviceId);
       }
+      _manager = manager;
+    } catch (e, st) {
+      _log.severe('OMEMO2 device unavailable: $e', e, st);
+      return false;
     }
-    if (device == null) {
-      device = await PqDevice.generate(
-        bareJid,
-        opkCount: opkCount,
-        pqOpkCount: pqCount,
-        deviceId: classicDeviceId,
-      );
-      await deviceStore.save(device);
-    }
-    await device.ensureStores();
-    // Ensure ML-DSA-87 identity exists before first publish.
-    await pqIdentity.publicKey();
-    final sessions = PqSessionManager(onCommit: deviceStore.save);
-    // The resolver calls hasSession before it asks for bundles. Bind here so
-    // a restored session is visible before the first send (docs/11 §5.2).
-    await sessions.bindOwn(device);
-    final layer = PqMessageLayer(
-      ownDevice: device,
-      sessions: sessions,
-      pqIdentity: pqIdentity,
-      pins: pqPins,
-    );
-    _resolver = PqPeerResolver(
-      tracks: tracks,
-      sessions: sessions,
-      snapshotFor: _snapshotFor,
-      fingerprintTrust: fingerprintTrust,
-      pqPins: pqPins,
-    );
-    _session = BTrackSession(device: device, sessions: sessions, layer: layer);
-
-    // Top up local KEM OPKs first (no PEP write), then reconcile — monocles
-    // publishBundlesIfNeeded / verifyOmemo2 path, OMEMO2 node only.
-    await replenishPrekeys(target: pqCount, republish: false);
-    final minKem = pqCount <= 1 ? pqCount : pqCount ~/ 2;
-    final published = await publish(
-      force: forceNew,
-      minKemPreKeys: minKem < 1 ? 1 : minKem,
-    );
+    final published = await publish(force: forceNew);
     _log.info(
       published
-          ? (forceNew
-                ? 'PQ bundle published'
-                : 'PQ bundle publish-if-needed done')
+          ? 'PQ bundle publish-if-needed done'
           : 'PQ bundle publish failed',
     );
     return published;
   }
 
-  /// Drop local OMEMO2 identity and mint a new one (monocles OMEMO2 regenerate).
+  /// Drop the local OMEMO2 identity and mint a new one (monocles OMEMO2
+  /// regenerate).
   Future<bool> regenerate({
     required String bareJid,
     int? classicDeviceId,
     bool wipeOther = false,
   }) async {
-    _session = null;
-    await deviceStore.clear();
-    await pqIdentity.clear();
+    _manager = null;
+    await store.clear();
+    _fetchFailed.clear();
+    _healingAttempts.clear();
     final ok = await initialise(
       bareJid,
       classicDeviceId: classicDeviceId,
       forceNew: true,
     );
-    if (ok && wipeOther) {
-      await wipeOtherDevices();
-    }
+    if (ok && wipeOther) await wipeOtherDevices();
     return ok;
   }
 
   /// Wipe other devices from the B-track PEP list only.
-  ///
-  /// Parallel to [XmppConnection.wipeOtherOmemoDevices]: PEP write lives in
-  /// [DualTrackManager.publishPqDeviceIds], history reset is B-only.
   Future<bool> wipeOtherDevices() async {
-    final session = _session;
-    if (session == null) return false;
-    final bare = JID.fromString(session.device.jid);
-    final id = session.device.id;
+    final manager = _manager;
+    if (manager == null) return false;
+    final bare = JID.fromString(manager.jid);
+    final id = manager.deviceId;
     final ok = await tracks().publishPqDeviceIds(bare, {id});
     if (ok) await tracks().replacePublishedPqDevices({id});
     return ok;
   }
 
-  /// Publishes our B-track bundle via [DualTrackManager.publishPqBundleIfNeeded].
-  ///
-  /// Parallel to [XmppConnection.ensureOmemoDevice] → classic if-needed:
-  /// this manager owns the session; PEP I/O lives on DualTrackManager.
-  /// Never touches classic OMEMO nodes.
-  Future<bool> publish({bool force = false, int minKemPreKeys = 3}) async {
-    final session = _session;
-    if (session == null) return false;
-    final bundle = await _toBundle(session.device);
-    final bare = JID.fromString(session.device.jid);
-    return tracks().publishPqBundleIfNeeded(
+  /// monocles `publishBundlesIfNeeded` on the OMEMO2 nodes: reconcile the
+  /// server copy of our bundle, republish when it is stale, then make sure
+  /// our device id is announced.
+  Future<bool> publish({bool force = false}) async {
+    final manager = _manager;
+    if (manager == null) return false;
+    final bare = JID.fromString(manager.jid);
+    final fetched = await tracks().fetchPqBundle(bare, manager.deviceId);
+    if (!fetched.reachable && !force) {
+      // `pepBroken`: never overwrite what we could not read.
+      _log.warning('own OMEMO2 bundle unreadable; not republishing');
+      return false;
+    }
+    final next = await manager.bundleToPublish(fetched.bundle, force: force);
+    if (next != null) {
+      final ok = await tracks().publishPqBundle(bare, manager.deviceId, next);
+      if (!ok) return false;
+    }
+    final announced = await tracks().publishOwnPqDeviceIdIfNeeded(
       bare,
-      bundle,
-      force: force,
-      minKemPreKeys: minKemPreKeys,
+      manager.deviceId,
     );
+    return announced;
   }
 
-  /// Encrypts [plaintext] for every PQ-capable device of [peerJid].
-  ///
-  /// Returns null when the peer has no PQ devices or nothing could be
-  /// encrypted; the caller must then fall back to the A track rather than
-  /// send something unreadable.
-  Future<PqEncryptedMessage?> encryptIfPossible({
-    required String peerJid,
-    required String plaintext,
-  }) => encryptForPeers(peerJids: [peerJid], plaintext: plaintext);
+  // --------------------------------------------------------------- sessions
 
-  /// Encrypts [plaintext] for every PQ device of each bare JID in [peerJids]
-  /// (1:1 peer, or MUC member real JIDs + our own bare for multi-device).
-  ///
-  /// One payload, keys per device — same layout as a 1:1 PQ message.
-  Future<PqEncryptedMessage?> encryptForPeers({
-    required List<String> peerJids,
-    required String plaintext,
-  }) async {
-    final session = _session;
-    final resolver = _resolver;
-    if (session == null || resolver == null) return null;
-
-    final requested = <String>[];
-    final seen = <String>{};
-    for (final jid in peerJids) {
-      final bare = JID.fromString(jid).toBare().toString();
-      if (seen.add(bare)) requested.add(bare);
-    }
-    if (requested.isEmpty) return null;
-
-    final resolution = await resolver.resolve(requestedJids: requested);
-    if (resolution.blocked) {
-      _log.warning(
-        'PQ send blocked: ${resolution.blockedReason!.name} '
-        'at ${resolution.blockedJid ?? '-'}'
-        '${resolution.blockedDeviceId == null ? '' : '/${resolution.blockedDeviceId}'}',
+  /// `registerDevices` for [owner]'s announced [ids], then
+  /// `createSessionsIfNeeded` for those without a session.
+  Future<void> _syncDevices(String owner, Set<int> ids) async {
+    final manager = _manager!;
+    final update = await manager.registerDevices(owner, ids);
+    if (update.ownDeviceMissing) {
+      unawaited(
+        tracks().publishOwnPqDeviceIdIfNeeded(
+          JID.fromString(manager.jid),
+          manager.deviceId,
+        ),
       );
-      return null;
     }
-    if (resolution.actualJids.isEmpty) {
-      _log.warning('PQ send has no actual encryption targets');
-      return null;
-    }
-    if (resolution.excluded.isNotEmpty) {
-      _log.info('PQ send excludes untrusted devices: ${resolution.excluded}');
-    }
-
-    final outgoing = await session.layer.encrypt(
-      plaintext: plaintext,
-      requestedJids: resolution.requestedJids,
-      announcedDeviceIds: resolution.announcedDeviceIds,
-      recipientDeviceIds: resolution.allowedDeviceIds,
-      recipients: resolution.newDevices,
-    );
-    return outgoing?.stanza;
+    final pending = [
+      for (final rid in update.devicesWithoutSession)
+        if (!_fetchFailed.contains((owner, rid))) rid,
+    ];
+    await forEachBounded(pending, kBundleFetchConcurrency, (rid) async {
+      await _buildSessionFromPep(owner, rid);
+    });
   }
 
-  /// Decrypts an inbound PQ message; null when it is not for us (a different
-  /// device, or not a B-track message at all).
+  /// `buildSessionFromOmemo2PEP`. False when no session could be built.
+  Future<bool> _buildSessionFromPep(String owner, int rid) async {
+    final manager = _manager;
+    if (manager == null) return false;
+    final bundle = await tracks().getPqBundle(JID.fromString(owner), rid);
+    if (bundle == null) {
+      _fetchFailed.add((owner, rid));
+      return false;
+    }
+    try {
+      await manager.buildSession(owner, rid, bundle);
+      return true;
+    } on Omemo2PqIdentityChangedException catch (e) {
+      _log.warning('OMEMO2 PQ identity changed for $owner/$rid: $e');
+    } on Omemo2CryptoException catch (e) {
+      _log.warning('OMEMO2 session for $owner/$rid refused: $e');
+    }
+    _fetchFailed.add((owner, rid));
+    return false;
+  }
+
+  /// Classical fingerprint of (owner, rid), building the session from PEP if
+  /// there is none yet. Null when the device has no usable bundle.
+  Future<String?> peerFingerprint(String owner, int rid) async {
+    final manager = _manager;
+    if (manager == null) return null;
+    final name = omemo2BareJid(owner);
+    if (name == manager.jid && rid == manager.deviceId) {
+      return manager.fingerprint;
+    }
+    final existing = await manager.sessionFingerprint(name, rid);
+    if (existing != null) return existing;
+    if (_fetchFailed.contains((name, rid))) return null;
+    if (!await _buildSessionFromPep(name, rid)) return null;
+    return manager.sessionFingerprint(name, rid);
+  }
+
+  /// Applies [owner]'s announced device list to session trust (active flags).
+  Future<void> registerDevices(String owner, Set<int> ids) async {
+    final manager = _manager;
+    if (manager == null) return;
+    final update = await manager.registerDevices(owner, ids);
+    if (update.ownDeviceMissing) {
+      await tracks().publishOwnPqDeviceIdIfNeeded(
+        JID.fromString(manager.jid),
+        manager.deviceId,
+      );
+    }
+  }
+
+  // --------------------------------------------------------------- encrypt
+
+  /// monocles `encryptOmemo2` for one message.
   ///
-  /// [senderBareJid] is the peer bare JID (groupchat: occupant real JID).
-  Future<String?> decryptIfPossible(
-    PqEncryptedMessage message, {
-    required String senderBareJid,
-    DateTime? stanzaTimestamp,
+  /// [recipients] are the contact or the MUC members' real JIDs; our own
+  /// other devices always get a key. [to] is the SCE `<to>` (the room in a
+  /// MUC, otherwise the contact). Sessions are created for announced devices
+  /// first; an active undecided device blocks the send until the user
+  /// decides, untrusted ones are left out.
+  Future<PqSendResult> encrypt({
+    required List<String> recipients,
+    required String to,
+    String? body,
+    List<XmlElement> extraContent = const [],
+    bool acceptEmpty = false,
   }) async {
-    final session = _session;
-    if (session == null) return null;
-
-    if (!message.keys.any((k) => k.recipientDeviceId == session.device.id)) {
-      return null;
+    final manager = _manager;
+    if (manager == null) {
+      return const PqSendResult.blocked(PqBlockReason.notReady);
     }
-    return session.layer.decrypt(
-      message,
-      senderBareJid: senderBareJid,
-      stanzaTimestamp: stanzaTimestamp,
-    );
+    final own = manager.jid;
+    final peers = <String>[];
+    try {
+      for (final raw in recipients) {
+        final bare = omemo2BareJid(JID.fromString(raw).toBare().toString());
+        if (bare != own && !peers.contains(bare)) peers.add(bare);
+      }
+    } catch (_) {
+      return const PqSendResult.blocked(PqBlockReason.invalidTarget);
+    }
+    if (peers.isEmpty && !acceptEmpty) {
+      return const PqSendResult.blocked(PqBlockReason.invalidTarget);
+    }
+
+    final announced = <String, Set<int>>{};
+    for (final jid in [...peers, own]) {
+      final PqDeviceListSnapshot snapshot;
+      try {
+        snapshot = await _snapshotFor(jid);
+      } catch (e) {
+        _log.warning('PQ device list for $jid failed: $e');
+        if (jid == own) continue;
+        return PqSendResult.blocked(
+          PqBlockReason.deviceListUnreadable,
+          blockedJid: jid,
+        );
+      }
+      if (!snapshot.reliable) {
+        if (jid == own) continue;
+        return PqSendResult.blocked(
+          PqBlockReason.deviceListUnreadable,
+          blockedJid: jid,
+        );
+      }
+      if (jid != own && snapshot.devices.isEmpty) {
+        return PqSendResult.blocked(
+          PqBlockReason.noAnnouncedDevices,
+          blockedJid: jid,
+        );
+      }
+      announced[jid] = snapshot.devices;
+      await _syncDevices(jid, snapshot.devices);
+    }
+
+    for (final entry in announced.entries) {
+      for (final rid in entry.value) {
+        if (entry.key == own && rid == manager.deviceId) continue;
+        if (!await manager.hasSession(entry.key, rid)) continue;
+        final status = await manager.sessionTrust(entry.key, rid);
+        if (status.active && status.trust == Omemo2Trust.undecided) {
+          return PqSendResult.blocked(
+            PqBlockReason.undecidedDevice,
+            blockedJid: entry.key,
+            blockedDeviceId: rid,
+          );
+        }
+      }
+    }
+
+    try {
+      final message = await manager.encrypt(
+        recipients: peers,
+        to: omemo2BareJid(to),
+        body: body,
+        extraContent: extraContent,
+        acceptEmpty: acceptEmpty,
+      );
+      return PqSendResult.sent(message);
+    } on Omemo2NoRecipientException catch (e) {
+      _log.warning('PQ send refused: ${e.message}');
+      return const PqSendResult.blocked(PqBlockReason.noTrustedDevice);
+    }
   }
 
-  /// Refills the ML-KEM one-time prekey pool back up to [target] and
-  /// republishes the bundle.
+  // --------------------------------------------------------------- decrypt
+
+  /// monocles `processReceivingOmemo2PayloadMessage` plus its side effects
+  /// (bundle republish, session completion, heartbeat, healing, pin fill).
   ///
-  /// Mirrors what [XmppService.replenishPrekeys] does for the A track: each
-  /// new inbound B-track session consumes one PQ one-time prekey, and once
-  /// the pool drains every later handshake falls back to the signed PQ
-  /// prekey, which weakens the forward secrecy of those sessions.
-  ///
-  /// Returns the number of keys added.
-  ///
-  /// When [republish] is false, only the local store is updated (caller will
-  /// reconcile via [publish]). When true (default), a drained pool forces a
-  /// B-track PEP write — still never touches classic OMEMO.
-  Future<int> replenishPrekeys({int target = 5, bool republish = true}) async {
-    final session = _session;
-    if (session == null) return 0;
-
-    var added = 0;
-    final existing = session.device.pqOpks.keys.toSet();
-    while (existing.length < target) {
-      final id = _freshId(existing);
-      existing.add(id);
-      await session.device.generateSignedPqOpk(id);
-      added++;
+  /// [live] is false for archive / history copies: a broken session found
+  /// there is not healed (it is most likely a duplicate).
+  Future<Omemo2DecryptResult> decrypt(
+    Omemo2EncryptedMessage message, {
+    required String from,
+    required String? expectedTo,
+    DateTime? stanzaTimestamp,
+    bool live = true,
+  }) async {
+    final manager = _manager;
+    if (manager == null) {
+      throw const Omemo2NotEncryptedForThisDeviceException();
     }
-    if (added == 0) return 0;
-
-    await deviceStore.save(session.device);
-    _log.info('replenished $added ML-KEM one-time prekey(s)');
-    if (republish) {
-      final minKem = target <= 1 ? target : target ~/ 2;
-      await publish(force: true, minKemPreKeys: minKem < 1 ? 1 : minKem);
+    final Omemo2DecryptResult result;
+    try {
+      result = await manager.decrypt(
+        message,
+        from: from,
+        expectedTo: expectedTo,
+        stanzaTimestamp: stanzaTimestamp,
+      );
+    } on Omemo2BrokenSessionException catch (e) {
+      if (live) unawaited(_heal(e.jid, e.deviceId));
+      rethrow;
+    } on Omemo2PqIdentityChangedException catch (e) {
+      _log.severe('OMEMO2 PQ identity changed: $e');
+      rethrow;
     }
-    return added;
+    unawaited(_afterDecrypt(result));
+    return result;
   }
 
-  static int _freshId(Set<int> taken) {
-    final rnd = Random.secure();
-    var id = rnd.nextInt(0x7FFFFFFF);
-    while (id == 0 || taken.contains(id)) {
-      id = rnd.nextInt(0x7FFFFFFF);
+  Future<void> _afterDecrypt(Omemo2DecryptResult result) async {
+    try {
+      final sender = result.senderJid;
+      final sid = result.senderDeviceId;
+      if (result.preKeyMessage) {
+        // `postPreKeyMessageHandling`.
+        if (result.republishBundle) await publish();
+        final respond = trustedOrPreviouslyResponded;
+        if (respond != null && await respond(sender)) {
+          await _sendEmpty(sender, sid);
+        }
+      }
+      if (result.heartbeatDue) await _sendEmpty(sender, sid);
+      if (result.pqPinMissing) {
+        // `reconcileOmemo2PqPinIfMissing`.
+        final bundle = await tracks().getPqBundle(JID.fromString(sender), sid);
+        if (bundle != null) {
+          final r = await _manager?.reconcilePqPin(sender, sid, bundle);
+          _log.fine('PQ pin reconciliation for $sender/$sid: ${r?.name}');
+        }
+      }
+    } catch (e) {
+      _log.warning('OMEMO2 post-decrypt handling failed: $e');
     }
-    return id;
   }
 
-  /// Whether [peerJid] has at least one device that serves a PQ bundle.
-  Future<bool> isPeerPqCapable(String peerJid) async {
-    final bare = JID.fromString(peerJid).toBare();
-    final devices = await tracks().loadPqDevices(bare);
-    return devices.isNotEmpty;
+  /// `notifyRequiresHealing`: rebuild from PEP, then complete the session.
+  Future<void> _heal(String jid, int rid) async {
+    if (!_healingAttempts.add((jid, rid))) return;
+    _log.info('attempting to heal OMEMO2 session with $jid/$rid');
+    try {
+      if (await _buildSessionFromPep(jid, rid)) await _sendEmpty(jid, rid);
+    } catch (e) {
+      _log.warning('OMEMO2 heal for $jid/$rid failed: $e');
+    }
   }
 
-  Future<Omemo2Bundle> _toBundle(PqDevice device) async {
-    await device.ensureStores();
-    // Wire `<ik>` / `<spk>` are raw 32-byte keys (monocles getPublicKeyBytes);
-    // signatures and the hybrid fingerprint use the 0x05-prefixed form.
-    final ikSerialized = await device.identityPublicSerialized();
-    final ikRaw = ikSerialized.sublist(1);
-    final spkRaw = await device.spk.pk.getBytes();
-    final prekeys = <int, String>{};
-    for (final e in device.opks.entries) {
-      prekeys[e.key] = base64Encode(await e.value.pk.getBytes());
-    }
-
-    final kemSpkTagged = serializeMlKem1024PublicKey(device.pqSpk);
-    final kemSpkSig = device.pqSpkSignature;
-
-    final kemPrekeys = <int, String>{};
-    final kemSigs = <int, String>{};
-    for (final e in device.pqOpks.entries) {
-      final tagged = serializeMlKem1024PublicKey(e.value.publicRaw);
-      kemPrekeys[e.key] = base64Encode(tagged);
-      kemSigs[e.key] = base64Encode(e.value.signature);
-    }
-
-    final pqIk = await pqIdentity.publicKey();
-    final transcript = await device.identityTranscript(pqIk);
-    final pqSig = await pqIdentity.sign(transcript);
-    // monocles: classical IK also signs the transcript (`<ik-sig>`). Without
-    // this, peers refuse the bundle and never show our fingerprint.
-    final ikSig = await device.sign(transcript);
-
-    return Omemo2Bundle(
-      deviceId: device.id,
-      jid: device.jid,
-      spk: base64Encode(spkRaw),
-      spkId: device.spkId,
-      spkSignature: base64Encode(device.spkSignature),
-      ik: base64Encode(ikRaw),
-      prekeys: prekeys,
-      kemSpkId: device.pqSpkId,
-      kemSpk: base64Encode(kemSpkTagged),
-      kemSpkSignature: base64Encode(kemSpkSig),
-      kemPrekeys: kemPrekeys,
-      kemPrekeySignatures: kemSigs,
-      pqIk: base64Encode(pqIk),
-      pqSig: base64Encode(pqSig),
-      ikSig: base64Encode(ikSig),
-    );
+  /// `completeOmemo2Session`.
+  Future<void> _sendEmpty(String jid, int rid) async {
+    final sender = sendKeyTransport;
+    final manager = _manager;
+    if (sender == null || manager == null) return;
+    final message = await manager.buildEmptyMessage(jid, rid);
+    if (message == null) return;
+    await sender(jid, message);
   }
 
-  /// Hybrid fingerprint for this account's OMEMO2 identity
-  /// (monocles `getOwnHybridFingerprint`).
-  Future<String?> hybridFingerprint() async {
-    final device = _session?.device;
-    if (device == null) return null;
-    await device.ensureStores();
-    final ik = await device.identityPublicSerialized();
-    final pqIk = await pqIdentity.publicKey();
-    return hybridOmemo2Fingerprint(ik, pqIk);
+  // ------------------------------------------------------------ fingerprints
+
+  /// Hybrid fingerprint of our own OMEMO2 identity (monocles
+  /// `getOwnHybridFingerprint`).
+  String? get hybridFingerprint => _manager?.hybridFingerprint;
+
+  /// Hybrid fingerprint of a peer key, or null when no PQ identity is pinned.
+  Future<String?> hybridFingerprintFor(String owner, String classical) async =>
+      _manager?.hybridFingerprintFor(owner, classical);
+
+  /// monocles `verifyFingerprints` for one scanned `omemo-pq` entry:
+  /// [classical] is the 66-hex trust key. With a [hybrid] fingerprint the
+  /// pinned PQ identity must match it, or the device's bundle must prove it
+  /// (and is re-pinned); otherwise nothing is verified.
+  Future<bool> verifyUriFingerprint({
+    required String owner,
+    required String classical,
+    required int deviceId,
+    String? hybrid,
+  }) async {
+    final manager = _manager;
+    if (manager == null) return false;
+    final name = omemo2BareJid(owner);
+    if (hybrid != null &&
+        !await manager.verifyHybridFingerprint(name, classical, hybrid)) {
+      final bundle = await tracks().getPqBundle(JID.fromString(name), deviceId);
+      if (bundle == null ||
+          !await manager.acceptHybridFingerprintFromBundle(
+            name,
+            classical,
+            hybrid,
+            bundle,
+          )) {
+        return false;
+      }
+    }
+    final status = await store.getFingerprintStatus(name, classical);
+    if (status == null) {
+      // `preVerifyFingerprint`: verified, inactive, key not yet seen.
+      await store.setFingerprintStatus(
+        name,
+        classical,
+        const Omemo2FingerprintStatus(Omemo2Trust.verified, active: false),
+      );
+    } else if (!status.isVerified) {
+      await store.setFingerprintStatus(name, classical, status.toVerified());
+    }
+    return true;
   }
 }

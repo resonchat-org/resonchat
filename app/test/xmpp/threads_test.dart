@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:moxxmpp/moxxmpp.dart' show XMLNode, stanzaXmlns;
 
 import 'package:resonchat/ui/chat/thread_identicon.dart';
@@ -121,10 +120,7 @@ void main() {
         threadIdenticonHashSync('same-id'),
         threadIdenticonHashSync('same-id'),
       );
-      expect(
-        threadIdenticonHashSync('a'),
-        isNot(threadIdenticonHashSync('b')),
-      );
+      expect(threadIdenticonHashSync('a'), isNot(threadIdenticonHashSync('b')));
     });
   });
 

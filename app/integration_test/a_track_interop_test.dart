@@ -17,7 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
-import 'package:omemo_dart/omemo_dart_axolotl.dart' show AxolotlBundle;
+import 'package:omemo_dart/omemo_dart.dart' show AxolotlBundle;
 import 'package:xml/xml.dart';
 
 import 'package:resonchat/crypto/axolotl/defacto.dart';

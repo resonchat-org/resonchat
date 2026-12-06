@@ -5,26 +5,24 @@
 // (PQ-OMEMO via our own PEP nodes). See docs/02 and docs/03.
 
 import 'dart:async';
-import 'dart:convert';
-import 'dart:typed_data';
 
-import 'package:cryptography/cryptography.dart';
 import 'package:logging/logging.dart';
+import 'package:moxlib/moxlib.dart';
 import 'package:moxxmpp/moxxmpp.dart';
-import 'package:omemo_dart/omemo_dart.dart';
-import 'package:omemo_dart/omemo_dart_axolotl.dart' show AxolotlBundle;
-import 'package:omemo_dart/omemo_dart_omemo2.dart'
-    show Omemo2Device, Omemo2KyberPreKey, parseMlKem1024PublicKey;
+import 'package:omemo_dart/omemo_dart.dart' show AxolotlBundle;
+import 'package:omemo_pq/omemo_pq.dart'
+    show
+        Omemo2Bundle,
+        omemo2BundlesNode,
+        omemo2DeviceListFromXml,
+        omemo2DeviceListToXml,
+        omemo2DevicesNode,
+        omemo2Xmlns;
 import 'package:xml/xml.dart';
 
 import 'package:resonchat/crypto/axolotl/defacto.dart';
 import 'package:resonchat/crypto/dual/bounded.dart';
 import 'package:resonchat/crypto/dual/negotiation.dart';
-import 'package:resonchat/crypto/omemo2/bundle_codec.dart';
-import 'package:resonchat/crypto/omemo2/mlkem.dart';
-import 'package:resonchat/crypto/omemo2/omemo2_bundle_verify.dart';
-import 'package:resonchat/crypto/omemo2/pq_session.dart';
-import 'package:resonchat/crypto/omemo2/protocol.dart';
 
 final Logger _log = Logger('DualTrackManager');
 
@@ -78,143 +76,6 @@ class DualTrackManager {
 
   final OmemoManager aTrack;
   final PubSubManager Function() pubsubOf;
-
-  /// X25519 identity public key of one B-track device, taken from its
-  /// bundle. Returns null when the device publishes no usable bundle.
-  ///
-  /// OMEMO2 classical IK is independent of the A-track / legacy IK
-  /// (monocles stack separation).
-  Future<List<int>?> deviceById(JID jid, int deviceId) async {
-    final bundle = await getPqBundle(jid, deviceId);
-    if (bundle == null) return null;
-    final device = await deviceFromBundle(bundle);
-    if (device == null) return null;
-    return await device.ikDh.pk.getBytes();
-  }
-
-  /// Loads every B-track device of [jid] as a [PqDevice], ready to
-  /// encrypt to.
-  ///
-  /// Capability ("are they on OMEMO2?") uses [fetchPqDeviceIds] alone —
-  /// monocles does the same. Bundle fetch belongs only here, at encrypt time.
-  Future<List<PqDevice>> loadPqDevices(JID jid) async {
-    final listed = await fetchPqDeviceIds(jid);
-    if (!listed.listReadable) return const <PqDevice>[];
-    return loadPqDevicesByIds(jid, listed.devices);
-  }
-
-  /// Fetches the bundles for [ids] with bounded concurrency.
-  ///
-  /// Send-path callers already have the announced list from
-  /// [CapabilityService.pqSnapshotFor]; this method deliberately does not read
-  /// the device list again. Devices whose bundle is missing or broken are
-  /// omitted, so the caller can distinguish "no bundle" from "not announced".
-  Future<List<PqDevice>> loadPqDevicesByIds(JID jid, Iterable<int> ids) async {
-    final out = <PqDevice>[];
-    final seen = <int>{};
-    final wanted = ids.where(seen.add).toList();
-    await forEachBounded(wanted, kBundleFetchConcurrency, (id) async {
-      final bundle = await getPqBundle(jid, id);
-      if (bundle == null) return;
-      final device = await deviceFromBundle(bundle);
-      if (device != null) out.add(device);
-    });
-    return out;
-  }
-
-  /// Rebuilds a [PqDevice] from its published bundle.
-  ///
-  /// Only the public halves exist on the wire, so the returned device
-  /// carries usable public keys but empty private material — it is safe to
-  /// encrypt *to* it, never to decrypt.
-  static Future<PqDevice?> deviceFromBundle(PqBundle bundle) async {
-    try {
-      // monocles never-downgrade: refuse bundles without a verified v4
-      // hybrid identity (pq-ik + pq-sig + ik-sig).
-      if (!bundle.hasPqIdentity || !await verifyOmemo2Bundle(bundle)) {
-        return null;
-      }
-      final pqId = parseOmemo2PqIdentity(bundle)!;
-      final spk = base64Decode(bundle.spk);
-      final signature = base64Decode(bundle.spkSignature);
-      final ik = bundle.ikBytes;
-      if (spk.length != 32 || ik.length != 32 || signature.length != 64) {
-        return null;
-      }
-
-      // kem-spk is libsignal-tagged (0x0A ‖ pk).
-      late final List<int> pqSpk;
-      try {
-        pqSpk = parseMlKem1024PublicKey(base64Decode(bundle.kemSpk));
-      } catch (_) {
-        return null;
-      }
-
-      final opks = <int, OmemoKeyPair>{};
-      for (final e in bundle.prekeys.entries) {
-        final bytes = base64Decode(e.value);
-        if (bytes.length != 32) continue;
-        opks[e.key] = OmemoKeyPair.fromBytes(
-          bytes,
-          List<int>.filled(32, 0),
-          KeyPairType.x25519,
-        );
-      }
-      final pqOpks = <int, Omemo2KyberPreKey>{};
-      for (final e in bundle.kemPrekeys.entries) {
-        try {
-          final raw = parseMlKem1024PublicKey(base64Decode(e.value));
-          final sigB64 = bundle.kemPrekeySignatures[e.key];
-          if (sigB64 == null) continue;
-          pqOpks[e.key] = Omemo2KyberPreKey(
-            publicRaw: Uint8List.fromList(raw),
-            secretRaw: Uint8List(MlKem1024.secretKeyLength),
-            signature: Uint8List.fromList(base64Decode(sigB64)),
-          );
-        } catch (_) {
-          continue;
-        }
-      }
-
-      // Remote devices only need the X25519 public IK for DH; Ed25519
-      // private is never published.
-      final ikEdStub = OmemoKeyPair.fromBytes(
-        List<int>.filled(32, 0),
-        List<int>.filled(32, 0),
-        KeyPairType.ed25519,
-      );
-      return Omemo2Device(
-        jid: bundle.jid,
-        id: bundle.deviceId,
-        ikEd: ikEdStub,
-        ikDh: OmemoKeyPair.fromBytes(
-          ik,
-          List<int>.filled(32, 0),
-          KeyPairType.x25519,
-        ),
-        spk: OmemoKeyPair.fromBytes(
-          spk,
-          List<int>.filled(32, 0),
-          KeyPairType.x25519,
-        ),
-        spkId: bundle.spkId,
-        spkSignature: Uint8List.fromList(signature),
-        pqSpk: Uint8List.fromList(pqSpk),
-        pqSpkSecret: Uint8List(0),
-        pqSpkId: bundle.kemSpkId,
-        pqSpkSignature: Uint8List.fromList(
-          base64Decode(bundle.kemSpkSignature),
-        ),
-        opks: opks,
-        pqOpks: pqOpks,
-        peerPqIdentityKey: pqId.pqIk,
-        peerPqSignature: pqId.pqSig,
-        peerIkSignature: pqId.ikSig,
-      );
-    } catch (_) {
-      return null;
-    }
-  }
 
   /// Device ids in [jid]'s standard OMEMO list whose bundle actually
   /// fetches.
@@ -627,15 +488,8 @@ class DualTrackManager {
     final pm = pubsubOf();
     final listResult = await pm.publish(
       bareJid,
-      omemo2DevicesXmlns,
-      XMLNode.xmlns(
-        tag: 'devices',
-        xmlns: omemo2Xmlns,
-        children: [
-          for (final id in ids)
-            XMLNode(tag: 'device', attributes: {'id': '$id'}),
-        ],
-      ),
+      omemo2DevicesNode,
+      XMLNode.fromString(omemo2DeviceListToXml(ids).toXmlString()),
       id: 'current',
       options: const PubSubPublishOptions(accessModel: 'open'),
     );
@@ -643,53 +497,22 @@ class DualTrackManager {
     return true;
   }
 
-  /// Publishes our OMEMO2 / PQ bundle, then announces our device id.
-  ///
-  /// Parallel to [publishOmemoBundle]: same order (bundle → device list),
-  /// same merge rules, independent PEP namespace ([omemo2BundlesXmlns] /
-  /// [omemo2DevicesXmlns]). Does not touch classic OMEMO nodes or
-  /// [publishedOmemoDeviceIds].
-  Future<bool> publishPqBundle(JID bareJid, PqBundle bundle) async {
-    final pm = pubsubOf();
-    final ourId = bundle.deviceId;
-
-    final bundleResult = await pm.publish(
+  /// Publishes our OMEMO2 / PQ bundle (item id = [deviceId]) to
+  /// [omemo2BundlesNode]. Announcing the device id is a separate step
+  /// ([publishOwnPqDeviceIdIfNeeded]), as in monocles.
+  Future<bool> publishPqBundle(
+    JID bareJid,
+    int deviceId,
+    Omemo2Bundle bundle,
+  ) async {
+    final result = await pubsubOf().publish(
       bareJid,
-      omemo2BundlesXmlns,
+      omemo2BundlesNode,
       XMLNode.fromString(bundle.toXml().toXmlString()),
-      id: '$ourId',
+      id: '$deviceId',
       options: const PubSubPublishOptions(accessModel: 'open', maxItems: 'max'),
     );
-    if (!bundleResult.isType<bool>() || !bundleResult.get<bool>()) {
-      return false;
-    }
-
-    return publishOwnPqDeviceId(bareJid, ourId);
-  }
-
-  /// monocles/Conversations-style reconcile for the **OMEMO2 / PQ** stack only.
-  ///
-  /// Independent of [publishOmemoBundleIfNeeded]: compares against
-  /// [omemo2BundlesXmlns] (IK, SPK, KEM SPK, one-time KEM stock). Never
-  /// touches classic axolotl nodes.
-  Future<bool> publishPqBundleIfNeeded(
-    JID bareJid,
-    PqBundle local, {
-    bool announce = true,
-    bool force = false,
-    int minKemPreKeys = 3,
-  }) async {
-    if (!force) {
-      final remote = await getPqBundle(bareJid, local.deviceId);
-      if (_pqBundleCurrent(local, remote, minKemPreKeys: minKemPreKeys)) {
-        _log.fine('OMEMO2 bundle ${local.deviceId} in PEP was current');
-        if (!announce) return true;
-        return publishOwnPqDeviceIdIfNeeded(bareJid, local.deviceId);
-      }
-    }
-    final ok = await publishPqBundle(bareJid, local);
-    if (ok) await notePublishedPqDevice(local.deviceId);
-    return ok;
+    return result.isType<bool>() && result.get<bool>();
   }
 
   /// Announce our OMEMO2 device id only when missing from the B-track list.
@@ -730,66 +553,80 @@ class DualTrackManager {
         // whether a send may proceed, so "we could not read it" must arrive in
         // bounded time rather than pinning every later send for this contact.
         return await pm
-            .getItems(jid, omemo2DevicesXmlns)
+            .getItems(jid, omemo2DevicesNode)
             .timeout(kDeviceListDeadline);
       } on TimeoutException {
         return null;
       }
     }();
-    if (items == null || !items.isType<List<PubSubItem>>()) {
+    if (items == null) {
       return (devices: <int>{}, listReadable: false);
     }
-    final ids = <int>{};
+    if (!items.isType<List<PubSubItem>>()) {
+      // No node / no item is an empty list, not an unreadable one.
+      final error = items.get<PubSubError>();
+      final missing =
+          error is ItemNotFoundError ||
+          error is NodeNotFoundError ||
+          error is NoItemReturnedError;
+      return (devices: <int>{}, listReadable: missing);
+    }
+    // monocles `IqParser.itemCarrying(items, "devices", OMEMO2)`.
     for (final item in items.get<List<PubSubItem>>()) {
-      for (final dev in item.payload.children.where((c) => c.tag == 'device')) {
-        final id = int.tryParse('${dev.attributes['id']}');
-        if (id != null) ids.add(id);
+      final payload = item.payload;
+      if (payload.tag != 'devices' || payload.xmlns != omemo2Xmlns) continue;
+      try {
+        final el = XmlDocument.parse(payload.toXml()).rootElement;
+        return (devices: omemo2DeviceListFromXml(el), listReadable: true);
+      } catch (_) {
+        return (devices: <int>{}, listReadable: false);
       }
     }
-    return (devices: ids, listReadable: true);
+    return (devices: <int>{}, listReadable: true);
   }
 
-  /// @Deprecated Prefer [fetchPqDeviceIds] — kept as the raw id set for
-  /// callers that already treat "listed on OMEMO2" as capability.
-  Future<Set<int>> getPqCapableDevices(JID jid) async =>
-      (await fetchPqDeviceIds(jid)).devices;
-
-  /// Fetches one device's B-track bundle, or null when absent/broken.
-  /// Malformed payloads never throw: they just mean "not encryptable yet".
-  Future<PqBundle?> getPqBundle(JID jid, int deviceId) async {
+  /// One device's OMEMO2 bundle, parsed like monocles `IqParser.omemo2Bundle`
+  /// (null when the parser refuses it). [reachable] is false on a timeout or
+  /// a PubSub error other than "no such item": the server copy is unknown.
+  Future<({Omemo2Bundle? bundle, bool reachable})> fetchPqBundle(
+    JID jid,
+    int deviceId,
+  ) async {
     final pm = pubsubOf();
-    late final dynamic res;
+    final Result<PubSubError, PubSubItem> res;
     try {
       res = await pm
-          .getItem(jid, omemo2BundlesXmlns, '$deviceId')
+          .getItem(jid, omemo2BundlesNode, '$deviceId')
           .timeout(kPqBundleDeadline);
     } on TimeoutException {
       _log.warning('PQ bundle for $jid:$deviceId timed out');
-      return null;
+      return (bundle: null, reachable: false);
     }
-    if (!res.isType<PubSubItem>()) return null;
+    if (!res.isType<PubSubItem>()) {
+      final error = res.get<PubSubError>();
+      final missing =
+          error is ItemNotFoundError ||
+          error is NodeNotFoundError ||
+          error is NoItemReturnedError;
+      return (bundle: null, reachable: missing);
+    }
     try {
-      final doc = XmlDocument.parse(res.get<PubSubItem>().payload.toXml());
-      // PEP item id is the device id — the payload historically omitted it,
-      // which made every fetched peer look like device 0 and decrypt fail.
-      final bundle = PqBundle.fromXml(
-        doc.rootElement,
-        jidOfBundle: jid.toBare().toString(),
-        deviceId: deviceId,
-      );
-      // monocles IqParser + PqBundle.verify: refuse incomplete / bad signatures
-      // so we never encrypt to or display a half-published device.
-      final reason = await omemo2BundleRefusal(bundle);
-      if (reason != null) {
-        _log.warning('PQ bundle for $jid:$deviceId refused: $reason');
-        return null;
+      final el = XmlDocument.parse(res.get<PubSubItem>().payload.toXml())
+          .rootElement;
+      final bundle = Omemo2Bundle.fromXml(el);
+      if (bundle == null) {
+        _log.warning('PQ bundle for $jid:$deviceId refused by the parser');
       }
-      return bundle;
-    } catch (e, st) {
-      _log.warning('PQ bundle parse failed for $jid:$deviceId: $e\n$st');
-      return null;
+      return (bundle: bundle, reachable: true);
+    } catch (e) {
+      _log.warning('PQ bundle parse failed for $jid:$deviceId: $e');
+      return (bundle: null, reachable: true);
     }
   }
+
+  /// [fetchPqBundle] without the reachability distinction.
+  Future<Omemo2Bundle?> getPqBundle(JID jid, int deviceId) async =>
+      (await fetchPqBundle(jid, deviceId)).bundle;
 
   /// Conversations bundle reconcile: IK + SPK match, and enough published
   /// one-time prekeys still held locally ([minPreKeys], Conv NUM_KEYS_TO_PUBLISH).
@@ -825,36 +662,6 @@ class DualTrackManager {
     if (matching < need) return false;
     final hasUnpublished = local.preKeysEncoded.keys.any(
       (id) => !remote.preKeysEncoded.containsKey(id),
-    );
-    return !hasUnpublished;
-  }
-
-  /// monocles OMEMO2 reconcile against the PQ node only (never classic).
-  static bool _pqBundleCurrent(
-    PqBundle local,
-    PqBundle? remote, {
-    required int minKemPreKeys,
-  }) {
-    if (remote == null) return false;
-    if (remote.ik != local.ik) return false;
-    if (remote.spkId != local.spkId ||
-        remote.spk != local.spk ||
-        remote.spkSignature != local.spkSignature) {
-      return false;
-    }
-    if (remote.kemSpkId != local.kemSpkId || remote.kemSpk != local.kemSpk) {
-      return false;
-    }
-    if (remote.pqIk != local.pqIk) return false;
-    var matchingKem = 0;
-    for (final e in remote.kemPrekeys.entries) {
-      if (local.kemPrekeys[e.key] == e.value) matchingKem++;
-    }
-    final need = minKemPreKeys <= 0 ? 0 : minKemPreKeys;
-    if (need == 0) return true;
-    if (matchingKem < need) return false;
-    final hasUnpublished = local.kemPrekeys.keys.any(
-      (id) => !remote.kemPrekeys.containsKey(id),
     );
     return !hasUnpublished;
   }

@@ -4,15 +4,11 @@
 // Renders [processMessageStyling] output (Gajim MessageWidget pipeline):
 // fenced code, nested quotes, XEP-0393 spans, URI/JID links, emoji size.
 
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:moxxmpp/moxxmpp.dart' show JID, XmppUri, XmppUriQuerytype;
-import 'package:omemo_dart/omemo_dart_omemo2.dart' show hybridOmemo2Fingerprint;
+import 'package:moxxmpp/moxxmpp.dart' show XmppUri, XmppUriQuerytype;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:resonchat/account/account_hub.dart';
@@ -595,7 +591,10 @@ Future<void> _applyVerifiedOmemoFingerprints(
   }
 }
 
-/// Mark PQ OMEMO2 classical keys verified; pin `<pq-ik>` when hybrid matches.
+/// monocles `verifyFingerprints` for `omemo-pq` entries: a hybrid
+/// fingerprint must match the pinned PQ identity or the device's bundle
+/// (which re-pins it — the only out-of-band input allowed to replace a pin);
+/// a mismatch verifies nothing.
 Future<void> _applyVerifiedOmemoPqFingerprints(
   String bare,
   List<OmemoPqUriFingerprint> fingerprints, {
@@ -604,38 +603,18 @@ Future<void> _applyVerifiedOmemoPqFingerprints(
   final xmpp = accountId == null
       ? accountHub.primarySession?.xmpp
       : accountHub.session(accountId)?.xmpp;
-  if (xmpp == null || fingerprints.isEmpty) return;
-  final trust = xmpp.fingerprintTrust;
-  final pins = xmpp.bTrack?.pqPins;
+  final track = xmpp?.bTrack;
+  if (track == null || fingerprints.isEmpty) return;
   for (final item in fingerprints) {
-    final classical = fingerprintForTrustStore(item.classical);
-    await trust?.rememberDevice(
-      jid: bare,
-      deviceId: item.deviceId,
-      fingerprint: classical,
-      omemo2: true,
-    );
-    await xmpp.setPeerFingerprintTrust(
-      bareJid: bare,
-      fingerprint: classical,
-      trust: FingerprintTrust.verified,
-    );
-    final hybrid = item.hybrid;
-    if (hybrid == null || pins == null) continue;
-    // Fetch bundle so a scanned hybrid can (re)pin the post-quantum half
-    // (proto-XEP §10.1 — only out-of-band input allowed to replace a pin).
     try {
-      final bundle = await xmpp.tracks?.getPqBundle(
-        JID.fromString(bare),
-        item.deviceId,
+      await track.verifyUriFingerprint(
+        owner: bare,
+        classical: fingerprintForTrustStore(item.classical),
+        deviceId: item.deviceId,
+        hybrid: item.hybrid,
       );
-      if (bundle == null || !bundle.hasPqIdentity) continue;
-      final pqIk = Uint8List.fromList(base64Decode(bundle.pqIk));
-      final computed = hybridOmemo2Fingerprint(bundle.ikSerialized, pqIk);
-      if (computed != hybrid) continue;
-      await pins.pinReplace(bare, classical, pqIk);
     } catch (_) {
-      // Offline / bad bundle — classical trust still recorded.
+      // Offline / bad bundle: the entry stays unverified.
     }
   }
 }

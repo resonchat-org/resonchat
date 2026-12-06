@@ -8,7 +8,10 @@
 | Dart | 3.13.4 | 随 Flutter |
 | JDK | 21 | `JAVA_HOME` 指向 system jdk 即可 |
 | Android SDK | platform 35 + build-tools 35.0.0 | `~/Android/Sdk` |
-| Android NDK | 随 Flutter | `libsignal` 插件构建需要 |
+| Android NDK | 随 Flutter | `omemo_pq` 的 Rust 交叉编译需要 |
+| Rust | `vendor/pq-omemo-2/rust-toolchain` 固定的 nightly | `omemo_pq` 构建钩子用 cargo 现编；`./scripts/setup_rust.sh [--android arm\|x86\|all] [--web]` |
+| protoc | 任意 3.x+ | libsignal-protocol 构建时生成 protobuf |
+| wasm-pack | 0.15.0 | 仅 web；`setup_rust.sh --web` 会装 |
 
 环境变量：
 
@@ -36,7 +39,8 @@ resonchat/
 └─ vendor/                 上游 fork（git 子模块，path 依赖）
    ├─ moxxmpp
    ├─ omemo_dart
-   └─ moxlib
+   ├─ moxlib
+   └─ pq-omemo-2/dart        omemo_pq（Rust + flutter_rust_bridge 的 OMEMO 2 / PQ 轨）
 ```
 
 去掉 `scripts/` 后在 `app/` 内仍可：
@@ -161,6 +165,10 @@ runner 内本地 `commandcode-proxy` 经 `opencode.json` 的 `ccproxy` provider 
 `pubspec.lock` 拉取。本地 `flutter run -d chrome` 前可先
 `./scripts/build_web.sh --prepare-only`。
 
+`omemo_pq` 在 web 上同样由构建钩子产出：`wasm-pack` 把 Rust crate 编成
+`web/pkg/omemo_pq_frb{.js,_bg.wasm}`（不进仓库），dart2wasm（`--wasm`）与
+dart2js 都能加载。
+
 XMPP 传输同样条件导入（`lib/xmpp/xmpp_socket.dart`）：
 
 | 平台 | 实现 |
@@ -174,7 +182,7 @@ RFC 7395 framing / `WebSocketXmppSocket` 与 XEP-0156 在 `vendor/moxxmpp`（`rf
 ## 当前实现状态
 
 验证：`dart analyze lib test tool integration_test` 无告警 · `flutter test` 通过 ·
-`./scripts/build_android.sh` 成功 · 设备端 `native_pq_test`（pqcrypto）通过 ·
+`./scripts/build_android.sh` 成功 · `vendor/pq-omemo-2/dart` 的 `cargo test` / `dart test` 通过 ·
 与真实 Conversations 的互通验收通过（两次运行，见 `app/tool/m2_verify_conversations.sh`）。
 
 ### 已踩过的坑（避免重蹈）
@@ -201,7 +209,7 @@ RFC 7395 framing / `WebSocketXmppSocket` 与 XEP-0156 在 `vendor/moxxmpp`（`rf
 | M0 工程骨架 | 已完成 | 应用/包结构、fork 接线、CI、分析与测试全绿、Android debug APK 可构建 |
 | M1 通信基线 | 已完成 | 连接/SASL SCRAM-SHA-256、资源绑定、roster（drift 持久化 + RFC 6121 版本）、明文收发、XEP-0184 回执、XEP-0085 输入状态、XEP-0280 Carbons、**XEP-0313 MAM**（已从上游 `feat/mam` 并入）、drift 消息存储、最小 UI。剩余验证项：与真实服务端/客户端的双账号互发 |
 | M2 标准 OMEMO | 已完成 | **与真实 Conversations 2.20.4 互通验收通过**：我们加密的消息被第三方客户端解密并显示（唯一标记 + 抓第三方 view hierarchy 自动判定，见 `app/tool/m2_verify_conversations.sh`）。为此修掉 3 处「按规范实现但真实世界不认」的互不兼容：PEP 节点名、bundle 元素名、Signal 公钥类型字节 |
-| M3 PQ 内核 | 已完成 | PQXDH 到 Double Ratchet 接线完成；ML-KEM 走纯 Dart `pqcrypto`；**双账号跨服务器真实互测通过**（conversations.im 与 jabber.fr，10/10 检查）；PQ bundle 已真实发布到服务器 |
+| M3 PQ 内核 | 已完成 | PQXDH 到 Double Ratchet 接线完成；B 轨走 `omemo_pq`（Rust libsignal + ML-KEM/ML-DSA，flutter_rust_bridge；web 为 wasm32）；**双账号跨服务器真实互测通过**（conversations.im 与 jabber.fr，10/10 检查）；PQ bundle 已真实发布到服务器 |
 | M4 协商与发送策略 | 已完成 | `decideEncMode` / `CapabilityService` 给出最高可达轨道；发送由用户 Track + `TrackResolver` 判定（见 docs/10）。PEP 变更订阅：四个节点（两种方言 × 两轨）任一变化即失效缓存 |
 | M5 存储与保护 | 已完成 | OMEMO 设备密钥经 Keystore 封存落库；数据库用 SQLCipher 加密（口令在 Keystore，验收测试直接搜原始文件证明明文不外泄）。**密钥备份/恢复、「不保存明文」选项仍未做** |
 | M6 UI | 进行中 | 已按 docs/05 重做：TG 色板（真实采样自 ThemeColors.java）、CustomPainter 气泡带尾角、日期分隔、未读线、会话列表两行布局、滚动到底 FAB、输入栏（空输入变麦克风）。动画、平板适配、资料页未做 |
@@ -210,7 +218,7 @@ RFC 7395 framing / `WebSocketXmppSocket` 与 XEP-0156 在 `vendor/moxxmpp`（`rf
 ## 关键待办（下一步优先级）
 
 1. **反向互通（Conversations 到本客户端）**：A 轨已改为完整 OMEMO 0.3.0/axolotl
-   （`omemo_dart_axolotl` + `eu.siacs.conversations.axolotl` 消息路径）。出站曾通过
+   （`omemo_dart` + `eu.siacs.conversations.axolotl` 消息路径）。出站曾通过
    M2 验收；入站需两台真实设备补齐（conversations.im 非双向订阅会拒投递）。
 2. **密钥备份与恢复**：设备密钥目前只在本机 Keystore，换机即全部会话失效。
 3. **「不保存明文」选项**与消息删除：目前消息一律落库（虽已加密）。
@@ -228,7 +236,6 @@ RFC 7395 framing / `WebSocketXmppSocket` 与 XEP-0156 在 `vendor/moxxmpp`（`rf
 | `integration_test/a_track_interop_test.dart` | 两个独立客户端实例跨服务器交换真实 OMEMO 消息（可复现回归） |
 | `integration_test/m2_interop_test.dart` | 与真实客户端的能力协商全流程：读它的 bundle、判定轨道、发消息、等入站 |
 | `app/tool/interop_probe.dart <jid> <pass> [peer]` | A 轨 bundle 线格式与 PEP 发布校验 |
-| `app/tool/pq_interop.dart <jidA> <passA> <jidB> <passB>` | **B 轨双账号真实互测**：PQ 加解密 + PEP 能力发现 |
+| `flutter test integration_test/b_track_interop_test.dart --dart-define=RESONCHAT_A_JID=… …` | **B 轨双账号真实互测**：PQ 加解密 + PEP 能力发现 |
 | `app/tool/prepare_web_assets.sh` | 拉取 Drift `sqlite3.wasm` / `drift_worker.js`（web 构建前置） |
 | `app/tool/previews/` | 把 UI 渲染成 PNG 供设计评审 |
-| `integration_test/native_pq_test.dart` | 设备上确认纯 Dart `pqcrypto` ML-KEM 可用 |

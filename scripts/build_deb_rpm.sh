@@ -239,6 +239,10 @@ BuildArch:      ${PKG_ARCH}
 AutoReq:        yes
 AutoProv:       no
 %global __requires_exclude_from ^/usr/lib/resonchat/lib/.*\$
+# No -debuginfo subpackage: find-debuginfo needs eu-strip (elfutils, only a
+# Suggests of Debian/Ubuntu rpm) and its output would also match the lookup
+# of the built package below.
+%global debug_package %{nil}
 
 EOF
     rpm_manual_requires_lines
@@ -268,7 +272,7 @@ cp -a . %{buildroot}/
 /usr/share/doc/resonchat
 
 %changelog
-* $(date -u '+%a %b %d %Y') ResonChat contributors <noreply@resonchat.org> - ${VERSION}-1
+* $(LC_ALL=C date -u '+%a %b %d %Y') ResonChat contributors <noreply@resonchat.org> - ${VERSION}-1
 - Packaged Flutter Linux release bundle.
 EOF
   } > "$spec"
@@ -283,7 +287,7 @@ EOF
   # `ResonChat-<version>-1.<arch>.rpm`), so matching the lowercased name we
   # ship with a case-sensitive find never hit anything and the package was
   # reported as "not produced" even though rpmbuild had just written it.
-  built="$(find "$rpm_top/RPMS" -type f -iname 'resonchat-*.rpm' | head -1)"
+  built="$(find "$rpm_top/RPMS" -type f -iname 'resonchat-[0-9]*.rpm' | head -1)"
   if [ -z "$built" ]; then
     echo "rpmbuild produced no package" >&2
     return 1
@@ -303,7 +307,8 @@ fi
 if [ "$DO_RPM" -eq 1 ]; then
   build_rpm || {
     echo "warning: RPM build skipped/failed" >&2
-    if [ "$DO_DEB" -eq 0 ]; then
+    # CD publishes the .rpm, so fail here rather than at the staging step.
+    if [ "$DO_DEB" -eq 0 ] || [ -n "${CI:-}" ]; then
       exit 1
     fi
   }

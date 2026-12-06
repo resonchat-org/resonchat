@@ -4,36 +4,41 @@
 // Inbound post-quantum (B-track) messages.
 //
 // moxxmpp's stanza pipeline knows only the A track. Without a handler of this
-// kind a PQ message reaches the UI as the literal fallback body — "This
-// message is encrypted. Use a supported client to read it." — with no error
+// kind a PQ message reaches the UI as the literal fallback body with no error
 // attached, which is indistinguishable from a successful delivery.
 //
-// The handler sits *before* the standard handlers and does the one thing they
-// cannot: swap the B-track ciphertext for the plaintext body. Everything
-// downstream (EME reading, carbon handling, MAM, storage) then works exactly
-// as it does for the A track, because by the time it runs there is only one
-// thing left to disagree about.
+// The handler sits *before* the standard handlers and replaces the B-track
+// ciphertext with the decrypted SCE content (monocles `parseOmemo2Chat`).
+// Everything downstream (EME reading, carbon handling, MAM, storage) then
+// works exactly as it does for the A track.
 
 import 'package:moxxmpp/moxxmpp.dart';
+import 'package:omemo_pq/omemo_pq.dart';
 
-import 'package:resonchat/crypto/omemo2/protocol.dart';
-import 'package:resonchat/crypto/omemo2/sce.dart';
+/// What decrypting an inbound PQ stanza produced.
+class PqIncomingResult {
+  const PqIncomingResult.content(Omemo2SceContent this.content)
+    : ignore = false;
 
-/// Turns a stanza's B-track payload into plaintext, or null when the message
-/// is not ours to open.
+  /// Nothing to show and nothing went wrong: a key transport / heartbeat,
+  /// an empty envelope, a reflection of our own message or a duplicate.
+  const PqIncomingResult.ignore() : content = null, ignore = true;
+
+  final Omemo2SceContent? content;
+  final bool ignore;
+}
+
+/// Opens a stanza's B-track payload. Throws when it cannot be opened.
 ///
 /// [stanzaTimestamp] is the sending time from MAM/delay when known; null for
 /// live stanzas (SCE `<time>` then uses receive time).
-typedef PqIncomingCallback = Future<String?> Function(
+typedef PqIncomingCallback = Future<PqIncomingResult> Function(
   Stanza stanza,
   DateTime? stanzaTimestamp,
+  bool live,
 );
 
 /// Why an inbound PQ message could not be opened.
-///
-/// Surfaced rather than swallowed: a message nobody can read is a problem the
-/// user has to know about, and "the ciphertext did not parse" and "this was
-/// not addressed to our device" need different answers.
 class PqDecryptFailure {
   const PqDecryptFailure(this.stanzaId, this.reason);
 
@@ -46,6 +51,59 @@ class PqDecryptFailure {
 
 /// Manager id, so the handler can be found again for diagnostics.
 const pqIncomingManagerId = 'resonchat-pq-incoming';
+
+const _nsChatStates = 'http://jabber.org/protocol/chatstates';
+const _nsChatMarkers = 'urn:xmpp:chat-markers:0';
+const _nsReceipts = 'urn:xmpp:receipts';
+const _nsReactions = 'urn:xmpp:reactions:0';
+const _nsEphemeral = 'urn:xmpp:ephemeral:0';
+const _nsLiveLocation = 'urn:xmpp:live-location:0';
+const _nsXhtmlIm = 'http://jabber.org/protocol/xhtml-im';
+const _nsFallback = 'urn:xmpp:fallback:0';
+const _nsReply = 'urn:xmpp:reply:0';
+const _nsStyling = 'urn:xmpp:styling:0';
+const _nsSfs = 'urn:xmpp:sfs:0';
+const _nsOob = 'jabber:x:oob';
+
+/// monocles `MessageParser.isUnauthenticatedMetadata`.
+bool isUnauthenticatedMetadata(String name, String? namespace) {
+  if (namespace == null) return false;
+  return namespace == _nsChatStates ||
+      (name == 'received' &&
+          (namespace == _nsReceipts || namespace == _nsChatMarkers)) ||
+      (name == 'displayed' && namespace == _nsChatMarkers) ||
+      namespace == _nsReactions ||
+      namespace == _nsEphemeral ||
+      namespace == _nsLiveLocation ||
+      (name == 'x' && namespace == 'urn:xmpp:webxdc:0');
+}
+
+/// monocles `MessageParser.isOuterContentElement`: content a PQ OMEMO2 sender
+/// only ever puts inside the SCE envelope. On the outer stanza it was added
+/// on the way and must not be applied to the decrypted message.
+bool isOuterContentElement(String name, String? namespace) {
+  if (isUnauthenticatedMetadata(name, namespace)) return true;
+  final ns = namespace ?? '';
+  return switch (name) {
+    'html' => ns == _nsXhtmlIm,
+    'replace' => ns == 'urn:xmpp:message-correct:0',
+    'retract' || 'moderate' || 'moderated' || 'apply-to' =>
+      ns.startsWith('urn:xmpp:message-retract:') ||
+          ns.startsWith('urn:xmpp:message-moderate:') ||
+          ns.startsWith('urn:xmpp:fasten:'),
+    'fallback' => ns == _nsFallback,
+    'reply' => ns == _nsReply,
+    'thread' || 'subject' => ns.isEmpty || ns == 'jabber:client',
+    'attention' => ns == 'urn:xmpp:attention:0',
+    'unstyled' => ns == _nsStyling,
+    'Description' => ns == 'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
+    'file-sharing' => ns == _nsSfs,
+    'reference' => ns == 'urn:xmpp:reference:0',
+    'x' => ns == _nsOob || ns == 'jabber:x:conference',
+    'query' => ns == 'http://jabber.org/protocol/disco#items',
+    _ => false,
+  };
+}
 
 /// Decrypts inbound `<encrypted xmlns='urn:monocles:omemo-pq:1'/>` elements.
 class PqIncomingManager extends XmppManagerBase {
@@ -75,54 +133,64 @@ class PqIncomingManager extends XmppManagerBase {
     Stanza stanza,
     StanzaHandlerData state,
   ) async {
-    String? plaintext;
+    // Never believe outer content on a PQ message, whatever happens next
+    // (monocles `dropUntrustedOuterElements`).
+    final kept = state.stanza.children
+        .where(
+          (c) =>
+              !(c.tag == 'encrypted' && c.xmlns == omemo2Xmlns) &&
+              !isOuterContentElement(c.tag, c.xmlns),
+        )
+        .toList();
+    // A real content message always carries the fallback <body/>; metadata
+    // stanzas never do. Only the former may surface a failure.
+    final isContentMessage = stanza.firstTag('body') != null;
+    final outerChildren = [
+      for (final c in kept)
+        if (c.tag != 'body') c,
+    ];
+
+    final PqIncomingResult result;
     try {
-      plaintext = await _decrypt(stanza, _stanzaTimestamp(state, stanza));
+      result = await _decrypt(
+        stanza,
+        _stanzaTimestamp(state, stanza),
+        _isLive(state, stanza),
+      );
     } catch (e) {
       // One corrupt or truncated message must not cost the user the whole
-      // session: moxxmpp has nowhere to put an exception thrown here, so it
-      // would unwind through the stanza pipeline and take the connection with
-      // it. Report it as what it is — a message we could not open.
+      // session: moxxmpp has nowhere to put an exception thrown here.
+      state.stanza = state.stanza.copyWith(children: outerChildren);
+      if (!isContentMessage) return state;
       final reason = 'post-quantum message could not be opened: $e';
       state.encryptionError = reason;
       _onFailure(PqDecryptFailure(stanza.id, reason));
       return state;
     }
-    if (plaintext == null) {
-      const reason =
-          'post-quantum message could not be opened: '
-          'not addressed to one of our B-track devices';
-      // Without this the placeholder body reaches the UI as if it were the
-      // message. "This message is encrypted. Use a supported client to read
-      // it." is what a reader sees; "could not decrypt" is what happened,
-      // and only the second one is actionable.
-      state.encryptionError = reason;
-      _onFailure(PqDecryptFailure(stanza.id, reason));
-      return state;
-    }
 
-    // Replace the ciphertext and the placeholder body with the plaintext.
-    // SCE envelopes reinject <content/> children (multi-body / langtrans /
-    // peertrans); plain strings become a single <body/>.
-    final kept = state.stanza.children
-        .where(
-          (c) =>
-              c.tag != 'body' &&
-              !(c.tag == 'encrypted' && c.xmlns == omemo2Xmlns),
-        )
-        .toList();
-    final sceKids = sceContentChildren(plaintext);
-    final injected = sceKids ?? <XMLNode>[MessageBodyData(plaintext).toXML()];
+    // An empty <body/> never becomes a bubble; metadata-only envelopes still
+    // deliver their chat state / markers / receipts / reactions downstream.
+    final content = result.content;
+    final hasBody = content?.body?.isNotEmpty ?? false;
+    final injected = <XMLNode>[
+      for (final el in content?.elements ?? const [])
+        if (el.name.local != 'body' || hasBody)
+          XMLNode.fromString(omemo2SerializeElement(el)),
+    ];
     state.stanza = state.stanza.copyWith(
-      children: <XMLNode>[...injected, ...kept],
+      children: <XMLNode>[...injected, ...outerChildren],
     );
-    // Tells the rest of the pipeline this really was encrypted, which is what
-    // keeps an unreadable copy of our own message from being reported as a
-    // failed delivery.
     state.encrypted = true;
     return state;
   }
 }
+
+/// Live 1:1 stanza (monocles `liveMessage`): not from an archive, not
+/// delayed, not a groupchat.
+bool _isLive(StanzaHandlerData state, Stanza stanza) =>
+    stanza.attributes['type'] != 'groupchat' &&
+    state.extensions.get<MAMData>() == null &&
+    state.extensions.get<DelayedDeliveryData>() == null;
 
 /// Prefer MAM / parsed delay extensions; fall back to a raw `<delay/>` child.
 DateTime? _stanzaTimestamp(StanzaHandlerData state, Stanza stanza) {

@@ -8,7 +8,7 @@
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:omemo_dart/omemo_dart_axolotl.dart';
+import 'package:omemo_dart/omemo_dart.dart';
 import 'package:test/test.dart';
 
 import 'package:resonchat/persistence/omemo_device_store.dart';

@@ -16,9 +16,7 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:omemo_dart/omemo_dart_axolotl.dart';
-
-import 'package:resonchat/persistence/pq_identity_store.dart';
+import 'package:omemo_dart/omemo_dart.dart';
 
 /// Sealed axolotl device blob, stored as a single JSON column.
 class OmemoDeviceStore {
@@ -28,11 +26,7 @@ class OmemoDeviceStore {
     required this.saveSecret,
     required this.deleteSecret,
     FlutterSecureStorage? secureStorage,
-  }) : _secure = secureStorage,
-       pqIdentity = PqIdentityStore(
-         accountId: accountId,
-         storage: secureStorage ?? const FlutterSecureStorage(),
-       );
+  }) : _secure = secureStorage;
 
   /// Stable account id used to isolate the keystore wrapping key.
   final String accountId;
@@ -42,9 +36,6 @@ class OmemoDeviceStore {
   final Future<void> Function() deleteSecret;
 
   final FlutterSecureStorage? _secure;
-
-  /// Display-only ML-DSA-87 half of the hybrid fingerprint (monocles).
-  final PqIdentityStore pqIdentity;
 
   /// Blob format epoch. Bumped / reset intentionally breaks migration: any
   /// sealed row with a different `v` is discarded and a new identity is minted.
@@ -93,8 +84,7 @@ class OmemoDeviceStore {
   /// Drops the sealed A-track blob so the next load forces a new device.
   ///
   /// Used by explicit regenerate (Conversations `axolotlStore.regenerate`),
-  /// not by ordinary reconnect. Does **not** clear [pqIdentity] — that belongs
-  /// to the OMEMO2 stack and is wiped only with a PQ regenerate.
+  /// not by ordinary reconnect. The OMEMO2 stack is untouched.
   Future<void> clear() async {
     await deleteSecret();
   }

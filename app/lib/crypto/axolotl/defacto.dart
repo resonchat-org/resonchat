@@ -8,7 +8,7 @@
 
 import 'dart:convert';
 
-import 'package:omemo_dart/omemo_dart_axolotl.dart';
+import 'package:omemo_dart/omemo_dart.dart';
 import 'package:xml/xml.dart';
 
 /// PEP node carrying Conversations' OMEMO device list.

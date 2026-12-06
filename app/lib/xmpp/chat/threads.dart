@@ -28,10 +28,7 @@ class ThreadData implements StanzaHandlerExtension {
 XMLNode threadNode({required String id, String parent = ''}) {
   return XMLNode(
     tag: 'thread',
-    attributes: {
-      'xmlns': stanzaXmlns,
-      if (parent.isNotEmpty) 'parent': parent,
-    },
+    attributes: {'xmlns': stanzaXmlns, if (parent.isNotEmpty) 'parent': parent},
     text: id,
   );
 }

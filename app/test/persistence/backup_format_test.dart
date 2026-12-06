@@ -705,6 +705,8 @@ BackupRow _messageRow(
   'reply_to': ''.cell,
   'reply_body': ''.cell,
   'reply_author': ''.cell,
+  'thread_id': ''.cell,
+  'thread_parent': ''.cell,
   'edited_at': null,
   'media_url': ''.cell,
   'media_mime': ''.cell,

@@ -82,16 +82,9 @@ class SecurityViewModel
     }
     final device = await om.getDevice();
     final id = await device.deviceId;
-    final hybridFromTrack = await session.xmpp.bTrack?.hybridFingerprint();
-    List<int>? omemo2Ik;
-    final bDev = session.xmpp.bTrack?.device;
-    if (bDev != null) {
-      omemo2Ik = await bDev.identityPublicSerialized();
-    }
     final fps = await loadOwnFingerprints(
       legacyDevice: device,
-      pqStore: store.pqIdentity,
-      omemo2IkSerialized: omemo2Ik,
+      hybrid: session.xmpp.bTrack?.hybridFingerprint,
     );
     final chat = await session.db.getChat(_peerBare);
     final isGroup = chat?.isGroup ?? false;
@@ -114,9 +107,7 @@ class SecurityViewModel
     state = SecurityUiState(
       deviceId: id,
       isGroup: isGroup,
-      hybridFingerprint: (hybridFromTrack?.isNotEmpty ?? false)
-          ? hybridFromTrack
-          : (fps.hybrid.isEmpty ? null : fps.hybrid),
+      hybridFingerprint: fps.hybrid.isEmpty ? null : fps.hybrid,
       legacyFingerprint: fps.legacy,
       peerRows: const [],
       peerLoading: true,

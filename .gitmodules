@@ -10,3 +10,7 @@
 [submodule "vendor/materialyoucolor"]
 	path = vendor/materialyoucolor
 	url = https://github.com/resonchat-org/materialyoucolor
+[submodule "vendor/pq-omemo-2"]
+	path = vendor/pq-omemo-2
+	url = https://github.com/resonchat-org/pq-omemo-2
+	branch = dart

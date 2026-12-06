@@ -13,29 +13,30 @@
 // These check what actually reaches the stanza.
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
+import 'package:omemo_pq/omemo_pq.dart' as pqo;
 
 import 'package:resonchat/crypto/dual/track.dart';
-import 'package:resonchat/crypto/omemo2/message_codec.dart';
-import 'package:resonchat/crypto/omemo2/protocol.dart';
 import 'package:resonchat/xmpp/encryption/eme.dart';
 import 'package:resonchat/xmpp/encryption/pq_stanza.dart';
 
-PqEncryptedMessage _payload({int senderDeviceId = 1}) {
-  return PqEncryptedMessage(
-    senderDeviceId: senderDeviceId,
-    recipients: [
-      Omemo2KeysForJid(
-        jid: 'bob@example.org',
-        keys: [PqKeyEntry(recipientDeviceId: 2, ciphertext: 'd3JhcA==')],
-      ),
-    ],
-    payload: 'Y2lwaGVydGV4dA==',
-    commit: base64Encode(List<int>.filled(64, 1)),
+pqo.Omemo2EncryptedMessage _payload({int sid = 1}) {
+  return pqo.Omemo2EncryptedMessage(
+    sid: sid,
+    keysByJid: {
+      'bob@example.org': [
+        pqo.Omemo2Key(rid: 2, data: utf8.encode('wrap'), kex: false),
+      ],
+    },
+    payload: utf8.encode('ciphertext'),
+    commit: Uint8List(64)..fillRange(0, 64, 1),
   );
 }
+
+const _eme = EmeData(Track.pq, name: pqo.omemo2EmeName);
 
 void main() {
   group('pqSendingCallback', () {
@@ -43,20 +44,35 @@ void main() {
       // The regression this whole file is about.
       final nodes = pqSendingCallback(
         TypedMap<StanzaHandlerExtension>.fromList([
-          MessageBodyData('fallback text'),
-          const EmeData(Track.pq, name: 'OMEMO-PQ'),
+          const MessageBodyData('fallback text'),
+          _eme,
           PqEncryptedData(_payload()),
         ]),
       );
 
       final xml = nodes.map((n) => n.toXml()).join();
-      expect(xml, contains(pomemoXmlns));
-      // XMLNode copies the parent's xmlns onto each child, so the open tag is
-      // `<payload xmlns='...'>`, not a bare `<payload>`.
-      expect(xml, contains('>Y2lwaGVydGV4dA==</payload>'));
+      expect(xml, contains(pqo.omemo2Xmlns));
+      expect(xml, contains(base64Encode(utf8.encode('ciphertext'))));
       // The declaration travels with it: without it a receiver has no way to
       // tell which track the blob belongs to.
-      expect(xml, contains(emePomemo0));
+      expect(xml, contains(pqo.omemo2EmeName));
+    });
+
+    test('carries the monocles store hint', () {
+      final nodes = pqSendingCallback(
+        TypedMap<StanzaHandlerExtension>.fromList([
+          _eme,
+          PqEncryptedData(_payload()),
+        ]),
+      );
+      expect(
+        nodes.where(
+          (n) => n.tag == 'store' && n.xmlns == messageProcessingHintsXmlns,
+        ),
+        hasLength(1),
+      );
+      expect(nodes.first.tag, 'encrypted');
+      expect(nodes.last.tag, 'encryption');
     });
 
     test('leaves a message with no B-track payload alone', () {
@@ -65,25 +81,12 @@ void main() {
       expect(
         pqSendingCallback(
           TypedMap<StanzaHandlerExtension>.fromList([
-            MessageBodyData('hello'),
-            MessageIdData('m1'),
+            const MessageBodyData('hello'),
+            const MessageIdData('m1'),
           ]),
         ),
         isEmpty,
       );
-    });
-
-    test('the ciphertext is not the last thing in the message', () {
-      // Ordering is cosmetic in XMPP, but a reader that bails on the first
-      // unreadable element must meet the declaration before the blob.
-      final nodes = pqSendingCallback(
-        TypedMap<StanzaHandlerExtension>.fromList([
-          const EmeData(Track.pq, name: 'OMEMO-PQ'),
-          PqEncryptedData(_payload()),
-        ]),
-      );
-      expect(nodes.first.tag, 'encryption');
-      expect(nodes.last.tag, 'encrypted');
     });
 
     test('the sender device id survives serialisation', () {
@@ -91,10 +94,10 @@ void main() {
       // it turns every inbound PQ message into "cannot decrypt".
       final nodes = pqSendingCallback(
         TypedMap<StanzaHandlerExtension>.fromList([
-          PqEncryptedData(_payload(senderDeviceId: 4242)),
+          PqEncryptedData(_payload(sid: 4242)),
         ]),
       );
-      expect(nodes.single.toXml(), contains('4242'));
+      expect(nodes.first.toXml(), contains("sid='4242'"));
     });
   });
 
@@ -104,16 +107,17 @@ void main() {
       // above are both describing a format nobody speaks.
       final nodes = pqSendingCallback(
         TypedMap<StanzaHandlerExtension>.fromList([
-          const EmeData(Track.pq),
-          PqEncryptedData(_payload(senderDeviceId: 7)),
+          _eme,
+          PqEncryptedData(_payload(sid: 7)),
         ]),
       );
       final stanza = Stanza.message(children: nodes);
       final parsed = extractPqPayload(stanza);
 
       expect(parsed, isNotNull);
-      expect(parsed!.senderDeviceId, 7);
-      expect(parsed.payload, 'Y2lwaGVydGV4dA==');
+      expect(parsed!.sid, 7);
+      expect(parsed.payload, utf8.encode('ciphertext'));
+      expect(parsed.keysByJid['bob@example.org']!.single.rid, 2);
     });
 
     test('an A-track OMEMO message is not mistaken for a B-track one', () {
@@ -130,7 +134,7 @@ void main() {
 
     test('a plaintext message yields nothing rather than throwing', () {
       final stanza = Stanza.message(
-        children: [MessageBodyData('just text').toXML()],
+        children: [const MessageBodyData('just text').toXML()],
       );
       expect(extractPqPayload(stanza), isNull);
     });
@@ -139,24 +143,26 @@ void main() {
   group('classic OMEMO must not wrap PQ', () {
     // monocles: ENCRYPTION_AXOLOTL vs ENCRYPTION_AXOLOTL_OMEMO2 are separate
     // branches. If axolotl wraps a PQ stanza it encrypts the fallback body
-    // and the peer only ever decrypts to "Use a supported client…".
+    // and the peer only ever decrypts to the fallback text.
     test('a PQ stanza already carries monocles encrypted', () {
       final nodes = pqSendingCallback(
         TypedMap<StanzaHandlerExtension>.fromList([
-          MessageBodyData(encryptedBodyFallback),
-          const EmeData(Track.pq, name: 'OMEMO-PQ'),
+          _eme,
           PqEncryptedData(_payload()),
         ]),
       );
       final stanza = Stanza.message(
-        children: [MessageBodyData(encryptedBodyFallback).toXML(), ...nodes],
+        children: [
+          const MessageBodyData(pqo.omemo2FallbackBody).toXML(),
+          ...nodes,
+        ],
       );
       expect(
-        stanza.firstTag('encrypted', xmlns: omemo2Xmlns),
+        stanza.firstTag('encrypted', xmlns: pqo.omemo2Xmlns),
         isNotNull,
         reason: 'send hook skips classic encrypt when this is present',
       );
-      expect(stanza.firstTag('body')?.innerText(), encryptedBodyFallback);
+      expect(stanza.firstTag('body')?.innerText(), pqo.omemo2FallbackBody);
     });
   });
 }
