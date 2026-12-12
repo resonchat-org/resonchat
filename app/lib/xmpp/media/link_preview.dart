@@ -33,6 +33,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:resonchat/xmpp/preview_text.dart';
+
 /// How many links in one message are considered for a preview at all.
 ///
 /// Three is roughly what a bubble can carry without pushing the message itself
@@ -833,10 +835,9 @@ class LinkPreviewPolicy {
     required LinkPreview preview,
     bool fromCodeSpan = false,
   }) {
-    if (context.blocked) return PreviewDisplay.none;
-    if (context.undecryptable) return PreviewDisplay.none;
-    if (!previewsEnabled) return PreviewDisplay.none;
-    if (!isFetchableUrl(preview.url)) return PreviewDisplay.none;
+    if (mayFetchPreview(context: context, preview: preview) is PreviewRefused) {
+      return PreviewDisplay.none;
+    }
     if (fromCodeSpan) return PreviewDisplay.onDemand;
     // The body never mentioned this address, so a picture drawn under it is a
     // picture of something the sender chose and the message did not.
@@ -914,21 +915,13 @@ Future<LinkPreview?> loadPreview({
       PreviewDisplay.inline) {
     return null;
   }
-  // Pattern-matched rather than cast: `mayFetch` returns the sealed base, and
-  // the only way to reach the fetcher with the address it approved is to hold
-  // the `PreviewAllowed` itself. Passing a `PreviewVerdict` and letting the
-  // fetcher read `.url` off it would put the address on the base class, which
-  // is exactly the widening that lets a caller fetch something it was not
-  // approved for.
-  return switch (policy.mayFetch(context: context, url: preview.url)) {
-    // The whole `PreviewAllowed`, not the url it carries: handing the fetcher a
-    // bare string would mean the approval is checked once and then thrown away,
-    // so the fetcher would be free to fetch anything it liked with it.
-    PreviewAllowed allowed => (await fetcher.fetch(
-      allowed,
-    )).withFallback(preview),
-    PreviewRefused() => null,
-  };
+  final approval = policy.mayFetchPreview(context: context, preview: preview);
+  if (approval is! PreviewAllowed) return null;
+  try {
+    return preview.withFallback(await fetcher.fetch(approval));
+  } on Exception {
+    return null;
+  }
 }
 
 /// Whether [url] is an address this client will fetch at all.
@@ -1218,6 +1211,5 @@ String? _shortenToNull(String? text, int max) {
 String _cap(String? text, int max) {
   final trimmed = _trimToNull(text);
   if (trimmed == null) return '';
-  if (trimmed.length <= max) return trimmed;
-  return '${trimmed.substring(0, max - 1).trimRight()}…';
+  return truncatePreview(trimmed, max);
 }

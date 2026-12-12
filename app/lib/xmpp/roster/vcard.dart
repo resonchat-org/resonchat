@@ -251,7 +251,7 @@ class VCard {
   /// visible.
   final String? birthday;
 
-  /// `NOTE` — free text, newlines preserved.
+  /// `DESC` — free text, newlines preserved.
   final String? note;
 
   /// `PHOTO`, inline only. See [VCardPhoto].
@@ -369,7 +369,7 @@ String _capitalise(int rune) {
 String? sanitiseVCardLine(String? raw, {int maxLength = maxVCardNameLength}) =>
     _sanitise(raw, maxLength: maxLength, keepNewlines: false);
 
-/// Cleans free text that is allowed to be more than one line (`NOTE`).
+/// Cleans free text that is allowed to be more than one line (`DESC`).
 ///
 /// Same rules as [sanitiseVCardLine], with two differences: line breaks are
 /// kept, because a note that arrives as one line is a note nobody can read, and
@@ -600,29 +600,8 @@ bool _isDigitRune(int r) {
 /// picking it out here is the only reason this function has to know about
 /// element names at all.
 ///
-/// ## Strict about what it accepts, lenient about what it rejects
-///
-/// Strict on values: unknown elements are ignored rather than treated as
-/// fields, a `BINVAL` that is not base64 is dropped rather than stored, and a
-/// photo that is not an image is dropped rather than decoded. Strictness here
-/// is free, because a wrong value costs one field.
-///
-/// Lenient everywhere a strict reading would cost the whole card: a property
-/// name in the wrong case, an `N` with three components instead of five, a
-/// duplicate `FN`, markup inside a value, a `vCard` in the wrong namespace, an
-/// element from a namespace we have never heard of, a card with nothing in it
-/// at all. None of those throw, and none of them discard the `FN` sitting next
-/// to them. This data comes from a client we do not control and it ends up
-/// rendered in our UI, so the cost of a throw is somebody's profile page
-/// failing to open over a stray capital letter, and the cost of leniency is at
-/// worst one slightly odd string in one list row.
-///
-/// The one place leniency stops is a property's *parameters*. `<TYPE>`,
-/// `<PREF>` and `<ENCODING>` are children of the property that carries them,
-/// so reading a value as "all the text underneath" would concatenate them into
-/// the value: a card with `<TEL><TYPE>pref</TYPE>+441234</TEL>` would put the
-/// phone number through as "pref+441234". [\_ownText] is why that does not
-/// happen.
+/// Read only the designated value of structured fields. Sibling parameters
+/// such as PREF and VOICE must never become part of a phone number.
 VCard? parseVCard(XmlElement element) {
   final card = _findCard(element);
   if (card == null) return null;
@@ -630,13 +609,13 @@ VCard? parseVCard(XmlElement element) {
     formattedName: _preferredText(card, 'FN'),
     structuredName: _structuredName(_firstNamed(card, 'N')),
     nickname: _preferredText(card, 'NICKNAME'),
-    organisation: _preferredText(card, 'ORG'),
+    organisation: _preferredText(card, 'ORG', valueTag: 'ORGNAME'),
     jobTitle: _preferredText(card, 'TITLE'),
     role: _preferredText(card, 'ROLE'),
     url: _preferredText(card, 'URL'),
     address: _address(_firstNamed(card, 'ADR')),
-    phone: _preferredText(card, 'TEL'),
-    email: _preferredText(card, 'EMAIL'),
+    phone: _preferredText(card, 'TEL', valueTag: 'NUMBER'),
+    email: _preferredText(card, 'EMAIL', valueTag: 'USERID'),
     birthday: _preferredText(card, 'BDAY'),
     // `maxVCardTextLength`, not the name default: a note is prose and a name is a
     // label, and the module defines a wider cap for exactly this field. Passing
@@ -644,7 +623,7 @@ VCard? parseVCard(XmlElement element) {
     // that existed, was exported, was tested against, and reached no caller.
     note: _preferredText(
       card,
-      'NOTE',
+      'DESC',
       maxLength: maxVCardTextLength,
       keepNewlines: true,
     ),
@@ -667,19 +646,15 @@ VCard? parseVCardResponse(String xml) {
 
 XmlElement? _findCard(XmlElement element) {
   // Case-insensitive: RFC 2426 §2.1 makes property names case-insensitive,
-  // `vCard` is what the spec says, and a fair number of servers and gateways
-  // send `vcard`. Not checking the namespace at all is the same leniency one
-  // step further — a server that rewrites the declaration is more common than
-  // one that sends something else under the same name.
-  if (element.name.local.toUpperCase() == 'VCARD') return element;
-  for (final descendant in element.findAllElements('*', namespace: '*')) {
-    if (descendant.name.local.toUpperCase() == 'VCARD') return descendant;
+  if (element.name.local == 'vCard' &&
+      element.namespaceUri == vCardTempNamespace) {
+    return element;
   }
-  return null;
+  return element.getElement('vCard', namespace: vCardTempNamespace);
 }
 
 Iterable<XmlElement> _childrenNamed(XmlElement parent, String wanted) =>
-    parent.childElements.where((e) => e.name.local.toUpperCase() == wanted);
+    parent.findElements(wanted, namespace: vCardTempNamespace);
 
 XmlElement? _firstNamed(XmlElement parent, String wanted) {
   for (final el in _childrenNamed(parent, wanted)) {
@@ -718,18 +693,7 @@ XmlElement? _preferredElement(XmlElement parent, String wanted) {
   return _firstNamed(parent, wanted);
 }
 
-bool _markedPreferred(XmlElement el) {
-  for (final child in el.childElements) {
-    final tag = child.name.local.toUpperCase();
-    if (tag == 'PREF') return true;
-    // vCard 2.1 marked preference on the TYPE value rather than a child
-    // element, and clients still emit it that way.
-    if (tag == 'TYPE' && _ownText(child).trim().toLowerCase() == 'pref') {
-      return true;
-    }
-  }
-  return false;
-}
+bool _markedPreferred(XmlElement el) => _firstNamed(el, 'PREF') != null;
 
 /// The best usable value among the repeatable [wanted] properties of [parent].
 ///
@@ -740,27 +704,25 @@ bool _markedPreferred(XmlElement el) {
 String? _preferredText(
   XmlElement parent,
   String wanted, {
+  String? valueTag,
   int maxLength = maxVCardNameLength,
   bool keepNewlines = false,
 }) {
-  final matches = _childrenNamed(parent, wanted).toList();
-  for (final el in matches.where(_markedPreferred)) {
+  String? first;
+  for (final el in _childrenNamed(parent, wanted)) {
+    if (first != null && !_markedPreferred(el)) continue;
+    final value = valueTag == null ? el : _firstNamed(el, valueTag);
+    if (value == null) continue;
     final text = _sanitise(
-      _ownText(el),
+      _ownText(value),
       maxLength: maxLength,
       keepNewlines: keepNewlines,
     );
-    if (text != null) return text;
+    if (text == null) continue;
+    if (_markedPreferred(el)) return text;
+    first ??= text;
   }
-  for (final el in matches) {
-    final text = _sanitise(
-      _ownText(el),
-      maxLength: maxLength,
-      keepNewlines: keepNewlines,
-    );
-    if (text != null) return text;
-  }
-  return null;
+  return first;
 }
 
 String? _childText(XmlElement parent, String wanted) {
@@ -785,14 +747,12 @@ PostalAddress? _address(XmlElement? el) {
   if (el == null) return null;
   final address = PostalAddress(
     poBox: _childText(el, 'POBOX'),
-    // `EXTADD` is the RFC 2426 spelling; `EXTENDED` is what some exporters
-    // emit and it costs nothing to read both.
-    extended: _childText(el, 'EXTADD') ?? _childText(el, 'EXTENDED'),
+    extended: _childText(el, 'EXTADD'),
     street: _childText(el, 'STREET'),
     locality: _childText(el, 'LOCALITY'),
     region: _childText(el, 'REGION'),
-    postalCode: _childText(el, 'POSTCODE'),
-    country: _childText(el, 'COUNTRY'),
+    postalCode: _childText(el, 'PCODE'),
+    country: _childText(el, 'CTRY'),
   );
   return address.isEmpty ? null : address;
 }

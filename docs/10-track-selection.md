@@ -26,7 +26,7 @@
 
 ## 3. 选择的作用域
 
-- **全局默认**：设置项，默认 `OM`（标准）。存于 `Meta` 表，`key='global_track'`。
+- **全局默认**为 `OM`（标准 OMEMO），所有账号共享。
 - **会话覆盖**：`chats.track_override`（`TEXT`，`''` 表示继承全局）。优先级高于全局默认。
 
 新会话继承全局默认。群聊遵循同一套规则（房间侧另有 `muc.dart` 解析入口）。
@@ -35,15 +35,15 @@
 
 ### 4.1 全局默认
 
-`Meta`：`key='global_track'`，`value` 为 `Track.storageToken`（如 `standard` / `pq` / `none`）。读写见 `providers.dart`。
+`PrefsDatabase` 在 `prefs` 表中以 `global_track` 为键，存储 `Track.stored` 的值（`OM`、`O2` 或 `NO`）。普通聊天和自动回复都通过 `globalTrack()` 读取，缺失或无效时使用 `OM`。
 
 ### 4.2 会话覆盖
 
-`chats.track_override`：空串继承全局；非空为该会话选定轨。
+`chats.track_override` 为空串时继承全局设置。设置或清除会话覆盖时，`setTrackOverride()` 在同一事务中重置该会话的明文确认状态。
 
 ### 4.3 消息的实际轨道
 
-`messages.enc_mode` 存**实际发出或入站识别到的**轨道，词表经 `EncModeToken`：`pq` / `standard` / `none` / `error`（亦接受历史别名 `pqOmemo`、`standardOmemo` 等解析）。
+`messages.enc_mode` 通过 `EncModeToken` 记录实际轨道（`OM`、`O2` 或 `NO`）或错误状态（`error`）。加密消息可以附带当时的指纹信任状态，例如 `OM:verified`。
 
 | 方向 | 规则 |
 |---|---|
@@ -160,7 +160,7 @@ desired = pq
 | 6 | 能力变化只提示、不改设置 |
 | 7 | 无加密的确认状态按会话记忆 |
 | 8 | 选定 O2/OM 但有设备不支持 → 阻断直至用户改选 |
-| 9 | `Meta` `global_track` + `chats.track_override` 读写往返 |
+| 9 | 全局偏好 `global_track` 和会话覆盖 `chats.track_override` 读写往返 |
 
 覆盖见 `app/test/crypto/track_*.dart` 等。
 

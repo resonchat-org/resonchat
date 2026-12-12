@@ -81,9 +81,6 @@ jobs:
           workspaces: vendor/pq-omemo-2/dart/rust -> target
           key: android-${{ matrix.abi }}
 
-      - name: Generate submodule code
-        run: ./scripts/generate_submodule_code.sh
-
       - name: Resolve app dependencies
         working-directory: app
         run: flutter pub get
@@ -146,9 +143,6 @@ jobs:
         with:
           workspaces: vendor/pq-omemo-2/dart/rust -> target
           key: linux
-
-      - name: Generate submodule code
-        run: ./scripts/generate_submodule_code.sh
 
       - name: Resolve app dependencies
         working-directory: app
@@ -221,10 +215,6 @@ jobs:
           workspaces: vendor/pq-omemo-2/dart/rust -> target
           key: windows
 
-      - name: Generate submodule code
-        shell: bash
-        run: ./scripts/generate_submodule_code.sh
-
       - name: Resolve app dependencies
         working-directory: app
         run: flutter pub get
@@ -287,9 +277,6 @@ jobs:
           workspaces: vendor/pq-omemo-2/dart/rust -> target
           key: macos-${{ matrix.artifact }}
 
-      - name: Generate submodule code
-        run: ./scripts/generate_submodule_code.sh
-
       - name: Resolve app dependencies
         working-directory: app
         run: flutter pub get
@@ -345,9 +332,6 @@ jobs:
           workspaces: vendor/pq-omemo-2/dart/rust -> target
           key: wasm32
 
-      - name: Generate submodule code
-        run: ./scripts/generate_submodule_code.sh
-
       - name: Resolve app dependencies
         working-directory: app
         run: flutter pub get
@@ -364,7 +348,8 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           test -f app/build/web/index.html
-          test -f app/build/web/pkg/omemo_pq_frb_bg.wasm
+          test -s app/build/web/pkg/omemo_pq_frb.js
+          test -s app/build/web/pkg/omemo_pq_frb_bg.wasm
           tar -C app/build/web -czf "dist/resonchat-${TAG}-wasm.tar.gz" .
           ls -lh "dist/resonchat-${TAG}-wasm.tar.gz"
 

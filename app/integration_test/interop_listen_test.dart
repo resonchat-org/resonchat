@@ -47,7 +47,6 @@ void main() {
         jid: jid,
         password: password,
         rosterState: DriftRosterStateManager(db),
-        reconnect: false,
       );
       // ignore: avoid_print
       print('connected=$ok ${xmpp.lastFailure ?? ''}');

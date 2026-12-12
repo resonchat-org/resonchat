@@ -407,24 +407,13 @@ StickerPackUri? parsePackUri(String raw) {
     final bare = decodedAuthority.split('/').first;
     if (!_looksLikePublisher(bare)) return null;
 
-    var fields = query.split(';');
-    if (fields.isEmpty) return null;
-    var action = fields.first.toLowerCase();
-    fields = fields.sublist(1);
-    // `?query;pubsub;…` is the older XEP-0084 spelling of `?pubsub;…`. Both are
-    // in the wild and the difference is not a distinction worth refusing a
-    // packet over.
-    if (action == 'query') {
-      if (fields.isEmpty) return null;
-      action = fields.first.toLowerCase();
-      fields = fields.sublist(1);
-    }
-    if (action != 'pubsub') return null;
+    final fields = query.split(';');
+    if (fields.first.toLowerCase() != 'pubsub') return null;
 
     String? rawNode;
     String? rawItem;
     String? rawAction;
-    for (final part in fields) {
+    for (final part in fields.skip(1)) {
       final equals = part.indexOf('=');
       if (equals <= 0) continue;
       final key = part.substring(0, equals).toLowerCase();

@@ -10,7 +10,6 @@ import 'dart:math' show min;
 import 'dart:typed_data';
 
 import 'package:logging/logging.dart';
-import 'package:moxlib/moxlib.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:omemo_dart/omemo_dart.dart' as axolotl;
 import 'package:omemo_pq/omemo_pq.dart' as pqo;
@@ -107,9 +106,6 @@ class MessageTrace {
 /// The peer's typing state (XEP-0085).
 enum TypingState { inactive, composing, paused }
 
-/// Delivery status of an outgoing message (M1/M2).
-enum DeliveryStatus { pending, delivered }
-
 /// A delivery receipt for a message we sent (XEP-0184).
 class DeliveryReceipt {
   const DeliveryReceipt({required this.from, required this.stanzaId});
@@ -139,10 +135,6 @@ class TypingNotification {
 /// Connection lifecycle state surfaced to the UI.
 enum XmppConnectionState { disconnected, connecting, connected }
 
-/// Whether an outgoing stanza should be OMEMO-encrypted. M1 default is
-/// plaintext; the chat UI flips this per conversation (M2/M4).
-typedef ShouldEncrypt = Future<bool> Function(JID to);
-
 /// What a send on a chosen track actually did.
 ///
 /// [track] is the track that went out, never the one that was asked for.
@@ -169,16 +161,14 @@ class SendOutcome {
 
 class XmppService {
   XmppService({
-    ShouldEncrypt? shouldEncrypt,
     this.deviceStore,
     this.bTrack,
     this.fingerprintTrust,
     this.accountDb,
     this.connectivityManager,
-  }) : _shouldEncrypt = shouldEncrypt ?? ((_) async => false);
+  });
 
   final Logger _log = Logger('XmppService');
-  ShouldEncrypt _shouldEncrypt;
 
   /// Where our OMEMO device keys are persisted. When null the device is
   /// generated fresh each launch (development fallback only).
@@ -299,14 +289,6 @@ class XmppService {
   final _vcardAvatarUpdates = StreamController<String>.broadcast();
   Stream<String> get vcardAvatarUpdates => _vcardAvatarUpdates.stream;
 
-  /// Stanzas that carried a reaction broadcast (XEP-0444).
-  ///
-  /// A separate stream from [inbound] because a reaction is not a message: it
-  /// must update a bubble somewhere else in the transcript and must never be
-  /// stored as one.
-  Stream<InboundMessage> get reactions => _reactions.stream;
-  final _reactions = StreamController<InboundMessage>.broadcast();
-
   XmppConnectionState _state = XmppConnectionState.disconnected;
 
   /// XEP-0199. XMPP's own ping, used only as a liveness probe by
@@ -332,39 +314,21 @@ class XmppService {
   Completer<void>? _streamReady;
   bool _streamLossReported = false;
 
-  /// Overrides the automatic per-chat decision. Set by the settings UI.
-  set shouldEncrypt(ShouldEncrypt fn) => _shouldEncrypt = fn;
-
-  /// Consulted by [autoShouldEncrypt]; null means "derive from the
-  /// capability service".
-  ShouldEncrypt? _encryptOverride;
-
-  set encryptOverride(ShouldEncrypt? fn) => _encryptOverride = fn;
-
-  /// True when stanzas to [to] should be encrypted: either the user
-  /// forced it, or the capability service says at least the standard
-  /// track is safe for every recipient device.
-  ///
-  /// This is what moxxmpp's OmemoManager asks before wrapping a stanza,
-  /// so a wrong `false` leaks plaintext while a wrong `true` produces
-  /// unreadable ciphertext. We deliberately only return true when we are
-  /// *sure* (docs/01 §7 invariant 1).
-  Future<bool> autoShouldEncrypt(JID to) async {
-    final override = _encryptOverride;
-    if (override != null) return override(to);
-    final caps = _capabilities == null
-        ? null
-        : await _capabilities!.forChat(to);
+  Future<bool> _shouldEncrypt(JID to) async {
+    final caps = await _capabilities?.forChat(to);
     if (caps == null || !caps.reliable) return false;
     return caps.mode != EncMode.none;
   }
 
   /// Capabilities for [to], or null when they could not be established.
-  Future<ChatCapabilities?> capabilitiesFor(JID to) async {
+  Future<ChatCapabilities?> capabilitiesFor(
+    JID to, {
+    Track? requiredTrack,
+  }) async {
     final caps = _capabilities;
     if (caps == null) return null;
     try {
-      return await caps.forChat(to);
+      return await caps.forChat(to, requiredTrack: requiredTrack);
     } catch (e) {
       // A capability lookup that throws is indistinguishable, for our
       // purposes, from one that found nothing. Letting it escape would take
@@ -425,7 +389,7 @@ class XmppService {
     // even when the user had explicitly chosen the clear, and a lookup stuck
     // on a dying connection could keep it waiting indefinitely.
     if (track != Track.none) {
-      final caps = await capabilitiesFor(to);
+      final caps = await capabilitiesFor(to, requiredTrack: track);
       final resolution = resolveTrack(requested: track, capabilities: caps);
       if (!resolution.canSend) {
         _log.info(
@@ -632,7 +596,7 @@ class XmppService {
         blocked: TrackBlocked.unreachableDevices,
       );
     }
-    final caps = await capabilitiesFor(to);
+    final caps = await capabilitiesFor(to, requiredTrack: Track.standard);
     final resolution = resolveTrack(
       requested: Track.standard,
       capabilities: caps,
@@ -659,6 +623,7 @@ class XmppService {
         // information on its own.
         LastMessageCorrectionData(targetId),
       ]),
+      forceEncryption: true,
       type: 'chat',
     );
     return SendOutcome(stanzaId: id, track: Track.standard);
@@ -1726,7 +1691,10 @@ class XmppService {
   Future<TrackBlocked?> _roomPqBlockReason(List<String> memberJids) async {
     if (!bTrackReady) return TrackBlocked.pqUnavailable;
     for (final jid in memberJids) {
-      final caps = await capabilitiesFor(JID.fromString(jid));
+      final caps = await capabilitiesFor(
+        JID.fromString(jid),
+        requiredTrack: Track.pq,
+      );
       if (caps == null || !caps.pqReliable) return TrackBlocked.unknownPeers;
       if (caps.pqDevices.isEmpty) return TrackBlocked.pqUnavailable;
     }
@@ -2030,7 +1998,7 @@ class XmppService {
   Stream<BlocklistChange> get blocklistChanges => _blocklistChanges.stream;
   final _blocklistChanges = StreamController<BlocklistChange>.broadcast();
 
-  /// Attaches the capability resolver so [autoShouldEncrypt] works.
+  /// Attaches the capability resolver used by [_shouldEncrypt].
   void attachCapabilities(CapabilityService service) {
     _capabilities = service;
     // The PQ resolver must consume the same cache/refresh path; never let it
@@ -2253,7 +2221,6 @@ class XmppService {
     String? host,
     int? port,
     BaseRosterStateManager? rosterState,
-    bool reconnect = true,
   }) async {
     await disconnect();
     final connectEpoch = ++_connectionEpoch;
@@ -2270,28 +2237,15 @@ class XmppService {
     _moxxOmemo = OmemoManager(
       // Lazy: an OMEMO event can arrive before the device is created.
       () => _omemoOrCreate(),
-      // Only chat *bodies* are encrypted. Typing notifications (XEP-0085),
-      // receipt requests alone, etc. must stay clear: wrapping them as
-      // empty OMEMO key-transport makes Conversations show a second
-      // "could not decrypt" bubble beside the real message.
-      //
-      // Also ignore non-message stanzas: letting the hook run for every
-      // outgoing IQ made capability resolution cascade unbounded and starve
-      // login.
-      // monocles: ENCRYPTION_AXOLOTL vs ENCRYPTION_AXOLOTL_OMEMO2 are
-      // mutually exclusive send paths. A stanza that already carries
-      // `<encrypted xmlns='urn:monocles:omemo-pq:1'/>` must not be wrapped
-      // again by classic OMEMO — that re-encrypts the fallback body and the
-      // peer only ever reads "Use a supported client…".
+      // Skip IQs to avoid recursive capability queries. Encrypting bodyless
+      // notifications creates empty messages in Conversations. PQ messages
+      // already carry ciphertext and must keep their fallback body in clear.
       (toJid, stanza) async =>
           stanza.tag == 'message' &&
           stanza.firstTag('body') != null &&
           stanza.firstTag('encrypted', xmlns: pqo.omemo2Xmlns) == null &&
           await _shouldEncrypt(toJid),
     );
-    // Default to the capability-driven decision so encryption turns on by
-    // itself once both sides support OMEMO.
-    _shouldEncrypt = autoShouldEncrypt;
     // Held as a local so the manager can read the blocked list through a
     // closure, and so it survives `disconnect()` — a block is a property of the
     // account, not of the session.
@@ -2553,10 +2507,6 @@ class XmppService {
       if (identical(_streamReady, ready)) _streamReady = null;
       if (!ready.isCompleted) ready.complete();
     }
-    // [reconnect] kept for API compat with callers; controller ignores it.
-    if (!reconnect && ok) {
-      // Headless tools that pass reconnect:false still get a live session.
-    }
     _log.info('connect($jid): $ok');
     return ok;
   }
@@ -2591,16 +2541,13 @@ class XmppService {
     }());
   }
 
-  /// Carbons + PEP after a fresh bind. Skipped on SM resume.
+  /// Each connection has fresh local carbons and discovery managers.
+  /// Only the existing PEP subscriptions survive a resumed stream unchanged.
   Future<void> _afterStreamReady({
     required bool resumed,
     required int epoch,
   }) async {
     if (epoch != _connectionEpoch) return;
-    if (resumed) {
-      _log.info('stream resumed; skipping carbons/MAM/PEP bootstrap');
-      return;
-    }
     // Carbons, the MAM disco probe and the own-PEP subscribes do not depend on
     // each other. Start all before awaiting any, and bound each one so a
     // single silent PEP IQ cannot delay the MAM probe's result.
@@ -2623,14 +2570,15 @@ class XmppService {
           return false;
         },
       ),
-      _subscribeOwnPep().timeout(
-        connectDiscoTimeout,
-        onTimeout: () {
-          _log.warning(
-            'own PEP subscribe timed out after ${connectDiscoTimeout.inSeconds}s',
-          );
-        },
-      ),
+      if (!resumed)
+        _subscribeOwnPep().timeout(
+          connectDiscoTimeout,
+          onTimeout: () {
+            _log.warning(
+              'own PEP subscribe timed out after ${connectDiscoTimeout.inSeconds}s',
+            );
+          },
+        ),
     ]);
     if (epoch != _connectionEpoch) return;
     _carbonsEnabled = results[0] as bool;
@@ -3332,20 +3280,6 @@ class XmppService {
     ];
   }
 
-  /// Trust snapshot for an *inbound* peer message (lowest active trust).
-  ///
-  /// Outgoing rows must use [EncModeToken.forOutgoing] — Gajim always
-  /// records VERIFIED on send, and does not rewrite bubbles when trust
-  /// later changes.
-  Future<EncModeToken> encModeForPeer(String bareJid, Track track) async {
-    if (track == Track.none) return EncModeToken.none;
-    final trust = await fingerprintTrust?.aggregateActiveTrust(
-      JID.fromString(bareJid).toBare().toString(),
-      omemo2: track == Track.pq,
-    );
-    return EncModeToken.of(track, trust: trust);
-  }
-
   /// Set Gajim-style trust for one peer fingerprint.
   ///
   /// Does not rewrite historical `messages.enc_mode` (Gajim keeps the
@@ -3503,20 +3437,8 @@ class XmppService {
   Future<int> replenishPrekeys({int target = 20}) async {
     final om = _omemo;
     if (om == null) return 0;
-    final ids = await om.replenishPreKeys(target);
-    final added = ids.length;
-    if (added > 0) {
-      // Keep the local copy in sync with what peers can now fetch.
-      await deviceStore?.save(await om.getDevice());
-    }
-    return added;
-  }
-
-  /// Number of one-time prekeys still available locally.
-  Future<int> availablePrekeyCount() async {
-    final om = _omemo;
-    if (om == null) return 0;
-    return (await om.getDevice()).store.preKeyStore.store.length;
+    // The manager commits the new pool through commitDevice under its lock.
+    return (await om.replenishPreKeys(target)).length;
   }
 
   /// Creates and publishes our B-track (PQ) device.
@@ -3581,7 +3503,8 @@ class XmppService {
     // incoming 1:1 message, the counterpart for a carbon of our own message.
     final own = myJid?.toLowerCase();
     final String? expectedTo;
-    if (stanza.attributes['type'] == 'groupchat') {
+    final isGroup = stanza.attributes['type'] == 'groupchat';
+    if (isGroup) {
       expectedTo = JID.fromString(stanza.from!).toBare().toString();
     } else if (senderBare.toLowerCase() == own) {
       final to = stanza.to;
@@ -3596,6 +3519,8 @@ class XmppService {
         expectedTo: expectedTo,
         stanzaTimestamp: stanzaTimestamp,
         live: live,
+        privateNonAnonymousRoom:
+            isGroup && (_privateNonAnonymous[expectedTo] ?? false),
       );
       final content = result.content;
       if (content == null) return const PqIncomingResult.ignore();
@@ -3766,9 +3691,8 @@ class XmppService {
   /// Adding a second one from this side would either duplicate the element
   /// or, worse, claim encryption on a message that went out in plaintext.
   ///
-  /// The caller has already established that the standard track is reachable
-  /// for every recipient device, which is also what tells moxxmpp's
-  /// `shouldEncrypt` hook to wrap this stanza.
+  /// The caller has selected the standard track. A later change to the
+  /// capability cache must never turn this into a plaintext send.
   Future<String?> sendOmemoMessage(
     JID to,
     String body, {
@@ -3802,6 +3726,7 @@ class XmppService {
           const MessageDeliveryReceiptData(true),
         if (sendReadReceipts) const MarkableData(true),
       ]),
+      forceEncryption: true,
       type: 'chat',
     );
     return id;
@@ -4042,12 +3967,6 @@ class XmppService {
         'socket close timed out after ${_socketCloseTimeout.inSeconds}s',
       );
     } catch (e, st) {
-      // moxxmpp's graceful close writes `</stream:stream>` before closing the
-      // socket. When the peer has already gone, that write throws
-      // `StateError: StreamSink is closed` — an Error, not an Exception, so it
-      // escaped the socket wrapper's own guard. Letting it escape here aborted
-      // AccountSession.dispose before the database was closed and left the
-      // account half torn down.
       _log.warning('socket close failed (already gone): $e', e, st);
     }
   }
@@ -4235,10 +4154,8 @@ class XmppService {
       return;
     }
     if (event is StanzaSendingCancelledEvent) {
-      // A pre-send handler refused to encrypt the stanza: nothing left the
-      // client. MessageManager.sendMessage is unawaitable, so without this
-      // the send path reports success and the bubble keeps a tick for a
-      // message no device ever received.
+      // A pre-send handler or the transport rejected the message. The
+      // unawaited message sender needs this event to update delivery state.
       final stanza = event.data.stanza;
       final id = stanza.id;
       final to = stanza.to;
@@ -4346,7 +4263,6 @@ class XmppService {
       );
       if (inbound == null) return;
       _inbound.add(inbound);
-      if (inbound.reactions != null) _reactions.add(inbound);
     } else if (event is ChatMarkerEvent) {
       // XEP-0333: <received/> is delivery; <displayed/> is read
       // (Conversations DisplayedManager / delivery path).

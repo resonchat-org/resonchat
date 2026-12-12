@@ -74,7 +74,7 @@ class RoomProfileResult {
 class RoomProfilePage extends ConsumerStatefulWidget {
   const RoomProfilePage({super.key, required this.chatJid});
 
-  /// [ChatRef.key] (or legacy bare JID), same as [ProfilePage.chatJid].
+  /// [ChatRef.key], same as [ProfilePage.chatJid].
   final String chatJid;
 
   @override

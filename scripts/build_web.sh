@@ -21,7 +21,6 @@ APP="$(cd "$HERE/../app" && pwd)"
 TOOL="$APP/tool"
 cd "$APP"
 
-FORCE=0
 PREPARE_ONLY=0
 USE_WASM=1
 FLUTTER_ARGS=()
@@ -36,7 +35,6 @@ for arg in "$@"; do
   case "$arg" in
     --) PASSTHROUGH=1 ;;
     --force)
-      FORCE=1
       PREPARE_ARGS+=(--force)
       ;;
     --prepare-only) PREPARE_ONLY=1 ;;

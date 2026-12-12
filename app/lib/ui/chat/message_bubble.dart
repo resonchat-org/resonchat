@@ -142,9 +142,6 @@ class MessageBubble extends StatelessWidget {
     required this.side,
     this.senderName,
     this.senderColor,
-    this.delivered = false,
-    this.displayed = false,
-    this.failed = false,
     this.sendStatus = MessageSendStatus.received,
     this.encMode = EncModeToken.none,
     this.reactions = const [],
@@ -296,16 +293,6 @@ class MessageBubble extends StatelessWidget {
   /// Shown above the bubble in group chats, tinted per sender.
   final String? senderName;
   final Color? senderColor;
-
-  /// True once a delivery receipt arrived (XEP-0184).
-  ///
-  /// Prefer [sendStatus] for new UI; kept for callers that have not migrated.
-  final bool delivered;
-
-  /// True once a read marker arrived (XEP-0333 `<displayed/>`).
-  final bool displayed;
-
-  final bool failed;
 
   /// Opens the message menu for this bubble. [Rect] is the bubble in global
   /// coordinates, so the card opens beside the message rather than in the
@@ -511,9 +498,6 @@ class MessageBubble extends StatelessWidget {
                         _MetaRow(
                           time: time,
                           sendStatus: sendStatus,
-                          delivered: delivered,
-                          displayed: displayed,
-                          failed: failed,
                           mine: mine,
                           encMode: encMode,
                         ),
@@ -957,18 +941,12 @@ class _MetaRow extends StatelessWidget {
   const _MetaRow({
     required this.time,
     required this.sendStatus,
-    required this.delivered,
-    required this.displayed,
-    required this.failed,
     required this.mine,
     required this.encMode,
   });
 
   final DateTime time;
   final int sendStatus;
-  final bool delivered;
-  final bool displayed;
-  final bool failed;
   final bool mine;
   final EncModeToken encMode;
 
@@ -981,21 +959,9 @@ class _MetaRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tg = context.appColors;
-    // Prefer [sendStatus] (Conversations STATUS_*); fall back to legacy flags.
-    final status = sendStatus != MessageSendStatus.received || !mine
-        ? sendStatus
-        : MessageSendStatus.fromLegacy(
-            incoming: !mine,
-            delivered: delivered,
-            displayed: displayed,
-            deliveryError: failed ? 'err' : '',
-          );
-    final isFailed = failed || status == MessageSendStatus.sendFailed;
-    // A read marker implies the message was delivered. The ring shows read.
-    final isDelivered =
-        status == MessageSendStatus.sendReceived ||
-        status == MessageSendStatus.sendDisplayed ||
-        delivered;
+    final status = sendStatus;
+    final isFailed = status == MessageSendStatus.sendFailed;
+    final isDelivered = MessageSendStatus.isDelivered(status);
     final ticks = receiptTicks(
       mine: mine,
       failed: isFailed,

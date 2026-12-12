@@ -18,10 +18,7 @@ import 'package:resonchat/persistence/sqlite_guard.dart';
 
 /// Shared preferences DB (`resonchat.sqlite3`). Not an account store.
 Future<QueryExecutor> openPrefsDatabaseConnection() =>
-    _openFile('resonchat.sqlite3', maxReadableVersion: 1);
-
-/// Must match [AppDatabase.schemaVersion] in `database.dart`.
-const int kAccountSchemaVersion = 2;
+    _openFile('resonchat.sqlite3');
 
 /// Per-account DB (`resonchat_<accountId>.sqlite3`). [accountId] is required.
 Future<QueryExecutor> openAccountDatabaseConnection(String accountId) {
@@ -29,10 +26,7 @@ Future<QueryExecutor> openAccountDatabaseConnection(String accountId) {
   if (id.isEmpty) {
     throw ArgumentError.value(accountId, 'accountId', 'must be non-empty');
   }
-  return _openFile(
-    'resonchat_$id.sqlite3',
-    maxReadableVersion: kAccountSchemaVersion,
-  );
+  return _openFile('resonchat_$id.sqlite3');
 }
 
 /// Unlocks [db] with [passphrase] and proves that it worked.
@@ -63,15 +57,11 @@ void applyCipherKey(Database db, List<int> passphrase) {
 }
 
 /// Opens a Drift [QueryExecutor] for one SQLite file on IO platforms.
-Future<QueryExecutor> _openFile(
-  String name, {
-  required int maxReadableVersion,
-}) async {
+Future<QueryExecutor> _openFile(String name) async {
   // Same private directory as the developer log (`~/.local/share/<id>` on
   // Linux). Documents is the user's own files, not the account store.
   final dir = await getApplicationSupportDirectory();
   final file = File(p.join(dir.path, name));
-  await _deleteIncompatible(file, maxReadableVersion: maxReadableVersion);
 
   final passphrase = await _databasePassphrase();
   if (passphrase != null) {
@@ -108,41 +98,6 @@ Future<QueryExecutor> _openFile(
     'The database key is unavailable, so ${file.path} cannot be created. '
     'Not creating an unencrypted database.',
   );
-}
-
-/// Wipe databases from a newer build than this one can read.
-///
-/// Probe failures (SQLCipher vs plain, etc.) are left for the open path.
-Future<void> _deleteIncompatible(
-  File file, {
-  required int maxReadableVersion,
-}) async {
-  if (!await file.exists()) return;
-  try {
-    final passphrase = await _databasePassphrase();
-    final probe = sqlite3.open(file.path);
-    var version = 0;
-    try {
-      if (passphrase != null) {
-        probe.execute("PRAGMA key = \"x'${_hex(passphrase)}'\";");
-        probe.select('SELECT count(*) FROM sqlite_master;');
-      }
-      final row = probe.select('PRAGMA user_version;');
-      version = row.isEmpty ? 0 : (row.first.values.first as int?) ?? 0;
-    } finally {
-      probe.close();
-    }
-    // 0 = fresh file before Drift migrates. version <= max = open (or wipe
-    // by reinstall when this build reset schemaVersion downward).
-    if (version == 0 || version <= maxReadableVersion) return;
-    await file.delete();
-    debugPrint(
-      'Deleted forward-incompatible DB ${file.path} (user_version=$version, '
-      'maxReadable=$maxReadableVersion)',
-    );
-  } catch (e) {
-    debugPrint('DB probe skipped for ${file.path}: $e');
-  }
 }
 
 String _hex(List<int> bytes) =>

@@ -214,14 +214,3 @@ bool omemoBundleLooksSane(AxolotlBundle b) {
 /// whole. Conversations skips such devices and delivers to the rest; so do we
 /// (see `DualTrackManager.getOmemoBundle`).
 bool omemoBundleUsable(AxolotlBundle b) => b.isUsable;
-
-/// Legacy aliases kept for call sites that still use the old names.
-String stripKeyTypeByte(String b64) {
-  final bytes = base64Decode(b64);
-  if (bytes.length == 33 && bytes.first == keyTypePrefix) {
-    return base64Encode(bytes.sublist(1));
-  }
-  return b64;
-}
-
-String addKeyTypeByte(String b64) => ensureKeyTypeByte(b64);

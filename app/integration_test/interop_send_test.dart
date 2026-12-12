@@ -45,11 +45,7 @@ void main() {
 
     final xmpp = XmppService();
     try {
-      final ok = await xmpp.connect(
-        jid: jid,
-        password: password,
-        reconnect: false,
-      );
+      final ok = await xmpp.connect(jid: jid, password: password);
       // ignore: avoid_print
       print('connected=$ok ${xmpp.lastFailure ?? ''}');
       expect(ok, isTrue);

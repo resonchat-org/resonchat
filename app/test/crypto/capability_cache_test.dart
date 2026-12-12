@@ -12,6 +12,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/crypto/dual/dual_track_manager.dart';
+import 'package:resonchat/crypto/dual/track.dart';
+import 'package:resonchat/crypto/dual/track_resolver.dart';
+import 'package:resonchat/xmpp/connection.dart';
 import 'package:resonchat/xmpp/encryption/capabilities.dart';
 
 /// Thrown by the fake tracks() so we can count resolution attempts.
@@ -94,34 +97,67 @@ void main() {
     expect(resolves, 2, reason: 'failures must not be cached');
   });
 
-  test('a zero TTL disables caching', () async {
-    final service = build(ttl: Duration.zero);
+  test('a zero TTL disables reuse of a successful lookup', () async {
+    final service = CapabilityService(
+      tracks: () => _FakeTracks(
+        devices: const {7},
+        readable: true,
+        onResolve: () => resolves++,
+      ),
+      ourDeviceId: () async => 100,
+      ttl: Duration.zero,
+    );
     final jid = JID.fromString('bob@example.org');
-
-    await expectLater(service.forChat(jid), throwsA(isA<_Boom>()));
-    await expectLater(service.forChat(jid), throwsA(isA<_Boom>()));
+    await service.forChat(jid);
+    await service.forChat(jid);
     expect(resolves, 2);
   });
 
-  test('concurrent lookups for one chat resolve only once', () async {
-    final service = build();
-    final jid = JID.fromString('bob@example.org');
-
-    // Fire three lookups without awaiting between them: the in-flight
-    // de-duplication should collapse them into a single resolution.
-    final futures = [
-      service.forChat(jid).catchError((Object _) => throw const _Boom()),
-      service.forChat(jid).catchError((Object _) => throw const _Boom()),
-      service.forChat(jid).catchError((Object _) => throw const _Boom()),
-    ];
-    await Future.wait(futures).catchError((Object _) => <ChatCapabilities>[]);
-
-    expect(
-      resolves,
-      1,
-      reason: 'concurrent lookups must share one in-flight resolution',
+  test('concurrent full and bare JIDs share one lookup', () async {
+    final service = CapabilityService(
+      tracks: () => _FakeTracks(
+        devices: const {7},
+        readable: true,
+        onResolve: () => resolves++,
+      ),
+      ourDeviceId: () async => 100,
     );
+    final results = await Future.wait([
+      for (final suffix in ['', '/phone', '/web'])
+        service.forChat(JID.fromString('bob@example.org$suffix')),
+    ]);
+    expect(resolves, 1);
+    expect(results.every((caps) => identical(caps, results.first)), isTrue);
   });
+
+  for (final track in [Track.standard, Track.pq]) {
+    test(
+      'retry on ${track.name} refreshes its failed half of a partial snapshot',
+      () async {
+        var recovered = false;
+        final service = CapabilityService(
+          tracks: () => _FakeTracks(
+            devices: const {},
+            readable: recovered || track != Track.standard,
+            pqReadable: recovered || track != Track.pq,
+          ),
+          ourDeviceId: () async => 100,
+        );
+        final xmpp = XmppService()..attachCapabilities(service);
+        final jid = JID.fromString('bob@example.org');
+        final first = await xmpp.sendOnTrack(jid, 'hello', track: track);
+        expect(first.blocked, TrackBlocked.unknownPeers);
+        recovered = true;
+        final retry = await xmpp.sendOnTrack(jid, 'hello', track: track);
+        expect(
+          retry.blocked,
+          track == Track.standard
+              ? TrackBlocked.unreachableDevices
+              : TrackBlocked.pqUnavailable,
+        );
+      },
+    );
+  }
 
   test('an unreadable snapshot is not reused', () async {
     // A lookup that finishes but could read nothing is the timeout path, and it

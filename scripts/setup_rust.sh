@@ -30,13 +30,16 @@ WEB=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --android)
-      shift
-      case "${1:-all}" in
+      case "${2:-}" in
+        ''|--*) abi=all ;;
+        *) abi="$2"; shift ;;
+      esac
+      case "$abi" in
         arm|arm64) TARGETS+=(aarch64-linux-android) ;;
         x86|x64|x86_64) TARGETS+=(x86_64-linux-android) ;;
         all) TARGETS+=(aarch64-linux-android x86_64-linux-android) ;;
         *)
-          echo "error: unknown --android ${1} (want arm|x86|all)" >&2
+          echo "error: unknown --android $abi (want arm|x86|all)" >&2
           exit 1
           ;;
       esac
@@ -79,7 +82,7 @@ fi
 if [[ "$WEB" -eq 1 ]]; then
   if [[ "$(wasm-pack --version 2>/dev/null)" != "wasm-pack $WASM_PACK_VERSION" ]]; then
     echo "==> cargo install wasm-pack $WASM_PACK_VERSION"
-    cargo install wasm-pack --locked --version "$WASM_PACK_VERSION"
+    rustup run "$TOOLCHAIN" cargo install wasm-pack --locked --version "$WASM_PACK_VERSION"
   fi
   echo "==> $(wasm-pack --version)"
 fi
@@ -93,4 +96,4 @@ protoc not found. Install it, or point PROTOC at the binary:
 HINT
   exit 1
 fi
-echo "==> protoc $(${PROTOC:-protoc} --version)"
+echo "==> protoc $("${PROTOC:-protoc}" --version)"

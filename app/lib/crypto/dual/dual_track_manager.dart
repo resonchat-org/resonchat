@@ -7,7 +7,6 @@
 import 'dart:async';
 
 import 'package:logging/logging.dart';
-import 'package:moxlib/moxlib.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:omemo_dart/omemo_dart.dart' show AxolotlBundle;
 import 'package:omemo_pq/omemo_pq.dart'
@@ -22,20 +21,10 @@ import 'package:xml/xml.dart';
 
 import 'package:resonchat/crypto/axolotl/defacto.dart';
 import 'package:resonchat/crypto/dual/bounded.dart';
-import 'package:resonchat/crypto/dual/negotiation.dart';
 
 final Logger _log = Logger('DualTrackManager');
 
-/// How many device bundles are fetched at once.
-///
-/// **Three, and the number was found the hard way.** Eight was the first value,
-/// on the reasoning that eight concurrent IQs is unremarkable. Against a real
-/// server under real load it was not: the socket was aborted mid-resolution
-/// (`SocketException ... abort, errno = 103`). A dropped socket turns every
-/// in-flight capability read into a failure, so the cost of a burst was not
-/// latency — it was `caps.reliable == false` and the standard track resolving to
-/// something weaker. Three keeps the round-trips few enough to finish before a
-/// busy server gives up on us.
+/// Larger bursts have caused socket aborts and lost capability responses.
 const int kBundleFetchConcurrency = 3;
 
 /// How long one B-track bundle fetch may take before that device is treated
@@ -77,43 +66,9 @@ class DualTrackManager {
   final OmemoManager aTrack;
   final PubSubManager Function() pubsubOf;
 
-  /// Device ids in [jid]'s standard OMEMO list whose bundle actually
-  /// fetches.
-  ///
-  /// The de-facto node is tried first, then the XEP-0384 spec node; a
-  /// device that lists itself but serves nothing usable is excluded,
-  /// because encrypting to it would produce a message nobody can read.
-  Future<Set<int>> getOmemoCapableDevices(JID jid) async {
-    // `resolveOmemoDevices` already returns exactly this set: the ids whose
-    // bundle actually fetched. This used to call `fetchOmemoDeviceIds`, which
-    // throws that answer away and returns the raw list, and then fetch every
-    // bundle again — serially. So the work the concurrency work had just
-    // parallelised was discarded and redone one round-trip at a time, and the
-    // result was the same set. `fetchOmemoDeviceIds` still exists for callers
-    // that genuinely want the raw list.
-    return (await resolveOmemoDevices(jid)).devices;
-  }
-
-  /// Raw device ids from [jid]'s OMEMO device list, whichever dialect it
-  /// published — no bundle reachability filter.
-  ///
-  /// Matches Conversations' `IqParser.deviceIds`: the PEP list as advertised,
-  /// including ids whose bundles we cannot fetch right now. Filtering those
-  /// out before a merge-publish would drop live second devices from the list.
-  ///
-  /// Unions every dialect for *reads* (capability / encrypt). Own-list
-  /// *publishes* must not use this union — see [publishOmemoBundle].
-  Future<Set<int>> fetchOmemoDeviceIds(JID jid) async {
-    final listed = <int>{};
-    for (final node in [omemoDefactoDevicesNode, ...omemoSpecDevicesNodes]) {
-      listed.addAll(await fetchOmemoDeviceIdsFromNode(jid, node));
-    }
-    return listed;
-  }
-
   /// Device ids on one PEP dialect node only (Conversations reads a single
   /// node before `publishOwnDeviceId`).
-  Future<Set<int>> fetchOmemoDeviceIdsFromNode(JID jid, String node) async {
+  Future<Set<int>> _fetchOmemoDeviceIdsFromNode(JID jid, String node) async {
     final pm = pubsubOf();
     final listed = <int>{};
     final items = await pm.getItems(jid, node);
@@ -447,7 +402,7 @@ class DualTrackManager {
   /// Conversations `publishOwnDeviceIdIfNeeded` — classic device list only.
   Future<bool> publishOwnOmemoDeviceIdIfNeeded(JID bareJid, int ourId) async {
     for (final node in [omemoDefactoDevicesNode, ...omemoSpecDevicesNodes]) {
-      final ids = await fetchOmemoDeviceIdsFromNode(bareJid, node);
+      final ids = await _fetchOmemoDeviceIdsFromNode(bareJid, node);
       if (!ids.contains(ourId)) {
         final ok = await publishOwnOmemoDeviceId(bareJid, ourId);
         if (ok) await notePublishedOmemoDevice(ourId);
@@ -465,7 +420,7 @@ class DualTrackManager {
     final ours = await publishedOmemoDeviceIds();
     var listOk = false;
     for (final node in [omemoDefactoDevicesNode, ...omemoSpecDevicesNodes]) {
-      final ids = await fetchOmemoDeviceIdsFromNode(bareJid, node);
+      final ids = await _fetchOmemoDeviceIdsFromNode(bareJid, node);
       ids.removeWhere((id) => id != ourId && ours.contains(id));
       ids.add(ourId);
       final listResult = await pm.publish(
@@ -664,35 +619,6 @@ class DualTrackManager {
       (id) => !remote.preKeysEncoded.containsKey(id),
     );
     return !hasUnpublished;
-  }
-
-  /// Outbound-track decision for one chat. See [decideEncMode].
-  Future<EncMode> decideMode({
-    required Set<int> allDevices,
-    required Set<int> omemoCapable,
-    required JID Function(int deviceId) ownerOf,
-  }) async {
-    final pqCapable = <int>{};
-    final byOwner = <String, List<int>>{};
-    for (final d in allDevices) {
-      final owner = ownerOf(d).toBare().toString();
-      (byOwner[owner] ??= []).add(d);
-    }
-    // Concurrent across owners for the same reason: each call is itself a
-    // fan-out, and serialising the owners makes the total a sum of them.
-    await forEachBounded(byOwner.entries, kBundleFetchConcurrency, (
-      entry,
-    ) async {
-      final listed = await fetchPqDeviceIds(JID.fromString(entry.key));
-      pqCapable.addAll(listed.devices);
-    });
-    // No ∩ with [allDevices]: B-track ids are independent of the classic set
-    // (monocles keeps separate maps). decideEncMode ignores extras.
-    return decideEncMode(
-      allDevices: allDevices,
-      pqCapable: pqCapable,
-      omemoCapable: omemoCapable,
-    );
   }
 }
 

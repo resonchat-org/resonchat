@@ -64,10 +64,10 @@ void main() {
 
     try {
       // --- connect both ---------------------------------------------------
-      final okA = await a.connect(jid: jidA, password: passA, reconnect: false);
+      final okA = await a.connect(jid: jidA, password: passA);
       check('A connected to $jidA', okA, '${a.lastFailure ?? ''}');
       expect(okA, isTrue);
-      final okB = await b.connect(jid: jidB, password: passB, reconnect: false);
+      final okB = await b.connect(jid: jidB, password: passB);
       check('B connected to $jidB', okB, '${b.lastFailure ?? ''}');
       expect(okB, isTrue);
 

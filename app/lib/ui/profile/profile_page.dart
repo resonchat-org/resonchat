@@ -30,7 +30,7 @@ import 'package:resonchat/xmpp/roster/local_nickname.dart';
 class ProfilePage extends ConsumerWidget {
   const ProfilePage({super.key, required this.chatJid});
 
-  /// [ChatRef.key] (or legacy bare JID).
+  /// [ChatRef.key].
   final String chatJid;
 
   @override

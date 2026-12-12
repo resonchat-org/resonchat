@@ -5,7 +5,7 @@
 //
 // A message's label must reflect the track it *actually* used, never the one
 // that was merely intended. Keeping that rule in one place is what stops the
-// worst possible outcome: a bubble marked `PO` that was actually sent as
+// worst possible outcome: a bubble marked `O2` that was actually sent as
 // standard OMEMO, or worse, as plaintext.
 //
 // See docs/10-track-selection.md.
@@ -20,9 +20,7 @@ import 'package:resonchat/l10n/generated/app_localizations.dart';
 
 /// Which track a message used.
 ///
-/// The [name] of each value is the token stored in `messages.enc_mode`; the
-/// constructor arguments are what the user sees. Keeping the storage token
-/// separate from the display text means neither can drift into the other.
+/// [stored] is shared by messages, chat overrides and the global default.
 enum Track {
   /// Plaintext. Anyone with access to the server's storage can read it.
   none(label: 'NO', icon: Icons.close),
@@ -117,17 +115,17 @@ enum Track {
   /// safe default is the standard track rather than plaintext: silently
   /// downgrading a stored choice to "no encryption" would send messages in
   /// the clear because of a typo.
-  static Track? fromStored(String value) => switch (value.toLowerCase()) {
-    'o2' || 'po' || 'pq' || 'pqomemo' || 'omemo2' => Track.pq,
-    'om' || 'standard' || 'standardomemo' => Track.standard,
-    'no' || 'none' => Track.none,
+  static Track? fromStored(String value) => switch (value) {
+    'O2' => Track.pq,
+    'OM' => Track.standard,
+    'NO' => Track.none,
     _ => null,
   };
 }
 
 /// The token stored in `messages.enc_mode`.
 ///
-/// Wire: [Track.stored], optional `:{trust}` (`om:verified`, `o2:blind`, …).
+/// Wire: [Track.stored], optional `:{trust}` (`OM:verified`, `O2:blind`, …).
 /// Bubble text is always NO/OM/O2; [icon] carries trust (Gajim-style).
 class EncModeToken {
   const EncModeToken._(this.track, [this.trust]);
@@ -227,39 +225,17 @@ class EncModeToken {
     return EncModeToken.of(track, trust: FingerprintTrust.verified);
   }
 
-  /// Badge for a stored row. History is not rewritten when trust changes
-  /// (Gajim). Legacy own rows without a trust suffix → Verified.
-  static EncModeToken forBubble(String wire, {required bool incoming}) {
-    final parsed = EncModeToken.parse(wire);
-    if (!incoming &&
-        parsed.track != null &&
-        parsed.track != Track.none &&
-        parsed.trust == null) {
-      return EncModeToken.forOutgoing(parsed.track!);
-    }
-    return parsed;
-  }
-
-  /// Reads a stored value, including every spelling earlier builds wrote.
+  /// Reads the stored track and its optional trust snapshot.
   static EncModeToken parse(String? value) {
     if (value == null || value.isEmpty) return EncModeToken.none;
-    final raw = value.toLowerCase();
-    if (raw == 'error') return EncModeToken.error;
-
-    FingerprintTrust? trust;
-    var trackPart = raw;
-    final colon = raw.indexOf(':');
-    if (colon > 0) {
-      trackPart = raw.substring(0, colon);
-      trust = FingerprintTrust.parse(raw.substring(colon + 1));
-    }
-
-    final track = switch (trackPart) {
-      'o2' || 'po' || 'pq' || 'pqomemo' || 'omemo2' => Track.pq,
-      'om' || 'standard' || 'standardomemo' => Track.standard,
-      'no' || 'none' => Track.none,
-      _ => null,
-    };
+    if (value == 'error') return EncModeToken.error;
+    final colon = value.indexOf(':');
+    final track = Track.fromStored(
+      colon < 0 ? value : value.substring(0, colon),
+    );
+    final trust = colon < 0
+        ? null
+        : FingerprintTrust.parse(value.substring(colon + 1));
     if (track == null) return EncModeToken.none;
     if (track == Track.none) return EncModeToken.none;
     return EncModeToken.of(track, trust: trust);

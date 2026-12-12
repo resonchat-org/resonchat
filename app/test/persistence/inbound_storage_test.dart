@@ -8,8 +8,6 @@
 // until messages simply never arrive, which is exactly the failure this
 // project hit against conversations.im.
 
-import 'dart:io';
-
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
@@ -20,6 +18,7 @@ import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
 import 'package:resonchat/ui/chats/chats_viewmodel.dart';
 import 'package:resonchat/xmpp/inbound/inbound_message.dart';
+import 'package:resonchat/xmpp/inbound/reaction_update.dart';
 
 void main() {
   group('bare JID normalisation', () {
@@ -51,17 +50,13 @@ void main() {
   });
 
   group('inbound storage is idempotent', () {
-    late Directory dir;
     late AppDatabase db;
-
-    setUp(() async {
-      dir = Directory.systemTemp.createTempSync('resonchat_inbound');
-      db = AppDatabase(NativeDatabase(File('${dir.path}/in.sqlite3')));
+    late MessagesService service;
+    setUp(() {
+      db = AppDatabase(NativeDatabase.memory());
+      service = MessagesService(db);
     });
-    tearDown(() async {
-      await db.close();
-      if (dir.existsSync()) dir.deleteSync(recursive: true);
-    });
+    tearDown(() => db.close());
 
     InboundMessage message({
       required String body,
@@ -123,7 +118,8 @@ void main() {
         await MessagesService(db).storeInbound(
           InboundMessage(
             from: JID.fromString('peer@example.org/phone'),
-            body: '',
+            body: 'unreadable payload',
+            mediaUrl: 'https://example.org/file',
             stanzaId: 's2',
             encryptionError: 'no session',
           ),
@@ -131,6 +127,7 @@ void main() {
         final rows = await db.watchMessages('peer@example.org').first;
         expect(rows.single.body, isEmpty);
         expect(rows.single.encMode, 'error');
+        expect(rows.single.mediaUrl, isEmpty);
       },
     );
 
@@ -180,7 +177,7 @@ void main() {
       });
     });
 
-    test('a message with no stanza id is still stored exactly once', () async {
+    test('messages without ids cannot be deduplicated', () async {
       await MessagesService(db)
           .storeInbound(message(body: 'x', stanzaId: null));
       await MessagesService(db)
@@ -188,8 +185,7 @@ void main() {
       // Without an id we cannot deduplicate, so the second copy is kept —
       // but the first must not be lost, which is the part that matters.
       final rows = await db.watchMessages('peer@example.org').first;
-      expect(rows, isNotEmpty);
-      expect(rows.first.body, 'x');
+      expect(rows.map((m) => m.body), ['x', 'x']);
     });
 
     test('the archived timestamp is preserved when present', () async {
@@ -211,6 +207,152 @@ void main() {
       InboundTranslation(lang: 'fr', text: 'bonjour', sourceLang: 'en'),
       InboundTranslation(lang: 'de', text: 'hallo', sourceLang: 'en'),
     ];
+
+    const peer = 'peer@example.org';
+    const other = 'other@example.org';
+    InboundMessage event(
+      String chat, {
+      String? corrects,
+      String? retracts,
+      String? roomId,
+      String? originId,
+    }) => InboundMessage(
+      from: JID.fromString('$chat/phone'),
+      body: corrects == null ? 'before' : 'after',
+      stanzaId: 'shared',
+      originId: originId,
+      corrects: corrects,
+      retracts: retracts,
+      roomStanzaId: roomId,
+      type: roomId == null ? 'chat' : 'groupchat',
+      translations: both,
+    );
+
+    test(
+      'an edit invalidates translations only in the target conversation',
+      () async {
+        await service.storeInbound(event(peer));
+        await service.storeInbound(event(other));
+        expect(
+          await service.storeInbound(event(peer, corrects: 'shared')),
+          InboundResult.silent,
+        );
+        expect((await db.watchMessages(peer).first).single.body, 'after');
+        expect((await db.watchMessages(other).first).single.body, 'before');
+        expect(await db.watchMessageTranslations(peer).first, isEmpty);
+        expect(await db.watchMessageTranslations(other).first, hasLength(2));
+      },
+    );
+
+    test('only the intended chat can consume a pending edit', () async {
+      expect(
+        await service.storeInbound(event(peer, corrects: 'shared')),
+        InboundResult.silent,
+      );
+      await service.storeInbound(event(other));
+      await service.storeInbound(event(peer));
+      expect((await db.watchMessages(other).first).single.body, 'before');
+      expect((await db.watchMessages(peer).first).single.body, 'after');
+    });
+
+    test(
+      'room ids are scoped to the room even for moderation metadata',
+      () async {
+        for (final chat in [peer, other]) {
+          await service.storeInbound(event(chat, roomId: 'room-id'));
+        }
+        await service.storeInbound(
+          event(peer, retracts: 'room-id', roomId: 'new'),
+        );
+        await service.storeInbound(
+          InboundMessage(
+            from: JID.fromString(peer),
+            type: 'groupchat',
+            body: '',
+            stanzaId: 'mod',
+            retracts: 'room-id',
+            moderatedBy: 'moderator',
+            moderationReason: 'spam',
+          ),
+        );
+        final first = (await db.watchMessages(peer).first).single;
+        expect(first.retracted, isTrue);
+        expect(first.retractedBy, 'moderator');
+        expect(first.retractedReason, 'spam');
+        final second = (await db.watchMessages(other).first).single;
+        expect(second.retracted, isFalse);
+        expect(second.retractedBy, isEmpty);
+        expect(second.retractedReason, isEmpty);
+        expect(await db.watchMessageTranslations(other).first, hasLength(2));
+      },
+    );
+
+    test(
+      'direct retractions cannot reach a matching id in another chat',
+      () async {
+        await service.storeInbound(event(peer));
+        await service.storeInbound(event(other));
+        expect(
+          await service.storeInbound(event(peer, retracts: 'shared')),
+          InboundResult.silent,
+        );
+        expect((await db.watchMessages(peer).first).single.retracted, isTrue);
+        expect((await db.watchMessages(other).first).single.retracted, isFalse);
+      },
+    );
+
+    test(
+      'an empty origin id still allows deduplication by stanza id',
+      () async {
+        await service.storeInbound(event(peer, originId: ''));
+        await service.storeInbound(event(peer, originId: ''));
+        expect((await db.watchMessages(peer).first).single.stanzaId, 'shared');
+      },
+    );
+
+    test(
+      'an address used as a stanza id cannot suppress later messages',
+      () async {
+        await service.storeInbound(
+          message(body: 'first', stanzaId: '$peer/phone'),
+        );
+        await service.storeInbound(message(body: 'second', stanzaId: 'later'));
+        expect(await db.watchMessages(peer).first, hasLength(2));
+      },
+    );
+
+    test('concurrent delivery of the same message stores one row', () async {
+      final results = await Future.wait([
+        for (var i = 0; i < 3; i++) service.storeInbound(event(peer)),
+      ]);
+      expect(
+        results,
+        unorderedEquals([
+          InboundResult.incoming,
+          InboundResult.silent,
+          InboundResult.silent,
+        ]),
+      );
+      expect(await db.watchMessages(peer).first, hasLength(1));
+    });
+
+    test('a reaction is metadata and cannot create an empty message', () async {
+      final result = await service.storeInbound(
+        InboundMessage(
+          from: JID.fromString(peer),
+          body: '',
+          stanzaId: 'event',
+          reactions: const ReactionUpdate(
+            targetId: 'shared',
+            reactor: peer,
+            emojis: ['👍'],
+          ),
+        ),
+      );
+      expect(await db.watchMessages(peer).first, isEmpty);
+      expect(result, InboundResult.silent);
+      expect((await db.allReactions(peer, 'shared')).single.emoji, '👍');
+    });
 
     test('an incoming message stores every translation', () async {
       await MessagesService(db).storeInbound(
@@ -302,6 +444,7 @@ void main() {
           ),
           ownBare: 'me@example.org',
         );
+        expect(await db.getChat('me@example.org'), isNull);
         final messages = await db.watchMessages('peer@example.org').first;
         expect(messages, hasLength(1));
         final rows = await db

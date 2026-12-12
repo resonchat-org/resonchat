@@ -1,7 +1,6 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
@@ -100,9 +99,53 @@ void main() {
     expect(await store.mayEncryptTo('alice@example.org', 'bb'), isFalse);
   });
 
-  test('normalize strips whitespace and case', () {
-    expect(FingerprintTrustStore.normalize('Aa Bb'), 'aabb');
+  test('a replacement key cannot inherit verification or reactivate its predecessor', () async {
+    const jid = 'alice@example.org';
+    final old = 'a' * 128;
+    final current = '05${'b' * 64}';
+    blindTrust = false;
+    await store.writeOmemo2Identity(
+      jid,
+      old,
+      deviceId: 42,
+      trust: FingerprintTrust.verified,
+      active: true,
+    );
+    await store.rememberDevice(
+      jid: jid,
+      deviceId: 42,
+      fingerprint: current,
+      omemo2: true,
+    );
+    await store.syncAnnouncedDevices(
+      jid: jid,
+      announcedIds: [42],
+      omemo2: true,
+    );
+    expect(await store.getTrust(jid, current), FingerprintTrust.undecided);
+    expect(await store.mayEncryptToActive(jid, old), isFalse);
+    expect(await store.fingerprintOfDevice(jid, 42, omemo2: true), current);
   });
+
+  test(
+    'concurrent device replacements leave only one active identity',
+    () async {
+      const jid = 'alice@example.org';
+      await Future.wait([
+        for (final key in ['aa', 'bb'])
+          store.rememberDevice(
+            jid: jid,
+            deviceId: 7,
+            fingerprint: key,
+            omemo2: false,
+          ),
+      ]);
+      expect(
+        (await store.identitiesFor(jid)).where((r) => r.active),
+        hasLength(1),
+      );
+    },
+  );
 
   test('syncAnnouncedDevices marks missing ids inactive', () async {
     await store.rememberDevice(
@@ -151,13 +194,11 @@ void main() {
       announcedIds: const [],
       omemo2: false,
     );
-    final classic = await store.identitiesFor(
-      'alice@example.org',
-      omemo2: false,
-    );
-    final pq = await store.identitiesFor('alice@example.org', omemo2: true);
-    expect(classic.single.active, isFalse);
-    expect(pq.single.active, isTrue);
+    final rows = await store.identitiesFor('alice@example.org');
+    expect(rows.map((row) => (row.omemo2, row.active)), [
+      (true, true),
+      (false, false),
+    ]);
   });
 
   test('reactivating stamps lastActivation only when was inactive', () async {
@@ -184,45 +225,13 @@ void main() {
     expect(again.lastActivation, greaterThan(first.lastActivation));
   });
 
-  test('migrates legacy Meta fp_trust / fp_dev keys', () async {
-    await db.setMetaValue('fp_trust:alice@example.org:aabb', 'untrusted');
-    await db.setMetaValue('fp_dev:ax:alice@example.org:9', 'aabb');
-    await db.setMetaValue('fp_dev:pq:alice@example.org:9', 'ccddee');
-
-    expect(
-      await store.getTrust('alice@example.org', 'aabb'),
-      FingerprintTrust.untrusted,
-    );
-    expect(
-      await store.fingerprintOfDevice('alice@example.org', 9, omemo2: false),
-      'aabb',
-    );
-    expect(
-      await store.fingerprintOfDevice('alice@example.org', 9, omemo2: true),
-      'ccddee',
-    );
-    expect(await db.metaValue('fp_store_v2'), '1');
-    expect(await db.metaEntriesWithPrefix('fp_trust:'), isEmpty);
-    expect(await db.metaEntriesWithPrefix('fp_dev:'), isEmpty);
-  });
-
-  test('legacy trusted label rewrites to blind', () async {
-    await db
-        .into(db.omemoIdentities)
-        .insert(
-          OmemoIdentitiesCompanion.insert(
-            bareJid: 'alice@example.org',
-            fingerprint: 'legacy',
-            deviceId: 1,
-            omemo2: false,
-            trust: 'trusted',
-            active: true,
-            lastActivation: const Value(1),
-          ),
-        );
-    expect(
-      await store.getTrust('alice@example.org', 'legacy'),
-      FingerprintTrust.blind,
-    );
+  test('unknown trust labels never authorize encryption', () {
+    for (final label in [null, '', 'trusted', 'other']) {
+      expect(
+        FingerprintTrust.parse(label).allowsEncrypt,
+        isFalse,
+        reason: label,
+      );
+    }
   });
 }

@@ -7,6 +7,7 @@
 
 import 'package:drift/drift.dart';
 
+import 'package:resonchat/crypto/dual/track.dart';
 import 'package:resonchat/persistence/database_connection.dart';
 
 part 'prefs_database.g.dart';
@@ -48,6 +49,16 @@ class PrefsDatabase extends _$PrefsDatabase {
   Future<void> remove(String key) async {
     await (delete(prefs)..where((t) => t.key.equals(key))).go();
   }
+
+  static const _globalTrackKey = 'global_track';
+
+  /// Missing or corrupt settings must never opt the user into plaintext.
+  Future<Track> globalTrack() async =>
+      Track.fromStored(await getString(_globalTrackKey) ?? '') ??
+      Track.standard;
+
+  Future<void> setGlobalTrack(Track track) =>
+      setString(_globalTrackKey, track.stored);
 
   /// SOCKS5 proxy (Conversations Tor / unified socket path).
   Future<bool> socks5ProxyEnabled() async =>

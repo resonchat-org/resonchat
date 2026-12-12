@@ -26,21 +26,6 @@ abstract final class MessageSendStatus {
   /// Peer displayed marker (0333).
   static const int sendDisplayed = 8;
 
-  /// Migrate legacy [delivered]/[displayed]/[deliveryError] flags.
-  static int fromLegacy({
-    required bool incoming,
-    required bool delivered,
-    required bool displayed,
-    required String deliveryError,
-  }) {
-    if (incoming) return received;
-    if (deliveryError.isNotEmpty) return sendFailed;
-    if (displayed) return sendDisplayed;
-    if (delivered) return sendReceived;
-    // Legacy rows were inserted only after a successful socket write.
-    return send;
-  }
-
   /// True while queued locally or still mid-flight (`unsend`).
   ///
   /// [send] is not pending: the stanza is already on the socket. The bubble

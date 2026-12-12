@@ -62,14 +62,19 @@ class AppNetwork {
       return Socket.connect(host, port, timeout: wait);
     }
     final proxyHost = cfg.host.trim().isEmpty ? '127.0.0.1' : cfg.host.trim();
+    final elapsed = Stopwatch()..start();
     final proxy = await Socket.connect(proxyHost, cfg.port, timeout: wait);
     final socks = SocksSocket(proxy);
     try {
-      await socks5Handshake(socks, destination: host, port: port);
+      await socks5Handshake(
+        socks,
+        destination: host,
+        port: port,
+      ).timeout(wait - elapsed.elapsed);
       return socks;
     } catch (e) {
       _log.warning('SOCKS5 CONNECT $host:$port via $proxyHost:${cfg.port}: $e');
-      await socks.close();
+      socks.destroy();
       rethrow;
     }
   }

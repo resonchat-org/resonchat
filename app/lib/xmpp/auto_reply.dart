@@ -205,11 +205,8 @@ Future<void> maybeSendAutoReply({
   if (reply.isEmpty || reply == body) return;
 
   final xmpp = session.xmpp;
-  final override = await session.db.trackOverride(chatJid);
-  final global = Track.fromStored(
-    await appPrefs.getString('global_track') ?? '',
-  );
-  final track = override ?? global ?? Track.standard;
+  final track =
+      await session.db.trackOverride(chatJid) ?? await appPrefs.globalTrack();
   final stanzaId = xmpp.allocateStanzaId();
   await session.messages.insertMessage(
     MessagesCompanion(

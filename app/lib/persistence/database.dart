@@ -9,6 +9,7 @@ import 'package:drift/drift.dart';
 
 import 'package:resonchat/crypto/dual/track.dart';
 import 'package:resonchat/persistence/database_connection.dart';
+import 'package:resonchat/persistence/schema_version.dart';
 import 'package:resonchat/xmpp/chat/peertrans.dart'
     show prefPeertransAdminsOnlyKey;
 import 'package:resonchat/xmpp/chat/sticker_link.dart';
@@ -245,25 +246,13 @@ class Messages extends Table {
   TextColumn get roomStanzaId => text().withDefault(const Constant(''))();
   TextColumn get body => text()();
   DateTimeColumn get timestamp => dateTime().withDefault(currentDateAndTime)();
-  TextColumn get encMode => text().withDefault(const Constant('none'))();
+  TextColumn get encMode => text().withDefault(const Constant('NO'))();
   BoolColumn get incoming => boolean()();
-
-  /// False until a delivery receipt arrives (XEP-0184).
-  ///
-  /// Kept in sync with [sendStatus] for older call sites; prefer [sendStatus].
-  BoolColumn get delivered => boolean().withDefault(const Constant(false))();
-
-  /// True once a chat marker `<displayed/>` arrives (XEP-0333) — read.
-  ///
-  /// Kept in sync with [sendStatus] for older call sites; prefer [sendStatus].
-  /// One-to-one only. A private non-anonymous room records each reader in
-  /// [readBy] instead of flipping this for the first person who reads.
-  BoolColumn get displayed => boolean().withDefault(const Constant(false))();
 
   /// Bare real JIDs that sent `<displayed/>` for this message, JSON array.
   ///
   /// Used in private non-anonymous rooms (Conversations `ReadByMarker`).
-  /// Empty for 1:1, where [displayed] is the whole answer.
+  /// Empty for 1:1, where [sendStatus] records delivery and read markers.
   TextColumn get readBy => text().withDefault(const Constant('[]'))();
 
   /// Conversations `Message.status` ([MessageSendStatus]).
@@ -491,17 +480,18 @@ class PinnedMessages extends Table {
 /// the correction as a message of its own shows the same text twice, once
 /// stale and once correct, which is worse than showing nothing for a moment.
 ///
-/// Held by target id and consumed when the message lands.
+/// Held by conversation and target id and consumed when the message lands.
 class PendingCorrections extends Table {
+  TextColumn get chatJid => text()();
   TextColumn get targetId => text()();
 
   TextColumn get body => text()();
-  TextColumn get encMode => text().withDefault(const Constant('none'))();
+  TextColumn get encMode => text().withDefault(const Constant('NO'))();
   DateTimeColumn get correctedAt =>
       dateTime().withDefault(currentDateAndTime)();
 
   @override
-  Set<Column> get primaryKey => {targetId};
+  Set<Column> get primaryKey => {chatJid, targetId};
 }
 
 /// One emoji reaction by one person on one message (XEP-0444).
@@ -516,6 +506,7 @@ class PendingCorrections extends Table {
 /// archived and replayed, and a reaction keyed on the server id stops matching
 /// after a MAM import.
 class Reactions extends Table {
+  TextColumn get chatJid => text()();
   TextColumn get targetId => text()();
 
   /// The emoji. Not an icon or a code point: reactions cross clients, so the
@@ -529,7 +520,7 @@ class Reactions extends Table {
   DateTimeColumn get reactedAt => dateTime().withDefault(currentDateAndTime)();
 
   @override
-  Set<Column> get primaryKey => {targetId, emoji, reactor};
+  Set<Column> get primaryKey => {chatJid, targetId, emoji, reactor};
 }
 
 /// Single-row table holding the last roster version we saw.
@@ -564,7 +555,6 @@ class OmemoIdentities extends Table {
   BoolColumn get omemo2 => boolean()();
 
   /// Gajim trust wire: `untrusted` / `undecided` / `blind` / `verified`
-  /// (legacy `trusted` is rewritten to `blind` on read).
   TextColumn get trust => text()();
 
   /// Currently present on the peer's announced device list for this stack.
@@ -654,72 +644,28 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  // Keep in sync with [kAccountSchemaVersion] in database_connection_io.dart.
-  int get schemaVersion => 2;
+  int get schemaVersion => accountSchemaVersion;
+
+  // The first generation also used user_version 1. Tag newly created files
+  // with SQLite's application_id so reopening a current v1 preserves data.
+  static const _applicationId = 0x52434854; // RCHT
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onCreate: (m) async => m.createAll(),
-    onUpgrade: (m, from, to) async {
-      if (from < 2) {
-        await m.addColumn(messages, messages.threadId);
-        await m.addColumn(messages, messages.threadParent);
+    onUpgrade: destructiveFallback.onUpgrade,
+    beforeOpen: (details) async {
+      if (!details.wasCreated && !details.hadUpgrade) {
+        final tag = await customSelect('PRAGMA application_id').getSingle();
+        if (tag.read<int>('application_id') == _applicationId) return;
+        await destructiveFallback.onUpgrade(createMigrator(), 1, schemaVersion);
       }
+      await customStatement('PRAGMA application_id = $_applicationId');
     },
   );
 
-  /// True when the user has acknowledged, for this conversation, that
-  /// plaintext is readable by anyone with server access.
-  ///
-  /// Remembered per conversation on purpose. Asking on every single message
-  /// teaches the user that the warning is a formality, and the moment it
-  /// matters — a sensitive message to a contact whose devices all failed —
-  /// they will dismiss it without reading. Asking once per conversation, and
-  /// never when they chose NO deliberately, is the balance.
-  ///
-  /// Cleared when the conversation's track changes away from NO, so returning
-  /// to plaintext asks again.
-  /// Rows updated when marking non-retracted messages with [stanzaId] = [targetId].
-  Future<int> markMessageRetractedByStanzaId(
-    String targetId,
-    MessagesCompanion mark,
-  ) {
-    return (update(messages)..where(
-          (m) => m.stanzaId.equals(targetId) & m.retracted.equals(false),
-        ))
-        .write(mark);
-  }
-
-  /// Rows updated when marking non-retracted messages with [roomStanzaId] = [targetId].
-  Future<int> markMessageRetractedByRoomStanzaId(
-    String targetId,
-    MessagesCompanion mark,
-  ) {
-    return (update(messages)..where(
-          (m) => m.roomStanzaId.equals(targetId) & m.retracted.equals(false),
-        ))
-        .write(mark);
-  }
-
-  /// Fills empty [retractedBy] on messages addressed by [targetId].
-  Future<int> fillRetractedByIfEmpty(String targetId, String nick) {
-    final addressed =
-        messages.stanzaId.equals(targetId) |
-        messages.roomStanzaId.equals(targetId);
-    return (update(messages)
-          ..where((m) => addressed & m.retractedBy.equals('')))
-        .write(MessagesCompanion(retractedBy: Value(nick)));
-  }
-
-  /// Fills empty [retractedReason] on messages addressed by [targetId].
-  Future<int> fillRetractedReasonIfEmpty(String targetId, String text) {
-    final addressed =
-        messages.stanzaId.equals(targetId) |
-        messages.roomStanzaId.equals(targetId);
-    return (update(messages)
-          ..where((m) => addressed & m.retractedReason.equals('')))
-        .write(MessagesCompanion(retractedReason: Value(text)));
-  }
+  /// Update exactly the row resolved in the target conversation.
+  Future<int> updateMessageRow(int id, MessagesCompanion changes) =>
+      (update(messages)..where((m) => m.id.equals(id))).write(changes);
 
   /// True when [chatJid] holds a message addressed by [targetId].
   Future<bool> messageAddressedBy(String chatJid, String targetId) async {
@@ -737,23 +683,9 @@ class AppDatabase extends _$AppDatabase {
     return row != null;
   }
 
-  /// Updates body / editedAt and clears retract for [targetId] by stanza id.
-  Future<int> updateMessageBodyClearingRetract({
-    required String targetId,
-    required String body,
-    required DateTime editedAt,
-  }) {
-    return (update(messages)..where((m) => m.stanzaId.equals(targetId))).write(
-      MessagesCompanion(
-        body: Value(body),
-        editedAt: Value(editedAt),
-        retracted: const Value(false),
-      ),
-    );
-  }
-
   /// Holds a correction until the original message arrives.
   Future<void> upsertPendingCorrection({
+    required String chatJid,
     required String targetId,
     required String body,
     required String encMode,
@@ -761,6 +693,7 @@ class AppDatabase extends _$AppDatabase {
   }) {
     return into(pendingCorrections).insertOnConflictUpdate(
       PendingCorrectionsCompanion.insert(
+        chatJid: chatJid,
         targetId: targetId,
         body: body,
         encMode: Value(encMode),
@@ -773,15 +706,21 @@ class AppDatabase extends _$AppDatabase {
   ///
   /// Exposed because the failure worth testing for is a held correction being
   /// silently dropped, which leaves a permanently stale message on screen.
-  Future<PendingCorrection?> pendingCorrection(String targetId) => (select(
-    pendingCorrections,
-  )..where((p) => p.targetId.equals(targetId))).getSingleOrNull();
+  Future<PendingCorrection?> pendingCorrection(
+    String chatJid,
+    String targetId,
+  ) =>
+      (select(pendingCorrections)..where(
+            (p) => p.chatJid.equals(chatJid) & p.targetId.equals(targetId),
+          ))
+          .getSingleOrNull();
 
   /// Drops a held correction, once it has been applied.
-  Future<void> clearPendingCorrection(String targetId) async {
-    await (delete(
-      pendingCorrections,
-    )..where((p) => p.targetId.equals(targetId))).go();
+  Future<void> clearPendingCorrection(String chatJid, String targetId) async {
+    await (delete(pendingCorrections)..where(
+          (p) => p.chatJid.equals(chatJid) & p.targetId.equals(targetId),
+        ))
+        .go();
   }
 
   /// Records one reactor's full set of emojis on [targetId].
@@ -791,13 +730,17 @@ class AppDatabase extends _$AppDatabase {
   /// reaction back" work. Merging would leave the old row behind forever and
   /// the sender would keep showing a reaction its owner withdrew.
   Future<void> setReactions({
+    required String chatJid,
     required String targetId,
     required String reactor,
     required List<String> emojis,
   }) async {
     await transaction(() async {
       await (delete(reactions)..where(
-            (r) => r.targetId.equals(targetId) & r.reactor.equals(reactor),
+            (r) =>
+                r.chatJid.equals(chatJid) &
+                r.targetId.equals(targetId) &
+                r.reactor.equals(reactor),
           ))
           .go();
       // Two identical rows in one broadcast are a client bug or a replayed
@@ -805,6 +748,7 @@ class AppDatabase extends _$AppDatabase {
       for (final emoji in emojis.toSet()) {
         await into(reactions).insert(
           ReactionsCompanion.insert(
+            chatJid: chatJid,
             targetId: targetId,
             emoji: emoji,
             reactor: reactor,
@@ -823,10 +767,16 @@ class AppDatabase extends _$AppDatabase {
   /// Sorted by count so the common reaction leads, which is the order every
   /// other client uses and the one a user reads fastest.
   Future<List<({String emoji, Set<String> reactors, bool mine})>>
-  reactionGroups(String targetId, {required String myJid}) async {
+  reactionGroups(
+    String chatJid,
+    String targetId, {
+    required String myJid,
+  }) async {
     final rows =
         await (select(reactions)
-              ..where((r) => r.targetId.equals(targetId))
+              ..where(
+                (r) => r.chatJid.equals(chatJid) & r.targetId.equals(targetId),
+              )
               ..orderBy([(r) => OrderingTerm.desc(r.reactedAt)]))
             .get();
     final byEmoji = <String, Set<String>>{};
@@ -850,21 +800,18 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// Every reaction on [targetId], for storage tests and diagnostics.
-  Future<List<Reaction>> allReactions(String targetId) =>
-      (select(reactions)..where((r) => r.targetId.equals(targetId))).get();
+  Future<List<Reaction>> allReactions(String chatJid, String targetId) =>
+      (select(reactions)..where(
+            (r) => r.chatJid.equals(chatJid) & r.targetId.equals(targetId),
+          ))
+          .get();
 
-  Future<bool> plaintextAcknowledged(String chatJid) async {
-    final value = await metaValue('plaintext_ack:$chatJid');
-    return value == '1';
-  }
+  /// A plaintext warning is acknowledged until the next track selection.
+  Future<bool> plaintextAcknowledged(String chatJid) async =>
+      await metaValue('plaintext_ack:$chatJid') == '1';
 
-  Future<void> acknowledgePlaintext(String chatJid) async {
-    await setMetaValue('plaintext_ack:$chatJid', '1');
-  }
-
-  Future<void> clearPlaintextAcknowledgement(String chatJid) async {
-    await deleteMetaValue('plaintext_ack:$chatJid');
-  }
+  Future<void> acknowledgePlaintext(String chatJid) =>
+      setMetaValue('plaintext_ack:$chatJid', '1');
 
   /// The track the user chose for [chatJid], or null to use the global
   /// default.
@@ -876,29 +823,21 @@ class AppDatabase extends _$AppDatabase {
     return Track.fromStored(row);
   }
 
-  /// Pins [chatJid] to [track], or clears the override when [track] is null.
-  Future<void> setTrackOverride(String chatJid, Track? track) async {
-    final value = track?.stored ?? '';
-    final updated = await (update(chats)..where((c) => c.jid.equals(chatJid)))
-        .write(ChatsCompanion(trackOverride: Value(value)));
-    if (updated == 0) {
-      // A conversation the user picked a track for before any message was
-      // exchanged has no row yet. Creating it here keeps "the override is
-      // set" independent of "a chat exists", which is what the settings UI
-      // assumes.
-      await into(chats).insert(
-        ChatsCompanion(
-          jid: Value(chatJid),
-          trackOverride: Value(value),
-          lastActivity: Value(chatActivityEpoch),
-        ),
-        mode: InsertMode.insertOrIgnore,
-      );
-      await (update(chats)..where((c) => c.jid.equals(chatJid))).write(
-        ChatsCompanion(trackOverride: Value(value)),
-      );
-    }
-  }
+  /// Save the override and re-arm the plaintext warning atomically.
+  /// A null override restores the global default.
+  Future<void> setTrackOverride(String chatJid, Track? track) =>
+      transaction(() async {
+        final value = Value(track?.stored ?? '');
+        await into(chats).insert(
+          ChatsCompanion(
+            jid: Value(chatJid),
+            trackOverride: value,
+            lastActivity: Value(chatActivityEpoch),
+          ),
+          onConflict: DoUpdate((_) => ChatsCompanion(trackOverride: value)),
+        );
+        await deleteMetaValue('plaintext_ack:$chatJid');
+      });
 
   Future<List<RosterEntry>> allRosterEntries() => (select(rosterEntries)).get();
 
@@ -922,19 +861,18 @@ class AppDatabase extends _$AppDatabase {
   ///
   /// Returns true when a row was updated, so a caller can tell whether the
   /// failure belonged to a message it still holds.
-  Future<bool> markDeliveryFailure(String stanzaId, String reason) async {
-    if (stanzaId.isEmpty) return false;
-    final changed =
-        await (update(
-          messages,
-        )..where((m) => m.stanzaId.equals(stanzaId))).write(
-          MessagesCompanion(
-            deliveryError: Value(reason),
-            sendStatus: const Value(MessageSendStatus.sendFailed),
-          ),
-        );
-    return changed > 0;
-  }
+  Future<bool> markDeliveryFailure(
+    String chatJid,
+    String stanzaId,
+    String reason,
+  ) async =>
+      await updateSendStatus(
+        chatJid,
+        stanzaId,
+        MessageSendStatus.sendFailed,
+        deliveryError: reason,
+      ) >
+      0;
 
   /// One contact's subscription state, for the "will this be delivered?"
   /// hint.
@@ -1525,24 +1463,15 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
-  /// Drops stored translations and local originals for the message addressed
-  /// by [targetId] (origin-id or room stanza-id).
-  Future<void> deleteTranslationsAddressedBy(String targetId) async {
-    if (targetId.isEmpty) return;
-    final rows =
-        await (select(messages)..where(
-              (m) =>
-                  m.stanzaId.equals(targetId) | m.roomStanzaId.equals(targetId),
-            ))
-            .get();
-    for (final row in rows) {
-      if (row.stanzaId.isEmpty) continue;
-      await (delete(messageTranslations)..where(
-            (t) =>
-                t.chatJid.equals(row.chatJid) & t.stanzaId.equals(row.stanzaId),
-          ))
-          .go();
-    }
+  /// Translations are keyed by the stored origin id, even for room messages.
+  Future<void> deleteTranslationsFor(Message message) async {
+    if (message.stanzaId.isEmpty) return;
+    await (delete(messageTranslations)..where(
+          (t) =>
+              t.chatJid.equals(message.chatJid) &
+              t.stanzaId.equals(message.stanzaId),
+        ))
+        .go();
   }
 
   /// The draft for [chatJid], or null when the box is empty.
@@ -1975,30 +1904,6 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
-  /// Sets each chat's [Chats.lastActivity] from its newest message, or
-  /// [chatActivityEpoch] when the conversation is empty.
-  ///
-  /// Repairs rows stamped with login time by an older upsert.
-  Future<void> syncChatLastActivity() async {
-    final rows = await select(chats).get();
-    for (final chat in rows) {
-      final latest =
-          await (select(messages)
-                ..where((m) => m.chatJid.equals(chat.jid))
-                ..orderBy([
-                  (m) => OrderingTerm.desc(m.timestamp),
-                  (m) => OrderingTerm.desc(m.id),
-                ])
-                ..limit(1))
-              .getSingleOrNull();
-      final ts = latest?.timestamp ?? chatActivityEpoch;
-      if (chat.lastActivity == ts) continue;
-      await (update(chats)..where((c) => c.jid.equals(chat.jid))).write(
-        ChatsCompanion(lastActivity: Value(ts)),
-      );
-    }
-  }
-
   /// One conversation row, or null.
   Future<Chat?> getChat(String jid) =>
       (select(chats)..where((c) => c.jid.equals(jid))).getSingleOrNull();
@@ -2143,35 +2048,39 @@ class AppDatabase extends _$AppDatabase {
         ))
         .write(
           const MessagesCompanion(
-            delivered: Value(true),
             sendStatus: Value(MessageSendStatus.sendReceived),
           ),
         );
   }
 
-  /// Updates [sendStatus] (and legacy flags) for one outgoing stanza id.
+  /// Updates [sendStatus] for one outgoing stanza id.
   Future<int> updateSendStatus(
     String chatJid,
     String stanzaId,
     int status, {
     String deliveryError = '',
   }) {
+    if (stanzaId.isEmpty) return Future.value(0);
     final failed = status == MessageSendStatus.sendFailed;
-    final received =
-        status == MessageSendStatus.sendReceived ||
-        status == MessageSendStatus.sendDisplayed;
-    final displayed = status == MessageSendStatus.sendDisplayed;
-    return (update(messages)..where(
-          (m) =>
+    return (update(messages)..where((m) {
+          final outgoing =
               m.chatJid.equals(chatJid) &
               m.stanzaId.equals(stanzaId) &
-              m.incoming.equals(false),
-        ))
+              m.incoming.equals(false);
+          // Socket completion, error stanzas and receipts may arrive in any order.
+          if (status == MessageSendStatus.send || failed) {
+            return outgoing &
+                m.sendStatus.isIn([
+                  MessageSendStatus.unsend,
+                  MessageSendStatus.waiting,
+                  MessageSendStatus.send,
+                ]);
+          }
+          return outgoing;
+        }))
         .write(
           MessagesCompanion(
             sendStatus: Value(status),
-            delivered: Value(received || displayed),
-            displayed: Value(displayed),
             deliveryError: Value(failed ? deliveryError : ''),
           ),
         );
@@ -2269,6 +2178,13 @@ class AppDatabase extends _$AppDatabase {
           ))
           .go();
 
+  // SQLite stores these timestamps at second precision. Match the transcript's
+  // row-id tie break so a later message in the same second remains unread.
+  Expression<bool> _through(Message target) =>
+      messages.timestamp.isSmallerThanValue(target.timestamp) |
+      (messages.timestamp.equals(target.timestamp) &
+          messages.id.isSmallerOrEqualValue(target.id));
+
   /// Marks an outgoing message (and older sent ones) as read (XEP-0333).
   ///
   /// The named stanza always becomes [MessageSendStatus.sendDisplayed] (read
@@ -2290,7 +2206,7 @@ class AppDatabase extends _$AppDatabase {
           (m) =>
               m.chatJid.equals(chatJid) &
               m.incoming.equals(false) &
-              m.timestamp.isSmallerOrEqualValue(target.timestamp) &
+              _through(target) &
               (m.stanzaId.equals(stanzaId) |
                   m.sendStatus.isIn([
                     MessageSendStatus.send,
@@ -2300,8 +2216,6 @@ class AppDatabase extends _$AppDatabase {
         ))
         .write(
           const MessagesCompanion(
-            delivered: Value(true),
-            displayed: Value(true),
             sendStatus: Value(MessageSendStatus.sendDisplayed),
           ),
         );
@@ -2312,13 +2226,12 @@ class AppDatabase extends _$AppDatabase {
   ///
   /// A displayed marker names the latest message the reader has seen, so the
   /// ones before it are read as well. The chat transcript is otherwise left
-  /// as it was: this does not flip [Messages.displayed], which stays the 1:1
-  /// signal.
+  /// as it was: group markers do not change the direct chat send status.
   Future<void> noteGroupRead({
     required String chatJid,
     required String markerId,
     required String readerJid,
-  }) async {
+  }) => transaction(() async {
     final reader = readerJid.trim().toLowerCase();
     if (markerId.isEmpty || reader.isEmpty) return;
     final target =
@@ -2337,7 +2250,7 @@ class AppDatabase extends _$AppDatabase {
               (m) =>
                   m.chatJid.equals(chatJid) &
                   m.incoming.equals(false) &
-                  m.timestamp.isSmallerOrEqualValue(target.timestamp),
+                  _through(target),
             ))
             .get();
     for (final row in rows) {
@@ -2347,7 +2260,7 @@ class AppDatabase extends _$AppDatabase {
         MessagesCompanion(readBy: Value(encodeReadBy(readers))),
       );
     }
-  }
+  });
 
   /// Newest incoming room message that has a stanza-id, for a group
   /// `<displayed/>`.

@@ -36,6 +36,8 @@
 // policy: the silencing rules come before the alert rules so that nothing can
 // be un-silenced by arriving in a louder state (see the muted/archived note).
 
+import 'package:resonchat/xmpp/preview_text.dart';
+
 /// The line a notification shows when there is nothing honest to put there.
 ///
 /// One constant for every such case — an undecryptable message, a body with no
@@ -573,7 +575,4 @@ String previewText(NotifyPolicy policy) {
 /// first word by a notification that only has room for one.
 String _oneLine(String raw) => raw.replaceAll(RegExp(r'\s+'), ' ').trim();
 
-String _cap(String flat) {
-  if (flat.length <= kMaxPreviewLength) return flat;
-  return '${flat.substring(0, kMaxPreviewLength - 1).trimRight()}…';
-}
+String _cap(String flat) => truncatePreview(flat, kMaxPreviewLength);

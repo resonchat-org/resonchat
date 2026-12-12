@@ -4,6 +4,8 @@
 // Storage behaviour that the chat UI depends on: stanza-id dedup
 // (carbons must not double-insert) and XEP-0184 delivery receipts.
 
+import 'dart:io';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:moxxmpp/moxxmpp.dart' show XmppRosterItem;
@@ -122,9 +124,8 @@ void main() {
 
     final rows = await db.watchMessages('bob@example.org').first;
     final byBody = {for (final r in rows) r.body: r};
-    expect(byBody['sent']!.delivered, isTrue);
     expect(byBody['sent']!.sendStatus, MessageSendStatus.sendReceived);
-    expect(byBody['received']!.delivered, isFalse);
+    expect(byBody['received']!.sendStatus, MessageSendStatus.received);
   });
 
   test('updateEncMode rewrites only our own outgoing row', () async {
@@ -284,25 +285,41 @@ void main() {
     },
   );
 
-  test('syncChatLastActivity repairs login-stamped rows', () async {
-    await db.upsertChat('empty@example.org', at: clock(999));
-    await db.upsertChat('busy@example.org', at: clock(999));
-    await db.insertMessageRow(
-      MessagesCompanion(
-        chatJid: const Value('busy@example.org'),
-        sender: const Value('me'),
-        body: const Value('hi'),
-        timestamp: Value(clock(40)),
-        incoming: const Value(false),
-      ),
-    );
-    await db.syncChatLastActivity();
-    final byJid = {
-      for (final c in await db.watchChats().first) c.jid: c.lastActivity,
-    };
-    expect(byJid['empty@example.org'], chatActivityEpoch);
-    expect(byJid['busy@example.org'], clock(40));
-  });
+  test(
+    'opening old account files resets once and preserves subsequent writes',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('reson_schema_');
+      addTearDown(() => dir.delete(recursive: true));
+      for (final version in [1, 2]) {
+        final file = File('${dir.path}/account-$version.sqlite');
+        final first = AppDatabase(
+          NativeDatabase(
+            file,
+            setup: (raw) {
+              raw.execute('CREATE TABLE meta (obsolete TEXT)');
+              raw.execute('PRAGMA user_version = $version');
+            },
+          ),
+        );
+        try {
+          expect(await first.metaValue('new'), isNull);
+          await first.setMetaValue('new', 'ok');
+        } finally {
+          await first.close();
+        }
+        final second = AppDatabase(NativeDatabase(file));
+        try {
+          expect(
+            await second.metaValue('new'),
+            'ok',
+            reason: 'version $version',
+          );
+        } finally {
+          await second.close();
+        }
+      }
+    },
+  );
 
   test('clearChatMessages resets lastActivity to the epoch', () async {
     await db.upsertChat('bob@example.org', at: clock(10));
@@ -447,18 +464,21 @@ void main() {
 
       await outgoing('early', 10);
       await outgoing('marked', 20);
-      await outgoing('later', 30);
-      await db.noteGroupRead(
-        chatJid: 'room@conference.example',
-        markerId: 'room-marked',
-        readerJid: 'Ada@Example.org',
-      );
+      await outgoing('later', 20);
+      await Future.wait([
+        for (final reader in ['Ada@Example.org', 'bob@example.org'])
+          db.noteGroupRead(
+            chatJid: 'room@conference.example',
+            markerId: 'room-marked',
+            readerJid: reader,
+          ),
+      ]);
       final rows = await (db.select(
         db.messages,
-      )..orderBy([(m) => OrderingTerm.asc(m.timestamp)])).get();
+      )..orderBy([(m) => OrderingTerm.asc(m.id)])).get();
       expect(rows.map((m) => m.readBy).toList(), [
-        '["ada@example.org"]',
-        '["ada@example.org"]',
+        '["ada@example.org","bob@example.org"]',
+        '["ada@example.org","bob@example.org"]',
         '[]',
       ]);
     },

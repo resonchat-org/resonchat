@@ -40,22 +40,24 @@ const _eme = EmeData(Track.pq, name: pqo.omemo2EmeName);
 
 void main() {
   group('pqSendingCallback', () {
-    test('puts the ciphertext on the wire, not just in memory', () {
-      // The regression this whole file is about.
+    test('writes the ciphertext, sender id and EME to the stanza', () {
       final nodes = pqSendingCallback(
         TypedMap<StanzaHandlerExtension>.fromList([
           const MessageBodyData('fallback text'),
           _eme,
-          PqEncryptedData(_payload()),
+          PqEncryptedData(_payload(sid: 4242)),
         ]),
       );
 
       final xml = nodes.map((n) => n.toXml()).join();
       expect(xml, contains(pqo.omemo2Xmlns));
       expect(xml, contains(base64Encode(utf8.encode('ciphertext'))));
-      // The declaration travels with it: without it a receiver has no way to
-      // tell which track the blob belongs to.
       expect(xml, contains(pqo.omemo2EmeName));
+      final parsed = extractPqPayload(Stanza.message(children: nodes));
+      expect(parsed, isNotNull);
+      expect(parsed!.sid, 4242);
+      expect(parsed.payload, utf8.encode('ciphertext'));
+      expect(parsed.keysByJid['bob@example.org']!.single.rid, 2);
     });
 
     test('carries the monocles store hint', () {
@@ -88,38 +90,9 @@ void main() {
         isEmpty,
       );
     });
-
-    test('the sender device id survives serialisation', () {
-      // Header/sid is how a receiving device picks the right session; losing
-      // it turns every inbound PQ message into "cannot decrypt".
-      final nodes = pqSendingCallback(
-        TypedMap<StanzaHandlerExtension>.fromList([
-          PqEncryptedData(_payload(sid: 4242)),
-        ]),
-      );
-      expect(nodes.first.toXml(), contains("sid='4242'"));
-    });
   });
 
   group('extractPqPayload', () {
-    test('reads back what the sending callback wrote', () {
-      // Round trip: what goes out must be what comes back, or the two tests
-      // above are both describing a format nobody speaks.
-      final nodes = pqSendingCallback(
-        TypedMap<StanzaHandlerExtension>.fromList([
-          _eme,
-          PqEncryptedData(_payload(sid: 7)),
-        ]),
-      );
-      final stanza = Stanza.message(children: nodes);
-      final parsed = extractPqPayload(stanza);
-
-      expect(parsed, isNotNull);
-      expect(parsed!.sid, 7);
-      expect(parsed.payload, utf8.encode('ciphertext'));
-      expect(parsed.keysByJid['bob@example.org']!.single.rid, 2);
-    });
-
     test('an A-track OMEMO message is not mistaken for a B-track one', () {
       // Both tracks use the tag <encrypted />. Getting this wrong would have
       // us feeding standard OMEMO ciphertext to the PQ decryptor, which fails
@@ -137,32 +110,6 @@ void main() {
         children: [const MessageBodyData('just text').toXML()],
       );
       expect(extractPqPayload(stanza), isNull);
-    });
-  });
-
-  group('classic OMEMO must not wrap PQ', () {
-    // monocles: ENCRYPTION_AXOLOTL vs ENCRYPTION_AXOLOTL_OMEMO2 are separate
-    // branches. If axolotl wraps a PQ stanza it encrypts the fallback body
-    // and the peer only ever decrypts to the fallback text.
-    test('a PQ stanza already carries monocles encrypted', () {
-      final nodes = pqSendingCallback(
-        TypedMap<StanzaHandlerExtension>.fromList([
-          _eme,
-          PqEncryptedData(_payload()),
-        ]),
-      );
-      final stanza = Stanza.message(
-        children: [
-          const MessageBodyData(pqo.omemo2FallbackBody).toXML(),
-          ...nodes,
-        ],
-      );
-      expect(
-        stanza.firstTag('encrypted', xmlns: pqo.omemo2Xmlns),
-        isNotNull,
-        reason: 'send hook skips classic encrypt when this is present',
-      );
-      expect(stanza.firstTag('body')?.innerText(), pqo.omemo2FallbackBody);
     });
   });
 }

@@ -37,22 +37,8 @@ ChatCapabilities caps({
 }
 
 void main() {
-  group('an empty device list is not full coverage', () {
-    test('vacuous every() must not read as "post-quantum works"', () {
-      // The classic bug: `devices.every(pq.contains)` is true for an empty
-      // set, so a contact with no devices looks fully PQ-capable.
-      expect(everyDeviceIsPq(caps(devices: const {})), isFalse);
-    });
-
-    test('and the resolver blocks PQ on it too', () {
-      expect(
-        resolveTrack(
-          requested: Track.pq,
-          capabilities: caps(devices: const {}),
-        ).canSend,
-        isFalse,
-      );
-    });
+  test('an empty device list is not full PQ coverage', () {
+    expect(everyDeviceIsPq(caps(devices: const {})), isFalse);
   });
 
   group('upgrade direction', () {

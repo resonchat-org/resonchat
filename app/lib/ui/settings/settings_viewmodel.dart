@@ -70,9 +70,7 @@ class SettingsViewModel extends Notifier<SettingsUiState> {
   }
 
   Future<void> setGlobalEncryption(Track track) async {
-    await ref
-        .read(prefsDatabaseProvider)
-        .setString('global_track', track.stored);
+    await ref.read(prefsDatabaseProvider).setGlobalTrack(track);
     ref.invalidate(globalTrackProvider);
   }
 

@@ -22,7 +22,18 @@ class DriftStreamManagementManager extends StreamManagementManager {
   @override
   Future<void> commitState() async {
     final s = state;
+    if (s.streamResumptionId == null || (s.resource ?? '').isEmpty) {
+      if (s.c2s == 0 && s.s2c == 0) {
+        try {
+          await _db.deleteMetaValue(smStateMetaKey);
+        } catch (e, st) {
+          _log.warning('failed to clear SM state: $e', e, st);
+        }
+      }
+      return;
+    }
     final payload = jsonEncode({
+      'resource': s.resource,
       'c2s': s.c2s,
       's2c': s.s2c,
       'streamResumptionId': s.streamResumptionId,
@@ -41,26 +52,33 @@ class DriftStreamManagementManager extends StreamManagementManager {
       final raw = await _db.metaValue(smStateMetaKey);
       if (raw == null || raw.isEmpty) return;
       final map = jsonDecode(raw) as Map<String, dynamic>;
+      final c2s = map['c2s'];
+      final s2c = map['s2c'];
+      final id = map['streamResumptionId'];
+      final resource = map['resource'];
+      if (c2s is! int ||
+          c2s < 0 ||
+          c2s >= xmlUintMax ||
+          s2c is! int ||
+          s2c < 0 ||
+          s2c >= xmlUintMax ||
+          id is! String ||
+          id.isEmpty ||
+          resource is! String ||
+          resource.isEmpty) {
+        return;
+      }
       await setState(
         StreamManagementState(
-          (map['c2s'] as num?)?.toInt() ?? 0,
-          (map['s2c'] as num?)?.toInt() ?? 0,
-          streamResumptionId: map['streamResumptionId'] as String?,
+          c2s,
+          s2c,
+          resource: resource,
+          streamResumptionId: id,
           streamResumptionLocation: map['streamResumptionLocation'] as String?,
         ),
       );
     } catch (e, st) {
       _log.warning('failed to load SM state: $e', e, st);
-    }
-  }
-
-  /// Clears persisted resumption so the next bind starts a fresh SM session.
-  Future<void> clearPersisted() async {
-    await resetState();
-    try {
-      await _db.deleteMetaValue(smStateMetaKey);
-    } catch (e, st) {
-      _log.warning('failed to clear SM state: $e', e, st);
     }
   }
 }

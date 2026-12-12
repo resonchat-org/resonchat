@@ -9,15 +9,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-/// [Socket] wrapper that takes the one underlying subscription via
-/// [asBroadcastStream], so SOCKS handshake and later XMPP/TLS reads share it.
-///
-/// Call [secure] for TLS — [SecureSocket.secure] cannot unwrap this class.
+/// A single reader owns the socket throughout CONNECT and the tunnel.
+/// It stays paused between the final reply and the application listener.
 class SocksSocket extends Stream<Uint8List> implements Socket {
-  SocksSocket(this._inner) : _broadcast = _inner.asBroadcastStream();
+  SocksSocket(this._inner) : _reader = _SocketByteReader(_inner);
 
   final Socket _inner;
-  final Stream<List<int>> _broadcast;
+  final _SocketByteReader _reader;
 
   Future<SecureSocket> secure({
     dynamic host,
@@ -39,14 +37,12 @@ class SocksSocket extends Stream<Uint8List> implements Socket {
     void Function()? onDone,
     bool? cancelOnError,
   }) {
-    return _broadcast
-        .map(Uint8List.fromList)
-        .listen(
-          onData,
-          onError: onError,
-          onDone: onDone,
-          cancelOnError: cancelOnError,
-        );
+    return _reader.remaining().listen(
+      onData,
+      onError: onError,
+      onDone: onDone,
+      cancelOnError: cancelOnError,
+    );
   }
 
   @override
@@ -103,7 +99,7 @@ Future<void> socks5Handshake(
   required String destination,
   required int port,
 }) async {
-  final reader = _SocketByteReader(proxy);
+  final reader = proxy._reader;
   try {
     proxy.add(const [0x05, 0x01, 0x00]);
     await proxy.flush();
@@ -127,9 +123,9 @@ Future<void> socks5Handshake(
     if (status != 0x00) {
       throw Socks5Exception(_statusMessage(status));
     }
-  } finally {
-    // Drop the handshake subscription so it cannot steal later traffic.
+  } catch (_) {
     await reader.cancel();
+    rethrow;
   }
 }
 
@@ -186,22 +182,43 @@ String _statusMessage(int status) {
 }
 
 class _SocketByteReader {
-  _SocketByteReader(Stream<List<int>> stream)
-    : _iterator = StreamIterator<List<int>>(stream);
+  _SocketByteReader(Stream<Uint8List> stream)
+    : _iterator = StreamIterator(stream);
 
-  final StreamIterator<List<int>> _iterator;
-  final List<int> _buf = <int>[];
+  final StreamIterator<Uint8List> _iterator;
+  Uint8List _pending = Uint8List(0);
 
   Future<Uint8List> readExact(int n) async {
-    while (_buf.length < n) {
-      if (!await _iterator.moveNext()) {
-        throw const Socks5Exception('SOCKS5 reply truncated');
+    final result = Uint8List(n);
+    var offset = 0;
+    while (offset < n) {
+      if (_pending.isEmpty) {
+        if (!await _iterator.moveNext()) {
+          throw const Socks5Exception('SOCKS5 reply truncated');
+        }
+        _pending = _iterator.current;
       }
-      _buf.addAll(_iterator.current);
+      final count = (n - offset).clamp(0, _pending.length);
+      result.setRange(offset, offset + count, _pending);
+      offset += count;
+      _pending = Uint8List.sublistView(_pending, count);
     }
-    final out = Uint8List.fromList(_buf.sublist(0, n));
-    _buf.removeRange(0, n);
-    return out;
+    return result;
+  }
+
+  Stream<Uint8List> remaining() async* {
+    try {
+      if (_pending.isNotEmpty) {
+        final tail = _pending;
+        _pending = Uint8List(0);
+        yield tail;
+      }
+      while (await _iterator.moveNext()) {
+        yield _iterator.current;
+      }
+    } finally {
+      await cancel();
+    }
   }
 
   Future<void> cancel() => _iterator.cancel();

@@ -83,7 +83,7 @@ Android 构建产物挂在 [GitHub Releases](https://github.com/resonchat-org/re
 
 ## 构建指南
 
-本仓库通过 **Git 子模块** 引入 `vendor/omemo_dart`、`vendor/moxxmpp`、`vendor/libsignal_dart`、`vendor/moxlib`（见 [`.gitmodules`](.gitmodules)）。子模块里有一部分**生成代码不在 Git 中**（例如 `moxxmpp` 的 build_runner 产物），必须先在各子模块里生成，再进入 `app` 构建；否则 `flutter pub get` / 编译会报缺少文件。
+应用通过本地路径引用 [Git 子模块](.gitmodules)。克隆时请包含子模块。
 
 ### 环境要求
 
@@ -95,17 +95,10 @@ Android 构建产物挂在 [GitHub Releases](https://github.com/resonchat-org/re
 ```bash
 git clone --recurse-submodules https://github.com/resonchat-org/resonchat
 cd resonchat
+./scripts/setup_rust.sh
 ```
 
-### 2. 在子模块中生成代码
-
-```bash
-./scripts/generate_submodule_code.sh
-```
-
-该脚本按依赖顺序解析各 path 包，并在需要时执行 `build_runner`。（旧的 `omemo_dart` protoc 步骤已随纯 Dart OMEMO 栈一并移除 —— 不要对 `vendor/omemo_dart` 跑 `protoc`。）
-
-### 3. 构建并运行应用
+### 2. 构建并运行应用
 
 ```bash
 cd app
@@ -151,7 +144,7 @@ Web（Drift `sqlite3.wasm` + Dart→Wasm；产物在 `app/build/web/`）：
 # Release 包：resonchat-<tag>-wasm.tar.gz（CD 从 app/build/web 打 tar.gz）
 ```
 
-`vendor/libsignal_dart` 提供 native libsignal：它的构建 hook 会下载对应平台的预编译 `libsignal_frb` release，因此首次构建需要联网。
+原生构建通过 `omemo_pq` 的钩子编译 Rust 代码。需要安装 Rust 和 `protoc`，Web 构建还需要 `wasm-pack`。
 
 更完整的工具链版本、分析与测试命令见 [`README.dev.md`](README.dev.md)。
 
@@ -182,14 +175,12 @@ Web（Drift `sqlite3.wasm` + Dart→Wasm；产物在 `app/build/web/`）：
 
 ### 仓库内上游 fork（`vendor/`，git 子模块）
 
-以下四个库为上游 fork，**原 license 头与版权声明均予保留**：
-
 | 路径 | 上游 | 许可证 | 本地改动 |
 |---|---|---|---|
-| `vendor/moxxmpp` | [codeberg.org/moxxy/moxxmpp](https://codeberg.org/moxxy/moxxmpp) | MIT | 移除私有 registry；Dart 3；MAM；RFC 7395 / XEP-0156 |
+| `vendor/moxxmpp` | [codeberg.org/moxxy/moxxmpp](https://codeberg.org/moxxy/moxxmpp) | GPL-3.0（上游 MIT） | 移除私有 registry；Dart 3；MAM；RFC 7395 / XEP-0156 |
 | `vendor/omemo_dart` | [github.com/PapaTutuWawa/omemo_dart](https://github.com/PapaTutuWawa/omemo_dart) | MIT | 移除私有 registry；axolotl 路径 |
-| `vendor/libsignal_dart` | [github.com/djx-y-z/libsignal_dart](https://github.com/djx-y-z/libsignal_dart) | **AGPL-3.0** | ML-KEM-1024（`0x0A`）补丁；发布并下载预编译 native `libsignal_frb` release |
-| `vendor/moxlib` | [codeberg.org/moxxy/moxlib](https://codeberg.org/moxxy/moxlib) | **GPL-3.0** | SDK 约束提升到 Dart 3 |
+| `vendor/pq-omemo-2` | [monocles/pq-omemo-2](https://codeberg.org/monocles/pq-omemo-2) | **AGPL-3.0-only** | PQ-OMEMO2 的 Dart 绑定与 Rust 构建钩子 |
+| `vendor/moxxmpp/lib/src/util/result.dart` | [codeberg.org/moxxy/moxlib](https://codeberg.org/moxxy/moxlib) | **GPL-3.0** | 并入 moxxmpp，见 `LICENSE` |
 
 ### UI 设计参考
 
@@ -200,10 +191,9 @@ Web（Drift `sqlite3.wasm` + Dart→Wasm；产物在 `app/build/web/`）：
 | 依赖 | 许可证 |
 |---|---|
 | `cryptography`（Dart） | Apache-2.0 |
-| `pqcrypto`（Dart） | MIT |
-| `libsignal`（path → `vendor/libsignal_dart`） | AGPL-3.0 |
+| `libsignal_protocol_dart` | GPL-3.0 |
 | drift | MIT |
-| SQLCipher / sqlcipher_flutter_libs | BSD-style（含 OpenSSL） |
+| SQLCipher | BSD-style（含 OpenSSL） |
 | flutter_secure_storage | BSD-3-Clause |
 | riverpod / flutter_riverpod | MIT |
 

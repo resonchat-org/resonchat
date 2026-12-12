@@ -201,7 +201,7 @@ void main() {
           roomStanzaId: const Value('S1'),
           body: 'Good morning',
           incoming: true,
-          encMode: const Value('none'),
+          encMode: const Value('NO'),
         ),
       );
     }

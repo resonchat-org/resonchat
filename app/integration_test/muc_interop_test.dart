@@ -68,10 +68,10 @@ void main() {
     final b = XmppService();
 
     try {
-      final okA = await a.connect(jid: jid, password: pass, reconnect: false);
+      final okA = await a.connect(jid: jid, password: pass);
       check('A connected', okA, '${a.lastFailure ?? ''}');
       expect(okA, isTrue);
-      final okB = await b.connect(jid: jid, password: pass, reconnect: false);
+      final okB = await b.connect(jid: jid, password: pass);
       check('B connected', okB, '${b.lastFailure ?? ''}');
       expect(okB, isTrue);
 

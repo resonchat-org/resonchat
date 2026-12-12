@@ -18,6 +18,9 @@ import 'package:resonchat/xmpp/message_expiry.dart';
 import 'package:resonchat/xmpp/message_send_status.dart';
 import 'package:resonchat/xmpp/notify_policy.dart';
 
+/// Only a newly stored live incoming message can increment unread counts.
+enum InboundResult { silent, incoming, highlighted }
+
 /// Domain rules for chat messages. Persistence stays on [AppDatabase].
 class MessagesService {
   MessagesService(this._db);
@@ -32,57 +35,34 @@ class MessagesService {
   /// retraction for a message that arrived out of order, or for one we never
   /// had, has to be a no-op rather than a failure.
   Future<bool> markRetracted(
+    String chatJid,
     String targetId, {
     DateTime? at,
     String? by,
     String? reason,
-  }) async {
-    if (targetId.isEmpty) return false;
-    // Never un-retract: a second retraction for the same message is a replay,
-    // and honouring it would flip the marker back off.
-    final stamp = at ?? DateTime.now();
-    final nick = (by != null && by.isNotEmpty) ? by : null;
-    final why = reason?.trim();
-    final text = (why != null && why.isNotEmpty) ? why : null;
-    final mark = MessagesCompanion(
-      retracted: const Value(true),
-      retractedAt: Value(stamp),
-      retractedBy: nick != null ? Value(nick) : const Value.absent(),
-      retractedReason: text != null ? Value(text) : const Value.absent(),
+  }) => _db.transaction(() async {
+    final row = await _db.messageAddressedInChat(chatJid, targetId);
+    if (row == null) return false;
+    // A replay may supply missing moderation details, but cannot replace
+    // existing attribution or change the original retraction timestamp.
+    final nick = row.retractedBy.isEmpty ? by ?? '' : '';
+    final why = row.retractedReason.isEmpty ? reason?.trim() ?? '' : '';
+    if (row.retracted && nick.isEmpty && why.isEmpty) return false;
+    await _db.updateMessageRow(
+      row.id,
+      MessagesCompanion(
+        retracted: const Value(true),
+        retractedAt: row.retracted
+            ? const Value.absent()
+            : Value(at ?? DateTime.now()),
+        retractedBy: nick.isEmpty ? const Value.absent() : Value(nick),
+        retractedReason: why.isEmpty ? const Value.absent() : Value(why),
+      ),
     );
-    final byMessageId = await _db.markMessageRetractedByStanzaId(
-      targetId,
-      mark,
-    );
-    if (byMessageId > 0) {
-      await _db.deleteTranslationsAddressedBy(targetId);
-      return true;
-    }
-    final byRoomId = await _db.markMessageRetractedByRoomStanzaId(
-      targetId,
-      mark,
-    );
-    if (byRoomId > 0) {
-      await _db.deleteTranslationsAddressedBy(targetId);
-      return true;
-    }
+    if (!row.retracted) await _db.deleteTranslationsFor(row);
+    return true;
+  });
 
-    // A plain retract can land before the moderation notice. Fill the
-    // moderator and the reason without moving the timestamp or replacing a
-    // nick we already have.
-    var filled = false;
-    if (nick != null) {
-      if (await _db.fillRetractedByIfEmpty(targetId, nick) > 0) filled = true;
-    }
-    if (text != null) {
-      if (await _db.fillRetractedReasonIfEmpty(targetId, text) > 0) {
-        filled = true;
-      }
-    }
-    return filled;
-  }
-
-  /// True when [chatJid] holds a message addressed by [targetId].
   Future<bool> messageAddressedBy(String chatJid, String targetId) =>
       _db.messageAddressedBy(chatJid, targetId);
 
@@ -93,30 +73,35 @@ class MessagesService {
     required String targetId,
     required String body,
     required String encMode,
-  }) async {
+  }) => _db.transaction(() async {
     if (targetId.isEmpty) return;
     final now = DateTime.now();
-    final updated = await _db.updateMessageBodyClearingRetract(
-      targetId: targetId,
-      body: body,
-      editedAt: now,
-    );
-    if (updated > 0) {
-      await _db.deleteTranslationsAddressedBy(targetId);
-      await _db.upsertChat(chatJid);
+    final row = await _db.messageWithStanzaId(chatJid, targetId);
+    if (row != null) {
+      await _db.updateMessageRow(
+        row.id,
+        MessagesCompanion(
+          body: Value(body),
+          editedAt: Value(now),
+          retracted: const Value(false),
+        ),
+      );
+      await _db.deleteTranslationsFor(row);
       return;
     }
     await _db.upsertPendingCorrection(
+      chatJid: chatJid,
       targetId: targetId,
       body: body,
       encMode: encMode,
       correctedAt: now,
     );
-  }
+  });
 
   /// Stores one reaction broadcast, replacing that reactor's previous set.
-  Future<void> storeReaction(ReactionUpdate update) {
+  Future<void> storeReaction(String chatJid, ReactionUpdate update) {
     return _db.setReactions(
+      chatJid: chatJid,
       targetId: update.targetId,
       reactor: update.reactor,
       emojis: update.emojis,
@@ -124,34 +109,33 @@ class MessagesService {
   }
 
   /// Inserts [message], applying any held pending correction first.
-  Future<void> insertMessage(MessagesCompanion message) async {
-    await _db.transaction(() async {
-      final targetId = message.stanzaId.present ? message.stanzaId.value : '';
-      PendingCorrection? pending;
-      if (targetId.isNotEmpty) {
-        pending = await _db.pendingCorrection(targetId);
-      }
-      final effective = pending == null
-          ? message
-          : message.copyWith(
-              body: Value(pending.body),
-              editedAt: Value(pending.correctedAt),
-              encMode: Value(pending.encMode),
-              retracted: const Value(false),
-            );
+  Future<void> insertMessage(MessagesCompanion message) =>
+      _db.transaction(() => _insertMessage(message));
 
-      await _db.insertMessageRow(effective);
-      if (pending != null) await _db.clearPendingCorrection(targetId);
-      final ts = message.timestamp.present
-          ? message.timestamp.value
-          : DateTime.now();
-      await _db.bumpChatActivityIfNewer(message.chatJid.value, ts);
-    });
+  Future<void> _insertMessage(MessagesCompanion message) async {
+    final targetId = message.stanzaId.present ? message.stanzaId.value : '';
+    PendingCorrection? pending;
+    if (targetId.isNotEmpty) {
+      pending = await _db.pendingCorrection(message.chatJid.value, targetId);
+    }
+    final effective = pending == null
+        ? message
+        : message.copyWith(
+            body: Value(pending.body),
+            editedAt: Value(pending.correctedAt),
+            encMode: Value(pending.encMode),
+            retracted: const Value(false),
+          );
+
+    await _db.insertMessageRow(effective);
+    if (pending != null) {
+      await _db.clearPendingCorrection(message.chatJid.value, targetId);
+    }
+    final ts = message.timestamp.present
+        ? message.timestamp.value
+        : DateTime.now();
+    await _db.bumpChatActivityIfNewer(message.chatJid.value, ts);
   }
-
-  /// Applies a retraction that arrived, and reports whether it changed anything.
-  Future<bool> applyRetraction(String targetId, {String? by, String? reason}) =>
-      markRetracted(targetId, by: by, reason: reason);
 
   /// Replaces the content of the message addressed by [targetId].
   Future<void> correctMessage({
@@ -170,15 +154,21 @@ class MessagesService {
 
   /// Writes one inbound message into the store.
   ///
-  /// Idempotent by stanza id. Returns whether the stored row highlighted us.
-  Future<bool> storeInbound(
+  /// Returns the notification disposition after deduplication.
+  Future<InboundResult> storeInbound(
     InboundMessage msg, {
     String? ownBare,
     String? senderAffiliation,
   }) async {
-    final ownArchive = _isOwnArchive(msg, ownBare);
-    if (ownArchive && msg.to == null) return false;
-    final chatJid = _chatJidFor(msg, ownBare);
+    final ownArchive =
+        msg.fromArchive && msg.from.toBare().toString() == ownBare;
+    if (ownArchive && msg.to == null) return InboundResult.silent;
+    final chatJid = msg.chatJidFor(ownBare);
+    final reaction = msg.reactions;
+    if (reaction != null) {
+      await storeReaction(chatJid, reaction);
+      return InboundResult.silent;
+    }
     final sender = msg.from.toString();
     final isGroupchat = msg.type == 'groupchat';
     await _db.upsertChat(chatJid, isGroup: isGroupchat ? true : null);
@@ -187,42 +177,28 @@ class MessagesService {
     // under the parent, not land as (or skip past) a normal translation row.
     final peerTrans = msg.peerTrans;
     if (peerTrans != null) {
-      final peerChat =
-          msg.isCarbonCopy &&
-              ownBare != null &&
-              msg.to != null &&
-              msg.from.toBare().toString() == ownBare
-          ? msg.to!.toBare().toString()
-          : chatJid;
       await _consumePeerTrans(
-        chatJid: peerChat,
+        chatJid: chatJid,
         msg: msg,
         data: peerTrans,
         senderAffiliation: senderAffiliation,
       );
-      return false;
+      return InboundResult.silent;
     }
 
     if (msg.isCarbonCopy) {
-      // A carbon of our own message is addressed from us. The bubble lives
-      // in the peer's chat, which is `to`.
-      final carbonChat =
-          ownBare != null &&
-              msg.to != null &&
-              msg.from.toBare().toString() == ownBare
-          ? msg.to!.toBare().toString()
-          : chatJid;
-      await _keepTranslations(carbonChat, msg);
-      return false;
+      await _keepTranslations(chatJid, msg);
+      return InboundResult.silent;
     }
 
     if (msg.retracts != null) {
-      await applyRetraction(
+      await markRetracted(
+        chatJid,
         msg.retracts!,
         by: msg.moderatedBy,
         reason: msg.moderationReason,
       );
-      return false;
+      return InboundResult.silent;
     }
 
     if (msg.corrects != null) {
@@ -232,19 +208,19 @@ class MessagesService {
         body: msg.body,
         track: msg.track ?? Track.none,
       );
-      return false;
+      return InboundResult.silent;
     }
 
     final stamp = msg.archiveTimestamp ?? DateTime.now();
     try {
       final cutoff = (await loadAutomaticMessageDeletion(appPrefs)).cutoffAt();
-      if (cutoff != null && stamp.isBefore(cutoff)) return false;
+      if (cutoff != null && stamp.isBefore(cutoff)) return InboundResult.silent;
     } catch (_) {}
 
     final chat = await _db.getChat(chatJid);
     final isGroup = chat?.isGroup ?? isGroupchat;
     final ownMuc = _isOwnMucReflection(msg, chat?.mucNick);
-    final remoteId = msg.originId ?? msg.stanzaId ?? '';
+    final storedId = msg.storageId;
 
     final roomId = msg.roomStanzaId;
     if (isGroupchat && roomId != null && roomId.isNotEmpty) {
@@ -257,15 +233,14 @@ class MessagesService {
       }
     }
 
-    if (ownMuc && remoteId.isNotEmpty) {
-      if (await _db.markDelivered(chatJid, remoteId) > 0) {
+    if (ownMuc && storedId.isNotEmpty) {
+      if (await _db.markDelivered(chatJid, storedId) > 0) {
         await _keepTranslations(chatJid, msg);
-        return false;
+        return InboundResult.silent;
       }
     }
 
     final stanzaId = msg.stanzaId ?? '';
-    final storedId = msg.originId ?? stanzaId;
     if (msg.retractionTombstone) {
       final targets = <String>[
         if (roomId != null && roomId.isNotEmpty) roomId,
@@ -275,6 +250,7 @@ class MessagesService {
       var matched = false;
       for (final id in targets) {
         if (await markRetracted(
+          chatJid,
           id,
           at: msg.retractedStamp,
           by: msg.moderatedBy,
@@ -285,21 +261,8 @@ class MessagesService {
           matched = true;
         }
       }
-      if (matched) return false;
+      if (matched) return InboundResult.silent;
     }
-    if (msg.originId != null &&
-        msg.originId!.isNotEmpty &&
-        await _db.findByStanzaId(chatJid, msg.originId!) != null) {
-      await _keepTranslations(chatJid, msg);
-      return false;
-    }
-    if (await _db.findByStanzaId(chatJid, stanzaId) != null) {
-      await _keepTranslations(chatJid, msg);
-      return false;
-    }
-    final dedupeKey = sender.isEmpty ? stanzaId : sender;
-    if (await _db.findByStanzaId(chatJid, dedupeKey) != null) return false;
-
     final fromMe = ownArchive || ownMuc;
     final privateMessage =
         isGroup && msg.type == 'chat' && msg.from.resource.isNotEmpty;
@@ -316,62 +279,66 @@ class MessagesService {
     final encMode = msg.encryptionError != null
         ? EncModeToken.error.wire
         : await _encWireForInbound(msg, fromMe: fromMe);
-    final storedStanzaId = msg.originId ?? stanzaId;
-    await insertMessage(
-      MessagesCompanion(
-        chatJid: Value(chatJid),
-        sender: Value(fromMe ? 'me' : sender),
-        stanzaId: Value(storedStanzaId),
-        roomStanzaId: Value(msg.roomStanzaId ?? ''),
-        retracted: Value(msg.retractionTombstone),
-        retractedAt: Value(msg.retractedStamp),
-        retractedBy: Value(msg.moderatedBy ?? ''),
-        retractedReason: Value(msg.moderationReason ?? ''),
-        replyTo: Value(msg.reply?.targetId ?? ''),
-        replyBody: Value(msg.reply?.body ?? ''),
-        replyAuthor: Value(
-          isGroupchat && msg.from.resource.isNotEmpty
-              ? msg.from.resource
-              : msg.from.toBare().toString(),
-        ),
-        threadId: Value(msg.thread?.id ?? ''),
-        threadParent: Value(msg.thread?.parent ?? ''),
-        forwardFromJid: Value(msg.forward?.fromJid ?? ''),
-        forwardAuthor: Value(msg.forward?.author ?? ''),
-        forwardBody: Value(msg.forward?.body ?? ''),
-        forwardOriginId: Value(msg.forward?.originId ?? ''),
-        forwardStamp: Value(msg.forward?.stamp),
-        body: Value(msg.encryptionError != null ? '' : msg.body),
-        timestamp: Value(msg.archiveTimestamp ?? DateTime.now()),
-        encMode: Value(encMode),
-        incoming: Value(!fromMe),
-        delivered: Value(fromMe && ownMuc),
-        sendStatus: Value(
-          fromMe
-              ? (ownMuc
-                    ? MessageSendStatus.sendReceived
-                    : MessageSendStatus.send)
-              : MessageSendStatus.received,
-        ),
-        markable: Value(msg.markable),
-        mediaUrl: Value(msg.encryptionError != null ? '' : msg.mediaUrl),
-        mediaMime: Value(msg.mediaMime),
-        mediaName: Value(msg.mediaName),
-        mentionsMe: Value(mentionsMe),
+    final message = MessagesCompanion(
+      chatJid: Value(chatJid),
+      sender: Value(fromMe ? 'me' : sender),
+      stanzaId: Value(storedId),
+      roomStanzaId: Value(msg.roomStanzaId ?? ''),
+      retracted: Value(msg.retractionTombstone),
+      retractedAt: Value(msg.retractedStamp),
+      retractedBy: Value(msg.moderatedBy ?? ''),
+      retractedReason: Value(msg.moderationReason ?? ''),
+      replyTo: Value(msg.reply?.targetId ?? ''),
+      replyBody: Value(msg.reply?.body ?? ''),
+      replyAuthor: Value(
+        isGroupchat && msg.from.resource.isNotEmpty
+            ? msg.from.resource
+            : msg.from.toBare().toString(),
       ),
+      threadId: Value(msg.thread?.id ?? ''),
+      threadParent: Value(msg.thread?.parent ?? ''),
+      forwardFromJid: Value(msg.forward?.fromJid ?? ''),
+      forwardAuthor: Value(msg.forward?.author ?? ''),
+      forwardBody: Value(msg.forward?.body ?? ''),
+      forwardOriginId: Value(msg.forward?.originId ?? ''),
+      forwardStamp: Value(msg.forward?.stamp),
+      body: Value(msg.encryptionError != null ? '' : msg.body),
+      timestamp: Value(msg.archiveTimestamp ?? DateTime.now()),
+      encMode: Value(encMode),
+      incoming: Value(!fromMe),
+      sendStatus: Value(
+        fromMe
+            ? (ownMuc ? MessageSendStatus.sendReceived : MessageSendStatus.send)
+            : MessageSendStatus.received,
+      ),
+      markable: Value(msg.markable),
+      mediaUrl: Value(msg.encryptionError != null ? '' : msg.mediaUrl),
+      mediaMime: Value(msg.mediaMime),
+      mediaName: Value(msg.mediaName),
+      mentionsMe: Value(mentionsMe),
     );
+    // Two deliveries may interleave at any await. Check and insert in one
+    // transaction, without holding it during preference or trust lookups.
+    final inserted = await _db.transaction(() async {
+      for (final id in {storedId, stanzaId}) {
+        if (await _db.findByStanzaId(chatJid, id) != null) return false;
+      }
+      await _insertMessage(message);
+      return true;
+    });
     await _keepTranslations(chatJid, msg);
+    if (!inserted) return InboundResult.silent;
     // Flush peertrans that arrived before this parent.
-    if (storedStanzaId.isNotEmpty) {
+    if (storedId.isNotEmpty) {
       await flushPendingPeerTrans(
         db: _db,
         chatJid: chatJid,
-        parentId: storedStanzaId,
+        parentId: storedId,
         parentEncMode: encMode,
       );
     }
     final flushRoomId = roomId ?? '';
-    if (flushRoomId.isNotEmpty && flushRoomId != storedStanzaId) {
+    if (flushRoomId.isNotEmpty && flushRoomId != storedId) {
       await flushPendingPeerTrans(
         db: _db,
         chatJid: chatJid,
@@ -379,7 +346,10 @@ class MessagesService {
         parentEncMode: encMode,
       );
     }
-    return mentionsMe;
+    if (fromMe || msg.fromArchive || msg.retractionTombstone) {
+      return InboundResult.silent;
+    }
+    return mentionsMe ? InboundResult.highlighted : InboundResult.incoming;
   }
 
   Future<void> _consumePeerTrans({
@@ -420,7 +390,7 @@ class MessagesService {
   /// Stores every translation carried on [msg], including ones on our own
   /// messages. A locally kept original is left in place.
   Future<void> _keepTranslations(String chatJid, InboundMessage msg) {
-    final storedId = msg.originId ?? msg.stanzaId ?? '';
+    final storedId = msg.storageId;
     return _db.upsertInboundTranslations(
       chatJid: chatJid,
       stanzaId: storedId,
@@ -452,18 +422,6 @@ class MessagesService {
     );
     return EncModeToken.of(track, trust: trust).wire;
   }
-}
-
-String _chatJidFor(InboundMessage msg, String? ownBare) {
-  if (_isOwnArchive(msg, ownBare) && msg.to != null) {
-    return msg.to!.toBare().toString();
-  }
-  return msg.from.toBare().toString();
-}
-
-bool _isOwnArchive(InboundMessage msg, String? ownBare) {
-  if (!msg.fromArchive || ownBare == null) return false;
-  return msg.from.toBare().toString() == ownBare;
 }
 
 bool _isOwnMucReflection(InboundMessage msg, String? mucNick) {

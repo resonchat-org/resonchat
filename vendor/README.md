@@ -2,40 +2,21 @@
 
 本目录内的代码是上游库的**本地 fork**，以 **git 子模块** 纳入本仓库（见根目录 `.gitmodules`）。克隆时使用 `git clone --recurse-submodules`，或之后 `git submodule update --init --recursive`。
 
-`app/pubspec.yaml` 通过 path 依赖 + `dependency_overrides` 引用它们，并把上游自建 Gitea registry 的依赖全部改指到本目录。
+`app/pubspec.yaml` 通过本地路径引用 `moxxmpp`、`omemo_dart` 和 `pq-omemo-2/dart`。其中 `moxxmpp` 只依赖经典 OMEMO 库 `omemo_dart`，由应用层协调两条加密轨道。
+
+## XMPP 和经典 OMEMO 的上游来源
 
 | 目录 | 上游 | 许可证 |
 |---|---|---|
-| `moxxmpp` | https://codeberg.org/moxxy/moxxmpp | MIT |
+| `moxxmpp` | https://codeberg.org/moxxy/moxxmpp | GPL-3.0（上游 MIT） |
 | `omemo_dart` | https://github.com/PapaTutuWawa/omemo_dart | MIT |
-| `moxlib` | https://codeberg.org/moxxy/moxlib | **GPL-3.0** |
+| `moxxmpp/lib/src/util/result.dart` | https://codeberg.org/moxxy/moxlib | **GPL-3.0** |
 
-三个上游库均**不在 pub.dev**，其 `pubspec.yaml` 原本 `publish_to` 到作者自建 Gitea。本地 fork 删除了 `publish_to` 与 `hosted:` 依赖声明。
+## 模块分工
 
-本仓库的子模块远程指向 `github.com/resonchat-org/{moxxmpp,omemo_dart,moxlib}`（维护用 fork）。
+- `moxxmpp` 负责 XMPP 连接、TCP 和 WebSocket 传输、host-meta 发现、MAM 和经典 OMEMO 的协议处理。MAM 来自上游的 `feat/mam` 分支。合入的 `Result` 来自 moxlib，许可证见 `moxxmpp/LICENSE`，上游 moxxmpp 的 MIT 原文见 `moxxmpp/LICENSE.upstream`。
+- `omemo_dart` 通过 `libsignal_protocol_dart` 管理经典 OMEMO 的设备、会话和加解密。应用侧的 Conversations 方言适配位于 `app/lib/crypto/axolotl/`。
+- `pq-omemo-2/dart` 提供 `omemo_pq`。其构建钩子会编译 Rust 库，构建需要 `protoc`。
+- `app/lib/crypto/dual/` 负责双轨设备发现、信任状态和选轨。
 
-## 本地改动清单
-
-保持与上游最小差异，便于日后 rebase：
-
-**moxxmpp**
-- `pubspec.yaml`：删除 `publish_to`；依赖由 app 侧 path 引用。
-- 库根就是仓库根（原先在 `packages/moxxmpp`）。分析规则收成根目录一份 `analysis_options.yaml`。
-- TCP 传输（原 `moxxmpp_socket_tcp`）在 `package:moxxmpp/socket_tcp.dart`。
-- **并入 MAM（XEP-0313）**：从上游 `feat/mam` 取增量（`xep_0313.dart` 等）。
-- **RFC 7395 WebSocket + XEP-0156**：Web 传输与 host-meta 发现在 moxxmpp 内实现；应用侧只做平台 socket 工厂。
-
-**omemo_dart**
-- `pubspec.yaml`：删除 `publish_to`。
-- A 轨完整 Conversations/axolotl 路径（`omemo_dart_axolotl`）；Protobuf 生成物由子模块内 `protoc` 产出。
-
-**moxlib**
-- `pubspec.yaml`：`environment.sdk` 提升为 Dart 3。
-
-## 未参与构建的子包
-
-`moxxmpp` 仓库还含 examples、`integration_tests` 等，本项目保留在目录内但不参与应用构建。XEP-0392 的 `moxxmpp_color` 未使用，已删除。
-
-## B 轨与 A 轨分工
-
-按 ADR-006，B 轨 PQ/OMEMO2 在 app 侧 `lib/crypto/omemo2/`，双轨编排在 `lib/crypto/dual/`，A 轨方言在 `lib/crypto/axolotl/`；保持 omemo_dart 上游零侵入，A 轨继续完全委托 omemo_dart / axolotl，以确保与 Conversations 等客户端互通。
+应用构建仅需在 `app/` 中运行 Drift 代码生成。子模块中的示例和独立集成测试不参与应用构建。

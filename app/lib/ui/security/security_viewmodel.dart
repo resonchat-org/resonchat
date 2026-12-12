@@ -11,7 +11,7 @@ import 'package:resonchat/crypto/dual/fingerprint_trust.dart';
 import 'package:resonchat/crypto/dual/own_fingerprints.dart';
 import 'package:resonchat/state/providers.dart';
 
-/// Loaded encryption page for one chat ([ChatRef.key] or a legacy bare JID).
+/// Loaded encryption page for one chat ([ChatRef.key]).
 class SecurityUiState {
   const SecurityUiState({
     this.deviceId,

@@ -142,43 +142,15 @@ class BookmarkUri {
     r'''^[^\s"'&,:;/<>@]+@[^\s"'&,:;/<>@]+$''',
   );
 
-  /// Reads [input], or null when it is not an address we can store.
-  ///
-  /// Null rather than an exception for anything malformed. A bookmark arrives
-  /// from a device we do not control and lands in a settings list; a parse
-  /// failure there takes down the whole list to lose one entry that was already
-  /// unreadable.
-  ///
-  /// Lenient in four specific places, because in each of them the address is
-  /// unambiguous and refusing it costs a real bookmark:
-  ///
-  ///   * The scheme is optional and case-insensitive. The same address arrives
-  ///     as a bare JID inside `<jid>` from the server and as a URI from a
-  ///     client; requiring the URI form would reject every bookmark the server
-  ///     holds. `im:` is taken as well — it is the older spelling, it still
-  ///     turns up in room invitations, and what follows it is the same address.
-  ///   * `xmpp://room@…` is accepted although RFC 5122 spells it
-  ///     `xmpp:room@…`. It appears in the wild, and being right about the
-  ///     standard here only makes those addresses unusable.
-  ///   * The resource is dropped rather than rejected. For a room address the
-  ///     resource is *our nickname*, which changes every time we rejoin with
-  ///     another one, so a bookmark that carried it would stop naming the room.
-  ///
-  /// Everything else is refused rather than guessed at. A bookmark pointing at
-  /// the wrong place is worse than a missing one: the wrong one joins a room
-  /// the user never chose, in front of the people in it.
+  /// Accept a bare room JID or an XMPP URI. A resource names a nickname,
+  /// which is separate from the room address.
   static BookmarkUri? parse(String? input) {
     if (input == null) return null;
     var text = input.trim();
     if (text.isEmpty) return null;
 
-    for (final scheme in const ['xmpp:', 'im:']) {
-      if (text.length >= scheme.length &&
-          text.substring(0, scheme.length).toLowerCase() == scheme) {
-        text = text.substring(scheme.length);
-        if (text.startsWith('//')) text = text.substring(2);
-        break;
-      }
+    if (text.length >= 5 && text.substring(0, 5).toLowerCase() == 'xmpp:') {
+      text = text.substring(5);
     }
 
     // A fragment addresses nothing in XMPP, so it is dropped rather than

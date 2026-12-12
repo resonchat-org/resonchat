@@ -4,25 +4,25 @@
 
 | 组件 | 许可证 | 与 GPLv3 兼容 | 备注 |
 |---|---|---|---|
-| moxxmpp | **MIT** | ✅ | Copyright 2022 Alexander "PapaTutuWawa" |
+| moxxmpp | **GPL-3.0** | ✅ | 上游 MIT 声明见 `vendor/moxxmpp/LICENSE.upstream` |
 | omemo_dart | MIT | ✅ | |
 | Telegram for Android（输入栏等移植组件） | **GPL-2.0-or-later** | ✅ | 「or later」使其可并入 GPLv3 |
-| moxlib | **GPL-3.0** | ✅ | `vendor/moxlib/LICENSE` |
+| moxlib | **GPL-3.0** | ✅ | `vendor/moxxmpp/LICENSE` |
 | `cryptography` (Dart) | Apache-2.0 | ✅ | 以包内 LICENSE 为准 |
-| `pqcrypto` (Dart) | MIT | ✅ | 纯 Dart ML-KEM / ML-DSA |
-| `libsignal` (`libsignal_dart`) | AGPL-3.0 | ⚠️ | 与 GPLv3 并入后二进制整体按 AGPL 义务对待 |
+| `libsignal_protocol_dart` | GPL-3.0 | ✅ | 经典 OMEMO 依赖 |
+| `omemo_pq` | AGPL-3.0-only | ⚠️ | `vendor/pq-omemo-2/LICENSE` |
 | drift | MIT | ✅ | |
 | SQLCipher（经 sqlite3 hooks） | BSD-style | ✅ | 使用 OpenSSL |
 | flutter_secure_storage | BSD-3-Clause | ✅ | |
 | riverpod / flutter_riverpod | MIT | ✅ | |
 
-**结论**：整个项目以 **GPL-3.0-or-later** 发布。
+本项目自有代码使用 **AGPL-3.0-or-later**。第三方代码保留各自的许可证。
 
 ## 2. GPL 合规义务清单
 
-- [x] 根目录 `LICENSE` = GPLv3 全文
-- [x] 本项目自有文件头部含 `SPDX-License-Identifier: GPL-3.0-or-later`
-- [x] **fork 的上游文件保留原 license 头**：moxxmpp / omemo_dart 为 MIT，moxlib 为 GPL-3.0；标注本地修改点
+- [x] 根目录 `LICENSE` = AGPLv3 全文
+- [x] 本项目自有文件头部含 `SPDX-License-Identifier: AGPL-3.0-or-later`
+- [x] **fork 的上游文件保留原 license 头**：moxxmpp 上游与 omemo_dart 为 MIT，本地 moxxmpp 和 moxlib 为 GPL-3.0；标注本地修改点
 - [ ] **移植自 Telegram Android 的文件**：
   - 保留原始版权声明
   - 显著标注「此文件修改自 Telegram for Android，GPL-2.0-or-later」及修改日期（GPLv2 §2a）
@@ -47,7 +47,7 @@
 |---|---|
 | `moxxmpp` | https://codeberg.org/moxxy/moxxmpp |
 | `omemo_dart` | https://github.com/PapaTutuWawa/omemo_dart |
-| `moxlib` | https://codeberg.org/moxxy/moxlib |
+| `moxxmpp/lib/src/util/result.dart` | https://codeberg.org/moxxy/moxlib |
 
 **设计边界建议**：整体视觉与布局为自有设计，只借鉴**输入栏等具体交互**（这是行业通用的聊天 UI 语言），并且：
 1. 替换所有品牌标识（应用名 **ResonChat**，包名 `org.resonchat.resonchat`，图标见 `assets/icons/`）
@@ -74,4 +74,4 @@
 
 ## 6. 参与贡献（DCO/CLA）
 
-贡献者提交即表示同意以项目许可证（GPL-3.0-or-later）授权其贡献；上游 fork 内的修改保留各包原许可证。
+贡献者提交即表示同意以项目许可证（AGPL-3.0-or-later）授权其贡献；上游 fork 内的修改保留各包原许可证。

@@ -32,7 +32,7 @@ class OpenChatArgs {
   final bool lockThread;
 }
 
-/// Opens [chatKey] ([ChatRef.key] or legacy bare JID).
+/// Opens [chatKey] ([ChatRef.key]).
 ///
 /// Portrait and landscape use the same API. Optional [focusMessageAnchor]
 /// scrolls to that message after open (search hit, group forward origin, …).

@@ -1,11 +1,5 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//
-// Where the user's protocol choice is stored (docs/10 §3).
-//
-// The behaviour worth protecting is the boring half of a security setting:
-// that a choice nobody made is distinguishable from a choice of "no
-// encryption", and that a fresh install cannot inherit plaintext by accident.
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
@@ -13,51 +7,25 @@ import 'package:test/test.dart';
 
 import 'package:resonchat/crypto/dual/track.dart';
 import 'package:resonchat/persistence/database.dart';
-
-/// Mirrors what the settings UI does when the track changes.
-Future<void> setTrackForTest(
-  AppDatabase db,
-  String chatJid,
-  Track? track,
-) async {
-  await db.setTrackOverride(chatJid, track);
-  await db.clearPlaintextAcknowledgement(chatJid);
-}
+import 'package:resonchat/persistence/prefs_database.dart';
 
 void main() {
-  late AppDatabase db;
-
-  setUp(() => db = AppDatabase(NativeDatabase.memory()));
-  tearDown(() => db.close());
-
   group('stored tokens', () {
-    test('round-trip', () {
-      for (final track in Track.values) {
-        expect(Track.fromStored(track.stored), track);
-      }
-    });
-
-    test('the token is what the user reads under the message', () {
-      // A stored value the user could recognise makes a hand-edited or
-      // restored database debuggable rather than mysterious.
-      expect(Track.pq.stored, 'O2');
-      expect(Track.standard.stored, 'OM');
-      expect(Track.none.stored, 'NO');
-    });
-
-    test('older spellings still resolve', () {
-      // Without this, every conversation stored before the rename silently
-      // falls back to the global default.
-      expect(Track.fromStored('pqOmemo'), Track.pq);
-      expect(Track.fromStored('standardOmemo'), Track.standard);
-    });
-
-    test('case does not matter', () {
-      // A user or a script that hand-edits the setting should not be punished
-      // for the case; this is a label, not a wire format.
-      expect(Track.fromStored('po'), Track.pq);
-      expect(Track.fromStored('Po'), Track.pq);
-    });
+    test(
+      'global preferences require an explicit choice for plaintext',
+      () async {
+        final prefs = PrefsDatabase(NativeDatabase.memory());
+        addTearDown(prefs.close);
+        expect(await prefs.globalTrack(), Track.standard);
+        for (final track in Track.values) {
+          await prefs.setGlobalTrack(track);
+          expect(await prefs.getString('global_track'), track.label);
+          expect(await prefs.globalTrack(), track);
+        }
+        await prefs.setString('global_track', 'broken');
+        expect(await prefs.globalTrack(), Track.standard);
+      },
+    );
 
     test('an unrecognised value is not silently plaintext', () {
       // Returning null lets the caller choose the safe default; returning
@@ -66,36 +34,32 @@ void main() {
       expect(Track.fromStored(''), isNull);
       // Trailing whitespace is a real thing a hand-edit produces, and it must
       // not resolve to "the strongest available" by accident either.
-      expect(Track.fromStored('PO '), isNull);
+      expect(Track.fromStored('O2 '), isNull);
     });
   });
 
   group('per-conversation override', () {
-    test('a conversation nobody chose a track for has no override', () async {
-      await db.upsertChat('bob@example.org');
-      expect(await db.trackOverride('bob@example.org'), isNull);
+    late AppDatabase db;
+    setUp(() {
+      db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
     });
 
-    test('no override is distinguishable from "no encryption"', () async {
-      await db.upsertChat('bob@example.org');
-      await db.setTrackOverride('bob@example.org', Track.pq);
-      await db.setTrackOverride('bob@example.org', null);
-
-      // The important one: clearing an override must not read back as a
-      // deliberate choice of plaintext. Both are "Track.none" only if we
-      // conflate them, and conflating them is how a chat quietly starts
-      // sending in the clear.
-      expect(await db.trackOverride('bob@example.org'), isNull);
-    });
-
-    test('set and clear', () async {
-      await db.upsertChat('bob@example.org');
+    test('setting and clearing an override preserves chat activity', () async {
+      const jid = 'bob@example.org';
+      final activity = DateTime.utc(2026, 1, 2);
+      await db.upsertChat(jid, at: activity);
+      expect(await db.trackOverride(jid), isNull);
       for (final track in Track.values) {
-        await db.setTrackOverride('bob@example.org', track);
-        expect(await db.trackOverride('bob@example.org'), track);
+        await db.setTrackOverride(jid, track);
+        expect(await db.trackOverride(jid), track);
       }
-      await db.setTrackOverride('bob@example.org', null);
-      expect(await db.trackOverride('bob@example.org'), isNull);
+      await db.setTrackOverride(jid, null);
+      expect(await db.trackOverride(jid), isNull);
+      expect(
+        (await db.watchChats().first).single.lastActivity.toUtc(),
+        activity,
+      );
     });
 
     test('a conversation with no row yet can still be pinned', () async {
@@ -139,59 +103,40 @@ void main() {
       expect(await db.trackOverride('bob@example.org'), Track.none);
     });
 
-    test('a legacy row without the column reads as no override', () {
-      // Migration v2 -> v3 backfills the column with ''. Such a row means
-      // "never chosen", which is what it means.
-      expect(Track.fromStored(''), isNull);
-    });
-  });
+    test(
+      'setting or clearing an override re-arms only that chat’s warning',
+      () async {
+        const bob = 'bob@example.org';
+        const carol = 'carol@example.org';
+        expect(await db.plaintextAcknowledged(bob), isFalse);
+        await db.acknowledgePlaintext(carol);
+        expect(await db.plaintextAcknowledged(bob), isFalse);
+        for (final track in [Track.standard, null]) {
+          await db.acknowledgePlaintext(bob);
+          expect(await db.plaintextAcknowledged(bob), isTrue);
+          await db.setTrackOverride(bob, track);
+          expect(await db.plaintextAcknowledged(bob), isFalse);
+          expect(await db.plaintextAcknowledged(carol), isTrue);
+        }
+      },
+    );
 
-  group('the plaintext warning is remembered per conversation', () {
-    // docs/10 §11 #7. A warning on every message is a warning nobody reads,
-    // and the message it would have covered is exactly the one that goes out
-    // in the clear unread.
-    test('a fresh conversation has not acknowledged it', () async {
-      expect(await db.plaintextAcknowledged('bob@example.org'), isFalse);
-    });
-
-    test('acknowledging silences it, and only for that conversation', () async {
-      await db.acknowledgePlaintext('bob@example.org');
-      expect(await db.plaintextAcknowledged('bob@example.org'), isTrue);
-      expect(await db.plaintextAcknowledged('carol@example.org'), isFalse);
-    });
-
-    test('it can be cleared, which is what switching away re-arms', () async {
-      await db.acknowledgePlaintext('bob@example.org');
-      await db.clearPlaintextAcknowledgement('bob@example.org');
-      expect(await db.plaintextAcknowledged('bob@example.org'), isFalse);
-    });
-
-    test('a changed track re-arms the warning', () async {
-      // Returning to plaintext is the transition worth a fresh confirmation:
-      // the circumstances that led away from it are usually why one came back.
-      await db.acknowledgePlaintext('bob@example.org');
-      await setTrackForTest(db, 'bob@example.org', Track.standard);
-      expect(await db.plaintextAcknowledged('bob@example.org'), isFalse);
-    });
-  });
-
-  group('messages are unaffected by the new column', () {
-    test('a stored track for an old message still resolves', () async {
-      // The rename lives in the parser, not in a data migration: a message's
-      // track is a fact about the past and does not change because we
-      // renamed the vocabulary.
-      await db.upsertChat('bob@example.org');
-      await db.insertMessageRow(
-        MessagesCompanion(
-          chatJid: const Value('bob@example.org'),
-          sender: const Value('me'),
-          body: const Value('hi'),
-          encMode: const Value('standardOmemo'),
-          incoming: const Value(false),
+    test('a failed warning reset rolls back the track change', () async {
+      const jid = 'bob@example.org';
+      await db.setTrackOverride(jid, Track.pq);
+      await db.acknowledgePlaintext(jid);
+      await db.customStatement('''
+      CREATE TRIGGER fail_reset BEFORE DELETE ON meta
+      BEGIN SELECT RAISE(ABORT, 'reset failed'); END
+    ''');
+      await expectLater(
+        db.setTrackOverride(jid, Track.none),
+        throwsA(
+          predicate<Object>((e) => e.toString().contains('reset failed')),
         ),
       );
-      final row = await (db.select(db.messages)).getSingle();
-      expect(EncModeToken.parse(row.encMode).track, Track.standard);
+      expect(await db.trackOverride(jid), Track.pq);
+      expect(await db.plaintextAcknowledged(jid), isTrue);
     });
   });
 }

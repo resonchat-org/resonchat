@@ -20,6 +20,7 @@ import 'package:moxxmpp/moxxmpp.dart';
 import 'package:resonchat/crypto/dual/dual_track_manager.dart';
 import 'package:resonchat/crypto/dual/negotiation.dart';
 import 'package:resonchat/crypto/dual/pq_device_list_snapshot.dart';
+import 'package:resonchat/crypto/dual/track.dart';
 
 /// Capability snapshot for one conversation.
 class ChatCapabilities {
@@ -136,11 +137,16 @@ class CapabilityService {
   /// minutes of "this app will not send to this person". A fresh lookup costs
   /// at most [DualTrackManager.deviceListDeadline], and callers that arrive
   /// while one is running still share it.
-  Future<ChatCapabilities> forChat(JID jid) {
+  ///
+  /// A partial snapshot can serve the UI or the working track. A send
+  /// requiring the unreadable track must retry its lookup immediately.
+  Future<ChatCapabilities> forChat(JID jid, {Track? requiredTrack}) {
     final key = jid.toBare().toString();
     final cached = _cache[key];
     if (cached != null &&
         cached.reliable &&
+        (requiredTrack != Track.standard || cached.classicReliable) &&
+        (requiredTrack != Track.pq || cached.pqReliable) &&
         DateTime.now().difference(cached.checkedAt) < ttl) {
       return Future.value(cached);
     }

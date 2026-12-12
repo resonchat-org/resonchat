@@ -146,6 +146,7 @@ void main() {
       // would keep surfacing something the user deliberately removed.
       await seed('a@example.org', 'the secret plan');
       await MessagesService(db).markRetracted(
+        'a@example.org',
         (await db.watchMessages('a@example.org').first).single.stanzaId,
       );
       expect(await db.searchMessages('secret plan').first, isEmpty);

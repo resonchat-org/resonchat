@@ -55,10 +55,11 @@ Future<bool> retractMessage(
 /// [reason] is omitted when the moderator gave none.
 Future<bool> applyRetraction(
   MessagesService messages,
+  String chatJid,
   String targetId, {
   String? by,
   String? reason,
-}) => messages.applyRetraction(targetId, by: by, reason: reason);
+}) => messages.markRetracted(chatJid, targetId, by: by, reason: reason);
 
 /// Replaces the content of the message addressed by [targetId].
 ///

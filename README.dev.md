@@ -29,7 +29,7 @@ resonchat/
 ├─ app/                      Flutter 应用
 │  ├─ lib/
 │  │  ├─ account/            多账号枢纽
-│  │  ├─ crypto/             加密：PQXDH / 指纹；omemo/ 双轨；pq/ ML-KEM
+│  │  ├─ crypto/             双轨选择、设备指纹和信任状态
 │  │  ├─ persistence/       数据库、密钥、备份、聊天文件与背景
 │  │  ├─ state/              跨 feature Riverpod 读模型
 │  │  ├─ ui/                 feature 页面 + 主题/壳层小组件
@@ -39,7 +39,6 @@ resonchat/
 └─ vendor/                 上游 fork（git 子模块，path 依赖）
    ├─ moxxmpp
    ├─ omemo_dart
-   ├─ moxlib
    └─ pq-omemo-2/dart        omemo_pq（Rust + flutter_rust_bridge 的 OMEMO 2 / PQ 轨）
 ```
 
@@ -52,13 +51,13 @@ flutter build apk
 
 ### fork 说明
 
-三个上游库均为 fork 并保留原 license（子模块远程见 `.gitmodules`）：
+下列组件均来自上游 并保留原 license（子模块远程见 `.gitmodules`）：
 
 | 包 | 上游 | 许可证 | 本地改动 |
 |---|---|---|---|
-| `moxxmpp` | codeberg.org/moxxy/moxxmpp | MIT | 移除私有 registry；Dart 3；并入 MAM；RFC 7395 / XEP-0156 |
+| `moxxmpp` | codeberg.org/moxxy/moxxmpp | GPL-3.0（上游 MIT） | 移除私有 registry；Dart 3；并入 MAM；RFC 7395 / XEP-0156 |
 | `omemo_dart` | github.com/PapaTutuWawa/omemo_dart | MIT | 移除私有 registry；axolotl 路径 |
-| `moxlib` | codeberg.org/moxxy/moxlib | **GPL-3.0** | SDK 约束提升到 Dart 3 |
+| `moxxmpp/lib/src/util/result.dart` | codeberg.org/moxxy/moxlib | **GPL-3.0** | 并入 moxxmpp，见 `LICENSE` |
 
 ## Architecture: MVVM + Riverpod
 
@@ -91,8 +90,9 @@ ui/
 cd app
 flutter pub get
 dart run build_runner build          # 生成 drift 代码（database.g.dart）
-dart analyze lib test                # flutter analyze 在本机会崩，改用 dart analyze
-flutter test                         # test/{crypto,rooms,store,messages,session,ui}/
+dart format --output=none --set-exit-if-changed lib test integration_test tool
+dart analyze lib test integration_test tool
+flutter test                         # app/test/ 下的全部测试
 
 # Flutter 构建前置（在 app/ 下，不依赖 scripts/）
 ./tool/prepare_web_assets.sh            # → web/sqlite3.wasm + drift_worker.js（仅 web）
@@ -104,6 +104,26 @@ flutter test                         # test/{crypto,rooms,store,messages,session
 ./scripts/build_web.sh               # tool/prepare_web_assets + flutter build web --wasm
 ./scripts/build_appimage.sh          # Linux AppImage（需 GTK 3 等桌面依赖）
 .\scripts\build_windows.ps1          # Windows Inno Setup（需 VS C++ + Inno Setup 6）
+```
+
+### 底层测试放在哪里
+
+| 目录 | 验证的行为 |
+|---|---|
+| `vendor/moxxmpp/test` | TCP 字节流、XML 分片、连接、收发队列、IQ 应答和写失败清理 |
+| `vendor/moxxmpp/test/xeps` | 按 XEP 编号验证协议行为，包括流恢复、历史分页、消息副本、OMEMO 报文和回复标记 |
+| `vendor/omemo_dart/test` | 经典 OMEMO 的密钥、会话、设备快照、收件设备去重和加解密，不依赖 XMPP 连接 |
+| `app/test` | 轨道选择、设备信任与缓存、消息展示、持久化和账号生命周期 |
+| `app/integration_test` | 需要真实账号或服务端的互通验证，单独运行 |
+
+在负责该行为的包中保留回归测试。跨包测试检查交接结果，例如流恢复时比较首次发送和重发的 XML，算法测试则在加密库中验证密文能否解开。
+
+在仓库根目录执行以下命令，分别解析依赖并运行底层测试。
+
+```bash
+for package in omemo_dart moxxmpp; do
+  (cd "vendor/$package" && dart pub get && dart test) || exit 1
+done
 ```
 
 ### 发布（CD）

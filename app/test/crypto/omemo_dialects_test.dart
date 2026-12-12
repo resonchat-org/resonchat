@@ -268,32 +268,11 @@ void main() {
   });
 
   group("Signal's key-type byte", () {
-    // What Conversations actually published: 33 bytes starting 0x05.
-    final prefixed = base64Encode([keyTypePrefix, ...base64Decode(_k32)]);
-    final realLookedLike =
-        'BVhVOpx6E+gYaizTXS2p74jzyJffdn/y9Z01l+y2L1BM2'; // captured, truncated
-
-    test('a 33-byte prefixed key is reduced to the bare 32 bytes', () {
-      expect(base64Decode(prefixed).length, 33);
-      expect(stripKeyTypeByte(prefixed), _k32);
-      expect(base64Decode(stripKeyTypeByte(prefixed)).length, 32);
-    });
-
-    test('stripping is a no-op on an already-bare key', () {
-      expect(stripKeyTypeByte(_k32), _k32);
-    });
-
-    test('a 33-byte key with an unexpected prefix is left alone', () {
-      // Do not silently strip bytes from a key that is genuinely 33 bytes.
-      final odd = base64Encode([0x09, ...base64Decode(_k32)]);
-      expect(stripKeyTypeByte(odd), odd);
-    });
-
     test('adding the prefix is idempotent', () {
-      final once = addKeyTypeByte(_k32);
+      final once = ensureKeyTypeByte(_k32);
       expect(base64Decode(once).first, keyTypePrefix);
       expect(base64Decode(once).length, 33);
-      expect(addKeyTypeByte(once), once);
+      expect(ensureKeyTypeByte(once), once);
     });
 
     test('our published keys carry the prefix real clients require', () {
@@ -315,8 +294,6 @@ void main() {
       final sigBytes = base64Decode(sig);
       expect(sigBytes.length, 64);
       expect(sigBytes.first, 0, reason: 'signature must not be prefixed');
-      // Guard against the fixture drifting away from the real capture.
-      expect(realLookedLike.startsWith('BVhVOpx6E+gYaizTXS2p74jz'), isTrue);
     });
 
     test('a real-shaped bundle keeps 33-byte Signal-serialized keys', () {

@@ -46,16 +46,16 @@
 - **理由**：避免新增 XEP；PEP 是既有标准。disco 只能反映「当前在线资源」，而 bundle 是持久化的，更适合离线设备。
 - **后果**：需要处理 bundle 过期/清理（服务端 max_items 与 TTL）。
 
-### ADR-004：Fork `moxxmpp` + `omemo_dart` + `moxlib`
-- **决定**：以 moxxmpp、omemo_dart、moxlib 为基础，以 git 子模块置于 `vendor/`，`app` 用 path 依赖引用。
-- **理由**：三者均为纯 Dart、跨平台；moxxmpp / omemo_dart 为 MIT，moxlib 为 GPL-3.0，与 GPLv3 兼容。上游不在 pub.dev，fork 删除 `publish_to`，由 `dependency_overrides` 指向本地路径。
+### ADR-004：Fork `moxxmpp` + `omemo_dart`
+- **决定**：以 moxxmpp、omemo_dart 为基础，以 git 子模块置于 `vendor/`，`app` 用 path 依赖引用。
+- **理由**：两者均为纯 Dart 跨平台库。使用本地路径依赖，无需访问上游私有包站。
 - **要点**：
   - moxxmpp 上游：`codeberg.org/moxxy/moxxmpp`（MIT）。
   - omemo_dart 上游：`github.com/PapaTutuWawa/omemo_dart`（MIT）；A 轨走 axolotl（`omemo_dart`）；B 轨（monocles PQ-OMEMO2）走 `omemo_pq`（`vendor/pq-omemo-2/dart`）。
-  - moxlib 上游：`codeberg.org/moxxy/moxlib`（GPL-3.0）。
+  - moxxmpp 内置的 `Result` 来自 moxlib，原许可证见 `vendor/moxxmpp/LICENSE`。上游：`codeberg.org/moxxy/moxlib`（GPL-3.0）。
   - MAM（XEP-0313）已从上游 `feat/mam` 并入 moxxmpp fork。
   - TCP 传输在 `package:moxxmpp/socket_tcp.dart`（`dart:io`，不进主库导出）。
-  - 两轨会话密码学都在 `omemo_dart`（axolotl 与 OMEMO2 同一形状：设备、会话、bundle 模型、指纹、KMAC 密封）。moxxmpp 做 A 轨 stanza 与规范 `urn:xmpp:omemo:2` PEP。B 轨 XML 还不是 XEP，留在应用；成为 XEP 后再进 moxxmpp。应用保留 ML-DSA 身份（`pqcrypto`，因为主库仍要直接依赖它）和双轨策略。ML-KEM 由 `omemo_dart` 里的 native `libsignal` 生成消费；纯 Dart KEM 仅供测试/诊断。
+  - 经典 OMEMO 由 `omemo_dart` 处理会话，`moxxmpp` 处理协议报文。应用层负责双轨选择和 PQ 报文封装。
 - **后果**：需跟进上游变更；A 轨保持与上游最小差异，便于合并。
 
 ### ADR-005：UI 局部移植 Telegram Android（输入栏等），整体 GPLv3
@@ -63,10 +63,9 @@
 - **理由**：TG Android 是 GPLv2-or-later，可合法并入 GPLv3 工程。
 - **后果**：需逐文件标注来源与修改；商标问题需人工审查。
 
-### ADR-006：ML-KEM 走 native `libsignal`，`pqcrypto` 只管 ML-DSA
-- **决定**：OMEMO2 设备密钥与 PQXDH 会话 KEM 一律由 native `libsignal`（ML-KEM-1024，wire tag `0x0A`，依赖在 `omemo_dart`）生成与消费；纯 Dart `pqcrypto` 只承担 ML-DSA-87 身份签名。Hybrid 指纹的 SHA3-512 在 `omemo_dart`（`pointycastle`），与 A 轨指纹放在同一层。
-- **理由**：monocles 对齐 ML-KEM-1024；libsignal 已随 Flutter 插件打包，`flutter build apk` 无需额外 NDK/CMake 步骤；KEM 复用上游实现，缩小自定义密码学面。
-- **后果**：`lib/crypto/omemo2/` 的纯 Dart KEM provider 在生产路径上不再被调用（仅为测试/诊断保留）。
+### ADR-006：PQ-OMEMO2 使用 `omemo_pq`
+- **决定**：应用直接引用 `vendor/pq-omemo-2/dart`。Rust 构建钩子编译对应平台的库。
+- **理由**：在同一实现中管理 PQXDH、设备身份与会话状态，避免在应用和经典 OMEMO 库中重复实现。
 - **已定**：Q1 结论为「默认携带 ML-DSA-87」——`pq-ik`/`pq-sig` 是 OMEMO2 会话的强制条件，缺失即拒绝建会话（never-downgrade），不做「只签经典部分」的降级。
 
 ## 5. 架构总览
@@ -120,9 +119,9 @@ resonchat/
 │     ├─ net/ / platform/ / l10n/
 │     └─ ui/                    # 登录、会话、聊天、设置、账号管理等
 └─ vendor/                    # git 子模块（path 依赖）
-   ├─ moxxmpp/                  # XMPP 库（含 TCP socket，MIT）
+   ├─ moxxmpp/                  # XMPP 库（含 TCP socket，GPL-3.0）
    ├─ omemo_dart/               # MIT；axolotl + omemo2（PQXDH/SessionCipher）
-   └─ moxlib/                   # GPL-3.0
+   └─ pq-omemo-2/dart/          # OMEMO2
 ```
 
 ## 7. 不变量（Invariants，实现时必须始终成立）

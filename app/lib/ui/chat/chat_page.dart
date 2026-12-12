@@ -81,7 +81,7 @@ class ChatPage extends ConsumerStatefulWidget {
     this.embedded = false,
   });
 
-  /// [ChatRef.key] (accountId + peer JID), or legacy bare JID.
+  /// [ChatRef.key] (accountId + peer JID).
   final String chatJid;
 
   /// When set (e.g. from search), open scrolled to this message instead of

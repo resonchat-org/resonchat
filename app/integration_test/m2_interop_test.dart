@@ -83,7 +83,6 @@ void main() {
         jid: jid,
         password: password,
         rosterState: DriftRosterStateManager(db),
-        reconnect: false,
       );
       check('connected to $jid', ok, '${xmpp.lastFailure ?? ''}');
       expect(ok, isTrue, reason: 'cannot continue without a connection');
@@ -145,7 +144,7 @@ void main() {
       // This is the first time our parser sees foreign data, so any wire
       // format assumption fails here rather than in the field.
       await Future<void>.delayed(const Duration(seconds: 5));
-      final peerDevices = await tracks.getOmemoCapableDevices(peer);
+      final peerDevices = (await tracks.resolveOmemoDevices(peer)).devices;
       check(
         'peer publishes readable OMEMO devices',
         peerDevices.isNotEmpty,

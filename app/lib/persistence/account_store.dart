@@ -9,6 +9,7 @@ import 'dart:math';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:logging/logging.dart';
+import 'package:synchronized/synchronized.dart';
 
 /// One local XMPP account.
 class StoredAccount {
@@ -82,7 +83,7 @@ class StoredAccount {
     jid: json['jid'] as String,
     password: json['password'] as String,
     host: json['host'] as String?,
-    enabled: json['enabled'] as bool? ?? true,
+    enabled: json['enabled'] as bool,
     displayName: (json['displayName'] as String?)?.trim() ?? '',
   );
 }
@@ -92,25 +93,24 @@ class AccountStore {
   AccountStore({FlutterSecureStorage? storage})
     : _storage = storage ?? const FlutterSecureStorage();
 
+  // All instances share the same keystore entry.
+  static final _lock = Lock();
   final FlutterSecureStorage _storage;
   final _log = Logger('AccountStore');
   static const _listKey = 'resonchat.accounts.v1';
-
-  // Legacy single-account keys (migrated on first [loadAll]).
-  static const _jidKey = 'resonchat.account.jid';
-  static const _passwordKey = 'resonchat.account.password';
-  static const _hostKey = 'resonchat.account.host';
 
   /// Last [loadAll] failure. Callers must not [saveAll] an empty list over a
   /// failed read — that permanently wipes credentials (clear-cache cannot
   /// recover FlutterSecureStorage).
   Object? lastLoadError;
 
-  Future<List<StoredAccount>> loadAll() async {
+  Future<List<StoredAccount>> loadAll() => _lock.synchronized(_loadAll);
+
+  Future<List<StoredAccount>> _loadAll() async {
     lastLoadError = null;
     try {
       final raw = await _storage.read(key: _listKey);
-      if (raw != null && raw.isNotEmpty) {
+      if (raw != null) {
         final list = jsonDecode(raw) as List<dynamic>;
         // Skip corrupt entries rather than discarding the whole list.
         // Uniqueness by bare JID is enforced on write ([saveAll] / [upsert]),
@@ -122,47 +122,30 @@ class AccountStore {
               StoredAccount.fromJson(Map<String, dynamic>.from(e as Map)),
             );
           } catch (err, st) {
-            _log.warning('skipping corrupt account entry: $err', err, st);
+            lastLoadError ??= err;
+            _log.warning('skipping corrupt account entry', err.runtimeType, st);
           }
         }
         return out;
       }
-      return await _migrateLegacy();
+      return <StoredAccount>[];
     } catch (e, st) {
       lastLoadError = e;
-      _log.severe('loadAll failed — not treating as empty', e, st);
+      _log.severe('account list read failed', e.runtimeType, st);
       // Must be growable for callers that mutate; empty + [lastLoadError] means
       // "unknown", not "user has no accounts".
       return <StoredAccount>[];
     }
   }
 
-  Future<List<StoredAccount>> _migrateLegacy() async {
-    final jid = await _storage.read(key: _jidKey);
-    final password = await _storage.read(key: _passwordKey);
-    if (jid == null || jid.isEmpty || password == null || password.isEmpty) {
-      // Must be growable: [upsert] mutates the returned list.
-      return <StoredAccount>[];
-    }
-    final host = await _storage.read(key: _hostKey);
-    final account = StoredAccount(
-      id: newAccountId(),
-      jid: jid,
-      password: password,
-      host: (host == null || host.isEmpty) ? null : host,
-    );
-    await saveAll([account]);
-    await _storage.delete(key: _jidKey);
-    await _storage.delete(key: _passwordKey);
-    await _storage.delete(key: _hostKey);
-    return [account];
-  }
-
   /// Persists [accounts]. At most one row per bare JID and per id — the store
   /// invariant. Callers that "add" must go through [upsert] / [addAndConnect]
   /// so a second login to the same JID updates credentials instead of forking
   /// a second SQLite identity.
-  Future<void> saveAll(List<StoredAccount> accounts) async {
+  Future<void> saveAll(List<StoredAccount> accounts) =>
+      _lock.synchronized(() => _saveAll(accounts));
+
+  Future<void> _saveAll(List<StoredAccount> accounts) async {
     await _storage.write(
       key: _listKey,
       value: jsonEncode([
@@ -173,68 +156,55 @@ class AccountStore {
 
   /// Insert or update one account. Same bare JID always collapses onto the
   /// existing row's [StoredAccount.id] (never a second local identity).
-  Future<void> upsert(StoredAccount account) async {
-    final all = await loadAll();
-    if (lastLoadError != null && all.isEmpty) {
-      // Refuse to overwrite keystore with a single row after a failed read.
-      throw StateError(
-        'AccountStore.upsert: loadAll failed ($lastLoadError); not saving',
-      );
-    }
+  Future<void> upsert(StoredAccount account) =>
+      _lock.synchronized(() => _upsert(account));
 
+  Future<void> _upsert(StoredAccount account) async {
+    final all = await _loadForUpdate();
     final byId = all.indexWhere((a) => a.id == account.id);
     final byJid = all.indexWhere((a) => a.bareJid == account.bareJid);
 
-    if (byId >= 0 && byJid >= 0 && byId != byJid) {
-      // Same credentials claimed under two rows — keep [account.id], drop the
-      // other bare-JID owner so we never fork a second SQLite file.
-      all.removeAt(byJid);
-      final idx = all.indexWhere((a) => a.id == account.id);
-      if (idx >= 0) {
-        all[idx] = account;
-      } else {
-        all.add(account);
-      }
-    } else if (byId >= 0) {
+    if (byId >= 0) {
+      // Replace before removing the other JID owner so byId stays valid.
       all[byId] = account;
+      if (byJid >= 0 && byJid != byId) all.removeAt(byJid);
     } else if (byJid >= 0) {
       // Re-login / "add" of an address we already have: reuse that id.
       all[byJid] = account.copyWith(id: all[byJid].id);
     } else {
       all.add(account);
     }
-    await saveAll(all);
+    await _saveAll(all);
   }
 
   /// Write-side gate: at most one row per id and per bare JID (first wins).
   List<StoredAccount> _enforceUniqueAccounts(List<StoredAccount> accounts) {
-    final byId = <String, StoredAccount>{};
-    final bareOwner = <String, String>{}; // bareJid → id
-    for (final a in accounts) {
-      final bare = a.bareJid;
-      final existingId = bareOwner[bare];
-      if (existingId != null && existingId != a.id) {
-        _log.warning(
-          'refusing second local identity for $bare '
-          '(keeping id=$existingId, ignored id=${a.id})',
-        );
-        continue;
-      }
-      byId[a.id] = a;
-      bareOwner[bare] = a.id;
+    final ids = <String>{};
+    final jids = <String>{};
+    final result = <StoredAccount>[];
+    for (final account in accounts) {
+      if (ids.contains(account.id) || jids.contains(account.bareJid)) continue;
+      ids.add(account.id);
+      jids.add(account.bareJid);
+      result.add(account);
     }
-    return byId.values.toList(growable: false);
+    return result;
   }
 
-  Future<void> remove(String id) async {
-    final all = await loadAll();
-    if (lastLoadError != null && all.isEmpty) {
-      throw StateError(
-        'AccountStore.remove: loadAll failed ($lastLoadError); not saving',
-      );
+  Future<List<StoredAccount>> _loadForUpdate() async {
+    final accounts = await _loadAll();
+    if (lastLoadError != null) {
+      throw StateError('Refusing to overwrite an unreadable account list');
     }
+    return accounts;
+  }
+
+  Future<void> remove(String id) => _lock.synchronized(() => _remove(id));
+
+  Future<void> _remove(String id) async {
+    final all = await _loadForUpdate();
     all.removeWhere((a) => a.id == id);
-    await saveAll(all);
+    await _saveAll(all);
   }
 
   /// True when no accounts are stored (show first-run login).

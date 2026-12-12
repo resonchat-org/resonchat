@@ -83,7 +83,7 @@ CI runs `dart analyze` and the full `flutter test` suite on every push, and comp
 
 ## Building
 
-The repository brings its upstream forks in as **Git submodules** — `vendor/omemo_dart`, `vendor/moxxmpp`, `vendor/libsignal_dart` and `vendor/moxlib` (see [`.gitmodules`](.gitmodules)). Some code they need is **not committed** (for example the `moxxmpp` builder output), so it has to be generated before `flutter pub get` and before building; otherwise `flutter pub get` or the compiler reports missing files.
+The app uses path dependencies from [Git submodules](.gitmodules). Clone them with the repository.
 
 ### Requirements
 
@@ -95,17 +95,10 @@ The repository brings its upstream forks in as **Git submodules** — `vendor/om
 ```bash
 git clone --recurse-submodules https://github.com/resonchat-org/resonchat
 cd resonchat
+./scripts/setup_rust.sh
 ```
 
-### 2. Generate the submodule code
-
-```bash
-./scripts/generate_submodule_code.sh
-```
-
-The script resolves the path packages in dependency order and runs `build_runner` where it is needed. (The old `protoc` step for `omemo_dart` is gone with the pure-Dart OMEMO stack — do not run `protoc` against `vendor/omemo_dart`.)
-
-### 3. Build and run the app
+### 2. Build and run the app
 
 ```bash
 cd app
@@ -151,7 +144,7 @@ Web (Drift `sqlite3.wasm` + Dart→Wasm; output in `app/build/web/`):
 # release tarball: resonchat-<tag>-wasm.tar.gz (CD tars up app/build/web)
 ```
 
-`vendor/libsignal_dart` supplies the native libsignal library. Its build hook downloads the prebuilt `libsignal_frb` release for the target platform, so the first build of a checkout needs network access.
+The `omemo_pq` build hook compiles the Rust library locally. Install Rust and `protoc` for native builds and `wasm-pack` for web builds.
 
 A fuller toolchain list, plus the analysis and test commands, is in [`README.dev.md`](README.dev.md) (Chinese).
 
@@ -182,14 +175,12 @@ This project is released under AGPL-3.0-or-later and contains the following thir
 
 ### Upstream forks in the repository (`vendor/`, Git submodules)
 
-These four libraries are forks of upstream projects. **Their original license headers and copyright notices are kept.**
-
 | Path | Upstream | License | Local changes |
 |---|---|---|---|
-| `vendor/moxxmpp` | [codeberg.org/moxxy/moxxmpp](https://codeberg.org/moxxy/moxxmpp) | MIT | Removed the private registry; Dart 3; MAM; RFC 7395 / XEP-0156 |
+| `vendor/moxxmpp` | [codeberg.org/moxxy/moxxmpp](https://codeberg.org/moxxy/moxxmpp) | GPL-3.0 (upstream MIT) | Removed the private registry; Dart 3; MAM; RFC 7395 / XEP-0156 |
 | `vendor/omemo_dart` | [github.com/PapaTutuWawa/omemo_dart](https://github.com/PapaTutuWawa/omemo_dart) | MIT | Removed the private registry; axolotl path |
-| `vendor/libsignal_dart` | [github.com/djx-y-z/libsignal_dart](https://github.com/djx-y-z/libsignal_dart) | **AGPL-3.0** | ML-KEM-1024 (`0x0A`) patch; publishes the prebuilt native `libsignal_frb` release it downloads |
-| `vendor/moxlib` | [codeberg.org/moxxy/moxlib](https://codeberg.org/moxxy/moxlib) | **GPL-3.0** | Raised the SDK constraint to Dart 3 |
+| `vendor/pq-omemo-2` | [monocles/pq-omemo-2](https://codeberg.org/monocles/pq-omemo-2) | **AGPL-3.0-only** | Dart bindings and Rust build hook for PQ-OMEMO2 |
+| `vendor/moxxmpp/lib/src/util/result.dart` | [codeberg.org/moxxy/moxlib](https://codeberg.org/moxxy/moxlib) | **GPL-3.0** | Bundled in moxxmpp, see `LICENSE` |
 
 ### UI design reference
 
@@ -200,10 +191,9 @@ The interface under `app/lib/ui/` is ResonChat's own design. Specific components
 | Dependency | License |
 |---|---|
 | `cryptography` (Dart) | Apache-2.0 |
-| `pqcrypto` (Dart) | MIT |
-| `libsignal` (path → `vendor/libsignal_dart`) | AGPL-3.0 |
+| `libsignal_protocol_dart` | GPL-3.0 |
 | drift | MIT |
-| SQLCipher / sqlcipher_flutter_libs | BSD-style (includes OpenSSL) |
+| SQLCipher | BSD-style (includes OpenSSL) |
 | flutter_secure_storage | BSD-3-Clause |
 | riverpod / flutter_riverpod | MIT |
 

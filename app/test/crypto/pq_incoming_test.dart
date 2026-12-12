@@ -197,28 +197,15 @@ void main() {
   });
 
   group('a message we cannot open', () {
-    test(
-      'carries an error, so the placeholder is not shown as the message',
-      () async {
-        final m = _manager((_, _, _) async => throw StateError('bad key'));
-        final state = await _run(m.manager, _pqMessage());
-        expect(state.encrypted, isFalse);
-        expect(state.encryptionError, contains('bad key'));
-        expect(state.stanza.firstTag('body'), isNull);
-      },
-    );
-
-    test('and says so out loud', () async {
+    test('reports decryption failure and removes the fallback body', () async {
       final m = _manager((_, _, _) async => throw StateError('bad key'));
-      await _run(m.manager, _pqMessage(id: 'abc-123'));
+      final state = await _run(m.manager, _pqMessage(id: 'abc-123'));
+      expect(state.encrypted, isFalse);
+      expect(state.encryptionError, contains('bad key'));
+      expect(state.stanza.firstTag('body'), isNull);
       expect(m.failures, hasLength(1));
       expect(m.failures.single.stanzaId, 'abc-123');
       expect(m.failures.single.reason, contains('bad key'));
-    });
-
-    test('a throw from the crypto layer does not take the session down', () {
-      final m = _manager((_, _, _) async => throw StateError('bad key'));
-      expect(_run(m.manager, _pqMessage()), completes);
     });
 
     test('a stanza without a body never reports a failure', () async {
@@ -235,15 +222,6 @@ void main() {
       );
       expect(state.encryptionError, isNull);
       expect(m.failures, isEmpty);
-    });
-  });
-
-  group('nothing to do', () {
-    test('a plaintext message yields no payload', () {
-      final stanza = Stanza.message(
-        children: [const MessageBodyData('hello').toXML()],
-      );
-      expect(extractPqPayload(stanza), isNull);
     });
   });
 }

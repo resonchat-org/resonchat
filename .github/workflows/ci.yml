@@ -42,8 +42,26 @@ jobs:
           workspaces: vendor/pq-omemo-2/dart/rust -> target
           key: host
 
-      - name: Generate submodule code
-        run: ./scripts/generate_submodule_code.sh
+      - name: Check PQ OMEMO bindings
+        working-directory: vendor/pq-omemo-2/dart
+        run: |
+          dart pub get
+          dart format --output=none --set-exit-if-changed hook lib test
+          dart analyze
+          dart test
+          cargo test --manifest-path rust/Cargo.toml --locked --lib
+
+      - name: Check XMPP and classic OMEMO packages
+        run: |
+          for package in omemo_dart moxxmpp; do
+            (
+              cd "vendor/$package"
+              dart pub get
+              dart format --output=none --set-exit-if-changed lib test
+              dart analyze lib test
+              dart test
+            )
+          done
 
       - name: Resolve app dependencies
         working-directory: app
@@ -57,7 +75,9 @@ jobs:
       # analyze` gives the same diagnostics reliably.
       - name: Analyze
         working-directory: app
-        run: dart analyze lib test
+        run: |
+          dart format --output=none --set-exit-if-changed lib test integration_test tool
+          dart analyze lib test integration_test tool
 
       - name: Test
         working-directory: app
@@ -101,9 +121,6 @@ jobs:
         with:
           workspaces: vendor/pq-omemo-2/dart/rust -> target
           key: host-wasm32
-
-      - name: Generate submodule code
-        run: ./scripts/generate_submodule_code.sh
 
       - name: Resolve app dependencies
         working-directory: app

@@ -17,7 +17,6 @@ class ChatRef {
     if (raw is! String || raw.isEmpty) return null;
     final i = raw.indexOf('\x1f');
     if (i <= 0 || i >= raw.length - 1) {
-      // Legacy single-account routes passed bare JID only.
       return null;
     }
     return ChatRef(accountId: raw.substring(0, i), jid: raw.substring(i + 1));

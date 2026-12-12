@@ -118,7 +118,7 @@ void main() {
       // choice evaporate because of somebody else's delete.
       await seed('m1');
       await db.togglePinned('a@example.org', 'm1');
-      await MessagesService(db).markRetracted('m1');
+      await MessagesService(db).markRetracted('a@example.org', 'm1');
       expect(await db.watchPinned('a@example.org').first, ['m1']);
     });
   });

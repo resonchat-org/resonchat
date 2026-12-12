@@ -124,7 +124,7 @@ void main() {
           replyAuthor: 'peer@example.org',
         ),
       ]).then((_) async {
-        await MessagesService(db).markRetracted('target');
+        await MessagesService(db).markRetracted(chat, 'target');
         final rows = await db.watchMessages(chat).first;
         final reply = rows.firstWhere((m) => m.stanzaId == 'reply');
         expect(reply.replyBody, 'the original');

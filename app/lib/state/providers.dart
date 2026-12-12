@@ -9,7 +9,6 @@ import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/account/resolve.dart';
-import 'package:resonchat/crypto/dual/dual_track_manager.dart';
 import 'package:resonchat/crypto/dual/track.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
@@ -17,7 +16,6 @@ import 'package:resonchat/translate/chat_auto_translate.dart';
 import 'package:resonchat/ui/chat/appearance.dart';
 import 'package:resonchat/xmpp/chat/reactions.dart';
 import 'package:resonchat/xmpp/connection.dart';
-import 'package:resonchat/xmpp/encryption/b_track_manager.dart';
 import 'package:resonchat/xmpp/encryption/capabilities.dart';
 import 'package:resonchat/xmpp/muc/muc.dart';
 import 'package:resonchat/xmpp/roster/avatar.dart';
@@ -92,34 +90,6 @@ final databaseProvider = Provider<AppDatabase>((ref) {
   return db;
 });
 
-/// Dual-track manager already wired on the session ([AccountHub._wireTracks]).
-/// Never construct a second instance here — that would drop publish history.
-final Provider<DualTrackManager?> dualTrackManagerProvider =
-    Provider<DualTrackManager?>((ref) {
-      ref.watch(accountHubProvider);
-      return accountHub.primarySession?.tracks ??
-          accountHub.primaryXmppOrNull?.tracks;
-    });
-
-final capabilityServiceProvider = Provider<CapabilityService>((ref) {
-  final service = CapabilityService(
-    tracks: () {
-      final t = ref.read(dualTrackManagerProvider);
-      if (t == null) {
-        throw StateError('dual-track manager not wired');
-      }
-      return t;
-    },
-    ourDeviceId: () async => ref.read(xmppServiceProvider).omemo?.getDeviceId(),
-    ourPqDevices: () async {
-      final b = ref.read(xmppServiceProvider).bTrack;
-      final id = b?.deviceId;
-      return (b?.ready ?? false) && id != null ? {id} : const <int>{};
-    },
-  );
-  return service;
-});
-
 /// Primary [XmppService] when a session is open.
 final Provider<XmppService?> xmppServiceOrNullProvider = Provider<XmppService?>(
   (ref) {
@@ -140,13 +110,6 @@ final Provider<XmppService> xmppServiceProvider = Provider<XmppService>((ref) {
   return xmpp;
 });
 
-final Provider<BTrackManager?> bTrackManagerProvider = Provider<BTrackManager?>(
-  (ref) {
-    ref.watch(accountHubProvider);
-    return accountHub.primarySession?.xmpp.bTrack;
-  },
-);
-
 final connectionStateProvider = StateProvider<XmppConnectionState>(
   (ref) => XmppConnectionState.disconnected,
 );
@@ -163,7 +126,7 @@ final httpUploadAvailableProvider = FutureProvider<bool>((ref) async {
   return xmpp.httpFiles.isAvailable();
 });
 
-/// Live message list for one chat ([ChatRef.key] or legacy bare JID).
+/// Live message list for one chat ([ChatRef.key]).
 final messagesProvider = StreamProvider.family<List<Message>, String>((
   ref,
   chatKey,
@@ -504,7 +467,7 @@ Future<Uint8List?> _loadOccupantAvatar(JID occupant, String cacheKey) async {
 
 /// The room we are currently in, or null.
 ///
-/// Keyed by [ChatRef.key] (or legacy bare JID) so multi-account sessions use
+/// Keyed by [ChatRef.key] so multi-account sessions use
 /// the owning [XmppService], not only the primary account.
 final roomStateProvider = FutureProvider.family<GroupChat?, String>((
   ref,
@@ -807,7 +770,7 @@ final reactionGroupsProvider =
       final r = resolveChatKey(args.chatKey);
       final myJid = r.session.xmpp.myJid;
       if (myJid == null) return const [];
-      return reactionsFor(r.session.db, args.targetId, myJid);
+      return reactionsFor(r.session.db, r.jid, args.targetId, myJid);
     });
 
 /// Bumped whenever a reaction is stored, to invalidate every chip strip.
@@ -832,30 +795,14 @@ final chatTrackOverrideProvider = FutureProvider.family<Track?, String>((
 });
 
 /// The track used by conversations with no override of their own.
-final globalTrackProvider = FutureProvider<Track>((ref) async {
-  final stored = await ref
-      .read(prefsDatabaseProvider)
-      .getString(_globalTrackKey);
-  if (stored == null) return Track.standard;
-  return Track.fromStored(stored) ?? Track.standard;
-});
-
-/// Stores the global default.
-Future<void> setGlobalTrack(WidgetRef ref, Track track) async {
-  await ref
-      .read(prefsDatabaseProvider)
-      .setString(_globalTrackKey, track.stored);
-  ref.invalidate(globalTrackProvider);
-}
+final globalTrackProvider = FutureProvider<Track>(
+  (ref) => ref.watch(prefsDatabaseProvider).globalTrack(),
+);
 
 /// Pins [chatKey] to [track], or clears the override when null.
 Future<void> setChatTrack(WidgetRef ref, String chatKey, Track? track) async {
   final r = resolveChatKey(chatKey);
   await r.session.db.setTrackOverride(r.jid, track);
-  await r.session.db.clearPlaintextAcknowledgement(r.jid);
   ref.invalidate(chatTrackOverrideProvider(chatKey));
   ref.invalidate(chatTrackProvider(chatKey));
 }
-
-/// Database key holding the global default track.
-const _globalTrackKey = 'global_track';

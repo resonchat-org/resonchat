@@ -128,18 +128,10 @@ void main() {
     final b = _makeClient(accountId: 'interop-b');
 
     try {
-      final okA = await a.service.connect(
-        jid: jidA,
-        password: passA,
-        reconnect: false,
-      );
+      final okA = await a.service.connect(jid: jidA, password: passA);
       check('A connected', okA, '${a.service.lastFailure ?? ''}');
       expect(okA, isTrue);
-      final okB = await b.service.connect(
-        jid: peerJidB,
-        password: peerPassB,
-        reconnect: false,
-      );
+      final okB = await b.service.connect(jid: peerJidB, password: peerPassB);
       check('B connected', okB, '${b.service.lastFailure ?? ''}');
       expect(okB, isTrue);
 

@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'dart:convert';
+import 'dart:async';
+import 'dart:io';
+
+import 'package:resonchat/net/app_network.dart';
+import 'package:resonchat/net/socks5_config.dart';
 
 import 'package:test/test.dart';
 
@@ -30,6 +35,55 @@ void main() {
       expect(req.sublist(4, 8), [127, 0, 0, 1]);
       expect(req[8], 9050 >> 8);
       expect(req[9], 9050 & 0xff);
+    });
+  });
+
+  group('SOCKS5 tunnel', () {
+    late ServerSocket server;
+    late AppNetwork network;
+    setUp(() async {
+      server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      network = AppNetwork()
+        ..config = Socks5ProxyConfig(enabled: true, port: server.port);
+    });
+    tearDown(() => server.close());
+
+    test(
+      'a CONNECT reply and the first payload may share a TCP read',
+      () async {
+        final client = network.openTcp('example.org', 5222);
+        final proxy = await server.first;
+        addTearDown(proxy.destroy);
+        final input = StreamIterator(proxy.expand((bytes) => bytes));
+        Future<List<int>> read(int size) async => [
+          for (var i = 0; i < size; i++)
+            if (await input.moveNext()) input.current,
+        ];
+        expect(await read(3), [5, 1, 0]);
+        proxy.add([5, 0]);
+        final request = buildSocks5ConnectRequest('example.org', 5222);
+        expect(await read(request.length), request);
+        proxy.add([5, 0, 0, 1, 127, 0, 0, 1, 0, 80, 42, 43]);
+        await proxy.close();
+        final socket = await client;
+        addTearDown(socket.destroy);
+        expect(await socket.expand((bytes) => bytes).toList(), [42, 43]);
+      },
+    );
+
+    test('the connect deadline includes a silent proxy handshake', () async {
+      final client = network.openTcp(
+        'example.org',
+        5222,
+        timeout: const Duration(milliseconds: 200),
+      );
+      final proxy = await server.first;
+      addTearDown(proxy.destroy);
+      // Close the proxy even if the client ignores its deadline.
+      final fallback = Timer(const Duration(seconds: 2), proxy.destroy);
+      addTearDown(fallback.cancel);
+      await expectLater(client, throwsA(isA<TimeoutException>()));
+      await proxy.drain<void>().timeout(const Duration(seconds: 1));
     });
   });
 }

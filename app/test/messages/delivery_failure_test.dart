@@ -13,18 +13,69 @@
 // pin the two halves: the failure is recorded against the right stanza, and
 // the contact state is described honestly.
 
-import 'dart:io';
+import 'dart:async';
 
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
+import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/xmpp/connection.dart';
+import 'package:resonchat/xmpp/message_send_status.dart';
+
+class _Service extends XmppService {
+  final failures = StreamController<DeliveryFailure>();
+  @override
+  Stream<DeliveryFailure> get deliveryFailures => failures.stream;
+  @override
+  Future<void> disconnect() => failures.close();
+}
 
 void main() {
+  test('a session records bounces while no conversation is open', () async {
+    final xmpp = _Service();
+    final db = AppDatabase(NativeDatabase.memory());
+    final session = AccountSession(
+      account: const StoredAccount(
+        id: 'a',
+        jid: 'me@example.org',
+        password: '',
+      ),
+      db: db,
+      xmpp: xmpp,
+    );
+    addTearDown(session.dispose);
+    const chat = 'peer@example.org';
+    await db.upsertChat(chat);
+    await db.insertMessageRow(
+      MessagesCompanion.insert(
+        chatJid: chat,
+        sender: 'me',
+        body: 'test',
+        incoming: false,
+        stanzaId: const Value('sent'),
+        sendStatus: const Value(MessageSendStatus.send),
+      ),
+    );
+    final stored = db
+        .watchMessages(chat)
+        .firstWhere(
+          (rows) => rows.single.sendStatus == MessageSendStatus.sendFailed,
+        );
+    xmpp.failures.add(
+      DeliveryFailure(
+        stanzaId: 'sent',
+        from: JID.fromString('$chat/phone'),
+        reason: 'offline',
+      ),
+    );
+    expect((await stored).single.deliveryError, 'offline');
+  });
+
   group('describeStanzaError keeps the server\'s reason', () {
     test('a generic condition keeps type, condition and text', () {
       expect(
@@ -60,85 +111,110 @@ void main() {
   });
 
   group('delivery failure is recorded against the right message', () {
-    late Directory dir;
     late AppDatabase db;
+    const peer = 'peer@example.org';
+    const other = 'other@example.org';
+    setUp(() => db = AppDatabase(NativeDatabase.memory()));
+    tearDown(() => db.close());
 
-    setUp(() async {
-      dir = Directory.systemTemp.createTempSync('resonchat_delivery');
-      db = AppDatabase(NativeDatabase(File('${dir.path}/test.sqlite3')));
-      await db.upsertChat('peer@example.org');
-    });
-    tearDown(() async {
-      await db.close();
-      if (dir.existsSync()) dir.deleteSync(recursive: true);
-    });
-
-    test('the refusal is written onto the sent message', () async {
+    Future<void> seed(
+      String chat,
+      String id, {
+      bool incoming = false,
+      int status = MessageSendStatus.waiting,
+    }) async {
+      await db.upsertChat(chat);
       await db.insertMessageRow(
-        MessagesCompanion(
-          chatJid: const Value('peer@example.org'),
-          sender: const Value('me'),
-          stanzaId: const Value('stanza-1'),
-          body: const Value('hello'),
-          incoming: const Value(false),
+        MessagesCompanion.insert(
+          chatJid: chat,
+          sender: incoming ? chat : 'me',
+          body: id,
+          stanzaId: Value(id),
+          timestamp: Value(DateTime.utc(2026)),
+          incoming: incoming,
+          sendStatus: Value(status),
         ),
       );
+    }
 
-      final updated = await db.markDeliveryFailure(
-        'stanza-1',
-        'auth/forbidden: nope',
+    test('a refusal belongs only to the matching outgoing message', () async {
+      await seed(peer, 'same');
+      await seed(other, 'same');
+      await seed(
+        peer,
+        'incoming',
+        incoming: true,
+        status: MessageSendStatus.received,
       );
-      expect(updated, isTrue);
-
-      final rows = await db.watchMessages('peer@example.org').first;
-      expect(rows.single.deliveryError, 'auth/forbidden: nope');
-    });
-
-    test('an unrelated stanza id changes nothing', () async {
-      await db.insertMessageRow(
-        MessagesCompanion(
-          chatJid: const Value('peer@example.org'),
-          sender: const Value('me'),
-          stanzaId: const Value('stanza-1'),
-          body: const Value('hello'),
-          incoming: const Value(false),
-        ),
+      expect(await db.markDeliveryFailure(peer, 'same', 'forbidden'), isTrue);
+      for (final id in ['incoming', 'missing', '']) {
+        expect(
+          await db.markDeliveryFailure(peer, id, 'forbidden'),
+          isFalse,
+          reason: id,
+        );
+      }
+      final row = (await db.messageWithStanzaId(peer, 'same'))!;
+      expect(row.deliveryError, 'forbidden');
+      expect(row.sendStatus, MessageSendStatus.sendFailed);
+      expect(
+        (await db.messageWithStanzaId(other, 'same'))!.deliveryError,
+        isEmpty,
       );
-
-      expect(await db.markDeliveryFailure('other', 'auth/forbidden'), isFalse);
-      final rows = await db.watchMessages('peer@example.org').first;
-      expect(rows.single.deliveryError, isEmpty);
     });
 
     test(
-      'an empty stanza id is ignored rather than matching every row',
+      'socket completion cannot erase an earlier receipt or bounce',
       () async {
-        await db.insertMessageRow(
-          MessagesCompanion(
-            chatJid: const Value('peer@example.org'),
-            sender: const Value('me'),
-            stanzaId: const Value(''),
-            body: const Value('hello'),
-            incoming: const Value(false),
-          ),
+        await seed(peer, 'sent');
+        await seed(peer, 'failed');
+        await db.markDelivered(peer, 'sent');
+        await db.markDeliveryFailure(peer, 'failed', 'offline');
+        for (final id in ['sent', 'failed']) {
+          await db.updateSendStatus(peer, id, MessageSendStatus.send);
+        }
+        expect(
+          (await db.messageWithStanzaId(peer, 'sent'))!.sendStatus,
+          MessageSendStatus.sendReceived,
         );
-        expect(await db.markDeliveryFailure('', 'auth/forbidden'), isFalse);
+        expect(
+          (await db.messageWithStanzaId(peer, 'failed'))!.deliveryError,
+          'offline',
+        );
       },
     );
 
-    test('a fresh message is not marked as failed', () async {
-      await db.insertMessageRow(
-        MessagesCompanion(
-          chatJid: const Value('peer@example.org'),
-          sender: const Value('me'),
-          body: const Value('hello'),
-          incoming: const Value(false),
-        ),
-      );
-      final rows = await db.watchMessages('peer@example.org').first;
-      expect(rows.single.deliveryError, isEmpty);
-      expect(rows.single.delivered, isFalse);
+    test('a late failure cannot undo a read or delivery receipt', () async {
+      for (final status in [
+        MessageSendStatus.sendReceived,
+        MessageSendStatus.sendDisplayed,
+      ]) {
+        await seed(peer, '$status', status: status);
+        expect(await db.markDeliveryFailure(peer, '$status', 'late'), isFalse);
+      }
     });
+
+    test(
+      'a marker excludes messages sent later in the same stored second',
+      () async {
+        for (final id in ['one', 'two', 'three']) {
+          await seed(peer, id, status: MessageSendStatus.send);
+        }
+        await db.markDisplayed(peer, 'two');
+        expect(
+          (await db.messageWithStanzaId(peer, 'one'))!.sendStatus,
+          MessageSendStatus.sendDisplayed,
+        );
+        expect(
+          (await db.messageWithStanzaId(peer, 'two'))!.sendStatus,
+          MessageSendStatus.sendDisplayed,
+        );
+        expect(
+          (await db.messageWithStanzaId(peer, 'three'))!.sendStatus,
+          MessageSendStatus.send,
+        );
+      },
+    );
   });
 
   group('contact state is described honestly', () {
@@ -175,29 +251,6 @@ void main() {
         const ContactState(subscription: 'none', asked: false).summary,
         'not a contact',
       );
-    });
-  });
-
-  group('a delivery failure carries what the UI needs', () {
-    test('it names the stanza, the peer and the reason', () {
-      final failure = DeliveryFailure(
-        stanzaId: 'abc',
-        from: JID.fromString('peer@example.org'),
-        reason: 'auth/forbidden',
-      );
-      expect(failure.stanzaId, 'abc');
-      expect(failure.from.toBare().toString(), 'peer@example.org');
-      expect(failure.reason, 'auth/forbidden');
-    });
-
-    test('toString is readable in a log', () {
-      final failure = DeliveryFailure(
-        stanzaId: 'abc',
-        from: JID.fromString('peer@example.org'),
-        reason: 'auth/forbidden: Access denied by service policy',
-      );
-      expect(failure.toString(), contains('abc'));
-      expect(failure.toString(), contains('Access denied by service policy'));
     });
   });
 

@@ -83,7 +83,7 @@ class BTrackManager {
   PqKeyTransportSender? sendKeyTransport;
 
   /// monocles `trustedOrPreviouslyResponded(jid)`: roster contact, ourselves,
-  /// or a chat we have sent to. Gates automatic session completion.
+  /// or a chat we have sent to. Gates session completion and healing.
   Future<bool> Function(String bareJid)? trustedOrPreviouslyResponded;
 
   Omemo2Manager? _manager;
@@ -230,7 +230,7 @@ class BTrackManager {
   // --------------------------------------------------------------- sessions
 
   /// `registerDevices` for [owner]'s announced [ids], then
-  /// `createSessionsIfNeeded` for those without a session.
+  /// `createSessionsIfNeeded` for those without a usable session.
   Future<void> _syncDevices(String owner, Set<int> ids) async {
     final manager = _manager!;
     final update = await manager.registerDevices(owner, ids);
@@ -243,7 +243,7 @@ class BTrackManager {
       );
     }
     final pending = [
-      for (final rid in update.devicesWithoutSession)
+      for (final rid in update.devicesNeedingSession)
         if (!_fetchFailed.contains((owner, rid))) rid,
     ];
     await forEachBounded(pending, kBundleFetchConcurrency, (rid) async {
@@ -252,7 +252,11 @@ class BTrackManager {
   }
 
   /// `buildSessionFromOmemo2PEP`. False when no session could be built.
-  Future<bool> _buildSessionFromPep(String owner, int rid) async {
+  Future<bool> _buildSessionFromPep(
+    String owner,
+    int rid, {
+    bool replace = false,
+  }) async {
     final manager = _manager;
     if (manager == null) return false;
     final bundle = await tracks().getPqBundle(JID.fromString(owner), rid);
@@ -261,7 +265,7 @@ class BTrackManager {
       return false;
     }
     try {
-      await manager.buildSession(owner, rid, bundle);
+      await manager.buildSession(owner, rid, bundle, ifNeeded: !replace);
       return true;
     } on Omemo2PqIdentityChangedException catch (e) {
       _log.warning('OMEMO2 PQ identity changed for $owner/$rid: $e');
@@ -401,13 +405,15 @@ class BTrackManager {
   /// (bundle republish, session completion, heartbeat, healing, pin fill).
   ///
   /// [live] is false for archive / history copies: a broken session found
-  /// there is not healed (it is most likely a duplicate).
+  /// there is not healed (it is most likely a duplicate). A live failure can
+  /// trigger healing for a known sender or in a [privateNonAnonymousRoom].
   Future<Omemo2DecryptResult> decrypt(
     Omemo2EncryptedMessage message, {
     required String from,
     required String? expectedTo,
     DateTime? stanzaTimestamp,
     bool live = true,
+    bool privateNonAnonymousRoom = false,
   }) async {
     final manager = _manager;
     if (manager == null) {
@@ -415,14 +421,22 @@ class BTrackManager {
     }
     final Omemo2DecryptResult result;
     try {
-      result = await manager.decrypt(
+      result = await manager.decryptMessage(
         message,
         from: from,
         expectedTo: expectedTo,
         stanzaTimestamp: stanzaTimestamp,
       );
     } on Omemo2BrokenSessionException catch (e) {
-      if (live) unawaited(_heal(e.jid, e.deviceId));
+      if (live) {
+        unawaited(
+          _heal(
+            e.jid,
+            e.deviceId,
+            privateNonAnonymousRoom: privateNonAnonymousRoom,
+          ),
+        );
+      }
       rethrow;
     } on Omemo2PqIdentityChangedException catch (e) {
       _log.severe('OMEMO2 PQ identity changed: $e');
@@ -439,12 +453,11 @@ class BTrackManager {
       if (result.preKeyMessage) {
         // `postPreKeyMessageHandling`.
         if (result.republishBundle) await publish();
-        final respond = trustedOrPreviouslyResponded;
-        if (respond != null && await respond(sender)) {
-          await _sendEmpty(sender, sid);
+        if (await _mayRespond(sender)) {
+          await _sendKeyTransport(sender, sid);
         }
       }
-      if (result.heartbeatDue) await _sendEmpty(sender, sid);
+      if (result.heartbeatDue) await _sendKeyTransport(sender, sid);
       if (result.pqPinMissing) {
         // `reconcileOmemo2PqPinIfMissing`.
         final bundle = await tracks().getPqBundle(JID.fromString(sender), sid);
@@ -458,23 +471,33 @@ class BTrackManager {
     }
   }
 
+  Future<bool> _mayRespond(String jid) async =>
+      await trustedOrPreviouslyResponded?.call(jid) ?? false;
+
   /// `notifyRequiresHealing`: rebuild from PEP, then complete the session.
-  Future<void> _heal(String jid, int rid) async {
-    if (!_healingAttempts.add((jid, rid))) return;
-    _log.info('attempting to heal OMEMO2 session with $jid/$rid');
+  Future<void> _heal(
+    String jid,
+    int rid, {
+    required bool privateNonAnonymousRoom,
+  }) async {
     try {
-      if (await _buildSessionFromPep(jid, rid)) await _sendEmpty(jid, rid);
+      if (!privateNonAnonymousRoom && !await _mayRespond(jid)) return;
+      if (!_healingAttempts.add((jid, rid))) return;
+      _log.info('attempting to heal OMEMO2 session with $jid/$rid');
+      if (await _buildSessionFromPep(jid, rid, replace: true)) {
+        await _sendKeyTransport(jid, rid);
+      }
     } catch (e) {
       _log.warning('OMEMO2 heal for $jid/$rid failed: $e');
     }
   }
 
   /// `completeOmemo2Session`.
-  Future<void> _sendEmpty(String jid, int rid) async {
+  Future<void> _sendKeyTransport(String jid, int rid) async {
     final sender = sendKeyTransport;
     final manager = _manager;
     if (sender == null || manager == null) return;
-    final message = await manager.buildEmptyMessage(jid, rid);
+    final message = await manager.encryptKeyTransport(jid, rid);
     if (message == null) return;
     await sender(jid, message);
   }

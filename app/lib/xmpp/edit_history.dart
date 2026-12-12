@@ -143,18 +143,16 @@ class EditHistory {
   ///
   /// The one place [kEditHistoryLimit] is enforced, so that no route into a
   /// history — a correction, a decoded column, a hand-written test — can produce
-  /// an over-long list. Dropping is oldest-first, which means [droppedOldest]
-  /// is true exactly when the length here is the limit.
-  factory EditHistory.of(Iterable<MessageVersion> versions) {
-    final all = List<MessageVersion>.of(versions, growable: false);
-    if (all.length <= kEditHistoryLimit) {
-      return EditHistory._(List<MessageVersion>.unmodifiable(all));
-    }
+  /// an over-long list. Preserve earlier truncation across subsequent writes.
+  factory EditHistory.of(
+    Iterable<MessageVersion> versions, {
+    bool droppedOldest = false,
+  }) {
+    final all = versions.toList(growable: false);
+    final excess = all.length - kEditHistoryLimit;
     return EditHistory._(
-      List<MessageVersion>.unmodifiable(
-        all.sublist(all.length - kEditHistoryLimit),
-      ),
-      droppedOldest: true,
+      List<MessageVersion>.unmodifiable(excess > 0 ? all.skip(excess) : all),
+      droppedOldest: excess > 0 || droppedOldest,
     );
   }
 
@@ -311,7 +309,7 @@ EditHistory recordEdit(
       track: displacedTrack,
       replacedAt: displacedAt,
     ),
-  ]);
+  ], droppedOldest: history.droppedOldest);
 }
 
 /// What happens to the history when the message is retracted for everyone
@@ -402,23 +400,11 @@ const kHistoryEmptyOriginalNotice = 'The original message was empty';
 /// Shown for a track token this build does not recognise.
 const kTrackUnknownLabel = 'unrecognised track';
 
-/// The words for a stored track token.
-///
-/// The three canonical spellings are repeated here rather than imported from
-/// `omemo/track.dart`, which would pull Flutter into a value type; a fourth
-/// track added there falls into the unknown branch, which is the direction that
-/// fails safe. So does `error`: it is a real token meaning "encrypted by
-/// something we cannot read", and calling it unrecognised is imprecise but very
-/// much better than falling through to plaintext.
-///
-/// Never returns anything that reads as "plaintext" for a token that is not
-/// `NO`. That is the whole contract: an unlabelled message implies the clear,
-/// and the history panel is a place where that implication would be made about
-/// a message that has already left the device.
-String trackLabel(String token) => switch (token.trim().toLowerCase()) {
-  'no' || 'none' => 'plaintext',
-  'om' || 'standard' || 'standardomemo' => 'standard OMEMO',
-  'po' || 'pq' || 'pqomemo' => 'post-quantum',
+/// Display only the track codes written by this client.
+String trackLabel(String token) => switch (token) {
+  'NO' => 'plaintext',
+  'OM' => 'standard OMEMO',
+  'O2' => 'post-quantum',
   'error' => 'encrypted by something this app cannot read',
   _ => kTrackUnknownLabel,
 };
@@ -437,14 +423,17 @@ String trackLabel(String token) => switch (token.trim().toLowerCase()) {
 String encodeEditHistory(EditHistory history) => switch (history.state) {
   EditHistoryState.redacted => '{"redacted":true}',
   EditHistoryState.unreadable => '{"unreadable":true}',
-  EditHistoryState.readable => jsonEncode([
-    for (final v in history.versions)
-      {
-        'body': v.body,
-        'track': v.track,
-        'at': v.replacedAt.toUtc().toIso8601String(),
-      },
-  ]),
+  EditHistoryState.readable => jsonEncode({
+    'droppedOldest': history.droppedOldest,
+    'versions': [
+      for (final v in history.versions)
+        {
+          'body': v.body,
+          'track': v.track,
+          'at': v.replacedAt.toUtc().toIso8601String(),
+        },
+    ],
+  }),
 };
 
 /// Reads back what [encodeEditHistory] wrote.
@@ -465,34 +454,25 @@ EditHistory decodeEditHistory(String? raw) {
   } catch (_) {
     return const EditHistory.unreadable();
   }
-  if (decoded is Map) {
-    return decoded['redacted'] == true
-        ? const EditHistory.redacted()
-        : const EditHistory.unreadable();
+  if (decoded is! Map) return const EditHistory.unreadable();
+  if (decoded['redacted'] == true) return const EditHistory.redacted();
+  final dropped = decoded['droppedOldest'];
+  final entries = decoded['versions'];
+  if (dropped is! bool || entries is! List) {
+    return const EditHistory.unreadable();
   }
-  if (decoded is! List) return const EditHistory.unreadable();
   final versions = <MessageVersion>[];
-  for (final entry in decoded) {
+  for (final entry in entries) {
     if (entry is! Map) return const EditHistory.unreadable();
     final Object? body = entry['body'];
     final Object? track = entry['track'];
     final Object? at = entry['at'];
-    if (body is! String || (track != null && track is! String)) {
+    if (body is! String || track is! String) {
       return const EditHistory.unreadable();
     }
     final parsed = at is String ? DateTime.tryParse(at) : null;
     if (parsed == null) return const EditHistory.unreadable();
-    // A missing track stays missing. Defaulting it would be the one lie this
-    // module cannot make: see MessageVersion.track.
-    versions.add(
-      MessageVersion(
-        body: body,
-        track: track is String ? track : '',
-        replacedAt: parsed,
-      ),
-    );
+    versions.add(MessageVersion(body: body, track: track, replacedAt: parsed));
   }
-  // Re-bounded here as well, so a column edited by hand or written by a build
-  // with a larger limit cannot exceed ours.
-  return EditHistory.of(versions);
+  return EditHistory.of(versions, droppedOldest: dropped);
 }

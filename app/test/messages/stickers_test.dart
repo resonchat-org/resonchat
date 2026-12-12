@@ -191,6 +191,7 @@ void main() {
         // The older draft spelling: refused on purpose, because it puts the
         // publisher somewhere the real form does not.
         'urn:xmpp:sticker:0:$_packItemId@montague.lit',
+        _xepPackUri.replaceFirst('?pubsub;', '?query;pubsub;'),
         // No pubsub action.
         'xmpp:romeo@montague.lit',
         'xmpp:romeo@montague.lit?message;body=hi',
@@ -233,16 +234,6 @@ void main() {
       );
       expect(parsed!.publisher, 'romeo@montague.lit');
       expect(parsed.uri, _xepPackUri);
-    });
-
-    test('accepts the older query spelling', () {
-      // `?query;pubsub;…` is XEP-0084's form and is in the wild. Refusing it
-      // would refuse a real pack over a semicolon.
-      final parsed = parsePackUri(
-        'xmpp:romeo@montague.lit?query;pubsub;action=retrieve;'
-        'node=urn:xmpp:stickers:0;item=$_packItemId',
-      );
-      expect(parsed!.itemId, _packItemId);
     });
 
     test('ignores keys from a client newer than this one', () {

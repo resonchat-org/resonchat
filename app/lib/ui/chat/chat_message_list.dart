@@ -667,9 +667,7 @@ class _ChatReactionBubble extends ConsumerWidget {
     double? readFraction;
     VoidCallback? onReadRing;
     if (onWire && !isGroup) {
-      readFraction =
-          message.displayed ||
-              message.sendStatus == MessageSendStatus.sendDisplayed
+      readFraction = message.sendStatus == MessageSendStatus.sendDisplayed
           ? 1
           : 0;
     } else if (onWire && groupReads) {
@@ -717,18 +715,10 @@ class _ChatReactionBubble extends ConsumerWidget {
       side: message.incoming ? BubbleSide.incoming : BubbleSide.outgoing,
       senderName: chromeNick,
       senderColor: chromeNick == null ? null : nickColor(chromeNick),
-      delivered: message.delivered,
-      displayed: message.displayed,
       readFraction: readFraction,
       onReadRing: onReadRing,
-      failed:
-          message.sendStatus == MessageSendStatus.sendFailed ||
-          message.deliveryError.isNotEmpty,
       sendStatus: message.sendStatus,
-      encMode: EncModeToken.forBubble(
-        message.encMode,
-        incoming: message.incoming,
-      ),
+      encMode: EncModeToken.parse(message.encMode),
       reactions: reactions,
       retracted: message.retracted,
       edited: message.editedAt != null,

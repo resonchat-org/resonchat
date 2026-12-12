@@ -61,6 +61,18 @@ class InboundMessage {
     this.peerTrans,
   });
 
+  /// Sent carbons and archived outbound messages belong to the recipient.
+  String chatJidFor(String? ownBare) {
+    final source = from.toBare().toString();
+    if ((isCarbonCopy || fromArchive) && source == ownBare && to != null) {
+      return to!.toBare().toString();
+    }
+    return source;
+  }
+
+  String get storageId =>
+      (originId ?? '').isNotEmpty ? originId! : stanzaId ?? '';
+
   final JID from;
 
   /// The original `to` of the stanza, when present.

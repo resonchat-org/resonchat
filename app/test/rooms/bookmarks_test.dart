@@ -40,20 +40,12 @@ void main() {
       'xmpp:example.org',
       'https://conference.example.org/room',
       'mailto:someone@example.org',
+      'im:room@conference.example.org?join',
+      'xmpp://room@conference.example.org',
       'xmpp:a"b@example.org',
       'xmpp:a<b@example.org',
       'xmpp:room@example.org:notaport',
     ];
-
-    test('nothing here throws', () {
-      for (final input in rubbish) {
-        expect(
-          () => BookmarkUri.parse(input),
-          returnsNormally,
-          reason: 'parsing $input must not take the list down',
-        );
-      }
-    });
 
     test('nothing here parses into an address', () {
       // A bookmark that half-parses is worse than one that does not: it joins
@@ -112,20 +104,6 @@ void main() {
     test('the scheme is case-insensitive', () {
       expect(
         BookmarkUri.parse('XMPP:room@conference.example.org')!.jid,
-        'room@conference.example.org',
-      );
-    });
-
-    test('the old im: scheme still names the same address', () {
-      expect(
-        BookmarkUri.parse('im:room@conference.example.org?join')!.toUriString(),
-        'xmpp:room@conference.example.org?join',
-      );
-    });
-
-    test('xmpp:// is what some clients actually emit', () {
-      expect(
-        BookmarkUri.parse('xmpp://room@conference.example.org')!.jid,
         'room@conference.example.org',
       );
     });

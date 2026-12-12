@@ -197,9 +197,7 @@ void main() {
       expect(rejection?.column, 'password');
     });
 
-    test('a chat row from before display names still reads as unset', () {
-      // Empty is what "the column did not exist" means. Filling any other
-      // missing column would invent history; this one invents nothing.
+    test('a chat without its local nickname column is rejected', () {
       final row = _chatJson('juliet@example.org')..remove('local_nickname');
       final outcome = _adopt({
         'tables': {
@@ -207,13 +205,11 @@ void main() {
         },
         'manifest': _manifestJson(counts: const {'chats': 1}),
       });
-      expect(outcome, isA<BackupOk>(), reason: outcome.problem);
-      final cell = outcome.archive!.cell(
-        BackupTable.chats,
-        0,
+      expect(outcome, isA<BackupContentRejected>());
+      expect(
+        (outcome as BackupContentRejected).reason.column,
         'local_nickname',
       );
-      expect((cell! as BackupText).value, isEmpty);
     });
 
     test('a missing column is refused rather than defaulted', () {
@@ -324,7 +320,6 @@ void main() {
             BackupTable.chats: [first, second],
           },
           appVersion: '0.0.1+1',
-          schemaVersion: 15,
           accountJid: 'juliet@example.org',
           createdAt: _createdAt,
         ),
@@ -340,8 +335,8 @@ void main() {
       final archive = outcome.archive!;
       expect(archive.createdAt, _createdAt);
       expect(archive.appVersion, '0.0.1+1');
-      expect(archive.schemaVersion, 15);
-      expect(archive.formatVersion, kBackupFormatVersion);
+      expect(archive.schemaVersion, 1);
+      expect(archive.formatVersion, 0);
       expect(archive.rowsOf(BackupTable.chats).length, 1);
 
       final chat = archive.cell(BackupTable.chats, 0, 'jid');
@@ -396,7 +391,7 @@ void main() {
       expect(header, contains('"formatVersion":$kBackupFormatVersion'));
       expect(header, contains('"createdAt":"2026-10-03T09:14:00.000Z"'));
       expect(header, contains('"appVersion":"0.0.1+1"'));
-      expect(header, contains('"schemaVersion":15'));
+      expect(header, contains('"schemaVersion":1'));
       expect(header, contains('"checksum":"crc32:'));
       // The payload is a separate document, so the covered region is exact
       // rather than a re-encoding of what was parsed.
@@ -520,39 +515,15 @@ void main() {
       expect(damaged, isNot(isA<BackupUnknownVersion>()));
       expect(outcome.problem, isNot(damaged.problem));
       expect(outcome.problem, contains('format 7'));
-      expect(outcome.problem, contains('reads format 1'));
+      expect(outcome.problem, contains('reads format $kBackupFormatVersion'));
     });
 
-    test('a future version is read through a migration hook', () {
-      // The hook point. Whatever it returns is validated and its manifest is
-      // recomputed, so the numbers shown before a restore are the numbers that
-      // will exist after it.
+    test('an archive must describe the current account schema', () {
       final outcome = decodeBackupText(
-        _futureVersion(_archive()),
-        migrate: (payload, {required fromVersion}) {
-          expect(fromVersion, 7);
-          return _migrateAll(payload);
-        },
+        _archive().replaceFirst('"schemaVersion":1', '"schemaVersion":2'),
       );
-      expect(outcome, isA<BackupOk>(), reason: outcome.problem);
-      final ok = outcome as BackupOk;
-      expect(ok.migratedFrom, 7);
-      expect(ok.archive.manifest.chatCount, 1);
-      expect(ok.archive.manifest.messageCount, 2);
-    });
-
-    test('a migration that throws is our bug, not a corrupt file', () {
-      // Telling a user their archive is broken because of a defect in a
-      // migration sends them looking for another backup instead of at the
-      // version they just installed.
-      final outcome = decodeBackupText(
-        _futureVersion(_archive()),
-        migrate: (payload, {required fromVersion}) =>
-            throw StateError('v7 renamed everything'),
-      );
-      expect(outcome, isA<BackupMigrationFailed>());
-      expect(outcome.problem, contains('v7 renamed everything'));
-      expect(outcome, isNot(isA<BackupTruncated>()));
+      expect(outcome, isA<BackupUnknownVersion>());
+      expect(outcome.problem, contains('schema 2'));
     });
 
     test('a truncated file claiming a future version is incomplete', () {
@@ -565,26 +536,6 @@ void main() {
       final outcome = decodeBackup(_futureVersionBytes(cut));
       expect(outcome, isA<BackupTruncated>());
       expect(outcome, isNot(isA<BackupUnknownVersion>()));
-    });
-
-    test("the migration hook's rows are allow-listed like any other", () {
-      // The hook is code we wrote. The point of an allow-list is that nobody
-      // read it carefully, and that includes whoever writes the migration.
-      final outcome = decodeBackupText(
-        _futureVersion(_archive()),
-        migrate: (payload, {required fromVersion}) {
-          final row = _chatRow('juliet@example.org');
-          row['sealing_key'] = const BackupText('AAAA');
-          return {
-            BackupTable.chats: [row],
-          };
-        },
-      );
-      expect(outcome, isA<BackupContentRejected>());
-      expect(
-        (outcome as BackupContentRejected).reason.kind,
-        BackupRejectionKind.unknownColumn,
-      );
     });
   });
 
@@ -694,8 +645,6 @@ BackupRow _messageRow(
   'timestamp': at.cell,
   'enc_mode': 'standard'.cell,
   'incoming': incoming.cell,
-  'delivered': true.cell,
-  'displayed': false.cell,
   'send_status': 7.cell,
   'markable': false.cell,
   'is_carbon': false.cell,
@@ -741,7 +690,6 @@ Map<BackupTable, List<BackupRow>> _sampleTables() => {
 String _archive({Map<BackupTable, List<BackupRow>>? tables}) => encodeBackup(
   tables: tables ?? _sampleTables(),
   appVersion: '0.0.1+1',
-  schemaVersion: 15,
   accountJid: 'juliet@example.org',
   createdAt: _createdAt,
 );
@@ -749,7 +697,6 @@ String _archive({Map<BackupTable, List<BackupRow>>? tables}) => encodeBackup(
 List<int> _archiveBytes() => encodeBackupBytes(
   tables: _sampleTables(),
   appVersion: '0.0.1+1',
-  schemaVersion: 15,
   accountJid: 'juliet@example.org',
   createdAt: _createdAt,
 );
@@ -758,8 +705,10 @@ List<int> _archiveBytes() => encodeBackupBytes(
 ///
 /// The header is not covered by the checksum — only the payload is — so this is
 /// what a file from a future build looks like from here.
-String _futureVersion(String archive) =>
-    archive.replaceFirst('"formatVersion":1', '"formatVersion":7');
+String _futureVersion(String archive) => archive.replaceFirst(
+  '"formatVersion":$kBackupFormatVersion',
+  '"formatVersion":7',
+);
 
 List<int> _futureVersionBytes(List<int> bytes) {
   // Code units in, bytes out. Exact for anything that came out of
@@ -775,7 +724,7 @@ BackupOutcome _adopt(Map<String, Object?> payload) => adoptPayload(
   payload,
   createdAt: _createdAt,
   appVersion: '0.0.1+1',
-  schemaVersion: 15,
+  schemaVersion: 1,
   formatVersion: kBackupFormatVersion,
 );
 
@@ -805,41 +754,6 @@ Map<String, Object?> _chatJson(String jid) => {
   'muc_private_non_anonymous': false,
   'local_nickname': '',
 };
-
-/// What a migration hook looks like when written properly: typed against the
-/// allow-list rather than against whatever the old format happened to contain,
-/// and dropping what this build no longer keeps.
-Map<BackupTable, List<BackupRow>> _migrateAll(Map<String, Object?> payload) {
-  final tables = <BackupTable, List<BackupRow>>{};
-  final raw = payload['tables'];
-  if (raw is! Map<String, Object?>) return tables;
-  for (final entry in raw.entries) {
-    final table = _tableFor(entry.key);
-    final rows = entry.value;
-    if (table == null || rows is! List) continue;
-    tables[table] = [
-      for (final row in rows)
-        if (row is Map<String, Object?>) _migrateRow(table, row),
-    ];
-  }
-  return tables;
-}
-
-BackupTable? _tableFor(String name) {
-  for (final table in BackupTable.values) {
-    if (table.tableName == name) return table;
-  }
-  return null;
-}
-
-BackupRow _migrateRow(BackupTable table, Map<String, Object?> json) {
-  final spec = backupSpecOf(table);
-  return <String, BackupValue?>{
-    for (final column in spec.columns)
-      if (json.containsKey(column.name))
-        column.name: cellFromJson(column, json[column.name]),
-  };
-}
 
 /// The rejection [body] raises, or a failure if it raises nothing.
 BackupRejected _refusal(void Function() body) {

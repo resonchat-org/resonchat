@@ -81,7 +81,22 @@ class AccountBookmark {
 class AccountSession {
   AccountSession({required this.account, required this.db, required this.xmpp})
     : messages = MessagesService(db),
-      roster = RosterService(db);
+      roster = RosterService(db) {
+    // A bounce can arrive long after the conversation page has closed.
+    subs.add(xmpp.deliveryFailures.listen(_recordFailure));
+  }
+
+  final _failures = StreamController<DeliveryFailure>.broadcast();
+  Stream<DeliveryFailure> get deliveryFailures => _failures.stream;
+
+  Future<void> _recordFailure(DeliveryFailure failure) async {
+    final recorded = await db.markDeliveryFailure(
+      failure.from.toBare().toString(),
+      failure.stanzaId,
+      failure.reason,
+    );
+    if (recorded && !_failures.isClosed) _failures.add(failure);
+  }
 
   StoredAccount account;
   final AppDatabase db;
@@ -96,6 +111,7 @@ class AccountSession {
       await s.cancel();
     }
     subs.clear();
+    await _failures.close();
     try {
       await xmpp.disconnect();
     } finally {
@@ -508,9 +524,6 @@ class AccountHub extends ChangeNotifier {
           }
           await db.upsertChat(item.jid, title: item.name ?? item.jid);
         }
-        // Roster upsert must not move chats to "now"; realign from messages
-        // (and repair rows stamped with login time by older builds).
-        await db.syncChatLastActivity();
         // XEP-0402 / legacy bookmarks → local group rows, then rejoin autojoin.
         // Seed from disk so the UI is non-empty and legacy rewrites see the
         // full set if the fetch is slow or fails.

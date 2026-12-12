@@ -8,7 +8,7 @@
 // when the blind-trust preference is on (and the contact has no cautious
 // identities yet), otherwise UNDECIDED — same as Gajim `get_default_trust`.
 //
-// Rows live in [OmemoIdentities]. Legacy wire `trusted` reads as [blind].
+// Rows live in [OmemoIdentities].
 
 import 'package:drift/drift.dart';
 
@@ -36,12 +36,12 @@ enum FingerprintTrust {
   bool get allowsEncrypt =>
       this == FingerprintTrust.blind || this == FingerprintTrust.verified;
 
-  /// Parses a stored label. Legacy `trusted` → [blind].
-  static FingerprintTrust parse(String? raw) => switch (raw?.toLowerCase()) {
+  /// Parses a stored label.
+  static FingerprintTrust parse(String? raw) => switch (raw) {
     'untrusted' => FingerprintTrust.untrusted,
     'undecided' => FingerprintTrust.undecided,
     'verified' => FingerprintTrust.verified,
-    'blind' || 'trusted' => FingerprintTrust.blind,
+    'blind' => FingerprintTrust.blind,
     _ => FingerprintTrust.undecided,
   };
 
@@ -68,111 +68,17 @@ class FingerprintTrustStore {
   final AppDatabase _db;
   final BlindTrustPolicy _blindTrustEnabled;
 
-  bool _legacyMigrated = false;
-
   /// Lowercase hex without whitespace — stable identity of a row.
   static String normalize(String fingerprint) =>
       fingerprint.replaceAll(RegExp(r'\s+'), '').toLowerCase();
 
-  Future<void> _ensureLegacyMigrated() async {
-    if (_legacyMigrated) return;
-    _legacyMigrated = true;
-    // Always collapse the old two-level `trusted` label onto Gajim BLIND.
-    await _rewriteLegacyTrustedLabel();
-    if (await _db.metaValue('fp_store_v2') == '1') return;
-
-    final trustByKey = <String, FingerprintTrust>{};
-    for (final row in await _db.metaEntriesWithPrefix('fp_trust:')) {
-      final rest = row.key.substring('fp_trust:'.length);
-      final split = rest.indexOf(':');
-      if (split <= 0) continue;
-      final jid = rest.substring(0, split).toLowerCase();
-      final fp = normalize(rest.substring(split + 1));
-      if (fp.isEmpty) continue;
-      trustByKey['$jid\x00$fp'] = FingerprintTrust.parse(row.value);
-    }
-
-    final now = DateTime.now().millisecondsSinceEpoch;
-    for (final row in await _db.metaEntriesWithPrefix('fp_dev:')) {
-      final parts = row.key.split(':');
-      if (parts.length < 4) continue;
-      final omemo2 = parts[1] == 'pq';
-      final jid = parts[2].toLowerCase();
-      final deviceId = int.tryParse(parts[3]);
-      if (deviceId == null) continue;
-      final fp = normalize(row.value);
-      if (fp.isEmpty) continue;
-      final trust = trustByKey['$jid\x00$fp'] ?? FingerprintTrust.blind;
-      await _db
-          .into(_db.omemoIdentities)
-          .insertOnConflictUpdate(
-            OmemoIdentitiesCompanion.insert(
-              bareJid: jid,
-              fingerprint: fp,
-              deviceId: deviceId,
-              omemo2: omemo2,
-              trust: trust.wire,
-              active: true,
-              lastActivation: Value(now),
-            ),
-          );
-    }
-
-    for (final entry in trustByKey.entries) {
-      final nul = entry.key.indexOf('\x00');
-      if (nul < 0) continue;
-      final jid = entry.key.substring(0, nul);
-      final fp = entry.key.substring(nul + 1);
-      final existing =
-          await (_db.select(
-                _db.omemoIdentities,
-              )..where((t) => t.bareJid.equals(jid) & t.fingerprint.equals(fp)))
-              .getSingleOrNull();
-      if (existing != null) continue;
-      await _db
-          .into(_db.omemoIdentities)
-          .insertOnConflictUpdate(
-            OmemoIdentitiesCompanion.insert(
-              bareJid: jid,
-              fingerprint: fp,
-              deviceId: 0,
-              omemo2: false,
-              trust: entry.value.wire,
-              active: false,
-              lastActivation: const Value(0),
-            ),
-          );
-    }
-
-    for (final row in await _db.metaEntriesWithPrefix('fp_trust:')) {
-      await _db.deleteMetaValue(row.key);
-    }
-    for (final row in await _db.metaEntriesWithPrefix('fp_dev:')) {
-      await _db.deleteMetaValue(row.key);
-    }
-    // Rewrite legacy `trusted` → `blind` in already-migrated identity rows.
-    await _rewriteLegacyTrustedLabel();
-    await _db.setMetaValue('fp_store_v2', '1');
-  }
-
-  Future<void> _rewriteLegacyTrustedLabel() async {
-    await (_db.update(_db.omemoIdentities)
-          ..where((t) => t.trust.equals('trusted')))
-        .write(const OmemoIdentitiesCompanion(trust: Value('blind')));
-  }
-
-  Future<OmemoIdentity?> _row(String jid, String fingerprint) async {
-    await _ensureLegacyMigrated();
+  Future<OmemoIdentity?> identity(String jid, String fingerprint) {
     final bare = jid.toLowerCase();
     final fp = normalize(fingerprint);
     return (_db.select(_db.omemoIdentities)
           ..where((t) => t.bareJid.equals(bare) & t.fingerprint.equals(fp)))
         .getSingleOrNull();
   }
-
-  /// The stored row for ([jid], [fingerprint]), if any.
-  Future<OmemoIdentity?> identity(String jid, String fingerprint) =>
-      _row(jid, fingerprint);
 
   /// Writes an OMEMO2 row (monocles `storeIdentityKey` / `setFingerprintTrust`).
   /// [deviceId] null keeps the stored device id (0 for a new row);
@@ -184,14 +90,19 @@ class FingerprintTrustStore {
     required FingerprintTrust trust,
     required bool active,
     DateTime? lastActivation,
-  }) async {
-    final existing = await _row(jid, fingerprint);
+  }) => _db.transaction(() async {
+    final bare = jid.toLowerCase();
+    final fp = normalize(fingerprint);
+    final existing = await identity(bare, fp);
+    if (deviceId != null && deviceId != 0) {
+      await _detachPreviousKey(bare, deviceId, fp, true);
+    }
     await _db
         .into(_db.omemoIdentities)
         .insertOnConflictUpdate(
           OmemoIdentitiesCompanion.insert(
-            bareJid: jid.toLowerCase(),
-            fingerprint: normalize(fingerprint),
+            bareJid: bare,
+            fingerprint: fp,
             deviceId: deviceId ?? existing?.deviceId ?? 0,
             omemo2: true,
             trust: trust.wire,
@@ -203,11 +114,10 @@ class FingerprintTrustStore {
             ),
           ),
         );
-  }
+  });
 
   /// Any verified key for [jid], on either stack (monocles `hasVerifiedKeys`).
   Future<bool> hasVerifiedKeys(String jid) async {
-    await _ensureLegacyMigrated();
     final rows =
         await (_db.select(_db.omemoIdentities)..where(
               (t) =>
@@ -223,7 +133,6 @@ class FingerprintTrustStore {
 
   /// Gajim `get_default_trust` for a newly seen identity under [jid].
   Future<FingerprintTrust> defaultTrustFor(String jid) async {
-    await _ensureLegacyMigrated();
     if (!await _blindTrustEnabled()) return FingerprintTrust.undecided;
     final bare = jid.toLowerCase();
     final cautious =
@@ -239,7 +148,7 @@ class FingerprintTrustStore {
 
   /// Missing row → default as if newly seen (blind or undecided by policy).
   Future<FingerprintTrust> getTrust(String jid, String fingerprint) async {
-    final row = await _row(jid, fingerprint);
+    final row = await identity(jid, fingerprint);
     if (row == null) return defaultTrustFor(jid);
     return FingerprintTrust.parse(row.trust);
   }
@@ -249,10 +158,9 @@ class FingerprintTrustStore {
     String fingerprint,
     FingerprintTrust trust,
   ) async {
-    await _ensureLegacyMigrated();
     final bare = jid.toLowerCase();
     final fp = normalize(fingerprint);
-    final existing = await _row(bare, fp);
+    final existing = await identity(bare, fp);
     if (existing == null) {
       await _db
           .into(_db.omemoIdentities)
@@ -280,7 +188,7 @@ class FingerprintTrustStore {
 
   /// Gajim-style: skip untrusted / undecided **or** inactive devices.
   Future<bool> mayEncryptToActive(String jid, String fingerprint) async {
-    final row = await _row(jid, fingerprint);
+    final row = await identity(jid, fingerprint);
     if (row == null) {
       // No row yet: encrypt only when the default would be blind.
       return (await defaultTrustFor(jid)).allowsEncrypt;
@@ -304,52 +212,51 @@ class FingerprintTrustStore {
     return FingerprintTrust.minOf(active);
   }
 
-  /// Cache deviceId → fingerprint, mark active, seed default trust if unseen.
-  ///
-  /// OMEMO2 trust is keyed on the classical IK hex (66 chars with `05`), same
-  /// as monocles. Older builds stored the 128-char hybrid here — when
-  /// remembering the classical key for the same device id, trust is copied
-  /// from that hybrid row so verification is not lost.
+  // An announcement contains device ids only. Keep historical trust bound to
+  // its key, but never let an announcement reactivate a superseded key.
+  Future<void> _detachPreviousKey(
+    String bare,
+    int deviceId,
+    String fp,
+    bool omemo2,
+  ) async {
+    await (_db.update(_db.omemoIdentities)..where(
+          (t) =>
+              t.bareJid.equals(bare) &
+              t.omemo2.equals(omemo2) &
+              t.deviceId.equals(deviceId) &
+              t.fingerprint.isNotValue(fp),
+        ))
+        .write(
+          const OmemoIdentitiesCompanion(
+            active: Value(false),
+            deviceId: Value(0),
+          ),
+        );
+  }
+
+  /// Cache the device fingerprint, seeding trust only for a new identity.
   Future<void> rememberDevice({
     required String jid,
     required int deviceId,
     required String fingerprint,
     required bool omemo2,
-  }) async {
-    await _ensureLegacyMigrated();
+  }) => _db.transaction(() async {
     final bare = jid.toLowerCase();
     final fp = normalize(fingerprint);
     if (fp.isEmpty) return;
     final now = DateTime.now().millisecondsSinceEpoch;
-    final existing = await _row(bare, fp);
-    var trust = existing != null
+    final existing = await identity(bare, fp);
+    final trust = existing != null
         ? FingerprintTrust.parse(existing.trust)
         : await defaultTrustFor(bare);
-    var lastAct = existing == null || !existing.active
+    final lastAct = existing == null || !existing.active
         ? now
         : existing.lastActivation;
 
-    List<OmemoIdentity> rivals = const [];
     if (deviceId != 0) {
-      rivals =
-          await (_db.select(_db.omemoIdentities)..where(
-                (t) =>
-                    t.bareJid.equals(bare) &
-                    t.omemo2.equals(omemo2) &
-                    t.deviceId.equals(deviceId) &
-                    t.fingerprint.isNotValue(fp),
-              ))
-              .get();
-      if (existing == null && omemo2 && fp.length == 66) {
-        for (final rival in rivals) {
-          if (rival.fingerprint.length != 128) continue;
-          trust = FingerprintTrust.parse(rival.trust);
-          lastAct = rival.lastActivation;
-          break;
-        }
-      }
+      await _detachPreviousKey(bare, deviceId, fp, omemo2);
     }
-
     await _db
         .into(_db.omemoIdentities)
         .insertOnConflictUpdate(
@@ -363,44 +270,27 @@ class FingerprintTrustStore {
             lastActivation: Value(lastAct),
           ),
         );
-
-    for (final rival in rivals) {
-      if (!rival.active) continue;
-      await (_db.update(_db.omemoIdentities)..where(
-            (t) =>
-                t.bareJid.equals(rival.bareJid) &
-                t.fingerprint.equals(rival.fingerprint),
-          ))
-          .write(const OmemoIdentitiesCompanion(active: Value(false)));
-    }
-  }
+  });
 
   Future<String?> fingerprintOfDevice(
     String jid,
     int deviceId, {
     required bool omemo2,
   }) async {
-    await _ensureLegacyMigrated();
     final bare = jid.toLowerCase();
-    final rows =
+    if (deviceId == 0) return null;
+    final row =
         await (_db.select(_db.omemoIdentities)..where(
               (t) =>
                   t.bareJid.equals(bare) &
                   t.omemo2.equals(omemo2) &
                   t.deviceId.equals(deviceId),
             ))
-            .get();
-    if (rows.isEmpty) return null;
-    rows.sort((a, b) {
-      final byActive = (b.active ? 1 : 0).compareTo(a.active ? 1 : 0);
-      if (byActive != 0) return byActive;
-      return b.lastActivation.compareTo(a.lastActivation);
-    });
-    return rows.first.fingerprint;
+            .getSingleOrNull();
+    return row?.fingerprint;
   }
 
   Future<List<OmemoIdentity>> identitiesFor(String jid, {bool? omemo2}) async {
-    await _ensureLegacyMigrated();
     final bare = jid.toLowerCase();
     final query = _db.select(_db.omemoIdentities)
       ..where((t) {
@@ -424,29 +314,30 @@ class FingerprintTrustStore {
     required Iterable<int> announcedIds,
     required bool omemo2,
   }) async {
-    await _ensureLegacyMigrated();
     final bare = jid.toLowerCase();
     final announced = announcedIds.toSet();
-    final known = await identitiesFor(bare, omemo2: omemo2);
     final now = DateTime.now().millisecondsSinceEpoch;
-    for (final row in known) {
-      if (row.deviceId == 0) continue;
-      final shouldActive = announced.contains(row.deviceId);
-      if (row.active == shouldActive) continue;
-      await (_db.update(_db.omemoIdentities)..where(
-            (t) =>
-                t.bareJid.equals(row.bareJid) &
-                t.fingerprint.equals(row.fingerprint),
-          ))
-          .write(
-            OmemoIdentitiesCompanion(
-              active: Value(shouldActive),
-              lastActivation: shouldActive && !row.active
-                  ? Value(now)
-                  : const Value.absent(),
-            ),
-          );
-    }
+    await _db.transaction(() async {
+      for (final active in [false, true]) {
+        if (active && announced.isEmpty) continue;
+        await (_db.update(_db.omemoIdentities)..where(
+              (t) =>
+                  t.bareJid.equals(bare) &
+                  t.omemo2.equals(omemo2) &
+                  t.deviceId.isNotValue(0) &
+                  t.active.equals(!active) &
+                  (active
+                      ? t.deviceId.isIn(announced)
+                      : t.deviceId.isNotIn(announced)),
+            ))
+            .write(
+              OmemoIdentitiesCompanion(
+                active: Value(active),
+                lastActivation: active ? Value(now) : const Value.absent(),
+              ),
+            );
+      }
+    });
   }
 }
 

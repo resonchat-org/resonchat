@@ -250,7 +250,7 @@ class ChatUiState {
   }
 }
 
-/// One view model per chat ([ChatRef.key] or legacy bare JID).
+/// One view model per chat ([ChatRef.key]).
 ///
 /// Auto-disposed: its subscriptions (inbound displayed markers, delivery
 /// failures, typing, …) mean "this chat is open", so they must not outlive the
@@ -282,7 +282,7 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
   /// Conversations TYPING_TIMEOUT — seconds of idle before `paused`.
   static const int _typingTimeoutSecs = 8;
 
-  /// The [ChatRef.key] (accountId + peer JID), or legacy bare JID.
+  /// The [ChatRef.key] (accountId + peer JID).
   String get chatKey => arg;
 
   /// Peer bare JID for XMPP (not the opaque chat key).
@@ -306,10 +306,10 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
     final xmpp = r.session.xmpp;
     final peer = r.jid;
 
-    // A message the server refused must stop looking sent.
-    _failureSub = xmpp.deliveryFailures.listen((f) async {
-      final reason = await handleDeliveryFailure(f);
-      if (reason != null && !_disposed) _failureCtl.add(reason);
+    _failureSub = r.session.deliveryFailures.listen((f) {
+      if (!_disposed && f.from.toBare().toString() == peer) {
+        _failureCtl.add(f.reason);
+      }
     });
     _adviceSub = trackAdvice.listen(onAdvice);
     _typingSub = xmpp.typingStates.listen(onPeerTyping);
@@ -679,21 +679,6 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
 
   // --- Delivery failure -----------------------------------------------------
 
-  /// Marks the refused message in the DB. Returns the reason to show, or null
-  /// when the failure is about another conversation or not a stored message.
-  ///
-  /// Servers bounce body-less stanzas too — chat states, receipts, markers —
-  /// and the updater is the test for "this was one of our messages": no row
-  /// means nothing to mark and nothing to report.
-  Future<String?> handleDeliveryFailure(DeliveryFailure failure) async {
-    if (failure.from.toBare().toString() != peerJid) return null;
-    final recorded = await _db.markDeliveryFailure(
-      failure.stanzaId,
-      failure.reason,
-    );
-    return recorded ? failure.reason : null;
-  }
-
   // --- Track advice ---------------------------------------------------------
 
   /// Advice names the conversation it is about; advice about other
@@ -721,7 +706,6 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
   Future<void> _setChatTrack(Track? track) async {
     final r = resolveChatKey(arg);
     await r.session.db.setTrackOverride(r.jid, track);
-    await r.session.db.clearPlaintextAcknowledgement(r.jid);
     if (_disposed) return;
     ref.invalidate(chatTrackOverrideProvider(arg));
     ref.invalidate(chatTrackProvider(arg));
@@ -1408,7 +1392,7 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
     final bumpController = ref.read(reactionRevisionProvider.notifier);
     void bump() => bumpController.state = bumpController.state + 1;
 
-    final before = await reactionsFor(db, targetId, myJid);
+    final before = await reactionsFor(db, r.jid, targetId, myJid);
     final mine = before.where((g) => g.mine).toList();
     final next = <String>{for (final g in mine) g.emoji};
     if (next.remove(emoji)) {
@@ -1418,6 +1402,7 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
     }
 
     await r.session.messages.storeReaction(
+      r.jid,
       ReactionUpdate(targetId: targetId, reactor: myJid, emojis: next.toList()),
     );
     bump();
@@ -1435,6 +1420,7 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
     // to what the last successful broadcast said.
     final previous = <String>{for (final g in mine) g.emoji};
     await r.session.messages.storeReaction(
+      r.jid,
       ReactionUpdate(
         targetId: targetId,
         reactor: myJid,
@@ -1470,6 +1456,7 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
       if (!sent) return false;
       final nick = chat?.mucNick ?? '';
       await r.session.messages.markRetracted(
+        r.jid,
         targetId,
         by: nick.isEmpty ? null : nick,
       );
@@ -1486,7 +1473,7 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
       groupchat: group,
     );
     if (!sent) return false;
-    await r.session.messages.markRetracted(targetId);
+    await r.session.messages.markRetracted(r.jid, targetId);
     return true;
   }
 
@@ -1543,7 +1530,7 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
         groupchat: group,
       );
       if (!ok) break;
-      await r.session.messages.markRetracted(row.stanzaId);
+      await r.session.messages.markRetracted(r.jid, row.stanzaId);
       deleted++;
     }
     return (mine: mine.length, deleted: deleted);

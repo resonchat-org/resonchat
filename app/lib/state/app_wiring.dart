@@ -14,6 +14,7 @@ import 'package:resonchat/account/chat_ref.dart';
 import 'package:resonchat/crypto/dual/dual_track_manager.dart';
 import 'package:resonchat/crypto/dual/track.dart';
 import 'package:resonchat/crypto/dual/track_advice.dart';
+import 'package:resonchat/domain/messages_service.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/security/app_lock.dart';
@@ -28,30 +29,10 @@ import 'package:resonchat/xmpp/notify_policy.dart';
 import 'package:resonchat/xmpp/read_marker_target.dart';
 import 'package:resonchat/xmpp/roster/blocking.dart';
 
-/// Connects the connection's streams to persistent state for the app's
-/// lifetime: delivery receipts, delivery failures and capability
-/// invalidation.
-///
-/// All three used to be wired from whichever page happened to be mounted.
-/// A delivery receipt that arrived while the user sat in a conversation was
-/// therefore dropped, and the message stayed marked "not delivered" for
-/// good. Doing it here means the bookkeeping follows the connection, not the
-/// navigation stack.
-///
-/// The capability service deliberately lives in the widget layer rather than
-/// in a provider.
-///
-/// This deliberately lives in the widget layer rather than in a provider.
-/// Doing it in a provider created a cycle the moment the encryption page
-/// asked for capabilities: `capabilityServiceProvider` resolves its managers
-/// through `dualTrackManagerProvider`, and that provider depended on the
-/// wiring provider, which depended on `capabilityServiceProvider` again.
-/// Riverpod reported it as a `CircularDependencyError` — a red screen on a
-/// real device, invisible to unit tests because they never build two
-/// providers that reference each other through a lazy callback.
-///
-/// Keeping it in the tree also makes the lifetime obvious: the wiring is
-/// attached while a widget is mounted and removed when it goes away.
+/// Wires receipts and capability changes for the lifetime of the app.
+/// AccountSession records delivery failures independently of open pages.
+/// Keeping capability wiring here avoids a cycle between the capability
+/// service and the dual-track manager providers.
 class AppWiring extends ConsumerStatefulWidget {
   const AppWiring({super.key, required this.child});
 
@@ -254,13 +235,6 @@ class _AppWiringState extends ConsumerState<AppWiring>
       }),
     );
     _subs.add(
-      xmpp.reactions.listen((msg) {
-        final update = msg.reactions;
-        if (update == null) return;
-        unawaited(session.messages.storeReaction(update));
-      }),
-    );
-    _subs.add(
       xmpp.inbound.listen(
         (msg) => unawaited(_acceptInbound(ref, session, msg)),
       ),
@@ -327,7 +301,7 @@ Future<void> _acceptInbound(
 ) async {
   final db = session.db;
   final ownBare = session.xmpp.myJid;
-  final chatJid = _chatJidFor(msg, ownBare);
+  final chatJid = msg.chatJidFor(ownBare);
   String? senderAffiliation;
   if (msg.peerTrans != null &&
       msg.type == 'groupchat' &&
@@ -335,15 +309,16 @@ Future<void> _acceptInbound(
     final room = await session.xmpp.groupChatState(chatJid);
     senderAffiliation = room?.members[msg.from.resource]?.affiliation.value;
   }
-  final mentionsMe = await session.messages.storeInbound(
+  final result = await session.messages.storeInbound(
     msg,
     ownBare: ownBare,
     senderAffiliation: senderAffiliation,
   );
-  // Merged under the parent — no bubble, unread, or notification.
-  if (msg.peerTrans != null) return;
-  if (_isOwnArchive(msg, ownBare)) return;
-  if (msg.fromArchive) return;
+  if (msg.reactions != null && ref.context.mounted) {
+    final revision = ref.read(reactionRevisionProvider.notifier);
+    revision.state++;
+  }
+  if (result == InboundResult.silent) return;
 
   final chat = await db.getChat(chatJid);
   final isGroup = chat?.isGroup ?? msg.type == 'groupchat';
@@ -394,7 +369,7 @@ Future<void> _acceptInbound(
     await db.markChatUnread(
       chatJid,
       arrivedAt: msg.archiveTimestamp ?? DateTime.now(),
-      mentionsMe: mentionsMe || mentionsUser(policy),
+      mentionsMe: result == InboundResult.highlighted || mentionsUser(policy),
     );
   }
   final request = notificationFor(policy, chatJid: chatJid);
@@ -447,19 +422,6 @@ Future<bool> _senderStillNotifies({
   return senderIsNotifyExcept(except: except, nick: nick, realJid: realJid);
 }
 
-/// Conversation bare JID for [msg], accounting for our own archived outbound.
-String _chatJidFor(InboundMessage msg, String? ownBare) {
-  if (_isOwnArchive(msg, ownBare) && msg.to != null) {
-    return msg.to!.toBare().toString();
-  }
-  return msg.from.toBare().toString();
-}
-
-bool _isOwnArchive(InboundMessage msg, String? ownBare) {
-  if (!msg.fromArchive || ownBare == null) return false;
-  return msg.from.toBare().toString() == ownBare;
-}
-
 Future<void> _loadPrivacyPrefs(AccountSession session) async {
   final db = session.db;
   final xmpp = session.xmpp;
@@ -501,10 +463,3 @@ final _lastCapabilities = <String, ChatCapabilities>{};
 /// longer be true.
 final _advice = StreamController<TrackAdvice>.broadcast();
 Stream<TrackAdvice> get trackAdvice => _advice.stream;
-
-/// Forgets the snapshot for [jid], so the next change is judged against
-/// nothing rather than against a stale answer.
-///
-/// Called when the account changes: another account's devices are another
-/// account's business.
-void forgetCapabilityHistory() => _lastCapabilities.clear();

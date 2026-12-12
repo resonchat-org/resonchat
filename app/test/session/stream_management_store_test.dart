@@ -1,23 +1,61 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'dart:convert';
-
+import 'package:drift/native.dart';
+import 'package:moxxmpp/moxxmpp.dart';
+import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/xmpp/stream_management_store.dart';
 import 'package:test/test.dart';
 
+class _Attributes implements XmppManagerAttributes {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
-  test('SM state JSON round-trips the fields commitState writes', () {
-    // Mirror DriftStreamManagementManager.commitState payload shape.
-    final payload = jsonEncode({
-      'c2s': 3,
-      's2c': 7,
-      'streamResumptionId': 'abc',
-      'streamResumptionLocation': 'xmpp.example',
-    });
-    final map = jsonDecode(payload) as Map<String, dynamic>;
-    expect(map['c2s'], 3);
-    expect(map['s2c'], 7);
-    expect(map['streamResumptionId'], 'abc');
-    expect(map['streamResumptionLocation'], 'xmpp.example');
-  });
+  late AppDatabase db;
+  setUp(() => db = AppDatabase(NativeDatabase.memory()));
+  tearDown(() => db.close());
+
+  test(
+    'a fresh manager resumes both counters and clears the stored session',
+    () async {
+      await DriftStreamManagementManager(db).setState(
+        const StreamManagementState(
+          3,
+          7,
+          resource: 'phone',
+          streamResumptionId: 'abc',
+          streamResumptionLocation: 'xmpp.example',
+        ),
+      );
+      final manager = DriftStreamManagementManager(db)..register(_Attributes());
+      await manager.loadState();
+      final state = manager.state;
+      expect((state.c2s, state.s2c), (3, 7));
+      expect(state.resource, 'phone');
+      expect(state.streamResumptionId, 'abc');
+      expect(state.streamResumptionLocation, 'xmpp.example');
+      await manager.resetState();
+      expect(manager.state.streamResumptionId, isNull);
+      expect(await db.metaValue(smStateMetaKey), isNull);
+    },
+  );
+
+  test(
+    'a corrupt counter cannot partially restore the resumption id',
+    () async {
+      for (final raw in [
+        '{"c2s":3,"s2c":7,"streamResumptionId":"abc"}',
+        for (final n in ['"bad"', '-1', '4294967296', '3.5', 'null'])
+          '{"c2s":$n,"s2c":7,"streamResumptionId":"abc","resource":"phone"}',
+      ]) {
+        await db.setMetaValue(smStateMetaKey, raw);
+        final manager = DriftStreamManagementManager(db)
+          ..register(_Attributes());
+        await manager.loadState();
+        expect(manager.state.streamResumptionId, isNull, reason: raw);
+      }
+    },
+  );
 }

@@ -47,7 +47,7 @@ void main() {
   group('retraction', () {
     test('marks the message and keeps the body', () async {
       await store(stanzaId: id);
-      expect(await MessagesService(db).markRetracted(id), isTrue);
+      expect(await MessagesService(db).markRetracted(chat, id), isTrue);
 
       final row = (await db.watchMessages(chat).first).single;
       expect(row.retracted, isTrue);
@@ -68,10 +68,10 @@ void main() {
 
     test('is idempotent, and a replay does not un-retract', () async {
       await store(stanzaId: id);
-      await MessagesService(db).markRetracted(id);
+      await MessagesService(db).markRetracted(chat, id);
       final firstAt = (await db.watchMessages(chat).first).single.retractedAt;
 
-      expect(await MessagesService(db).markRetracted(id), isFalse);
+      expect(await MessagesService(db).markRetracted(chat, id), isFalse);
       final row = (await db.watchMessages(chat).first).single;
       expect(row.retracted, isTrue);
       expect(row.retractedAt, firstAt, reason: 'the time must not move');
@@ -82,19 +82,22 @@ void main() {
       // retract something before it arrives. Failing here would drop it and
       // then apply it to whatever arrived next.
       await store(stanzaId: id);
-      expect(await MessagesService(db).markRetracted('some-other-id'), isFalse);
+      expect(
+        await MessagesService(db).markRetracted(chat, 'some-other-id'),
+        isFalse,
+      );
       expect((await db.watchMessages(chat).first).single.retracted, isFalse);
     });
 
     test('an empty id does nothing', () async {
       await store(stanzaId: id);
-      expect(await MessagesService(db).markRetracted(''), isFalse);
+      expect(await MessagesService(db).markRetracted(chat, ''), isFalse);
     });
 
     test('one retraction does not touch its neighbours', () async {
       await store(stanzaId: 'a');
       await store(stanzaId: 'b');
-      await MessagesService(db).markRetracted('a');
+      await MessagesService(db).markRetracted(chat, 'a');
       final rows = await db.watchMessages(chat).first;
       expect(rows.firstWhere((m) => m.stanzaId == 'a').retracted, isTrue);
       expect(rows.firstWhere((m) => m.stanzaId == 'b').retracted, isFalse);
@@ -112,7 +115,10 @@ void main() {
           incoming: false,
         ),
       );
-      expect(await MessagesService(db).markRetracted('room-stanza-1'), isTrue);
+      expect(
+        await MessagesService(db).markRetracted(chat, 'room-stanza-1'),
+        isTrue,
+      );
       final row = (await db.watchMessages(chat).first).single;
       expect(row.retracted, isTrue);
       expect(row.stanzaId, 'origin-id-1');
@@ -121,7 +127,10 @@ void main() {
 
     test('a moderation records the moderator nick', () async {
       await store(stanzaId: id, incoming: true);
-      expect(await MessagesService(db).markRetracted(id, by: 'mod'), isTrue);
+      expect(
+        await MessagesService(db).markRetracted(chat, id, by: 'mod'),
+        isTrue,
+      );
       final row = (await db.watchMessages(chat).first).single;
       expect(row.retracted, isTrue);
       expect(row.retractedBy, 'mod');
@@ -134,10 +143,10 @@ void main() {
         // A plain retract can land first and mark the row with nobody's name.
         // The moderation that names the moderator still has to be recorded.
         await store(stanzaId: id, incoming: true);
-        expect(await MessagesService(db).markRetracted(id), isTrue);
+        expect(await MessagesService(db).markRetracted(chat, id), isTrue);
         expect(
           await MessagesService(db)
-              .markRetracted(id, by: 'mod', reason: 'spam'),
+              .markRetracted(chat, id, by: 'mod', reason: 'spam'),
           isTrue,
         );
         final row = (await db.watchMessages(chat).first).single;
@@ -146,7 +155,7 @@ void main() {
         final at = row.retractedAt;
         expect(
           await MessagesService(db)
-              .markRetracted(id, by: 'other', reason: 'nope'),
+              .markRetracted(chat, id, by: 'other', reason: 'nope'),
           isFalse,
         );
         final again = (await db.watchMessages(chat).first).single;
@@ -159,7 +168,8 @@ void main() {
     test('an empty reason is not stored', () async {
       await store(stanzaId: id, incoming: true);
       expect(
-        await MessagesService(db).markRetracted(id, by: 'mod', reason: '   '),
+        await MessagesService(db)
+            .markRetracted(chat, id, by: 'mod', reason: '   '),
         isTrue,
       );
       final row = (await db.watchMessages(chat).first).single;
@@ -181,7 +191,7 @@ void main() {
       );
       expect(
         await MessagesService(db)
-            .markRetracted('room-stanza-9', by: 'mod', reason: 'spam'),
+            .markRetracted(chat, 'room-stanza-9', by: 'mod', reason: 'spam'),
         isTrue,
       );
       final row = (await db.watchMessages(chat).first).single;
@@ -222,7 +232,7 @@ void main() {
         body: 'the corrected text',
         encMode: 'OM',
       );
-      expect(await db.pendingCorrection(id), isNotNull);
+      expect(await db.pendingCorrection(chat, id), isNotNull);
       expect(await db.watchMessages(chat).first, isEmpty);
 
       await store(stanzaId: id, body: 'the original text');
@@ -233,7 +243,7 @@ void main() {
       expect(rows.single.editedAt, isNotNull);
       // Consumed: a held correction that is never dropped would be applied
       // again to some later message with a recycled id.
-      expect(await db.pendingCorrection(id), isNull);
+      expect(await db.pendingCorrection(chat, id), isNull);
     });
 
     test('a held correction keeps the sender\'s declared track', () async {
@@ -253,7 +263,7 @@ void main() {
       // The sender un-deleted it by correcting it; a placeholder that outlives
       // its message is the wrong history.
       await store(stanzaId: id);
-      await MessagesService(db).markRetracted(id);
+      await MessagesService(db).markRetracted(chat, id);
       await MessagesService(db).applyCorrection(
         chatJid: chat,
         targetId: id,
@@ -288,7 +298,7 @@ void main() {
       // The sender un-deleted it by correcting it; a placeholder that outlives
       // its message is the wrong history.
       await store(stanzaId: id);
-      await MessagesService(db).markRetracted(id);
+      await MessagesService(db).markRetracted(chat, id);
       await MessagesService(db).applyCorrection(
         chatJid: chat,
         targetId: id,

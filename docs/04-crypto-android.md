@@ -71,13 +71,13 @@ B 轨全部由 `vendor/pq-omemo-2/dart`（Dart 包 `omemo_pq`，FRB crate `omemo
 
 | 包 | 用途 |
 |---|---|
-| `moxxmpp` / `moxlib` / `omemo_dart` | XMPP + OMEMO（path）。TCP 在 `package:moxxmpp/socket_tcp.dart` |
+| `moxxmpp` / `omemo_dart` | XMPP + OMEMO（path）。TCP 在 `package:moxxmpp/socket_tcp.dart` |
 | `cryptography` | 经典密码学 |
-| `pqcrypto` | 纯 Dart ML-DSA-87（KEM 与 SHA3 指纹在 omemo_dart） |
+| `omemo_pq` | PQ-OMEMO2 的 Dart 绑定和 Rust 加密实现 |
 | `drift` + `sqlite3`（hooks → sqlcipher） | 加密数据库 |
 | `flutter_secure_storage` | Keystore 侧口令 |
-| `flutter_riverpod` / `riverpod` | 状态 |
-| `http` / `file_picker` / `mime` / `open_filex` / `flutter_svg` | 网络与附件 UI |
+| `flutter_riverpod` | 状态 |
+| `http` / `file_picker` / `mime` / `open_filex` | 网络与附件 UI |
 
 ## 7. 测试策略
 

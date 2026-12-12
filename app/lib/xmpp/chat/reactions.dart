@@ -64,10 +64,11 @@ class ReactionGroup {
 /// Reaction chips for [targetId], ready to hand to a bubble.
 Future<List<ReactionGroup>> reactionsFor(
   AppDatabase db,
+  String chatJid,
   String targetId,
   String myJid,
 ) async {
-  final rows = await db.reactionGroups(targetId, myJid: myJid);
+  final rows = await db.reactionGroups(chatJid, targetId, myJid: myJid);
   return rows.map(ReactionGroup.fromRow).toList();
 }
 

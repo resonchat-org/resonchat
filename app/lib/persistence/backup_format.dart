@@ -44,6 +44,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:resonchat/persistence/schema_version.dart';
+
 /// A value that must never leave the device.
 ///
 /// [bytes] is sealed OMEMO key material — identity key, signed prekey, one-time
@@ -295,10 +297,6 @@ const Map<BackupTable, BackupTableSpec> kBackupTables = {
     BackupColumn('is_group', BackupColumnKind.flag),
     BackupColumn('muc_nick', BackupColumnKind.text),
     BackupColumn('muc_private_non_anonymous', BackupColumnKind.flag),
-    // Display name. Empty when the user has not set one. Archives written
-    // before the column existed are filled with that empty value on read —
-    // see [_fillAbsentDisplayName] — because "no display name" is the only
-    // thing those rows can mean. Other missing columns stay refused.
     BackupColumn('local_nickname', BackupColumnKind.text),
   ]),
   // `id` is deliberately absent. It is a storage artefact of the device the
@@ -314,8 +312,6 @@ const Map<BackupTable, BackupTableSpec> kBackupTables = {
     BackupColumn('timestamp', BackupColumnKind.stamp),
     BackupColumn('enc_mode', BackupColumnKind.text),
     BackupColumn('incoming', BackupColumnKind.flag),
-    BackupColumn('delivered', BackupColumnKind.flag),
-    BackupColumn('displayed', BackupColumnKind.flag),
     BackupColumn('send_status', BackupColumnKind.integer),
     BackupColumn('markable', BackupColumnKind.flag),
     BackupColumn('is_carbon', BackupColumnKind.flag),
@@ -362,6 +358,7 @@ const Map<BackupTable, BackupTableSpec> kBackupTables = {
   BackupTable.pendingCorrections: BackupTableSpec(
     BackupTable.pendingCorrections,
     [
+      BackupColumn('chat_jid', BackupColumnKind.text),
       BackupColumn('target_id', BackupColumnKind.text),
       BackupColumn('body', BackupColumnKind.text),
       BackupColumn('enc_mode', BackupColumnKind.text),
@@ -369,6 +366,7 @@ const Map<BackupTable, BackupTableSpec> kBackupTables = {
     ],
   ),
   BackupTable.reactions: BackupTableSpec(BackupTable.reactions, [
+    BackupColumn('chat_jid', BackupColumnKind.text),
     BackupColumn('target_id', BackupColumnKind.text),
     BackupColumn('emoji', BackupColumnKind.text),
     BackupColumn('reactor', BackupColumnKind.text),
@@ -792,7 +790,7 @@ bool _sameInstant(DateTime? left, DateTime? right) => left == null
 
 /// A backup that has been read, checked and validated.
 ///
-/// Only [decodeBackupText], [decodeBackup] and the migration path can build one,
+/// Only the validated payload reader can build one,
 /// which is the point: there is no way to obtain an archive that has not been
 /// through the allow-list.
 final class BackupArchive {
@@ -814,14 +812,10 @@ final class BackupArchive {
   /// version string it happens to carry is how a restore ends up guessing.
   final String appVersion;
 
-  /// The drift schema version of the writing install.
-  ///
-  /// Recorded so a future restore can say "this was written by a build with 19
-  /// columns" rather than guessing from what is missing.
+  /// The account schema required to restore this archive.
   final int schemaVersion;
 
-  /// The format version the rows are in, which after a migration is not the
-  /// version in the file.
+  /// The format version in the file.
   final int formatVersion;
 
   List<BackupRow> rowsOf(BackupTable table) =>
@@ -845,16 +839,9 @@ final class BackupArchive {
 /// place. Being first is what makes the prefix check meaningful.
 const String kBackupMagic = 'resonchat.backup';
 
-/// The format version this build writes, and reads without a migration.
-const int kBackupFormatVersion = 1;
+/// The format version this build writes and reads.
+const int kBackupFormatVersion = 0;
 
-// Version policy, so the next change does not have to re-derive it: adding a
-// column to the allow-list above is *not* a format change, because the key set
-// is frozen in this file and not read out of the table definition — a v1
-// archive and a v2 archive differ only where this file says they do. Renaming
-// a column, splitting a table, or changing what a stored value means is a
-// format change and must come with a migration in [decodeBackupText]'s caller.
-//
 // The version is checked before the contents and never guessed at: a file this
 // build reads as v1 when it was written as v2 restores with data missing, and
 // missing data does not announce itself.
@@ -878,7 +865,6 @@ const int kBackupFormatVersion = 1;
 String encodeBackup({
   required Map<BackupTable, List<BackupRow>> tables,
   required String appVersion,
-  required int schemaVersion,
   required String accountJid,
   DateTime? createdAt,
 }) {
@@ -902,7 +888,7 @@ String encodeBackup({
     'formatVersion': kBackupFormatVersion,
     'createdAt': (createdAt ?? DateTime.now()).toUtc().toIso8601String(),
     'appVersion': appVersion,
-    'schemaVersion': schemaVersion,
+    'schemaVersion': accountSchemaVersion,
     // The payload is a separate document rather than a field of the header for
     // one reason: the checksum has to cover the payload's bytes *as they sit in
     // the file*. Hashing a re-encoding of the parsed object is only equivalent
@@ -921,7 +907,6 @@ String encodeBackup({
 Uint8List encodeBackupBytes({
   required Map<BackupTable, List<BackupRow>> tables,
   required String appVersion,
-  required int schemaVersion,
   required String accountJid,
   DateTime? createdAt,
 }) => Uint8List.fromList(
@@ -929,37 +914,20 @@ Uint8List encodeBackupBytes({
     encodeBackup(
       tables: tables,
       appVersion: appVersion,
-      schemaVersion: schemaVersion,
       accountJid: accountJid,
       createdAt: createdAt,
     ),
   ),
 );
 
-/// Reads an archive written in a different format version.
-///
-/// Returns the tables in [kBackupFormatVersion] terms. Everything after this is
-/// still checked: the hook's rows go back through [rowRejection] and the
-/// manifest is recomputed from them, because the point of an allow-list is that
-/// nobody has read it carefully, and that includes the person who wrote the
-/// migration.
-///
-/// Never called for a version this build already understands, and never called
-/// on a payload that failed its checksum. Translating damaged input is how a
-/// half-written file becomes a half-written database.
-typedef BackupMigration = Map<BackupTable, List<BackupRow>> Function(
-  Map<String, Object?> payload, {
-  required int fromVersion,
-});
-
 /// Reads an archive from bytes, the way a document picker hands them over.
 ///
 /// The door the file layer uses, so that a file which is not UTF-8 — some other
 /// app's document, a truncated sync — is a reportable outcome rather than an
 /// exception thrown out of a restore button.
-BackupOutcome decodeBackup(List<int> bytes, {BackupMigration? migrate}) {
+BackupOutcome decodeBackup(List<int> bytes) {
   try {
-    return decodeBackupText(utf8.decode(bytes), migrate: migrate);
+    return decodeBackupText(utf8.decode(bytes));
   } on FormatException {
     return BackupTruncated(byteLength: bytes.length, detail: 'not valid UTF-8');
   }
@@ -977,14 +945,14 @@ BackupOutcome decodeBackup(List<int> bytes, {BackupMigration? migrate}) {
 ///   * checksum mismatch — complete but different; the file is not what it
 ///     claims to be, and an install step or a hand-edit both look like this.
 ///   * unknown version — intact, and this build does not read it; install the
-///     app that wrote it, or supply a [BackupMigration].
+///     app that wrote it.
 ///   * refused content — intact, and something in it may not be restored.
 ///
 /// The last two are the ones that must never be collapsed into "corrupt": one
 /// means the app is behind, the other means the app is doing its job, and
 /// telling a user their archive is corrupt because it was written by a newer
 /// version is how a working file gets thrown away.
-BackupOutcome decodeBackupText(String text, {BackupMigration? migrate}) {
+BackupOutcome decodeBackupText(String text) {
   final split = text.indexOf('\n');
   final headerText = split < 0 ? text : text.substring(0, split);
   final payloadText = split < 0 ? '' : text.substring(split + 1);
@@ -1075,39 +1043,6 @@ BackupOutcome decodeBackupText(String text, {BackupMigration? migrate}) {
     );
   }
 
-  if (formatVersion != kBackupFormatVersion) {
-    if (migrate == null) {
-      return BackupUnknownVersion(
-        found: formatVersion,
-        supported: kBackupFormatVersion,
-      );
-    }
-    Map<BackupTable, List<BackupRow>> migrated;
-    try {
-      migrated = migrate(payload, fromVersion: formatVersion);
-    } catch (error) {
-      // The file is fine and this build is not. Saying "corrupt" here would
-      // send the user looking for another backup instead of at the version they
-      // just installed.
-      return BackupMigrationFailed(found: formatVersion, error: error);
-    }
-    // The manifest is recomputed rather than read: a v0 archive's manifest may
-    // describe rows the hook deliberately dropped, and the numbers shown before
-    // a restore have to be the numbers that will exist after it.
-    return _archiveFromTables(
-      migrated,
-      manifest: BackupManifest.of(migrated, accountJid: _accountJidOf(payload)),
-      createdAt: when,
-      appVersion: appVersion,
-      schemaVersion: schemaVersion,
-      formatVersion: formatVersion,
-      // The only caller that passes this. Everything else builds an archive that
-      // was already this build's format, where a non-null value would claim a
-      // migration that never happened.
-      migratedFrom: formatVersion,
-    );
-  }
-
   return adoptPayload(
     payload,
     createdAt: when,
@@ -1119,10 +1054,6 @@ BackupOutcome decodeBackupText(String text, {BackupMigration? migrate}) {
 
 /// Validates a decoded payload and builds an archive from it.
 ///
-/// Public because [BackupMigration]'s result has to go through the same
-/// allow-list as a file's, and because that is the only honest place to put the
-/// difference between "read a file" and "read some JSON somebody handed us".
-///
 /// A table the payload does not mention counts as empty; the manifest
 /// comparison below is what catches a payload that has quietly lost one.
 BackupOutcome adoptPayload(
@@ -1132,6 +1063,12 @@ BackupOutcome adoptPayload(
   required int schemaVersion,
   required int formatVersion,
 }) {
+  if (formatVersion != kBackupFormatVersion) {
+    return BackupUnknownVersion.format(formatVersion);
+  }
+  if (schemaVersion != accountSchemaVersion) {
+    return BackupUnknownVersion.schema(schemaVersion);
+  }
   try {
     return _adoptChecked(
       payload,
@@ -1199,7 +1136,6 @@ BackupOutcome _adoptChecked(
         }
         row[column.name] = cellFromJson(column, cell.value);
       }
-      _fillAbsentDisplayName(table, row);
       rows.add(row);
     }
     tables[table] = rows;
@@ -1234,28 +1170,11 @@ BackupOutcome _adoptChecked(
 /// file.
 const String _markerPrefix = '{"magic":"$kBackupMagic"';
 
-/// An archive from before display names has no `local_nickname` cell.
-///
-/// Filling it with the empty string is not inventing a name: the column
-/// means "the user set this", and a file that predates the column is one
-/// where they had not. Every other missing column is still refused.
-void _fillAbsentDisplayName(BackupTable table, BackupRow row) {
-  if (table != BackupTable.chats || row.containsKey('local_nickname')) return;
-  row['local_nickname'] = const BackupText('');
-}
-
 BackupTable? _tableNamed(String name) {
   for (final table in BackupTable.values) {
     if (table.tableName == name) return table;
   }
   return null;
-}
-
-String _accountJidOf(Map<String, Object?> payload) {
-  final manifest = payload['manifest'];
-  if (manifest is! Map<String, Object?>) return '';
-  final jid = manifest['accountJid'];
-  return jid is String ? jid : '';
 }
 
 BackupManifest _manifestFromJson(Map<String, Object?> json) {
@@ -1334,7 +1253,6 @@ BackupOutcome _archiveFromTables(
   required String appVersion,
   required int schemaVersion,
   required int formatVersion,
-  int? migratedFrom,
 }) {
   try {
     for (final spec in kBackupTables.values) {
@@ -1357,13 +1275,6 @@ BackupOutcome _archiveFromTables(
         schemaVersion: schemaVersion,
         formatVersion: formatVersion,
       ),
-      // Carried through rather than set by the caller afterwards: this is the
-      // only place the outcome is built, so a migration that produced a valid
-      // archive and then lost the fact that it migrated would hand the restore
-      // path a file it has to describe as "read N messages" — indistinguishable,
-      // to the user, from an archive that arrived intact and was quietly
-      // rearranged on the way in.
-      migratedFrom: migratedFrom,
     );
   } on BackupRejected catch (rejection) {
     return BackupContentRejected(rejection);
@@ -1405,22 +1316,13 @@ sealed class BackupOutcome {
 }
 
 final class BackupOk extends BackupOutcome {
-  const BackupOk(this.archive, {this.migratedFrom});
+  const BackupOk(this.archive);
 
   @override
   final BackupArchive archive;
 
-  /// The version the file was in, when it was not this build's.
-  ///
-  /// Reported rather than hidden so the restore path can say "migrated from
-  /// format 0" out loud. A restore that silently rearranged somebody's history
-  /// and said nothing is indistinguishable from one that lost some of it.
-  final int? migratedFrom;
-
   @override
-  String get problem => migratedFrom == null
-      ? 'read ${archive.manifest.messageCount} messages'
-      : 'read after migrating from format version $migratedFrom';
+  String get problem => 'read ${archive.manifest.messageCount} messages';
 }
 
 /// The file is not one of ours.
@@ -1458,28 +1360,20 @@ final class BackupTruncated extends BackupOutcome {
 /// Distinct from every kind of damage, because the file is fine and the fix is
 /// on this side of it.
 final class BackupUnknownVersion extends BackupOutcome {
-  const BackupUnknownVersion({required this.found, required this.supported});
+  const BackupUnknownVersion.format(this.found)
+    : supported = kBackupFormatVersion,
+      _kind = 'format';
+  const BackupUnknownVersion.schema(this.found)
+    : supported = accountSchemaVersion,
+      _kind = 'schema';
 
   final int found;
   final int supported;
+  final String _kind;
 
   @override
   String get problem =>
-      'written in backup format $found; this build reads format $supported';
-}
-
-/// This build could not translate the file it was asked to read.
-///
-/// The user's file is intact; the failure is ours. Reported separately so that
-/// a bug in a migration is not presented as a broken backup.
-final class BackupMigrationFailed extends BackupOutcome {
-  const BackupMigrationFailed({required this.found, required this.error});
-
-  final int found;
-  final Object error;
-
-  @override
-  String get problem => 'could not read backup format $found: $error';
+      'written in backup $_kind $found; this build reads $_kind $supported';
 }
 
 /// The payload is not the bytes the header described.

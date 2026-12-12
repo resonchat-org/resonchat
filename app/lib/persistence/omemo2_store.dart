@@ -88,14 +88,23 @@ class AppOmemo2Store implements Omemo2Store {
       (await _current())?.sessions[(jid, deviceId)];
 
   @override
-  Future<void> storeSession(String jid, int deviceId, Uint8List record) async {
+  Future<void> storeSession(
+    String jid,
+    int deviceId,
+    Uint8List record, {
+    Omemo2DeviceState? deviceState,
+  }) => _writeLock.synchronized(() async {
     final current = await _current();
     if (current == null) {
       throw StateError('OMEMO2 session stored before the device state');
     }
-    current.sessions[(jid, deviceId)] = record;
-    await _flush();
-  }
+    final updated = Omemo2SealedState(deviceState ?? current.device, {
+      ...current.sessions,
+      (jid, deviceId): record,
+    });
+    await sealed.save(updated);
+    _state = updated;
+  });
 
   @override
   Future<void> deleteSession(String jid, int deviceId) async {

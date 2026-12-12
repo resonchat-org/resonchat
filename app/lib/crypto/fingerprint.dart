@@ -5,15 +5,6 @@
 // in omemo_dart (legacy: `axolotlFingerprint` / `AxolotlDevice.fingerprint`)
 // and omemo_pq (hybrid: `omemo2HybridFingerprint`).
 
-import 'package:cryptography/cryptography.dart';
-import 'package:hex/hex.dart';
-
-/// SHA-256 of raw key bytes, lowercase hex.
-Future<String> sha256Hex(List<int> bytes) async {
-  final digest = await Sha256().hash(bytes);
-  return HEX.encode(digest.bytes);
-}
-
 /// Hex fingerprint for display or for an `xmpp:` URI.
 ///
 /// Conversations `CryptoHelper.prettifyFingerprint(fp.substring(2))`: drop the
