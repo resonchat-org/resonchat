@@ -8,10 +8,22 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/theme.dart';
 
-class ChatPinnedStatusBanner extends ConsumerWidget {
+/// Remembers the status text the user dismissed; a later status change shows
+/// the banner again (monocles `statusMessageHidden`).
+class PinnedStatusDismissal {
+  String? _hidden;
+
+  bool isHidden(String status) =>
+      status.trim().isNotEmpty && _hidden == status.trim();
+
+  void dismiss(String status) => _hidden = status.trim();
+}
+
+class ChatPinnedStatusBanner extends ConsumerStatefulWidget {
   const ChatPinnedStatusBanner({
     super.key,
     required this.chatJid,
@@ -22,13 +34,25 @@ class ChatPinnedStatusBanner extends ConsumerWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ChatPinnedStatusBanner> createState() =>
+      _ChatPinnedStatusBannerState();
+}
+
+class _ChatPinnedStatusBannerState
+    extends ConsumerState<ChatPinnedStatusBanner> {
+  final _dismissal = PinnedStatusDismissal();
+
+  @override
+  Widget build(BuildContext context) {
     final enabled = ref.watch(pinnedStatusEnabledProvider).value ?? true;
     if (!enabled) return const SizedBox.shrink();
-    final presence = ref.watch(contactPresenceProvider(chatJid)).value;
+    final presence = ref.watch(contactPresenceProvider(widget.chatJid)).value;
     final status = presence?.status?.trim() ?? '';
-    if (status.isEmpty) return const SizedBox.shrink();
+    if (status.isEmpty || _dismissal.isHidden(status)) {
+      return const SizedBox.shrink();
+    }
     final tg = context.appColors;
+    final l10n = context.l10n;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),
       child: Material(
@@ -40,7 +64,7 @@ class ChatPinnedStatusBanner extends ConsumerWidget {
           tg.pageBackground,
         ),
         child: InkWell(
-          onTap: onTap,
+          onTap: widget.onTap,
           borderRadius: BorderRadius.circular(12),
           child: Container(
             decoration: BoxDecoration(
@@ -61,6 +85,22 @@ class ChatPinnedStatusBanner extends ConsumerWidget {
                       fontSize: 13,
                       height: 1.25,
                       color: tg.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Tooltip(
+                  message: l10n.dismiss,
+                  child: InkWell(
+                    onTap: () => setState(() => _dismissal.dismiss(status)),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(
+                        Icons.close,
+                        size: 16,
+                        color: tg.textSecondary,
+                      ),
                     ),
                   ),
                 ),
