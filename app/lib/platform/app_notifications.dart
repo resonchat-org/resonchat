@@ -7,6 +7,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:logging/logging.dart';
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/domain/notifications/quiet_hours.dart';
 
 /// Posts the notification text approved by the conversation policy.
 ///
@@ -172,6 +173,7 @@ final class AppNotifications {
     required String title,
     required String body,
   }) async {
+    if (await isQuietHoursActive()) return;
     await ensureReady();
     if (!_ready) return;
     await _ensurePermission();

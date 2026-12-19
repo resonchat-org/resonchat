@@ -1159,5 +1159,9 @@
   "statusMessage": "Status message",
   "statusMessageHint": "What's happening?",
   "statusMessageSaved": "Status saved",
-  "statusMessageSaveFailed": "Could not save status"
+  "statusMessageSaveFailed": "Could not save status",
+  "quietHours": "Quiet hours",
+  "quietHoursSummary": "Mute notifications during this time window",
+  "quietHoursStart": "Start time",
+  "quietHoursEnd": "End time"
 }

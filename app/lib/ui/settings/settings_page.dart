@@ -16,6 +16,7 @@ import 'package:resonchat/logging/dev_log.dart';
 import 'package:resonchat/logging/dev_log_prefs.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/platform/android_keepalive.dart';
+import 'package:resonchat/domain/notifications/quiet_hours.dart';
 import 'package:resonchat/protocols/xmpp/chat/auto_reply.dart';
 import 'package:resonchat/protocols/xmpp/chat/history_sync.dart';
 import 'package:resonchat/protocols/xmpp/chat/message_expiry.dart';
@@ -66,6 +67,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _dailyBackupEnabled = false;
   List<BackupFileEntry> _backupFiles = const [];
   bool _backupBusy = false;
+  QuietHours _quietHours = const QuietHours();
 
   @override
   void initState() {
@@ -79,6 +81,42 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     unawaited(_reloadAutoReply());
     unawaited(_reloadHistorySync());
     unawaited(_reloadBackupState());
+    unawaited(_reloadQuietHours());
+  }
+
+  Future<void> _reloadQuietHours() async {
+    final quiet = await loadQuietHours();
+    if (!mounted) return;
+    setState(() => _quietHours = quiet);
+  }
+
+  Future<void> _setQuietHoursEnabled(bool enabled) async {
+    final next = _quietHours.copyWith(enabled: enabled);
+    await saveQuietHours(next);
+    if (!mounted) return;
+    setState(() => _quietHours = next);
+  }
+
+  Future<void> _pickQuietTime({required bool start}) async {
+    final initial = start ? _quietHours.startMinutes : _quietHours.endMinutes;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: initial ~/ 60, minute: initial % 60),
+    );
+    if (picked == null || !mounted) return;
+    final minutes = picked.hour * 60 + picked.minute;
+    final next = start
+        ? _quietHours.copyWith(startMinutes: minutes)
+        : _quietHours.copyWith(endMinutes: minutes);
+    await saveQuietHours(next);
+    if (!mounted) return;
+    setState(() => _quietHours = next);
+  }
+
+  String _formatMinutes(int minutes) {
+    final h = (minutes ~/ 60).toString().padLeft(2, '0');
+    final m = (minutes % 60).toString().padLeft(2, '0');
+    return '$h:$m';
   }
 
   Future<void> _reloadBackupState() async {
@@ -521,6 +559,33 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ),
 
           _header(context, tg, l10n.messages),
+          SwitchListTile(
+            secondary: const Icon(Icons.do_not_disturb_on_outlined),
+            title: Text(l10n.quietHours),
+            subtitle: Text(l10n.quietHoursSummary),
+            value: _quietHours.enabled,
+            onChanged: (v) => unawaited(_setQuietHoursEnabled(v)),
+          ),
+          if (_quietHours.enabled) ...[
+            ListTile(
+              leading: const Icon(Icons.schedule),
+              title: Text(l10n.quietHoursStart),
+              trailing: Text(
+                _formatMinutes(_quietHours.startMinutes),
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              onTap: () => unawaited(_pickQuietTime(start: true)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.schedule_outlined),
+              title: Text(l10n.quietHoursEnd),
+              trailing: Text(
+                _formatMinutes(_quietHours.endMinutes),
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              onTap: () => unawaited(_pickQuietTime(start: false)),
+            ),
+          ],
           if (isDesktopSendShortcutHost)
             SwitchListTile(
               secondary: const Icon(Icons.keyboard_return),
