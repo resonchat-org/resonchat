@@ -63,6 +63,7 @@ class ChatMessageList extends StatefulWidget {
     this.loadingOlder = false,
     this.showThreadFeature = false,
     this.quickReaction = '👍',
+    this.onSwipeReply,
   });
 
   final String chatKey;
@@ -74,6 +75,9 @@ class ChatMessageList extends StatefulWidget {
 
   /// Emoji sent by double-tapping a bubble (most recent quick reaction).
   final String quickReaction;
+
+  /// Swipe-right reply callback: (message, reply body).
+  final void Function(ChatMessage message, String body)? onSwipeReply;
   final ScrollController scroll;
   final VoidCallback onRetryDecrypt;
 
@@ -446,6 +450,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
       chatKey: chatKey,
       message: m,
       quickReaction: widget.quickReaction,
+      onSwipeReply: widget.onSwipeReply,
       text: hasForward ? m.body : reply.body,
       replyBody: hasForward ? '' : reply.quote,
       replyAuthor: hasForward ? '' : reply.author,
@@ -566,6 +571,7 @@ class _ChatReactionBubble extends ConsumerWidget {
     required this.chatKey,
     required this.message,
     this.quickReaction = '👍',
+    this.onSwipeReply,
     required this.text,
     required this.replyBody,
     required this.replyAuthor,
@@ -599,6 +605,7 @@ class _ChatReactionBubble extends ConsumerWidget {
   final String chatKey;
   final ChatMessage message;
   final String quickReaction;
+  final void Function(ChatMessage message, String body)? onSwipeReply;
   final bool showThreadFeature;
 
   /// The bubble text after removing the reply's leading quote block.
@@ -729,6 +736,14 @@ class _ChatReactionBubble extends ConsumerWidget {
           : () => onOccupantAvatarLongPress(chromeNick),
       onReact: onReact,
       quickReaction: quickReaction,
+      onSwipeReply: onSwipeReply == null || message.retracted
+          ? null
+          : () => onSwipeReply!(
+              message,
+              text.trim().isNotEmpty
+                  ? text
+                  : (forwardBody.isNotEmpty ? forwardBody : text),
+            ),
       textSelecting: textSelecting,
       onTextSelectionChanged: onTextSelectionChanged,
       // Long-press → context menu (incl. Select). Tap toggles only while

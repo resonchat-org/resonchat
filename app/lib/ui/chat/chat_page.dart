@@ -1733,6 +1733,18 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
+  void _startReply(ChatMessage message, String body) {
+    _adoptThreadForReply(message);
+    setState(() {
+      _replyingTo = (
+        id: message.eventId,
+        body: body,
+        author: message.incoming ? _peerJid : 'You',
+      );
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
+  }
+
   Future<void> _openChatProfile() => openConversationProfile(
     context,
     chatJid: widget.chatJid,
@@ -2618,6 +2630,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                         chatKey: widget.chatJid,
                                         messages: visible,
                                         quickReaction: _quickReactions.first,
+                                        onSwipeReply: _startReply,
                                         showThreadFeature: threadsOn,
                                         scroll: _scroll,
                                         onRetryDecrypt: () => _loadHistory(),

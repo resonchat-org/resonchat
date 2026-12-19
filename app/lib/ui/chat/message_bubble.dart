@@ -175,6 +175,7 @@ class MessageBubble extends StatelessWidget {
     this.translating = false,
     this.onReact,
     this.quickReaction = '',
+    this.onSwipeReply,
     this.onMenu,
     this.textSelecting = false,
     this.onTextSelectionChanged,
@@ -230,6 +231,9 @@ class MessageBubble extends StatelessWidget {
 
   /// Emoji sent by double-tapping this bubble (Telegram quick reaction).
   final String quickReaction;
+
+  /// Swipe right on the row to reply (Telegram swipe-to-reply).
+  final VoidCallback? onSwipeReply;
 
   /// True once the sender retracted this message (XEP-0424).
   final bool retracted;
@@ -705,7 +709,15 @@ class MessageBubble extends StatelessWidget {
                 ? null
                 : (_) => openMenu(),
             behavior: HitTestBehavior.opaque,
-            child: row,
+            child: _SwipeToReply(
+              enabled:
+                  onSwipeReply != null &&
+                  !selectionMode &&
+                  !textSelecting &&
+                  !retracted,
+              onReply: onSwipeReply,
+              child: row,
+            ),
           );
         },
       ),
@@ -1248,6 +1260,91 @@ class _TranslationCaption extends StatelessWidget {
         children: [
           TextSpan(text: marker, style: markStyle),
           TextSpan(text: ' $body', style: bodyStyle),
+        ],
+      ),
+    );
+  }
+}
+
+/// Horizontal drag-right reply affordance. Keeps the row in place with a small
+/// snap-back animation; the callback fires once the drag crosses the threshold.
+class _SwipeToReply extends StatefulWidget {
+  const _SwipeToReply({
+    required this.enabled,
+    required this.onReply,
+    required this.child,
+  });
+
+  final bool enabled;
+  final VoidCallback? onReply;
+  final Widget child;
+
+  @override
+  State<_SwipeToReply> createState() => _SwipeToReplyState();
+}
+
+class _SwipeToReplyState extends State<_SwipeToReply> {
+  static const double _maxDrag = 84;
+  static const double _trigger = 56;
+  double _drag = 0;
+  bool _animating = false;
+
+  void _onStart(DragStartDetails _) {
+    if (!widget.enabled) return;
+    setState(() => _animating = false);
+  }
+
+  void _onUpdate(DragUpdateDetails d) {
+    if (!widget.enabled) return;
+    final next = (_drag + d.delta.dx).clamp(0.0, _maxDrag);
+    if (next != _drag) setState(() => _drag = next);
+  }
+
+  void _onEnd(DragEndDetails _) {
+    if (!widget.enabled) return;
+    final fire = _drag >= _trigger;
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    setState(() {
+      _animating = !reduce;
+      _drag = 0;
+    });
+    if (fire) {
+      HapticFeedback.lightImpact();
+      widget.onReply?.call();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    final tg = context.appColors;
+    final progress = (_drag / _trigger).clamp(0.0, 1.0);
+    return GestureDetector(
+      onHorizontalDragStart: _onStart,
+      onHorizontalDragUpdate: _onUpdate,
+      onHorizontalDragEnd: _onEnd,
+      onHorizontalDragCancel: () => setState(() => _drag = 0),
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.centerLeft,
+        children: [
+          if (_drag > 0)
+            Positioned(
+              left: 8,
+              child: Opacity(
+                opacity: progress,
+                child: Transform.scale(
+                  scale: 0.7 + 0.3 * progress,
+                  child: Icon(Icons.reply_rounded, color: tg.accent, size: 22),
+                ),
+              ),
+            ),
+          AnimatedContainer(
+            duration: _animating ? kMotionFast : Duration.zero,
+            curve: kMotionStandard,
+            transform: Matrix4.translationValues(_drag, 0, 0),
+            child: widget.child,
+          ),
         ],
       ),
     );
