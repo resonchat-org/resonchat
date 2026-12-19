@@ -23,6 +23,7 @@ import 'package:resonchat/platform/linux_cli_types.dart';
 import 'package:resonchat/protocols/xmpp/media/file_preview.dart';
 import 'package:resonchat/protocols/xmpp/media/http_files.dart';
 import 'package:resonchat/ui/chat/upload_progress.dart';
+import 'package:resonchat/ui/chat/voice_message.dart';
 import 'package:resonchat/ui/theme.dart';
 
 bool isImageMime(String mime, String pathOrName) {
@@ -178,12 +179,21 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
     final progress = ref.watch(
       fileUploadProgressProvider((widget.chatKey ?? '', m.eventId)),
     );
-    final name = m.mediaName.isNotEmpty
-        ? m.mediaName
-        : (m.mediaUrl.isNotEmpty ? l10n.fileAttachment : '');
-    final pathOrName = m.localPath.isNotEmpty ? m.localPath : name;
+    final pathOrName = m.localPath.isNotEmpty ? m.localPath : m.mediaName;
     final image = isImageMime(m.mediaMime, pathOrName);
     final audio = isAudioMime(m.mediaMime, pathOrName);
+    final name = audio
+        ? l10n.voiceMessage
+        : (m.mediaName.isNotEmpty
+              ? m.mediaName
+              : (m.mediaUrl.isNotEmpty ? l10n.fileAttachment : ''));
+
+    if (_hasLocal && audio) {
+      return _withUploadProgress(
+        progress,
+        VoiceMessageTile(message: m, chatKey: widget.chatKey ?? ''),
+      );
+    }
 
     if (_hasLocal && image && _imageBytes != null) {
       return _withUploadProgress(

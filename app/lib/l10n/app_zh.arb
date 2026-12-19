@@ -989,5 +989,10 @@
       "lang": { "type": "String" }
     }
   },
-  "autoTranslateReplaceHint": "用一种译文代替原文发送。原文只留在本机，显示在气泡下方，方便核对。"
+  "autoTranslateReplaceHint": "用一种译文代替原文发送。原文只留在本机，显示在气泡下方，方便核对。",
+  "voiceMessage": "语音消息",
+  "voicePlay": "播放语音消息",
+  "voicePause": "暂停语音消息",
+  "voiceClose": "关闭播放器",
+  "voiceSpeed": "播放速度"
 }

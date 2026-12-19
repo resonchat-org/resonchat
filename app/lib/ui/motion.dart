@@ -31,6 +31,10 @@ const Curve kMotionEnter = Cubic(0.05, 0.7, 0.1, 1.0);
 /// Leaving content. Stays visible briefly, then gets out of the way.
 const Curve kMotionExit = Cubic(0.3, 0.0, 0.8, 0.15);
 
+/// Material 3 Expressive spring overshoot for playful micro-interactions
+/// (badges, reaction chips). Only on small surfaces that do not move layout.
+const Curve kMotionExpressive = Cubic(0.34, 1.56, 0.64, 1.0);
+
 /// Text/content replacement. The old child is gone before the new one starts
 /// fading in, so two different strings never paint on top of each other.
 const Curve kMotionSwapOut = Interval(0.0, 0.38, curve: kMotionExit);
@@ -91,6 +95,56 @@ class MotionCollapse extends StatelessWidget {
       child: visible
           ? KeyedSubtree(key: const ValueKey('visible'), child: child)
           : const SizedBox.shrink(key: ValueKey('hidden')),
+    );
+  }
+}
+
+/// Telegram-like route transition: the incoming page slides in a short
+/// distance while fading, and the page underneath drifts back slightly
+/// instead of scaling away like Material's stock Zoom transition. Paired with
+/// the shared [kMotionSlow] route duration, it reads as one continuous push.
+class Md3PageTransitionsBuilder extends PageTransitionsBuilder {
+  const Md3PageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return child;
+    final enter = CurvedAnimation(
+      parent: animation,
+      curve: kMotionEnter,
+      reverseCurve: kMotionExit,
+    );
+    final exit = CurvedAnimation(
+      parent: secondaryAnimation,
+      curve: kMotionStandard,
+      reverseCurve: kMotionStandard,
+    );
+    final fade = CurvedAnimation(
+      parent: animation,
+      curve: const Interval(0.0, 0.75, curve: kMotionEnter),
+      reverseCurve: kMotionExit,
+    );
+    return SlideTransition(
+      position: Tween<Offset>(
+        begin: Offset.zero,
+        end: const Offset(-0.04, 0),
+      ).animate(exit),
+      child: FadeTransition(
+        opacity: fade,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0.07, 0),
+            end: Offset.zero,
+          ).animate(enter),
+          child: child,
+        ),
+      ),
     );
   }
 }

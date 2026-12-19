@@ -1,7 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Motion tokens and shared widgets. Page routes use Material's default Zoom.
+// Motion tokens and shared widgets. Page routes use the shared MD3 push transition.
 
 import 'package:flutter/material.dart';
 
@@ -11,10 +11,12 @@ import 'package:resonchat/ui/motion.dart';
 import 'package:resonchat/ui/theme.dart';
 
 void main() {
-  test('routes keep Material defaults (no custom pageTransitionsTheme)', () {
+  test('every platform uses the shared MD3 push transition', () {
     final theme = AppThemeTokens.light();
-    final stock = ThemeData(useMaterial3: true).pageTransitionsTheme;
-    expect(theme.pageTransitionsTheme.builders, stock.builders);
+    expect(theme.pageTransitionsTheme.builders, isNotEmpty);
+    for (final builder in theme.pageTransitionsTheme.builders.values) {
+      expect(builder, isA<Md3PageTransitionsBuilder>());
+    }
   });
 
   testWidgets('collapse keeps content at its natural cross-axis width', (

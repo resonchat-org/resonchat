@@ -1119,5 +1119,10 @@
       "lang": { "type": "String" }
     }
   },
-  "autoTranslateReplaceHint": "Sends one translation instead of what you typed. The original stays on this device, under the bubble, so you can check it."
+  "autoTranslateReplaceHint": "Sends one translation instead of what you typed. The original stays on this device, under the bubble, so you can check it.",
+  "voiceMessage": "Voice message",
+  "voicePlay": "Play voice message",
+  "voicePause": "Pause voice message",
+  "voiceClose": "Close player",
+  "voiceSpeed": "Playback speed"
 }

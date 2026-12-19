@@ -51,6 +51,7 @@ import 'package:resonchat/ui/chat/thread_identicon.dart';
 import 'package:resonchat/ui/chat/thread_prefs.dart';
 import 'package:resonchat/ui/chat/track_dialogs.dart';
 import 'package:resonchat/ui/chat/transcript_rows.dart';
+import 'package:resonchat/ui/chat/voice_message.dart';
 import 'package:resonchat/ui/chats/chats_viewmodel.dart';
 import 'package:resonchat/ui/chats/search.dart';
 import 'package:resonchat/ui/chats/unread.dart';
@@ -2748,6 +2749,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                               ),
                             ),
                           ),
+                          const VoiceMiniPlayer(),
                           MotionCollapse(
                             visible: _replyingTo != null && _editingId == null,
                             child: ReplyPreview(
