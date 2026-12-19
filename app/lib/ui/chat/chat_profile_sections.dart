@@ -8,15 +8,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/domain/conversation/local_nickname.dart';
-import 'package:resonchat/domain/messaging/chat_export.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
+import 'package:resonchat/domain/messaging/chat_export.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/track_label.dart';
 import 'package:resonchat/persistence/media_store.dart';
