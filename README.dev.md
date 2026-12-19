@@ -235,7 +235,7 @@ RFC 7395 framing / `WebSocketXmppSocket` 与 XEP-0156 在 `vendor/moxxmpp`（`rf
 | M3 PQ 内核 | 已完成 | PQXDH 到 Double Ratchet 接线完成；B 轨走 `omemo_pq`（Rust libsignal + ML-KEM/ML-DSA，flutter_rust_bridge；web 为 wasm32）；**双账号跨服务器真实互测通过**（conversations.im 与 jabber.fr，10/10 检查）；PQ bundle 已真实发布到服务器 |
 | M4 协商与发送策略 | 已完成 | `decideEncMode` / `CapabilityService` 给出最高可达轨道；发送由用户 Track + `TrackResolver` 判定（见 docs/10）。PEP 变更订阅：四个节点（两种方言 × 两轨）任一变化即失效缓存 |
 | M5 存储与保护 | 已完成 | OMEMO 设备密钥经 Keystore 封存落库；数据库用 SQLCipher 加密（口令在 Keystore，验收测试直接搜原始文件证明明文不外泄）。**密钥备份/恢复、「不保存明文」选项仍未做** |
-| M6 UI | 进行中 | 已按 docs/05 重做：MD3E 动态取色与组件形状、统一推入转场、CustomPainter 气泡带尾角、日期分隔、未读线、会话列表两行布局、滚动到底 FAB、输入栏（空输入变麦克风）、语音播放/迷你播放器、位置预览、每日本地备份；平板适配继续 |
+| M6 UI | 进行中 | 已按 docs/05 重做：MD3E 动态取色与组件形状、统一推入转场、CustomPainter 气泡带尾角、日期分隔、未读线、会话列表两行布局、滚动到底 FAB、输入栏（空输入变麦克风）、语音播放/迷你播放器、位置预览与瓦片设置、每日本地备份、共享媒体、状态消息、免打扰、字体/主题模式、双击回应/右滑回复、输入状态与全局未读徽标；平板适配继续 |
 | M7 发布 | 未开始 | — |
 
 ## 关键待办（下一步优先级）
