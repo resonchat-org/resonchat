@@ -38,6 +38,7 @@ import 'package:resonchat/ui/chat/chat_input_bar.dart';
 import 'package:resonchat/ui/chat/chat_message_list.dart';
 import 'package:resonchat/ui/chat/chat_nicks.dart';
 import 'package:resonchat/ui/chat/chat_scroll.dart';
+import 'package:resonchat/ui/chat/chat_status_banner.dart';
 import 'package:resonchat/ui/chat/chat_subscription_banner.dart';
 import 'package:resonchat/ui/chat/chat_topic_banner.dart';
 import 'package:resonchat/ui/chat/chat_viewmodel.dart';
@@ -2571,6 +2572,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                           // Rooms are not roster contacts — no subscription banner.
                           if (_vm.extensions != null && !ui.isGroup)
                             ChatSubscriptionBanner(chatJid: widget.chatJid),
+                          if (_vm.extensions != null && !ui.isGroup)
+                            ChatPinnedStatusBanner(
+                              chatJid: widget.chatJid,
+                              onTap: () => unawaited(_openChatProfile()),
+                            ),
                           if (ui.advice != null)
                             TrackAdviceBanner(
                               advice: ui.advice!,

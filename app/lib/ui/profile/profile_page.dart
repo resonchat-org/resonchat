@@ -52,9 +52,10 @@ class ProfilePage extends ConsumerWidget {
     final presence = ref.watch(contactPresenceProvider(chatJid)).value;
     final connected = xmpp.state == ConnectionStatus.connected;
     final seen = lastSeenLine(l10n, presence?.idleSince);
-    final statusMessage = ref
-        .watch(contactStatusMessageProvider(chatJid))
-        .value;
+    final liveStatus = presence?.status?.trim();
+    final statusMessage = (liveStatus != null && liveStatus.isNotEmpty)
+        ? liveStatus
+        : ref.watch(contactStatusMessageProvider(chatJid)).value;
 
     final shown = conversationDisplayName(
       storedLocalNickname: chat?.localNickname,

@@ -62,9 +62,9 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
 
   Future<void> _loadStatus() async {
     final session = accountHub.xmppSession(widget.accountId);
-    final note = await session?.xmpp.fetchOwnVCardNote();
+    final note = session?.xmpp.ownStatus ?? '';
     if (!mounted || _statusEdited) return;
-    _status.text = note ?? '';
+    _status.text = note;
   }
 
   @override

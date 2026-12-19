@@ -1171,5 +1171,7 @@
   "exportChatSaved": "Exported to {path}",
   "@exportChatSaved": {"placeholders": {"path": {"type": "String"}}},
   "exportChatFailed": "Could not export chat: {error}",
-  "@exportChatFailed": {"placeholders": {"error": {"type": "String"}}}
+  "@exportChatFailed": {"placeholders": {"error": {"type": "String"}}},
+  "pinnedStatusMessage": "Pinned status message",
+  "pinnedStatusMessageSummary": "Show the contact's status message at the top of 1:1 chats"
 }

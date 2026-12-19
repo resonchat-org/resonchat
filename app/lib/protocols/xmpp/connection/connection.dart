@@ -252,6 +252,10 @@ class XmppService {
   PresenceShow _ownShow = PresenceShow.chat;
   PresenceShow get ownShow => _ownShow;
 
+  /// Our presence status message (RFC 6121 `<status/>`, monocles status).
+  String _ownStatus = '';
+  String get ownStatus => _ownStatus;
+
   /// Last chat state we sent per bare JID (Conversations ChatStateManager.outgoing).
   final _outgoingChatState = <String, TypingState>{};
 
@@ -864,53 +868,6 @@ class XmppService {
     final note = card.firstTag('NOTE')?.innerText() ?? '';
     final clean = sanitizeStatusMessage(note);
     return clean.isEmpty ? null : clean;
-  }
-
-  /// Own status message, from the account's vCard NOTE.
-  Future<String?> fetchOwnVCardNote() async {
-    final jid = _connection?.connectionSettings.jid;
-    if (jid == null) return null;
-    return fetchVCardNote(jid.toBare());
-  }
-
-  /// Publishes the account's status message into vCard NOTE, preserving all
-  /// other vCard fields (photo, nickname, FN, ...).
-  Future<bool> publishVCardNote(String note) async {
-    final connection = _connection;
-    final own = connection?.connectionSettings.jid.toBare();
-    if (connection == null || own == null) return false;
-    final clean = sanitizeStatusMessage(note);
-    final existing = await _requestVCardNode(own);
-    final children = <XMLNode>[];
-    if (existing != null) {
-      for (final child in existing.children) {
-        if (child.tag == 'NOTE') continue;
-        children.add(child);
-      }
-    }
-    if (children.isEmpty) {
-      children.add(XMLNode(tag: 'FN', text: own.toString()));
-    }
-    if (clean.isNotEmpty) {
-      children.add(XMLNode(tag: 'NOTE', text: clean));
-    }
-    final result = await connection.sendStanza(
-      StanzaDetails(
-        Stanza.iq(
-          to: own.toString(),
-          type: 'set',
-          children: [
-            XMLNode.xmlns(
-              tag: 'vCard',
-              xmlns: vCardTempXmlns,
-              children: children,
-            ),
-          ],
-        ),
-        shouldEncrypt: false,
-      ),
-    );
-    return result != null && result.attributes['type'] == 'result';
   }
 
   /// Publish XEP-0172 nick (Conversations `publishDisplayName`).
@@ -2145,7 +2102,11 @@ class XmppService {
 
   /// Sends an "available" presence, announcing this resource to contacts.
   Future<void> sendAvailablePresence() async {
-    await _presenceManager()?.sendPresence(show: _ownShow);
+    await _presenceManager()?.sendPresence(
+      show: _ownShow,
+      status: _ownStatus.isEmpty ? null : _ownStatus,
+      clearStatus: _ownStatus.isEmpty,
+    );
   }
 
   /// Sets and (when connected) broadcasts our RFC 6121 availability.
@@ -2153,10 +2114,39 @@ class XmppService {
     _ownShow = show;
     final manager = _presenceManager();
     if (manager == null) return;
-    manager.configure(show: show);
+    manager.configure(
+      show: show,
+      status: _ownStatus.isEmpty ? null : _ownStatus,
+      clearStatus: _ownStatus.isEmpty,
+    );
     if (_state == ConnectionStatus.connected) {
-      await manager.sendPresence(show: show);
+      await manager.sendPresence(
+        show: show,
+        status: _ownStatus.isEmpty ? null : _ownStatus,
+        clearStatus: _ownStatus.isEmpty,
+      );
     }
+  }
+
+  /// Sets our presence status message and broadcasts it when connected.
+  Future<bool> setOwnStatus(String status) async {
+    final clean = sanitizeStatusMessage(status);
+    _ownStatus = clean;
+    final manager = _presenceManager();
+    if (manager == null) return true;
+    manager.configure(
+      show: _ownShow,
+      status: clean.isEmpty ? null : clean,
+      clearStatus: clean.isEmpty,
+    );
+    if (_state == ConnectionStatus.connected) {
+      await manager.sendPresence(
+        show: _ownShow,
+        status: clean.isEmpty ? null : clean,
+        clearStatus: clean.isEmpty,
+      );
+    }
+    return true;
   }
 
   PresenceManager? _presenceManager() =>
@@ -2487,7 +2477,11 @@ class XmppService {
     // Configure our <show/> before connect so the first broadcast is correct.
     connection
         .getManagerById<PresenceManager>(presenceManager)
-        ?.configure(show: _ownShow);
+        ?.configure(
+          show: _ownShow,
+          status: _ownStatus.isEmpty ? null : _ownStatus,
+          clearStatus: _ownStatus.isEmpty,
+        );
     presence.clear();
 
     // Conversations advertises OMEMO `…devicelist+notify` as Entity Caps

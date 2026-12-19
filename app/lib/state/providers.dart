@@ -506,6 +506,15 @@ final roomOccupantsProvider = StreamProvider.family<List<Occupant>, String>((
 });
 
 /// Aggregated RFC 6121 presence for a 1:1 chat (null = offline / unknown).
+/// Global pref: pinned status banner at the top of 1:1 chats.
+final pinnedStatusEnabledProvider = FutureProvider<bool>((ref) async {
+  try {
+    return await appPrefs.pinnedStatusMessageEnabled();
+  } catch (_) {
+    return true;
+  }
+});
+
 final contactPresenceProvider = StreamProvider.family<ContactPresence?, String>(
   (ref, chatKey) async* {
     final chat = ChatRef.tryParse(chatKey)!;

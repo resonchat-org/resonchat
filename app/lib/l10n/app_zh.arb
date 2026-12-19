@@ -1032,5 +1032,7 @@
   "exportChatWarningTitle": "导出为未加密文件？",
   "exportChatWarningBody": "文本文件包含此会话的可读内容，任何能打开该文件的人都能看到。不需要时请删除。",
   "exportChatSaved": "已导出到 {path}",
-  "exportChatFailed": "导出聊天失败：{error}"
+  "exportChatFailed": "导出聊天失败：{error}",
+  "pinnedStatusMessage": "置顶状态消息",
+  "pinnedStatusMessageSummary": "在单聊顶部显示对方的状态消息"
 }

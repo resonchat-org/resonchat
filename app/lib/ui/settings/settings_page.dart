@@ -68,6 +68,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   List<BackupFileEntry> _backupFiles = const [];
   bool _backupBusy = false;
   QuietHours _quietHours = const QuietHours();
+  bool _pinnedStatus = true;
 
   @override
   void initState() {
@@ -82,6 +83,20 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     unawaited(_reloadHistorySync());
     unawaited(_reloadBackupState());
     unawaited(_reloadQuietHours());
+    unawaited(_reloadPinnedStatus());
+  }
+
+  Future<void> _reloadPinnedStatus() async {
+    final enabled = await appPrefs.pinnedStatusMessageEnabled();
+    if (!mounted) return;
+    setState(() => _pinnedStatus = enabled);
+  }
+
+  Future<void> _setPinnedStatus(bool enabled) async {
+    await appPrefs.setPinnedStatusMessageEnabled(enabled);
+    ref.invalidate(pinnedStatusEnabledProvider);
+    if (!mounted) return;
+    setState(() => _pinnedStatus = enabled);
   }
 
   Future<void> _reloadQuietHours() async {
@@ -454,6 +469,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             title: Text(l10n.language),
             subtitle: Text(_languageLabel(l10n, localeOverride)),
             onTap: () => _pickLanguage(context, localeOverride),
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.info_outline),
+            title: Text(l10n.pinnedStatusMessage),
+            subtitle: Text(l10n.pinnedStatusMessageSummary),
+            value: _pinnedStatus,
+            onChanged: (v) => unawaited(_setPinnedStatus(v)),
           ),
 
           _header(context, tg, l10n.privacy),

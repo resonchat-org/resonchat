@@ -162,7 +162,7 @@ class AccountProfileViewModel
     if (session == null) return false;
     state = state.copyWith(busy: true);
     try {
-      return await session.xmpp.publishVCardNote(note);
+      return await session.xmpp.setOwnStatus(note);
     } catch (_) {
       return false;
     } finally {

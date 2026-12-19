@@ -85,6 +85,12 @@ class PrefsDatabase extends _$PrefsDatabase {
     );
   }
 
+  Future<bool> pinnedStatusMessageEnabled() async =>
+      (await getString('pref_pinned_status_message')) != '0';
+
+  Future<void> setPinnedStatusMessageEnabled(bool enabled) =>
+      setString('pref_pinned_status_message', enabled ? '1' : '0');
+
   Future<bool> dailyBackupEnabled() async =>
       (await getString('pref_daily_backup')) == '1';
 
