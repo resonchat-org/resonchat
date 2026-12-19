@@ -29,6 +29,7 @@ import 'package:resonchat/state/app_wiring.dart';
 import 'package:resonchat/ui/accent_theme.dart';
 import 'package:resonchat/ui/accounts/manage_accounts_page.dart';
 import 'package:resonchat/ui/chat/chat_page.dart';
+import 'package:resonchat/ui/chat/map_prefs.dart';
 import 'package:resonchat/ui/column_mode.dart';
 import 'package:resonchat/ui/column_mode_sync.dart';
 import 'package:resonchat/ui/disguise/disguise_2048_page.dart';
@@ -105,6 +106,7 @@ Future<StartupResult> bootApp() async {
 
   // Shared prefs DB first (SOCKS / locale), before any account session.
   final prefs = await openAppPrefs();
+  await refreshMapPreviewSettings(prefs);
   await AppLock.instance.load(prefs);
 
   // Developer log mode, before the first session: the connect sequence and the

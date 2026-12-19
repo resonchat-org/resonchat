@@ -1059,5 +1059,10 @@
   "markUnread": "标为未读",
   "markRead": "标为已读",
   "reactionsTitle": "表情回应",
-  "reactionYou": "你"
+  "reactionYou": "你",
+  "mapPreviews": "地图预览",
+  "mapPreviewsSummary": "为共享位置显示地图瓦片（会从瓦片服务器加载）",
+  "mapTileServer": "地图瓦片服务器",
+  "mapTileServerHint": "https://tile.openstreetmap.org/z/x/y.png",
+  "mapTileServerInvalid": "请输入包含 z、x、y 占位符的 http(s) 地址"
 }

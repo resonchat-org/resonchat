@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:resonchat/domain/messaging/location.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui/chat/location_preview.dart';
+import 'package:resonchat/ui/chat/map_prefs.dart';
 import 'package:resonchat/ui/theme.dart';
 
 final _png = base64Decode(
@@ -73,6 +74,28 @@ void main() {
 
     await tester.tap(find.byType(LocationPreview));
     expect(opened, 1);
+  });
+
+  testWidgets('disabled map previews skip tile requests', (tester) async {
+    mapPreviewSettings.value = const MapPreviewSettings(enabled: false);
+    addTearDown(() => mapPreviewSettings.value = const MapPreviewSettings());
+    var requested = 0;
+    await tester.pumpWidget(
+      wrap(
+        LocationPreview(
+          point: const GeoPoint(latitude: 1, longitude: 2),
+          tileLoader: (_) async {
+            requested++;
+            return Uint8List.fromList(_png);
+          },
+          onOpen: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(requested, 0);
+    expect(find.byIcon(Icons.map_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.location_pin), findsOneWidget);
   });
 
   testWidgets('falls back to a map placeholder when tiles fail', (

@@ -35,6 +35,7 @@ import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/ui/accent_theme.dart';
 import 'package:resonchat/ui/archive/archive_page.dart';
+import 'package:resonchat/ui/chat/map_prefs.dart';
 import 'package:resonchat/ui/chat/send_shortcut_prefs.dart';
 import 'package:resonchat/ui/chat/thread_prefs.dart';
 import 'package:resonchat/ui/protocols/xmpp/track_presentation.dart';
@@ -71,6 +72,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   QuietHours _quietHours = const QuietHours();
   bool _pinnedStatus = true;
   bool _awayWhenScreenOff = false;
+  MapPreviewSettings _mapSettings = const MapPreviewSettings();
+  String? _mapTemplateError;
 
   @override
   void initState() {
@@ -87,6 +90,79 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     unawaited(_reloadQuietHours());
     unawaited(_reloadPinnedStatus());
     unawaited(_reloadAwayWhenScreenOff());
+    unawaited(_reloadMapSettings());
+  }
+
+  Future<void> _reloadMapSettings() async {
+    final settings = await loadMapPreviewSettings();
+    if (!mounted) return;
+    setState(() => _mapSettings = settings);
+  }
+
+  Future<void> _setMapPreviews(bool enabled) async {
+    final next = MapPreviewSettings(
+      enabled: enabled,
+      tileTemplate: _mapSettings.tileTemplate,
+    );
+    await saveMapPreviewSettings(next);
+    if (!mounted) return;
+    setState(() => _mapSettings = next);
+  }
+
+  Future<void> _editMapTileServer(BuildContext context) async {
+    final l10n = context.l10n;
+    final controller = TextEditingController(text: _mapSettings.tileTemplate);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.mapTileServer),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.url,
+          decoration: InputDecoration(
+            hintText: l10n.mapTileServerHint,
+            errorText: _mapTemplateError,
+          ),
+          onChanged: (v) {
+            if (!mounted) return;
+            setState(() {
+              _mapTemplateError = MapPreviewSettings.isValidTemplate(v)
+                  ? null
+                  : l10n.mapTileServerInvalid;
+            });
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () {
+              final raw = controller.text.trim();
+              if (!MapPreviewSettings.isValidTemplate(raw)) {
+                setState(() => _mapTemplateError = l10n.mapTileServerInvalid);
+                return;
+              }
+              Navigator.pop(ctx, raw);
+            },
+            child: Text(l10n.save),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (result == null || !mounted) return;
+    final next = MapPreviewSettings(
+      enabled: _mapSettings.enabled,
+      tileTemplate: result,
+    );
+    await saveMapPreviewSettings(next);
+    if (!mounted) return;
+    setState(() {
+      _mapSettings = next;
+      _mapTemplateError = null;
+    });
   }
 
   Future<void> _reloadAwayWhenScreenOff() async {
@@ -635,6 +711,25 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             value: _awayWhenScreenOff,
             onChanged: (v) => unawaited(_setAwayWhenScreenOff(v)),
           ),
+          SwitchListTile(
+            secondary: const Icon(Icons.map_outlined),
+            title: Text(l10n.mapPreviews),
+            subtitle: Text(l10n.mapPreviewsSummary),
+            value: _mapSettings.enabled,
+            onChanged: (v) => unawaited(_setMapPreviews(v)),
+          ),
+          if (_mapSettings.enabled)
+            ListTile(
+              leading: const Icon(Icons.dns_outlined),
+              title: Text(l10n.mapTileServer),
+              subtitle: Text(
+                _mapSettings.tileTemplate,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12),
+              ),
+              onTap: () => unawaited(_editMapTileServer(context)),
+            ),
           SwitchListTile(
             secondary: const Icon(Icons.link_off_outlined),
             title: Text(l10n.removeTracking),

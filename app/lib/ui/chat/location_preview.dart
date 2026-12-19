@@ -16,6 +16,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:resonchat/domain/messaging/location.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui/chat/map_prefs.dart';
 
 const double kLocationPreviewWidth = 236;
 const double kLocationPreviewHeight = 148;
@@ -74,6 +75,20 @@ class _LocationPreviewState extends State<LocationPreview> {
   @override
   void initState() {
     super.initState();
+    mapPreviewSettings.addListener(_onSettingsChanged);
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    mapPreviewSettings.removeListener(_onSettingsChanged);
+    super.dispose();
+  }
+
+  void _onSettingsChanged() {
+    if (!mounted) return;
+    _tiles.clear();
+    _loading = true;
     unawaited(_load());
   }
 
@@ -88,6 +103,11 @@ class _LocationPreviewState extends State<LocationPreview> {
   }
 
   Future<void> _load() async {
+    final settings = mapPreviewSettings.value;
+    if (!settings.enabled) {
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
     final z = _zoom;
     final n = 1 << z;
     final latRad = widget.point.latitude * math.pi / 180;
@@ -107,7 +127,7 @@ class _LocationPreviewState extends State<LocationPreview> {
         final key = (tx, ty);
         if (_tiles.containsKey(key)) continue;
         futures.add(
-          loader(tileUrl(z, tx, ty)).then((bytes) {
+          loader(settings.urlFor(z, tx, ty)).then((bytes) {
             if (bytes != null && mounted) {
               setState(() => _tiles[key] = bytes);
             }
