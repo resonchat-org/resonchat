@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:resonchat/domain/messaging/audio_duration.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/media_store.dart';
@@ -25,7 +26,7 @@ String formatVoiceSpeed(double speed) {
 }
 
 /// Voice / audio attachment rendered as a player instead of a file row.
-class VoiceMessageTile extends ConsumerWidget {
+class VoiceMessageTile extends ConsumerStatefulWidget {
   const VoiceMessageTile({
     super.key,
     required this.message,
@@ -39,6 +40,42 @@ class VoiceMessageTile extends ConsumerWidget {
   /// Tests inject raw bytes here; production reads [mediaStore].
   final Future<VoiceSource> Function()? sourceLoader;
 
+  @override
+  ConsumerState<VoiceMessageTile> createState() => _VoiceMessageTileState();
+}
+
+class _VoiceMessageTileState extends ConsumerState<VoiceMessageTile> {
+  Duration? _localDuration;
+
+  ChatMessage get message => widget.message;
+  String get chatKey => widget.chatKey;
+  Future<VoiceSource> Function()? get sourceLoader => widget.sourceLoader;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadLocalDuration());
+  }
+
+  @override
+  void didUpdateWidget(covariant VoiceMessageTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.message.localPath != message.localPath) {
+      unawaited(_loadLocalDuration());
+    }
+  }
+
+  Future<void> _loadLocalDuration() async {
+    final path = message.localPath;
+    if (!mediaStore.existsSync(path)) return;
+    final bytes = await mediaStore.readBytes(path);
+    if (bytes == null || !mounted) return;
+    final duration = parseAudioDuration(bytes, mime: message.mediaMime);
+    if (duration != null && mounted) {
+      setState(() => _localDuration = duration);
+    }
+  }
+
   Future<VoiceSource> _defaultSource() async {
     final bytes = await mediaStore.readBytes(message.localPath);
     if (bytes == null || bytes.isEmpty) {
@@ -48,7 +85,7 @@ class VoiceMessageTile extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
     final tg = context.appColors;
@@ -62,6 +99,9 @@ class VoiceMessageTile extends ConsumerWidget {
         final playing = active && state.playing;
         final loading = active && state.loading;
         final duration = active ? state.duration : Duration.zero;
+        final knownDuration = duration > Duration.zero
+            ? duration
+            : _localDuration;
         final position = active ? state.position : Duration.zero;
         final progress = active ? state.progress : 0.0;
         final error = active ? state.error : null;
@@ -71,7 +111,19 @@ class VoiceMessageTile extends ConsumerWidget {
             id: message.id,
             chatKey: chatKey,
             title: l10n.voiceMessage,
-            loadSource: sourceLoader ?? _defaultSource,
+            loadSource: () async {
+              final source = await (sourceLoader ?? _defaultSource)();
+              if (_localDuration == null && source.bytes != null) {
+                final parsed = parseAudioDuration(
+                  source.bytes!,
+                  mime: source.mime,
+                );
+                if (parsed != null && mounted) {
+                  setState(() => _localDuration = parsed);
+                }
+              }
+              return source;
+            },
           );
         }
 
@@ -123,8 +175,8 @@ class VoiceMessageTile extends ConsumerWidget {
                             child: Text(
                               active && duration > Duration.zero
                                   ? '${formatVoiceDuration(position)} / ${formatVoiceDuration(duration)}'
-                                  : (duration > Duration.zero
-                                        ? formatVoiceDuration(duration)
+                                  : (knownDuration != null
+                                        ? formatVoiceDuration(knownDuration)
                                         : l10n.voiceMessage),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
