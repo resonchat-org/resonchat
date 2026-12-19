@@ -5,6 +5,7 @@
 // Secondary pages are full-screen routes on the root navigator.
 
 import 'package:flutter/material.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
