@@ -10,8 +10,10 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/domain/messaging/message_links.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/media_store.dart';
@@ -36,7 +38,7 @@ class ChatMediaPage extends ConsumerWidget {
         Theme.of(context).appBarTheme.foregroundColor ??
         Theme.of(context).colorScheme.onPrimary;
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: Text(l10n.sharedMedia),
@@ -47,6 +49,7 @@ class ChatMediaPage extends ConsumerWidget {
             tabs: [
               Tab(text: l10n.mediaTab),
               Tab(text: l10n.filesTab),
+              Tab(text: l10n.linksTab),
             ],
           ),
         ),
@@ -79,6 +82,9 @@ class ChatMediaPage extends ConsumerWidget {
                   return !isImageMime(m.mediaMime, name);
                 })
                 .toList(growable: false);
+            final links = extractMessageLinks(
+              all.where((m) => !m.retracted).map((m) => m.body),
+            );
 
             if (snapshot.connectionState == ConnectionState.waiting &&
                 !snapshot.hasData) {
@@ -135,6 +141,30 @@ class ChatMediaPage extends ConsumerWidget {
                                   style: context.appText.caption,
                                 ),
                               ],
+                            ),
+                          );
+                        },
+                      ),
+                links.isEmpty
+                    ? Center(child: Text(l10n.noSharedLinks))
+                    : ListView.separated(
+                        itemCount: links.length,
+                        separatorBuilder: (_, _) => Divider(
+                          height: 1,
+                          color: context.appColors.separator,
+                        ),
+                        itemBuilder: (context, index) {
+                          final url = links[index];
+                          return ListTile(
+                            leading: const Icon(Icons.link),
+                            title: Text(
+                              url,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onTap: () => launchUrl(
+                              Uri.parse(url),
+                              mode: LaunchMode.externalApplication,
                             ),
                           );
                         },

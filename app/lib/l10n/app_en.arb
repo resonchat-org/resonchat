@@ -1184,5 +1184,7 @@
   "sharedMediaSummary": "Photos, files and voice messages in this chat",
   "mediaTab": "Media",
   "filesTab": "Files",
-  "noSharedMedia": "No shared media yet"
+  "noSharedMedia": "No shared media yet",
+  "linksTab": "Links",
+  "noSharedLinks": "No links yet"
 }

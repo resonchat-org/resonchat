@@ -73,6 +73,58 @@ void main() {
     expect(find.text('photo.png'), findsNothing);
   });
 
+  testWidgets('links tab lists unique links from message bodies', (
+    tester,
+  ) async {
+    final messages = [
+      ChatMessage(
+        id: '1',
+        conversationId: 'bob@example.org',
+        sender: 'bob@example.org',
+        body: 'see https://example.org/a and https://example.org/a again',
+        timestamp: DateTime(2026, 1, 2, 10),
+        security: const MessageSecurity.plaintext(),
+        incoming: true,
+        sendStatus: 3,
+      ),
+      ChatMessage(
+        id: '2',
+        conversationId: 'bob@example.org',
+        sender: 'bob@example.org',
+        body: '(https://example.org/b).',
+        timestamp: DateTime(2026, 1, 2, 11),
+        security: const MessageSecurity.plaintext(),
+        incoming: true,
+        sendStatus: 3,
+      ),
+      ChatMessage(
+        id: '3',
+        conversationId: 'bob@example.org',
+        sender: 'bob@example.org',
+        body: 'https://example.org/gone',
+        timestamp: DateTime(2026, 1, 2, 12),
+        security: const MessageSecurity.plaintext(),
+        incoming: true,
+        sendStatus: 3,
+        retracted: true,
+      ),
+    ];
+    await tester.pumpWidget(
+      wrap(
+        ChatMediaPage(
+          chatJid: 'xmpp:me@example.org:bob@example.org',
+          messagesStream: Stream.value(messages),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Links'));
+    await tester.pumpAndSettle();
+    expect(find.text('https://example.org/a'), findsOneWidget);
+    expect(find.text('https://example.org/b'), findsOneWidget);
+    expect(find.text('https://example.org/gone'), findsNothing);
+  });
+
   testWidgets('shows empty states for a chat without media', (tester) async {
     await tester.pumpWidget(
       wrap(
