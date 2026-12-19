@@ -1050,5 +1050,10 @@
   "noSharedLinks": "还没有链接",
   "typingIndicator": "正在输入…",
   "awayWhenScreenOff": "切到后台时显示离开",
-  "awayWhenScreenOffSummary": "锁屏或应用进入后台时把状态设为离开"
+  "awayWhenScreenOffSummary": "锁屏或应用进入后台时把状态设为离开",
+  "textSize": "文字大小",
+  "textSizeSmall": "小",
+  "textSizeDefault": "默认",
+  "textSizeLarge": "大",
+  "textSizeExtraLarge": "特大"
 }

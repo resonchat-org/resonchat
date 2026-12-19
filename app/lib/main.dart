@@ -42,6 +42,7 @@ import 'package:resonchat/ui/profile/profile_page.dart';
 import 'package:resonchat/ui/room/room_profile_page.dart';
 import 'package:resonchat/ui/security/security_page.dart';
 import 'package:resonchat/ui/settings/settings_page.dart';
+import 'package:resonchat/ui/text_scale.dart';
 
 DailyBackupScheduler? _dailyBackupScheduler;
 
@@ -361,6 +362,7 @@ class _AppState extends ConsumerState<App> {
     final localeOverride = ref.watch(localeOverrideProvider);
     final accent = ref.watch(accentPreferenceProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final textScale = ref.watch(textScaleProvider);
     final platformAccent = ref.watch(systemAccentColorProvider).valueOrNull;
     return DynamicColorBuilder(
       builder: (lightDynamic, darkDynamic) {
@@ -401,11 +403,20 @@ class _AppState extends ConsumerState<App> {
           },
           navigatorObservers: [shellChrome],
           builder: (context, child) {
+            final media = MediaQuery.maybeOf(context);
+            final Widget scaled = media == null
+                ? (child ?? const SizedBox.shrink())
+                : MediaQuery(
+                    data: media.copyWith(
+                      textScaler: TextScaler.linear(textScale),
+                    ),
+                    child: child ?? const SizedBox.shrink(),
+                  );
             return AppWiring(
               child: ListenableBuilder(
                 listenable: AppLock.instance,
                 builder: (context, _) {
-                  final navigator = child ?? const SizedBox.shrink();
+                  final navigator = scaled;
                   final body = ColumnModeSync(
                     navigatorKey: appNavigatorKey,
                     child: ValueListenableBuilder<bool>(

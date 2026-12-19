@@ -1189,5 +1189,10 @@
   "noSharedLinks": "No links yet",
   "typingIndicator": "typing…",
   "awayWhenScreenOff": "Away when in background",
-  "awayWhenScreenOffSummary": "Show as away while the screen is off or the app is in the background"
+  "awayWhenScreenOffSummary": "Show as away while the screen is off or the app is in the background",
+  "textSize": "Text size",
+  "textSizeSmall": "Small",
+  "textSizeDefault": "Default",
+  "textSizeLarge": "Large",
+  "textSizeExtraLarge": "Extra large"
 }

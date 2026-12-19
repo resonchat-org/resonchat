@@ -43,6 +43,7 @@ import 'package:resonchat/ui/settings/auto_reply_page.dart';
 import 'package:resonchat/ui/settings/settings_viewmodel.dart';
 import 'package:resonchat/ui/settings/socks5_proxy_sheet.dart';
 import 'package:resonchat/ui/settings/translation_settings_sheet.dart';
+import 'package:resonchat/ui/text_scale.dart';
 import 'package:resonchat/ui/theme.dart';
 import 'package:resonchat/untracker/prefs.dart';
 
@@ -131,6 +132,44 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     );
     if (chosen == null || !context.mounted) return;
     await ref.read(themeModeProvider.notifier).setMode(chosen);
+  }
+
+  Future<void> _pickTextSize(BuildContext context, double current) async {
+    final l10n = context.l10n;
+    String label(double v) => switch (v) {
+      <= 0.9 => l10n.textSizeSmall,
+      >= 1.3 => l10n.textSizeExtraLarge,
+      >= 1.1 => l10n.textSizeLarge,
+      _ => l10n.textSizeDefault,
+    };
+    final chosen = await showModalBottomSheet<double>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final scale in kTextScaleChoices)
+              ListTile(
+                leading: Text(
+                  'Aa',
+                  style: TextStyle(
+                    fontSize: 16 * scale,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                title: Text(label(scale)),
+                trailing: (current - scale).abs() < 0.001
+                    ? Icon(Icons.check, color: context.appColors.accent)
+                    : null,
+                onTap: () => Navigator.pop(ctx, scale),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (chosen == null) return;
+    await ref.read(textScaleProvider.notifier).setScale(chosen);
   }
 
   Future<void> _reloadPinnedStatus() async {
@@ -524,6 +563,23 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 title: Text(l10n.themeMode),
                 subtitle: Text(label),
                 onTap: () => unawaited(_pickThemeMode(context, mode)),
+              );
+            },
+          ),
+          Consumer(
+            builder: (context, ref, _) {
+              final scale = ref.watch(textScaleProvider);
+              final label = switch (scale) {
+                <= 0.9 => l10n.textSizeSmall,
+                >= 1.3 => l10n.textSizeExtraLarge,
+                >= 1.1 => l10n.textSizeLarge,
+                _ => l10n.textSizeDefault,
+              };
+              return ListTile(
+                leading: const Icon(Icons.format_size),
+                title: Text(l10n.textSize),
+                subtitle: Text(label),
+                onTap: () => unawaited(_pickTextSize(context, scale)),
               );
             },
           ),
