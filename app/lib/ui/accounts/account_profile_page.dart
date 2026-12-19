@@ -40,6 +40,8 @@ class AccountProfilePage extends ConsumerStatefulWidget {
 
 class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
   late final TextEditingController _nick;
+  final _status = TextEditingController();
+  bool _statusEdited = false;
 
   StoredAccount? get _account {
     for (final a in accountHub.accounts) {
@@ -55,11 +57,20 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
   void initState() {
     super.initState();
     _nick = TextEditingController(text: _account?.displayName ?? '');
+    unawaited(_loadStatus());
+  }
+
+  Future<void> _loadStatus() async {
+    final session = accountHub.xmppSession(widget.accountId);
+    final note = await session?.xmpp.fetchOwnVCardNote();
+    if (!mounted || _statusEdited) return;
+    _status.text = note ?? '';
   }
 
   @override
   void dispose() {
     _nick.dispose();
+    _status.dispose();
     super.dispose();
   }
 
@@ -221,6 +232,19 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
     );
   }
 
+  Future<void> _saveStatus() async {
+    final l10n = context.l10n;
+    final ok = await _model.saveStatusMessage(_status.text);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok ? l10n.statusMessageSaved : l10n.statusMessageSaveFailed,
+        ),
+      ),
+    );
+  }
+
   Future<void> _saveNick() async {
     final l10n = context.l10n;
     final ok = await _model.saveDisplayName(_nick.text);
@@ -323,7 +347,25 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => unawaited(_saveNick()),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _status,
+                enabled: !ui.busy,
+                maxLength: 140,
+                decoration: InputDecoration(
+                  labelText: l10n.statusMessage,
+                  hintText: l10n.statusMessageHint,
+                  suffixIcon: IconButton(
+                    tooltip: l10n.save,
+                    onPressed: ui.busy ? null : () => unawaited(_saveStatus()),
+                    icon: const Icon(Icons.check),
+                  ),
+                ),
+                textInputAction: TextInputAction.done,
+                onChanged: (_) => _statusEdited = true,
+                onSubmitted: (_) => unawaited(_saveStatus()),
+              ),
+              const SizedBox(height: 8),
               FilledButton(
                 onPressed: ui.busy ? null : () => unawaited(_saveNick()),
                 child: ui.busy

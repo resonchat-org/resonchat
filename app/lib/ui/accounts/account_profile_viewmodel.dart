@@ -157,6 +157,19 @@ class AccountProfileViewModel
     }
   }
 
+  Future<bool> saveStatusMessage(String note) async {
+    final session = _session;
+    if (session == null) return false;
+    state = state.copyWith(busy: true);
+    try {
+      return await session.xmpp.publishVCardNote(note);
+    } catch (_) {
+      return false;
+    } finally {
+      if (!_disposed) state = state.copyWith(busy: false);
+    }
+  }
+
   Future<bool> publishAvatar(Uint8List bytes) async {
     state = state.copyWith(busy: true, avatarPreview: bytes);
     final session = _session;

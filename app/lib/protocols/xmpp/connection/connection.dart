@@ -18,6 +18,7 @@ import 'package:xml/xml.dart' show XmlDocument, XmlElement;
 import 'package:resonchat/domain/account/connection_status.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
+import 'package:resonchat/domain/profile/status_message.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/history_sync.dart';
@@ -836,6 +837,80 @@ class XmppService {
     final manager = muc;
     if (manager == null) return;
     await manager.setSubject(JID.fromString(roomJid).toBare(), subject);
+  }
+
+  /// Raw own/contact vCard node for NOTE (status message) reads/writes.
+  Future<XMLNode?> _requestVCardNode(JID jid) async {
+    final connection = _connection;
+    if (connection == null) return null;
+    final result = await connection.sendStanza(
+      StanzaDetails(
+        Stanza.iq(
+          to: jid.toBare().toString(),
+          type: 'get',
+          children: [XMLNode.xmlns(tag: 'vCard', xmlns: vCardTempXmlns)],
+        ),
+        shouldEncrypt: false,
+      ),
+    );
+    if (result == null || result.attributes['type'] != 'result') return null;
+    return result.firstTag('vCard', xmlns: vCardTempXmlns);
+  }
+
+  /// Contact profile status message (vCard NOTE), or null when unset.
+  Future<String?> fetchVCardNote(JID jid) async {
+    final card = await _requestVCardNode(jid);
+    if (card == null) return null;
+    final note = card.firstTag('NOTE')?.innerText() ?? '';
+    final clean = sanitizeStatusMessage(note);
+    return clean.isEmpty ? null : clean;
+  }
+
+  /// Own status message, from the account's vCard NOTE.
+  Future<String?> fetchOwnVCardNote() async {
+    final jid = _connection?.connectionSettings.jid;
+    if (jid == null) return null;
+    return fetchVCardNote(jid.toBare());
+  }
+
+  /// Publishes the account's status message into vCard NOTE, preserving all
+  /// other vCard fields (photo, nickname, FN, ...).
+  Future<bool> publishVCardNote(String note) async {
+    final connection = _connection;
+    final own = connection?.connectionSettings.jid.toBare();
+    if (connection == null || own == null) return false;
+    final clean = sanitizeStatusMessage(note);
+    final existing = await _requestVCardNode(own);
+    final children = <XMLNode>[];
+    if (existing != null) {
+      for (final child in existing.children) {
+        if (child.tag == 'NOTE') continue;
+        children.add(child);
+      }
+    }
+    if (children.isEmpty) {
+      children.add(XMLNode(tag: 'FN', text: own.toString()));
+    }
+    if (clean.isNotEmpty) {
+      children.add(XMLNode(tag: 'NOTE', text: clean));
+    }
+    final result = await connection.sendStanza(
+      StanzaDetails(
+        Stanza.iq(
+          to: own.toString(),
+          type: 'set',
+          children: [
+            XMLNode.xmlns(
+              tag: 'vCard',
+              xmlns: vCardTempXmlns,
+              children: children,
+            ),
+          ],
+        ),
+        shouldEncrypt: false,
+      ),
+    );
+    return result != null && result.attributes['type'] == 'result';
   }
 
   /// Publish XEP-0172 nick (Conversations `publishDisplayName`).

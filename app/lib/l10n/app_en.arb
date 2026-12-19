@@ -1155,5 +1155,9 @@
   "longitude": "Longitude",
   "locationInvalid": "Enter a valid latitude (-90 to 90) and longitude (-180 to 180)",
   "locationPreviewLabel": "Map preview at {coords}",
-  "@locationPreviewLabel": {"placeholders": {"coords": {"type": "String"}}}
+  "@locationPreviewLabel": {"placeholders": {"coords": {"type": "String"}}},
+  "statusMessage": "Status message",
+  "statusMessageHint": "What's happening?",
+  "statusMessageSaved": "Status saved",
+  "statusMessageSaveFailed": "Could not save status"
 }

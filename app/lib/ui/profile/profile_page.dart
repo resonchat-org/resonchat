@@ -27,6 +27,13 @@ import 'package:resonchat/ui/chat/auto_translate_sheet.dart';
 import 'package:resonchat/ui/chat/chat_profile_sections.dart';
 import 'package:resonchat/ui/theme.dart';
 
+final contactStatusMessageProvider = FutureProvider.autoDispose
+    .family<String?, String>((ref, chatJid) async {
+      final resolved = resolveChatKey(chatJid);
+      final xmpp = resolved.session.xmpp;
+      return xmpp.fetchVCardNote(JID.fromString(resolved.jid));
+    });
+
 class ProfilePage extends ConsumerWidget {
   const ProfilePage({super.key, required this.chatJid});
 
@@ -45,6 +52,9 @@ class ProfilePage extends ConsumerWidget {
     final presence = ref.watch(contactPresenceProvider(chatJid)).value;
     final connected = xmpp.state == ConnectionStatus.connected;
     final seen = lastSeenLine(l10n, presence?.idleSince);
+    final statusMessage = ref
+        .watch(contactStatusMessageProvider(chatJid))
+        .value;
 
     final shown = conversationDisplayName(
       storedLocalNickname: chat?.localNickname,
@@ -84,6 +94,17 @@ class ProfilePage extends ConsumerWidget {
                 ),
                 const SizedBox(height: 12),
                 Text(heading, style: const TextStyle(fontSize: 20)),
+                if (statusMessage != null && statusMessage.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Text(
+                      statusMessage,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 14, color: tg.textSecondary),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 4),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,

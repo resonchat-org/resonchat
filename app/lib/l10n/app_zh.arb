@@ -1018,5 +1018,9 @@
   "latitude": "纬度",
   "longitude": "经度",
   "locationInvalid": "请输入有效的纬度（-90 到 90）和经度（-180 到 180）",
-  "locationPreviewLabel": "位置地图预览：{coords}"
+  "locationPreviewLabel": "位置地图预览：{coords}",
+  "statusMessage": "状态消息",
+  "statusMessageHint": "现在在做什么？",
+  "statusMessageSaved": "状态已保存",
+  "statusMessageSaveFailed": "无法保存状态"
 }
