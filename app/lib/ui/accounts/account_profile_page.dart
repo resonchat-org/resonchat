@@ -15,8 +15,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:moxxmpp/moxxmpp.dart' show PresenceShow;
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/domain/account/connection_status.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/protocols/xmpp/account_share_uri.dart';
+import 'package:resonchat/protocols/xmpp/config.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/ui/accounts/account_profile_viewmodel.dart';
 import 'package:resonchat/ui/accounts/account_qr_code.dart';
 import 'package:resonchat/ui/accounts/blocked_contacts_page.dart';
@@ -24,8 +28,6 @@ import 'package:resonchat/ui/contact_avatar.dart';
 import 'package:resonchat/ui/fingerprint_box.dart';
 import 'package:resonchat/ui/security/fingerprint_trust_tile.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/account_share_uri.dart';
-import 'package:resonchat/xmpp/connection.dart';
 
 class AccountProfilePage extends ConsumerStatefulWidget {
   const AccountProfilePage({super.key, required this.accountId});
@@ -64,18 +66,19 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
   Future<void> _changePassword() async {
     final l10n = context.l10n;
     final account = _account;
-    final session = accountHub.session(widget.accountId);
+    final session = accountHub.xmppSession(widget.accountId);
     if (account == null ||
         session == null ||
-        session.xmpp.state != XmppConnectionState.connected) {
+        session.xmpp.state != ConnectionStatus.connected) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(l10n.notConnectedTryAgain)));
       return;
     }
     final submitted = await showDialog<({String current, String next})>(
       context: context,
-      builder: (ctx) =>
-          _ChangePasswordDialog(currentPassword: account.password),
+      builder: (ctx) => _ChangePasswordDialog(
+        currentPassword: (account.config as XmppConfig).password,
+      ),
     );
     if (submitted == null || !mounted) return;
     final ok = await accountHub.changeAccountPassword(
@@ -245,7 +248,7 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
           );
         }
         final shareUri = accountShareUri(
-          bareJid: account.bareJid,
+          bareJid: account.userId,
           deviceId: ui.deviceId,
           legacyFingerprint: ui.legacyFingerprint,
           omemo2ClassicalFingerprint: ui.omemo2ClassicalFingerprint,
@@ -273,7 +276,7 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
                         )
                       else
                         ContactAvatar(
-                          jid: account.bareJid,
+                          jid: account.userId,
                           title: account.label,
                           radius: 48,
                         ),
@@ -291,7 +294,7 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
               const SizedBox(height: 8),
               Center(
                 child: Text(
-                  account.bareJid,
+                  account.userId,
                   style: TextStyle(color: tg.textSecondary),
                 ),
               ),
@@ -480,13 +483,14 @@ class _PresencePickerState extends State<_PresencePicker> {
   void initState() {
     super.initState();
     _current =
-        accountHub.session(widget.accountId)?.xmpp.ownShow ?? PresenceShow.chat;
+        accountHub.xmppSession(widget.accountId)?.xmpp.ownShow ??
+        PresenceShow.chat;
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final session = accountHub.session(widget.accountId);
+    final session = accountHub.xmppSession(widget.accountId);
 
     String label(PresenceShow show) => switch (show) {
       PresenceShow.online => l10n.presenceOnline,

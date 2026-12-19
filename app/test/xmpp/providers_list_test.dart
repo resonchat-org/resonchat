@@ -3,7 +3,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:resonchat/xmpp/registration.dart';
+import 'package:resonchat/protocols/xmpp/connection/registration.dart';
 
 void main() {
   test('parseXmppProvidersJson extracts unique lowercase jids', () {

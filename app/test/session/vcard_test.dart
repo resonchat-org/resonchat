@@ -4,7 +4,7 @@
 import 'package:test/test.dart';
 import 'package:xml/xml.dart';
 
-import 'package:resonchat/xmpp/roster/vcard.dart';
+import 'package:resonchat/protocols/xmpp/roster/vcard.dart';
 
 /// Parses a card body exactly as a server would have sent it inside the
 /// vcard-temp namespace.

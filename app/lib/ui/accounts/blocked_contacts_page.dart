@@ -11,10 +11,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/xmpp/roster/blocking.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/ban_list.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/roster/blocking.dart';
 
 class BlockedContactsPage extends ConsumerStatefulWidget {
   const BlockedContactsPage({super.key, required this.accountId});
@@ -29,7 +30,7 @@ class BlockedContactsPage extends ConsumerStatefulWidget {
 class _BlockedContactsPageState extends ConsumerState<BlockedContactsPage> {
   bool _syncing = false;
 
-  AccountSession? get _session => accountHub.session(widget.accountId);
+  XmppSession? get _session => accountHub.xmppSession(widget.accountId);
 
   @override
   void initState() {
@@ -148,7 +149,7 @@ class _BlockedContactsPageState extends ConsumerState<BlockedContactsPage> {
               if (account != null)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                  child: Text(account.bareJid, style: context.appText.helper),
+                  child: Text(account.userId, style: context.appText.helper),
                 ),
               for (final jid in list)
                 BanListTile(

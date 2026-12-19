@@ -7,9 +7,9 @@
 
 import 'dart:convert';
 
+import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/ui/chat/emoji_data.dart';
-import 'package:resonchat/xmpp/chat/reactions.dart';
 
 const String _prefQuickReactionsKey = 'pref_quick_reactions';
 

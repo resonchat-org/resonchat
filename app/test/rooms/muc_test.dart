@@ -12,9 +12,9 @@
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:test/test.dart';
 
-import 'package:resonchat/crypto/dual/track.dart';
-import 'package:resonchat/crypto/dual/track_resolver.dart';
-import 'package:resonchat/xmpp/muc/muc.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
+import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 
 void main() {
   group('private non-anonymous (Conversations)', () {

@@ -16,8 +16,12 @@ import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:resonchat/account/resolve.dart';
+import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/xmpp/account_share_uri.dart';
+import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/muc/muc.dart';
+import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/accounts/account_qr_code.dart';
 import 'package:resonchat/ui/chat/auto_translate_sheet.dart';
@@ -30,10 +34,6 @@ import 'package:resonchat/ui/room/room_config_page.dart';
 import 'package:resonchat/ui/room/room_outcasts_page.dart';
 import 'package:resonchat/ui/room/room_profile_viewmodel.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/account_share_uri.dart';
-import 'package:resonchat/xmpp/connection.dart';
-import 'package:resonchat/xmpp/muc/muc.dart';
-import 'package:resonchat/xmpp/roster/local_nickname.dart';
 
 /// What [RoomProfilePage] produced for the chat page.
 class RoomProfileResult {
@@ -143,7 +143,7 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: InputDecoration(hintText: l10n.roomNameHint),
+          decoration: InputDecoration(hintText: l10n.groupChatName),
         ),
         actions: [
           TextButton(

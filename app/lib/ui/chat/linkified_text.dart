@@ -12,18 +12,19 @@ import 'package:moxxmpp/moxxmpp.dart' show XmppUri, XmppUriQuerytype;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/account/chat_ref.dart';
-import 'package:resonchat/crypto/dual/fingerprint_trust.dart';
-import 'package:resonchat/crypto/fingerprint.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/domain/conversation/notify_policy.dart';
+import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/xmpp/account_share_uri.dart';
+import 'package:resonchat/protocols/xmpp/encryption/fingerprint.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/ui/chat/code_snippet.dart';
 import 'package:resonchat/ui/chat/emoji_body.dart';
 import 'package:resonchat/ui/chat/message_styling.dart';
 import 'package:resonchat/ui/chats/chats_viewmodel.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/room/room_sheet.dart';
-import 'package:resonchat/xmpp/account_share_uri.dart';
-import 'package:resonchat/xmpp/notify_policy.dart';
 
 /// Message body with Gajim-unified styling.
 class LinkifiedText extends StatefulWidget {
@@ -461,7 +462,7 @@ Future<void> handleXmppUri(
 
   final container = ProviderScope.containerOf(context);
   final bare = uri.jid.toString();
-  final effectiveAccount = accountId ?? accountHub.primarySession?.account.id;
+  final effectiveAccount = accountId ?? accountHub.firstXmppSession?.account.id;
   final fingerprints = parseOmemoSidFingerprints(uri.params);
   final pqFingerprints = parseOmemoPqFingerprints(uri.params);
   if (fingerprints.isNotEmpty || pqFingerprints.isNotEmpty) {
@@ -490,14 +491,14 @@ Future<void> handleXmppUri(
   switch (kind) {
     case XmppUriQuerytype.join:
       final session = effectiveAccount == null
-          ? accountHub.primarySession
-          : accountHub.session(effectiveAccount);
+          ? accountHub.firstXmppSession
+          : accountHub.xmppSession(effectiveAccount);
       final existing = session == null ? null : await session.db.getChat(bare);
       if (!context.mounted) return;
       if (existing != null && existing.isGroup && session != null) {
         openChat(
           context,
-          ChatRef(accountId: session.account.id, jid: bare).key,
+          ChatRef(accountId: session.account.id, conversationId: bare).key,
         );
         return;
       }
@@ -578,8 +579,8 @@ Future<void> _applyVerifiedOmemoFingerprints(
   String? accountId,
 }) async {
   final xmpp = accountId == null
-      ? accountHub.primarySession?.xmpp
-      : accountHub.session(accountId)?.xmpp;
+      ? accountHub.firstXmppSession?.xmpp
+      : accountHub.xmppSession(accountId)?.xmpp;
   if (xmpp == null) return;
   for (final item in fingerprints) {
     final fp = fingerprintForTrustStore(item.fingerprint);
@@ -601,8 +602,8 @@ Future<void> _applyVerifiedOmemoPqFingerprints(
   String? accountId,
 }) async {
   final xmpp = accountId == null
-      ? accountHub.primarySession?.xmpp
-      : accountHub.session(accountId)?.xmpp;
+      ? accountHub.firstXmppSession?.xmpp
+      : accountHub.xmppSession(accountId)?.xmpp;
   final track = xmpp?.bTrack;
   if (track == null || fingerprints.isEmpty) return;
   for (final item in fingerprints) {
@@ -627,14 +628,14 @@ Future<void> _startChatFromUri(
 }) async {
   final result = await container
       .read(chatsViewModelProvider.notifier)
-      .openChatByJid(bare, accountId: accountId);
+      .startChat(bare, accountId: accountId);
   if (!context.mounted) return;
-  if (result.isMuc) {
+  if (result.isRoom) {
     if (result.chatKey != null) {
       openChat(context, result.chatKey!);
       return;
     }
-    final room = result.mucJid ?? bare;
+    final room = result.roomId ?? bare;
     await showJoinRoomSheet(
       context,
       initialRoomJid: room,
@@ -642,7 +643,7 @@ Future<void> _startChatFromUri(
     );
     return;
   }
-  if (result.invalidJid || result.chatKey == null) {
+  if (result.invalidAddress || result.chatKey == null) {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(context.l10n.invalidJid)));
     return;

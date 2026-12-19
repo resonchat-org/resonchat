@@ -15,9 +15,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart' show ExplicitEncryptionType;
 
-import 'package:resonchat/crypto/dual/fingerprint_trust.dart';
-import 'package:resonchat/crypto/dual/track.dart';
-import 'package:resonchat/xmpp/encryption/eme.dart';
+import 'package:resonchat/domain/messaging/security.dart';
+import 'package:resonchat/l10n/generated/app_localizations.dart';
+import 'package:resonchat/protocols/xmpp/encryption/eme.dart';
+import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/ui/chat/message_security.dart';
+import 'package:resonchat/ui/protocols/xmpp/track_presentation.dart';
 
 void main() {
   group('labels', () {
@@ -38,11 +42,12 @@ void main() {
     });
 
     test('each track explains itself without jargon alone', () {
+      final l10n = lookupAppLocalizations(const Locale('en'));
       for (final track in Track.values) {
-        expect(track.description, isNotEmpty);
+        expect(track.localizedDescription(l10n), isNotEmpty);
       }
-      expect(Track.pq.description, contains('monocles'));
-      expect(Track.standard.description, contains('OMEMO'));
+      expect(Track.pq.localizedDescription(l10n), contains('monocles'));
+      expect(Track.standard.localizedDescription(l10n), contains('OMEMO'));
     });
   });
 
@@ -142,13 +147,19 @@ void main() {
     });
 
     test('bubble label is only NO/OM/O2 — trust is in the icon', () {
-      expect(EncModeToken.none.label, 'NO');
+      expect(EncModeToken.none.security.label, 'NO');
       expect(
-        EncModeToken.of(Track.standard, trust: FingerprintTrust.verified).label,
+        EncModeToken.of(
+          Track.standard,
+          trust: FingerprintTrust.verified,
+        ).security.label,
         'OM',
       );
       expect(
-        EncModeToken.of(Track.pq, trust: FingerprintTrust.untrusted).label,
+        EncModeToken.of(
+          Track.pq,
+          trust: FingerprintTrust.untrusted,
+        ).security.label,
         'O2',
       );
     });
@@ -167,24 +178,53 @@ void main() {
 
     test('seven enc-mode icons are pairwise distinct', () {
       final icons = <IconData>{
-        EncModeToken.none.icon,
-        EncModeToken.of(Track.standard, trust: FingerprintTrust.verified).icon,
-        EncModeToken.of(Track.standard, trust: FingerprintTrust.blind).icon,
-        EncModeToken.of(Track.standard, trust: FingerprintTrust.untrusted).icon,
-        EncModeToken.of(Track.pq, trust: FingerprintTrust.verified).icon,
-        EncModeToken.of(Track.pq, trust: FingerprintTrust.blind).icon,
-        EncModeToken.of(Track.pq, trust: FingerprintTrust.untrusted).icon,
+        EncModeToken.none.security.icon,
+        EncModeToken.of(
+          Track.standard,
+          trust: FingerprintTrust.verified,
+        ).security.icon,
+        EncModeToken.of(
+          Track.standard,
+          trust: FingerprintTrust.blind,
+        ).security.icon,
+        EncModeToken.of(
+          Track.standard,
+          trust: FingerprintTrust.untrusted,
+        ).security.icon,
+        EncModeToken.of(
+          Track.pq,
+          trust: FingerprintTrust.verified,
+        ).security.icon,
+        EncModeToken.of(Track.pq, trust: FingerprintTrust.blind).security.icon,
+        EncModeToken.of(
+          Track.pq,
+          trust: FingerprintTrust.untrusted,
+        ).security.icon,
       };
       expect(icons.length, 7);
       // Undecided shares the untrusted glyph (not-accepted encryption).
       expect(
-        EncModeToken.of(Track.standard, trust: FingerprintTrust.undecided).icon,
-        EncModeToken.of(Track.standard, trust: FingerprintTrust.untrusted).icon,
+        EncModeToken.of(
+          Track.standard,
+          trust: FingerprintTrust.undecided,
+        ).security.icon,
+        EncModeToken.of(
+          Track.standard,
+          trust: FingerprintTrust.untrusted,
+        ).security.icon,
       );
       // OM vs O2 stay outline vs filled within each trust family.
       expect(
-        EncModeToken.of(Track.standard, trust: FingerprintTrust.blind).icon,
-        isNot(EncModeToken.of(Track.pq, trust: FingerprintTrust.blind).icon),
+        EncModeToken.of(
+          Track.standard,
+          trust: FingerprintTrust.blind,
+        ).security.icon,
+        isNot(
+          EncModeToken.of(
+            Track.pq,
+            trust: FingerprintTrust.blind,
+          ).security.icon,
+        ),
       );
     });
   });

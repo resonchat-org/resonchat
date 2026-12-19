@@ -19,9 +19,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:omemo_pq/omemo_pq.dart' as pqo;
 
-import 'package:resonchat/crypto/dual/track.dart';
-import 'package:resonchat/xmpp/encryption/eme.dart';
-import 'package:resonchat/xmpp/encryption/pq_stanza.dart';
+import 'package:resonchat/protocols/xmpp/encryption/eme.dart';
+import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_stanza.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
 pqo.Omemo2EncryptedMessage _payload({int sid = 1}) {
   return pqo.Omemo2EncryptedMessage(

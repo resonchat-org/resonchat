@@ -14,14 +14,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/account/chat_ref.dart';
+import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/xmpp/jid_input.dart';
+import 'package:resonchat/protocols/xmpp/muc/muc.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/accounts/account_action_picker.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/jid_input.dart';
-import 'package:resonchat/xmpp/muc/muc.dart';
 
 /// Asks for a room JID and a nickname, then joins.
 /// Shows the join-room sheet, optionally prefilled from an `xmpp:?join` URI.
@@ -63,7 +65,10 @@ class _JoinRoomSheetState extends ConsumerState<JoinRoomSheet> {
   @override
   void initState() {
     super.initState();
-    _accountId = defaultActionAccountId(preferred: widget.initialAccountId);
+    _accountId = defaultActionAccountId(
+      protocol: ProtocolId.xmpp,
+      preferred: widget.initialAccountId,
+    );
     _applyNickFromAccount();
     final prefill = widget.initialRoomJid?.trim();
     if (prefill != null && prefill.isNotEmpty) {
@@ -75,8 +80,8 @@ class _JoinRoomSheetState extends ConsumerState<JoinRoomSheet> {
 
   void _applyNickFromAccount() {
     final id = _accountId;
-    final session = id == null ? null : accountHub.session(id);
-    final bare = session?.account.bareJid ?? '';
+    final session = id == null ? null : accountHub.xmppSession(id);
+    final bare = session?.account.userId ?? '';
     final local = bare.contains('@') ? bare.split('@').first : bare;
     if (local.isNotEmpty) _nick.text = local;
   }
@@ -95,7 +100,9 @@ class _JoinRoomSheetState extends ConsumerState<JoinRoomSheet> {
       setState(() => _error = context.l10n.joinRoomNeedBoth);
       return;
     }
-    final session = _accountId == null ? null : accountHub.session(_accountId!);
+    final session = _accountId == null
+        ? null
+        : accountHub.xmppSession(_accountId!);
     if (session == null) {
       setState(() => _error = context.l10n.noAccountReady);
       return;
@@ -136,7 +143,10 @@ class _JoinRoomSheetState extends ConsumerState<JoinRoomSheet> {
     await xmpp.removeFromRosterIfPresent(roomJid);
     unawaited(xmpp.publishConferenceBookmark(roomJid: roomJid, nick: nick));
     if (!mounted) return;
-    openChat(context, ChatRef(accountId: session.account.id, jid: roomJid).key);
+    openChat(
+      context,
+      ChatRef(accountId: session.account.id, conversationId: roomJid).key,
+    );
   }
 
   /// One sentence per refusal.
@@ -174,6 +184,7 @@ class _JoinRoomSheetState extends ConsumerState<JoinRoomSheet> {
           Text(l10n.joinGroup, style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 12),
           AccountActionPicker(
+            accounts: accountsReadyForActions(protocol: ProtocolId.xmpp),
             selectedId: _accountId,
             enabled: !_busy,
             onChanged: (id) {

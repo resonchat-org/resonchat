@@ -14,7 +14,7 @@ import 'package:flutter/services.dart';
 
 import 'package:logging/logging.dart';
 
-import 'package:resonchat/xmpp/account_connection_controller.dart';
+import 'package:resonchat/protocols/xmpp/connection/account_connection_controller.dart';
 
 const _channelName = 'org.resonchat.resonchat/keepalive';
 

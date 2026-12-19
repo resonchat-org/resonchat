@@ -1,14 +1,13 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Point relative lib imports at package:resonchat, then sort with
+// Point relative lib imports at their owning package, then sort with
 // package:import_sorter: dart:, package:flutter/, other packages, this
 // package. Conditional `if (dart.library…)` imports are masked first —
 // import_sorter treats any line containing `dart:` as a dart import.
 // `part` / `part of` stay relative; Dart requires that.
 //
-// Run from app/ (scripts/format.sh does):
-//   dart --packages=.dart_tool/package_config.json ../scripts/sort_imports.dart
+// With explicit files, resolve each file against its nearest pubspec.
 
 import 'dart:io';
 
@@ -16,33 +15,50 @@ import 'package:import_sorter/sort.dart';
 
 const _libraryToken = '__LIB__';
 
-void main() {
-  if (!File('pubspec.yaml').existsSync()) {
-    stderr.writeln('Run this from app/ (./scripts/format.sh does that).');
-    exit(64);
-  }
-  final packageName = _packageName(File('pubspec.yaml').readAsStringSync());
-  final libRoot = Directory('lib').absolute.uri.toFilePath();
+void main(List<String> args) {
+  final packages = <String, String>{};
   var changed = 0;
+  final files = args.isEmpty ? _appFiles() : args.map(File.new);
   var scanned = 0;
+  for (final file in files) {
+    final root = args.isEmpty ? Directory.current : _packageRoot(file);
+    final packageName = packages.putIfAbsent(
+      root.path,
+      () => _packageName(File('${root.path}/pubspec.yaml').readAsStringSync()),
+    );
+    scanned++;
+    final next = _process(
+      file.readAsStringSync(),
+      filePath: file.absolute.path,
+      packageName: packageName,
+      libRoot: root.uri.resolve('lib/').toFilePath(),
+    );
+    if (next == null) continue;
+    file.writeAsStringSync(next);
+    changed++;
+  }
+  stdout.writeln('Sorted imports in $changed of $scanned Dart files.');
+}
+
+Iterable<File> _appFiles() sync* {
   for (final root in ['lib', 'test', 'integration_test', 'tool']) {
     final dir = Directory(root);
     if (!dir.existsSync()) continue;
-    for (final entity in dir.listSync(recursive: true)) {
-      if (entity is! File || !entity.path.endsWith('.dart')) continue;
-      scanned++;
-      final next = _process(
-        entity.readAsStringSync(),
-        filePath: entity.absolute.path,
-        packageName: packageName,
-        libRoot: libRoot,
-      );
-      if (next == null) continue;
-      entity.writeAsStringSync(next);
-      changed++;
+    for (final entity in dir.listSync(recursive: true, followLinks: false)) {
+      if (entity is File && entity.path.endsWith('.dart')) yield entity;
     }
   }
-  stdout.writeln('Sorted imports in $changed of $scanned Dart files.');
+}
+
+Directory _packageRoot(File file) {
+  var dir = File.fromUri(file.absolute.uri.normalizePath()).parent;
+  while (!File('${dir.path}/pubspec.yaml').existsSync()) {
+    if (dir.path == Directory.current.path || dir.parent.path == dir.path) {
+      throw StateError('Missing pubspec.yaml for ${file.path}');
+    }
+    dir = dir.parent;
+  }
+  return dir;
 }
 
 String _packageName(String pubspec) {
@@ -71,6 +87,10 @@ String? _process(
     i++;
   }
 
+  // Sorting could attach a line-specific analyzer suppression to a different import.
+  if (prefix.isNotEmpty && prefix.last.trimLeft().startsWith('// ignore:')) {
+    return null;
+  }
   final imports = <_Directive>[];
   final exports = <_Directive>[];
   final parts = <_Directive>[];

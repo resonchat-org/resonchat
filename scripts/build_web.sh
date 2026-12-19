@@ -2,7 +2,7 @@
 # Copyright (C) 2026 ResonChat contributors.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Fetch Drift WASM assets into web/ (not committed), then flutter build web
+# Prepare Drift and vodozemac assets in web/, then run flutter build web
 # with Dart→Wasm (--wasm). Pass --no-wasm for JS-only. The omemo_pq build hook
 # runs wasm-pack and drops omemo_pq_frb{.js,_bg.wasm} into web/pkg/ (not
 # committed); set it up with ./scripts/setup_rust.sh --web.
@@ -50,7 +50,7 @@ for arg in "$@"; do
   esac
 done
 
-echo "==> Drift web assets"
+echo "==> Drift and vodozemac web assets"
 "$TOOL/prepare_web_assets.sh" "${PREPARE_ARGS[@]+"${PREPARE_ARGS[@]}"}"
 
 if [[ "$PREPARE_ONLY" -eq 1 ]]; then

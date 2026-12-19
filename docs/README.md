@@ -1,6 +1,6 @@
 # ResonChat — 设计文档
 
-Flutter XMPP 客户端：**不修改服务端、不引入新 XEP**，在标准 OMEMO 之上叠加后量子轨道（X25519 + ML-KEM-1024），与 Conversations 等客户端互通；UI 为自有设计，输入栏等局部组件移植自 Telegram Android。Android 优先，并提供 Web 与 Linux AppImage 构建路径。
+Flutter 客户端支持 XMPP 与 Matrix 账号并行使用。XMPP 侧**不修改服务端、不引入新 XEP**，在标准 OMEMO 之上叠加后量子轨道（X25519 + ML-KEM-1024），与 Conversations 等客户端互通；UI 为自有设计，输入栏等局部组件移植自 Telegram Android。Android 优先，并提供 Web 与 Linux AppImage 构建路径。
 
 实现状态、构建与验证以仓库根目录 [`README.md`](../README.md) 与 [`README.dev.md`](../README.dev.md) 为准。
 
@@ -23,6 +23,7 @@ Flutter XMPP 客户端：**不修改服务端、不引入新 XEP**，在标准 O
 | [11-pq-send-path.md](11-pq-send-path.md) | PQ 发送路径、设备列表缓存、群聊发送策略与 vendor 覆盖表契约（P0） |
 | [12-peertrans.md](12-peertrans.md) | Peer Message Translation：无请求对端翻译（XEP 体例 + 客户端说明 + bot 附录） |
 | [13-branding.md](13-branding.md) | 品牌标志、颜色、各平台取色与图标资源 |
+| [14-accounts.md](14-accounts.md) | 账号、协议适配与 Matrix 验证 |
 | [../README.dev.md](../README.dev.md) | 构建、测试、本地开发、实现状态与待办 |
 
 ---

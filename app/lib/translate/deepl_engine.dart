@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/translate/translation_engine.dart';
 
 class DeepLEngine implements TranslationEngine {
@@ -47,7 +48,7 @@ class DeepLEngine implements TranslationEngine {
       body['source_lang'] = normalizeTarget(sourceLang);
     }
 
-    final httpClient = client ?? http.Client();
+    final httpClient = client ?? appNetwork.createHttpClient();
     final owned = client == null;
     try {
       final resp = await httpClient.post(

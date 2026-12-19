@@ -12,13 +12,14 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
-import 'package:resonchat/crypto/dual/track.dart';
-import 'package:resonchat/domain/messages_service.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/protocols/xmpp/contacts.dart';
+import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
+import 'package:resonchat/protocols/xmpp/inbound/reaction_update.dart';
+import 'package:resonchat/protocols/xmpp/message_store.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
-import 'package:resonchat/ui/chats/chats_viewmodel.dart';
-import 'package:resonchat/xmpp/inbound/inbound_message.dart';
-import 'package:resonchat/xmpp/inbound/reaction_update.dart';
 
 void main() {
   group('bare JID normalisation', () {
@@ -51,10 +52,10 @@ void main() {
 
   group('inbound storage is idempotent', () {
     late AppDatabase db;
-    late MessagesService service;
+    late XmppMessageStore service;
     setUp(() {
       db = AppDatabase(NativeDatabase.memory());
-      service = MessagesService(db);
+      service = XmppMessageStore(db);
     });
     tearDown(() => db.close());
 
@@ -73,8 +74,8 @@ void main() {
     );
 
     test('an ordinary message is stored once', () async {
-      await MessagesService(db).storeInbound(message(body: 'hello'));
-      await MessagesService(db).storeInbound(message(body: 'hello'));
+      await XmppMessageStore(db).storeInbound(message(body: 'hello'));
+      await XmppMessageStore(db).storeInbound(message(body: 'hello'));
 
       final rows = await db.watchMessages('peer@example.org').first;
       expect(rows.length, 1);
@@ -83,7 +84,7 @@ void main() {
     });
 
     test('a carbon is not stored at all', () async {
-      await MessagesService(db)
+      await XmppMessageStore(db)
           .storeInbound(message(body: 'mine', stanzaId: 'c1', carbon: true));
       final rows = await db.watchMessages('peer@example.org').first;
       expect(rows, isEmpty);
@@ -93,7 +94,7 @@ void main() {
     });
 
     test('own archived outbound lands in the peer chat as outgoing', () async {
-      await MessagesService(db).storeInbound(
+      await XmppMessageStore(db).storeInbound(
         InboundMessage(
           from: JID.fromString('me@example.org/phone'),
           to: JID.fromString('peer@example.org'),
@@ -115,7 +116,7 @@ void main() {
     test(
       'an undecryptable message stores a placeholder, never ciphertext',
       () async {
-        await MessagesService(db).storeInbound(
+        await XmppMessageStore(db).storeInbound(
           InboundMessage(
             from: JID.fromString('peer@example.org/phone'),
             body: 'unreadable payload',
@@ -138,7 +139,7 @@ void main() {
       // Distinct stanza ids: these are separate conversations' worth of rows
       // sharing one database, and storeInbound deduplicates by id.
       Future<String?> storedTrack(String id, InboundMessage m) async {
-        await MessagesService(db).storeInbound(m);
+        await XmppMessageStore(db).storeInbound(m);
         final rows = await db.watchMessages('peer@example.org').first;
         return rows.firstWhere((r) => r.stanzaId == id).encMode;
       }
@@ -178,9 +179,9 @@ void main() {
     });
 
     test('messages without ids cannot be deduplicated', () async {
-      await MessagesService(db)
+      await XmppMessageStore(db)
           .storeInbound(message(body: 'x', stanzaId: null));
-      await MessagesService(db)
+      await XmppMessageStore(db)
           .storeInbound(message(body: 'x', stanzaId: null));
       // Without an id we cannot deduplicate, so the second copy is kept —
       // but the first must not be lost, which is the part that matters.
@@ -190,7 +191,7 @@ void main() {
 
     test('the archived timestamp is preserved when present', () async {
       final when = DateTime(2026, 3, 4, 5, 6, 7);
-      await MessagesService(db).storeInbound(
+      await XmppMessageStore(db).storeInbound(
         InboundMessage(
           from: JID.fromString('peer@example.org/phone'),
           body: 'old',
@@ -355,7 +356,7 @@ void main() {
     });
 
     test('an incoming message stores every translation', () async {
-      await MessagesService(db).storeInbound(
+      await XmppMessageStore(db).storeInbound(
         InboundMessage(
           from: JID.fromString('peer@example.org/phone'),
           body: 'hello',
@@ -369,7 +370,7 @@ void main() {
     });
 
     test('a copy we already have still keeps the translations', () async {
-      final service = MessagesService(db);
+      final service = XmppMessageStore(db);
       await service.storeInbound(
         InboundMessage(
           from: JID.fromString('peer@example.org/phone'),
@@ -392,7 +393,7 @@ void main() {
     });
 
     test('our own archived message stores its translations too', () async {
-      await MessagesService(db).storeInbound(
+      await XmppMessageStore(db).storeInbound(
         InboundMessage(
           from: JID.fromString('me@example.org/phone'),
           to: JID.fromString('peer@example.org'),
@@ -410,7 +411,7 @@ void main() {
     test(
       'a carbon fills translations without storing another bubble',
       () async {
-        final service = MessagesService(db);
+        final service = XmppMessageStore(db);
         await service.storeInbound(
           InboundMessage(
             from: JID.fromString('me@example.org/phone'),
@@ -461,7 +462,7 @@ void main() {
     test('a room reflection of our message keeps the translations', () async {
       const room = 'room@conference.example.org';
       await db.upsertChat(room, isGroup: true, mucNick: 'me');
-      final service = MessagesService(db);
+      final service = XmppMessageStore(db);
       await service.storeInbound(
         InboundMessage(
           from: JID.fromString('$room/me'),

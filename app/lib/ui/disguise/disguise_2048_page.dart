@@ -263,7 +263,7 @@ class _Disguise2048PageState extends State<Disguise2048Page> {
                       const SizedBox(height: 12),
                       TextButton(
                         onPressed: () => setState(_game.reset),
-                        child: Text(l10n.game2048TryAgain),
+                        child: Text(l10n.retry),
                       ),
                     ],
                   ],

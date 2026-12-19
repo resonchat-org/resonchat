@@ -11,10 +11,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
-import 'package:resonchat/crypto/dual/dual_track_manager.dart';
-import 'package:resonchat/crypto/dual/track.dart';
-import 'package:resonchat/xmpp/connection.dart';
-import 'package:resonchat/xmpp/encryption/capabilities.dart';
+import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
+import 'package:resonchat/protocols/xmpp/encryption/dual_track_manager.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
 class _FakeTracks implements DualTrackManager {
   @override

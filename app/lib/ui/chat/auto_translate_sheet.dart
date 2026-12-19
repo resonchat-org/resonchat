@@ -27,7 +27,7 @@ class ChatAutoTranslateSection extends ConsumerWidget {
         ref.watch(chatAutoTranslateProvider(chatJid)).value ??
         ChatAutoTranslate.off;
     final subtitle = stored.isOff
-        ? l10n.autoTranslateOff
+        ? l10n.off
         : l10n.autoTranslateReplaceSummary(
             translateLanguageLabel(stored.lang!),
           );
@@ -125,7 +125,7 @@ class _AutoTranslateSheetState extends ConsumerState<_AutoTranslateSheet> {
               const SizedBox(height: 16),
               FilledButton(
                 onPressed: canSave ? () => unawaited(_save()) : null,
-                child: Text(l10n.autoTranslateSave),
+                child: Text(l10n.save),
               ),
             ],
           ),

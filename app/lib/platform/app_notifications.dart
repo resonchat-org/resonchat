@@ -6,14 +6,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:logging/logging.dart';
 
-import 'package:resonchat/account/chat_ref.dart';
-import 'package:resonchat/xmpp/notify_policy.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
 
-/// Posts [NotifyRequest]s into the system shade.
-///
-/// Policy stays in [notificationFor] / [decide]; this class is the mechanism
-/// only. A null preview becomes [kNoPreviewText] so the shade never shows an
-/// empty body line.
+/// Posts the notification text approved by the conversation policy.
 ///
 /// Android 13+ [POST_NOTIFICATIONS], and the iOS / macOS alert prompt, are
 /// requested only on the first [post], never at cold start.
@@ -175,49 +170,36 @@ final class AppNotifications {
     required String accountId,
     required String chatJid,
     required String title,
-    required NotifyRequest request,
+    required String body,
   }) async {
     await ensureReady();
     if (!_ready) return;
     await _ensurePermission();
 
-    final chatKey = ChatRef(accountId: accountId, jid: chatJid).key;
-    final body = request.preview ?? kNoPreviewText;
+    final chatKey = ChatRef(accountId: accountId, conversationId: chatJid).key;
     final id = _idFor(chatKey);
+    const darwin = DarwinNotificationDetails(
+      presentAlert: true,
+      presentBanner: true,
+      presentList: true,
+      presentSound: true,
+      presentBadge: false,
+    );
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
         _channelId,
         _channelName,
         channelDescription: _channelDescription,
-        importance: request.decision.banner ? Importance.high : Importance.low,
-        priority: request.decision.banner ? Priority.high : Priority.low,
-        playSound: request.decision.sound,
-        enableVibration: request.decision.sound,
+        importance: Importance.high,
+        priority: Priority.high,
         category: AndroidNotificationCategory.message,
         styleInformation: BigTextStyleInformation(body),
       ),
-      linux: LinuxNotificationDetails(suppressSound: !request.decision.sound),
-      iOS: DarwinNotificationDetails(
-        presentAlert: request.decision.banner,
-        presentBanner: request.decision.banner,
-        presentList: true,
-        presentSound: request.decision.sound,
-        presentBadge: false,
-      ),
-      macOS: DarwinNotificationDetails(
-        presentAlert: request.decision.banner,
-        presentBanner: request.decision.banner,
-        presentList: true,
-        presentSound: request.decision.sound,
-        presentBadge: false,
-      ),
-      windows: WindowsNotificationDetails(
-        audio: request.decision.sound
-            ? null
-            : WindowsNotificationAudio.silent(),
-        duration: request.decision.banner
-            ? WindowsNotificationDuration.long
-            : WindowsNotificationDuration.short,
+      linux: const LinuxNotificationDetails(suppressSound: false),
+      iOS: darwin,
+      macOS: darwin,
+      windows: const WindowsNotificationDetails(
+        duration: WindowsNotificationDuration.long,
       ),
     );
 
@@ -236,7 +218,7 @@ final class AppNotifications {
     if (!_ready && _init == null) return;
     await ensureReady();
     if (!_ready) return;
-    final chatKey = ChatRef(accountId: accountId, jid: chatJid).key;
+    final chatKey = ChatRef(accountId: accountId, conversationId: chatJid).key;
     try {
       await _plugin.cancel(_idFor(chatKey));
     } catch (e, st) {

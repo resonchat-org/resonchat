@@ -6,8 +6,11 @@
 	url = https://github.com/resonchat-org/moxxmpp
 [submodule "vendor/materialyoucolor"]
 	path = vendor/materialyoucolor
-	url = https://github.com/resonchat-org/materialyoucolor
+	url = https://github.com/T-Dynamos/materialyoucolor-python
 [submodule "vendor/pq-omemo-2"]
 	path = vendor/pq-omemo-2
 	url = https://github.com/resonchat-org/pq-omemo-2
 	branch = dart
+[submodule "vendor/matrix-dart-sdk"]
+	path = vendor/matrix-dart-sdk
+	url = https://github.com/resonchat-org/matrix-dart-sdk

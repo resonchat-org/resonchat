@@ -14,17 +14,16 @@ import 'package:mime/mime.dart';
 import 'package:open_filex/open_filex.dart';
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/account/resolve.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/linux_cli_io.dart'
     if (dart.library.js_interop) 'package:resonchat/platform/linux_cli_stub.dart';
 import 'package:resonchat/platform/linux_cli_types.dart';
+import 'package:resonchat/protocols/xmpp/media/file_preview.dart';
+import 'package:resonchat/protocols/xmpp/media/http_files.dart';
 import 'package:resonchat/ui/chat/upload_progress.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/media/file_preview.dart';
-import 'package:resonchat/xmpp/media/http_files.dart';
 
 bool isImageMime(String mime, String pathOrName) {
   if (mime.toLowerCase().startsWith('image/')) return true;
@@ -42,7 +41,7 @@ bool isAudioMime(String mime, String pathOrName) {
 class MediaAttachment extends ConsumerStatefulWidget {
   const MediaAttachment({super.key, required this.message, this.chatKey});
 
-  final Message message;
+  final ChatMessage message;
 
   /// [ChatRef.key] when known; otherwise primary session is used.
   final String? chatKey;
@@ -57,7 +56,7 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
   String? _error;
   Uint8List? _imageBytes;
 
-  Message get m => widget.message;
+  ChatMessage get m => widget.message;
 
   bool get _hasLocal => mediaStore.existsSync(m.localPath);
 
@@ -91,23 +90,9 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
     if (_hasLocal || m.mediaUrl.isEmpty) return;
     final maxBytes = await loadPreviewMaxFileSize();
     if (!mounted) return;
-    var isGroup = false;
-    var membersOnly = false;
     final key = widget.chatKey;
-    if (key != null && key.isNotEmpty) {
-      final resolved = resolveChatKey(key);
-      final chat = await resolved.session.db.getChat(resolved.jid);
-      isGroup = chat?.isGroup ?? false;
-      if (isGroup) {
-        membersOnly = resolved.session.xmpp.isMembersOnly(resolved.jid);
-      }
-    }
-    if (!shouldAutoDownload(
-      maxBytes: maxBytes,
-      incoming: m.incoming,
-      isGroup: isGroup,
-      membersOnly: membersOnly,
-    )) {
+    if (key == null || key.isEmpty || maxBytes <= 0) return;
+    if (!await timelineFor(key).allowAutoDownload(m, maxBytes) || !mounted) {
       return;
     }
     await _download(maxBytes: maxBytes);
@@ -121,15 +106,11 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
       _tooBig = false;
     });
     try {
-      final session = _session();
-      final file = await session.xmpp.httpFiles.downloadToCache(
-        m.mediaUrl,
-        preferredName: m.mediaName.isNotEmpty
-            ? m.mediaName
-            : (m.mediaUrl.split('/').last.split('#').first),
-        maxBytes: maxBytes,
-      );
-      await session.db.setMessageLocalPath(m.id, file.path);
+      final key = widget.chatKey;
+      if (key == null || key.isEmpty) {
+        throw StateError('No conversation for attachment');
+      }
+      await timelineFor(key).download(m, maxBytes: maxBytes);
       await _loadImageBytes();
     } on DownloadTooLarge {
       if (mounted) setState(() => _tooBig = true);
@@ -155,16 +136,6 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
         ),
       ),
     );
-  }
-
-  AccountSession _session() {
-    final key = widget.chatKey;
-    if (key != null && key.isNotEmpty) {
-      return resolveChatKey(key).session;
-    }
-    final primary = accountHub.primarySession;
-    if (primary == null) throw StateError('no account session');
-    return primary;
   }
 
   Future<void> _openLocal() async {
@@ -204,7 +175,9 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final progress = ref.watch(fileUploadProgressProvider(m.stanzaId));
+    final progress = ref.watch(
+      fileUploadProgressProvider((widget.chatKey ?? '', m.eventId)),
+    );
     final name = m.mediaName.isNotEmpty
         ? m.mediaName
         : (m.mediaUrl.isNotEmpty ? l10n.fileAttachment : '');

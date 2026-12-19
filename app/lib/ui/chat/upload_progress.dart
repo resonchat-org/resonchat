@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // In-memory HTTP upload progress for one outgoing file bubble.
-// Keyed by stanza id. Cleared when the PUT finishes or fails.
+// Keyed by account-scoped conversation and event id. Cleared when the PUT finishes or fails.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -22,5 +22,5 @@ class FileUploadProgress {
   }
 }
 
-final fileUploadProgressProvider =
-    StateProvider.family<FileUploadProgress?, String>((ref, stanzaId) => null);
+final fileUploadProgressProvider = StateProvider.autoDispose
+    .family<FileUploadProgress?, (String, String)>((ref, key) => null);

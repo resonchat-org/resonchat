@@ -1,16 +1,16 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'dart:convert';
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
-import 'package:resonchat/net/app_network.dart';
-import 'package:resonchat/net/socks5_config.dart';
-
+import 'package:matrix/matrix_api_lite.dart';
 import 'package:test/test.dart';
 
+import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/net/socks5.dart';
+import 'package:resonchat/net/socks5_config.dart';
 
 void main() {
   group('SOCKS5 CONNECT request', () {
@@ -48,21 +48,65 @@ void main() {
     });
     tearDown(() => server.close());
 
+    Future<(Socket, StreamIterator<int>)> acceptTunnel(
+      String host,
+      int port,
+    ) async {
+      final proxy = await server.first.timeout(const Duration(seconds: 3));
+      addTearDown(proxy.destroy);
+      final input = StreamIterator(proxy.expand((chunk) => chunk));
+      Future<List<int>> read(int size) async => [
+        for (var i = 0; i < size; i++)
+          if (await input.moveNext()) input.current,
+      ];
+      expect(await read(3), [5, 1, 0]);
+      proxy.add([5, 0]);
+      final request = buildSocks5ConnectRequest(host, port);
+      expect(await read(request.length), request);
+      return (proxy, input);
+    }
+
+    test('one Matrix client follows direct, SOCKS and direct routes', () async {
+      final origin = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => origin.close(force: true));
+      origin.listen((request) {
+        request.response.write('{"versions":["direct"]}');
+        unawaited(request.response.close());
+      });
+      final route = network.config;
+      network.config = Socks5ProxyConfig.disabled;
+      final client = network.createHttpClient();
+      addTearDown(client.close);
+      final api = MatrixApi(
+        homeserver: Uri.http('127.0.0.1:${origin.port}'),
+        httpClient: client,
+      );
+      expect((await api.getVersions()).versions, ['direct']);
+
+      network.config = route;
+      final result = api.getVersions();
+      final (proxy, input) = await acceptTunnel('127.0.0.1', origin.port);
+      proxy.add([5, 0, 0, 1, 127, 0, 0, 1, 0, 80]);
+      final headers = StringBuffer();
+      while (await input.moveNext()) {
+        headers.writeCharCode(input.current);
+        if (headers.toString().endsWith('\r\n\r\n')) break;
+      }
+      expect(headers.toString(), startsWith('GET /_matrix/client/versions '));
+      const body = '{"versions":["proxy"]}';
+      proxy.write(
+        'HTTP/1.1 200 OK\r\nContent-Length: ${body.length}\r\n\r\n$body',
+      );
+      expect((await result).versions, ['proxy']);
+      network.config = Socks5ProxyConfig.disabled;
+      expect((await api.getVersions()).versions, ['direct']);
+    });
+
     test(
       'a CONNECT reply and the first payload may share a TCP read',
       () async {
         final client = network.openTcp('example.org', 5222);
-        final proxy = await server.first;
-        addTearDown(proxy.destroy);
-        final input = StreamIterator(proxy.expand((bytes) => bytes));
-        Future<List<int>> read(int size) async => [
-          for (var i = 0; i < size; i++)
-            if (await input.moveNext()) input.current,
-        ];
-        expect(await read(3), [5, 1, 0]);
-        proxy.add([5, 0]);
-        final request = buildSocks5ConnectRequest('example.org', 5222);
-        expect(await read(request.length), request);
+        final (proxy, _) = await acceptTunnel('example.org', 5222);
         proxy.add([5, 0, 0, 1, 127, 0, 0, 1, 0, 80, 42, 43]);
         await proxy.close();
         final socket = await client;

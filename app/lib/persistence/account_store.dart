@@ -11,81 +11,66 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:logging/logging.dart';
 import 'package:synchronized/synchronized.dart';
 
-/// One local XMPP account.
-class StoredAccount {
+import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/protocols/matrix/config.dart';
+import 'package:resonchat/protocols/xmpp/config.dart';
+
+class StoredAccount implements Account {
   const StoredAccount({
     required this.id,
-    required this.jid,
-    required this.password,
-    this.host,
+    required this.config,
     this.enabled = true,
     this.displayName = '',
   });
 
-  /// Stable id (Conversations account UUID). Used in the account DB filename.
+  @override
   final String id;
-  final String jid;
-  final String password;
-
-  /// Optional host override. Null means discover from the JID.
-  final String? host;
-
-  /// When false, the hub does not open a session (Conversations OPTION_DISABLED).
+  final AccountConfig config;
+  @override
   final bool enabled;
-
-  /// XEP-0172 nick published for this account (local cache).
+  @override
   final String displayName;
-
-  bool get hasHost => host != null && host!.isNotEmpty;
-
-  String get bareJid {
-    final at = jid.indexOf('/');
-    return (at < 0 ? jid : jid.substring(0, at)).toLowerCase();
-  }
-
-  /// UI title: display name, else localpart.
-  String get label {
-    final nick = displayName.trim();
-    if (nick.isNotEmpty) return nick;
-    final bare = bareJid;
-    final at = bare.indexOf('@');
-    return at > 0 ? bare.substring(0, at) : bare;
-  }
+  @override
+  ProtocolId get protocol => config.protocol;
+  @override
+  String get userId => config.userId;
+  AccountIdentity get identity => (protocol, userId);
+  @override
+  String get label =>
+      displayName.trim().isEmpty ? config.defaultLabel : displayName.trim();
 
   StoredAccount copyWith({
     String? id,
-    String? jid,
-    String? password,
-    String? host,
+    AccountConfig? config,
     bool? enabled,
     String? displayName,
-    bool clearHost = false,
   }) => StoredAccount(
     id: id ?? this.id,
-    jid: jid ?? this.jid,
-    password: password ?? this.password,
-    host: clearHost ? null : (host ?? this.host),
+    config: config ?? this.config,
     enabled: enabled ?? this.enabled,
     displayName: displayName ?? this.displayName,
   );
 
   Map<String, dynamic> toJson() => {
     'id': id,
-    'jid': jid,
-    'password': password,
-    if (hasHost) 'host': host,
+    'protocol': protocol.name,
+    ...config.toJson(),
     'enabled': enabled,
     if (displayName.trim().isNotEmpty) 'displayName': displayName.trim(),
   };
 
-  factory StoredAccount.fromJson(Map<String, dynamic> json) => StoredAccount(
-    id: json['id'] as String,
-    jid: json['jid'] as String,
-    password: json['password'] as String,
-    host: json['host'] as String?,
-    enabled: json['enabled'] as bool,
-    displayName: (json['displayName'] as String?)?.trim() ?? '',
-  );
+  factory StoredAccount.fromJson(Map<String, dynamic> json) {
+    final protocol = ProtocolId.values.byName(json['protocol'] as String);
+    return StoredAccount(
+      id: json['id'] as String,
+      config: switch (protocol) {
+        ProtocolId.matrix => MatrixConfig.fromJson(json),
+        ProtocolId.xmpp => XmppConfig.fromJson(json),
+      },
+      enabled: json['enabled'] as bool,
+      displayName: (json['displayName'] as String?)?.trim() ?? '',
+    );
+  }
 }
 
 /// Reads and writes the account list in the platform keystore.
@@ -97,7 +82,7 @@ class AccountStore {
   static final _lock = Lock();
   final FlutterSecureStorage _storage;
   final _log = Logger('AccountStore');
-  static const _listKey = 'resonchat.accounts.v1';
+  static const _listKey = 'resonchat.accounts';
 
   /// Last [loadAll] failure. Callers must not [saveAll] an empty list over a
   /// failed read — that permanently wipes credentials (clear-cache cannot
@@ -113,7 +98,7 @@ class AccountStore {
       if (raw != null) {
         final list = jsonDecode(raw) as List<dynamic>;
         // Skip corrupt entries rather than discarding the whole list.
-        // Uniqueness by bare JID is enforced on write ([saveAll] / [upsert]),
+        // Uniqueness by protocol identity is enforced on write ([saveAll] / [upsert]),
         // not by silently deleting rows on read.
         final out = <StoredAccount>[];
         for (final e in list) {
@@ -138,9 +123,9 @@ class AccountStore {
     }
   }
 
-  /// Persists [accounts]. At most one row per bare JID and per id — the store
+  /// Persists [accounts]. At most one row per protocol identity and per id — the store
   /// invariant. Callers that "add" must go through [upsert] / [addAndConnect]
-  /// so a second login to the same JID updates credentials instead of forking
+  /// so a second login to the same identity updates credentials instead of forking
   /// a second SQLite identity.
   Future<void> saveAll(List<StoredAccount> accounts) =>
       _lock.synchronized(() => _saveAll(accounts));
@@ -154,7 +139,7 @@ class AccountStore {
     );
   }
 
-  /// Insert or update one account. Same bare JID always collapses onto the
+  /// Insert or update one account. Same protocol identity always collapses onto the
   /// existing row's [StoredAccount.id] (never a second local identity).
   Future<void> upsert(StoredAccount account) =>
       _lock.synchronized(() => _upsert(account));
@@ -162,30 +147,32 @@ class AccountStore {
   Future<void> _upsert(StoredAccount account) async {
     final all = await _loadForUpdate();
     final byId = all.indexWhere((a) => a.id == account.id);
-    final byJid = all.indexWhere((a) => a.bareJid == account.bareJid);
+    final byIdentity = all.indexWhere((a) => a.identity == account.identity);
 
     if (byId >= 0) {
-      // Replace before removing the other JID owner so byId stays valid.
+      // Replace before removing the other identity owner so byId stays valid.
       all[byId] = account;
-      if (byJid >= 0 && byJid != byId) all.removeAt(byJid);
-    } else if (byJid >= 0) {
+      if (byIdentity >= 0 && byIdentity != byId) all.removeAt(byIdentity);
+    } else if (byIdentity >= 0) {
       // Re-login / "add" of an address we already have: reuse that id.
-      all[byJid] = account.copyWith(id: all[byJid].id);
+      all[byIdentity] = account.copyWith(id: all[byIdentity].id);
     } else {
       all.add(account);
     }
     await _saveAll(all);
   }
 
-  /// Write-side gate: at most one row per id and per bare JID (first wins).
+  /// Write-side gate: at most one row per id and per protocol identity (first wins).
   List<StoredAccount> _enforceUniqueAccounts(List<StoredAccount> accounts) {
     final ids = <String>{};
-    final jids = <String>{};
+    final identities = <AccountIdentity>{};
     final result = <StoredAccount>[];
     for (final account in accounts) {
-      if (ids.contains(account.id) || jids.contains(account.bareJid)) continue;
+      if (ids.contains(account.id) || identities.contains(account.identity)) {
+        continue;
+      }
       ids.add(account.id);
-      jids.add(account.bareJid);
+      identities.add(account.identity);
       result.add(account);
     }
     return result;

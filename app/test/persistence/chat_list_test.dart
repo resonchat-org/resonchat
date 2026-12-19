@@ -7,6 +7,8 @@
 // the user checks against reality — "the badge said 3 and there were 2" — so
 // every test here is about it not drifting.
 
+import 'dart:async';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
@@ -23,89 +25,47 @@ void main() {
 
   Future<void> touch(String jid, int at) => db.upsertChat(jid, at: clock(at));
 
-  group('ordering', () {
-    test('pinned conversations come first, then most recent', () async {
-      await touch('old@example.org', 10);
-      await touch('newest@example.org', 30);
-      await touch('pinned@example.org', 20);
-      await db.setChatFlag('pinned@example.org', pinned: true);
-
-      final order = (await db.watchChats().first).map((c) => c.jid);
-      expect(order, [
-        'pinned@example.org',
-        'newest@example.org',
-        'old@example.org',
-      ]);
-    });
-
-    test('unpinning puts it back by activity', () async {
-      await touch('a@example.org', 10);
-      await touch('b@example.org', 20);
-      await db.setChatFlag('a@example.org', pinned: true);
-      await db.setChatFlag('a@example.org', pinned: false);
-      final order = (await db.watchChats().first).map((c) => c.jid);
-      expect(order, ['b@example.org', 'a@example.org']);
-    });
-
-    test('the order is stable for equal activity', () async {
-      // Two conversations with the same last-activity second used to swap
-      // places between rebuilds, which reads as the list jittering.
+  test(
+    'pinning overrides activity and JID tie breaks until unpinned',
+    () async {
       await touch('z@example.org', 10);
       await touch('a@example.org', 10);
-      final first = (await db.watchChats().first).map((c) => c.jid).toList();
-      final second = (await db.watchChats().first).map((c) => c.jid).toList();
-      expect(first, second);
-      expect(first, ['a@example.org', 'z@example.org']);
-    });
-  });
+      await touch('new@example.org', 20);
+      Future<List<String>> order() async =>
+          (await db.watchChats().first).map((c) => c.jid).toList();
 
-  group('archive', () {
-    test('archived conversations leave the main list', () async {
-      await touch('kept@example.org', 10);
-      await touch('hidden@example.org', 20);
-      await db.setChatFlag('hidden@example.org', archived: true);
-      expect((await db.watchChats().first).map((c) => c.jid), [
-        'kept@example.org',
+      await db.setChatFlag('z@example.org', pinned: true);
+      expect(await order(), [
+        'z@example.org',
+        'new@example.org',
+        'a@example.org',
       ]);
-      // Same order as the main list: the archived one is the more recent.
-      expect(
-        (await db.watchChats(includeArchived: true).first).map((c) => c.jid),
-        ['hidden@example.org', 'kept@example.org'],
-      );
-    });
-
-    test('the archive shows only archived conversations', () async {
-      // Getting this wrong makes "Archived" a second copy of the whole chat
-      // list, which is worse than having no archive page: the user cannot tell
-      // which list they are looking at.
-      await touch('kept@example.org', 10);
-      await touch('hidden@example.org', 20);
-      await db.setChatFlag('hidden@example.org', archived: true);
-      expect((await db.watchArchivedChats().first).map((c) => c.jid), [
-        'hidden@example.org',
+      await db.setChatFlag('z@example.org', pinned: false);
+      expect(await order(), [
+        'new@example.org',
+        'a@example.org',
+        'z@example.org',
       ]);
-    });
+    },
+  );
 
-    test(
-      'archiving everything leaves an empty archive, not an empty list',
-      () async {
-        await touch('a@example.org', 10);
-        await db.setChatFlag('a@example.org', archived: true);
-        expect(await db.watchChats().first, isEmpty);
-        expect(await db.watchArchivedChats().first, hasLength(1));
-        expect(await db.watchChats(includeArchived: true).first, hasLength(1));
-      },
+  test('archive partitions the inbox even for pinned chats', () async {
+    const kept = 'kept@example.org';
+    const hidden = 'hidden@example.org';
+    await touch(kept, 20);
+    await touch(hidden, 10);
+    await db.setChatFlag(hidden, pinned: true);
+    await db.setChatFlag(hidden, archived: true);
+    expect((await db.watchChats().first).single.jid, kept);
+    expect((await db.watchArchivedChats().first).single.jid, hidden);
+    expect(
+      (await db.watchChats(includeArchived: true).first).map((c) => c.jid),
+      [hidden, kept],
     );
 
-    test('a pinned conversation can also be archived', () async {
-      // Pin and archive are independent: a user may want a busy conversation
-      // out of the way but still findable at the top of the archive.
-      await touch('a@example.org', 10);
-      await db.setChatFlag('a@example.org', pinned: true);
-      await db.setChatFlag('a@example.org', archived: true);
-      expect(await db.watchChats().first, isEmpty);
-      expect(await db.watchChats(includeArchived: true).first, hasLength(1));
-    });
+    await db.setChatFlag(kept, archived: true);
+    expect(await db.watchChats().first, isEmpty);
+    expect(await db.watchArchivedChats().first, hasLength(2));
   });
 
   group('mute', () {
@@ -141,26 +101,43 @@ void main() {
   });
 
   group('unread count', () {
-    test('counts every arrival', () async {
-      await touch('a@example.org', 10);
-      // After the read marker: the row is created with last_read_at = now, and
-      // anything older is archive replay, which must not count.
-      for (var i = 0; i < 3; i++) {
-        await db.markChatUnread(
-          'a@example.org',
-          arrivedAt: DateTime.now().add(Duration(seconds: i + 1)),
+    test('the inbox observes live arrivals and read markers but ignores older replay', () async {
+      const jid = 'a@example.org';
+      await touch(jid, 10);
+      await db.markChatRead(jid, at: clock(10));
+      await db.markChatUnread(jid, arrivedAt: clock(9));
+      final inbox = StreamIterator(db.watchChats());
+      addTearDown(inbox.cancel);
+      Future<Chat> next() async {
+        expect(
+          await inbox.moveNext().timeout(const Duration(seconds: 3)),
+          isTrue,
         );
+        return inbox.current.single;
       }
-      expect((await db.watchChats().first).single.unreadCount, 3);
+
+      expect((await next()).unreadCount, 0);
+      // A new arrival may share the read marker's second in Drift.
+      await db.markChatUnread(
+        jid,
+        arrivedAt: clock(10).add(const Duration(milliseconds: 1)),
+      );
+      expect((await next()).unreadCount, 1);
+      await db.markChatRead(jid, at: clock(11));
+      final read = await next();
+      expect(read.unreadCount, 0);
+      expect(read.lastReadAt, clock(11));
     });
 
-    test('mark-read clears it', () async {
-      await touch('a@example.org', 10);
-      await db.markChatUnread('a@example.org', arrivedAt: clock(1));
-      await db.markChatRead('a@example.org', at: clock(2));
-      final row = (await db.watchChats().first).single;
-      expect(row.unreadCount, 0);
-      expect(row.lastReadAt, clock(2));
+    test('concurrent arrivals increment independently', () async {
+      const jid = 'a@example.org';
+      await touch(jid, 10);
+      await db.markChatRead(jid, at: clock(10));
+      await Future.wait([
+        db.markChatUnread(jid, arrivedAt: clock(11)),
+        db.markChatUnread(jid, arrivedAt: clock(12)),
+      ]);
+      expect((await db.watchChats().first).single.unreadCount, 2);
     });
 
     test(
@@ -192,38 +169,6 @@ void main() {
         expect(row.unreadMentions, 1);
       },
     );
-
-    test('two arrivals are not collapsed into one', () async {
-      // The read-modify-write version of this loses a count: both callers read
-      // 0, both write 1, and one message is never counted. The user then finds
-      // a message already marked read.
-      await touch('a@example.org', 10);
-      await db.markChatUnread(
-        'a@example.org',
-        arrivedAt: DateTime.now().add(const Duration(seconds: 1)),
-      );
-      await db.markChatUnread(
-        'a@example.org',
-        arrivedAt: DateTime.now().add(const Duration(seconds: 2)),
-      );
-      expect((await db.watchChats().first).single.unreadCount, 2);
-    });
-
-    test('a message older than the read marker does not count', () async {
-      // Archive replay delivers old messages. Counting them would show a badge
-      // for a conversation the user has already read.
-      await touch('a@example.org', 10);
-      await db.markChatRead('a@example.org', at: clock(100));
-      await db.markChatUnread('a@example.org', arrivedAt: clock(50));
-      expect((await db.watchChats().first).single.unreadCount, 0);
-    });
-
-    test('a message newer than the read marker counts', () async {
-      await touch('a@example.org', 10);
-      await db.markChatRead('a@example.org', at: clock(50));
-      await db.markChatUnread('a@example.org', arrivedAt: clock(60));
-      expect((await db.watchChats().first).single.unreadCount, 1);
-    });
 
     test('marking an unknown conversation read is harmless', () async {
       await db.markChatRead('never-seen@example.org');

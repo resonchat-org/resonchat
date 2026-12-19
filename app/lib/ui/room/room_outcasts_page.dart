@@ -9,11 +9,11 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:resonchat/account/resolve.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/xmpp/muc/muc.dart';
+import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/ui/ban_list.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/muc/muc.dart';
 
 class RoomOutcastsPage extends ConsumerStatefulWidget {
   const RoomOutcastsPage({super.key, required this.chatKey});

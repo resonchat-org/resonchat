@@ -6,9 +6,10 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:resonchat/account/resolve.dart';
-import 'package:resonchat/crypto/dual/fingerprint_trust.dart';
-import 'package:resonchat/crypto/dual/own_fingerprints.dart';
+import 'package:resonchat/domain/messaging/security.dart';
+import 'package:resonchat/protocols/xmpp/encryption/own_fingerprints.dart';
+import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
+import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/providers.dart';
 
 /// Loaded encryption page for one chat ([ChatRef.key]).

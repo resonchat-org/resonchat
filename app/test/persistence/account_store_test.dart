@@ -4,19 +4,19 @@
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:resonchat/persistence/account_store.dart';
 import 'package:test/test.dart';
+
+import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/protocols/xmpp/config.dart';
 
 void main() {
   const alice = StoredAccount(
     id: 'a',
-    jid: 'alice@example.org',
-    password: 'first',
+    config: XmppConfig('alice@example.org', 'first', null),
   );
   const bob = StoredAccount(
     id: 'b',
-    jid: 'bob@example.org',
-    password: 'second',
+    config: XmppConfig('bob@example.org', 'second', null),
   );
   late AccountStore store;
   setUp(() {
@@ -35,18 +35,25 @@ void main() {
   test(
     'relogin updates credentials without changing the database identity',
     () async {
-      await store.upsert(alice.copyWith(host: 'old.example.org'));
+      await store.upsert(
+        alice.copyWith(
+          config: const XmppConfig(
+            'alice@example.org',
+            'first',
+            'old.example.org',
+          ),
+        ),
+      );
       await store.upsert(
         const StoredAccount(
           id: 'new',
-          jid: 'ALICE@example.org/tablet',
-          password: 'new',
+          config: XmppConfig('ALICE@example.org/tablet', 'new', null),
         ),
       );
       final saved = (await store.loadAll()).single;
       expect(saved.id, alice.id);
-      expect(saved.password, 'new');
-      expect(saved.host, isNull);
+      expect((saved.config as XmppConfig).password, 'new');
+      expect((saved.config as XmppConfig).host, isNull);
     },
   );
 
@@ -59,8 +66,8 @@ void main() {
       await store.upsert(bob.copyWith(id: alice.id));
       final saved = (await store.loadAll()).single;
       expect(
-        (saved.id, saved.jid, saved.password),
-        (alice.id, bob.jid, bob.password),
+        (saved.id, saved.userId, (saved.config as XmppConfig).password),
+        (alice.id, bob.userId, (bob.config as XmppConfig).password),
       );
     }
   });
@@ -69,9 +76,9 @@ void main() {
     'duplicate ids cannot displace accounts or reserve unrelated JIDs',
     () async {
       await store.saveAll([alice, bob.copyWith(id: alice.id), bob]);
-      expect((await store.loadAll()).map((a) => (a.id, a.jid)), [
-        (alice.id, alice.jid),
-        (bob.id, bob.jid),
+      expect((await store.loadAll()).map((a) => (a.id, a.userId)), [
+        (alice.id, alice.userId),
+        (bob.id, bob.userId),
       ]);
     },
   );
@@ -79,7 +86,7 @@ void main() {
   test(
     'failed and partial reads cannot overwrite stored credentials',
     () async {
-      const key = 'resonchat.accounts.v1';
+      const key = 'resonchat.accounts';
       for (final raw in [
         'broken',
         '',

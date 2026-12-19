@@ -8,10 +8,10 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:resonchat/account/resolve.dart';
+import 'package:resonchat/protocols/xmpp/muc/muc.dart';
+import 'package:resonchat/protocols/xmpp/resolve.dart';
+import 'package:resonchat/protocols/xmpp/roster/avatar.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/xmpp/muc/muc.dart';
-import 'package:resonchat/xmpp/roster/avatar.dart';
 
 const Object _keep = Object();
 

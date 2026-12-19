@@ -24,9 +24,9 @@ import 'package:integration_test/integration_test.dart';
 import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
-import 'package:resonchat/crypto/dual/track.dart';
-import 'package:resonchat/xmpp/connection.dart';
-import 'package:resonchat/xmpp/inbound/inbound_message.dart';
+import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
 
 final results = <String, bool>{};
 

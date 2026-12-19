@@ -9,7 +9,7 @@
 // build — or by a client whose fallback offsets we never stored — still shows
 // the right quote, and the bubble text never starts with the quote markers.
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/ui/chat/chat_nicks.dart';
 
 /// The body split into the reply's own text and its leading quote.
@@ -65,8 +65,8 @@ class ReplyPresentation {
 /// retraction, a very old row) the quote stored on the reply stands in, which
 /// is the one thing monocles cannot do — it only has the live target.
 ReplyPresentation replyPresentation(
-  Message message, {
-  required Message? quoted,
+  ChatMessage message, {
+  required ChatMessage? quoted,
   required bool isGroup,
   required String peerName,
   required String selfLabel,

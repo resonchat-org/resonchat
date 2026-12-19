@@ -17,13 +17,6 @@ class Socks5ProxyConfig {
 
   static const disabled = Socks5ProxyConfig(enabled: false);
 
-  Socks5ProxyConfig copyWith({bool? enabled, String? host, int? port}) =>
-      Socks5ProxyConfig(
-        enabled: enabled ?? this.enabled,
-        host: host ?? this.host,
-        port: port ?? this.port,
-      );
-
   @override
   bool operator ==(Object other) =>
       other is Socks5ProxyConfig &&
@@ -34,6 +27,3 @@ class Socks5ProxyConfig {
   @override
   int get hashCode => Object.hash(enabled, host, port);
 }
-
-/// Loads SOCKS5 prefs from storage (used by [AppNetwork.loadFrom]).
-typedef Socks5ConfigLoader = Future<Socks5ProxyConfig> Function();

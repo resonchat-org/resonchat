@@ -3,8 +3,8 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:resonchat/protocols/xmpp/chat/reactions.dart';
 import 'package:resonchat/ui/chat/reaction_recents.dart';
-import 'package:resonchat/xmpp/chat/reactions.dart';
 
 void main() {
   group('promoteQuickReaction', () {

@@ -11,21 +11,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
-import 'package:resonchat/account/resolve.dart';
-import 'package:resonchat/crypto/dual/track.dart';
-import 'package:resonchat/crypto/dual/track_resolver.dart';
+import 'package:resonchat/domain/conversation/local_nickname.dart';
+import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/l10n/track_label.dart';
 import 'package:resonchat/persistence/media_store.dart';
+import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
+import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/chat/appearance.dart';
 import 'package:resonchat/ui/chat/thread_identicon.dart';
 import 'package:resonchat/ui/chat/thread_prefs.dart';
 import 'package:resonchat/ui/chats/notify_mode_sheet.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
+import 'package:resonchat/ui/protocols/xmpp/track_presentation.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/chat_notify_mode.dart';
-import 'package:resonchat/xmpp/encryption/capabilities.dart';
-import 'package:resonchat/xmpp/roster/local_nickname.dart';
 
 /// Display name for a contact or a group chat (Gajim's name row).
 ///

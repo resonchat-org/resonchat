@@ -1,0 +1,116 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'package:matrix/matrix.dart' as mx;
+
+import 'package:resonchat/domain/conversation/conversation.dart';
+import 'package:resonchat/domain/conversation/notify_mode.dart';
+import 'package:resonchat/protocols/matrix/rooms.dart';
+import 'package:resonchat/protocols/matrix/session.dart';
+
+class MatrixConversations implements ConversationService {
+  MatrixConversations(this.session);
+  final MatrixSession session;
+  MatrixRooms get rooms => session.rooms;
+  mx.Client get client => session.client;
+
+  final _archived = <String, DateTime>{};
+  mx.Box<int> get _archive => session.store.openBox<int>('archive');
+  Future<void> restorePreferences() async {
+    for (final e in (await _archive.getAllValues()).entries) {
+      _archived[e.key] = DateTime.fromMillisecondsSinceEpoch(e.value);
+    }
+  }
+
+  bool _hidden(mx.Room room) =>
+      _archived[room.id]?.isBefore(room.latestEventReceivedTime) == false;
+  @override
+  Stream<List<Conversation>> watch({required bool archived}) =>
+      rooms.watchRooms(
+        () => [
+          for (final room in rooms.joined)
+            if (_hidden(room) == archived)
+              Conversation(
+                id: room.id,
+                conversationName: rooms.displayName(room),
+                lastActivity: room.latestEventReceivedTime,
+                isGroup: !room.isDirectChat,
+                pinned: room.isFavourite,
+                archived: archived,
+                canEncrypt: room.encrypted,
+                unreadCount: room.notificationCount,
+                unreadMentions: room.highlightCount,
+                notifyMode: switch (room.pushRuleState) {
+                  mx.PushRuleState.dontNotify => ChatNotifyMode.never,
+                  mx.PushRuleState.mentionsOnly => ChatNotifyMode.highlights,
+                  _ => ChatNotifyMode.all,
+                },
+              ),
+        ],
+      );
+  @override
+  Future<void> pin(String id, bool pinned) =>
+      rooms.room(id).setFavourite(pinned);
+  @override
+  Future<void> setNotifyMode(String id, ChatNotifyMode mode) =>
+      rooms.room(id).setPushRuleState(switch (mode) {
+        ChatNotifyMode.never => mx.PushRuleState.dontNotify,
+        ChatNotifyMode.highlights => mx.PushRuleState.mentionsOnly,
+        ChatNotifyMode.all => mx.PushRuleState.notify,
+      });
+  @override
+  Future<void> archive(String id) async {
+    final at = rooms.room(id).latestEventReceivedTime;
+    await _archive.put(id, at.millisecondsSinceEpoch);
+    _archived[id] = at;
+    session.refresh();
+  }
+
+  @override
+  Future<void> restore(String id) async {
+    if (!_archived.containsKey(id)) return;
+    await _archive.delete(id);
+    _archived.remove(id);
+    session.refresh();
+  }
+
+  @override
+  Stream<List<MessageMatch>> search(String needle, {String? conversationId}) {
+    final query = needle.toLowerCase();
+    return rooms.watchRooms(() => rooms.joined.toList()).asyncMap((
+      joined,
+    ) async {
+      final result = <MessageMatch>[];
+      for (final room in joined) {
+        if (conversationId != null && room.id != conversationId) continue;
+        final events = await client.database.getEventList(room);
+        final edits = <String, List<mx.Event>>{};
+        for (final event in events) {
+          if (event.relationshipType != mx.RelationshipTypes.edit) continue;
+          final target = event.relationshipEventId;
+          if (target != null) (edits[target] ??= []).add(event);
+        }
+        for (final event in events) {
+          if (event.redacted ||
+              event.type != mx.EventTypes.Message ||
+              event.relationshipType == mx.RelationshipTypes.edit) {
+            continue;
+          }
+          final body = event.applyEdits(edits[event.eventId] ?? const []).body;
+          if (!body.toLowerCase().contains(query)) continue;
+          result.add(
+            MessageMatch(
+              ref: rooms.refFor(room.id),
+              anchor: event.eventId,
+              body: body,
+              timestamp: event.originServerTs,
+              incoming: event.senderId != client.userID,
+            ),
+          );
+        }
+      }
+      result.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      return result.take(200).toList();
+    });
+  }
+}

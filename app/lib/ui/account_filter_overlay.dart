@@ -30,7 +30,7 @@ class AccountFilterMenuButton extends StatelessWidget {
       size: size,
       color: track,
       iconColor: tg.textSecondary,
-      tooltip: context.l10n.filterAccounts,
+      tooltip: context.l10n.accounts,
       onPressed: onPressed,
     );
   }

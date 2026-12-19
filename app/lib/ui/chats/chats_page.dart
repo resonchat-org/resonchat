@@ -12,14 +12,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 
-import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/chats/chat_row.dart';
 import 'package:resonchat/ui/chats/chats_filter_bar.dart';
 import 'package:resonchat/ui/chats/search.dart';
-import 'package:resonchat/ui/chats/unread.dart';
 import 'package:resonchat/ui/column_mode.dart';
 import 'package:resonchat/ui/desktop_surface.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
@@ -90,10 +88,7 @@ class _ChatsPageState extends ConsumerState<ChatsPage>
   }
 
   Future<void> _openHit(SearchHit hit) async {
-    final chats = await accountHub.snapshotChats();
-    final match = chats.where((c) => c.chat.jid == hit.chatJid).firstOrNull;
-    final key = match?.ref.key ?? hit.chatJid;
-    if (!mounted) return;
+    final key = hit.chatKey;
     openChat(context, key, focusMessageAnchor: hit.messageAnchor);
   }
 
@@ -207,17 +202,15 @@ class _ChatsPageState extends ConsumerState<ChatsPage>
                           final hits = [
                             for (final m in messages)
                               if (_accountId == null ||
-                                  _messageMatchesAccount(
-                                    m.chatJid,
-                                    _accountId!,
-                                  ))
+                                  m.ref.accountId == _accountId)
                                 SearchHit(
-                                  chatJid: m.chatJid,
-                                  chatTitle: titles[m.chatJid] ?? m.chatJid,
+                                  chatKey: m.ref.key,
+                                  chatTitle:
+                                      titles[m.ref.key] ?? m.ref.conversationId,
                                   body: m.body,
                                   time: m.timestamp,
                                   incoming: m.incoming,
-                                  messageAnchor: unreadAnchorOf(m),
+                                  messageAnchor: m.anchor,
                                 ),
                           ];
                           return _filteredScroll(
@@ -351,18 +344,9 @@ class _ChatsPageState extends ConsumerState<ChatsPage>
     return fresh;
   }
 
-  /// Search hits store bare chat JID; resolve against the filtered account.
-  bool _messageMatchesAccount(String chatJid, String accountId) {
-    final list = ref.read(chatsProvider).asData?.value ?? const [];
-    for (final c in list) {
-      if (c.chat.jid == chatJid && c.account.id == accountId) return true;
-    }
-    return false;
-  }
-
   Map<String, String> _chatTitles(WidgetRef ref) {
     final list = ref.read(chatsProvider).asData?.value ?? const [];
-    return {for (final c in list) c.chat.jid: c.chat.conversationName};
+    return {for (final c in list) c.ref.key: c.chat.conversationName};
   }
 }
 

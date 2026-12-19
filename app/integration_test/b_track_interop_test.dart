@@ -20,18 +20,18 @@ import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:omemo_pq/omemo_pq.dart' as pqo;
 
-import 'package:resonchat/crypto/dual/dual_track_manager.dart';
-import 'package:resonchat/crypto/dual/fingerprint_trust.dart';
-import 'package:resonchat/crypto/dual/track.dart';
-import 'package:resonchat/crypto/dual/track_resolver.dart';
 import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/omemo2_device_store.dart';
-import 'package:resonchat/persistence/omemo2_pq_pin_store.dart';
-import 'package:resonchat/persistence/omemo2_store.dart';
-import 'package:resonchat/xmpp/connection.dart';
-import 'package:resonchat/xmpp/encryption/b_track_manager.dart';
-import 'package:resonchat/xmpp/encryption/capabilities.dart';
-import 'package:resonchat/xmpp/inbound/inbound_message.dart';
+import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
+import 'package:resonchat/protocols/xmpp/encryption/dual_track_manager.dart';
+import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/b_track_manager.dart';
+import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/device_store.dart';
+import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pin_store.dart';
+import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/store.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
+import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
+import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
 
 final results = <String, bool>{};
 

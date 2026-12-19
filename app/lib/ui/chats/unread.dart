@@ -25,16 +25,15 @@
 
 import 'package:flutter/material.dart';
 
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/ui/theme.dart';
 
 /// Stable key for the unread divider target (stanza id, or `__row_<id>`).
-String unreadAnchorOf(Message m) =>
-    m.stanzaId.isNotEmpty ? m.stanzaId : '__row_${m.id}';
+String unreadAnchorOf(ChatMessage m) => m.anchor;
 
 /// True when [m] is the message the unread divider sits above.
-bool matchesUnreadAnchor(Message m, String? anchor) {
+bool matchesUnreadAnchor(ChatMessage m, String? anchor) {
   if (anchor == null) return false;
   return unreadAnchorOf(m) == anchor;
 }
@@ -43,7 +42,7 @@ bool matchesUnreadAnchor(Message m, String? anchor) {
 ///
 /// Accepts [unreadAnchorOf] keys and room stanza-ids (group forwards jump by
 /// the MUC-assigned id, which may differ from the stored origin-id).
-bool matchesFocusAnchor(Message m, String? anchor) {
+bool matchesFocusAnchor(ChatMessage m, String? anchor) {
   if (anchor == null || anchor.isEmpty) return false;
   if (matchesUnreadAnchor(m, anchor)) return true;
   return messageMatchesReplyId(m, anchor);
@@ -51,11 +50,11 @@ bool matchesFocusAnchor(Message m, String? anchor) {
 
 /// True when [m] is the XEP-0461 target identified by [replyId].
 ///
-/// Matches origin-id ([Message.stanzaId]) or the room-assigned stanza-id
+/// Matches origin-id ([ChatMessage.stanzaId]) or the room-assigned stanza-id
 /// (monocles / Conversations also accept serverMsgId / remoteMsgId / uuid).
-bool messageMatchesReplyId(Message m, String replyId) {
+bool messageMatchesReplyId(ChatMessage m, String replyId) {
   if (replyId.isEmpty) return false;
-  return m.stanzaId == replyId || m.roomStanzaId == replyId;
+  return m.addresses(replyId);
 }
 
 /// The id of the first *incoming* message that was unread at [readAt], or null.
@@ -68,7 +67,7 @@ bool messageMatchesReplyId(Message m, String replyId) {
 /// (same-second insert vs `last_read_at`), falls back to the oldest of the
 /// trailing unread *incoming* messages so the FAB / open-scroll still work.
 String? firstUnreadId(
-  List<Message> messages,
+  List<ChatMessage> messages,
   DateTime? readAt, {
   int unreadCount = 0,
 }) {
@@ -84,7 +83,7 @@ String? firstUnreadId(
   if (unreadCount <= 0) return null;
 
   var remaining = unreadCount;
-  Message? anchor;
+  ChatMessage? anchor;
   for (var i = messages.length - 1; i >= 0; i--) {
     if (!messages[i].incoming) continue;
     anchor = messages[i];

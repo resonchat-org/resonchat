@@ -95,7 +95,7 @@ dart analyze lib test integration_test tool
 flutter test                         # app/test/ 下的全部测试
 
 # Flutter 构建前置（在 app/ 下，不依赖 scripts/）
-./tool/prepare_web_assets.sh            # → web/sqlite3.wasm + drift_worker.js（仅 web）
+./tool/prepare_web_assets.sh            # 准备 Drift 和 vodozemac（仅 Web）
 
 # CI / 打包包装（在仓库根目录）
 ./scripts/build_android.sh           # mipmap + flutter build apk
@@ -181,15 +181,18 @@ runner 内本地 `commandcode-proxy` 经 `opencode.json` 的 `ccproxy` provider 
 
 条件导入入口：`lib/persistence/database_connection.dart`（与 matrix-dart-sdk 的 box 切换同思路）。
 
-`sqlite3.wasm` / `drift_worker.js` **不进仓库**，由 `./scripts/build_web.sh` 按
-`pubspec.lock` 拉取。本地 `flutter run -d chrome` 前可先
-`./scripts/build_web.sh --prepare-only`。
+运行 `flutter pub get` 后，在仓库根目录执行 `./scripts/build_web.sh`。脚本按
+`app/pubspec.lock` 准备 Drift 的 `sqlite3.wasm`、`drift_worker.js`，以及
+Matrix 的 `web/vodozemac/`。这些资源都不进仓库。首次下载需要 curl 或 wget、
+unzip 和 sha256sum 或 shasum。本地使用 `flutter run -d chrome` 前可执行
+`./scripts/build_web.sh --prepare-only`。默认的 Wasm 构建可用
+`./scripts/check_web_build.sh` 检查打包结果。
 
 `omemo_pq` 在 web 上同样由构建钩子产出：`wasm-pack` 把 Rust crate 编成
 `web/pkg/omemo_pq_frb{.js,_bg.wasm}`（不进仓库），dart2wasm（`--wasm`）与
 dart2js 都能加载。
 
-XMPP 传输同样条件导入（`lib/xmpp/xmpp_socket.dart`）：
+XMPP 传输同样条件导入（`lib/protocols/xmpp/connection/socket/xmpp_socket.dart`）：
 
 | 平台 | 实现 |
 |---|---|
@@ -218,7 +221,7 @@ RFC 7395 framing / `WebSocketXmppSocket` 与 XEP-0156 在 `vendor/moxxmpp`（`rf
 | `calloc.asTypedList()` | 返回的视图在 `free` 后仍被使用（use-after-free，不崩只静默出错） | 先 `Uint8List.fromList` 复制再释放 |
 | C 符号导出 | `-fvisibility=hidden` 下 `.so` 能加载但符号全找不到 | 导出函数加 `__attribute__((visibility("default")))` |
 | adb 输入法 | 中文 TTS IME 会吞掉 `@` 和 `.`，把 `xmpprev@jabber.fr` 变成「下面品牌Rev@就ABB而.」 | `adb shell ime disable` 禁用全部输入法后 `input text` 原样注入 |
-| XEP-0384 线格式 | 规范节点名 `urn:xmpp:omemo:2:*` 没有任何客户端实现；真实世界是 `eu.siacs.conversations.axolotl.*` | 出入站都同时支持两种方言（`lib/crypto/axolotl/defacto.dart`） |
+| XEP-0384 线格式 | 规范节点名 `urn:xmpp:omemo:2:*` 没有任何客户端实现；真实世界是 `eu.siacs.conversations.axolotl.*` | 出入站都同时支持两种方言（`lib/protocols/xmpp/encryption/omemo/defacto.dart`） |
 | Signal 公钥序列化 | 公钥是「1 字节类型前缀 0x05 + 32 字节密钥」= 33 字节；omemo_dart 用裸 32 字节 | 读时剥前缀、写时加前缀（`stripKeyTypeByte`/`addKeyTypeByte`） |
 | PubSub item id | 真实客户端把 bundle 挂在 `current` 上，moxxmpp 用设备号 | 取整节点，谁的 item 能解析就用谁 |
 | `ShouldEncrypt` 回调 | moxxmpp 对**每个**出站 stanza 都问一次「要不要加密」 | 只对 `message` 回答；否则能力解析会为每个 PubSub IQ 再发 IQ，形成无界级联把登录饿死 |
@@ -257,5 +260,5 @@ RFC 7395 framing / `WebSocketXmppSocket` 与 XEP-0156 在 `vendor/moxxmpp`（`rf
 | `integration_test/m2_interop_test.dart` | 与真实客户端的能力协商全流程：读它的 bundle、判定轨道、发消息、等入站 |
 | `app/tool/interop_probe.dart <jid> <pass> [peer]` | A 轨 bundle 线格式与 PEP 发布校验 |
 | `flutter test integration_test/b_track_interop_test.dart --dart-define=RESONCHAT_A_JID=… …` | **B 轨双账号真实互测**：PQ 加解密 + PEP 能力发现 |
-| `app/tool/prepare_web_assets.sh` | 拉取 Drift `sqlite3.wasm` / `drift_worker.js`（web 构建前置） |
+| `app/tool/prepare_web_assets.sh` | 准备 Drift、vodozemac 的 Web 运行资源 |
 | `app/tool/previews/` | 把 UI 渲染成 PNG 供设计评审 |

@@ -2,8 +2,7 @@
 # Copyright (C) 2026 ResonChat contributors.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Fetch Drift WASM assets into web/ (not committed). Required before
-# `flutter build web` / `flutter run -d chrome` — no scripts/ dependency.
+# Prepare the web runtime after flutter pub get.
 #
 # Usage (from app/):
 #   ./tool/prepare_web_assets.sh
@@ -11,100 +10,101 @@
 
 set -euo pipefail
 
-HERE="$(cd "$(dirname "$0")" && pwd)"
-APP="$(cd "$HERE/.." && pwd)"
-cd "$APP"
-
-WEB="$APP/web"
-LOCK="$APP/pubspec.lock"
-FORCE=0
-
-for arg in "$@"; do
-  case "$arg" in
-    --force) FORCE=1 ;;
-    -h|--help)
-      sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
-      exit 0
-      ;;
-    *)
-      echo "unknown argument: $arg" >&2
-      exit 2
-      ;;
-  esac
-done
-
-if [[ ! -f "$LOCK" ]]; then
-  echo "missing $LOCK — run flutter pub get first" >&2
-  exit 1
+if (( $# > 1 )); then
+  echo "Usage: $0 [--force]" >&2
+  exit 2
 fi
+force=0
+case "${1:-}" in
+  --force) force=1 ;;
+  -h|--help) sed -n '5,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  '') ;;
+  *) echo "unknown argument: $1" >&2; exit 2 ;;
+esac
 
-DRIFT_VERSION="$(
-  awk '
-    /^  drift:$/ { in_drift=1; next }
-    in_drift && /^    version:/ {
-      gsub(/"/, "", $2)
-      print $2
-      exit
-    }
-    in_drift && /^  [a-zA-Z]/ { exit }
-  ' "$LOCK"
-)"
-
-if [[ -z "${DRIFT_VERSION:-}" ]]; then
-  echo "could not read drift version from pubspec.lock" >&2
-  exit 1
-fi
-
-mkdir -p "$WEB"
-WASM_OUT="$WEB/sqlite3.wasm"
-WORKER_OUT="$WEB/drift_worker.js"
-
-if [[ "$FORCE" -eq 0 && -f "$WASM_OUT" && -f "$WORKER_OUT" ]]; then
-  echo "web Drift assets already present (drift $DRIFT_VERSION); use --force to refresh"
-  exit 0
-fi
-
-pub_cache="${PUB_CACHE:-${HOME}/.pub-cache}"
-drift_pkg="$pub_cache/hosted/pub.dev/drift-${DRIFT_VERSION}"
-
-copy_or_empty() {
-  local src="$1" dest="$2"
-  if [[ -f "$src" ]]; then
-    cp -f "$src" "$dest"
-    echo "copied $(basename "$dest") ← $src"
-    return 0
-  fi
-  return 1
-}
-
-if ! copy_or_empty "$drift_pkg/drift_worker.js" "$WORKER_OUT"; then
-  echo "drift_worker.js not in pub-cache at $drift_pkg" >&2
-  echo "run: flutter pub get" >&2
-  exit 1
-fi
-
-if ! copy_or_empty \
-    "$drift_pkg/extension/devtools/build/sqlite3.wasm" "$WASM_OUT" \
-  && ! copy_or_empty "$drift_pkg/web/sqlite3.wasm" "$WASM_OUT"
-then
-  url="https://github.com/simolus3/drift/releases/download/drift-${DRIFT_VERSION}/sqlite3.wasm"
-  echo "downloading sqlite3.wasm from $url"
-  if command -v curl >/dev/null 2>&1; then
-    curl -fsSL -o "$WASM_OUT" "$url"
-  elif command -v wget >/dev/null 2>&1; then
-    wget -q -O "$WASM_OUT" "$url"
-  else
-    echo "need curl or wget to fetch sqlite3.wasm" >&2
+cd "$(dirname "$0")/.."
+locked_version() {
+  local version
+  version=$(awk -v package="$1:" '
+    /^  [^ ]/ { match_package = ($1 == package) }
+    match_package && /^    version:/ { gsub(/"/, "", $2); print $2; exit }
+  ' pubspec.lock)
+  if [[ -z "$version" ]]; then
+    echo "Missing $1 in pubspec.lock. Run flutter pub get first." >&2
     exit 1
   fi
-  echo "wrote $WASM_OUT"
-fi
+  echo "$version"
+}
 
-magic="$(od -An -t x1 -N 4 "$WASM_OUT" | tr -d ' \n')"
-if [[ "$magic" != "0061736d" ]]; then
-  echo "sqlite3.wasm does not look like a WebAssembly module (magic=$magic)" >&2
-  rm -f "$WASM_OUT"
-  exit 1
-fi
+download() {
+  echo "Downloading $1"
+  if command -v curl >/dev/null; then
+    curl -fsSL --retry 3 -o "$2" "$1"
+  else
+    wget -q -O "$2" "$1"
+  fi
+}
 
-echo "web Drift assets ready for drift $DRIFT_VERSION"
+prepare_drift() {
+  local version package wasm
+  version=$(locked_version drift)
+  package="${PUB_CACHE:-$HOME/.pub-cache}/hosted/pub.dev/drift-$version"
+  if [[ ! -s "$package/drift_worker.js" ]]; then
+    echo "Missing drift $version in pub cache. Run flutter pub get first." >&2
+    exit 1
+  fi
+  if (( !force )) && [[ -s web/sqlite3.wasm ]] &&
+    cmp -s "$package/drift_worker.js" web/drift_worker.js; then
+    return
+  fi
+
+  wasm="$package/extension/devtools/build/sqlite3.wasm"
+  if [[ ! -f "$wasm" ]]; then wasm="$package/web/sqlite3.wasm"; fi
+  if [[ ! -f "$wasm" ]]; then
+    wasm="$tmp/sqlite3.wasm"
+    download "https://github.com/simolus3/drift/releases/download/drift-$version/sqlite3.wasm" "$wasm"
+  fi
+  if [[ "$(od -An -t x1 -N 4 "$wasm" | tr -d ' \n')" != 0061736d ]]; then
+    echo "Invalid sqlite3.wasm" >&2
+    exit 1
+  fi
+  cp "$wasm" web/sqlite3.wasm
+  cp "$package/drift_worker.js" web/drift_worker.js
+}
+
+# Hash the two runtime files from the verified v0.10.0 release ZIP.
+# This also detects stale or damaged files on incremental builds.
+verify_vodozemac() (
+  cd "$1" || exit 1
+  local check=(sha256sum)
+  if ! command -v sha256sum >/dev/null; then check=(shasum -a 256); fi
+  "${check[@]}" -c - <<'SUMS'
+15a47f3162f72cab4a046c292884962db5abec4d42620e5481fcccdcccdd8667  vodozemac_bindings_dart.js
+ea5fc1e6061aedb70c60950a0b7bd18152095ab564b3dfafad67534cb05e2cb8  vodozemac_bindings_dart_bg.wasm
+SUMS
+)
+
+prepare_vodozemac() {
+  local version
+  version=$(locked_version vodozemac)
+  if [[ "$version" != 0.10.0 ]]; then
+    echo "Update the pinned vodozemac hashes in $0 for version $version" >&2
+    exit 1
+  fi
+  if (( !force )) && verify_vodozemac web/vodozemac >/dev/null 2>&1; then
+    return
+  fi
+
+  download "https://github.com/famedly/dart-vodozemac/releases/download/v$version/vodozemac-web.zip" "$tmp/web.zip"
+  unzip -q "$tmp/web.zip" vodozemac_bindings_dart.js vodozemac_bindings_dart_bg.wasm -d "$tmp"
+  verify_vodozemac "$tmp"
+  mkdir -p web/vodozemac
+  mv "$tmp"/vodozemac_bindings_dart{.js,_bg.wasm} web/vodozemac/
+}
+
+mkdir -p web
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/resonchat-web.XXXXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+prepare_drift
+prepare_vodozemac
+echo "Drift and vodozemac web assets ready"

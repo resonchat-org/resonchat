@@ -3,7 +3,7 @@
 
 import 'package:test/test.dart';
 
-import 'package:resonchat/xmpp/chat_notify_mode.dart';
+import 'package:resonchat/domain/conversation/notify_mode.dart';
 
 void main() {
   test('a real JID matches, and a nick matches only its nick key', () {

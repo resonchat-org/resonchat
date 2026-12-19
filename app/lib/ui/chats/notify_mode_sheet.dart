@@ -11,11 +11,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'package:resonchat/account/resolve.dart';
+import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/protocols/xmpp/resolve.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/chat_notify_mode.dart';
 
 /// Icon for the current [ChatNotifyMode] (list row / settings tile).
 IconData notifyModeIcon(ChatNotifyMode mode) => switch (mode) {
@@ -52,6 +55,30 @@ Future<void> openChatNotifySettings(
   BuildContext context,
   String chatKey,
 ) async {
+  final session = sessionForChat(chatKey);
+  if (session is! XmppSession) {
+    final mode = await showModalBottomSheet<ChatNotifyMode>(
+      context: context,
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final mode in ChatNotifyMode.values)
+            ListTile(
+              leading: Icon(notifyModeIcon(mode)),
+              title: Text(notifyModeLabel(ctx.l10n, mode)),
+              onTap: () => Navigator.pop(ctx, mode),
+            ),
+        ],
+      ),
+    );
+    if (mode != null) {
+      await session.conversations.setNotifyMode(
+        ChatRef.tryParse(chatKey)!.conversationId,
+        mode,
+      );
+    }
+    return;
+  }
   final resolved = resolveChatKey(chatKey);
   final db = resolved.session.db;
   final chat = await db.getChat(resolved.jid);
@@ -106,7 +133,7 @@ class _NotifyModeSheetState extends State<_NotifyModeSheet> {
     );
     if (!mounted) return;
     final mineNick = widget.chat.mucNick.trim();
-    final mineJid = resolved.session.account.bareJid.trim().toLowerCase();
+    final mineJid = resolved.session.account.userId.trim().toLowerCase();
     final people = <_Person>[];
     final seen = <String>{};
     for (final occupant in members) {

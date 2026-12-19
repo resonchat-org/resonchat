@@ -11,8 +11,8 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/contact_avatar.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
@@ -79,8 +79,8 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
     WidgetRef ref,
     AppColors tg,
     AppLocalizations l10n,
-    List<SubscriptionRequest> rows,
-    List<RoomInvitation> roomRows,
+    List<ContactRequest> rows,
+    List<GroupInvitation> roomRows,
   ) {
     final incoming = rows.where((r) => !r.outgoing).toList(growable: false);
     final outgoing = rows.where((r) => r.outgoing).toList(growable: false);
@@ -102,13 +102,13 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
           _header(context, l10n.waitingForThem),
           for (final r in outgoing)
             ListTile(
-              leading: ContactAvatar(jid: r.jid, title: r.jid),
-              title: Text(r.jid),
+              leading: ContactAvatar(jid: r.userId, title: r.userId),
+              title: Text(r.userId),
               subtitle: Text(l10n.theyHaveNotAnswered),
               trailing: TextButton(
                 onPressed: () => ref
                     .read(pendingRequestsViewModelProvider.notifier)
-                    .cancelOutgoing(r.jid),
+                    .cancelOutgoing(r),
                 child: Text(l10n.cancel),
               ),
             ),
@@ -130,7 +130,7 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
 class _IncomingContactRow extends ConsumerStatefulWidget {
   const _IncomingContactRow({required this.request});
 
-  final SubscriptionRequest request;
+  final ContactRequest request;
 
   @override
   ConsumerState<_IncomingContactRow> createState() =>
@@ -145,7 +145,7 @@ class _IncomingContactRowState extends ConsumerState<_IncomingContactRow> {
     setState(() => _busy = true);
     await ref
         .read(pendingRequestsViewModelProvider.notifier)
-        .answerSubscription(widget.request.jid, accept: accept);
+        .answerSubscription(widget.request, accept: accept);
     if (!mounted) return;
     setState(() => _busy = false);
   }
@@ -155,7 +155,7 @@ class _IncomingContactRowState extends ConsumerState<_IncomingContactRow> {
     setState(() => _busy = true);
     await ref
         .read(pendingRequestsViewModelProvider.notifier)
-        .blockSubscription(widget.request.jid);
+        .blockSubscription(widget.request);
     if (!mounted) return;
     setState(() => _busy = false);
   }
@@ -166,10 +166,10 @@ class _IncomingContactRowState extends ConsumerState<_IncomingContactRow> {
     final l10n = context.l10n;
     return ListTile(
       leading: ContactAvatar(
-        jid: widget.request.jid,
-        title: widget.request.jid,
+        jid: widget.request.userId,
+        title: widget.request.userId,
       ),
-      title: Text(widget.request.jid),
+      title: Text(widget.request.userId),
       subtitle: Text(
         l10n.incomingRequestSubtitle,
         style: TextStyle(color: tg.textSecondary, fontSize: 12),
@@ -210,7 +210,7 @@ class _IncomingContactRowState extends ConsumerState<_IncomingContactRow> {
 class _RoomInviteRow extends ConsumerStatefulWidget {
   const _RoomInviteRow({required this.invite});
 
-  final RoomInvitation invite;
+  final GroupInvitation invite;
 
   @override
   ConsumerState<_RoomInviteRow> createState() => _RoomInviteRowState();
@@ -232,36 +232,39 @@ class _RoomInviteRowState extends ConsumerState<_RoomInviteRow> {
   Future<void> _accept() async {
     if (_busy) return;
     final l10n = context.l10n;
-    final defaultNick =
-        ref.read(xmppServiceProvider).myJid?.split('@').first ?? '';
-    final nickController = TextEditingController(text: defaultNick);
-    final nick = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.joinGroup),
-        content: TextField(
-          controller: nickController,
-          autofocus: true,
-          decoration: InputDecoration(
-            labelText: l10n.yourNicknameInRoom,
-            helperText: l10n.nicknameHelper,
+    final defaultNick = widget.invite.suggestedNick;
+    String nick = '';
+    if (defaultNick != null) {
+      final nickController = TextEditingController(text: defaultNick);
+      final chosen = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(l10n.joinGroup),
+          content: TextField(
+            controller: nickController,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: l10n.yourNicknameInRoom,
+              helperText: l10n.nicknameHelper,
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(l10n.cancel),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, nickController.text.trim()),
+              child: Text(l10n.join),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(l10n.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, nickController.text.trim()),
-            child: Text(l10n.join),
-          ),
-        ],
-      ),
-    );
-    await WidgetsBinding.instance.endOfFrame;
-    nickController.dispose();
-    if (nick == null || nick.isEmpty || !mounted) return;
+      );
+      await WidgetsBinding.instance.endOfFrame;
+      nickController.dispose();
+      if (chosen == null || chosen.isEmpty || !mounted) return;
+      nick = chosen;
+    }
 
     setState(() => _busy = true);
     final result = await ref
@@ -269,13 +272,17 @@ class _RoomInviteRowState extends ConsumerState<_RoomInviteRow> {
         .acceptInvite(widget.invite, nick: nick);
     if (!mounted) return;
     setState(() => _busy = false);
-    final reason = result.reason;
-    if (reason != null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.couldNotJoin(reason))));
+    if (result?.chatKey case final key?) {
+      openChat(context, key);
       return;
     }
-    openChat(context, result.chatKey!);
+    final message = switch (result) {
+      null => l10n.noAccountReady,
+      AcceptInviteResult(reason: final reason?) => l10n.couldNotJoin(reason),
+      _ => l10n.matrixJoinFailed,
+    };
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -283,15 +290,15 @@ class _RoomInviteRowState extends ConsumerState<_RoomInviteRow> {
     final tg = context.appColors;
     final l10n = context.l10n;
     final inv = widget.invite;
-    final subtitle = inv.fromJid.isEmpty
+    final subtitle = inv.sender.isEmpty
         ? l10n.groupInvitationSubtitleUnknown
-        : l10n.groupInvitationSubtitle(inv.fromJid);
+        : l10n.groupInvitationSubtitle(inv.sender);
     return ListTile(
       leading: CircleAvatar(
         backgroundColor: tg.accent.withValues(alpha: 0.18),
         child: Icon(Icons.groups_outlined, color: tg.accent),
       ),
-      title: Text(inv.roomJid),
+      title: Text(inv.roomId),
       subtitle: Text(
         subtitle,
         style: TextStyle(color: tg.textSecondary, fontSize: 12),

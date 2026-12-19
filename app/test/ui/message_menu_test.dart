@@ -11,9 +11,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/xmpp/chat/reactions.dart';
 import 'package:resonchat/ui/chat/message_actions.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/chat/reactions.dart';
 
 Widget wrap(Widget child) => MaterialApp(
   debugShowCheckedModeBanner: false,

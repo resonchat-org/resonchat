@@ -6,12 +6,12 @@
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:test/test.dart';
 
-import 'package:resonchat/crypto/dual/track.dart';
-import 'package:resonchat/crypto/dual/track_resolver.dart';
-import 'package:resonchat/xmpp/chat/forwarding.dart';
-import 'package:resonchat/xmpp/connection.dart';
-import 'package:resonchat/xmpp/inbound/forward_info.dart';
-import 'package:resonchat/xmpp/inbound/inbound_mapper.dart';
+import 'package:resonchat/protocols/xmpp/chat/forwarding.dart';
+import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
+import 'package:resonchat/protocols/xmpp/inbound/forward_info.dart';
+import 'package:resonchat/protocols/xmpp/inbound/inbound_mapper.dart';
 
 /// A sender that records what it was asked to send (resend path).
 class _Recorder {

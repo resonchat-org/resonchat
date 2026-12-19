@@ -10,19 +10,19 @@ import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
-import 'package:omemo_pq/omemo_pq.dart' show OmemoPq;
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/account/chat_ref.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/locale_controller.dart';
 import 'package:resonchat/logging/dev_log.dart';
 import 'package:resonchat/logging/dev_log_prefs.dart';
 import 'package:resonchat/net/app_network.dart';
-import 'package:resonchat/net/socks5_config.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/platform/system_color_emoji_font.dart';
+import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/app_wiring.dart';
 import 'package:resonchat/ui/accent_theme.dart';
@@ -99,9 +99,6 @@ Future<StartupResult> bootApp() async {
   // Other platforms keep emojiTextStyle's Apple/Segoe/Noto name list.
   await ensureSystemColorEmojiFont();
 
-  // Native pq-omemo-2 (PQXDH + SPQR) before any B-track crypto.
-  await OmemoPq.init();
-
   // Shared prefs DB first (SOCKS / locale), before any account session.
   final prefs = await openAppPrefs();
   await AppLock.instance.load(prefs);
@@ -112,18 +109,11 @@ Future<StartupResult> bootApp() async {
     await devLog.start();
   }
 
-  final hub = AccountHub();
+  // Load the outbound route before constructing either protocol's clients.
+  appNetwork.config = await prefs.socks5Proxy();
+  final hub = AccountHub(protocols: [XmppProtocol(), MatrixProtocol()]);
   installAccountHub(hub);
-  // Open account DBs, apply SOCKS from prefs, then connect — never race proxy.
   await hub.openSessions();
-
-  await appNetwork.loadFrom(() async {
-    return Socks5ProxyConfig(
-      enabled: await prefs.socks5ProxyEnabled(),
-      host: await prefs.socks5ProxyHost(),
-      port: await prefs.socks5ProxyPort(),
-    );
-  });
 
   AppNotifications.instance.onOpenChat = _openChatFromNotification;
   await AppNotifications.instance.ensureReady();
@@ -299,10 +289,7 @@ class _StartupStatusBody extends StatelessWidget {
                 const SizedBox(height: 12),
                 Text(l10n.startupFailedHint),
                 const SizedBox(height: 20),
-                FilledButton(
-                  onPressed: onRetry,
-                  child: Text(l10n.startupFailedRetry),
-                ),
+                FilledButton(onPressed: onRetry, child: Text(l10n.retry)),
                 if (error != null) ...[
                   const SizedBox(height: 28),
                   Text(

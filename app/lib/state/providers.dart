@@ -8,33 +8,51 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/account/resolve.dart';
-import 'package:resonchat/crypto/dual/track.dart';
+import 'package:resonchat/account/session.dart';
+import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/domain/contacts.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/domain/conversation/conversation.dart';
+import 'package:resonchat/domain/conversation/local_nickname.dart';
+import 'package:resonchat/domain/messaging/reactions.dart';
+import 'package:resonchat/domain/messaging/security.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
+import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/muc/muc.dart';
+import 'package:resonchat/protocols/xmpp/resolve.dart';
+import 'package:resonchat/protocols/xmpp/roster/avatar.dart';
+import 'package:resonchat/protocols/xmpp/roster/blocking.dart';
+import 'package:resonchat/protocols/xmpp/roster/last_seen.dart';
+import 'package:resonchat/protocols/xmpp/roster/presence_store.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
 import 'package:resonchat/ui/chat/appearance.dart';
-import 'package:resonchat/xmpp/chat/reactions.dart';
-import 'package:resonchat/xmpp/connection.dart';
-import 'package:resonchat/xmpp/encryption/capabilities.dart';
-import 'package:resonchat/xmpp/muc/muc.dart';
-import 'package:resonchat/xmpp/roster/avatar.dart';
-import 'package:resonchat/xmpp/roster/blocking.dart';
-import 'package:resonchat/xmpp/roster/local_nickname.dart';
-import 'package:resonchat/xmpp/roster/presence_store.dart';
 
-/// Multi-account hub (installed in `main()`).
-///
-/// Rebuilds dependents when [AccountHub] notifies (session open/close), so
-/// [databaseProvider] / [xmppServiceProvider] are not stuck on a cold-start
-/// "no session" error after the first login.
+/// The hub changes in place. Rebuilding a Provider with the same instance
+/// suppresses updates, leaving listeners attached to a disabled session.
 final accountHubProvider = Provider<AccountHub>((ref) {
   final hub = accountHub;
-  void onChange() => ref.invalidateSelf();
+  void onChange() => ref.notifyListeners();
   hub.addListener(onChange);
   ref.onDispose(() => hub.removeListener(onChange));
   return hub;
 });
+
+/// Rebuild merged streams only when accounts change. A status update during
+/// restoration must not cancel a stream before its first snapshot arrives.
+final _sessionsProvider = Provider<List<AccountSession>>((ref) {
+  ref.watch(accountHubProvider.select((hub) => hub.sessionRevision));
+  return ref.read(accountHubProvider).sessions.toList();
+});
+
+final _sessionProvider = Provider.family<AccountSession?, String>(
+  (ref, id) => ref.watch(accountHubProvider.select((hub) => hub.session(id))),
+);
 
 /// Shared prefs DB (SOCKS / locale / global track). Always available after
 /// [main] opens it — does not require an account session.
@@ -66,35 +84,17 @@ final homeTabIndexProvider = StateProvider<int>((ref) => 0);
 /// Used by notify policy so a message in the open chat does not buzz.
 final openChatKeyProvider = StateProvider<String?>((ref) => null);
 
-/// Whether the app is in the foreground ([AppLifecycleState.resumed]).
-final appForegroundProvider = StateProvider<bool>((ref) => true);
-
-/// Primary account DB when a session is open; null if every account is
-/// disabled / not yet opened. Prefer this over [databaseProvider] in UI that
-/// must survive an empty session set.
+/// Database of the first active XMPP account.
 final databaseOrNullProvider = Provider<AppDatabase?>((ref) {
   ref.watch(accountHubProvider);
-  return accountHub.primaryDbOrNull;
-});
-
-/// Primary account DB (per-account chat data). Chat-scoped code must use
-/// [dbForChatKey] / session lookup instead.
-///
-/// Throws when no session is open — use [databaseOrNullProvider] for shells
-/// that stay mounted after the last account is disabled.
-final databaseProvider = Provider<AppDatabase>((ref) {
-  final db = ref.watch(databaseOrNullProvider);
-  if (db == null) {
-    throw StateError('databaseProvider: no account session');
-  }
-  return db;
+  return accountHub.firstXmppSession?.db;
 });
 
 /// Primary [XmppService] when a session is open.
 final Provider<XmppService?> xmppServiceOrNullProvider = Provider<XmppService?>(
   (ref) {
     ref.watch(accountHubProvider);
-    return accountHub.primaryXmppOrNull;
+    return accountHub.firstXmppSession?.xmpp;
   },
 );
 
@@ -110,30 +110,21 @@ final Provider<XmppService> xmppServiceProvider = Provider<XmppService>((ref) {
   return xmpp;
 });
 
-final connectionStateProvider = StateProvider<XmppConnectionState>(
-  (ref) => XmppConnectionState.disconnected,
+final uploadAvailableProvider = FutureProvider.autoDispose.family<bool, String>(
+  (ref, key) async {
+    ref.watch(accountHubProvider);
+    return messagingFor(key).isUploadAvailable();
+  },
 );
 
-/// Whether the account's server advertises XEP-0363 HTTP File Upload.
-///
-/// Re-checked when the connection state changes; false while disconnected.
-final httpUploadAvailableProvider = FutureProvider<bool>((ref) async {
-  ref.watch(connectionStateProvider);
-  final xmpp = ref.watch(xmppServiceOrNullProvider);
-  if (xmpp == null || xmpp.state != XmppConnectionState.connected) {
-    return false;
-  }
-  return xmpp.httpFiles.isAvailable();
-});
-
 /// Live message list for one chat ([ChatRef.key]).
-final messagesProvider = StreamProvider.family<List<Message>, String>((
-  ref,
-  chatKey,
-) {
-  final r = resolveChatKey(chatKey);
-  return r.session.db.watchMessages(r.jid);
-});
+final messagesProvider = StreamProvider.autoDispose
+    .family<List<ChatMessage>, String>((ref, chatKey) {
+      final chat = ChatRef.tryParse(chatKey)!;
+      final session = ref.watch(_sessionProvider(chat.accountId));
+      return session?.timeline(chat.conversationId).watch() ??
+          Stream.value(const []);
+    });
 
 /// Unified multi-account chat list.
 ///
@@ -145,31 +136,83 @@ final chatsProvider = StreamProvider<List<AccountChat>>((ref) {
   return accountHub.watchMergedChats();
 });
 
-/// Unified multi-account roster (Contacts tab).
+Stream<List<T>> _mergedRows<T>(
+  Iterable<Stream<List<T>>> streams,
+  int Function(T, T) compare,
+) {
+  final sources = streams.toList();
+  if (sources.isEmpty) return Stream.value([]);
+  final latest = <int, List<T>>{};
+  final subs = <StreamSubscription<List<T>>>[];
+  late StreamController<List<T>> controller;
+  controller = StreamController(
+    onListen: () {
+      for (final (index, stream) in sources.indexed) {
+        subs.add(
+          stream.listen((rows) {
+            latest[index] = rows;
+            controller.add(
+              latest.values.expand((list) => list).toList()..sort(compare),
+            );
+          }, onError: controller.addError),
+        );
+      }
+    },
+    onCancel: () async {
+      await Future.wait(subs.map((sub) => sub.cancel()));
+    },
+  );
+  return controller.stream;
+}
+
 final rosterProvider = StreamProvider<List<AccountContact>>((ref) {
-  return accountHub.watchMergedRoster();
-});
-
-/// Unified multi-account MUC bookmarks (Groups page).
-final bookmarksProvider = StreamProvider<List<AccountBookmark>>((ref) {
-  return accountHub.watchMergedBookmarks();
-});
-
-/// One chat row, or null while loading / unknown ([ChatRef.key]).
-final chatProvider = FutureProvider.family<Chat?, String>((ref, chatKey) {
-  ref.watch(chatRowRevisionProvider);
-  final r = resolveChatKey(chatKey);
-  return r.session.db.watchChats().first.then(
-    (all) => all.where((c) => c.jid == r.jid).firstOrNull,
+  final sessions = ref.watch(_sessionsProvider);
+  return _mergedRows<AccountContact>(
+    sessions.map((s) => s.contacts.watchContacts()),
+    (a, b) =>
+        a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()),
   );
 });
 
-final lastMessageProvider = StreamProvider.family<String?, String>((
+final bookmarksProvider = StreamProvider<List<AccountBookmark>>((ref) {
+  final sessions = ref.watch(_sessionsProvider);
+  return _mergedRows<AccountBookmark>(
+    sessions.map((s) => s.contacts.watchBookmarks()),
+    (a, b) =>
+        a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()),
+  );
+});
+
+/// The inbox already owns one live subscription per account. Index its latest
+/// snapshot once so a chat doesn't open a second full-list query.
+final _conversationsByKey = Provider((ref) {
+  final rows = ref.watch(chatsProvider).value ?? const <AccountChat>[];
+  return {for (final row in rows) row.ref.key: row.chat};
+});
+final conversationProvider = Provider.autoDispose.family<Conversation?, String>(
+  (ref, key) => ref.watch(_conversationsByKey.select((rows) => rows[key])),
+);
+
+/// Local metadata, shared by appearance and profile controls.
+final chatProvider = FutureProvider.autoDispose.family<Chat?, String>((
+  ref,
+  key,
+) {
+  ref.watch(chatRowRevisionProvider);
+  final chat = ChatRef.tryParse(key)!;
+  final session = ref.watch(_sessionProvider(chat.accountId));
+  if (session == null) return null;
+  return accountHub.database(chat.accountId).getChat(chat.conversationId);
+});
+
+final lastMessageProvider = StreamProvider.autoDispose.family<String?, String>((
   ref,
   chatKey,
 ) {
-  final r = resolveChatKey(chatKey);
-  return r.session.db.watchLastMessage(r.jid);
+  final chat = ChatRef.tryParse(chatKey)!;
+  final session = ref.watch(_sessionProvider(chat.accountId));
+  return session?.timeline(chat.conversationId).watchPreview() ??
+      Stream.value(null);
 });
 
 /// Live capability snapshot for a chat, or null while resolving.
@@ -185,7 +228,7 @@ final contactStateProvider = FutureProvider.family<ContactState, String>((
   ref,
   chatKey,
 ) async {
-  ref.watch(connectionStateProvider);
+  ref.watch(accountHubProvider);
   ref.watch(rosterProvider);
   final r = resolveChatKey(chatKey);
   final row = await r.session.db.rosterEntry(r.jid);
@@ -236,7 +279,7 @@ class ContactState {
 
 final chatCapabilitiesProvider =
     FutureProvider.family<ChatCapabilities?, String>((ref, chatKey) async {
-      ref.watch(connectionStateProvider);
+      ref.watch(accountHubProvider);
       final r = resolveChatKey(chatKey);
       final xmpp = r.session.xmpp;
       // B-track capability must not wait on the classic OMEMO manager.
@@ -271,61 +314,30 @@ final chatTrackProvider = FutureProvider.family<Track, String>((
 
 /// Full-text search across every conversation, newest first.
 ///
-/// Null while the needle is empty, so a caller can tell "no search running"
-/// from "a search that found nothing" — a blank results list and an unopened
-/// search must not look the same.
 final messageSearchProvider = StreamProvider.autoDispose
-    .family<List<Message>, String>((ref, needle) {
+    .family<List<MessageMatch>, String>((ref, needle) {
       if (needle.trim().isEmpty) return Stream.value(const []);
-      ref.watch(accountHubProvider);
-      final sessions = accountHub.sessions.toList();
-      if (sessions.isEmpty) return Stream.value(const []);
-      if (sessions.length == 1) {
-        return sessions.first.db.searchMessages(needle);
-      }
-      // Merge per-account FTS streams (same bare JID on two accounts is rare).
-      late final StreamController<List<Message>> controller;
-      final subs = <StreamSubscription<List<Message>>>[];
-      final latest = <int, List<Message>>{};
-      void emit() {
-        final all = latest.values.expand((e) => e).toList()
-          ..sort((a, b) {
-            final byTime = b.timestamp.compareTo(a.timestamp);
-            if (byTime != 0) return byTime;
-            return b.id.compareTo(a.id);
-          });
-        if (!controller.isClosed) {
-          controller.add(all.length > 200 ? all.sublist(0, 200) : all);
-        }
-      }
-
-      controller = StreamController<List<Message>>(
-        onListen: () {
-          for (var i = 0; i < sessions.length; i++) {
-            final index = i;
-            subs.add(
-              sessions[i].db.searchMessages(needle).listen((list) {
-                latest[index] = list;
-                emit();
-              }),
-            );
-          }
+      final sessions = ref.watch(_sessionsProvider);
+      return _mergedRows<MessageMatch>(
+        sessions.map((s) => s.conversations.search(needle)),
+        (a, b) {
+          final byTime = b.timestamp.compareTo(a.timestamp);
+          return byTime != 0 ? byTime : b.ref.key.compareTo(a.ref.key);
         },
-        onCancel: () async {
-          for (final s in subs) {
-            await s.cancel();
-          }
-        },
-      );
-      return controller.stream;
+      ).map((rows) => rows.length > 200 ? rows.sublist(0, 200) : rows);
     });
 
 /// Search inside one conversation.
 final chatMessageSearchProvider = StreamProvider.autoDispose
-    .family<List<Message>, ({String chatJid, String needle})>((ref, args) {
+    .family<List<MessageMatch>, ({String chatJid, String needle})>((ref, args) {
       if (args.needle.trim().isEmpty) return Stream.value(const []);
-      final r = resolveChatKey(args.chatJid);
-      return r.session.db.searchInChat(r.jid, args.needle);
+      final chat = ChatRef.tryParse(args.chatJid);
+      if (chat == null) return Stream.value(const []);
+      return ref
+              .watch(_sessionProvider(chat.accountId))
+              ?.conversations
+              .search(args.needle, conversationId: chat.conversationId) ??
+          Stream.value(const []);
     });
 
 /// One contact's avatar, fetched once and re-fetched only when its hash moves.
@@ -337,6 +349,7 @@ final contactAvatarProvider = FutureProvider.family<Uint8List?, String>((
   ref,
   jid,
 ) async {
+  if (jid.startsWith('!') || jid.startsWith('@')) return null;
   ref.watch(avatarRevisionProvider);
   // No live session (all accounts disabled): keep seeded cache / initials.
   final xmpp = ref.watch(xmppServiceOrNullProvider);
@@ -350,7 +363,7 @@ final contactAvatarProvider = FutureProvider.family<Uint8List?, String>((
     // Presence often arrives after the first paint. Without this, the
     // provider keeps the "no hash yet" result until something else bumps
     // [avatarRevisionProvider].
-    for (final session in accountHub.sessions) {
+    for (final session in accountHub.xmppSessions) {
       final sub = session.xmpp.vcardAvatarUpdates.listen((updated) {
         if (updated == parsed.toString()) ref.invalidateSelf();
       });
@@ -421,9 +434,9 @@ void seedAvatarCache(String jid, Uint8List bytes) {
 /// then shows up on every anonymous member. A photo is kept only when its
 /// SHA-1 equals the hash that presence advertised.
 Future<Uint8List?> _loadOccupantAvatar(JID occupant, String cacheKey) async {
-  AccountSession? owner;
+  XmppSession? owner;
   String? advertised;
-  for (final session in accountHub.sessions) {
+  for (final session in accountHub.xmppSessions) {
     final hash = session.xmpp.vcard?.photoHashFor(occupant);
     if (hash == null) continue;
     owner = session;
@@ -495,11 +508,16 @@ final roomOccupantsProvider = StreamProvider.family<List<Occupant>, String>((
 /// Aggregated RFC 6121 presence for a 1:1 chat (null = offline / unknown).
 final contactPresenceProvider = StreamProvider.family<ContactPresence?, String>(
   (ref, chatKey) async* {
-    final r = resolveChatKey(chatKey);
-    final xmpp = r.session.xmpp;
-    yield xmpp.presence.of(r.jid);
+    final chat = ChatRef.tryParse(chatKey)!;
+    final session = ref.watch(_sessionProvider(chat.accountId));
+    if (session is! XmppSession) {
+      yield null;
+      return;
+    }
+    final xmpp = session.xmpp;
+    yield xmpp.presence.of(chat.conversationId);
     await for (final _ in xmpp.presenceChanges) {
-      yield xmpp.presence.of(r.jid);
+      yield xmpp.presence.of(chat.conversationId);
     }
   },
 );
@@ -510,18 +528,13 @@ final archivedChatsProvider = StreamProvider<List<AccountChat>>((ref) {
 });
 
 /// How [chatJid] looks: wallpaper, bubble shape, accent.
-final chatAppearanceProvider = FutureProvider.family<ChatAppearance, String>((
-  ref,
-  chatKey,
-) async {
-  ref.watch(chatRowRevisionProvider);
-  final r = resolveChatKey(chatKey);
-  final chat = await r.session.db.watchChats().first;
-  for (final c in chat) {
-    if (c.jid == r.jid) return ChatAppearance.decode(c.appearance);
-  }
-  return const ChatAppearance();
-});
+final chatAppearanceProvider = FutureProvider.autoDispose
+    .family<ChatAppearance, String>((ref, chatKey) async {
+      final chat = await ref.watch(chatProvider(chatKey).future);
+      return chat == null
+          ? const ChatAppearance()
+          : ChatAppearance.decode(chat.appearance);
+    });
 
 /// Stores [raw] as the display name for [chatKey].
 ///
@@ -535,8 +548,8 @@ Future<bool> setConversationDisplayName(
 ) async {
   final nick = LocalNickname.tryParse(raw);
   if (nick == null && raw.trim().isNotEmpty) return false;
-  final r = resolveChatKey(chatKey);
-  await r.session.db.setLocalNickname(r.jid, nick);
+  final r = localChat(chatKey);
+  await r.db.setLocalNickname(r.id, nick);
   ref.read(chatRowRevisionProvider.notifier).state =
       ref.read(chatRowRevisionProvider) + 1;
   return true;
@@ -548,8 +561,8 @@ Future<void> setChatAppearance(
   String chatKey,
   ChatAppearance? appearance,
 ) async {
-  final r = resolveChatKey(chatKey);
-  await r.session.db.setChatAppearance(r.jid, appearance?.encode());
+  final r = localChat(chatKey);
+  await r.db.setChatAppearance(r.id, appearance?.encode());
   ref.read(chatRowRevisionProvider.notifier).state =
       ref.read(chatRowRevisionProvider) + 1;
 }
@@ -558,8 +571,8 @@ Future<void> setChatAppearance(
 final chatAutoTranslateProvider =
     FutureProvider.family<ChatAutoTranslate, String>((ref, chatKey) async {
       ref.watch(chatRowRevisionProvider);
-      final r = resolveChatKey(chatKey);
-      final stored = await r.session.db.chatAutoTranslate(r.jid);
+      final r = localChat(chatKey);
+      final stored = await r.db.chatAutoTranslate(r.id);
       return ChatAutoTranslate(lang: stored);
     });
 
@@ -569,69 +582,38 @@ Future<void> setChatAutoTranslateSetting(
   String chatKey,
   ChatAutoTranslate setting,
 ) async {
-  final r = resolveChatKey(chatKey);
-  await r.session.db.setChatAutoTranslate(chatJid: r.jid, lang: setting.lang);
+  final r = localChat(chatKey);
+  await r.db.setChatAutoTranslate(chatJid: r.id, lang: setting.lang);
   ref.read(chatRowRevisionProvider.notifier).state =
       ref.read(chatRowRevisionProvider) + 1;
 }
 
 /// XEP-0171 translations stored for messages in one conversation.
-final messageTranslationsProvider =
-    StreamProvider.family<List<MessageTranslation>, String>((ref, chatKey) {
-      final r = resolveChatKey(chatKey);
-      return r.session.db.watchMessageTranslations(r.jid);
+final messageTranslationsProvider = StreamProvider.autoDispose
+    .family<List<MessageTranslation>, String>((ref, chatKey) {
+      final r = localChat(chatKey);
+      return r.db.watchMessageTranslations(r.id);
     });
 
-/// Unread count for [chatKey], or null while it is being read.
-final chatUnreadProvider = FutureProvider.family<int?, String>((
-  ref,
-  chatKey,
-) async {
-  ref.watch(chatRowRevisionProvider);
-  final r = resolveChatKey(chatKey);
-  final chat = await r.session.db.watchChats().first;
-  for (final c in chat) {
-    if (c.jid == r.jid) return c.unreadCount;
-  }
-  return null;
-});
-
-/// When the user last read [chatJid], or null before they ever have.
-///
-/// Watched by the chat page to place the unread boundary. Re-reads whenever the
-/// row changes, so reading on another device moves the divider without a
-/// restart.
-final chatLastReadProvider = FutureProvider.family<DateTime?, String>((
-  ref,
-  chatKey,
-) async {
-  ref.watch(chatRowRevisionProvider);
-  final r = resolveChatKey(chatKey);
-  final chat = await r.session.db.watchChats().first;
-  for (final c in chat) {
-    if (c.jid == r.jid) return c.lastReadAt;
-  }
-  return null;
-});
-
-/// Bumped whenever a conversation row changes, so anything derived from it
-/// (the unread badge, the read marker) re-reads.
+/// Invalidates local metadata after a profile or appearance change.
 final chatRowRevisionProvider = StateProvider<int>((ref) => 0);
 
-/// Pending contact requests, newest first.
-final subscriptionRequestsProvider = StreamProvider<List<SubscriptionRequest>>((
+final subscriptionRequestsProvider = StreamProvider<List<ContactRequest>>((
   ref,
 ) {
-  final db = ref.watch(databaseOrNullProvider);
-  if (db == null) return Stream.value(const []);
-  return db.watchSubscriptionRequests();
+  final sessions = ref.watch(_sessionsProvider);
+  return _mergedRows<ContactRequest>(
+    sessions.map((s) => s.contacts.watchRequests()),
+    (a, b) => b.askedAt.compareTo(a.askedAt),
+  );
 });
 
-/// Pending MUC invitations, newest first.
-final roomInvitationsProvider = StreamProvider<List<RoomInvitation>>((ref) {
-  final db = ref.watch(databaseOrNullProvider);
-  if (db == null) return Stream.value(const []);
-  return db.watchRoomInvitations();
+final roomInvitationsProvider = StreamProvider<List<GroupInvitation>>((ref) {
+  final sessions = ref.watch(_sessionsProvider);
+  return _mergedRows<GroupInvitation>(
+    sessions.map((s) => s.contacts.watchInvitations()),
+    (a, b) => b.invitedAt.compareTo(a.invitedAt),
+  );
 });
 
 /// Incoming subscription requests plus room invitations.
@@ -647,24 +629,6 @@ final actionablePendingCountProvider = Provider<int>((ref) {
   }
   return incoming + invites.length;
 });
-
-/// The unsent text in [chatKey], or null.
-final draftProvider = FutureProvider.family<String?, String>((ref, chatKey) {
-  ref.watch(draftRevisionProvider);
-  final r = resolveChatKey(chatKey);
-  return r.session.db.draft(r.jid);
-});
-
-/// Bumped whenever a draft changes, so the input bar redraws.
-final draftRevisionProvider = StateProvider<int>((ref) => 0);
-
-/// Records or clears the draft for [chatKey].
-Future<void> saveDraft(WidgetRef ref, String chatKey, String? text) async {
-  final r = resolveChatKey(chatKey);
-  await r.session.db.setDraft(r.jid, text);
-  ref.read(draftRevisionProvider.notifier).state =
-      ref.read(draftRevisionProvider) + 1;
-}
 
 /// Live MUC subject text previously marked read (dismissed) for [chatKey].
 final mucSubjectReadProvider = FutureProvider.family<String?, String>((
@@ -692,13 +656,11 @@ Future<void> markMucSubjectRead(
 }
 
 /// Stanza ids pinned in [chatKey], most recent first.
-final pinnedIdsProvider = StreamProvider.family<List<String>, String>((
-  ref,
-  chatKey,
-) {
-  final r = resolveChatKey(chatKey);
-  return r.session.db.watchPinned(r.jid);
-});
+final pinnedIdsProvider = StreamProvider.autoDispose
+    .family<List<String>, String>((ref, chatKey) {
+      final r = localChat(chatKey);
+      return r.db.watchPinned(r.id);
+    });
 
 /// Pins or unpins a message.
 Future<void> togglePinned(
@@ -706,8 +668,8 @@ Future<void> togglePinned(
   String chatKey,
   String stanzaId,
 ) async {
-  final r = resolveChatKey(chatKey);
-  await r.session.db.togglePinned(r.jid, stanzaId);
+  final r = localChat(chatKey);
+  await r.db.togglePinned(r.id, stanzaId);
 }
 
 /// Bare JIDs blocked for [accountId] (XEP-0191 is per-account / per-server).
@@ -720,7 +682,7 @@ final blockedJidsProvider = FutureProvider.family<Set<String>, String>((
 ) async {
   ref.watch(blockRevisionProvider);
   ref.watch(accountHubProvider);
-  final session = accountHub.session(accountId);
+  final session = accountHub.xmppSession(accountId);
   if (session == null) return const {};
   return session.db.blockedJids();
 });
@@ -761,25 +723,17 @@ Future<void> toggleBlocked(
 ///
 /// Keyed on chat + stanza id so multi-account DBs do not mix chips, and so
 /// "mine" is judged against the owning account's bare JID.
-final reactionGroupsProvider =
-    FutureProvider.family<
-      List<ReactionGroup>,
-      ({String chatKey, String targetId})
-    >((ref, args) async {
+final reactionGroupsProvider = FutureProvider.autoDispose
+    .family<List<ReactionGroup>, ({String chatKey, String targetId})>((
+      ref,
+      args,
+    ) async {
       ref.watch(reactionRevisionProvider);
-      final r = resolveChatKey(args.chatKey);
-      final myJid = r.session.xmpp.myJid;
-      if (myJid == null) return const [];
-      return reactionsFor(r.session.db, r.jid, args.targetId, myJid);
+      return messagingFor(args.chatKey).reactions(args.targetId);
     });
 
 /// Bumped whenever a reaction is stored, to invalidate every chip strip.
 final reactionRevisionProvider = StateProvider<int>((ref) => 0);
-
-/// Our own bare JID, or null before login / with no session.
-final myBareJidProvider = FutureProvider<String?>((ref) async {
-  return ref.watch(xmppServiceOrNullProvider)?.myJid;
-});
 
 /// The override set for [chatJid], or null when there is none.
 ///
@@ -806,3 +760,32 @@ Future<void> setChatTrack(WidgetRef ref, String chatKey, Track? track) async {
   ref.invalidate(chatTrackOverrideProvider(chatKey));
   ref.invalidate(chatTrackProvider(chatKey));
 }
+
+/// What the user selected for future sends. Received bubbles use the
+/// per-message protection supplied by the timeline instead.
+final conversationEncryptionProvider =
+    Provider.family<EncryptionScheme?, (String, bool)>((ref, input) {
+      final (key, canEncrypt) = input;
+      final session = ref.watch(
+        _sessionProvider(ChatRef.tryParse(key)!.accountId),
+      );
+      if (session == null) return null;
+      if (session.account.protocol == ProtocolId.matrix) {
+        final encrypted =
+            ref.watch(conversationProvider(key))?.canEncrypt ?? canEncrypt;
+        return encrypted ? EncryptionScheme.megolm : EncryptionScheme.plaintext;
+      }
+      final track = canEncrypt
+          ? ref.watch(chatTrackProvider(key)).value ?? Track.standard
+          : Track.none;
+      return track.scheme;
+    });
+
+final contactStatusProvider =
+    Provider.family<String, (String, AppLocalizations)>((ref, args) {
+      final (key, l10n) = args;
+      final presence = ref.watch(contactPresenceProvider(key)).value;
+      final label = presenceLabel(l10n, presence?.show);
+      final seen = lastSeenLine(l10n, presence?.idleSince);
+      return seen == null ? label : '$label ($seen)';
+    });

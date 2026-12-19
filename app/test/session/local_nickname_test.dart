@@ -1,8 +1,9 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'package:resonchat/xmpp/roster/local_nickname.dart';
 import 'package:test/test.dart';
+
+import 'package:resonchat/domain/conversation/local_nickname.dart';
 
 void main() {
   const jid = 'alex@example.org';

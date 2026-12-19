@@ -16,11 +16,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mime/mime.dart';
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/account/chat_ref.dart';
-import 'package:resonchat/account/resolve.dart';
-import 'package:resonchat/crypto/dual/track.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/domain/messaging/reactions.dart';
+import 'package:resonchat/domain/messaging/sticker.dart';
+import 'package:resonchat/domain/messaging/threads.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
+import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/platform/voice_recorder.dart';
@@ -55,31 +57,21 @@ import 'package:resonchat/ui/chats/unread.dart';
 import 'package:resonchat/ui/contact_avatar.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/motion.dart';
-import 'package:resonchat/ui/room/occupant_actions.dart';
-import 'package:resonchat/ui/room/room_profile_page.dart';
+import 'package:resonchat/ui/protocols/conversation_profile.dart';
 import 'package:resonchat/ui/room/room_sheet.dart';
 import 'package:resonchat/ui/theme.dart';
 import 'package:resonchat/untracker/image_metadata.dart';
 import 'package:resonchat/untracker/prefs.dart';
 import 'package:resonchat/untracker/untracker.dart';
-import 'package:resonchat/xmpp/chat/forwarding.dart';
-import 'package:resonchat/xmpp/chat/reactions.dart';
-import 'package:resonchat/xmpp/chat/sticker_link.dart';
-import 'package:resonchat/xmpp/chat/threads.dart';
-import 'package:resonchat/xmpp/connection.dart';
-import 'package:resonchat/xmpp/muc/muc.dart';
-import 'package:resonchat/xmpp/roster/last_seen.dart';
-import 'package:resonchat/xmpp/roster/presence_store.dart';
 
 class ChatPage extends ConsumerStatefulWidget {
-  const ChatPage({
-    super.key,
+  ChatPage({
     required this.chatJid,
     this.focusMessageAnchor,
     this.initialThreadId,
     this.initialLockThread = false,
     this.embedded = false,
-  });
+  }) : super(key: ValueKey(chatJid));
 
   /// [ChatRef.key] (accountId + peer JID).
   final String chatJid;
@@ -103,7 +95,8 @@ class ChatPage extends ConsumerStatefulWidget {
 
 class _ChatPageState extends ConsumerState<ChatPage> {
   /// Peer bare JID for XMPP (not the opaque [ChatRef.key]).
-  String get _peerJid => resolveChatKey(widget.chatJid).jid;
+  ChatRef get _chatRef => ChatRef.tryParse(widget.chatJid)!;
+  String get _peerJid => _chatRef.conversationId;
 
   /// Domain logic and UI state live in the view model; this State keeps only
   /// what needs a `BuildContext` or a widget controller.
@@ -124,7 +117,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   final _scroll = ScrollController();
   final _focus = FocusNode();
   var _stickersOpen = false;
-  Stream<List<Sticker>>? _stickers;
+  Stream<List<SavedSticker>>? _stickers;
 
   /// Avatar-tap @-mentions (Conversations `highlightInConference`).
   final _mentions = ConferenceMentionSession();
@@ -172,7 +165,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// Watched here rather than only in the chat list because the jump-to-unread
   /// button has to know about it, and the chat page is not rebuilt by the list.
   int? get _unreadCountHere =>
-      ref.watch(chatUnreadProvider(widget.chatJid)).value;
+      ref.watch(conversationProvider(widget.chatJid))?.unreadCount;
 
   /// Key on the unread divider, so the jump button can scroll to exactly it.
   ///
@@ -194,10 +187,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   String? get _activeFocusAnchor =>
       _focusMessageAnchor ?? widget.focusMessageAnchor;
 
-  List<TranscriptRow> _transcriptRows(List<Message> list) {
+  List<TranscriptRow> _transcriptRows(List<ChatMessage> list) {
     return buildTranscriptRows(
       list,
-      readAt: ref.read(chatLastReadProvider(widget.chatJid)).value,
+      readAt: ref.read(conversationProvider(widget.chatJid))?.lastReadAt,
       unreadCount: _unreadCountHere ?? 0,
       loadingOlder: _loadingOlder,
     );
@@ -228,7 +221,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   void _jumpToUnread({bool animate = true, VoidCallback? onDone}) {
     final list =
-        ref.read(messagesProvider(widget.chatJid)).value ?? const <Message>[];
+        ref.read(messagesProvider(widget.chatJid)).value ??
+        const <ChatMessage>[];
     final rows = _transcriptRows(list);
     _scrollToKeyedRow(
       key: _unreadDividerKey,
@@ -282,13 +276,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       }
       return;
     }
-    final accountId = resolveChatKey(widget.chatJid).session.account.id;
+    final accountId = _chatRef.accountId;
     final result = await ref
         .read(chatsViewModelProvider.notifier)
-        .openChatByJid(jid, accountId: accountId);
+        .startChat(jid, accountId: accountId);
     if (!mounted) return;
     final l10n = context.l10n;
-    if (result.isMuc) {
+    if (result.isRoom) {
       if (result.chatKey != null) {
         openChat(
           context,
@@ -299,12 +293,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       }
       await showJoinRoomSheet(
         context,
-        initialRoomJid: result.mucJid ?? jid,
+        initialRoomJid: result.roomId ?? jid,
         accountId: accountId,
       );
       return;
     }
-    if (result.invalidJid || result.chatKey == null) {
+    if (result.invalidAddress || result.chatKey == null) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(l10n.cannotOpenForwardChat)));
       return;
@@ -314,7 +308,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   /// Row matching [anchor] (origin-id, room stanza-id, or unreadAnchorOf key).
-  Message? _messageForFocus(String? anchor) {
+  ChatMessage? _messageForFocus(String? anchor) {
     if (anchor == null || anchor.isEmpty) return null;
     final list = ref.read(messagesProvider(widget.chatJid)).value;
     if (list == null) return null;
@@ -343,7 +337,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   ///
   /// Uses [unreadAnchorOf] so the list key matches even when [found] was
   /// looked up by room stanza-id.
-  void _focusAndScrollTo(Message found, {bool animate = true}) {
+  void _focusAndScrollTo(ChatMessage found, {bool animate = true}) {
     final anchor = unreadAnchorOf(found);
     setState(() {
       _focusMessageAnchor = anchor;
@@ -403,7 +397,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Map<String, BubbleTranslation> _stanzaTranslations(BuildContext context) {
     final rows =
         ref.watch(messageTranslationsProvider(widget.chatJid)).value ??
-        const <MessageTranslation>[];
+        const [];
     final uiLang = Localizations.localeOf(context).languageCode;
     final byId = <String, List<TranslationDisplayRow>>{};
     for (final row in rows) {
@@ -433,7 +427,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Map<String, String> _outgoingOriginals() {
     final rows =
         ref.watch(messageTranslationsProvider(widget.chatJid)).value ??
-        const <MessageTranslation>[];
+        const [];
     final shown = <String, String>{};
     for (final row in rows) {
       if (row.lang != kLocalOriginalLang) continue;
@@ -451,7 +445,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   List<String> _quickReactions = kQuickReactions;
 
   /// Database id of the text message showing a live selection, or null.
-  int? _selectingMessageId;
+  String? _selectingMessageId;
 
   /// The slice Copy selection should copy. Updated without rebuilding.
   String _selectedSlice = '';
@@ -548,7 +542,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     unawaited(
       AppNotifications.instance.cancelChat(
         accountId: chatRef.accountId,
-        chatJid: chatRef.jid,
+        chatJid: chatRef.conversationId,
       ),
     );
   }
@@ -557,6 +551,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// starts its subscriptions; here we only listen for what needs a snackbar.
   void _bindViewModel() {
     _vm = ref.read(chatViewModelProvider(widget.chatJid).notifier);
+    unawaited(_restoreDraft(_vm));
     _stickers = _vm.watchStickers();
     _failureNoticeSub?.cancel();
     _noticeSub?.cancel();
@@ -567,40 +562,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   @override
   void didUpdateWidget(ChatPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // Each conversation has its own view model (advice, typing and room state
-    // included), so switching chats just means attaching to the new one.
-    if (oldWidget.chatJid != widget.chatJid) {
-      _bindViewModel();
-      // The previous conversation's read marker and follow animation do not
-      // belong to the new one.
-      _lastReadMessageId = null;
-      _markingRead = false;
-      _followNewest = false;
-      _followGeneration++;
-      _didInitialScroll = false;
-      _initialScrollScheduled = false;
-      _focusMessageAnchor = widget.focusMessageAnchor;
-      _replyHighlightAnchor = widget.focusMessageAnchor;
-      _currentThreadId = '';
-      _currentThreadParent = '';
-      _lockThread = false;
-      _userSelectedThread = false;
-      _applyInitialThread(widget.initialThreadId, widget.initialLockThread);
-      // Reverse list: min extent is latest. Reset so the new chat opens there.
-      if (_scroll.hasClients) {
-        _scroll.jumpTo(_scroll.position.minScrollExtent);
-      }
-      // Defer: didUpdateWidget runs inside the parent rebuild, and writing a
-      // StateProvider here re-enters Riverpod mid-notify (listener exception).
-      final key = widget.chatJid;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        ref.read(openChatKeyProvider.notifier).state = key;
-        _clearShadeForOpenChat();
-        _clearColumnFocusIfOurs();
-      });
-      return;
-    }
     // Same chat, new focus (search / forward origin while the pane stays open).
     if (widget.focusMessageAnchor != null &&
         widget.focusMessageAnchor != oldWidget.focusMessageAnchor &&
@@ -723,11 +684,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // unread boundary stays on screen while it is actually being read, and so
     // the list badge survives a user who opened a chat and left it again
     // without scrolling.
-    unawaited(_vm.markReadAndSendDisplayed());
-    // Conversations updateChatState on leave: paused if draft remains, else active.
-    unawaited(
-      _vm.publishComposerChatState(composerEmpty: _input.text.trim().isEmpty),
-    );
+    if (accountHub.session(_chatRef.accountId) != null) {
+      unawaited(_vm.markReadAndSendDisplayed());
+      unawaited(
+        _vm.publishComposerChatState(composerEmpty: _input.text.trim().isEmpty),
+      );
+    }
     _failureNoticeSub?.cancel();
     _noticeSub?.cancel();
     _noticeTimer?.cancel();
@@ -740,39 +702,24 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     super.dispose();
   }
 
-  /// AppBar subtitle for a room: members+online when JIDs are visible,
-  /// otherwise online count only.
-  static String _roomMembersSubtitle(AppLocalizations l10n, GroupChat room) {
-    final online = room.onlineOccupantCount;
-    if (!room.canSeeMemberJids) {
-      return l10n.membersOnlineCount(online);
-    }
-    return l10n.membersAndOnlineCount(room.affiliatedMemberCount, online);
-  }
-
   /// AppBar subtitle: typing, or presence plus last-seen when every resource
   /// is idle (XEP-0319).
   String _peerStatusSubtitle(
     BuildContext context,
+    String name,
     TypingState peerTyping, {
-    required ContactPresence? presence,
+    required String status,
   }) {
-    final name = _peerJid.split('@').first;
     final l10n = context.l10n;
     return switch (peerTyping) {
       TypingState.composing => l10n.contactIsTyping(name),
       TypingState.paused => l10n.contactStoppedTyping(name),
-      TypingState.inactive => () {
-        final label = presenceLabel(l10n, presence?.show);
-        final seen = lastSeenLine(l10n, presence?.idleSince);
-        if (seen == null) return label;
-        return '$label ($seen)';
-      }(),
+      TypingState.inactive => status,
     };
   }
 
   Future<void> _loadOlderExhausted() async {
-    final exhausted = await _vm.olderHistoryExhausted();
+    final exhausted = await _vm.timeline.olderHistoryExhausted();
     if (!mounted) return;
     setState(() => _olderExhausted = exhausted);
   }
@@ -862,7 +809,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final beforeOffset = _scroll.hasClients ? _scroll.offset : 0.0;
     _loadingOlder = true;
     setState(() {});
-    final result = await _vm.loadOlder(
+    final result = await _vm.timeline.loadOlder(
       end: oldest.timestamp,
       beforeId: _olderCursor,
     );
@@ -879,7 +826,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _loadingOlder = false;
       if (exhausted) _olderExhausted = true;
     });
-    if (exhausted) unawaited(_vm.setOlderHistoryExhausted(true));
+    if (exhausted) unawaited(_vm.timeline.setOlderHistoryExhausted(true));
     _keepScrollAnchor(beforeMax, beforeOffset);
   }
 
@@ -995,7 +942,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       }
       _didInitialScroll = true;
       final list =
-          ref.read(messagesProvider(widget.chatJid)).value ?? const <Message>[];
+          ref.read(messagesProvider(widget.chatJid)).value ??
+          const <ChatMessage>[];
       final rows = _transcriptRows(list);
       if (unreadDividerIndexIn(rows) != null) {
         if (_atBottom) setState(() => _atBottom = false);
@@ -1011,48 +959,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) => place(attempt: 0));
   }
 
-  /// Restores the saved draft into the input.
-  ///
-  /// Only once, and only if the field is still empty — otherwise a rebuild
-  /// arriving while the user is typing would overwrite what they just wrote
-  /// with the older stored copy.
-  bool _draftRestored = false;
-
-  void _restoreDraft() {
-    if (_draftRestored) return;
-    final draft = ref.read(draftProvider(widget.chatJid)).value;
-    if (draft == null || draft.isEmpty) {
-      _draftRestored = true;
+  /// A late disk read must never overwrite input or follow a chat switch.
+  Future<void> _restoreDraft(ChatViewModel owner) async {
+    final draft = await owner.loadDraft();
+    if (!mounted || owner != _vm || _input.text.isNotEmpty || draft == null) {
       return;
     }
-    if (_input.text.isNotEmpty) {
-      _draftRestored = true;
-      return;
-    }
-    _draftRestored = true;
     _input.text = draft;
-    _vm.onDraftRestored(draft);
+    owner.onDraftRestored(draft);
   }
-
-  /// Dialog hooks for [ChatViewModel.resolveTrackForSend]. Both answer "no"
-  /// once this page is gone, so nothing is sent without a decision.
-  ChatTrackConfirm get _confirm => ChatTrackConfirm(
-    confirmPlaintext: ({required contact, required alternative}) async =>
-        mounted &&
-        await confirmPlaintext(
-          context,
-          contact: contact,
-          alternative: alternative,
-        ),
-    askTrackSubstitute: ({required blocked, required alternative}) async =>
-        mounted
-        ? await askTrackSubstitute(
-            context,
-            blocked: blocked,
-            alternative: alternative,
-          )
-        : null,
-  );
 
   void _showNotSent(String reason) {
     if (!mounted) return;
@@ -1092,7 +1007,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     return saved.hashMatched ? l10n.stickerAlreadySaved : l10n.stickerSaved;
   }
 
-  bool _canSaveSticker(Message message) {
+  bool _canSaveSticker(ChatMessage message) {
     if (message.retracted) return false;
     if (!mediaStore.existsSync(message.localPath)) return false;
     final name = message.mediaName.isNotEmpty
@@ -1105,7 +1020,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   ///
   /// The send links stay empty. They are written only when this account
   /// sends the sticker.
-  Future<void> _saveMessageSticker(Message message) async {
+  Future<void> _saveMessageSticker(ChatMessage message) async {
     final l10n = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -1164,12 +1079,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
   }
 
-  Future<void> _sendSticker(Sticker sticker) async {
+  Future<void> _sendSticker(SavedSticker sticker) async {
     if (_ui.sending) return;
     _followNewest = true;
     final result = await _vm.sendSticker(
       sticker,
-      confirm: _confirm,
+      confirm: sendConfirmation(context),
       l10n: context.l10n,
     );
     if (!mounted) return;
@@ -1239,7 +1154,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final result = await _vm.sendAttachmentBytes(
       bytes,
       fileName: fileName,
-      confirm: _confirm,
+      confirm: sendConfirmation(context),
       l10n: context.l10n,
       mimeOverride: mimeOverride,
     );
@@ -1348,9 +1263,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       text: _input.text,
       selectionStart: start,
       nick: nick,
-      occupantNicks: [
-        for (final o in _ui.room?.occupants ?? const <Occupant>[]) o.nick,
-      ],
+      occupantNicks: [...?_ui.room?.memberNames],
     );
     _input.value = TextEditingValue(
       text: edit.text,
@@ -1368,52 +1281,29 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Future<void> _onOccupantAvatarLongPress(String nick) async {
     if (nick.trim().isEmpty || _selectionMode) return;
     final room = _ui.room;
-    if (room == null || nick == room.nick) return;
-    // Prefer live occupant; if they fully left (no offline stub), treat as
-    // offline with unknown affiliation — no fabricated privileges.
-    final occupant =
-        occupantByNick(room, nick) ??
-        Occupant(nick: nick, affiliation: 'none', role: 'none');
-    final xmpp = resolveChatKey(widget.chatJid).session.xmpp;
-    final caps = await xmpp.roomSelfCapabilities(room.roomJid);
-    if (!mounted) return;
-    final nav = await runOccupantActions(
-      context: context,
-      ref: ref,
-      chatKey: widget.chatJid,
-      room: room,
-      occupant: occupant,
-      caps: caps,
-      xmpp: xmpp,
-    );
+    if (room == null) return;
+    final nav = await room.memberActions(context, ref, nick);
     if (!mounted || nav == null) return;
-    final jid = nav.privateChatJid;
+    final jid = nav.directChatId;
     if (jid != null && jid.isNotEmpty) {
-      final accountId = resolveChatKey(widget.chatJid).session.account.id;
-      openChat(context, ChatRef(accountId: accountId, jid: jid).key);
+      final accountId = _chatRef.accountId;
+      openChat(context, ChatRef(accountId: accountId, conversationId: jid).key);
       return;
     }
-    final mucPm = nav.mucPmNick;
+    final mucPm = nav.privateRecipient;
     if (mucPm != null && mucPm.isNotEmpty) {
-      final effect = await _vm.applyMemberResult(
-        roomJid: room.roomJid,
-        leaving: false,
-        destroyed: false,
-        mucPmNick: mucPm,
-      );
-      if (!mounted) return;
-      if (effect.kind == ChatMemberEffectKind.privateMessage) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _focus.requestFocus();
-        });
-      }
+      _vm.setMucPmNick(mucPm);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _focus.requestFocus();
+      });
     }
   }
 
-  bool get _threadsEnabled => ref.read(showThreadFeatureProvider);
+  bool get _threadsEnabled =>
+      _vm.extensions != null && ref.read(showThreadFeatureProvider);
 
   /// Monocles `populateWithMessages` lock-filter (+ keep reply targets).
-  List<Message> _visibleMessages(List<Message> list) {
+  List<ChatMessage> _visibleMessages(List<ChatMessage> list) {
     if (!_lockThread || _currentThreadId.isEmpty) return list;
     final extra = <String>{};
     for (final m in list) {
@@ -1425,8 +1315,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         if (messageVisibleInLockedThread(
           messageThreadId: m.threadId,
           lockedThreadId: _currentThreadId,
-          stanzaId: m.stanzaId,
-          roomStanzaId: m.roomStanzaId,
+          stanzaId: m.eventId,
+          roomStanzaId: m.serverId,
           extraIds: extra,
         ))
           m,
@@ -1516,7 +1406,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   /// Adopt [message]'s thread when replying (monocles `quoteMessage`).
-  void _adoptThreadForReply(Message message) {
+  void _adoptThreadForReply(ChatMessage message) {
     if (!_threadsEnabled) return;
     var id = message.threadId;
     var parent = message.threadParent;
@@ -1526,7 +1416,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       final forked = forkNullThreadId(
         isGroup: true,
         targetThreadId: '',
-        targetReplyId: message.stanzaId,
+        targetReplyId: message.eventId,
         messages: list.map((m) => (replyTo: m.replyTo, threadId: m.threadId)),
       );
       id = forked ?? newThreadId();
@@ -1568,7 +1458,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final threadOn = _threadsEnabled && _currentThreadId.isNotEmpty;
     final result = await _vm.sendText(
       body,
-      confirm: _confirm,
+      confirm: sendConfirmation(context),
       l10n: context.l10n,
       reply: reply,
       threadId: threadOn ? _currentThreadId : '',
@@ -1782,74 +1672,30 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
-  /// Opens [ProfilePage] or [RoomProfilePage] from the AppBar ⋮.
-  Future<void> _openChatProfile() async {
-    final ui = _ui;
-    if (!ui.isGroup) {
-      await Navigator.of(context)
-          .pushNamed('/profile', arguments: widget.chatJid);
-      return;
-    }
-    final chat = ui.room;
-    if (chat == null) return;
-    // About/subject lives on the room profile; AppBar subtitle stays member count.
-    final result = await Navigator.of(
-      context,
-    ).pushNamed<RoomProfileResult>('/room-profile', arguments: widget.chatJid);
-    if (!mounted || result == null) return;
-    final effect = await _vm.applyMemberResult(
-      roomJid: chat.roomJid,
-      leaving: result.leaving,
-      destroyed: result.destroyed,
-      jid: result.jid,
-      mucPmNick: result.mucPmNick,
-    );
-    if (!mounted) return;
-    switch (effect.kind) {
-      case ChatMemberEffectKind.left:
-        if (result.destroyed) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(context.l10n.destroyRoomSucceeded)),
-          );
-        }
-        if (widget.embedded) {
-          clearSelectedChat(context);
-        } else {
-          unawaited(Navigator.of(context).maybePop());
-        }
-      case ChatMemberEffectKind.destroyFailed:
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.l10n.destroyRoomFailed)));
-      case ChatMemberEffectKind.openChat:
-        final accountId = resolveChatKey(widget.chatJid).session.account.id;
-        openChat(context, ChatRef(accountId: accountId, jid: effect.jid!).key);
-      case ChatMemberEffectKind.privateMessage:
-        // Conversations privateMessageWith / nextCounterpart: stay in room UI.
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _focus.requestFocus();
-        });
-      case ChatMemberEffectKind.none:
-        break;
-    }
-  }
+  Future<void> _openChatProfile() => openConversationProfile(
+    context,
+    chatJid: widget.chatJid,
+    embedded: widget.embedded,
+    focus: _focus,
+    ui: _ui,
+    extensions: _vm.extensions,
+  );
 
   /// Long-press on a message: the context menu, then whatever it leads to.
   Future<void> _showMessageMenu(
-    Message message,
+    ChatMessage message,
     String body,
     Rect anchor,
   ) async {
     if (!mounted) return;
     // Before the pinned await, so another long-press never leaves a stale menu.
     dismissActiveMessageMenu();
-    final pinned = await _vm.isPinned(message.stanzaId);
+    final pinned = await _vm.isPinned(message.eventId);
     if (!mounted) return;
-    final track = storedTrack(message.encMode);
+
     final isFileMessage =
         message.mediaUrl.isNotEmpty || message.localPath.isNotEmpty;
-    final decrypted =
-        message.encMode != EncModeToken.error.wire && !message.retracted;
+    final decrypted = !message.security.decryptionFailed && !message.retracted;
     final offerTranslate = canOfferTranslate(
       body: body,
       decrypted: decrypted,
@@ -1859,17 +1705,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final actions = MessageActions.for_(
       mine: !message.incoming,
       moderate:
-          _ui.canModerate &&
-          message.incoming &&
-          message.roomStanzaId.isNotEmpty,
+          _ui.canModerate && message.incoming && message.serverId.isNotEmpty,
       groupchat: _ui.isGroup,
-      hasRoomStanzaId: message.roomStanzaId.isNotEmpty,
+      hasRoomStanzaId: message.serverId.isNotEmpty,
       retracted: message.retracted,
       // An undecryptable message has no body to copy or correct; offering
       // either would act on a placeholder.
       decrypted: decrypted,
-      plaintext: track == Track.none,
-      addressable: message.stanzaId.isNotEmpty,
+      plaintext: _vm.extensions != null && message.security.plaintext,
+      addressable: message.eventId.isNotEmpty,
       pinned: pinned,
       canSaveFile:
           !kIsWeb && isFileMessage && mediaStore.existsSync(message.localPath),
@@ -1888,7 +1732,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final picked = await showMessageMenu(
       context,
       actions: actions,
-      trackIsPlaintext: track == Track.none,
+      trackIsPlaintext: message.security.plaintext,
       anchor: anchor,
       quickReactions: _quickReactions,
     );
@@ -1907,7 +1751,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         setState(() => _quickReactions = updated);
         unawaited(saveQuickReactions(updated));
       }
-      unawaited(_toggleReaction(message.stanzaId, picked.emoji));
+      unawaited(_toggleReaction(message.eventId, picked.emoji));
       return;
     }
     final choice = (picked as MessageMenuAction).action;
@@ -1917,7 +1761,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         _adoptThreadForReply(message);
         setState(() {
           _replyingTo = (
-            id: message.stanzaId,
+            id: message.eventId,
             body: body,
             author: message.incoming ? _peerJid : 'You',
           );
@@ -1950,11 +1794,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       case MessageAction.saveSticker:
         await _saveMessageSticker(message);
       case MessageAction.pin:
-        await _vm.togglePinned(message.stanzaId);
+        await _vm.togglePinned(message.eventId);
         if (mounted) setState(() {});
       case MessageAction.edit:
         setState(() {
-          _editingId = message.stanzaId;
+          _editingId = message.eventId;
           _editingBody = body;
         });
       case MessageAction.retract:
@@ -1964,10 +1808,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   /// Fetches a translation and shows it under the bubble for this open chat.
-  Future<void> _translateMessage(Message message, String body) async {
+  Future<void> _translateMessage(ChatMessage message, String body) async {
     final l10n = context.l10n;
-    final cacheKey = message.stanzaId.isNotEmpty
-        ? message.stanzaId
+    final cacheKey = message.eventId.isNotEmpty
+        ? message.eventId
         : 'body:${body.hashCode}';
     if (_translations.containsKey(cacheKey)) {
       if (mounted) setState(() {});
@@ -2019,7 +1863,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   /// Copies a downloaded attachment out of the private media store.
-  Future<void> _saveMessageFile(Message message) async {
+  Future<void> _saveMessageFile(ChatMessage message) async {
     final l10n = context.l10n;
     final name = message.mediaName.isNotEmpty
         ? message.mediaName
@@ -2032,9 +1876,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         preferredName: name,
       );
       if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.fileSavedToPublic(dest))),
-      );
+      messenger.showSnackBar(SnackBar(content: Text(l10n.savedToPath(dest))));
     } catch (e) {
       if (!mounted) return;
       messenger.showSnackBar(
@@ -2045,8 +1887,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// Retracts [message]; the view model applies it locally only after the
   /// send succeeded.
-  Future<void> _doRetract(Message message) async {
-    final sent = await _vm.retractMessage(message.stanzaId);
+  Future<void> _doRetract(ChatMessage message) async {
+    final sent = await _vm.retractMessage(message.eventId);
     if (!mounted) return;
     if (!sent) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2058,18 +1900,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   /// Long-press forward: XEP-0297 plaintext `<forwarded/>`.
-  Future<void> _forwardMessage(Message message, String body) async {
+  Future<void> _forwardMessage(ChatMessage message, String body) async {
     if (!mounted) return;
     final wire = body.trim().isNotEmpty ? body : message.forwardBody;
     if (wire.trim().isEmpty) return;
-    if (storedTrack(message.encMode) != Track.none ||
-        message.encMode == EncModeToken.error.wire) {
+    if (!message.security.plaintext) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.l10n.cannotForwardEncrypted)),
       );
       return;
     }
-    final items = [_stanzaForwardItemFor(message, wire)];
+    final items = [(message: message, body: wire)];
     await _pickTargetAndForwardStanza(items, selectionCount: 1);
   }
 
@@ -2103,9 +1944,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// A message with no addressable id cannot be forwarded or retracted, so it
   /// is not selectable at all — offering it would produce a selection the user
   /// cannot act on.
-  void _toggleSelected(Message message) {
-    if (message.stanzaId.isEmpty || message.retracted) return;
-    final removing = _selection.contains(message.stanzaId);
+  void _toggleSelected(ChatMessage message) {
+    if (message.eventId.isEmpty || message.retracted) return;
+    final removing = _selection.contains(message.eventId);
     if (!removing && _selection.length >= _maxSelection) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -2122,9 +1963,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         _editingBody = '';
       }
       if (removing) {
-        _selection.remove(message.stanzaId);
+        _selection.remove(message.eventId);
       } else {
-        _selection.add(message.stanzaId);
+        _selection.add(message.eventId);
       }
     });
   }
@@ -2164,15 +2005,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         : await _pickForwardMode();
     if (!mounted || merge == null) return;
 
-    final List<ForwardItem> items;
+    final List<String> items;
     if (merge) {
       final text = formatQuotedTranscript(transcriptItems);
-      items = [ForwardItem(body: text, chatJid: _peerJid, preformatted: true)];
+      items = [text];
     } else {
-      items = [
-        for (final t in transcriptItems)
-          ForwardItem(body: t.body, chatJid: _peerJid, preformatted: true),
-      ];
+      items = [for (final t in transcriptItems) t.body];
     }
     final ok = await _pickTargetAndForward(
       items,
@@ -2206,42 +2044,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           ],
         ),
       ),
-    );
-  }
-
-  StanzaForwardItem _stanzaForwardItemFor(Message message, String body) {
-    final isGroup = _ui.isGroup;
-    final author = message.incoming
-        ? (isGroup
-              ? (occupantNick(message.sender) ?? message.sender)
-              : (ref
-                        .read(chatProvider(widget.chatJid))
-                        .value
-                        ?.conversationName ??
-                    _peerJid))
-        : _transcriptSelfLabel();
-    final ownBare = ref.read(xmppServiceProvider).myJid?.split('/').first;
-    final fromFull = isGroup
-        ? (message.incoming
-              ? (message.sender.contains('/')
-                    ? message.sender
-                    : '$_peerJid/${occupantNick(message.sender) ?? message.sender}')
-              : (ownBare == null
-                    ? null
-                    : '$_peerJid/${_transcriptSelfLabel()}'))
-        : (message.incoming ? message.sender : ownBare);
-    final jumpId = isGroup && message.roomStanzaId.isNotEmpty
-        ? message.roomStanzaId
-        : null;
-    return StanzaForwardItem(
-      body: body,
-      originChatJid: _peerJid,
-      author: author,
-      messageType: isGroup ? 'groupchat' : 'chat',
-      originId: jumpId,
-      fromFull: fromFull,
-      receivedAt: message.timestamp,
-      plaintext: true,
     );
   }
 
@@ -2279,7 +2081,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// Multi-select resend: target picker, then send on the destination track.
   Future<bool> _pickTargetAndForward(
-    List<ForwardItem> items, {
+    List<String> items, {
     required int selectionCount,
   }) async {
     if (!mounted || items.isEmpty) return false;
@@ -2294,7 +2096,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (target == null || !mounted) return false;
     final messenger = ScaffoldMessenger.of(context);
     final l10n = context.l10n;
-    final result = await _vm.forwardToChat(items: items, targetKey: target);
+    final result = await _vm.extensions!.forwardToChat(
+      items: items,
+      targetKey: target,
+    );
     final destPeer = result.destPeer;
     if (result.blocked) {
       messenger.showSnackBar(
@@ -2324,7 +2129,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// Long-press XEP-0297: target picker, optional comment, then send.
   Future<bool> _pickTargetAndForwardStanza(
-    List<StanzaForwardItem> items, {
+    List<({ChatMessage message, String body})> items, {
     required int selectionCount,
   }) async {
     if (!mounted || items.isEmpty) return false;
@@ -2341,7 +2146,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (comment == null || !mounted) return false;
     final messenger = ScaffoldMessenger.of(context);
     final l10n = context.l10n;
-    final result = await _vm.forwardStanzaToChat(
+    final result = await _vm.extensions!.forwardStanzaToChat(
       items: items,
       targetKey: target,
       comment: comment,
@@ -2356,7 +2161,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final outcome = result.outcome;
     if (outcome == null) return false;
     if (!outcome.ok) {
-      final text = outcome.refused == ForwardRefusal.notPlaintext
+      final text = result.refusedEncrypted
           ? l10n.cannotForwardEncrypted
           : l10n.forwardedPartialThenStopped(
               outcome.forwarded,
@@ -2372,8 +2177,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   List<QuotedTranscriptItem> _transcriptItemsForIds(List<String> ids) {
     final list =
-        ref.read(messagesProvider(widget.chatJid)).value ?? const <Message>[];
-    final byId = {for (final m in list) m.stanzaId: m};
+        ref.read(messagesProvider(widget.chatJid)).value ??
+        const <ChatMessage>[];
+    final byId = {for (final m in list) m.eventId: m};
     final out = <QuotedTranscriptItem>[];
     for (final id in ids) {
       final m = byId[id];
@@ -2383,13 +2189,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     return out;
   }
 
-  QuotedTranscriptItem _transcriptItemFor(Message m) {
+  QuotedTranscriptItem _transcriptItemFor(ChatMessage m) {
     final isGroup = _ui.isGroup;
     final peerLabel =
-        ref.read(chatProvider(widget.chatJid)).value?.conversationName ??
+        ref.read(conversationProvider(widget.chatJid))?.conversationName ??
         _peerJid;
     return QuotedTranscriptItem(
-      id: m.stanzaId,
+      id: m.eventId,
       body: m.body,
       timestamp: m.timestamp,
       senderKey: m.incoming ? m.sender : '__me__',
@@ -2399,14 +2205,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
-  String _transcriptSelfLabel() {
-    final account = accountHub.primarySession?.account;
-    final nick = account?.displayName.trim() ?? '';
-    if (nick.isNotEmpty) return nick;
-    final jid = ref.read(xmppServiceProvider).myJid ?? '';
-    final local = jid.split('@').first;
-    return local.isNotEmpty ? local : 'me';
-  }
+  String _transcriptSelfLabel() =>
+      accountHub.session(_chatRef.accountId)?.account.label ?? context.l10n.you;
 
   /// Asks before a retraction. Gajim does the same: it cannot be undone, and
   /// it is not a guaranteed removal.
@@ -2478,7 +2278,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   Future<void> _loadHistory() async {
-    final count = await _vm.loadHistory();
+    final count = await _vm.timeline.loadHistory();
     if (!mounted) return;
     final l10n = context.l10n;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -2498,7 +2298,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final l10n = context.l10n;
     final ui = ref.watch(chatViewModelProvider(widget.chatJid));
     final messages = ref.watch(messagesProvider(widget.chatJid));
-    final threadsOn = ref.watch(showThreadFeatureProvider);
+    final threadsOn =
+        _vm.extensions != null && ref.watch(showThreadFeatureProvider);
     // Turning the pref on mid-chat must seed a composer thread, or the user
     // never gets a + to tap.
     ref.listen(showThreadFeatureProvider, (previous, next) {
@@ -2528,21 +2329,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // The chosen track, not the negotiated one. The header says what the user
     // picked; whether it can actually be used is decided at send time and
     // explained there if not.
-    final track = ui.isGroup && !ui.mucEncryptable
-        ? Track.none
-        : ref.watch(chatTrackProvider(widget.chatJid)).value ?? Track.standard;
+    final track = ref.watch(
+      conversationEncryptionProvider((
+        widget.chatJid,
+        !ui.isGroup || ui.mucEncryptable,
+      )),
+    );
     final appearance =
         ref.watch(chatAppearanceProvider(widget.chatJid)).value ??
         const ChatAppearance();
     final backgroundEpoch = ref.watch(chatRowRevisionProvider);
-    final attachEnabled = ref.watch(httpUploadAvailableProvider).value ?? false;
-    final chatRow = ref.watch(chatProvider(widget.chatJid)).value;
+    final attachEnabled =
+        ref.watch(uploadAvailableProvider(widget.chatJid)).value ?? false;
+    final chatRow = ref.watch(conversationProvider(widget.chatJid));
     final title = chatRow?.conversationName ?? _peerJid;
-    // Watched so a draft saved here is read back into the field; see
-    // _restoreDraft for why it only happens once.
-    ref.watch(draftProvider(widget.chatJid));
-    _restoreDraft();
-
     // Telegram ChatAction mode: back clears selection. Monocles: back also
     // leaves "only this thread" before leaving the chat.
     return PopScope(
@@ -2581,8 +2381,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                           title: title,
                           radius: AppDimens.avatarChat / 2,
                           hero: true,
-                          showPresence: !ui.isGroup,
-                          presence: ui.isGroup
+                          showPresence: !ui.isGroup && _vm.extensions != null,
+                          presence: ui.isGroup || _vm.extensions == null
                               ? null
                               : ref
                                     .watch(
@@ -2604,22 +2404,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                               ),
                               Text(
                                 ui.isGroup
-                                    ? (ui.room == null
-                                          ? l10n.joining
-                                          : _roomMembersSubtitle(
-                                              l10n,
-                                              ui.room!,
-                                            ))
+                                    ? ui.room?.subtitle(l10n) ?? l10n.joining
                                     : _peerStatusSubtitle(
                                         context,
+                                        title,
                                         ui.peerTyping,
-                                        presence: ref
-                                            .watch(
-                                              contactPresenceProvider(
-                                                widget.chatJid,
+                                        status: _vm.extensions == null
+                                            ? ui.room?.subtitle(l10n) ??
+                                                  l10n.joining
+                                            : ref.watch(
+                                                contactStatusProvider((
+                                                  widget.chatJid,
+                                                  l10n,
+                                                )),
                                               ),
-                                            )
-                                            .value,
                                       ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -2649,11 +2447,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         tooltip: l10n.copyText,
                         onPressed: _copySelection,
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.forward),
-                        tooltip: l10n.forward,
-                        onPressed: _forwardSelection,
-                      ),
+                      if (_vm.extensions != null)
+                        IconButton(
+                          icon: const Icon(Icons.forward),
+                          tooltip: l10n.forward,
+                          onPressed: _forwardSelection,
+                        ),
                       IconButton(
                         icon: const Icon(Icons.undo),
                         tooltip: l10n.retractMine,
@@ -2661,12 +2460,19 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       ),
                     ]
                   : [
-                      if (!ui.isGroup || ui.mucEncryptable)
+                      if (_vm.extensions == null ||
+                          !ui.isGroup ||
+                          ui.mucEncryptable)
                         EncBadge(
-                          label: track.label,
-                          locked: track != Track.none,
-                          onTap: () =>
-                              showTrackPicker(context, ref, widget.chatJid),
+                          label: track?.label ?? '',
+                          locked: track?.enabled ?? false,
+                          onTap: _vm.extensions == null
+                              ? _openChatProfile
+                              : () => showTrackPicker(
+                                  context,
+                                  ref,
+                                  widget.chatJid,
+                                ),
                         ),
                       IconButton(
                         icon: const Icon(Icons.search),
@@ -2714,13 +2520,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       child: Column(
                         children: [
                           // Rooms are not roster contacts — no subscription banner.
-                          if (!ui.isGroup)
+                          if (_vm.extensions != null && !ui.isGroup)
                             ChatSubscriptionBanner(chatJid: widget.chatJid),
                           if (ui.advice != null)
                             TrackAdviceBanner(
                               advice: ui.advice!,
-                              onSwitch: _vm.adoptAdvice,
-                              onDismiss: _vm.dismissAdvice,
+                              onSwitch: _vm.extensions!.adoptAdvice,
+                              onDismiss: _vm.extensions!.dismissAdvice,
                             ),
                           Expanded(
                             child: Stack(
@@ -2767,13 +2573,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                             _stanzaTranslations(context),
                                         outgoingOriginals: _outgoingOriginals(),
                                         translatingIds: _translating,
-                                        readAt: ref
-                                            .watch(
-                                              chatLastReadProvider(
-                                                widget.chatJid,
-                                              ),
-                                            )
-                                            .value,
+                                        readAt: chatRow?.lastReadAt,
                                         unreadCount: _unreadCountHere ?? 0,
                                         unreadDividerKey: _unreadDividerKey,
                                         focusMessageAnchor: _activeFocusAnchor,

@@ -7,16 +7,16 @@
 
 import 'package:drift/drift.dart';
 
-import 'package:resonchat/crypto/dual/track.dart';
+import 'package:resonchat/domain/conversation/local_nickname.dart';
+import 'package:resonchat/domain/conversation/notify_mode.dart';
+import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/persistence/database_connection.dart';
 import 'package:resonchat/persistence/schema_version.dart';
-import 'package:resonchat/xmpp/chat/peertrans.dart'
+import 'package:resonchat/protocols/xmpp/chat/group_read.dart';
+import 'package:resonchat/protocols/xmpp/chat/peertrans.dart'
     show prefPeertransAdminsOnlyKey;
-import 'package:resonchat/xmpp/chat/sticker_link.dart';
-import 'package:resonchat/xmpp/chat_notify_mode.dart';
-import 'package:resonchat/xmpp/group_read.dart';
-import 'package:resonchat/xmpp/message_send_status.dart';
-import 'package:resonchat/xmpp/roster/local_nickname.dart';
+import 'package:resonchat/protocols/xmpp/chat/sticker_link.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
 part 'database.g.dart';
 
@@ -346,10 +346,6 @@ class Messages extends Table {
   DateTimeColumn get forwardStamp => dateTime().nullable()();
 
   /// Set once this message was corrected (XEP-0308).
-  ///
-  /// Null for an uncorrected message so "edited" is only claimed when it
-  /// happened; a boolean defaulting to false cannot tell "not edited" from
-  /// "edited and we lost the flag in a migration".
   DateTimeColumn get editedAt => dateTime().nullable()();
 
   /// HTTP File Upload / OOB share URL (`https://…` or `aesgcm://…#iv+key`).
@@ -646,20 +642,25 @@ class AppDatabase extends _$AppDatabase {
   @override
   int get schemaVersion => accountSchemaVersion;
 
-  // The first generation also used user_version 1. Tag newly created files
-  // with SQLite's application_id so reopening a current v1 preserves data.
-  static const _applicationId = 0x52434854; // RCHT
-
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onUpgrade: destructiveFallback.onUpgrade,
-    beforeOpen: (details) async {
-      if (!details.wasCreated && !details.hadUpgrade) {
-        final tag = await customSelect('PRAGMA application_id').getSingle();
-        if (tag.read<int>('application_id') == _applicationId) return;
-        await destructiveFallback.onUpgrade(createMigrator(), 1, schemaVersion);
+    onCreate: (m) async {
+      await m.createAll();
+      for (final table in ['matrix_state', 'matrix_events']) {
+        await customStatement(
+          'CREATE TABLE $table ('
+          'bucket TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, '
+          'PRIMARY KEY(bucket,key)) WITHOUT ROWID',
+        );
       }
-      await customStatement('PRAGMA application_id = $_applicationId');
+      await customStatement(
+        'CREATE INDEX conversation_order ON chats '
+        '(archived, pinned DESC, last_activity DESC, jid)',
+      );
+      await customStatement(
+        'CREATE INDEX timeline_order ON messages '
+        '(chat_jid, timestamp, id)',
+      );
     },
   );
 
@@ -850,6 +851,21 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// Live roster for the Contacts tab (RFC 6121 pushes land in [commitRosterRows]).
+  /// A contact becomes a room as soon as discovery resolves its address.
+  /// Both tables must invalidate this stream, even without a roster push.
+  Stream<List<RosterEntry>> watchContacts() {
+    final query = select(rosterEntries).join([
+      leftOuterJoin(
+        chats,
+        chats.jid.equalsExp(rosterEntries.jid),
+        useColumns: false,
+      ),
+    ])..where(chats.jid.isNull() | chats.isGroup.equals(false));
+    return query.watch().map(
+      (rows) => [for (final row in rows) row.readTable(rosterEntries)],
+    );
+  }
+
   Stream<List<RosterEntry>> watchRoster() =>
       (select(rosterEntries)..orderBy([
             (r) => OrderingTerm.asc(r.name),
@@ -912,6 +928,12 @@ class AppDatabase extends _$AppDatabase {
     )..where((m) => m.key.equals(key))).getSingleOrNull();
     return row?.value;
   }
+
+  Stream<String?> watchMetaValue(String key) =>
+      (select(meta)..where((m) => m.key.equals(key)))
+          .watchSingleOrNull()
+          .map((row) => row?.value)
+          .distinct();
 
   Future<void> setMetaValue(String key, String value) async {
     await into(meta).insertOnConflictUpdate(
@@ -1484,13 +1506,11 @@ class AppDatabase extends _$AppDatabase {
     return value == null || value.isEmpty ? null : value;
   }
 
-  Future<void> setDraft(String chatJid, String? text) async {
-    final trimmed = text?.trim() ?? '';
-    // Cleared rather than stored as empty: a row of empty strings is a list of
-    // conversations that once had a draft, which is not a thing.
-    await deleteMetaValue('draft:$chatJid');
-    if (trimmed.isEmpty) return;
-    await setMetaValue('draft:$chatJid', text!);
+  Future<void> setDraft(String chatJid, String? text) {
+    final key = 'draft:$chatJid';
+    return text == null || text.trim().isEmpty
+        ? deleteMetaValue(key)
+        : setMetaValue(key, text);
   }
 
   /// MUC subject text the user dismissed after reading, or null.
@@ -1605,7 +1625,7 @@ class AppDatabase extends _$AppDatabase {
     final readSec = (at ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
     // Drift stores DateTime as unix seconds (integer). Same unit as
     // [markChatUnread].
-    await customStatement(
+    await customUpdate(
       'UPDATE chats SET '
       'last_read_at = ?, '
       'unread_count = ('
@@ -1618,21 +1638,20 @@ class AppDatabase extends _$AppDatabase {
       '    AND timestamp > ?'
       ') '
       'WHERE jid = ?',
-      [readSec, chatJid, readSec, chatJid, readSec, chatJid],
+      variables: [
+        Variable(readSec),
+        Variable(chatJid),
+        Variable(readSec),
+        Variable(chatJid),
+        Variable(readSec),
+        Variable(chatJid),
+      ],
+      updates: {chats},
     );
   }
 
-  /// Increments the unread count for [chatJid], and pulls the read marker back
-  /// so the next mark-read does not swallow the increment.
-  ///
-  /// The arithmetic happens in SQL rather than read-modify-write: two messages
-  /// arriving while the UI is idle would otherwise both read the same count and
-  /// one would be lost. Counting is exactly where an off-by-one stays invisible
-  /// to the user until they open the chat and find a message already marked
-  /// read.
-  ///
-  /// When [mentionsMe] is true, also bumps [Chats.unreadMentions] (Telegram
-  /// `unread_mentions_count`).
+  /// Count live arrivals atomically, including those in the read marker's
+  /// second. Ignore older archive replays.
   Future<void> markChatUnread(
     String chatJid, {
     required DateTime arrivedAt,
@@ -1649,10 +1668,14 @@ class AppDatabase extends _$AppDatabase {
     final mentionBump = mentionsMe
         ? ', unread_mentions = unread_mentions + 1'
         : '';
-    await customStatement(
+    await customUpdate(
       'UPDATE chats SET unread_count = unread_count + 1$mentionBump '
       'WHERE jid = ? AND last_read_at <= ?',
-      [chatJid, arrivedAt.millisecondsSinceEpoch ~/ 1000],
+      variables: [
+        Variable(chatJid),
+        Variable(arrivedAt.millisecondsSinceEpoch ~/ 1000),
+      ],
+      updates: {chats},
     );
   }
 
@@ -2297,25 +2320,6 @@ class AppDatabase extends _$AppDatabase {
           ..limit(1))
         .getSingleOrNull();
   }
-
-  /// Privacy prefs: delivery (XEP-0184), read (XEP-0333), typing (XEP-0085).
-  Future<bool> sendDeliveryReceiptsEnabled() async =>
-      (await metaValue('pref_delivery_receipts')) != '0';
-
-  Future<bool> sendReadReceiptsEnabled() async =>
-      (await metaValue('pref_read_receipts')) != '0';
-
-  Future<bool> sendChatStatesEnabled() async =>
-      (await metaValue('pref_chat_states')) != '0';
-
-  Future<void> setSendDeliveryReceipts(bool enabled) =>
-      setMetaValue('pref_delivery_receipts', enabled ? '1' : '0');
-
-  Future<void> setSendReadReceipts(bool enabled) =>
-      setMetaValue('pref_read_receipts', enabled ? '1' : '0');
-
-  Future<void> setSendChatStates(bool enabled) =>
-      setMetaValue('pref_chat_states', enabled ? '1' : '0');
 
   /// Own RFC 6121 `<show/>` preference (`online` / `chat` / `away` / `xa` / `dnd`).
   Future<String> ownPresenceShowWire() async =>

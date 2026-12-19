@@ -64,7 +64,7 @@ class PortraitHome extends StatelessWidget {
                     ),
                     NavigationDockDestination(
                       icon: Icons.people,
-                      label: l10n.tabContacts,
+                      label: l10n.contacts,
                     ),
                     NavigationDockDestination(
                       icon: Icons.person,

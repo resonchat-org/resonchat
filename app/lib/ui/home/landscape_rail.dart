@@ -155,7 +155,7 @@ class LandscapeNavRail extends ConsumerWidget {
         NavigationRailDestination(
           icon: const Icon(Icons.people_outline),
           selectedIcon: const Icon(Icons.people),
-          label: Text(l10n.tabContacts),
+          label: Text(l10n.contacts),
         ),
         NavigationRailDestination(
           icon: const Icon(Icons.person_outline),

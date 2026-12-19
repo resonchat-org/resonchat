@@ -5,45 +5,14 @@
 // available — connect uses WebSocket + host-meta (see [createXmppSocket]).
 
 import 'package:http/http.dart' as http;
-import 'package:logging/logging.dart';
 
 import 'package:resonchat/net/socks5_config.dart';
 
-/// Web [AppNetwork]: SOCKS prefs are kept for UI/sync, but TCP is unsupported.
+/// Browsers control routing for both HTTP and WebSocket.
 class AppNetwork {
-  AppNetwork({this._config = Socks5ProxyConfig.disabled});
-
-  final _log = Logger('AppNetwork');
-  Socks5ProxyConfig _config;
-  Future<void>? _loading;
-
-  Socks5ProxyConfig get config => _config;
-
-  set config(Socks5ProxyConfig value) {
-    if (_config == value) return;
-    _config = value;
-    _log.info(
-      value.enabled
-          ? 'SOCKS5 proxy stored (${value.host}:${value.port}); '
-                'ignored on web (browser networking)'
-          : 'SOCKS5 proxy off',
-    );
-  }
-
-  Future<void> loadFrom(Socks5ConfigLoader loader) {
-    final future = () async {
-      config = await loader();
-    }();
-    _loading = future;
-    return future.whenComplete(() {
-      if (identical(_loading, future)) _loading = null;
-    });
-  }
-
-  Future<void> waitUntilReady() async {
-    final loading = _loading;
-    if (loading != null) await loading;
-  }
+  Socks5ProxyConfig get config => Socks5ProxyConfig.disabled;
+  set config(Socks5ProxyConfig _) {}
+  Stream<void> get routeChanges => const Stream.empty();
 
   /// Browser [http.Client] (no custom TCP / SOCKS).
   http.Client createHttpClient() => http.Client();

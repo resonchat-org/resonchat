@@ -10,7 +10,7 @@
 
 import 'package:test/test.dart';
 
-import 'package:resonchat/crypto/dual/device_pruning.dart';
+import 'package:resonchat/protocols/xmpp/encryption/device_pruning.dart';
 
 void main() {
   /// A `bundleAbsent` answering true exactly for [absent].

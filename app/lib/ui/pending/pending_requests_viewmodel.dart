@@ -10,21 +10,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/account/chat_ref.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/domain/contacts.dart';
+import 'package:resonchat/protocols/xmpp/roster/blocking.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/xmpp/muc/muc.dart';
-import 'package:resonchat/xmpp/roster/blocking.dart';
-
-/// [chatKey] is set when the room was joined. [reason] is the join failure.
-class AcceptInviteResult {
-  const AcceptInviteResult.joined(this.chatKey) : reason = null;
-
-  const AcceptInviteResult.failed(this.reason) : chatKey = null;
-
-  final String? chatKey;
-  final String? reason;
-}
 
 final pendingRequestsViewModelProvider =
     NotifierProvider<PendingRequestsViewModel, void>(
@@ -35,78 +24,52 @@ class PendingRequestsViewModel extends Notifier<void> {
   @override
   void build() {}
 
-  Future<void> cancelOutgoing(String bareJid) async {
-    ref
-        .read(xmppServiceProvider)
-        .resolveOutgoingRequest(JID.fromString(bareJid));
-    await ref.read(databaseProvider).resolveRequest(bareJid, outgoing: true);
+  Future<void> cancelOutgoing(ContactRequest request) async {
+    final owner = accountHub.xmppSession(request.account.id);
+    if (owner == null) return;
+    owner.xmpp.resolveOutgoingRequest(JID.fromString(request.userId));
+    await owner.db.resolveRequest(request.userId, outgoing: true);
   }
 
   Future<void> answerSubscription(
-    String bareJid, {
+    ContactRequest request, {
     required bool accept,
   }) async {
-    final jid = JID.fromString(bareJid);
-    final xmpp = ref.read(xmppServiceProvider);
+    final jid = JID.fromString(request.userId);
+    final owner = accountHub.xmppSession(request.account.id);
+    if (owner == null) return;
+    final xmpp = owner.xmpp;
     if (accept) {
       await xmpp.acceptSubscription(jid);
     } else {
       await xmpp.rejectSubscription(jid);
     }
     xmpp.resolveIncomingRequest(jid);
-    await ref.read(databaseProvider).resolveRequest(bareJid, outgoing: false);
+    await owner.db.resolveRequest(request.userId, outgoing: false);
   }
 
   /// Decline and block (Gajim subscription menu "Block").
-  Future<void> blockSubscription(String bareJid) async {
-    final xmpp = ref.read(xmppServiceProvider);
-    final db = ref.read(databaseProvider);
-    await blockContact(xmpp, db, bareJid);
+  Future<void> blockSubscription(ContactRequest request) async {
+    final owner = accountHub.xmppSession(request.account.id);
+    if (owner == null) return;
+    final xmpp = owner.xmpp;
+    final db = owner.db;
+    await blockContact(xmpp, db, request.userId);
     xmpp.blockedJids = await db.blockedJids();
     ref.read(blockRevisionProvider.notifier).state =
         ref.read(blockRevisionProvider) + 1;
   }
 
-  Future<void> declineInvite(RoomInvitation invite) async {
-    await ref
-        .read(xmppServiceProvider)
-        .declineRoomInvite(roomJid: invite.roomJid, toInviter: invite.fromJid);
-    await ref.read(databaseProvider).removeRoomInvitation(invite.roomJid);
+  Future<void> declineInvite(GroupInvitation invite) async {
+    await accountHub.session(invite.account.id)?.contacts.declineInvite(invite);
   }
 
-  Future<AcceptInviteResult> acceptInvite(
-    RoomInvitation invite, {
+  Future<AcceptInviteResult?> acceptInvite(
+    GroupInvitation invite, {
     required String nick,
   }) async {
-    final xmpp = ref.read(xmppServiceProvider);
-    final failure = await xmpp.joinGroupChat(invite.roomJid, nick);
-    if (failure != null) {
-      return AcceptInviteResult.failed('$failure');
-    }
-    final db = ref.read(databaseProvider);
-    final features = await xmpp.queryRoomFeatures(invite.roomJid);
-    final encryptable = isPrivateAndNonAnonymous(features);
-    await xmpp.refreshRoomMembership(
-      invite.roomJid,
-      privateNonAnonymous: encryptable,
-      nonAnonymous: isNonAnonymousRoom(features),
-    );
-    await db.upsertChat(
-      invite.roomJid,
-      isGroup: true,
-      mucNick: nick,
-      title: invite.roomJid,
-      mucPrivateNonAnonymous: encryptable,
-    );
-    await xmpp.removeFromRosterIfPresent(invite.roomJid);
-    unawaited(
-      xmpp.publishConferenceBookmark(roomJid: invite.roomJid, nick: nick),
-    );
-    await db.removeRoomInvitation(invite.roomJid);
-    final accountId = accountHub.primarySession?.account.id;
-    final chatKey = accountId == null
-        ? invite.roomJid
-        : ChatRef(accountId: accountId, jid: invite.roomJid).key;
-    return AcceptInviteResult.joined(chatKey);
+    final owner = accountHub.session(invite.account.id);
+    if (owner == null) return null;
+    return owner.contacts.acceptInvite(invite, nick: nick);
   }
 }

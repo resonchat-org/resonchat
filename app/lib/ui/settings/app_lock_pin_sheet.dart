@@ -148,14 +148,12 @@ class _AppLockPinSheetState extends State<_AppLockPinSheet> {
                   ),
                   TextButton(
                     onPressed: _backspace,
-                    child: Text(l10n.appLockPinDelete),
+                    child: Text(l10n.deleteAction),
                   ),
                   const Spacer(),
                   FilledButton(
                     onPressed: _nextOrFinish,
-                    child: Text(
-                      _confirming ? l10n.appLockPinSave : l10n.appLockPinNext,
-                    ),
+                    child: Text(_confirming ? l10n.save : l10n.nextAction),
                   ),
                 ],
               ),

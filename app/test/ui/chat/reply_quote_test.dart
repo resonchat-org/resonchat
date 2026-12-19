@@ -3,10 +3,11 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/domain/messaging/security.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/ui/chat/reply_quote.dart';
 
-Message _msg({
+ChatMessage _msg({
   String sender = 'fkumffku@anoxinon.me',
   bool incoming = true,
   String body = '',
@@ -14,22 +15,19 @@ Message _msg({
   String replyBody = '',
   String replyAuthor = '',
   bool retracted = false,
-  String stanzaId = 's1',
+  String eventId = 's1',
 }) {
-  return Message(
-    id: 0,
-    chatJid: 'fkumffku@anoxinon.me',
+  return ChatMessage(
+    id: '0',
+    conversationId: 'fkumffku@anoxinon.me',
     sender: sender,
-    stanzaId: stanzaId,
-    roomStanzaId: '',
+    eventId: eventId,
+    serverId: '',
     body: body,
     timestamp: DateTime(2026, 10, 24, 11, 17),
-    encMode: 'NO',
+    security: const MessageSecurity.plaintext(),
     incoming: incoming,
-    readBy: '[]',
     sendStatus: 0,
-    markable: false,
-    isCarbon: false,
     deliveryError: '',
     retracted: retracted,
     retractedBy: '',
@@ -37,7 +35,7 @@ Message _msg({
     replyTo: replyTo,
     replyBody: replyBody,
     replyAuthor: replyAuthor,
-    forwardFromJid: '',
+    forwardFrom: '',
     forwardAuthor: '',
     forwardBody: '',
     forwardOriginId: '',
@@ -85,7 +83,7 @@ void main() {
         replyBody: '后量子测试收到',
         replyAuthor: 'fkumffku@anoxinon.me',
       );
-      final target = _msg(stanzaId: 'target', body: '999', incoming: false);
+      final target = _msg(eventId: 'target', body: '999', incoming: false);
       final reply = replyPresentation(
         message,
         quoted: target,
@@ -105,7 +103,7 @@ void main() {
         replyTo: 'target',
         replyBody: 'quoted',
       );
-      final target = _msg(stanzaId: 'target', body: 'quoted');
+      final target = _msg(eventId: 'target', body: 'quoted');
       final reply = replyPresentation(
         message,
         quoted: target,
@@ -125,7 +123,7 @@ void main() {
         replyBody: 'quoted',
       );
       final target = _msg(
-        stanzaId: 'target',
+        eventId: 'target',
         sender: 'room@muc.example/alice',
         body: 'quoted',
       );
@@ -163,7 +161,7 @@ void main() {
         replyTo: 'target',
         replyBody: 'my answer',
       );
-      final target = _msg(stanzaId: 'target', body: 'the original');
+      final target = _msg(eventId: 'target', body: 'the original');
       final reply = replyPresentation(
         message,
         quoted: target,

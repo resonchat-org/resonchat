@@ -12,8 +12,8 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
-import 'package:resonchat/domain/messages_service.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/protocols/xmpp/message_store.dart';
 
 void main() {
   late AppDatabase db;
@@ -118,7 +118,7 @@ void main() {
       // choice evaporate because of somebody else's delete.
       await seed('m1');
       await db.togglePinned('a@example.org', 'm1');
-      await MessagesService(db).markRetracted('a@example.org', 'm1');
+      await XmppMessageStore(db).markRetracted('a@example.org', 'm1');
       expect(await db.watchPinned('a@example.org').first, ['m1']);
     });
   });

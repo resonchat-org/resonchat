@@ -16,7 +16,7 @@ import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/l10n/connect_failure_label.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/xmpp/connect_failure.dart';
+import 'package:resonchat/protocols/xmpp/connection/connect_failure.dart';
 
 XmppError _socketError() =>
     SocketError(XmppSocketErrorEvent(Exception('connection refused')));

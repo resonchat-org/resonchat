@@ -1,0 +1,855 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'dart:typed_data';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:logging/logging.dart';
+import 'package:mime/mime.dart';
+import 'package:moxxmpp/moxxmpp.dart' show JID;
+
+import 'package:resonchat/account/session.dart';
+import 'package:resonchat/domain/account/connection_status.dart';
+import 'package:resonchat/domain/messaging/message_send_status.dart';
+import 'package:resonchat/domain/messaging/messaging_service.dart';
+import 'package:resonchat/l10n/generated/app_localizations.dart';
+import 'package:resonchat/l10n/track_label.dart';
+import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/protocols/xmpp/chat/reactions.dart';
+import 'package:resonchat/protocols/xmpp/chat/replies.dart';
+import 'package:resonchat/protocols/xmpp/chat/retraction.dart' as retraction;
+import 'package:resonchat/protocols/xmpp/chat/sticker_link.dart';
+import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
+import 'package:resonchat/protocols/xmpp/inbound/reaction_update.dart';
+import 'package:resonchat/protocols/xmpp/message_store.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/translate/chat_auto_translate.dart';
+import 'package:resonchat/translate/translatable_text.dart';
+import 'package:resonchat/translate/translation_engine.dart';
+import 'package:resonchat/translate/translation_prefs.dart';
+import 'package:resonchat/translate/translation_service.dart';
+
+typedef ConfirmPlaintextFn = Future<bool> Function({
+  required String contact,
+  required Track alternative,
+});
+
+/// Asks the user which track to use instead of one that cannot be used.
+/// Implemented by the page with `askTrackSubstitute` from track_dialogs.dart.
+typedef AskTrackSubstituteFn = Future<Track?> Function({
+  required TrackBlocked blocked,
+  required Track alternative,
+});
+
+/// The user-facing questions [ChatViewModel.resolveTrackForSend] may need
+/// answered. The page implements them (and must answer "no" once it is gone).
+class ChatTrackConfirm {
+  const ChatTrackConfirm({
+    required this.confirmPlaintext,
+    required this.askTrackSubstitute,
+  });
+
+  final ConfirmPlaintextFn confirmPlaintext;
+  final AskTrackSubstituteFn askTrackSubstitute;
+}
+
+/// Body that should go on the wire.
+class PreparedSend {
+  const PreparedSend(this.text, {this.failure});
+
+  final String text;
+
+  /// When set, the send stops and the queued row is marked failed.
+  final String? failure;
+}
+
+bool _neverDisposed() => false;
+
+class XmppSendOptions implements SendOptions {
+  const XmppSendOptions({
+    this.isGroup = false,
+    this.mucEncryptable = false,
+    this.mucPmNick,
+    this.isDisposed = _neverDisposed,
+    this.confirm,
+  });
+  final bool isGroup;
+  final bool mucEncryptable;
+  final String? mucPmNick;
+  final bool Function() isDisposed;
+  final ChatTrackConfirm? confirm;
+}
+
+class XmppMessaging implements MessagingService {
+  XmppMessaging(this.session, this.peerJid, this.options);
+  final XmppSendOptions options;
+  @override
+  Future<void> type(TypingState state) async {
+    if (!isGroup) await _xmpp.sendChatState(JID.fromString(peerJid), state);
+  }
+
+  @override
+  Future<List<ReactionGroup>> reactions(String targetId) async {
+    final me = _xmpp.myJid;
+    return me == null ? [] : reactionsFor(session.db, peerJid, targetId, me);
+  }
+
+  final XmppSession session;
+  final String peerJid;
+  bool get isGroup => options.isGroup;
+  bool get mucEncryptable => options.mucEncryptable;
+  final _log = Logger('XmppMessaging');
+  AppDatabase get _db => session.db;
+  XmppService get _xmpp => session.xmpp;
+  bool get _disposed => options.isDisposed();
+
+  @override
+  Future<void> markRead(DateTime at) => _db.markChatRead(peerJid, at: at);
+
+  /// Sends XEP-0333 displayed for the newest inbound message we can mark.
+  ///
+  /// A private non-anonymous room uses the room stanza-id (Conversations
+  /// `DisplayedManager.displayedMessage`). Other rooms send nothing. 1:1 uses
+  /// the origin id of the newest markable message.
+  @override
+  Future<void> sendDisplayedForLatest() async {
+    final chat = await session.db.getChat(peerJid);
+    if (chat?.isGroup == true) {
+      if (chat?.mucPrivateNonAnonymous != true) return;
+      final last = await session.db.lastIncomingWithRoomStanza(peerJid);
+      final id = last?.roomStanzaId ?? '';
+      if (id.isEmpty) return;
+      await session.xmpp.sendDisplayedMarker(
+        JID.fromString(peerJid),
+        id,
+        groupchat: true,
+      );
+      return;
+    }
+    final last = await session.db.lastIncomingMarkable(peerJid);
+    if (last == null || last.stanzaId.isEmpty) return;
+    await session.xmpp.sendDisplayedMarker(
+      JID.fromString(peerJid),
+      last.stanzaId,
+    );
+  }
+
+  /// Track resolution / plaintext confirm — shared by 1:1 and MUC.
+  ///
+  /// When the chosen track cannot be used, asks via [confirm] (e.g. PQ
+  /// unavailable → offer standard), never silently downgrades. Returns null
+  /// when the user declined or the view model is gone.
+  Future<Track?> resolveTrackForSend(Track track) async {
+    var chosen = track;
+    final xmpp = _xmpp;
+    final peerStr = peerJid;
+    final peer = JID.fromString(peerStr).toBare();
+
+    final confirm = options.confirm;
+    if (confirm == null) return null;
+    final TrackResolution resolution;
+    if (isGroup) {
+      if (!mucEncryptable) {
+        // Public / anonymous rooms: plaintext only.
+        resolution = const TrackResolution(track: Track.none, blocked: null);
+        chosen = Track.none;
+      } else {
+        resolution = await xmpp.resolveGroupchatTrack(
+          roomJid: peer.toString(),
+          requested: chosen,
+        );
+      }
+    } else if (chosen == Track.none) {
+      // Plaintext does not depend on what the peer publishes: there is no
+      // device list to read and nothing to encrypt. Asking the capability
+      // service here used to make a plaintext send wait on (and sometimes
+      // hang behind) a PEP lookup whenever the connection was down.
+      resolution = const TrackResolution(track: Track.none, blocked: null);
+    } else {
+      final caps = await xmpp.capabilitiesFor(peer);
+      resolution = resolveTrack(requested: chosen, capabilities: caps);
+    }
+
+    if (chosen == Track.none) {
+      final alternative =
+          resolution.alternative ??
+          (mucEncryptable || !isGroup ? Track.standard : Track.none);
+      if (_disposed) return null;
+      // Asked once per conversation, not once per message.
+      final db = _db;
+      final acknowledged = await db.plaintextAcknowledged(peerStr);
+      if (_disposed) return null;
+      if (!acknowledged) {
+        final agreed = await confirm.confirmPlaintext(
+          contact: peerStr,
+          alternative: alternative,
+        );
+        if (!agreed || _disposed) return null;
+        await db.acknowledgePlaintext(peerStr);
+      }
+    } else if (!resolution.canSend) {
+      // Refuse and explain. Nothing is sent here, and nothing is sent on
+      // another track without a separate decision from the user.
+      final alternative = resolution.alternative ?? Track.standard;
+      if (_disposed || resolution.blocked == null) return null;
+      final substituted = await confirm.askTrackSubstitute(
+        blocked: resolution.blocked!,
+        alternative: alternative,
+      );
+      if (substituted == null || _disposed) return null;
+      if (substituted == Track.none) {
+        // Deliberate downgrade to plaintext from the substitute dialog.
+        final agreed = await confirm.confirmPlaintext(
+          contact: peerStr,
+          alternative: Track.standard,
+        );
+        if (!agreed || _disposed) return null;
+      }
+      chosen = substituted;
+    }
+    return chosen;
+  }
+
+  @override
+  Future<ChatSendResult> sendText(
+    String body, {
+    required AppLocalizations l10n,
+    required void Function() onQueued,
+    ChatReplyTarget? reply,
+    String threadId = '',
+    String threadParent = '',
+  }) async {
+    final text = body.trim();
+    if (text.isEmpty || _disposed) return const ChatSendResult();
+    final track =
+        await _db.trackOverride(peerJid) ?? await appPrefs.globalTrack();
+    var chosen = track;
+    final xmpp = _xmpp;
+    final peerStr = peerJid;
+    final peer = JID.fromString(peerStr).toBare();
+    // Public / anonymous rooms: plaintext only (Conversations).
+    if (isGroup && !mucEncryptable) chosen = Track.none;
+
+    // Conversations nextCounterpart: MUC PM is type=chat to room/nick.
+    final pmNick = options.mucPmNick;
+    final mucPm = isGroup && pmNick != null && pmNick.isNotEmpty;
+    final sendTo = mucPm ? JID.fromString('$peerStr/$pmNick') : peer;
+    final messageType = mucPm ? 'chat' : (isGroup ? 'groupchat' : 'chat');
+    if (mucPm) chosen = Track.none;
+
+    // Queue the row *before* resolving the track.
+    //
+    // [resolveTrackForSend] reads the peer's PEP device list and probes a
+    // bundle per device, which on an account with a long history is tens of
+    // seconds. The message must not be invisible for that long, so the bubble
+    // goes up now carrying the track the composer is set to, and the
+    // resolution below either confirms it or rewrites it. The id is allocated
+    // first so the row and the stanza share one [stanzaId].
+    final stanzaId = xmpp.allocateStanzaId();
+    await XmppMessageStore(_db).insertMessage(
+      MessagesCompanion(
+        chatJid: Value(peerStr),
+        sender: const Value('me'),
+        stanzaId: Value(stanzaId),
+        body: Value(text),
+        timestamp: Value(DateTime.now()),
+        encMode: Value(EncModeToken.forOutgoing(chosen).wire),
+        incoming: const Value(false),
+        sendStatus: const Value(MessageSendStatus.waiting),
+        replyTo: Value(reply?.id ?? ''),
+        replyBody: Value(reply?.body ?? ''),
+        replyAuthor: Value(reply?.author ?? ''),
+        threadId: Value(threadId),
+        threadParent: Value(threadParent),
+      ),
+    );
+    if (_disposed) {
+      // The page is gone, so the send below would be abandoned anyway
+      // ([resolveTrackForSend] answers "cancelled" once disposed). Leaving the
+      // placeholder behind would park a message on the clock forever.
+      await _db.deleteOutgoingByStanzaId(peerStr, stanzaId);
+      return const ChatSendResult();
+    }
+
+    // The row is local, so the composer may take the next message: holding the
+    // re-entrancy guard across the whole resolution is what made a second send
+    // wait on the first one's round-trips.
+    onQueued();
+
+    // Only now the part that may need the network, and may need to ask.
+    final Track? resolved;
+    try {
+      resolved = await resolveTrackForSend(chosen);
+    } catch (e, st) {
+      // A lookup that throws must not strand the placeholder row on the clock.
+      // The composer has already been cleared, so the visible failure belongs
+      // to the bubble.
+      _log.warning('resolving a track for $peerStr failed', e, st);
+      return _failQueued(peerStr, stanzaId, xmpp, l10n);
+    }
+    if (resolved == null) {
+      // Cancelled at a track dialog. The row was only ever a placeholder, so
+      // drop it: a message the user chose not to send must not linger as a
+      // failed bubble.
+      await _db.deleteOutgoingByStanzaId(peerStr, stanzaId);
+      return const ChatSendResult();
+    }
+
+    final SendOutcome outcome;
+    try {
+      if (resolved != chosen) {
+        chosen = resolved;
+        await _db.updateEncMode(
+          peerStr,
+          stanzaId,
+          EncModeToken.forOutgoing(chosen).wire,
+        );
+      }
+
+      final prepared = await _prepareAutoTranslate(
+        chatJid: peerStr,
+        stanzaId: stanzaId,
+        text: text,
+        l10n: l10n,
+      );
+      if (prepared.failure != null) {
+        return await _failQueued(
+          peerStr,
+          stanzaId,
+          xmpp,
+          l10n,
+          reason: prepared.failure,
+        );
+      }
+
+      outcome = reply == null
+          ? await xmpp.sendOnTrack(
+              sendTo,
+              prepared.text,
+              track: chosen,
+              messageType: messageType,
+              originId: stanzaId,
+              threadId: threadId.isEmpty ? null : threadId,
+              threadParent: threadParent.isEmpty ? null : threadParent,
+            )
+          : await sendReply(
+              xmpp,
+              to: sendTo,
+              body: prepared.text,
+              targetId: reply.id,
+              track: chosen,
+              quoteBody: reply.body,
+              messageType: messageType,
+              originId: stanzaId,
+              threadId: threadId.isEmpty ? null : threadId,
+              threadParent: threadParent.isEmpty ? null : threadParent,
+            );
+    } catch (e, st) {
+      // Sending while the socket is down can throw (or the connection can be
+      // torn down between the row insert and the write). Keeping the row as
+      // `waiting` would show a clock forever with nothing left to move it, so
+      // record an actionable failure instead.
+      _log.warning('sending to $peerStr failed', e, st);
+      return _failQueued(peerStr, stanzaId, xmpp, l10n);
+    }
+    if (!outcome.sent) {
+      final reason =
+          outcome.blocked?.localizedTitle(l10n) ?? l10n.unknownReason;
+      await _db.updateSendStatus(
+        peerStr,
+        stanzaId,
+        MessageSendStatus.sendFailed,
+        deliveryError: reason,
+      );
+      return ChatSendResult(
+        queued: true,
+        sent: outcome.sent,
+        failureReason: reason,
+      );
+    }
+
+    // Accepted onto the socket — one tick until 0184 / MUC reflection.
+    await _db.updateSendStatus(peerStr, stanzaId, MessageSendStatus.send);
+    return ChatSendResult(queued: true, sent: outcome.sent);
+  }
+
+  /// Marks the already-inserted placeholder as failed after an exception.
+  ///
+  /// The row exists, so [ChatSendResult.queued] stays true: the page must not
+  /// put the text back into the composer on top of the failed bubble.
+  Future<ChatSendResult> _failQueued(
+    String peerStr,
+    String stanzaId,
+    XmppService xmpp,
+    AppLocalizations l10n, {
+    String? reason,
+  }) async {
+    final why =
+        reason ??
+        (xmpp.state == ConnectionStatus.connected
+            ? l10n.unknownReason
+            : l10n.notConnectedTryAgain);
+    await _db.updateSendStatus(
+      peerStr,
+      stanzaId,
+      MessageSendStatus.sendFailed,
+      deliveryError: why,
+    );
+    return ChatSendResult(queued: true, failureReason: why);
+  }
+
+  /// Applies the conversation's auto-translate setting.
+  ///
+  /// When it is on, the queued body becomes the translation and the typed
+  /// text is stored locally so the bubble can show it underneath. The stanza
+  /// carries only the translation. A translation that does not complete
+  /// fails the send.
+  Future<PreparedSend> _prepareAutoTranslate({
+    required String chatJid,
+    required String stanzaId,
+    required String text,
+    required AppLocalizations l10n,
+  }) async {
+    final lang = await _db.chatAutoTranslate(chatJid);
+    final setting = ChatAutoTranslate(lang: lang);
+    if (setting.isOff || !isTranslatableText(text)) {
+      return PreparedSend(text);
+    }
+    final prefs = await TranslationPrefs.load();
+    if (!translationService.isConfigured(prefs)) {
+      return PreparedSend(text, failure: l10n.translationNotConfigured);
+    }
+    try {
+      final result = await translationService.translateTo(
+        text,
+        prefs: prefs,
+        targetLang: setting.lang!,
+      );
+      await _db.updateOutgoingBody(chatJid, stanzaId, result.text);
+      await _db.replaceMessageTranslations(
+        chatJid: chatJid,
+        stanzaId: stanzaId,
+        rows: [
+          (
+            lang: kLocalOriginalLang,
+            body: text,
+            sourceLang: languageTag(result.detectedSource) ?? '',
+            engine: prefs.engine.stored,
+          ),
+        ],
+      );
+      return PreparedSend(result.text);
+    } catch (e, st) {
+      _log.warning('auto-translate for $chatJid failed', e, st);
+      return PreparedSend(text, failure: l10n.translationFailed('$e'));
+    }
+  }
+
+  /// Adds or withdraws [emoji] on the message addressed by [targetId].
+  ///
+  /// Withdrawing sends an *empty* set, not a set without that emoji: XEP-0444
+  /// broadcasts are complete lists, so anything else leaves the withdrawn row
+  /// on the sender's device forever.
+  ///
+  /// Optimistic in both directions, and rolled back if the send fails — a chip
+  /// that appears a second late feels broken, and one that stays after a
+  /// failure is a lie. Returns false when the send failed (and was rolled
+  /// back).
+  @override
+  Future<bool> toggleReaction(String targetId, String emoji) async {
+    final db = session.db;
+    final xmpp = session.xmpp;
+    final myJid = xmpp.myJid;
+    if (myJid == null || targetId.isEmpty) return true;
+    // Captured now: the page (and with it this view model) may be gone before
+    // the send returns, and the chips elsewhere should still refresh.
+    void bump() => session.invalidate(SessionUpdate.reactions);
+
+    final before = await reactionsFor(db, peerJid, targetId, myJid);
+    final mine = before.where((g) => g.mine).toList();
+    final next = <String>{for (final g in mine) g.emoji};
+    if (next.remove(emoji)) {
+      // withdrawing
+    } else {
+      next.add(emoji);
+    }
+
+    await session.messages.storeReaction(
+      peerJid,
+      ReactionUpdate(targetId: targetId, reactor: myJid, emojis: next.toList()),
+    );
+    bump();
+
+    final sent = await sendReaction(
+      xmpp,
+      to: JID.fromString(peerJid).toBare(),
+      targetId: targetId,
+      emojis: next.toList(),
+    );
+    if (sent) return true;
+
+    // Put the chips back exactly as they were. Re-sending the whole previous
+    // set rather than just undoing this one emoji keeps the local state equal
+    // to what the last successful broadcast said.
+    final previous = <String>{for (final g in mine) g.emoji};
+    await session.messages.storeReaction(
+      peerJid,
+      ReactionUpdate(
+        targetId: targetId,
+        reactor: myJid,
+        emojis: previous.toList(),
+      ),
+    );
+    bump();
+    return false;
+  }
+
+  /// Retracts [targetId], then applies it locally.
+  ///
+  /// Our own messages go out as XEP-0424. In a group, a moderator retracts
+  /// someone else's message with XEP-0425: an IQ to the room, addressed by
+  /// the room stanza-id. The local copy is updated only after the send
+  /// succeeded.
+  ///
+  /// [targetId] is the id we stored (origin-id).
+  @override
+  Future<bool> retractMessage(String targetId) async {
+    final chat = await session.db.getChat(peerJid);
+    final row = await session.db.messageWithStanzaId(peerJid, targetId);
+    if (row == null) return false;
+    final group = chat?.isGroup ?? false;
+    final xmpp = session.xmpp;
+    if (row.incoming) {
+      if (!group || row.roomStanzaId.isEmpty) return false;
+      if (!await xmpp.canModerate(peerJid)) return false;
+      final sent = await xmpp.moderateMessage(
+        JID.fromString(peerJid).toBare(),
+        stanzaId: row.roomStanzaId,
+      );
+      if (!sent) return false;
+      final nick = chat?.mucNick ?? '';
+      await session.messages.markRetracted(
+        peerJid,
+        targetId,
+        by: nick.isEmpty ? null : nick,
+      );
+      return true;
+    }
+    // A group retraction that names the origin-id does not match the message
+    // other clients have. They show the notice and leave the message in place.
+    if (group && row.roomStanzaId.isEmpty) return false;
+    final wireId = group ? row.roomStanzaId : targetId;
+    final sent = await retraction.retractMessage(
+      xmpp,
+      chatJid: peerJid,
+      targetId: wireId,
+      groupchat: group,
+    );
+    if (!sent) return false;
+    await session.messages.markRetracted(peerJid, targetId);
+    return true;
+  }
+
+  /// Sends a correction for [targetId] and stores it.
+  ///
+  /// Sent on the conversation's current track, like any other message: a
+  /// correction of an encrypted message must not travel in the clear, or the
+  /// server learns the corrected text. Returns null on success, otherwise the
+  /// reason it was not corrected.
+  @override
+  Future<String?> submitCorrection(
+    String targetId,
+    String body, {
+    required AppLocalizations l10n,
+  }) async {
+    final outcome = await session.xmpp.correctMessage(
+      JID.fromString(peerJid).toBare(),
+      targetId: targetId,
+      body: body,
+    );
+    if (!outcome.sent) {
+      return outcome.blocked?.localizedTitle(l10n) ?? l10n.unknownReason;
+    }
+    await session.messages.applyCorrection(
+      chatJid: peerJid,
+      targetId: targetId,
+      body: body,
+      encMode: EncModeToken.forOutgoing(outcome.track).wire,
+    );
+    return null;
+  }
+
+  @override
+  Future<bool> isUploadAvailable() => _xmpp.httpFiles.isAvailable();
+
+  /// Uploads and sends [bytes] already chosen by the page's file picker.
+  @override
+  Future<ChatAttachResult> sendAttachmentBytes(
+    List<int> bytes, {
+    required String fileName,
+    required UploadProgress progress,
+    required AppLocalizations l10n,
+    String? mimeOverride,
+  }) async {
+    final xmpp = _xmpp;
+    final peerStr = peerJid;
+
+    final plainRoom = isGroup && !mucEncryptable;
+
+    String? placedId;
+    try {
+      final track = plainRoom
+          ? Track.none
+          : await _db.trackOverride(peerJid) ?? await appPrefs.globalTrack();
+      // Same resolve / substitute dialog as text (incl. MUC PQ → standard).
+      final outcomeTrack = await resolveTrackForSend(
+        plainRoom ? Track.none : track,
+      );
+      if (outcomeTrack == null) return const ChatAttachResult();
+
+      final data = Uint8List.fromList(bytes);
+      final name = fileName.split(RegExp(r'[/\\]')).last;
+      final fileLabel = name.isEmpty ? 'file' : name;
+      final mime =
+          mimeOverride ??
+          lookupMimeType(fileName) ??
+          'application/octet-stream';
+      final cached = await xmpp.httpFiles.cacheLocalBytes(
+        data,
+        preferredName: fileLabel,
+      );
+      final pmNick = options.mucPmNick;
+      final mucPm = isGroup && pmNick != null && pmNick.isNotEmpty;
+      final sendTo = mucPm
+          ? JID.fromString('$peerStr/$pmNick')
+          : JID.fromString(peerStr);
+      final fileTrack = mucPm ? Track.none : outcomeTrack;
+      final messageType = mucPm ? 'chat' : (isGroup ? 'groupchat' : 'chat');
+
+      // The bubble exists before the PUT so progress can be drawn on it.
+      final stanzaId = xmpp.allocateStanzaId();
+      await XmppMessageStore(_db).insertMessage(
+        MessagesCompanion(
+          chatJid: Value(peerStr),
+          sender: const Value('me'),
+          stanzaId: Value(stanzaId),
+          body: Value(fileLabel),
+          timestamp: Value(DateTime.now()),
+          encMode: Value(EncModeToken.forOutgoing(fileTrack).wire),
+          incoming: const Value(false),
+          sendStatus: const Value(MessageSendStatus.waiting),
+          mediaMime: Value(mime),
+          mediaName: Value(fileLabel),
+          localPath: Value(cached.path),
+        ),
+      );
+      placedId = stanzaId;
+      var lastPercent = -1;
+      progress(stanzaId, 0, data.length);
+
+      final uploaded = await xmpp.httpFiles.uploadBytes(
+        data,
+        fileName: fileName,
+        encrypt: outcomeTrack != Track.none,
+        mimeOverride: mimeOverride,
+        onProgress: (sent, total) {
+          final percent = total <= 0 ? 0 : sent * 100 ~/ total;
+          if (percent == lastPercent) return;
+          lastPercent = percent;
+          progress(stanzaId, sent, total);
+        },
+      );
+      await _db.updateOutgoingFileUrl(
+        peerStr,
+        stanzaId,
+        body: uploaded.shareUrl,
+        mediaUrl: uploaded.shareUrl,
+      );
+
+      final outcome = await xmpp.sendOnTrack(
+        sendTo,
+        uploaded.shareUrl,
+        track: fileTrack,
+        oobUrl: uploaded.shareUrl,
+        messageType: messageType,
+        originId: stanzaId,
+      );
+      if (!outcome.sent) {
+        final reason =
+            outcome.blocked?.localizedTitle(l10n) ?? l10n.unknownReason;
+        await _db.updateSendStatus(
+          peerStr,
+          stanzaId,
+          MessageSendStatus.sendFailed,
+          deliveryError: reason,
+        );
+        return ChatAttachResult(queued: true, failureReason: reason);
+      }
+
+      await _db.updateSendStatus(peerStr, stanzaId, MessageSendStatus.send);
+      return const ChatAttachResult(sent: true, queued: true);
+    } catch (e) {
+      final id = placedId;
+      if (id != null) {
+        await _db.updateSendStatus(
+          peerStr,
+          id,
+          MessageSendStatus.sendFailed,
+          deliveryError: '$e',
+        );
+      }
+      return ChatAttachResult(queued: id != null, error: '$e');
+    } finally {
+      final id = placedId;
+      if (id != null) {
+        progress(id, 0, 0);
+      }
+    }
+  }
+
+  /// Sends a saved sticker on the current track.
+  ///
+  /// The link stored for that track is sent as-is when it is still inside
+  /// 30 days. An empty link, or one older than that, is uploaded first and
+  /// written back. The other two tracks are not touched.
+  @override
+  Future<ChatAttachResult> sendSticker(
+    SavedSticker sticker, {
+
+    required AppLocalizations l10n,
+  }) async {
+    final xmpp = _xmpp;
+    final peerStr = peerJid;
+
+    final plainRoom = isGroup && !mucEncryptable;
+
+    try {
+      final track = plainRoom
+          ? Track.none
+          : await _db.trackOverride(peerJid) ?? await appPrefs.globalTrack();
+      final outcomeTrack = await resolveTrackForSend(
+        plainRoom ? Track.none : track,
+      );
+      if (outcomeTrack == null) return const ChatAttachResult();
+
+      final pmNick = options.mucPmNick;
+      final mucPm = isGroup && pmNick != null && pmNick.isNotEmpty;
+      final fileTrack = mucPm ? Track.none : outcomeTrack;
+      final kind = switch (fileTrack) {
+        Track.none => StickerSendKind.plain,
+        Track.standard => StickerSendKind.omemo,
+        Track.pq => StickerSendKind.pq,
+      };
+      final fresh = await _db.stickerById(sticker.id);
+      if (fresh == null) return const ChatAttachResult();
+
+      final slot = switch (kind) {
+        StickerSendKind.plain => (
+          url: fresh.plainUrl,
+          at: fresh.plainUploadedAt,
+        ),
+        StickerSendKind.omemo => (
+          url: fresh.omemoUrl,
+          at: fresh.omemoUploadedAt,
+        ),
+        StickerSendKind.pq => (url: fresh.pqUrl, at: fresh.pqUploadedAt),
+      };
+      final now = DateTime.now();
+      late final String shareUrl;
+      late final String mime;
+      late final String fileName;
+      if (stickerLinkUsable(
+        url: slot.url,
+        uploadedAt: slot.at,
+        kind: kind,
+        now: now,
+      )) {
+        shareUrl = slot.url.trim();
+        mime = fresh.mime;
+        fileName = stickerUploadName(fresh.id, fresh.mime);
+      } else {
+        if (!await xmpp.httpFiles.isAvailable()) {
+          return const ChatAttachResult(uploadUnavailable: true);
+        }
+        final uploaded = await xmpp.httpFiles.uploadBytes(
+          fresh.image,
+          fileName: stickerUploadName(fresh.id, fresh.mime),
+          encrypt: fileTrack != Track.none,
+          mimeOverride: fresh.mime,
+        );
+        shareUrl = uploaded.shareUrl;
+        mime = uploaded.mime;
+        fileName = uploaded.fileName;
+        final uploadedAt = DateTime.now();
+        if (stickerLinkUsable(
+          url: shareUrl,
+          uploadedAt: uploadedAt,
+          kind: kind,
+          now: uploadedAt,
+        )) {
+          await _db.rememberStickerLink(
+            id: fresh.id,
+            kind: kind,
+            url: shareUrl,
+            uploadedAt: uploadedAt,
+          );
+        }
+      }
+
+      final cached = await xmpp.httpFiles.cacheLocalBytes(
+        fresh.image,
+        preferredName: fileName,
+      );
+      final sendTo = mucPm
+          ? JID.fromString('$peerStr/$pmNick')
+          : JID.fromString(peerStr);
+      final messageType = mucPm ? 'chat' : (isGroup ? 'groupchat' : 'chat');
+      final stanzaId = xmpp.allocateStanzaId();
+      await XmppMessageStore(_db).insertMessage(
+        MessagesCompanion(
+          chatJid: Value(peerStr),
+          sender: const Value('me'),
+          stanzaId: Value(stanzaId),
+          body: Value(shareUrl),
+          timestamp: Value(DateTime.now()),
+          encMode: Value(EncModeToken.forOutgoing(fileTrack).wire),
+          incoming: const Value(false),
+          sendStatus: const Value(MessageSendStatus.waiting),
+          mediaUrl: Value(shareUrl),
+          mediaMime: Value(mime),
+          mediaName: Value(fileName),
+          localPath: Value(cached.path),
+        ),
+      );
+
+      final outcome = await xmpp.sendOnTrack(
+        sendTo,
+        shareUrl,
+        track: fileTrack,
+        oobUrl: shareUrl,
+        messageType: messageType,
+        originId: stanzaId,
+      );
+      if (!outcome.sent) {
+        final reason =
+            outcome.blocked?.localizedTitle(l10n) ?? l10n.unknownReason;
+        await _db.updateSendStatus(
+          peerStr,
+          stanzaId,
+          MessageSendStatus.sendFailed,
+          deliveryError: reason,
+        );
+        return ChatAttachResult(queued: true, failureReason: reason);
+      }
+
+      await _db.updateSendStatus(peerStr, stanzaId, MessageSendStatus.send);
+      return const ChatAttachResult(sent: true, queued: true);
+    } catch (e) {
+      return ChatAttachResult(error: '$e');
+    }
+  }
+}

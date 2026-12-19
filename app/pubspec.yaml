@@ -1,5 +1,5 @@
 name: resonchat
-description: Flutter XMPP client with dual-track OMEMO (standard + post-quantum).
+description: Flutter messaging client for XMPP and Matrix.
 publish_to: none
 version: 0.0.6+6
 
@@ -13,6 +13,9 @@ dependencies:
     sdk: flutter
   intl: any
 
+  matrix:
+    path: ../vendor/matrix-dart-sdk
+  flutter_vodozemac: ^0.10.0
   moxxmpp:
     path: ../vendor/moxxmpp
   omemo_dart:

@@ -1,8 +1,9 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
 import 'package:test/test.dart';
 
-import 'package:resonchat/xmpp/notify_policy.dart';
+import 'package:resonchat/domain/conversation/notify_policy.dart';
 
 void main() {
   const alice = NotifyIdentity(jid: 'alice@example.org/phone');
@@ -13,18 +14,13 @@ void main() {
   const zoe = NotifyIdentity(jid: 'zoe@example.org/phone', nickname: 'zoe');
   const zoeNoNick = NotifyIdentity(jid: 'zoe@example.org/phone');
 
-  /// Every combination of the boolean inputs.
-  ///
-  /// Bit 4 is `pinned`, so `sweep(bits | 4)` is the same message with the
-  /// conversation pinned and nothing else changed. Bit 512 clears
-  /// `alwaysNotify` (highlight-only).
   NotifyPolicy sweep(int bits, {String body = 'see you soon'}) => NotifyPolicy(
     sender: roomAlice,
     me: zoe,
     body: body,
     muted: (bits & 1) != 0,
     archived: (bits & 2) != 0,
-    pinned: (bits & 4) != 0,
+    exceptSender: (bits & 4) != 0,
     isGroup: (bits & 8) != 0,
     carbon: (bits & 16) != 0,
     undecryptable: (bits & 32) != 0,
@@ -42,25 +38,18 @@ void main() {
           final p = sweep(bits, body: body);
           final reason = 'flags=$bits, body="$body"';
           final d = decide(p);
-          final request = notificationFor(p, chatJid: 'room@example.org');
           final unread = !p.blocked && !p.carbon && !p.reading && !p.archived;
           final highlight =
               p.isGroup && body.startsWith('zoe') && !p.undecryptable;
           final post =
               unread &&
-              !p.muted &&
+              (!p.muted || p.exceptSender) &&
               !p.appInForeground &&
-              (p.alwaysNotify || highlight);
-          final preview = post && !p.undecryptable;
+              (p.alwaysNotify || highlight || p.exceptSender);
+          expect(d.countsAsUnread, unread, reason: reason);
           expect(
-            (d.countsAsUnread, d.post, d.sound, d.banner, d.includePreview),
-            (unread, post, post, post, preview),
-            reason: reason,
-          );
-          expect(request != null, post, reason: reason);
-          expect(
-            request?.preview,
-            preview ? previewText(p) : null,
+            d.notificationBody,
+            post ? previewText(p) : null,
             reason: reason,
           );
           if (p.blocked || p.carbon || p.undecryptable || body.trim().isEmpty) {
@@ -71,12 +60,15 @@ void main() {
             NotifyPolicy(carbon: true) => NotifyReason.carbon,
             NotifyPolicy(reading: true) => NotifyReason.readingThisConversation,
             NotifyPolicy(archived: true) => NotifyReason.archived,
-            NotifyPolicy(muted: true) => NotifyReason.muted,
-            NotifyPolicy(alwaysNotify: false) when !highlight =>
+            NotifyPolicy(muted: true, exceptSender: false) =>
+              NotifyReason.muted,
+            NotifyPolicy(alwaysNotify: false, exceptSender: false)
+                when !highlight =>
               NotifyReason.notHighlighted,
             NotifyPolicy(appInForeground: true) => NotifyReason.appInForeground,
             NotifyPolicy(undecryptable: true) => NotifyReason.undecryptable,
-            NotifyPolicy(alwaysNotify: false) => NotifyReason.highlighted,
+            NotifyPolicy(alwaysNotify: false) when highlight =>
+              NotifyReason.highlighted,
             _ => NotifyReason.incoming,
           };
           expect(d.reason, expectedReason, reason: reason);
@@ -93,7 +85,7 @@ void main() {
       privateMessage: true,
       alwaysNotify: false,
     );
-    expect(decide(p).alerts, isTrue);
+    expect(decide(p).notificationBody, isNotNull);
     expect(decide(p).reason, NotifyReason.highlighted);
   });
 
@@ -118,7 +110,7 @@ void main() {
     },
   );
 
-  test('notification carries the conversation and a single line with sender in groups', () {
+  test('a notification uses one line and includes the group sender', () {
     for (final (sender, group, line) in [
       (roomAlice, true, 'alice: a b'),
       (alice, true, 'alice: a b'),
@@ -130,10 +122,7 @@ void main() {
         isGroup: group,
         body: ' a\n b ',
       );
-      final request = notificationFor(p, chatJid: 'chat')!;
-      expect(request.sender, sender);
-      expect(request.chatJid, 'chat');
-      expect(request.preview, line);
+      expect(decide(p).notificationBody, line);
     }
     final capped = previewText(
       NotifyPolicy(sender: roomAlice, me: zoe, isGroup: true, body: 'x' * 80),
@@ -162,7 +151,7 @@ void main() {
           exceptSender: true,
         ),
       );
-      expect(d.alerts, isTrue);
+      expect(d.notificationBody, isNotNull);
       expect(d.reason, NotifyReason.incoming);
     });
 
@@ -177,7 +166,7 @@ void main() {
           exceptSender: true,
         ),
       );
-      expect(d.alerts, isTrue);
+      expect(d.notificationBody, isNotNull);
       expect(d.reason, NotifyReason.incoming);
     });
 
@@ -194,7 +183,7 @@ void main() {
         ),
       );
       expect(d.reason, NotifyReason.blocked);
-      expect(d.alerts, isFalse);
+      expect(d.notificationBody, isNull);
     });
   });
 }

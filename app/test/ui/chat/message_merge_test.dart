@@ -3,30 +3,28 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/domain/messaging/security.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/ui/chat/message_merge.dart';
 import 'package:resonchat/ui/chat/quoted_transcript.dart';
 
-Message _msg({
+ChatMessage _msg({
   required String sender,
   required DateTime time,
   bool incoming = true,
   bool retracted = false,
 }) {
-  return Message(
-    id: 0,
-    chatJid: 'room@muc.example',
+  return ChatMessage(
+    id: '0',
+    conversationId: 'room@muc.example',
     sender: sender,
-    stanzaId: 's-${time.millisecondsSinceEpoch}',
-    roomStanzaId: '',
+    eventId: 's-${time.millisecondsSinceEpoch}',
+    serverId: '',
     body: 'hi',
     timestamp: time,
-    encMode: 'NO',
+    security: const MessageSecurity.plaintext(),
     incoming: incoming,
-    readBy: '[]',
     sendStatus: 0,
-    markable: false,
-    isCarbon: false,
     deliveryError: '',
     retracted: retracted,
     retractedBy: '',
@@ -34,7 +32,7 @@ Message _msg({
     replyTo: '',
     replyBody: '',
     replyAuthor: '',
-    forwardFromJid: '',
+    forwardFrom: '',
     forwardAuthor: '',
     forwardBody: '',
     forwardOriginId: '',

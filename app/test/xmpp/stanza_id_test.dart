@@ -4,7 +4,7 @@
 import 'package:moxxmpp/moxxmpp.dart' show JID, StanzaId;
 import 'package:test/test.dart';
 
-import 'package:resonchat/xmpp/stanza_id.dart';
+import 'package:resonchat/protocols/xmpp/chat/stanza_id.dart';
 
 void main() {
   const room = 'room@conference.example';

@@ -10,13 +10,11 @@
   "appLockPinHint": "Use digits 0–9 and A–F — the same 16 cells as the 2048 board, top-left to bottom-right.",
   "appLockPinInvalid": "PIN must be 4–16 characters of 0–9 and A–F.",
   "appLockPinMismatch": "PINs do not match. Try again.",
-  "appLockPinNext": "Next",
-  "appLockPinSave": "Save",
-  "appLockPinDelete": "Delete",
+  "nextAction": "Next",
+  "deleteAction": "Delete",
   "game2048Score": "SCORE",
   "game2048Best": "BEST",
   "game2048Hint": "Join the numbers and get to the 2048 tile!",
-  "game2048TryAgain": "Try again",
   "interface": "Interface",
   "themeColor": "Theme colour",
   "themeColorSummary": "Material You or a fixed colour",
@@ -25,11 +23,11 @@
   "themeColorFixed": "Fixed colour",
   "connection": "Connection",
   "socks5Proxy": "SOCKS5 proxy",
-  "socks5ProxySummary": "Send all XMPP and HTTP traffic through a local SOCKS5 proxy",
+  "socks5ProxySummary": "Use one proxy for XMPP, Matrix and other HTTP requests",
   "socks5ProxyHost": "Proxy host",
   "socks5ProxyPort": "Proxy port",
   "socks5ProxyPortHint": "Default 7890; Tor is often 9050",
-  "socks5ProxyApplied": "Proxy updated. Reconnect for XMPP to use the new setting.",
+  "socks5ProxyApplied": "Proxy settings saved. Connections switch automatically.",
   "socks5ProxyInvalidPort": "Enter a port between 1 and 65535",
   "socks5ProxyInvalidHost": "Enter a proxy host (IP or hostname)",
   "ignoreBatteryOptimizations": "Ignore battery optimizations",
@@ -37,7 +35,6 @@
   "ignoreBatteryOptimizationsAlready": "Battery optimizations are already ignored for ResonChat",
   "ignoreBatteryOptimizationsDialogTitle": "Battery optimizations are on",
   "ignoreBatteryOptimizationsDialogBody": "Android may suspend ResonChat when it is in the background, which drops XMPP connections. Allow unrestricted background use so accounts stay connected.",
-  "ignoreBatteryOptimizationsDialogNext": "Next",
   "translation": "Message translation",
   "translationSummary": "Translate chat messages via LibreTranslate, DeepL, or Offline Translator on Android (target follows UI language)",
   "translationEngine": "Engine",
@@ -73,7 +70,7 @@
     }
   },
   "translate": "Translate",
-  "manageAccounts": "Accounts",
+  "accounts": "Accounts",
   "addAccount": "Add account",
   "noAccountsYet": "No accounts yet",
   "accountDisabled": "Disabled",
@@ -114,7 +111,6 @@
   "deliveryReceipts": "Delivery receipts",
   "deliveryReceiptsSummary": "When enabled, contacts see when their messages have been delivered to this device",
   "messageReaders": "Read",
-  "messageUnreaders": "Unread",
   "readReceipts": "Read receipts",
   "readReceiptsSummary": "When enabled, contacts see when you have read their messages",
   "typingNotifications": "Typing notifications",
@@ -122,16 +118,16 @@
   "automaticMessageDeletion": "Automatic message deletion",
   "automaticMessageDeletionSummary": "Deletes old messages on this device only",
   "automaticMessageDeletionUntilClosed": "Until closed",
-  "automaticMessageDeletionOneDay": "1 day",
-  "automaticMessageDeletionOneWeek": "1 week",
-  "automaticMessageDeletionOneMonth": "1 month",
+  "durationOneDay": "1 day",
+  "durationOneWeek": "1 week",
+  "durationOneMonth": "1 month",
   "automaticMessageDeletionThreeMonths": "3 months",
-  "automaticMessageDeletionSixMonths": "6 months",
-  "automaticMessageDeletionOneYear": "1 year",
+  "durationSixMonths": "6 months",
+  "durationOneYear": "1 year",
   "automaticMessageDeletionNever": "Never",
   "saveFile": "Save file",
-  "fileSavedToPublic": "Saved to {path}",
-  "@fileSavedToPublic": {
+  "savedToPath": "Saved to {path}",
+  "@savedToPath": {
     "placeholders": {
       "path": { "type": "String" }
     }
@@ -147,7 +143,6 @@
   "languageEnglish": "English",
   "languageChineseSimplified": "简体中文",
   "statusConnected": "Connected",
-  "statusConnecting": "Connecting…",
   "statusDisconnected": "Not connected",
   "presenceStatus": "Status",
   "presenceOnline": "Online",
@@ -162,9 +157,90 @@
       "when": { "type": "String" }
     }
   },
-  "aboutBody": "ResonChat — a dual-track OMEMO client for XMPP.\nLicensed AGPL-3.0-or-later.\n\nIndependent project. Not affiliated with, endorsed by, or derived from any other messaging product.\n\nThe post-quantum track is a custom extension and has not been independently audited. Use at your own risk.",
-  "jid": "JID",
+  "aboutBody": "ResonChat — a messaging client for XMPP and Matrix.\nLicensed AGPL-3.0-or-later.\n\nIndependent project. Not affiliated with, endorsed by, or derived from any other messaging product.\n\nThe post-quantum track is a custom extension and has not been independently audited. Use at your own risk.",
+  "jid": "XMPP address (JID)",
   "password": "Password",
+  "protocolXmpp": "XMPP",
+  "protocolMatrix": "Matrix",
+  "matrixUserId": "Matrix user ID",
+  "matrixIdHint": "@alice:example.org",
+  "matrixInvalidId": "Enter your full Matrix ID, for example @alice:example.org.",
+  "matrixDiscoveryFailed": "Could not find a Matrix server. Check the domain in your user ID or enter the HTTPS server address.",
+  "matrixPasswordUnsupported": "This Matrix server does not offer password login.",
+  "matrixLoginRejected": "The server refused sign-in. Check your Matrix user ID and password.",
+  "matrixLoginLimited": "Too many login attempts. Try again later.",
+  "matrixLoginFailed": "The Matrix login request failed. Check the server address and try again.",
+  "matrixWrongAccount": "The server returned a different Matrix user ID. Check the exact spelling and domain.",
+  "matrixDeviceFailed": "Could not initialize Matrix encryption on this device.",
+  "matrixSessionFailed": "Could not initialize the local Matrix session. Check device storage and try again.",
+  "matrixSyncFailed": "Signed in, but Matrix could not complete the first sync.",
+  "matrixHostHint": "Leave blank to discover the server from your Matrix ID. Use HTTPS for a custom server.",
+  "matrixInvalidHost": "Enter a valid HTTPS server address or leave it blank.",
+  "matrixAddress": "Matrix user or room",
+  "matrixAddressHint": "@alice:example.org or #room:example.org",
+  "matrixInvalidAddress": "Enter a Matrix user ID, room ID or room alias.",
+  "continueAction": "Continue",
+  "confirmAction": "Confirm",
+  "matrixCreateGroup": "Create encrypted group",
+  "matrixActionFailed": "Action failed. Check the server, permissions and credentials.",
+  "accountSwitchFailed": "Could not change the account status. Try again.",
+  "matrixSyncRetry": "Sync failed. Retrying…",
+  "matrixReconnect": "Sign in again to reconnect.",
+  "matrixStartChat": "Start a chat or join a room",
+  "matrixCurrentDevice": "Current device",
+  "matrixRecoverKeys": "Recover encryption keys",
+  "matrixKeysLoaded": "Keys restored",
+  "matrixVerifyDevice": "Verify device {device}",
+  "@matrixVerifyDevice": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "matrixAcceptVerification": "Accept verification",
+  "matrixCompareCodes": "Compare security codes",
+  "matrixEnterRecoveryKey": "Enter recovery key or passphrase",
+  "matrixCompareHint": "Check the entire sequence on the other device.",
+  "matrixCodesMatch": "They match",
+  "matrixCodesDiffer": "They differ",
+  "matrixVerified": "Verification complete",
+  "matrixVerificationFailed": "Verification failed",
+  "matrixWaiting": "Waiting for verification… Tap to cancel",
+  "matrixUnencrypted": "Unencrypted",
+  "matrixEnableEncryption": "Enable encryption permanently",
+  "leaveRoom": "Leave room",
+  "matrixLeaveConfirm": "Leave this room?",
+  "removeMember": "Remove member",
+  "removeMemberConfirm": "Remove {member} from this room?",
+  "@removeMemberConfirm": {
+    "placeholders": {
+      "member": {
+        "type": "String"
+      }
+    }
+  },
+  "matrixEmptyChat": "Empty chat",
+  "matrixUnknownUser": "Unknown user",
+  "matrixGroupWith": "Group with {names}",
+  "@matrixGroupWith": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "matrixFormerChat": "Empty chat (was {name})",
+  "@matrixFormerChat": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "matrixJoinFailed": "Could not join the room. Check the invitation and try again.",
+  "matrixEncrypted": "Encrypted with Megolm",
+  "matrixDecryptionFailed": "Could not decrypt this Megolm message.",
   "hostOptional": "Host (optional)",
   "hostOptionalWebHint": "Leave empty to use host-meta, or enter wss://…",
   "connect": "Connect",
@@ -248,7 +324,6 @@
   "chooseParticipants": "Participants",
   "channelName": "Channel name",
   "channelAddress": "Channel address",
-  "channelAddressHint": "room@conference.example.org",
   "create": "Create",
   "creatingGroup": "Creating…",
   "createGroupNoMucService": "No group chat service found on this server",
@@ -287,7 +362,6 @@
   },
   "resetToOriginalName": "Reset to original name",
   "editRoomName": "Edit group name",
-  "roomNameHint": "Group name",
   "roomNameSaved": "Group name saved",
   "roomNameSaveFailed": "Could not save group name (owner only)",
   "roomDescription": "Description",
@@ -327,9 +401,8 @@
   },
   "noConversationsYet": "No conversations yet",
   "noUnreadConversations": "No unread conversations",
-  "filterMessages": "Messages",
-  "filterUnread": "Unread",
-  "filterAccounts": "Accounts",
+  "messages": "Messages",
+  "unread": "Unread",
   "filterAllAccounts": "All accounts",
   "actionAccount": "Account",
   "actionAccountHint": "Which account should do this",
@@ -341,14 +414,12 @@
   "contactRequestSent": "Contact request sent. Messages stay on this device until they accept.",
   "contactAddFailed": "Could not add the contact on the server.",
   "tabChats": "Chats",
-  "tabContacts": "Contacts",
+  "contacts": "Contacts",
   "tabMe": "Me",
   "addContact": "Add contact",
   "addContactHint": "JID to add",
   "searchContactsHint": "Search or add contacts and groups",
   "noContactsMatch": "No matches",
-  "searchSectionContacts": "Contacts",
-  "searchSectionGroups": "Groups",
   "searchShowMore": "Show {count} more",
   "@searchShowMore": {
     "placeholders": {
@@ -357,8 +428,8 @@
   },
   "searchShowLess": "Show less",
   "noContactsYet": "No contacts yet",
-  "groupBookmarks": "Groups",
-  "groupBookmarksEmpty": "No group bookmarks yet",
+  "groups": "Groups",
+  "groupBookmarksEmpty": "No groups yet",
   "groupBookmarksCount": "{count} groups",
   "@groupBookmarksCount": {
     "placeholders": {
@@ -406,10 +477,8 @@
   "forwardSeparately": "Forward separately",
   "forwardSeparatelySummary": "Send each selected message as its own forward.",
   "forwardedLabel": "Forwarded from",
-  "replyQuoteLabel": "Reply",
   "cannotForwardEncrypted": "Only unencrypted messages can be forwarded.",
   "cannotOpenForwardChat": "Could not open that chat.",
-  "cannotJoinForwardRoom": "Could not join that room.",
   "edit": "Edit",
   "retractMessage": "Retract",
   "retractConfirmTitle": "Retract this message?",
@@ -464,12 +533,6 @@
   },
   "nothingToCopy": "Nothing to copy.",
   "retractMine": "Retract mine",
-  "replyingTo": "Replying to {author}",
-  "@replyingTo": {
-    "placeholders": {
-      "author": { "type": "String" }
-    }
-  },
   "cancelReply": "Cancel reply",
   "editMessageHint": "Edit message",
   "messagesNotEncrypted": "Messages in this chat are not encrypted.",
@@ -529,13 +592,6 @@
   "roomModeration": "Moderation",
   "roomAdministration": "Administration",
   "roomActionUnavailable": "Not available",
-  "kickFromRoom": "Kick",
-  "kickFromRoomConfirm": "Kick {nick} from this group?",
-  "@kickFromRoomConfirm": {
-    "placeholders": {
-      "nick": { "type": "String" }
-    }
-  },
   "kickSucceeded": "Member kicked",
   "kickFailed": "Could not kick member",
   "banFromRoom": "Ban",
@@ -607,10 +663,8 @@
   "roomConfPresenceBroadcast": "Only show participants with roles:",
   "roomConfPublic": "Include in public lists",
   "roomConfPublicDesc": "Enable this to allow people to find the group",
-  "roomConfDesc": "Description",
   "roomConfDescDesc": "A brief description",
   "roomConfName": "Title",
-  "roomConfSecret": "Password",
   "roomConfWhois": "Addresses (JIDs) of occupants may be viewed by:",
   "roomConfHistoryLength": "Maximum number of history messages returned",
   "roomConfHistoryLengthDesc": "Maximum previous messages sent to users when they join",
@@ -631,7 +685,6 @@
   "roomAdmins": "Administrators",
   "roomModerators": "Moderators",
   "roomParticipants": "Participants",
-  "roomMembers": "Members",
   "roomVisitors": "Visitors",
   "roomConfNoOne": "No one",
   "you": "you",
@@ -666,7 +719,6 @@
   "previewMaxFileSizeSummary": "Images and files at or under this size download on their own. Larger ones wait for a tap",
   "noAutomaticPreview": "No automatic download",
   "couldNotOpenFile": "Could not open file",
-  "uploadingFile": "Uploading…",
   "uploadFailed": "Upload failed: {error}",
   "@uploadFailed": {
     "placeholders": {
@@ -694,7 +746,7 @@
   "messageComposerHint": "Message",
   "noMessagesYet": "No messages yet",
   "unableToDecrypt": "Unable to decrypt this message.",
-  "retry": "Retry",
+  "retry": "Try again",
   "askAgain": "Ask again",
   "tapToOpen": "Tap to open",
   "unreadMessages": "Unread messages",
@@ -712,6 +764,7 @@
       "label": { "type": "String" }
     }
   },
+  "pqNowPossible": "Post-quantum encryption is now available in this chat.",
   "messagesOnTrackWillAsk": "Messages on {label} will ask you what to do before they go.",
   "@messagesOnTrackWillAsk": {
     "placeholders": {
@@ -780,7 +833,6 @@
   "codeSnippet": "Code snippet",
   "copyCodeSnippet": "Copy code snippet",
   "reset": "Reset",
-  "leaveRoom": "Leave",
   "relationship": "Relationship",
   "subscriptionUnknown": "unknown",
   "subscriptionMutualSummary": "Messages are delivered both ways.",
@@ -859,13 +911,6 @@
   "otherOwnDevices": "Other devices",
   "otherOwnDevicesIntro": "Fingerprints of your other announced OMEMO devices. They can receive copies of your messages (Carbons).",
   "noOtherOwnDevices": "No other devices announced yet.",
-  "ownOtherDeviceLabel": "Device {id} ({stack})",
-  "@ownOtherDeviceLabel": {
-    "placeholders": {
-      "id": { "type": "int" },
-      "stack": { "type": "String" }
-    }
-  },
   "deviceCountedForCarbons": "Counted as a recipient so Carbons work",
   "verifyIdentity": "Verify identity",
   "verifyIdentityIntro": "Compare this with the other person, in person or over a call you already trust. It proves you are talking to the right device and that nobody is in the middle. One comparison covers both encryption tracks.",
@@ -882,8 +927,6 @@
       "stack": { "type": "String" }
     }
   },
-  "fingerprintTrustedSummary": "Trusted — this device can read encrypted messages",
-  "fingerprintDistrustedSummary": "Not trusted — skipped when encrypting",
   "setFingerprintTrust": "Set trust",
   "fingerprintTrustVerified": "Verified",
   "fingerprintTrustBlind": "Blind trust",
@@ -993,7 +1036,6 @@
   "startupFailedBody": "Something went wrong while opening the app's own storage. Message history is kept in an encrypted database, and the app will not fall back to storing it unencrypted.",
   "startupFailedHint": "Trying again may work. If it keeps failing, the system key store may have been reset — for example after changing how the device is unlocked.",
   "startupFailedDetails": "Technical details",
-  "startupFailedRetry": "Try again",
   "emojiCategorySmileysPeople": "Smileys & people",
   "emojiCategoryAnimals": "Animals & nature",
   "emojiCategoryFood": "Food & drink",
@@ -1023,12 +1065,6 @@
   "devLogModeSummary": "Write every log line to a file, at the most verbose level. Covers what the connection and the encryption handshake did — identifiers are reduced, but the file is still worth keeping to yourself. Off by default.",
   "devLogExport": "Export log to Downloads",
   "devLogExportSummary": "Copy the newest log file to Download/resonchat",
-  "devLogExported": "Saved to {path}",
-  "@devLogExported": {
-    "placeholders": {
-      "path": { "type": "String" }
-    }
-  },
   "devLogExportEmpty": "No log file yet — turn the mode on first, then reproduce the problem.",
   "devLogExportFailed": "Could not export the log: {reason}",
   "@devLogExportFailed": {
@@ -1036,7 +1072,6 @@
       "reason": { "type": "String" }
     }
   },
-  "messageSettings": "Messages",
   "sendWithEnter": "Press Enter to send",
   "sendWithEnterSummary": "When off, Ctrl+Enter sends and Enter starts a new line. Desktop only.",
   "historySyncTitle": "Fetch history when coming online",
@@ -1050,15 +1085,9 @@
       "count": { "type": "int" }
     }
   },
-  "historySyncOneDay": "1 day",
   "historySyncTwoDays": "2 days",
-  "historySyncOneWeek": "1 week",
-  "historySyncOneMonth": "1 month",
   "historySyncOneQuarter": "1 quarter",
-  "historySyncSixMonths": "6 months",
-  "historySyncOneYear": "1 year",
   "autoReply": "Auto-reply",
-  "autoReplyOff": "Off",
   "autoReplyRuleCount": "{count} rules",
   "@autoReplyRuleCount": {
     "placeholders": {
@@ -1072,7 +1101,6 @@
   "autoReplyEdit": "Edit rule",
   "autoReplyPattern": "Match rule (regular expressions supported)",
   "autoReplyPatternInvalid": "Not a valid regular expression",
-  "autoReplyReply": "Reply",
   "autoReplyReplyEmpty": "Enter the reply",
   "autoReplyReplyTooLong": "At most {limit} characters; a Chinese character counts as 2",
   "@autoReplyReplyTooLong": {
@@ -1080,10 +1108,9 @@
       "limit": { "type": "int" }
     }
   },
-  "autoReplyDelete": "Delete",
   "autoReplyDeleteConfirm": "Delete this rule?",
   "autoTranslate": "Auto-translate",
-  "autoTranslateOff": "Off",
+  "off": "Off",
   "autoTranslateEnable": "Translate outgoing messages",
   "autoTranslateLanguages": "Language",
   "autoTranslateReplaceSummary": "Replace with {lang}",
@@ -1092,6 +1119,5 @@
       "lang": { "type": "String" }
     }
   },
-  "autoTranslateReplaceHint": "Sends one translation instead of what you typed. The original stays on this device, under the bubble, so you can check it.",
-  "autoTranslateSave": "Save"
+  "autoTranslateReplaceHint": "Sends one translation instead of what you typed. The original stays on this device, under the bubble, so you can check it."
 }

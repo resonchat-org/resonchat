@@ -11,14 +11,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/domain/contacts.dart';
+import 'package:resonchat/domain/conversation/conversation.dart';
+import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/account_filter_overlay.dart';
 import 'package:resonchat/ui/accounts/account_action_picker.dart';
 import 'package:resonchat/ui/contacts/contacts_match.dart';
 import 'package:resonchat/ui/contacts/contacts_tiles.dart';
 import 'package:resonchat/ui/contacts/contacts_viewmodel.dart';
+import 'package:resonchat/ui/contacts/groups_bookmarks_page.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/home/shell_actions.dart';
 import 'package:resonchat/ui/motion.dart';
@@ -26,8 +31,6 @@ import 'package:resonchat/ui/qr/qr_scan_page.dart';
 import 'package:resonchat/ui/qr/qr_scan_result.dart';
 import 'package:resonchat/ui/room/room_sheet.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/jid_input.dart';
-import 'package:resonchat/xmpp/roster/local_nickname.dart';
 
 class ContactsPage extends ConsumerStatefulWidget {
   const ContactsPage({super.key});
@@ -109,20 +112,37 @@ class _ContactsPageState extends ConsumerState<ContactsPage>
   Future<void> _addContact(String raw, {String? accountId}) async {
     final effectiveAccount =
         accountId ?? defaultActionAccountId(preferred: _accountId);
-    final result = await ref
-        .read(contactsViewModelProvider.notifier)
-        .addContactByJid(raw, accountId: effectiveAccount);
+    final OpenChatResult result;
+    try {
+      result = await ref
+          .read(contactsViewModelProvider.notifier)
+          .addContactByJid(raw, accountId: effectiveAccount);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(context.l10n.contactAddFailed)));
+      }
+      return;
+    }
     if (!mounted) return;
     final l10n = context.l10n;
-    if (result.invalidJid) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.invalidJid)));
+    if (result.invalidAddress) {
+      final matrix =
+          effectiveAccount != null &&
+          accountHub.session(effectiveAccount)?.account.protocol ==
+              ProtocolId.matrix;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(matrix ? l10n.matrixInvalidAddress : l10n.invalidJid),
+        ),
+      );
       return;
     }
     // Conversations: a channel address is joined, never rostered as a contact.
-    if (result.isMuc) {
+    if (result.isRoom) {
       _clearQuery();
-      final room = result.mucJid;
+      final room = result.roomId;
       if (result.chatKey != null) {
         openChat(context, result.chatKey!);
         return;
@@ -155,14 +175,6 @@ class _ContactsPageState extends ConsumerState<ContactsPage>
       );
     }
     openChat(context, result.chatKey!);
-  }
-
-  Future<void> _openBookmark(AccountBookmark row) async {
-    final key = await ref
-        .read(contactsViewModelProvider.notifier)
-        .openBookmark(row);
-    if (!mounted || key == null) return;
-    openChat(context, key);
   }
 
   List<AccountContact> _filterContacts(List<AccountContact> list) {
@@ -203,7 +215,7 @@ class _ContactsPageState extends ConsumerState<ContactsPage>
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        title: Text(l10n.tabContacts),
+        title: Text(l10n.contacts),
         actions: [
           if (supportsQrScan)
             IconButton(
@@ -321,7 +333,6 @@ class _ContactsPageState extends ConsumerState<ContactsPage>
                         accountId: _accountId,
                       ),
                     ),
-                    onOpenBookmark: (row) => unawaited(_openBookmark(row)),
                     showAccountColor: _accountId == null,
                   );
                 },
@@ -348,7 +359,6 @@ class _SearchResults extends ConsumerWidget {
     required this.onToggleGroups,
     required this.onAddJid,
     required this.onAddGroup,
-    required this.onOpenBookmark,
     required this.showAccountColor,
   });
 
@@ -362,7 +372,6 @@ class _SearchResults extends ConsumerWidget {
   final VoidCallback onToggleGroups;
   final ValueChanged<String> onAddJid;
   final ValueChanged<String> onAddGroup;
-  final ValueChanged<AccountBookmark> onOpenBookmark;
   final bool showAccountColor;
 
   @override
@@ -378,14 +387,14 @@ class _SearchResults extends ConsumerWidget {
               storedLocalNickname: _chatOf(
                 chats,
                 c.account.id,
-                c.entry.jid,
+                c.userId,
               )?.localNickname,
-              title: c.entry.name,
-              jid: c.entry.jid,
+              title: c.name,
+              jid: c.userId,
               isRoom: false,
             ),
             also: c.displayName,
-            jid: c.entry.jid,
+            jid: c.userId,
           ),
         )
         .toList();
@@ -396,14 +405,14 @@ class _SearchResults extends ConsumerWidget {
               storedLocalNickname: _chatOf(
                 chats,
                 g.account.id,
-                g.bookmark.jid,
+                g.roomId,
               )?.localNickname,
-              title: g.bookmark.displayName,
-              jid: g.bookmark.jid,
+              title: g.displayName,
+              jid: g.roomId,
               isRoom: true,
             ),
-            also: g.bookmark.displayName,
-            jid: g.bookmark.jid,
+            also: g.displayName,
+            jid: g.roomId,
           ),
         )
         .toList();
@@ -411,12 +420,10 @@ class _SearchResults extends ConsumerWidget {
     final addJid = completeJidCandidate(needle);
     final showAddContact =
         addJid != null &&
-        !contacts.any((c) => c.entry.jid.toLowerCase() == addJid.toLowerCase());
+        !contacts.any((c) => c.userId.toLowerCase() == addJid.toLowerCase());
     final showAddGroup =
         addJid != null &&
-        !bookmarks.any(
-          (g) => g.bookmark.jid.toLowerCase() == addJid.toLowerCase(),
-        );
+        !bookmarks.any((g) => g.roomId.toLowerCase() == addJid.toLowerCase());
 
     if (!showAddContact &&
         !showAddGroup &&
@@ -436,10 +443,7 @@ class _SearchResults extends ConsumerWidget {
       if (addJid != null && showAddGroup)
         AddGroupTile(jid: addJid, onTap: () => onAddGroup(addJid)),
       if (contactHits.isNotEmpty) ...[
-        SearchSectionHeader(
-          title: l10n.searchSectionContacts,
-          count: contactHits.length,
-        ),
+        SearchSectionHeader(title: l10n.contacts, count: contactHits.length),
         ...visibleSlice(
           contactHits,
           expanded: contactsExpanded,
@@ -456,20 +460,13 @@ class _SearchResults extends ConsumerWidget {
           ),
       ],
       if (groupHits.isNotEmpty) ...[
-        SearchSectionHeader(
-          title: l10n.searchSectionGroups,
-          count: groupHits.length,
-        ),
+        SearchSectionHeader(title: l10n.groups, count: groupHits.length),
         ...visibleSlice(
           groupHits,
           expanded: groupsExpanded,
           limit: previewLimit,
         ).map(
-          (g) => GroupBookmarkTile(
-            row: g,
-            showAccountColor: showAccountColor,
-            onTap: () => onOpenBookmark(g),
-          ),
+          (g) => GroupBookmarkTile(row: g, showAccountColor: showAccountColor),
         ),
         if (groupHits.length > previewLimit)
           SearchExpandToggle(
@@ -509,9 +506,9 @@ class _SearchResults extends ConsumerWidget {
   }
 }
 
-Chat? _chatOf(List<AccountChat> chats, String accountId, String jid) {
+Conversation? _chatOf(List<AccountChat> chats, String accountId, String jid) {
   for (final row in chats) {
-    if (row.account.id == accountId && row.chat.jid == jid) return row.chat;
+    if (row.account.id == accountId && row.chat.id == jid) return row.chat;
   }
   return null;
 }
@@ -549,8 +546,17 @@ class _AddContactSheetState extends State<_AddContactSheet> {
     super.dispose();
   }
 
+  bool get _matrix =>
+      _accountId != null &&
+      accountHub.session(_accountId!)?.account.protocol == ProtocolId.matrix;
+  String? get _address {
+    final value = _jid.text.trim();
+    if (!_matrix) return completeJidCandidate(value);
+    return RegExp(r'^[@#!][^:\s]+:[^/\s]+$').hasMatch(value) ? value : null;
+  }
+
   void _submit() {
-    final jid = completeJidCandidate(_jid.text);
+    final jid = _address;
     if (jid == null) return;
     if (_accountId == null && accountsReadyForActions().isEmpty) {
       ScaffoldMessenger.of(context)
@@ -565,9 +571,11 @@ class _AddContactSheetState extends State<_AddContactSheet> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final bottom = MediaQuery.of(context).viewInsets.bottom;
-    final jid = completeJidCandidate(_jid.text);
+    final jid = _address;
     final typed = _jid.text.trim();
-    final jidError = typed.isNotEmpty && jid == null ? l10n.invalidJid : null;
+    final jidError = typed.isNotEmpty && jid == null
+        ? (_matrix ? l10n.matrixInvalidAddress : l10n.invalidJid)
+        : null;
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 16, 20, bottom + 20),
       child: Column(
@@ -589,8 +597,8 @@ class _AddContactSheetState extends State<_AddContactSheet> {
               if (jid != null) _submit();
             },
             decoration: InputDecoration(
-              labelText: l10n.jid,
-              hintText: l10n.addContactHint,
+              labelText: _matrix ? l10n.matrixAddress : l10n.jid,
+              hintText: _matrix ? l10n.matrixAddressHint : l10n.addContactHint,
               errorText: jidError,
             ),
           ),

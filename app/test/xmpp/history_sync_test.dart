@@ -3,7 +3,7 @@
 
 import 'package:test/test.dart';
 
-import 'package:resonchat/xmpp/history_sync.dart';
+import 'package:resonchat/protocols/xmpp/chat/history_sync.dart';
 
 void main() {
   group('options stay finite', () {

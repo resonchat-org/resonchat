@@ -3,8 +3,8 @@
 
 import 'package:test/test.dart';
 
-import 'package:resonchat/xmpp/account_connection_state.dart';
-import 'package:resonchat/xmpp/connect_failure.dart';
+import 'package:resonchat/protocols/xmpp/connection/account_connection_state.dart';
+import 'package:resonchat/protocols/xmpp/connection/connect_failure.dart';
 
 void main() {
   test('classify mapping covers every XmppConnectFailure', () {

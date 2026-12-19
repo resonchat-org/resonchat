@@ -13,13 +13,16 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:resonchat/account/resolve.dart';
-import 'package:resonchat/crypto/dual/track.dart';
-import 'package:resonchat/crypto/dual/track_advice.dart';
-import 'package:resonchat/crypto/dual/track_resolver.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/l10n/track_label.dart';
+import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track_advice.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
+import 'package:resonchat/protocols/xmpp/messaging.dart';
+import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/xmpp/encryption/capabilities.dart';
+import 'package:resonchat/ui/protocols/xmpp/track_presentation.dart';
 
 /// The banner shown when a contact's capabilities changed (docs/10 §8).
 ///
@@ -43,7 +46,7 @@ class TrackAdviceBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
-    final urgent = advice.kind == TrackAdviceKind.chosenTrackBlocked;
+    final urgent = advice.blocked != null;
     return Material(
       color: urgent
           ? theme.colorScheme.errorContainer
@@ -62,7 +65,7 @@ class TrackAdviceBanner extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                advice.message,
+                advice.localizedMessage(l10n),
                 style: TextStyle(
                   fontSize: 13,
                   color: urgent
@@ -390,3 +393,23 @@ class BlockContactTile extends StatelessWidget {
     );
   }
 }
+
+/// Dialog hooks for [ChatViewModel.resolveTrackForSend]. Both answer "no"
+/// once this page is gone, so nothing is sent without a decision.
+ChatTrackConfirm sendConfirmation(BuildContext context) => ChatTrackConfirm(
+  confirmPlaintext: ({required contact, required alternative}) async =>
+      context.mounted &&
+      await confirmPlaintext(
+        context,
+        contact: contact,
+        alternative: alternative,
+      ),
+  askTrackSubstitute: ({required blocked, required alternative}) async =>
+      context.mounted
+      ? await askTrackSubstitute(
+          context,
+          blocked: blocked,
+          alternative: alternative,
+        )
+      : null,
+);

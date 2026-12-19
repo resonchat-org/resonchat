@@ -5,27 +5,42 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/net/app_network.dart';
+import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/l10n/connect_failure_label.dart';
+import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/matrix/config.dart';
+import 'package:resonchat/protocols/matrix/login_failure.dart';
+import 'package:resonchat/protocols/xmpp/config.dart';
+import 'package:resonchat/protocols/xmpp/connection/connect_failure.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/xmpp/connect_failure.dart';
-import 'package:resonchat/xmpp/connection.dart';
 
 /// Result of [LoginViewModel.connect] (navigation stays in the view).
 class LoginResult {
-  const LoginResult._({this.failure, this.success = false});
+  const LoginResult.ok() : _label = null;
+  LoginResult.xmpp(XmppConnectFailure? error)
+    : _label = ((l10n) => connectFailureLabel(l10n, error));
+  LoginResult.matrix(MatrixLoginException error)
+    : _label = ((l10n) {
+        final message = switch (error.failure) {
+          MatrixLoginFailure.discovery => l10n.matrixDiscoveryFailed,
+          MatrixLoginFailure.insecure => l10n.connectTls,
+          MatrixLoginFailure.unreachable => l10n.connectUnreachable,
+          MatrixLoginFailure.unsupported => l10n.matrixPasswordUnsupported,
+          MatrixLoginFailure.rejected => l10n.matrixLoginRejected,
+          MatrixLoginFailure.limited => l10n.matrixLoginLimited,
+          MatrixLoginFailure.login => l10n.matrixLoginFailed,
+          MatrixLoginFailure.wrongAccount => l10n.matrixWrongAccount,
+          MatrixLoginFailure.device => l10n.matrixDeviceFailed,
+          MatrixLoginFailure.session => l10n.matrixSessionFailed,
+          MatrixLoginFailure.sync => l10n.matrixSyncFailed,
+        };
+        return error.code == null ? message : '$message (${error.code})';
+      });
 
-  const LoginResult.ok() : this._(success: true);
-  const LoginResult.fail(XmppConnectFailure failure) : this._(failure: failure);
-
-  final bool success;
-
-  /// Why the attempt failed, when it did.
-  ///
-  /// An enum rather than a message: this layer has no `BuildContext`, and the
-  /// sentence a user reads has to be localized. Returning a string from here
-  /// is how the login screen ended up printing `Instance of
-  /// 'NoConnectionPossibleError'`.
-  final XmppConnectFailure? failure;
+  final String Function(AppLocalizations)? _label;
+  bool get success => _label == null;
+  String message(AppLocalizations l10n) => _label?.call(l10n) ?? '';
 }
 
 /// Login / add-account commands.
@@ -37,39 +52,40 @@ class LoginViewModel extends Notifier<void> {
 
   /// Authenticates and wires session providers. Caller navigates on success.
   Future<LoginResult> connect({
+    ProtocolId protocol = ProtocolId.xmpp,
     required String jid,
     required String password,
     String? host,
   }) async {
     try {
-      await appNetwork.waitUntilReady();
       final hub = accountHub;
       final ok = await hub.addAndConnect(
-        jid: jid.trim(),
-        password: password,
-        host: host == null || host.trim().isEmpty ? null : host.trim(),
+        protocol == ProtocolId.matrix
+            ? MatrixConfig.login(jid, password, host: host)
+            : XmppConfig(
+                jid.trim(),
+                password,
+                host == null || host.trim().isEmpty ? null : host.trim(),
+              ),
       );
       if (!ok) {
-        return LoginResult.fail(
-          hub.lastConnectFailure ?? XmppConnectFailure.unknown,
-        );
+        return protocol == ProtocolId.matrix
+            ? LoginResult.matrix(
+                const MatrixLoginException(MatrixLoginFailure.session),
+              )
+            : LoginResult.xmpp(hub.xmppProtocol.lastConnectFailure);
       }
-      if (hub.primarySession == null) {
-        return LoginResult.fail(XmppConnectFailure.unknown);
-      }
-
-      ref.read(connectionStateProvider.notifier).state =
-          XmppConnectionState.connected;
-      ref.invalidate(databaseProvider);
-      ref.invalidate(xmppServiceProvider);
       ref.read(selectedChatKeyProvider.notifier).state = null;
       return const LoginResult.ok();
+    } on MatrixLoginException catch (failure) {
+      return LoginResult.matrix(failure);
     } catch (e, stack) {
-      // A throw that reached here is by definition not one of the failures we
-      // can name, so it is reported as exactly that. The detail goes to the
-      // log for a bug report; the user is not shown a Dart exception.
-      _log.severe('login threw', e, stack);
-      return LoginResult.fail(XmppConnectFailure.unknown);
+      _log.severe('Login failed (${e.runtimeType})', null, stack);
+      return protocol == ProtocolId.matrix
+          ? LoginResult.matrix(
+              const MatrixLoginException(MatrixLoginFailure.session),
+            )
+          : LoginResult.xmpp(XmppConnectFailure.unknown);
     }
   }
 }

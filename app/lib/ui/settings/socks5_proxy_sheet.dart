@@ -7,15 +7,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/net/socks5_config.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 
 /// Bottom sheet: enable SOCKS5 + host + port.
-Future<void> showSocks5ProxySheet(BuildContext context, WidgetRef ref) {
+Future<void> showSocks5ProxySheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -35,30 +33,9 @@ class _Socks5ProxySheet extends StatefulWidget {
 }
 
 class _Socks5ProxySheetState extends State<_Socks5ProxySheet> {
-  bool _enabled = false;
-  bool _ready = false;
-  final _host = TextEditingController(text: '127.0.0.1');
-  final _port = TextEditingController(text: '7890');
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final prefs = appPrefs;
-    final enabled = await prefs.socks5ProxyEnabled();
-    final host = await prefs.socks5ProxyHost();
-    final port = await prefs.socks5ProxyPort();
-    if (!mounted) return;
-    setState(() {
-      _enabled = enabled;
-      _host.text = host;
-      _port.text = '$port';
-      _ready = true;
-    });
-  }
+  bool _enabled = appNetwork.config.enabled;
+  final _host = TextEditingController(text: appNetwork.config.host);
+  final _port = TextEditingController(text: appNetwork.config.port.toString());
 
   Future<void> _save() async {
     final l10n = context.l10n;
@@ -75,14 +52,13 @@ class _Socks5ProxySheetState extends State<_Socks5ProxySheet> {
       return;
     }
 
-    await appPrefs.setSocks5ProxyEnabled(_enabled);
-    await appPrefs.setSocks5ProxyHost(host);
-    await appPrefs.setSocks5ProxyPort(parsed);
-    appNetwork.config = Socks5ProxyConfig(
+    final config = Socks5ProxyConfig(
       enabled: _enabled,
       host: host,
       port: parsed,
     );
+    await appPrefs.setSocks5Proxy(config);
+    appNetwork.config = config;
 
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -100,12 +76,6 @@ class _Socks5ProxySheetState extends State<_Socks5ProxySheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    if (!_ready) {
-      return const SizedBox(
-        height: 160,
-        child: Center(child: CircularProgressIndicator()),
-      );
-    }
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),

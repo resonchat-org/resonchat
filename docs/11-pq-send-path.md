@@ -78,7 +78,7 @@ P0 中每个发送请求都同时存在三个不同概念，禁止互相反向�
 
 新增：
 
-`app/lib/crypto/dual/pq_device_list_snapshot.dart`
+`app/lib/protocols/xmpp/encryption/pq_omemo/device_list_snapshot.dart`
 
 ```dart
 class PqDeviceListSnapshot {
@@ -103,7 +103,7 @@ class PqDeviceListSnapshot {
 
 ### 4.2 唯一 owner
 
-`CapabilityService`（`app/lib/xmpp/encryption/capabilities.dart`）是设备列表缓存和刷新请求的唯一责任方：
+`CapabilityService`（`app/lib/protocols/xmpp/encryption/capabilities.dart`）是设备列表缓存和刷新请求的唯一责任方：
 
 ```dart
 Future<PqDeviceListSnapshot> pqSnapshotFor(JID jid);
@@ -420,7 +420,7 @@ await senderIkOf(senderBareJid, message.senderDeviceId);
 
 更新：
 
-- `app/lib/xmpp/encryption/b_track_manager.dart`
+- `app/lib/protocols/xmpp/encryption/pq_omemo/b_track_manager.dart`
 - `app/tool/pq_interop.dart`
 - `app/test/crypto/pq_wire_roundtrip_test.dart`
 
@@ -430,17 +430,19 @@ await senderIkOf(senderBareJid, message.senderDeviceId);
 
 ## 10. 涉及文件
 
+下表保留设计阶段的模块划分。原计划的 `crypto/omemo2` 模块由 `protocols/xmpp/encryption/pq_omemo` 和 `vendor/pq-omemo-2/dart` 分担。
+
 | 文件 | 责任 |
 |---|---|
-| `app/lib/crypto/dual/pq_device_list_snapshot.dart` | 新增：带 TTL/generation/reliable 的设备列表快照 |
+| `app/lib/protocols/xmpp/encryption/pq_omemo/device_list_snapshot.dart` | 新增：带 TTL/generation/reliable 的设备列表快照 |
 | `app/lib/crypto/omemo2/pq_peer_resolver.dart` | 新增：session-aware 设备解析、指纹/信任、blocked/excluded 报告 |
-| `app/lib/xmpp/encryption/capabilities.dart` | 唯一设备列表缓存 owner、5 分钟 TTL、PEP 失效、in-flight/generation |
+| `app/lib/protocols/xmpp/encryption/capabilities.dart` | 唯一设备列表缓存 owner、5 分钟 TTL、PEP 失效、in-flight/generation |
 | `app/lib/crypto/omemo2/pq_session.dart` | `hasSession`、`registerPeerBundle`、`setPeerAnnouncedDeviceIds`、`forgetSession` |
 | `app/lib/crypto/omemo2/pq_message_layer.dart` | announced/allowed 分离、`requestedJids` 校验、删除 `senderIkOf` |
-| `app/lib/xmpp/encryption/b_track_manager.dart` | 接入 Resolver、初始化时 `bindOwn`、缓存失效入口 |
-| `app/lib/xmpp/connection.dart` | 传递 snapshot、群聊真实目标、PEP 同时失效 caps 与 Resolver |
-| `app/lib/crypto/dual/dual_track_manager.dart` | `getPqBundle` 超时、`loadPqDevicesDetailed` 并发 |
-| `app/lib/crypto/dual/fingerprint_trust.dart` | 后续快路径/批量读；P0 先避免重复写 |
+| `app/lib/protocols/xmpp/encryption/pq_omemo/b_track_manager.dart` | 接入 Resolver、初始化时 `bindOwn`、缓存失效入口 |
+| `app/lib/protocols/xmpp/connection/connection.dart` | 传递 snapshot、群聊真实目标、PEP 同时失效 caps 与 Resolver |
+| `app/lib/protocols/xmpp/encryption/dual_track_manager.dart` | `getPqBundle` 超时、`loadPqDevicesDetailed` 并发 |
+| `app/lib/protocols/xmpp/encryption/trust_store.dart` | 后续快路径/批量读；P0 先避免重复写 |
 | `vendor/omemo_dart/lib/src/omemo2/stanza.dart` | `Omemo2OutgoingStanza.recipientDeviceIds` |
 | `vendor/omemo_dart/lib/src/omemo2/manager.dart` | 三态覆盖、全量预校验、无部分提交 |
 | `vendor/omemo_dart/lib/src/common/errors.dart` | `MissingRecipientDeviceOverrideError` |

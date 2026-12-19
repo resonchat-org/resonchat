@@ -11,11 +11,11 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
-import 'package:resonchat/crypto/dual/dual_track_manager.dart';
-import 'package:resonchat/crypto/dual/track.dart';
-import 'package:resonchat/crypto/dual/track_resolver.dart';
-import 'package:resonchat/xmpp/connection.dart';
-import 'package:resonchat/xmpp/encryption/capabilities.dart';
+import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
+import 'package:resonchat/protocols/xmpp/encryption/dual_track_manager.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 
 /// Thrown by the fake tracks() so we can count resolution attempts.
 class _Boom implements Exception {

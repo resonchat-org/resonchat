@@ -4,8 +4,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart' show XMLNode, stanzaXmlns;
 
+import 'package:resonchat/protocols/xmpp/chat/threads.dart';
 import 'package:resonchat/ui/chat/thread_identicon.dart';
-import 'package:resonchat/xmpp/chat/threads.dart';
 
 void main() {
   group('threadNode / threadDataFromStanza', () {

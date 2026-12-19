@@ -7,8 +7,10 @@
 import 'package:flutter/material.dart';
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/domain/account/connection_status.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/xmpp/connection.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
 
 /// Confirms removal. The server checkbox is available only while connected.
 Future<void> confirmRemoveAccount(
@@ -18,8 +20,8 @@ Future<void> confirmRemoveAccount(
 }) async {
   final l10n = context.l10n;
   final connected =
-      accountHub.session(accountId)?.xmpp.state ==
-      XmppConnectionState.connected;
+      accountHub.xmppSession(accountId)?.xmpp.state ==
+      ConnectionStatus.connected;
   var unregister = false;
   final choice = await showDialog<bool>(
     context: context,
@@ -32,18 +34,21 @@ Future<void> confirmRemoveAccount(
           children: [
             Text(l10n.removeAccountConfirm(jid)),
             const SizedBox(height: 12),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: unregister,
-              onChanged: connected
-                  ? (v) => setLocal(() => unregister = v ?? false)
-                  : null,
-              title: Text(l10n.unregisterAccountOnServer),
-              subtitle: connected
-                  ? null
-                  : Text(l10n.unregisterAccountNeedsConnection),
-              controlAffinity: ListTileControlAffinity.leading,
-            ),
+            if (accountHub.accounts.any(
+              (a) => a.id == accountId && a.protocol == ProtocolId.xmpp,
+            ))
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: unregister,
+                onChanged: connected
+                    ? (v) => setLocal(() => unregister = v ?? false)
+                    : null,
+                title: Text(l10n.unregisterAccountOnServer),
+                subtitle: connected
+                    ? null
+                    : Text(l10n.unregisterAccountNeedsConnection),
+                controlAffinity: ListTileControlAffinity.leading,
+              ),
           ],
         ),
         actions: [

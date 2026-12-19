@@ -5,7 +5,7 @@
 // rows share chrome (avatar / nick). Bubbles stay separate — only the header
 // chrome is suppressed.
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/ui/chat/chat_nicks.dart';
 import 'package:resonchat/ui/chat/quoted_transcript.dart';
 
@@ -13,7 +13,7 @@ import 'package:resonchat/ui/chat/quoted_transcript.dart';
 ///
 /// Mirrors Conversations' checks that matter for our UI: same direction, same
 /// MUC counterpart (or both outgoing), and within [kMessageMergeWindow].
-bool messagesMergeForChrome(Message earlier, Message later) {
+bool messagesMergeForChrome(ChatMessage earlier, ChatMessage later) {
   if (earlier.incoming != later.incoming) return false;
   if (earlier.retracted || later.retracted) return false;
 
@@ -33,7 +33,7 @@ bool _sameCalendarDay(DateTime a, DateTime b) =>
 
 /// Like [messagesMergeForChrome], but also refuses to merge across a day break
 /// (date separators sit between those rows).
-bool messagesMergeAcrossList(Message earlier, Message later) {
+bool messagesMergeAcrossList(ChatMessage earlier, ChatMessage later) {
   if (!_sameCalendarDay(earlier.timestamp, later.timestamp)) return false;
   return messagesMergeForChrome(earlier, later);
 }

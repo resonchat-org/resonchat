@@ -4,11 +4,6 @@
 // One row of the chat list. The shared layout lives in [DialogCell]; this
 // file adds the conversation's encryption track, unread count, and flags.
 //
-// Inlining all of that into the list page made the list unreadable.
-//
-// Pin / mute are local. Archive follows Conversations: local flag plus, for
-// groups, leave + bookmark autoJoin=false (see conversation_archive.dart).
-//
 // Trailing swipe follows Telegram DialogsActivity.SwipeController: reveal an
 // action pane (flutter_slidable), then tap — never fire on release alone.
 
@@ -17,21 +12,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 
-import 'package:resonchat/account/account_color.dart';
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/account/resolve.dart';
-import 'package:resonchat/crypto/dual/track.dart';
+import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/domain/conversation/conversation.dart';
+import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui/account_color.dart';
 import 'package:resonchat/ui/account_list_chrome.dart';
 import 'package:resonchat/ui/chats/notify_mode_sheet.dart';
 import 'package:resonchat/ui/contact_avatar.dart';
 import 'package:resonchat/ui/dialog_cell.dart';
 import 'package:resonchat/ui/motion.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/chat_notify_mode.dart';
-import 'package:resonchat/xmpp/conversation_archive.dart';
 
 class ChatRow extends ConsumerWidget {
   const ChatRow({
@@ -56,18 +49,15 @@ class ChatRow extends ConsumerWidget {
     final tg = context.appColors;
     final chat = entry.chat;
     final chatKey = entry.ref.key;
-    final accent = entry.accent;
+    final accent = accountAccent(entry.account.userId);
     final multi = ref.watch(accountHubProvider).accounts.length > 1;
     final title = chat.conversationName;
-    final track = chat.isGroup && !chat.mucPrivateNonAnonymous
-        ? Track.none
-        : ref.watch(chatTrackProvider(chatKey)).value ?? Track.standard;
-    final preview = ref.watch(lastMessageProvider(chatKey));
-    final locked = track != Track.none;
-    final notifyMode = chatNotifyModeOf(
-      muted: chat.muted,
-      alwaysNotify: chat.alwaysNotify,
+    final track = ref.watch(
+      conversationEncryptionProvider((chatKey, chat.canEncrypt)),
     );
+    final preview = ref.watch(lastMessageProvider(chatKey));
+    final locked = track?.enabled ?? false;
+    final notifyMode = chat.notifyMode;
     final silenced = notifyMode.isSilenced;
     final l10n = context.l10n;
     // Fully muted only for this shortcut (never ↔ all). Highlights stays in
@@ -85,6 +75,8 @@ class ChatRow extends ConsumerWidget {
         title: title,
         accent: accent,
         ring: multi && showAccountChrome,
+        showPresence:
+            !chat.isGroup && entry.account.protocol == ProtocolId.xmpp,
       ),
       title: title,
       titleWeight: chat.unreadCount > 0 && !silenced
@@ -149,7 +141,7 @@ class ChatRow extends ConsumerWidget {
         children: [
           if (multi && showAccountChrome)
             Text(
-              accountViaLabel(entry.account.bareJid),
+              accountViaLabel(entry.account.userId),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -185,7 +177,7 @@ class ChatRow extends ConsumerWidget {
               ),
               if (locked)
                 Text(
-                  track.label,
+                  track?.label ?? '',
                   style: TextStyle(
                     fontSize: AppDimens.timeFontSize,
                     color: tg.accent,
@@ -235,39 +227,45 @@ class ChatRow extends ConsumerWidget {
     );
   }
 
-  static Future<void> _togglePinned(
+  Future<void> _togglePinned(
     BuildContext context,
     String chatKey,
-    Chat chat,
+    Conversation chat,
   ) async {
-    await dbForChatKey(chatKey).setChatFlag(chat.jid, pinned: !chat.pinned);
+    await accountHub
+        .session(entry.account.id)
+        ?.conversations
+        .pin(chat.id, !chat.pinned);
     if (context.mounted) await Slidable.of(context)?.close();
   }
 
-  static Future<void> _toggleMute(
+  Future<void> _toggleMute(
     BuildContext context,
     String chatKey,
-    Chat chat,
+    Conversation chat,
     bool fullyMuted,
   ) async {
     final next = fullyMuted ? ChatNotifyMode.all : ChatNotifyMode.never;
-    await dbForChatKey(chatKey).setChatNotifyMode(chat.jid, next);
+    await accountHub
+        .session(entry.account.id)
+        ?.conversations
+        .setNotifyMode(chat.id, next);
     if (context.mounted) await Slidable.of(context)?.close();
   }
 
   /// Conversations overview / menu archive.
-  static Future<void> _archive(
+  Future<void> _archive(
     BuildContext context,
     String chatKey,
-    Chat chat,
+    Conversation chat,
   ) async {
-    await archiveConversation(chatKey);
+    await accountHub.session(entry.account.id)?.conversations.archive(chat.id);
     if (context.mounted) await Slidable.of(context)?.close();
   }
 
   static String _timeOf(DateTime t) {
     // Empty chats sit at the Unix epoch — no clock to show.
-    if (!t.isAfter(chatActivityEpoch)) return '';
+    if (t.millisecondsSinceEpoch <= 0) return '';
     final now = DateTime.now();
     final h = t.hour.toString().padLeft(2, '0');
     final m = t.minute.toString().padLeft(2, '0');
@@ -286,27 +284,29 @@ class _AccountAvatar extends ConsumerWidget {
     required this.title,
     required this.accent,
     required this.ring,
+    required this.showPresence,
   });
 
-  final Chat chat;
+  final Conversation chat;
   final String chatKey;
   final String title;
   final Color accent;
   final bool ring;
+  final bool showPresence;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // Groups use the same widget: XEP-0084 when present, else vCard PHOTO
     // (Conversations room avatars), else coloured initial. Presence dots are
     // 1:1 only (Telegram DialogCell; MUC uses occupant lists instead).
-    final presence = chat.isGroup
+    final presence = !showPresence
         ? null
         : ref.watch(contactPresenceProvider(chatKey)).value?.show;
     final child = ContactAvatar(
-      jid: chat.jid,
+      jid: chat.id,
       title: title,
       hero: true,
-      showPresence: !chat.isGroup,
+      showPresence: showPresence,
       presence: presence,
     );
     return accountAvatarRing(show: ring, accent: accent, child: child);

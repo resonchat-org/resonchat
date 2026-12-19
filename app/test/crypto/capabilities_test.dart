@@ -1,8 +1,9 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'package:resonchat/crypto/dual/negotiation.dart';
 import 'package:test/test.dart';
+
+import 'package:resonchat/protocols/xmpp/encryption/negotiation.dart';
 
 void main() {
   test('auto mode uses only the capabilities of chat devices', () {
@@ -30,11 +31,5 @@ void main() {
         );
       }
     }
-  });
-
-  test('mode labels distinguish encrypted tracks from plaintext', () {
-    expect(encModeLabel(EncMode.pqOmemo), 'OMEMO2');
-    expect(encModeLabel(EncMode.standardOmemo), 'OMEMO');
-    expect(encModeLabel(EncMode.none), 'Unencrypted');
   });
 }

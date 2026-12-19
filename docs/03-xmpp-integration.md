@@ -23,9 +23,9 @@
 | 加密 | XEP-0384 / Conversations axolotl | A 轨 stanza 与规范 PEP |
 | MUC | XEP-0045 | 群聊 |
 
-B 轨 `urn:monocles:omemo-pq:1` 还不是 XEP，stanza / PEP XML 留在应用里（`lib/crypto/omemo2/` 的 codec）。等 PQ OMEMO2 成为 XEP 后再迁进 moxxmpp。元素里的 `header`/`keys`/`key` 和 `spk`/`ik`/`prekeys` 外形接近 XEP-0384 0.9.1，但 xmlns 不是 `urn:xmpp:omemo:2`，经典公钥是 32 字节裸钥，并且同一元素里还有强制的 `<commit>` 与 `kem-*` / `pq-ik` / `pq-sig` / `ik-sig`。拆出半个解析器对不齐 moxxmpp 里现有的 0.9.1 / axolotl helper，所以整段 XML 先留在应用。moxxmpp 只认这个 xmlns，避免把已经是 OMEMO2 的 stanza 再按 axolotl 加密一次。
+B 轨 `urn:monocles:omemo-pq:1` 还不是 XEP，stanza / PEP XML 留在应用里（`lib/protocols/xmpp/encryption/pq_omemo/` 的 codec）。等 PQ OMEMO2 成为 XEP 后再迁进 moxxmpp。元素里的 `header`/`keys`/`key` 和 `spk`/`ik`/`prekeys` 外形接近 XEP-0384 0.9.1，但 xmlns 不是 `urn:xmpp:omemo:2`，经典公钥是 32 字节裸钥，并且同一元素里还有强制的 `<commit>` 与 `kem-*` / `pq-ik` / `pq-sig` / `ik-sig`。拆出半个解析器对不齐 moxxmpp 里现有的 0.9.1 / axolotl helper，所以整段 XML 先留在应用。moxxmpp 只认这个 xmlns，避免把已经是 OMEMO2 的 stanza 再按 axolotl 加密一次。
 
-应用侧另有 **MAM 保留策略**（`urn:xmpp:mam:prefs:0`，`app/lib/xmpp/mam_prefs.dart`）与**多账号枢纽**（`app/lib/account/`）。
+应用侧另有 **MAM 保留策略**（`urn:xmpp:mam:prefs:0`，`app/lib/protocols/xmpp/chat/mam_prefs.dart`）与**多账号枢纽**（`app/lib/account/`）。
 
 ### 1.1 地址发现（SRV）—— 应用侧必须补的钩子
 
@@ -33,8 +33,8 @@ B 轨 `urn:monocles:omemo-pq:1` 还不是 XEP，stanza / PEP XML 留在应用里
 把 DNS 查询委托给 `srvQuery`，而它默认返回空列表。不实现该钩子，客户端就只
 会拨 `<JID 域名>:5222`，C2S 端点不在该域 A 记录上的服务端一律连不上。
 
-本应用补上了这个钩子，见 `app/lib/xmpp/xmpp_socket_io.dart`
-（`SrvFallbackSocketWrapper`）与 `app/lib/xmpp/srv_resolver.dart`
+本应用补上了这个钩子，见 `app/lib/protocols/xmpp/connection/socket/xmpp_socket_io.dart`
+（`SrvFallbackSocketWrapper`）与 `app/lib/protocols/xmpp/connection/srv_resolver.dart`
 （`DohSrvResolver`，走 DNS-over-HTTPS）。
 
 **查找顺序（与上游相反，原因是隐私）**

@@ -6,8 +6,8 @@
 import 'package:flutter/material.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/jid_input.dart';
 
 /// One ban/block row: JID, optional detail (e.g. ban reason), unlock action.
 class BanListTile extends StatelessWidget {

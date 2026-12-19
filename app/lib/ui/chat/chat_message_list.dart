@@ -2,36 +2,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Transcript list for an open chat: day separators, unread divider, bubbles.
 
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:resonchat/crypto/dual/track.dart';
+import 'package:resonchat/domain/messaging/message_send_status.dart';
+import 'package:resonchat/domain/messaging/reactions.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
 import 'package:resonchat/ui/chat/appearance.dart';
 import 'package:resonchat/ui/chat/chat_nicks.dart';
 import 'package:resonchat/ui/chat/message_bubble.dart';
 import 'package:resonchat/ui/chat/message_merge.dart';
-import 'package:resonchat/ui/chat/read_ring.dart';
 import 'package:resonchat/ui/chat/reply_quote.dart';
+import 'package:resonchat/ui/chat/room_presentation.dart';
 import 'package:resonchat/ui/chat/thread_identicon.dart';
 import 'package:resonchat/ui/chat/transcript_rows.dart';
 import 'package:resonchat/ui/chats/unread.dart';
-import 'package:resonchat/ui/contact_avatar.dart';
 import 'package:resonchat/ui/motion.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/chat/reactions.dart';
-import 'package:resonchat/xmpp/group_read.dart';
-import 'package:resonchat/xmpp/message_send_status.dart';
-import 'package:resonchat/xmpp/muc/muc.dart';
-import 'package:resonchat/xmpp/roster/avatar.dart';
 
-/// Message list with day separators and an unread marker.
+/// ChatMessage list with day separators and an unread marker.
 class ChatMessageList extends StatefulWidget {
   const ChatMessageList({
     super.key,
@@ -72,7 +65,7 @@ class ChatMessageList extends StatefulWidget {
   });
 
   final String chatKey;
-  final List<Message> messages;
+  final List<ChatMessage> messages;
 
   /// When true, show Github-style thread identicons on bubbles that have a
   /// RFC 6121 `<thread/>` id (monocles `show_thread_feature`).
@@ -85,17 +78,17 @@ class ChatMessageList extends StatefulWidget {
   final void Function(String targetId, String emoji) onReact;
 
   /// Long-press on one message. [anchor] is the row in global coordinates.
-  final void Function(Message message, String body, Rect anchor) onMenu;
+  final void Function(ChatMessage message, String body, Rect anchor) onMenu;
 
   /// Database id of the text message whose body is a live selection, or null.
-  final int? selectingMessageId;
+  final String? selectingMessageId;
 
   /// Current selected slice of [selectingMessageId], including the full body
   /// when the selection first appears.
   final ValueChanged<String> onTextSelectionChanged;
 
   /// Toggling a message in the selection.
-  final void Function(Message message) onToggleSelected;
+  final void Function(ChatMessage message) onToggleSelected;
 
   /// Conversations contact-picture tap → insert `nick:` / `, nick` in composer.
   final void Function(String nick) onMentionNick;
@@ -163,7 +156,7 @@ class ChatMessageList extends StatefulWidget {
   final bool groupReads;
 
   /// Live room roster (avatar real JID + nick validity for mentions).
-  final GroupChat? room;
+  final RoomPresentation? room;
 
   /// Our nick / localpart for bolding @-highlights in body text.
   final List<String> highlightNicks;
@@ -182,7 +175,7 @@ class ChatMessageList extends StatefulWidget {
 }
 
 class _ChatMessageListState extends State<ChatMessageList> {
-  /// Message ids already present. Used to find the rows that are genuinely new
+  /// ChatMessage ids already present. Used to find the rows that are genuinely new
   /// rather than merely rebuilt (a status tick, a reaction, a translation).
   final Set<String> _known = <String>{};
   Set<String> _entering = <String>{};
@@ -192,9 +185,9 @@ class _ChatMessageListState extends State<ChatMessageList> {
   /// not make every restored row slide in.
   DateTime? _latest;
 
-  static String _idOf(Message m) => 'row-${m.id}';
+  static String _idOf(ChatMessage m) => 'row-${m.id}';
 
-  Widget _entrance(Message m, Widget child) {
+  Widget _entrance(ChatMessage m, Widget child) {
     final id = _idOf(m);
     return _MessageEntrance(
       key: ValueKey('message-entrance-$id'),
@@ -278,7 +271,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
   }
 
   /// Prior bubble for merge chrome, or null when a separator broke the group.
-  Message? _previousBubbleForMerge(List<TranscriptRow> rows, int index) {
+  ChatMessage? _previousBubbleForMerge(List<TranscriptRow> rows, int index) {
     for (var i = index - 1; i >= 0; i--) {
       final row = rows[i];
       if (row.kind == TranscriptRowKind.date ||
@@ -288,8 +281,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
       }
       if (row.kind == TranscriptRowKind.message) {
         final m = row.message!;
-        if (m.retracted ||
-            EncModeToken.parse(m.encMode) == EncModeToken.error) {
+        if (m.retracted || m.security.decryptionFailed) {
           return null;
         }
         return m;
@@ -314,10 +306,10 @@ class _ChatMessageListState extends State<ChatMessageList> {
 
     // Reply cards name the quoted message, so keep the rows we can resolve by
     // the id `replyTo` points at (origin-id or, for older rows, the room id).
-    final quotedById = <String, Message>{};
+    final quotedById = <String, ChatMessage>{};
     for (final m in messages) {
-      if (m.stanzaId.isNotEmpty) quotedById[m.stanzaId] = m;
-      if (m.roomStanzaId.isNotEmpty) quotedById[m.roomStanzaId] = m;
+      if (m.eventId.isNotEmpty) quotedById[m.eventId] = m;
+      if (m.serverId.isNotEmpty) quotedById[m.serverId] = m;
     }
 
     final selfLabel = widget.selfNick.isNotEmpty
@@ -358,7 +350,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
             final m = row.message!;
             return KeyedSubtree(
               key: ValueKey(
-                m.stanzaId.isNotEmpty ? 'msg-${m.stanzaId}' : 'msg-db-${m.id}',
+                m.eventId.isNotEmpty ? 'msg-${m.eventId}' : 'msg-db-${m.id}',
               ),
               child: _buildMessageRow(
                 context,
@@ -375,9 +367,9 @@ class _ChatMessageListState extends State<ChatMessageList> {
 
   Widget _buildMessageRow(
     BuildContext context, {
-    required Message m,
-    required Message? previousBubble,
-    required Map<String, Message> quotedById,
+    required ChatMessage m,
+    required ChatMessage? previousBubble,
+    required Map<String, ChatMessage> quotedById,
     required String selfLabel,
   }) {
     final focusMessageAnchor = widget.focusMessageAnchor;
@@ -405,7 +397,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
       return _entrance(m, line);
     }
 
-    if (EncModeToken.parse(m.encMode) == EncModeToken.error) {
+    if (m.security.decryptionFailed) {
       Widget errorRow = ListTile(
         dense: true,
         leading: Icon(
@@ -433,8 +425,8 @@ class _ChatMessageListState extends State<ChatMessageList> {
 
     final mergeChrome =
         previousBubble != null && messagesMergeAcrossList(previousBubble, m);
-    final cacheKey = m.stanzaId.isNotEmpty
-        ? m.stanzaId
+    final cacheKey = m.eventId.isNotEmpty
+        ? m.eventId
         : 'body:${m.body.hashCode}';
     final reply = m.replyTo.isEmpty
         ? ReplyPresentation(body: m.body, quote: '', author: '')
@@ -452,12 +444,12 @@ class _ChatMessageListState extends State<ChatMessageList> {
       text: hasForward ? m.body : reply.body,
       replyBody: hasForward ? '' : reply.quote,
       replyAuthor: hasForward ? '' : reply.author,
-      forwardFromJid: hasForward ? m.forwardFromJid : '',
+      forwardFromJid: hasForward ? m.forwardFrom : '',
       forwardAuthor: hasForward ? m.forwardAuthor : '',
       forwardBody: hasForward ? m.forwardBody : '',
       forwardOriginId: hasForward ? m.forwardOriginId : '',
       selectionMode: widget.selectionMode,
-      selected: widget.selectedIds.contains(m.stanzaId),
+      selected: widget.selectedIds.contains(m.eventId),
       highlighted: matchesFocusAnchor(m, widget.highlightMessageAnchor),
       bubbleStyle: widget.bubbleStyle,
       isGroup: isGroup,
@@ -469,18 +461,18 @@ class _ChatMessageListState extends State<ChatMessageList> {
       translation:
           widget.translations[cacheKey] ??
           (m.incoming
-              ? widget.incomingTranslations[m.stanzaId]
-              : _outgoingCaption(widget.outgoingOriginals[m.stanzaId]) ??
-                    widget.incomingTranslations[m.stanzaId]),
+              ? widget.incomingTranslations[m.eventId]
+              : _outgoingCaption(widget.outgoingOriginals[m.eventId]) ??
+                    widget.incomingTranslations[m.eventId]),
       translating: widget.translatingIds.contains(cacheKey),
-      onReact: (emoji) => widget.onReact(m.stanzaId, emoji),
+      onReact: (emoji) => widget.onReact(m.eventId, emoji),
       onMenu: (body, anchor) => widget.onMenu(m, body, anchor),
       onReplyTap: widget.selectionMode || hasForward
           ? null
           : () => widget.onReplyTap(m.replyTo),
       onForwardTap: widget.selectionMode || !hasForward
           ? null
-          : () => widget.onForwardTap(m.forwardFromJid, m.forwardOriginId),
+          : () => widget.onForwardTap(m.forwardFrom, m.forwardOriginId),
       textSelecting: widget.selectingMessageId == m.id,
       onTextSelectionChanged: widget.selectingMessageId == m.id
           ? widget.onTextSelectionChanged
@@ -599,7 +591,7 @@ class _ChatReactionBubble extends ConsumerWidget {
   });
 
   final String chatKey;
-  final Message message;
+  final ChatMessage message;
   final bool showThreadFeature;
 
   /// The bubble text after removing the reply's leading quote block.
@@ -623,7 +615,7 @@ class _ChatReactionBubble extends ConsumerWidget {
   final BubbleStyle bubbleStyle;
   final bool isGroup;
   final bool groupReads;
-  final GroupChat? room;
+  final RoomPresentation? room;
   final List<String> highlightNicks;
 
   /// False when this row continues a Conversations merge group — hide nick
@@ -646,7 +638,7 @@ class _ChatReactionBubble extends ConsumerWidget {
     // Keyed on the stored id, which is the origin-id when the sender published
     // one. Empty means the message cannot be addressed, so it is drawn without
     // chips rather than with chips nobody could add to.
-    final targetId = message.stanzaId;
+    final targetId = message.eventId;
     final reactions = targetId.isEmpty
         ? const <ReactionGroup>[]
         : ref
@@ -671,44 +663,18 @@ class _ChatReactionBubble extends ConsumerWidget {
           ? 1
           : 0;
     } else if (onWire && groupReads) {
-      final readers = decodeReadBy(message.readBy);
-      final selfBare = ref.watch(myBareJidProvider).value;
-      final split = splitGroupReads(
-        occupants: room?.occupants ?? const [],
-        selfNick: room?.nick ?? '',
-        selfBareJid: selfBare,
-        readJids: readers,
-      );
-      final total = split.read.length + split.unread.length;
-      readFraction = total == 0 ? 0 : split.read.length / total;
-      onReadRing = () {
-        unawaited(
-          showGroupReadSheet(
-            context,
-            roomJid: room?.roomJid ?? '',
-            read: split.read,
-            unread: split.unread,
-          ),
-        );
-      };
+      final summary = room?.readSummary(context, message.readBy);
+      readFraction = summary?.fraction ?? 0;
+      onReadRing = summary?.showDetails;
     }
     final nick = isGroup && message.incoming
         ? occupantNick(message.sender)
         : null;
     // Null when merged into the previous row — hide nick + avatar only.
     final chromeNick = showSenderChrome ? nick : null;
-    final realJid = chromeNick == null
-        ? null
-        : occupantRealJid(room, chromeNick);
-    // Prefer real bare JID (PEP); else room/nick for occupant vCard (Gajim).
     final avatar = chromeNick == null
         ? null
-        : _BubbleOccupantAvatar(
-            nick: chromeNick,
-            realJid: realJid,
-            roomJid: room?.roomJid,
-            colorKey: message.sender,
-          );
+        : room?.avatar(chromeNick, message.sender);
     return MessageBubble(
       text: text,
       time: message.timestamp,
@@ -718,7 +684,7 @@ class _ChatReactionBubble extends ConsumerWidget {
       readFraction: readFraction,
       onReadRing: onReadRing,
       sendStatus: message.sendStatus,
-      encMode: EncModeToken.parse(message.encMode),
+      encMode: message.security,
       reactions: reactions,
       retracted: message.retracted,
       edited: message.editedAt != null,
@@ -762,62 +728,16 @@ class _ChatReactionBubble extends ConsumerWidget {
       onMenu: message.retracted
           ? null
           : selectionMode
-          ? (message.stanzaId.isEmpty ? null : (_) => onToggleSelected())
+          ? (message.eventId.isEmpty ? null : (_) => onToggleSelected())
           : (anchor) => onMenu(
               text.trim().isNotEmpty
                   ? text
                   : (forwardBody.isNotEmpty ? forwardBody : text),
               anchor,
             ),
-      onTap: message.retracted || !selectionMode || message.stanzaId.isEmpty
+      onTap: message.retracted || !selectionMode || message.eventId.isEmpty
           ? null
           : onToggleSelected,
-    );
-  }
-}
-
-/// Avatar beside a group bubble.
-///
-/// Real bare JID → PEP; otherwise `room/nick` → occupant vCard (Gajim
-/// GroupchatParticipant). [contactAvatarProvider] must not bare occupant JIDs.
-class _BubbleOccupantAvatar extends StatelessWidget {
-  const _BubbleOccupantAvatar({
-    required this.nick,
-    required this.colorKey,
-    this.realJid,
-    this.roomJid,
-  });
-
-  final String nick;
-  final String colorKey;
-  final String? realJid;
-  final String? roomJid;
-
-  static const double radius = 18;
-
-  @override
-  Widget build(BuildContext context) {
-    final real = realJid?.trim();
-    if (real != null && real.isNotEmpty) {
-      return ContactAvatar(jid: real, title: nick, radius: radius);
-    }
-    final room = roomJid?.trim();
-    if (room != null && room.isNotEmpty) {
-      return ContactAvatar(jid: '$room/$nick', title: nick, radius: radius);
-    }
-    final tg = context.appColors;
-    final colour = tintFor(colorKey, tg.accent);
-    return CircleAvatar(
-      radius: radius,
-      backgroundColor: avatarFill(colour),
-      child: Text(
-        avatarInitial(nick, colorKey),
-        style: TextStyle(
-          color: colour,
-          fontSize: radius * 0.8,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
     );
   }
 }
@@ -831,7 +751,7 @@ BubbleTranslation? _outgoingCaption(String? text) {
 /// retracting someone else names both people.
 String _retractionLabel(
   AppLocalizations l10n, {
-  required Message message,
+  required ChatMessage message,
   required bool isGroup,
   required String peerName,
   required String selfNick,

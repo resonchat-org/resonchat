@@ -3,7 +3,7 @@
 
 import 'package:test/test.dart';
 
-import 'package:resonchat/crypto/fingerprint.dart';
+import 'package:resonchat/protocols/xmpp/encryption/fingerprint.dart';
 
 void main() {
   group('formatFingerprint', () {

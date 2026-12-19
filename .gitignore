@@ -131,6 +131,7 @@ Thumbs.db
 app/web/sqlite3.wasm
 app/web/drift_worker.js
 app/web/pkg/
+app/web/vodozemac/
 
 # UI previews (generated, see app/tool/previews/)
 app/build/ui-previews/

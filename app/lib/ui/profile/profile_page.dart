@@ -17,15 +17,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
-import 'package:resonchat/account/resolve.dart';
+import 'package:resonchat/domain/account/connection_status.dart';
+import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/xmpp/resolve.dart';
+import 'package:resonchat/protocols/xmpp/roster/last_seen.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/chat/auto_translate_sheet.dart';
 import 'package:resonchat/ui/chat/chat_profile_sections.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/connection.dart';
-import 'package:resonchat/xmpp/roster/last_seen.dart';
-import 'package:resonchat/xmpp/roster/local_nickname.dart';
 
 class ProfilePage extends ConsumerWidget {
   const ProfilePage({super.key, required this.chatJid});
@@ -43,7 +43,7 @@ class ProfilePage extends ConsumerWidget {
     final chat = ref.watch(chatProvider(chatJid)).value;
     final contact = ref.watch(contactStateProvider(chatJid)).value;
     final presence = ref.watch(contactPresenceProvider(chatJid)).value;
-    final connected = xmpp.state == XmppConnectionState.connected;
+    final connected = xmpp.state == ConnectionStatus.connected;
     final seen = lastSeenLine(l10n, presence?.idleSince);
 
     final shown = conversationDisplayName(

@@ -11,8 +11,8 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
-import 'package:resonchat/domain/messages_service.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/protocols/xmpp/message_store.dart';
 
 void main() {
   late AppDatabase db;
@@ -145,7 +145,7 @@ void main() {
       // The body is kept for the sender's own record, so a bare body search
       // would keep surfacing something the user deliberately removed.
       await seed('a@example.org', 'the secret plan');
-      await MessagesService(db).markRetracted(
+      await XmppMessageStore(db).markRetracted(
         'a@example.org',
         (await db.watchMessages('a@example.org').first).single.stanzaId,
       );

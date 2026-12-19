@@ -1,0 +1,44 @@
+# 账号与协议适配
+
+## 使用
+
+登录页选择 XMPP 或 Matrix。Matrix 使用完整的用户 ID（例如 `@alice:example.org`）和密码。服务器默认从用户 ID 取域名，也可以指定 HTTPS 地址。账号列表支持同时启用两种协议。
+
+在联系人页选择账号后输入 Matrix 用户 ID、房间 ID 或别名。Matrix 账号页提供设备验证、已有密钥备份恢复和创建加密群聊的入口。聊天页右上角的详情打开当前协议的设置页。Matrix 用户可以在那里邀请成员、修改名称和主题、开启加密或离开房间。权限由服务器校验。
+
+## 代码边界
+
+- `AccountHub` 按本地账号 ID 持有 Drift 库和 `AccountSession`。禁用账号先取消订阅、释放会话，最后关闭数据库。账号身份由协议和用户 ID 共同确定。XMPP 规范化裸 JID，Matrix 保留完整 ID。
+- `ChatRef` 由本地账号 ID 与会话 ID 组成。Matrix 私聊也以房间 ID 定位。同一用户在多个账号中的消息、草稿、通知和搜索跳转都要携带所属账号。
+- `ConversationService` 提供会话列表、搜索和会话操作。`Timeline` 提供消息、历史与附件读取。`MessagingService` 处理发送和已读。页面读取 `Conversation` 与 `ChatMessage`，由协议适配器解释原始事件和加密状态。
+- `protocols/xmpp` 处理连接调度、入站消息、MAM、OMEMO 和花名册。`protocols/matrix` 使用 SDK 的同步、房间、设备和 Megolm。两者的房间权限和设置页分别位于 UI 适配层。
+- 新安装使用 schema 1。`AppDatabase` 创建所有表和索引。`DriftMatrixStore` 将 SDK 逻辑存储映射为账号库里的 `matrix_state` 和 `matrix_events`，同步写入使用 Drift 事务。Matrix 消息不写入 XMPP 的 `messages`。Matrix 密码只用于登录，SDK 在账号库中保存设备和会话状态。
+
+## 目录分工
+
+- `domain` 定义账号、会话、联系人、消息和服务契约。`account` 管理账号会话的生命周期。`persistence` 负责数据库结构和连接，协议专用的存储适配器跟随协议实现。
+- `protocols/{xmpp,matrix}` 以 `session.dart` 为入口。`contacts.dart` 管理联系人、书签和邀请，`conversations.dart` 管理会话列表与搜索，`timeline.dart` 读取历史和附件，`messaging.dart` 处理发送、回执和互动。Matrix 两个列表服务通过 `rooms.dart` 共享房间订阅和显示名规则。
+- `protocols/xmpp/encryption` 负责设备能力、加密方式选择、信任策略和设备快照封装。`omemo` 和 `pq_omemo` 分别处理各自的设备格式，按账号和加密方式隔离密钥。`protocols/matrix/encryption` 从 SDK 事件读取 Megolm 状态并在发送前检查加密是否可用。
+- 消息气泡读取 `domain/messaging/security.dart` 中的 `MessageSecurity`，图标和提示在 `ui/chat/message_security.dart` 中生成。会话当前的加密设置只用于会话标记和后续发送，不能用它推断历史消息的加密状态。
+
+## 网络与代理
+
+原生平台在创建账号会话前加载全局 SOCKS5 设置。登录页和设置页编辑同一份配置。XMPP 的 TCP 连接通过 `appNetwork.openTcp` 建立，Matrix 会话把 `appNetwork.createHttpClient()` 注入 SDK。HTTP 文件传输、SRV 查询、在线翻译和短链接展开也使用这个工厂。每个调用方负责关闭自己的客户端。
+
+切换代理时，应用关闭旧 HTTP 连接池，Matrix SDK 在下一轮同步时使用新连接，XMPP 连接控制器重新连接已启用的账号。进行中的请求可能中断，网络层不会自动重发消息或文件。代理只支持免认证 SOCKS5。Web 端跟随浏览器网络设置。
+
+## 验证
+
+在 `app` 下执行以下命令。最后一项需要 Linux 调试构建提供的 vodozemac 动态库。
+
+```sh
+flutter pub get
+dart analyze
+flutter test --no-pub
+flutter build linux --debug --no-pub
+flutter test --no-pub tool/matrix_smoke_test.dart
+```
+
+冒烟测试使用 SDK 的模拟服务器。它检查密码登录、同步、加密发送的请求内容、回显解密和设备恢复。跨设备 SAS 比对、已有备份恢复、文件传输和房间权限需要两个测试设备与真实服务器做端到端验收。
+
+Web 构建由 `scripts/build_web.sh` 调用 `app/tool/prepare_web_assets.sh`，按锁定的 vodozemac 版本从 dart-vodozemac 官方发布包提取 JS 和 WASM 到 `app/web/vodozemac/`。本地已有文件通过 SHA-256 校验后可离线复用。升级时用同版 `SHA256SUMS` 核验 `vodozemac-web.zip`，再更新准备脚本中的版本号和两个文件的摘要。CI 和 CD 在编译后检查这些文件是否完整进入发布目录。

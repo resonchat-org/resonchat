@@ -6,9 +6,9 @@
 
 import 'package:flutter/material.dart';
 
-import 'package:resonchat/account/account_color.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/ui/account_color.dart';
 import 'package:resonchat/ui/motion.dart';
 import 'package:resonchat/ui/theme.dart';
 
@@ -63,7 +63,7 @@ class ChatsFilterBar extends StatelessWidget {
             size: _height,
             color: track,
             iconColor: idleFg,
-            tooltip: l10n.filterAccounts,
+            tooltip: l10n.accounts,
             onPressed: onOpenAccounts,
           ),
           const SizedBox(width: 8),
@@ -74,8 +74,8 @@ class ChatsFilterBar extends StatelessWidget {
             selectedFg: selectedFg,
             idleFg: idleFg,
             scope: scope,
-            messagesLabel: l10n.filterMessages,
-            unreadLabel: l10n.filterUnread,
+            messagesLabel: l10n.messages,
+            unreadLabel: l10n.unread,
             onScopeChanged: onScopeChanged,
           ),
         ],
@@ -122,7 +122,7 @@ class ChatsAccountDrawer extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: Text(
-                  l10n.filterAccounts,
+                  l10n.accounts,
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
@@ -141,10 +141,10 @@ class ChatsAccountDrawer extends StatelessWidget {
                 _AccountTile(
                   title: a.label,
                   subtitle: a.enabled
-                      ? a.bareJid
-                      : '${a.bareJid}\n${l10n.accountDisabled}',
+                      ? a.userId
+                      : '${a.userId}\n${l10n.accountDisabled}',
                   accent: a.enabled
-                      ? accountAccent(a.bareJid)
+                      ? accountAccent(a.userId)
                       : tg.textSecondary,
                   selected: selectedAccountId == a.id,
                   onTap: a.enabled ? () => onSelected(a.id) : null,
@@ -178,7 +178,7 @@ class AccountFilterCircleButton extends StatelessWidget {
   Widget build(BuildContext context) {
     // ClipOval so hover/splash hit-tests follow the circle, not the square
     // bounding box (Material clip alone still lets corners receive pointer).
-    final tip = tooltip ?? context.l10n.filterAccounts;
+    final tip = tooltip ?? context.l10n.accounts;
     return Tooltip(
       message: tip,
       child: ClipOval(

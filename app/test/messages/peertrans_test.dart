@@ -6,12 +6,13 @@ import 'package:drift/native.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:test/test.dart';
 
-import 'package:resonchat/crypto/dual/track.dart';
-import 'package:resonchat/domain/messages_service.dart';
 import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/xmpp/chat/peertrans.dart';
-import 'package:resonchat/xmpp/chat/peertrans_apply.dart';
-import 'package:resonchat/xmpp/inbound/inbound_message.dart';
+import 'package:resonchat/protocols/xmpp/chat/peertrans.dart';
+import 'package:resonchat/protocols/xmpp/chat/peertrans_apply.dart';
+import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
+import 'package:resonchat/protocols/xmpp/message_store.dart';
 
 void main() {
   group('PeerTransData.fromStanza', () {
@@ -182,12 +183,12 @@ void main() {
 
   group('store merge', () {
     late AppDatabase db;
-    late MessagesService service;
+    late XmppMessageStore service;
     const chat = 'room@muc.example';
 
     setUp(() {
       db = AppDatabase(NativeDatabase.memory());
-      service = MessagesService(db);
+      service = XmppMessageStore(db);
     });
     tearDown(() => db.close());
 

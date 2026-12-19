@@ -5,18 +5,22 @@
 
 import 'package:flutter/material.dart';
 
-import 'package:resonchat/account/account_color.dart';
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/ui/account_color.dart';
 import 'package:resonchat/ui/theme.dart';
 
 /// Enabled accounts that currently have an open session.
-List<StoredAccount> accountsReadyForActions() {
+List<StoredAccount> accountsReadyForActions({ProtocolId? protocol}) {
   final hub = accountHub;
   return [
     for (final a in hub.accounts)
-      if (a.enabled && hub.session(a.id) != null) a,
+      if ((protocol == null || a.protocol == protocol) &&
+          a.enabled &&
+          hub.session(a.id) != null)
+        a,
   ];
 }
 
@@ -24,8 +28,8 @@ List<StoredAccount> accountsReadyForActions() {
 ///
 /// Prefers [preferred] when it is still ready, else the hub primary, else the
 /// first ready account.
-String? defaultActionAccountId({String? preferred}) {
-  final accounts = accountsReadyForActions();
+String? defaultActionAccountId({String? preferred, ProtocolId? protocol}) {
+  final accounts = accountsReadyForActions(protocol: protocol);
   if (accounts.isEmpty) return null;
   if (preferred != null && accounts.any((a) => a.id == preferred)) {
     return preferred;
@@ -68,8 +72,7 @@ class AccountActionPicker extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: DropdownButtonFormField<String>(
-        // ignore: deprecated_member_use — value is the stable API across Flutter SDKs here
-        value: value,
+        initialValue: value,
         isExpanded: true,
         decoration: InputDecoration(
           labelText: l10n.actionAccount,
@@ -85,14 +88,14 @@ class AccountActionPicker extends StatelessWidget {
                     width: 10,
                     height: 10,
                     decoration: BoxDecoration(
-                      color: accountAccent(a.bareJid),
+                      color: accountAccent(a.userId),
                       shape: BoxShape.circle,
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      '${a.label} · ${a.bareJid}',
+                      '${a.label} · ${a.userId}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(color: tg.textPrimary, fontSize: 14),

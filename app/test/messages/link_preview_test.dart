@@ -3,7 +3,7 @@
 
 import 'package:test/test.dart';
 
-import 'package:resonchat/xmpp/media/link_preview.dart';
+import 'package:resonchat/domain/messaging/link_preview.dart';
 
 /// A fetcher that records what it was asked for and never touches a network.
 class RecordingFetcher implements LinkPreviewFetcher {
@@ -242,9 +242,9 @@ void main() {
         List.generate(n, (i) => 'https://example.com/$i').join(' ');
 
     test('only distinct links consume slots and the first three win', () {
-      final capped = scanUrls(manyLinks(5));
+      final capped = scanUrls(manyLinks(2000));
       expect(capped.links, manyLinks(3).split(' '));
-      expect(capped.distinctFound, 5);
+      expect(capped.distinctFound, 2000);
       expect(capped.droppedForCap, isTrue);
       final repeated = scanUrls('${manyLinks(3)} ${manyLinks(3)}');
       expect(repeated.links, hasLength(kMaxPreviewUrls));
@@ -253,27 +253,19 @@ void main() {
   });
 
   group('addresses this client will not fetch', () {
-    test('the loopback interface, from a one-line message', () {
-      // The worst thing that happens if this rule is missing: a stranger's
-      // message reaches a service on the phone's own loopback.
-      expect(scanUrls('http://127.0.0.1:8080/admin').links, isEmpty);
-      expect(scanUrls('http://[::1]:9000/x').links, isEmpty);
-      expect(scanUrls('http://localhost/x').links, isEmpty);
-    });
-
-    test('the router, and the rest of the local network', () {
-      expect(scanUrls('http://192.168.1.1/').links, isEmpty);
-      expect(scanUrls('http://10.0.0.5/').links, isEmpty);
-      expect(scanUrls('http://172.16.4.4/').links, isEmpty);
-    });
-
-    test('the cloud metadata endpoint', () {
-      // 169.254.169.254 hands out credentials to anything that asks, which is
-      // the whole reason it is worth naming in a test.
-      expect(
-        scanUrls('http://169.254.169.254/latest/meta-data/').links,
-        isEmpty,
-      );
+    test('loopback, private networks and metadata endpoints are excluded', () {
+      for (final url in [
+        'http://127.0.0.1:8080/admin',
+        'http://[::1]:9000/x',
+        'http://localhost/x',
+        'http://192.168.1.1/',
+        'http://10.0.0.5/',
+        'http://172.16.4.4/',
+        'http://169.254.169.254/latest/meta-data/',
+      ]) {
+        expect(scanUrls(url).links, isEmpty, reason: url);
+        expect(OutOfBandData.tryParse(url: url), isNull, reason: url);
+      }
     });
 
     test('a hostname is not refused for being a name', () {
@@ -298,10 +290,6 @@ void main() {
     test('an address longer than the limit is refused, not shortened', () {
       final long = 'https://example.com/${'a' * (kMaxUrlLength + 10)}';
       expect(scanUrls(long).links, isEmpty);
-    });
-
-    test('an element naming a private address is refused outright', () {
-      expect(OutOfBandData.tryParse(url: 'http://192.168.0.1/'), isNull);
     });
 
     test('an empty or whitespace address is not an address', () {
@@ -331,26 +319,14 @@ void main() {
       expect(scan.distinctFound, 0);
     });
 
-    test('a huge body does not produce a huge request count', () {
-      // The cap is a bound on what one message can make the device do, so a body
-      // full of links must not be a body full of fetches.
-      final body = List.generate(
-        2000,
-        (i) => 'https://example.com/$i',
-      ).join('\n');
-      final scan = scanUrls(body);
-      expect(scan.links.length, kMaxPreviewUrls);
-      expect(scan.distinctFound, 2000);
-      expect(scan.droppedForCap, isTrue);
-    });
-
-    test('a body that is only a scheme is not a URL', () {
-      expect(scanUrls('https://').links, isEmpty);
-      expect(scanUrls('http://').links, isEmpty);
-    });
-
-    test('a data: URI in the body is not a preview', () {
-      expect(scanUrls('data:image/png;base64,AAAA').links, isEmpty);
+    test('bare schemes and embedded data cannot produce previews', () {
+      for (final input in [
+        'https://',
+        'http://',
+        'data:image/png;base64,AAAA',
+      ]) {
+        expect(scanUrls(input).links, isEmpty, reason: input);
+      }
     });
 
     test('an enormous title does not reach the card', () {

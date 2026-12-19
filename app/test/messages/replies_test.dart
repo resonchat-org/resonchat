@@ -13,10 +13,10 @@ import 'package:drift/native.dart';
 import 'package:moxxmpp/moxxmpp.dart' show ReplyData;
 import 'package:test/test.dart';
 
-import 'package:resonchat/domain/messages_service.dart';
 import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/xmpp/chat/replies.dart';
-import 'package:resonchat/xmpp/inbound/reply_info.dart';
+import 'package:resonchat/protocols/xmpp/chat/replies.dart';
+import 'package:resonchat/protocols/xmpp/inbound/reply_info.dart';
+import 'package:resonchat/protocols/xmpp/message_store.dart';
 
 void main() {
   late AppDatabase db;
@@ -124,7 +124,7 @@ void main() {
           replyAuthor: 'peer@example.org',
         ),
       ]).then((_) async {
-        await MessagesService(db).markRetracted(chat, 'target');
+        await XmppMessageStore(db).markRetracted(chat, 'target');
         final rows = await db.watchMessages(chat).first;
         final reply = rows.firstWhere((m) => m.stanzaId == 'reply');
         expect(reply.replyBody, 'the original');
@@ -146,7 +146,7 @@ void main() {
           replyBody: 'the original',
         ),
       ]).then((_) async {
-        await MessagesService(db).applyCorrection(
+        await XmppMessageStore(db).applyCorrection(
           chatJid: chat,
           targetId: 'target',
           body: 'the corrected text',

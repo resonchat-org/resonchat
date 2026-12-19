@@ -5,8 +5,7 @@
 
 import 'package:flutter/material.dart';
 
-import 'package:resonchat/account/resolve.dart';
-import 'package:resonchat/xmpp/muc/muc.dart';
+import 'package:resonchat/account/account_hub.dart';
 
 /// Occupant nick from a stored sender (`room@server/nick` or bare nick).
 String? occupantNick(String sender) {
@@ -26,23 +25,11 @@ List<String> highlightNicksFor({
   final names = <String>{};
   if (mucNick.isNotEmpty) names.add(mucNick);
   try {
-    final bare = resolveChatKey(chatKey).session.account.bareJid;
+    final bare = sessionForChat(chatKey).account.userId;
     final at = bare.indexOf('@');
     if (at > 0) names.add(bare.substring(0, at));
   } catch (_) {}
   return names.toList();
-}
-
-String? occupantRealJid(GroupChat? room, String nick) {
-  if (room == null) return null;
-  for (final o in room.occupants) {
-    if (o.nick == nick) {
-      final jid = o.realJid?.trim();
-      if (jid != null && jid.isNotEmpty) return jid;
-      return null;
-    }
-  }
-  return null;
 }
 
 /// Stable tint for a nick in group transcripts (docs/05).

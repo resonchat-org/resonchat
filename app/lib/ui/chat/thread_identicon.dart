@@ -9,7 +9,7 @@ import 'package:flutter/material.dart';
 
 import 'package:cryptography/cryptography.dart';
 
-import 'package:resonchat/account/account_color.dart';
+import 'package:resonchat/ui/account_color.dart';
 
 /// Stable color for [threadId] (XEP-0392-ish hash via [accountAccent]).
 Color threadIdenticonColor(String threadId) => accountAccent(threadId);

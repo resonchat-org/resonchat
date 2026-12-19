@@ -7,9 +7,10 @@
 
 import 'package:flutter/material.dart';
 
-import 'package:resonchat/crypto/dual/fingerprint_trust.dart';
-import 'package:resonchat/crypto/fingerprint.dart';
+import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/xmpp/encryption/fingerprint.dart';
+import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/ui/theme.dart';
 
 class FingerprintTrustTile extends StatelessWidget {

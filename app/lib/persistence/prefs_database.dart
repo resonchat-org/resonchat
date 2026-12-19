@@ -7,8 +7,9 @@
 
 import 'package:drift/drift.dart';
 
-import 'package:resonchat/crypto/dual/track.dart';
+import 'package:resonchat/net/socks5_config.dart';
 import 'package:resonchat/persistence/database_connection.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
 part 'prefs_database.g.dart';
 
@@ -25,13 +26,8 @@ class Prefs extends Table {
 class PrefsDatabase extends _$PrefsDatabase {
   PrefsDatabase(super.e);
 
-  /// Schema reset: no legacy migrations. Drift requires a positive version.
   @override
   int get schemaVersion => 1;
-
-  @override
-  MigrationStrategy get migration =>
-      MigrationStrategy(onCreate: (m) async => m.createAll());
 
   Future<String?> getString(String key) async {
     final row = await (select(
@@ -50,6 +46,25 @@ class PrefsDatabase extends _$PrefsDatabase {
     await (delete(prefs)..where((t) => t.key.equals(key))).go();
   }
 
+  /// Privacy settings apply to all accounts, including those currently disabled.
+  Future<bool> sendDeliveryReceiptsEnabled() async =>
+      (await getString('pref_delivery_receipts')) != '0';
+
+  Future<bool> sendReadReceiptsEnabled() async =>
+      (await getString('pref_read_receipts')) != '0';
+
+  Future<bool> sendChatStatesEnabled() async =>
+      (await getString('pref_chat_states')) != '0';
+
+  Future<void> setSendDeliveryReceipts(bool enabled) =>
+      setString('pref_delivery_receipts', enabled ? '1' : '0');
+
+  Future<void> setSendReadReceipts(bool enabled) =>
+      setString('pref_read_receipts', enabled ? '1' : '0');
+
+  Future<void> setSendChatStates(bool enabled) =>
+      setString('pref_chat_states', enabled ? '1' : '0');
+
   static const _globalTrackKey = 'global_track';
 
   /// Missing or corrupt settings must never opt the user into plaintext.
@@ -60,32 +75,21 @@ class PrefsDatabase extends _$PrefsDatabase {
   Future<void> setGlobalTrack(Track track) =>
       setString(_globalTrackKey, track.stored);
 
-  /// SOCKS5 proxy (Conversations Tor / unified socket path).
-  Future<bool> socks5ProxyEnabled() async =>
-      (await getString('pref_socks5_enabled')) == '1';
-
-  Future<String> socks5ProxyHost() async {
-    final raw = (await getString('pref_socks5_host'))?.trim() ?? '';
-    return raw.isEmpty ? '127.0.0.1' : raw;
+  Future<Socks5ProxyConfig> socks5Proxy() async {
+    final host = (await getString('pref_socks5_host'))?.trim() ?? '';
+    final port = int.tryParse(await getString('pref_socks5_port') ?? '');
+    return Socks5ProxyConfig(
+      enabled: await getString('pref_socks5_enabled') == '1',
+      host: host.isEmpty ? '127.0.0.1' : host,
+      port: port != null && port >= 1 && port <= 65535 ? port : 7890,
+    );
   }
 
-  Future<int> socks5ProxyPort() async {
-    final raw = await getString('pref_socks5_port');
-    final parsed = int.tryParse(raw ?? '');
-    if (parsed == null || parsed < 1 || parsed > 65535) return 7890;
-    return parsed;
-  }
-
-  Future<void> setSocks5ProxyEnabled(bool enabled) =>
-      setString('pref_socks5_enabled', enabled ? '1' : '0');
-
-  Future<void> setSocks5ProxyHost(String host) => setString(
-    'pref_socks5_host',
-    host.trim().isEmpty ? '127.0.0.1' : host.trim(),
-  );
-
-  Future<void> setSocks5ProxyPort(int port) =>
-      setString('pref_socks5_port', '$port');
+  Future<void> setSocks5Proxy(Socks5ProxyConfig value) => transaction(() async {
+    await setString('pref_socks5_enabled', value.enabled ? '1' : '0');
+    await setString('pref_socks5_host', value.host);
+    await setString('pref_socks5_port', '${value.port}');
+  });
 }
 
 PrefsDatabase? _prefsSingleton;

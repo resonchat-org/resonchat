@@ -9,14 +9,19 @@ import 'package:flutter/material.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:resonchat/crypto/dual/blind_trust_prefs.dart';
-import 'package:resonchat/crypto/dual/track.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/locale_controller.dart';
 import 'package:resonchat/logging/dev_log.dart';
 import 'package:resonchat/logging/dev_log_prefs.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/platform/android_keepalive.dart';
+import 'package:resonchat/protocols/xmpp/chat/auto_reply.dart';
+import 'package:resonchat/protocols/xmpp/chat/history_sync.dart';
+import 'package:resonchat/protocols/xmpp/chat/message_expiry.dart';
+import 'package:resonchat/protocols/xmpp/encryption/blind_trust_prefs.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/media/file_preview.dart';
+import 'package:resonchat/protocols/xmpp/roster/channel_discovery.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/translate/translation_engine.dart';
@@ -25,6 +30,7 @@ import 'package:resonchat/ui/accent_theme.dart';
 import 'package:resonchat/ui/archive/archive_page.dart';
 import 'package:resonchat/ui/chat/send_shortcut_prefs.dart';
 import 'package:resonchat/ui/chat/thread_prefs.dart';
+import 'package:resonchat/ui/protocols/xmpp/track_presentation.dart';
 import 'package:resonchat/ui/settings/app_lock_pin_sheet.dart';
 import 'package:resonchat/ui/settings/auto_reply_page.dart';
 import 'package:resonchat/ui/settings/settings_viewmodel.dart';
@@ -32,11 +38,6 @@ import 'package:resonchat/ui/settings/socks5_proxy_sheet.dart';
 import 'package:resonchat/ui/settings/translation_settings_sheet.dart';
 import 'package:resonchat/ui/theme.dart';
 import 'package:resonchat/untracker/prefs.dart';
-import 'package:resonchat/xmpp/auto_reply.dart';
-import 'package:resonchat/xmpp/history_sync.dart';
-import 'package:resonchat/xmpp/media/file_preview.dart';
-import 'package:resonchat/xmpp/message_expiry.dart';
-import 'package:resonchat/xmpp/roster/channel_discovery.dart';
 
 /// App settings. Deliberately free of branding that would suggest any
 /// affiliation with other messengers (docs/05 §6).
@@ -158,7 +159,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.ignoreBatteryOptimizationsDialogNext),
+            child: Text(l10n.nextAction),
           ),
         ],
       ),
@@ -184,7 +185,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ? l10n.devLogExportFailed('$failure')
         : path == null
         ? l10n.devLogExportEmpty
-        : l10n.devLogExported(path);
+        : l10n.savedToPath(path);
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
   }
@@ -267,22 +268,23 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               );
             },
           ),
-          Consumer(
-            builder: (context, ref, _) {
-              final current =
-                  ref.watch(globalTrackProvider).value ?? Track.standard;
-              return ListTile(
-                leading: Icon(
-                  Icons.lock_outline,
-                  color: current == Track.none ? tg.danger : null,
-                ),
-                title: Text(l10n.defaultEncryption),
-                subtitle: Text(current.localizedShortLabel(l10n)),
-                onTap: () =>
-                    unawaited(_pickDefaultEncryption(context, current, vm)),
-              );
-            },
-          ),
+          if (xmpp != null)
+            Consumer(
+              builder: (context, ref, _) {
+                final current =
+                    ref.watch(globalTrackProvider).value ?? Track.standard;
+                return ListTile(
+                  leading: Icon(
+                    Icons.lock_outline,
+                    color: current == Track.none ? tg.danger : null,
+                  ),
+                  title: Text(l10n.defaultEncryption),
+                  subtitle: Text(current.localizedShortLabel(l10n)),
+                  onTap: () =>
+                      unawaited(_pickDefaultEncryption(context, current, vm)),
+                );
+              },
+            ),
           SwitchListTile(
             secondary: const Icon(Icons.link_off_outlined),
             title: Text(l10n.removeTracking),
@@ -290,15 +292,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             value: _removeTrackingEnabled,
             onChanged: (v) => unawaited(_setRemoveTracking(v)),
           ),
-          SwitchListTile(
-            secondary: const Icon(Icons.shield_outlined),
-            title: Text(l10n.omemoBlindTrust),
-            subtitle: Text(l10n.omemoBlindTrustSummary),
-            value: _omemoBlindTrust,
-            onChanged: (v) => unawaited(_setOmemoBlindTrust(v)),
-          ),
+          if (xmpp != null)
+            SwitchListTile(
+              secondary: const Icon(Icons.shield_outlined),
+              title: Text(l10n.omemoBlindTrust),
+              subtitle: Text(l10n.omemoBlindTrustSummary),
+              value: _omemoBlindTrust,
+              onChanged: (v) => unawaited(_setOmemoBlindTrust(v)),
+            ),
 
-          _header(context, tg, l10n.messageSettings),
+          _header(context, tg, l10n.messages),
           if (isDesktopSendShortcutHost)
             SwitchListTile(
               secondary: const Icon(Icons.keyboard_return),
@@ -309,13 +312,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ref.read(sendWithEnterProvider.notifier).setEnabled(v),
               ),
             ),
-          SwitchListTile(
-            secondary: const Icon(Icons.done),
-            title: Text(l10n.deliveryReceipts),
-            subtitle: Text(l10n.deliveryReceiptsSummary),
-            value: deliveryReceipts,
-            onChanged: (v) => unawaited(vm.setDeliveryReceipts(v)),
-          ),
+          if (xmpp != null)
+            SwitchListTile(
+              secondary: const Icon(Icons.done),
+              title: Text(l10n.deliveryReceipts),
+              subtitle: Text(l10n.deliveryReceiptsSummary),
+              value: deliveryReceipts,
+              onChanged: (v) => unawaited(vm.setDeliveryReceipts(v)),
+            ),
           SwitchListTile(
             secondary: const Icon(Icons.done_all),
             title: Text(l10n.readReceipts),
@@ -330,70 +334,76 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             value: chatStates,
             onChanged: (v) => unawaited(vm.setChatStates(v)),
           ),
-          SwitchListTile(
-            secondary: const Icon(Icons.tag),
-            title: Text(l10n.messageThreads),
-            subtitle: Text(l10n.messageThreadsSummary),
-            value: ref.watch(showThreadFeatureProvider),
-            onChanged: (v) => unawaited(
-              ref.read(showThreadFeatureProvider.notifier).setEnabled(v),
-            ),
-          ),
-          if (ref.watch(showThreadFeatureProvider))
+          if (xmpp != null) ...[
             SwitchListTile(
-              secondary: const Icon(Icons.alt_route),
-              title: Text(l10n.followThreadInChannel),
-              subtitle: Text(l10n.followThreadInChannelSummary),
-              value: ref.watch(followThreadInChannelProvider),
+              secondary: const Icon(Icons.tag),
+              title: Text(l10n.messageThreads),
+              subtitle: Text(l10n.messageThreadsSummary),
+              value: ref.watch(showThreadFeatureProvider),
               onChanged: (v) => unawaited(
-                ref.read(followThreadInChannelProvider.notifier).setEnabled(v),
+                ref.read(showThreadFeatureProvider.notifier).setEnabled(v),
               ),
             ),
-          ListTile(
-            leading: const Icon(Icons.history),
-            title: Text(l10n.historySyncTitle),
-            subtitle: Text(
-              '${_historySyncLabel(l10n, _historySync)}\n'
-              '${l10n.historySyncSummary}',
+            if (ref.watch(showThreadFeatureProvider))
+              SwitchListTile(
+                secondary: const Icon(Icons.alt_route),
+                title: Text(l10n.followThreadInChannel),
+                subtitle: Text(l10n.followThreadInChannelSummary),
+                value: ref.watch(followThreadInChannelProvider),
+                onChanged: (v) => unawaited(
+                  ref
+                      .read(followThreadInChannelProvider.notifier)
+                      .setEnabled(v),
+                ),
+              ),
+            ListTile(
+              leading: const Icon(Icons.history),
+              title: Text(l10n.historySyncTitle),
+              subtitle: Text(
+                '${_historySyncLabel(l10n, _historySync)}\n'
+                '${l10n.historySyncSummary}',
+              ),
+              onTap: () => unawaited(_pickHistorySync(context)),
             ),
-            onTap: () => unawaited(_pickHistorySync(context)),
-          ),
-          ListTile(
-            leading: const Icon(Icons.auto_delete_outlined),
-            title: Text(l10n.automaticMessageDeletion),
-            subtitle: Text(
-              '${_deletionLabel(l10n, settings.automaticDeletion)} · '
-              '${l10n.automaticMessageDeletionSummary}',
+            ListTile(
+              leading: const Icon(Icons.auto_delete_outlined),
+              title: Text(l10n.automaticMessageDeletion),
+              subtitle: Text(
+                '${_deletionLabel(l10n, settings.automaticDeletion)} · '
+                '${l10n.automaticMessageDeletionSummary}',
+              ),
+              onTap: () => unawaited(
+                _pickAutomaticDeletion(context, settings.automaticDeletion, vm),
+              ),
             ),
-            onTap: () => unawaited(
-              _pickAutomaticDeletion(context, settings.automaticDeletion, vm),
+            ListTile(
+              leading: const Icon(Icons.download_outlined),
+              title: Text(l10n.previewMaxFileSize),
+              subtitle: Text(
+                '${_previewLimitLabel(l10n, _previewMaxBytes)}\n'
+                '${l10n.previewMaxFileSizeSummary}',
+              ),
+              onTap: () => unawaited(_pickPreviewMax(context)),
             ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.download_outlined),
-            title: Text(l10n.previewMaxFileSize),
-            subtitle: Text(
-              '${_previewLimitLabel(l10n, _previewMaxBytes)}\n'
-              '${l10n.previewMaxFileSizeSummary}',
+            ListTile(
+              leading: const Icon(Icons.quickreply_outlined),
+              title: Text(l10n.autoReply),
+              subtitle: Text(
+                _autoReply.enabled
+                    ? l10n.autoReplyRuleCount(_autoReply.rules.length)
+                    : l10n.off,
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const AutoReplyPage(),
+                  ),
+                );
+                await _reloadAutoReply();
+              },
             ),
-            onTap: () => unawaited(_pickPreviewMax(context)),
-          ),
-          ListTile(
-            leading: const Icon(Icons.quickreply_outlined),
-            title: Text(l10n.autoReply),
-            subtitle: Text(
-              _autoReply.enabled
-                  ? l10n.autoReplyRuleCount(_autoReply.rules.length)
-                  : l10n.autoReplyOff,
-            ),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () async {
-              await Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const AutoReplyPage()),
-              );
-              await _reloadAutoReply();
-            },
-          ),
+          ],
 
           _header(context, tg, l10n.connection),
           // SOCKS5 is a TCP CONNECT proxy — browsers cannot use it.
@@ -411,7 +421,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () async {
-                await showSocks5ProxySheet(context, ref);
+                await showSocks5ProxySheet(context);
                 if (mounted) setState(() {});
               },
             ),
@@ -450,23 +460,25 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               );
             },
           ),
-          SwitchListTile(
-            secondary: const Icon(Icons.g_translate_outlined),
-            title: Text(l10n.peertransAdminsOnly),
-            subtitle: Text(l10n.peertransAdminsOnlySummary),
-            value: settings.peertransAdminsOnly,
-            onChanged: (v) => unawaited(vm.setPeertransAdminsOnly(v)),
-          ),
-          ListTile(
-            leading: const Icon(Icons.travel_explore_outlined),
-            title: Text(l10n.channelDiscoveryMethod),
-            subtitle: Text(
-              _channelMethod == ChannelDiscoveryMethod.localServer
-                  ? l10n.channelDiscoveryLocalServer
-                  : l10n.channelDiscoveryJabberNetwork,
+          if (xmpp != null) ...[
+            SwitchListTile(
+              secondary: const Icon(Icons.g_translate_outlined),
+              title: Text(l10n.peertransAdminsOnly),
+              subtitle: Text(l10n.peertransAdminsOnlySummary),
+              value: settings.peertransAdminsOnly,
+              onChanged: (v) => unawaited(vm.setPeertransAdminsOnly(v)),
             ),
-            onTap: () => unawaited(_pickChannelDiscoveryMethod()),
-          ),
+            ListTile(
+              leading: const Icon(Icons.travel_explore_outlined),
+              title: Text(l10n.channelDiscoveryMethod),
+              subtitle: Text(
+                _channelMethod == ChannelDiscoveryMethod.localServer
+                    ? l10n.channelDiscoveryLocalServer
+                    : l10n.channelDiscoveryJabberNetwork,
+              ),
+              onTap: () => unawaited(_pickChannelDiscoveryMethod()),
+            ),
+          ],
 
           // Developer last: it is for diagnosing the app, not for using it.
           if (devLog.supported) ...[
@@ -526,14 +538,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   ) => switch (value) {
     AutomaticMessageDeletion.untilClosed =>
       l10n.automaticMessageDeletionUntilClosed,
-    AutomaticMessageDeletion.oneDay => l10n.automaticMessageDeletionOneDay,
-    AutomaticMessageDeletion.oneWeek => l10n.automaticMessageDeletionOneWeek,
-    AutomaticMessageDeletion.oneMonth => l10n.automaticMessageDeletionOneMonth,
+    AutomaticMessageDeletion.oneDay => l10n.durationOneDay,
+    AutomaticMessageDeletion.oneWeek => l10n.durationOneWeek,
+    AutomaticMessageDeletion.oneMonth => l10n.durationOneMonth,
     AutomaticMessageDeletion.threeMonths =>
       l10n.automaticMessageDeletionThreeMonths,
-    AutomaticMessageDeletion.sixMonths =>
-      l10n.automaticMessageDeletionSixMonths,
-    AutomaticMessageDeletion.oneYear => l10n.automaticMessageDeletionOneYear,
+    AutomaticMessageDeletion.sixMonths => l10n.durationSixMonths,
+    AutomaticMessageDeletion.oneYear => l10n.durationOneYear,
     AutomaticMessageDeletion.never => l10n.automaticMessageDeletionNever,
   };
 
@@ -584,14 +595,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   String _historySyncDaysLabel(AppLocalizations l10n, int days) {
     return switch (days) {
-      1 => l10n.historySyncOneDay,
+      1 => l10n.durationOneDay,
       2 => l10n.historySyncTwoDays,
-      7 => l10n.historySyncOneWeek,
-      30 => l10n.historySyncOneMonth,
+      7 => l10n.durationOneWeek,
+      30 => l10n.durationOneMonth,
       90 => l10n.historySyncOneQuarter,
-      180 => l10n.historySyncSixMonths,
-      365 => l10n.historySyncOneYear,
-      _ => l10n.historySyncOneWeek,
+      180 => l10n.durationSixMonths,
+      365 => l10n.durationOneYear,
+      _ => l10n.durationOneWeek,
     };
   }
 

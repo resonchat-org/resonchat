@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:resonchat/l10n/generated/app_localizations.dart';
-import 'package:resonchat/xmpp/connect_failure.dart';
+import 'package:resonchat/protocols/xmpp/connection/connect_failure.dart';
 
 /// The sentence shown when a connection attempt fails with [failure].
 ///

@@ -7,13 +7,14 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/l10n/generated/app_localizations.dart';
 import 'package:resonchat/ui/chat/message_bubble.dart';
 import 'package:resonchat/ui/chats/unread.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/message_send_status.dart';
 
 void main() {
   final output = Directory('build/ui-previews').absolute;

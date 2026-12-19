@@ -28,14 +28,14 @@ import 'package:integration_test/integration_test.dart';
 import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID, RosterManager, rosterManager;
 
-import 'package:resonchat/crypto/axolotl/defacto.dart';
-import 'package:resonchat/crypto/dual/dual_track_manager.dart';
-import 'package:resonchat/crypto/dual/negotiation.dart';
-import 'package:resonchat/crypto/dual/track.dart';
 import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/roster_state.dart';
-import 'package:resonchat/xmpp/connection.dart';
-import 'package:resonchat/xmpp/encryption/capabilities.dart';
+import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
+import 'package:resonchat/protocols/xmpp/encryption/dual_track_manager.dart';
+import 'package:resonchat/protocols/xmpp/encryption/negotiation.dart';
+import 'package:resonchat/protocols/xmpp/encryption/omemo/defacto.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/roster/roster_state.dart';
 
 /// Strings shared between steps, so a failure can be reported by name.
 final results = <String, bool>{};

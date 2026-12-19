@@ -7,7 +7,9 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/protocols/xmpp/timeline.dart';
 import 'package:resonchat/ui/chat/transcript_rows.dart';
 import 'package:resonchat/ui/chats/unread.dart';
 
@@ -40,8 +42,10 @@ void main() {
     );
   }
 
-  Future<List<Message>> messages() =>
-      db.watchMessages('peer@example.org').first;
+  Future<List<ChatMessage>> messages() => db
+      .watchMessages('peer@example.org')
+      .first
+      .then((rows) => rows.map(mapXmppMessage).toList());
 
   test('date then message; focus index is the message row', () async {
     await seed('m1', 1);

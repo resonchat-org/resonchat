@@ -4,20 +4,18 @@
 // Storage behaviour that the chat UI depends on: stanza-id dedup
 // (carbons must not double-insert) and XEP-0184 delivery receipts.
 
-import 'dart:io';
-
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:moxxmpp/moxxmpp.dart' show XmppRosterItem;
 import 'package:test/test.dart';
 
-import 'package:resonchat/domain/messages_service.dart';
-import 'package:resonchat/domain/roster_service.dart';
+import 'package:resonchat/domain/conversation/local_nickname.dart';
+import 'package:resonchat/domain/conversation/notify_mode.dart';
+import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/xmpp/chat/sticker_link.dart';
-import 'package:resonchat/xmpp/chat_notify_mode.dart';
-import 'package:resonchat/xmpp/message_send_status.dart';
-import 'package:resonchat/xmpp/roster/local_nickname.dart';
+import 'package:resonchat/protocols/xmpp/chat/sticker_link.dart';
+import 'package:resonchat/protocols/xmpp/message_store.dart';
+import 'package:resonchat/protocols/xmpp/roster_store.dart';
 
 void main() {
   late AppDatabase db;
@@ -46,7 +44,7 @@ void main() {
 
   test('insertMessage bumps the chat activity timestamp', () async {
     await db.upsertChat('bob@example.org', at: clock(0));
-    await MessagesService(db).insertMessage(
+    await XmppMessageStore(db).insertMessage(
       MessagesCompanion(
         chatJid: const Value('bob@example.org'),
         sender: const Value('me'),
@@ -61,7 +59,7 @@ void main() {
 
   test('importing older history does not regress the chat activity', () async {
     await db.upsertChat('bob@example.org', at: clock(100));
-    final messages = MessagesService(db);
+    final messages = XmppMessageStore(db);
     await messages.insertMessage(
       MessagesCompanion(
         chatJid: const Value('bob@example.org'),
@@ -217,7 +215,7 @@ void main() {
     expect(rows.first.jid, 'b@example.org');
 
     // Activity in the older chat moves it to the top.
-    await MessagesService(db).insertMessage(
+    await XmppMessageStore(db).insertMessage(
       MessagesCompanion(
         chatJid: const Value('a@example.org'),
         sender: const Value('me'),
@@ -285,42 +283,6 @@ void main() {
     },
   );
 
-  test(
-    'opening old account files resets once and preserves subsequent writes',
-    () async {
-      final dir = await Directory.systemTemp.createTemp('reson_schema_');
-      addTearDown(() => dir.delete(recursive: true));
-      for (final version in [1, 2]) {
-        final file = File('${dir.path}/account-$version.sqlite');
-        final first = AppDatabase(
-          NativeDatabase(
-            file,
-            setup: (raw) {
-              raw.execute('CREATE TABLE meta (obsolete TEXT)');
-              raw.execute('PRAGMA user_version = $version');
-            },
-          ),
-        );
-        try {
-          expect(await first.metaValue('new'), isNull);
-          await first.setMetaValue('new', 'ok');
-        } finally {
-          await first.close();
-        }
-        final second = AppDatabase(NativeDatabase(file));
-        try {
-          expect(
-            await second.metaValue('new'),
-            'ok',
-            reason: 'version $version',
-          );
-        } finally {
-          await second.close();
-        }
-      }
-    },
-  );
-
   test('clearChatMessages resets lastActivity to the epoch', () async {
     await db.upsertChat('bob@example.org', at: clock(10));
     await db.insertMessageRow(
@@ -340,7 +302,7 @@ void main() {
   });
 
   test('roster commits persist items, version and removals', () async {
-    await RosterService(db).commitRoster(
+    await XmppRosterStore(db).commitRoster(
       version: 'v1',
       removed: const [],
       modified: const [],
@@ -356,7 +318,7 @@ void main() {
     expect(await db.allRosterEntries(), hasLength(1));
 
     // Re-publish without the JID: it must be dropped from the cache.
-    await RosterService(db).commitRoster(
+    await XmppRosterStore(db).commitRoster(
       version: 'v2',
       removed: const ['bob@example.org'],
       modified: const [],

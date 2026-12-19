@@ -3,9 +3,10 @@
 
 import 'package:drift/native.dart';
 import 'package:moxxmpp/moxxmpp.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/xmpp/stream_management_store.dart';
 import 'package:test/test.dart';
+
+import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/protocols/xmpp/connection/stream_management_store.dart';
 
 class _Attributes implements XmppManagerAttributes {
   @override

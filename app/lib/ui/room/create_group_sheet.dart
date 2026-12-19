@@ -11,13 +11,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/account/chat_ref.dart';
+import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/xmpp/jid_input.dart';
+import 'package:resonchat/protocols/xmpp/muc/muc_create.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/ui/accounts/account_action_picker.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/jid_input.dart';
-import 'package:resonchat/xmpp/muc/muc_create.dart';
 
 /// Conversations “Create private group chat”.
 Future<void> showCreatePrivateGroupSheet(
@@ -65,7 +67,10 @@ class _CreatePrivateGroupSheetState
   @override
   void initState() {
     super.initState();
-    _accountId = defaultActionAccountId(preferred: widget.initialAccountId);
+    _accountId = defaultActionAccountId(
+      protocol: ProtocolId.xmpp,
+      preferred: widget.initialAccountId,
+    );
     unawaited(_loadRoster());
   }
 
@@ -76,7 +81,9 @@ class _CreatePrivateGroupSheetState
   }
 
   Future<void> _loadRoster() async {
-    final session = _accountId == null ? null : accountHub.session(_accountId!);
+    final session = _accountId == null
+        ? null
+        : accountHub.xmppSession(_accountId!);
     final db = session?.db;
     if (db == null) {
       if (mounted) setState(() => _roster = const []);
@@ -84,7 +91,7 @@ class _CreatePrivateGroupSheetState
     }
     final rows = await db.allRosterEntries();
     if (!mounted) return;
-    final mine = session?.account.bareJid;
+    final mine = session?.account.userId;
     setState(() {
       _roster = [
         for (final r in rows)
@@ -102,7 +109,9 @@ class _CreatePrivateGroupSheetState
 
   Future<void> _create() async {
     final l10n = context.l10n;
-    final session = _accountId == null ? null : accountHub.session(_accountId!);
+    final session = _accountId == null
+        ? null
+        : accountHub.xmppSession(_accountId!);
     if (session == null) {
       setState(() => _error = l10n.noAccountReady);
       return;
@@ -127,7 +136,7 @@ class _CreatePrivateGroupSheetState
   }
 
   Future<void> _persistAndOpen(
-    AccountSession session,
+    XmppSession session,
     CreateRoomResult result,
   ) async {
     final xmpp = session.xmpp;
@@ -150,7 +159,10 @@ class _CreatePrivateGroupSheetState
     );
     if (!mounted) return;
     Navigator.of(context).pop();
-    openChat(context, ChatRef(accountId: session.account.id, jid: roomJid).key);
+    openChat(
+      context,
+      ChatRef(accountId: session.account.id, conversationId: roomJid).key,
+    );
   }
 
   @override
@@ -170,6 +182,7 @@ class _CreatePrivateGroupSheetState
           ),
           const SizedBox(height: 12),
           AccountActionPicker(
+            accounts: accountsReadyForActions(protocol: ProtocolId.xmpp),
             selectedId: _accountId,
             enabled: !_busy,
             onChanged: (id) {
@@ -270,7 +283,10 @@ class _CreatePublicChannelSheetState
   @override
   void initState() {
     super.initState();
-    _accountId = defaultActionAccountId(preferred: widget.initialAccountId);
+    _accountId = defaultActionAccountId(
+      protocol: ProtocolId.xmpp,
+      preferred: widget.initialAccountId,
+    );
     _jid.addListener(() => setState(() {}));
     unawaited(_suggestJid());
   }
@@ -283,7 +299,9 @@ class _CreatePublicChannelSheetState
   }
 
   Future<void> _suggestJid() async {
-    final session = _accountId == null ? null : accountHub.session(_accountId!);
+    final session = _accountId == null
+        ? null
+        : accountHub.xmppSession(_accountId!);
     if (session == null) return;
     final host = await session.xmpp.discoverMucServiceHost();
     if (!mounted || host == null || _jidTouched) return;
@@ -298,7 +316,9 @@ class _CreatePublicChannelSheetState
       setState(() => _error = l10n.createGroupInvalidJid);
       return;
     }
-    final session = _accountId == null ? null : accountHub.session(_accountId!);
+    final session = _accountId == null
+        ? null
+        : accountHub.xmppSession(_accountId!);
     if (session == null) {
       setState(() => _error = l10n.noAccountReady);
       return;
@@ -340,7 +360,10 @@ class _CreatePublicChannelSheetState
     Navigator.of(context).pop();
     openChat(
       context,
-      ChatRef(accountId: session.account.id, jid: result.roomJid!).key,
+      ChatRef(
+        accountId: session.account.id,
+        conversationId: result.roomJid!,
+      ).key,
     );
   }
 
@@ -361,6 +384,7 @@ class _CreatePublicChannelSheetState
           ),
           const SizedBox(height: 12),
           AccountActionPicker(
+            accounts: accountsReadyForActions(protocol: ProtocolId.xmpp),
             selectedId: _accountId,
             enabled: !_busy,
             onChanged: (id) {
@@ -386,7 +410,7 @@ class _CreatePublicChannelSheetState
             enabled: !_busy,
             decoration: InputDecoration(
               labelText: l10n.channelAddress,
-              hintText: l10n.channelAddressHint,
+              hintText: l10n.roomAddressHint,
               errorText:
                   _jid.text.trim().isNotEmpty &&
                       completeJidCandidate(_jid.text) == null

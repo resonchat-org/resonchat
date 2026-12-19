@@ -11,12 +11,14 @@ import 'package:hex/hex.dart';
 import 'package:moxxmpp/moxxmpp.dart' show PresenceShow;
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/crypto/dual/fingerprint_trust.dart';
-import 'package:resonchat/crypto/dual/own_fingerprints.dart';
+import 'package:resonchat/domain/account/connection_status.dart';
+import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/protocols/xmpp/encryption/own_fingerprints.dart';
+import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
+import 'package:resonchat/protocols/xmpp/roster/avatar.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/xmpp/connection.dart';
-import 'package:resonchat/xmpp/roster/avatar.dart';
 
 class AccountProfileUiState {
   const AccountProfileUiState({
@@ -85,7 +87,7 @@ class AccountProfileViewModel
     return const AccountProfileUiState();
   }
 
-  AccountSession? get _session => accountHub.session(arg);
+  XmppSession? get _session => accountHub.xmppSession(arg);
 
   StoredAccount? get account {
     for (final a in accountHub.accounts) {
@@ -95,7 +97,7 @@ class AccountProfileViewModel
   }
 
   bool get omemoConnected =>
-      _session != null && _session!.xmpp.state == XmppConnectionState.connected;
+      _session != null && _session!.xmpp.state == ConnectionStatus.connected;
 
   Future<void> load() async {
     final session = _session;
@@ -163,7 +165,7 @@ class AccountProfileViewModel
         : await session.xmpp.publishOwnAvatarBytes(bytes);
     if (ok) {
       final prepared = await prepareAvatarImage(bytes);
-      final jid = account?.bareJid;
+      final jid = account?.userId;
       if (prepared != null && jid != null) {
         seedAvatarCache(jid, prepared.bytes);
         final hash = await prepared.hash;

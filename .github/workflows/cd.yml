@@ -317,8 +317,8 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Install protoc
-        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Install Web build dependencies
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler unzip
 
       - uses: taiki-e/install-action@v2
         with:
@@ -341,15 +341,13 @@ jobs:
         run: dart run build_runner build
 
       - name: Build Web
-        run: ./scripts/build_web.sh
+        run: ./scripts/build_web.sh --no-pub
 
       - name: Stage Web tarball
         run: |
           set -euo pipefail
           mkdir -p dist
-          test -f app/build/web/index.html
-          test -s app/build/web/pkg/omemo_pq_frb.js
-          test -s app/build/web/pkg/omemo_pq_frb_bg.wasm
+          ./scripts/check_web_build.sh
           tar -C app/build/web -czf "dist/resonchat-${TAG}-wasm.tar.gz" .
           ls -lh "dist/resonchat-${TAG}-wasm.tar.gz"
 

@@ -7,8 +7,8 @@
 
 import 'package:flutter/material.dart';
 
+import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/ui/chat/emoji_picker_panel.dart';
 import 'package:resonchat/ui/theme.dart';
 
@@ -49,11 +49,11 @@ class StickerPanel extends StatefulWidget {
     required this.onDelete,
   });
 
-  final Stream<List<Sticker>> stickers;
+  final Stream<List<SavedSticker>> stickers;
   final ValueChanged<String> onInsert;
-  final ValueChanged<Sticker> onSend;
+  final ValueChanged<SavedSticker> onSend;
   final VoidCallback onAdd;
-  final ValueChanged<Sticker> onDelete;
+  final ValueChanged<SavedSticker> onDelete;
 
   @override
   State<StickerPanel> createState() => _StickerPanelState();
@@ -62,7 +62,7 @@ class StickerPanel extends StatefulWidget {
 class _StickerPanelState extends State<StickerPanel> {
   var _pane = _ComposerPane.emoji;
 
-  Future<void> _confirmDelete(Sticker sticker) async {
+  Future<void> _confirmDelete(SavedSticker sticker) async {
     final l10n = context.l10n;
     final ok = await showDialog<bool>(
       context: context,
@@ -160,10 +160,10 @@ class _StickerPanelState extends State<StickerPanel> {
   Widget _custom(BuildContext context) {
     final tg = context.appColors;
     final l10n = context.l10n;
-    return StreamBuilder<List<Sticker>>(
+    return StreamBuilder<List<SavedSticker>>(
       stream: widget.stickers,
       builder: (context, snapshot) {
-        final rows = snapshot.data ?? const <Sticker>[];
+        final rows = snapshot.data ?? const <SavedSticker>[];
         return GridView.builder(
           padding: const EdgeInsets.all(8),
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(

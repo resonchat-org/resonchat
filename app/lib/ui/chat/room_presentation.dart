@@ -1,0 +1,27 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'package:flutter/widgets.dart';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:resonchat/l10n/l10n.dart';
+
+typedef MemberAction = ({String? directChatId, String? privateRecipient});
+typedef ReadSummary = ({double fraction, VoidCallback? showDetails});
+
+/// What the transcript can display or request from a room. Membership,
+/// permissions and identity visibility are interpreted by the room adapter.
+abstract interface class RoomPresentation {
+  String get id;
+  String? get subject;
+  Iterable<String> get memberNames;
+  String subtitle(AppLocalizations l10n);
+  Widget? avatar(String name, String sender);
+  ReadSummary readSummary(BuildContext context, Set<String> readers);
+  Future<MemberAction?> memberActions(
+    BuildContext context,
+    WidgetRef ref,
+    String name,
+  );
+}

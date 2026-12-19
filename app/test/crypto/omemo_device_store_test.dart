@@ -11,7 +11,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:omemo_dart/omemo_dart.dart';
 import 'package:test/test.dart';
 
-import 'package:resonchat/persistence/omemo_device_store.dart';
+import 'package:resonchat/protocols/xmpp/encryption/omemo/device_store.dart';
 
 void main() {
   late Map<String, String> blob;
@@ -169,15 +169,14 @@ void main() {
     await store.save(a);
     await storeB.save(b);
 
-    // Names include format version (see OmemoDeviceStore._sealingKeyName).
-    final keyA = keystore.values['resonchat.device.sealing-key.v1.acct-a'];
-    final keyB = keystore.values['resonchat.device.sealing-key.v1.acct-b'];
+    final keyA = keystore.values['resonchat.device.sealing-key.acct-a'];
+    final keyB = keystore.values['resonchat.device.sealing-key.acct-b'];
     expect(keyA, isNotNull);
     expect(keyB, isNotNull);
     expect(keyA, isNot(keyB));
 
     // A's wrapping key must not open B's ciphertext.
-    keystore.values['resonchat.device.sealing-key.v1.acct-b'] = keyA!;
+    keystore.values['resonchat.device.sealing-key.acct-b'] = keyA!;
     expect(await storeB.load(), isNull);
   });
 }

@@ -14,8 +14,8 @@ import 'package:moxxmpp/moxxmpp.dart';
 import 'package:omemo_pq/omemo_pq.dart' as pqo;
 import 'package:xml/xml.dart';
 
-import 'package:resonchat/xmpp/encryption/pq_incoming.dart';
-import 'package:resonchat/xmpp/encryption/pq_stanza.dart';
+import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_incoming.dart';
+import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_stanza.dart';
 
 pqo.Omemo2EncryptedMessage _payload() => pqo.Omemo2EncryptedMessage(
   sid: 1,

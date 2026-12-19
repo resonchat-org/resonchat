@@ -19,9 +19,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:moxxmpp/moxxmpp.dart' show PresenceShow;
 
+import 'package:resonchat/protocols/xmpp/roster/avatar.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/roster/avatar.dart';
 
 class ContactAvatar extends ConsumerWidget {
   const ContactAvatar({

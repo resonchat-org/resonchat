@@ -7,7 +7,7 @@
 // ListView and maps `length - 1 - i`, so index 0 in the ListView is newest.
 // Scroll helpers take these ascending indices and map them to offsets.
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/ui/chats/unread.dart';
 
 /// One slot in the chat transcript [ListView].
@@ -24,17 +24,17 @@ class TranscriptRow {
 
   const TranscriptRow.unread() : this._(TranscriptRowKind.unread);
 
-  const TranscriptRow.message(Message m)
+  const TranscriptRow.message(ChatMessage m)
     : this._(TranscriptRowKind.message, message: m);
 
   final TranscriptRowKind kind;
-  final Message? message;
+  final ChatMessage? message;
   final DateTime? date;
 }
 
 /// Same shape as [ChatMessageList]: spinner, then per message date → unread → body.
 List<TranscriptRow> buildTranscriptRows(
-  List<Message> messages, {
+  List<ChatMessage> messages, {
   DateTime? readAt,
   int unreadCount = 0,
   bool loadingOlder = false,

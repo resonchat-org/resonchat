@@ -8,8 +8,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/xmpp/chat/auto_reply.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/auto_reply.dart';
 
 class AutoReplyPage extends StatefulWidget {
   const AutoReplyPage({super.key});
@@ -225,7 +225,7 @@ class _RuleSheetState extends State<_RuleSheet> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.autoReplyDelete),
+            child: Text(l10n.deleteAction),
           ),
         ],
       ),
@@ -272,14 +272,14 @@ class _RuleSheetState extends State<_RuleSheet> {
               if (_invalid) setState(() {});
             },
             decoration: InputDecoration(
-              labelText: l10n.autoReplyReply,
+              labelText: l10n.reply,
               helperText: l10n.autoReplyReplyTooLong(autoReplyMaxChars),
               errorText: _replyError(l10n),
             ),
           ),
           if (existing) ...[
             const SizedBox(height: 8),
-            TextButton(onPressed: _delete, child: Text(l10n.autoReplyDelete)),
+            TextButton(onPressed: _delete, child: Text(l10n.deleteAction)),
           ],
           const SizedBox(height: 8),
           FilledButton(onPressed: _save, child: Text(l10n.save)),

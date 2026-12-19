@@ -1,6 +1,9 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
+
+import 'package:resonchat/protocols/xmpp/connection/account_connection_controller.dart';
+
 // A message the server refused must not look sent.
 //
 // Discovered by measurement: conversations.im answers every stanza outside a
@@ -13,6 +16,9 @@
 // pin the two halves: the failure is recorded against the right stanza, and
 // the contact state is described honestly.
 
+import 'package:resonchat/domain/conversation/visibility.dart';
+import 'package:resonchat/protocols/xmpp/config.dart';
+
 import 'dart:async';
 
 import 'package:drift/drift.dart';
@@ -20,12 +26,12 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
-import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/xmpp/connection.dart';
-import 'package:resonchat/xmpp/message_send_status.dart';
+import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/domain/messaging/message_send_status.dart';
 
 class _Service extends XmppService {
   final failures = StreamController<DeliveryFailure>();
@@ -39,15 +45,19 @@ void main() {
   test('a session records bounces while no conversation is open', () async {
     final xmpp = _Service();
     final db = AppDatabase(NativeDatabase.memory());
-    final session = AccountSession(
+    final protocol = XmppProtocol(wakeScheduler: NoopWakeScheduler());
+    addTearDown(protocol.dispose);
+    final session = XmppSession(
+      owner: protocol,
+      visibility: ConversationVisibility(),
       account: const StoredAccount(
         id: 'a',
-        jid: 'me@example.org',
-        password: '',
+        config: XmppConfig('me@example.org', '', null),
       ),
       db: db,
       xmpp: xmpp,
     );
+    addTearDown(db.close);
     addTearDown(session.dispose);
     const chat = 'peer@example.org';
     await db.upsertChat(chat);

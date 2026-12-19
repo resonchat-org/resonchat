@@ -1,8 +1,9 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'package:resonchat/xmpp/delete_timer.dart';
 import 'package:test/test.dart';
+
+import 'package:resonchat/protocols/xmpp/chat/delete_timer.dart';
 
 void main() {
   final armed = DateTime.utc(2026);

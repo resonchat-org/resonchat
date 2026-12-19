@@ -15,7 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:omemo_dart/omemo_dart.dart' show AxolotlBundle;
 import 'package:xml/xml.dart';
 
-import 'package:resonchat/crypto/axolotl/defacto.dart';
+import 'package:resonchat/protocols/xmpp/encryption/omemo/defacto.dart';
 
 const String _k32 = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=';
 const String _k64 =

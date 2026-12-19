@@ -5,6 +5,7 @@
 // `HttpConnectionManager.getProxy`): every TCP and HTTP hop goes through
 // [openTcp], so SOCKS5 is configured once instead of per call site.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
@@ -14,21 +15,23 @@ import 'package:logging/logging.dart';
 import 'package:resonchat/net/socks5.dart';
 import 'package:resonchat/net/socks5_config.dart';
 
-/// App-wide connector: XMPP TCP and HTTP file PUT/GET both call [openTcp].
+/// XMPP, Matrix and auxiliary HTTP services share one outbound route.
 class AppNetwork {
   AppNetwork({this._config = Socks5ProxyConfig.disabled});
 
   final _log = Logger('AppNetwork');
   Socks5ProxyConfig _config;
 
-  /// In-flight boot load from the database (auto-login must wait for this).
-  Future<void>? _loading;
+  final _routeChanges = StreamController<void>.broadcast(sync: true);
+  Stream<void> get routeChanges => _routeChanges.stream;
 
   Socks5ProxyConfig get config => _config;
 
   set config(Socks5ProxyConfig value) {
     if (_config == value) return;
+    final changed = _config.enabled || value.enabled;
     _config = value;
+    if (changed) _routeChanges.add(null);
     _log.info(
       value.enabled
           ? 'SOCKS5 proxy on ${value.host}:${value.port}'
@@ -36,26 +39,8 @@ class AppNetwork {
     );
   }
 
-  /// Apply saved prefs **before** any XMPP connect (call from [main]).
-  Future<void> loadFrom(Socks5ConfigLoader loader) {
-    final future = () async {
-      config = await loader();
-    }();
-    _loading = future;
-    return future.whenComplete(() {
-      if (identical(_loading, future)) _loading = null;
-    });
-  }
-
-  /// Wait until [loadFrom] (if any) has finished applying prefs.
-  Future<void> waitUntilReady() async {
-    final loading = _loading;
-    if (loading != null) await loading;
-  }
-
   /// Plain TCP to [host]:[port], optionally via SOCKS5 CONNECT.
   Future<Socket> openTcp(String host, int port, {Duration? timeout}) async {
-    await waitUntilReady();
     final cfg = _config;
     final wait = timeout ?? const Duration(seconds: 15);
     if (!cfg.enabled) {
@@ -101,20 +86,29 @@ class AppNetwork {
     );
   }
 
-  /// `package:http` client whose sockets come from [openTcp].
-  http.Client createHttpClient() {
-    final io = HttpClient();
-    io.connectionFactory = (uri, proxyHost, proxyPort) async {
-      final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
+  /// Callers own the client. It remains usable when the proxy changes.
+  http.Client createHttpClient() => _RoutedClient(this);
+
+  IOClient _createPool() {
+    // Route selection is handled by openTcp. An additional environment HTTP
+    // proxy would make dart:io negotiate a second tunnel over this socket.
+    final io = HttpClient()..findProxy = (_) => 'DIRECT';
+    io.connectionFactory = (uri, _, _) async {
       Socket? raw;
-      final future = () async {
-        raw = await openTcp(uri.host, port);
-        if (uri.scheme == 'https') {
-          return secureSocket(raw!, host: uri.host);
+      var cancelled = false;
+      Future<Socket> connect() async {
+        final socket = raw = await openTcp(uri.host, uri.port);
+        if (cancelled) {
+          socket.destroy();
+          throw const SocketException('Connection cancelled');
         }
-        return raw!;
-      }();
-      return ConnectionTask.fromSocket(future, () {
+        return uri.scheme == 'https'
+            ? await secureSocket(socket, host: uri.host)
+            : socket;
+      }
+
+      return ConnectionTask.fromSocket(connect(), () {
+        cancelled = true;
         raw?.destroy();
       });
     };
@@ -122,5 +116,37 @@ class AppNetwork {
   }
 }
 
-/// Process-wide instance; settings and XmppService both talk to this.
+/// A Matrix sync or DoH client can outlive many proxy changes. Closing its
+/// pool also interrupts long polls. Only the caller can retry a request.
+class _RoutedClient extends http.BaseClient {
+  _RoutedClient(this._network) {
+    _subscription = _network.routeChanges.listen((_) => _reset());
+  }
+
+  final AppNetwork _network;
+  late final StreamSubscription<void> _subscription;
+  IOClient? _pool;
+  bool _closed = false;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (_closed) throw http.ClientException('Client closed', request.url);
+    return (_pool ??= _network._createPool()).send(request);
+  }
+
+  void _reset() {
+    _pool?.close();
+    _pool = null;
+  }
+
+  @override
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    unawaited(_subscription.cancel());
+    _reset();
+  }
+}
+
+/// Process-wide instance; configured before sessions are created.
 final appNetwork = AppNetwork();

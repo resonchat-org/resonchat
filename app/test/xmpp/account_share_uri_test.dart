@@ -3,7 +3,7 @@
 
 import 'package:test/test.dart';
 
-import 'package:resonchat/xmpp/account_share_uri.dart';
+import 'package:resonchat/protocols/xmpp/account_share_uri.dart';
 
 void main() {
   final fp = '05${'ab' * 32}';

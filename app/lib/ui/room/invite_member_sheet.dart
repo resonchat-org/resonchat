@@ -10,11 +10,11 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:resonchat/account/resolve.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/xmpp/jid_input.dart';
+import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/jid_input.dart';
 
 /// `true` when every invite was accepted by the server, `false` when any
 /// failed, `null` when the sheet was dismissed.
@@ -62,7 +62,7 @@ class _InviteMemberSheetState extends ConsumerState<_InviteMemberSheet> {
     final db = resolved.session.db;
     final rows = await db.allRosterEntries();
     if (!mounted) return;
-    final mine = resolved.session.account.bareJid.toLowerCase();
+    final mine = resolved.session.account.userId.toLowerCase();
     final room = resolved.jid.toLowerCase();
     final present = <String>{
       for (final o

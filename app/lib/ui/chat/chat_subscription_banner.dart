@@ -7,8 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
-import 'package:resonchat/account/resolve.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/theme.dart';
 
@@ -70,7 +70,12 @@ class _ChatSubscriptionBannerState
     final bareJid = resolveChatKey(widget.chatJid).jid;
     final requests =
         ref.watch(subscriptionRequestsProvider).valueOrNull ?? const [];
-    final incoming = requests.any((r) => !r.outgoing && r.jid == bareJid);
+    final incoming = requests.any(
+      (r) =>
+          !r.outgoing &&
+          r.userId == bareJid &&
+          r.account.id == resolveChatKey(widget.chatJid).session.account.id,
+    );
 
     final l10n = context.l10n;
     final text = incoming

@@ -13,8 +13,8 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
-import 'package:resonchat/domain/messages_service.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/protocols/xmpp/message_store.dart';
 
 void main() {
   late AppDatabase db;
@@ -30,7 +30,7 @@ void main() {
     bool incoming = false,
   }) async {
     await db.upsertChat(chat);
-    await MessagesService(db).insertMessage(
+    await XmppMessageStore(db).insertMessage(
       MessagesCompanion.insert(
         chatJid: chat,
         sender: incoming ? 'peer@example.org/x' : 'me',
@@ -47,7 +47,7 @@ void main() {
   group('retraction', () {
     test('marks the message and keeps the body', () async {
       await store(stanzaId: id);
-      expect(await MessagesService(db).markRetracted(chat, id), isTrue);
+      expect(await XmppMessageStore(db).markRetracted(chat, id), isTrue);
 
       final row = (await db.watchMessages(chat).first).single;
       expect(row.retracted, isTrue);
@@ -68,10 +68,10 @@ void main() {
 
     test('is idempotent, and a replay does not un-retract', () async {
       await store(stanzaId: id);
-      await MessagesService(db).markRetracted(chat, id);
+      await XmppMessageStore(db).markRetracted(chat, id);
       final firstAt = (await db.watchMessages(chat).first).single.retractedAt;
 
-      expect(await MessagesService(db).markRetracted(chat, id), isFalse);
+      expect(await XmppMessageStore(db).markRetracted(chat, id), isFalse);
       final row = (await db.watchMessages(chat).first).single;
       expect(row.retracted, isTrue);
       expect(row.retractedAt, firstAt, reason: 'the time must not move');
@@ -83,7 +83,7 @@ void main() {
       // then apply it to whatever arrived next.
       await store(stanzaId: id);
       expect(
-        await MessagesService(db).markRetracted(chat, 'some-other-id'),
+        await XmppMessageStore(db).markRetracted(chat, 'some-other-id'),
         isFalse,
       );
       expect((await db.watchMessages(chat).first).single.retracted, isFalse);
@@ -91,13 +91,13 @@ void main() {
 
     test('an empty id does nothing', () async {
       await store(stanzaId: id);
-      expect(await MessagesService(db).markRetracted(chat, ''), isFalse);
+      expect(await XmppMessageStore(db).markRetracted(chat, ''), isFalse);
     });
 
     test('one retraction does not touch its neighbours', () async {
       await store(stanzaId: 'a');
       await store(stanzaId: 'b');
-      await MessagesService(db).markRetracted(chat, 'a');
+      await XmppMessageStore(db).markRetracted(chat, 'a');
       final rows = await db.watchMessages(chat).first;
       expect(rows.firstWhere((m) => m.stanzaId == 'a').retracted, isTrue);
       expect(rows.firstWhere((m) => m.stanzaId == 'b').retracted, isFalse);
@@ -116,7 +116,7 @@ void main() {
         ),
       );
       expect(
-        await MessagesService(db).markRetracted(chat, 'room-stanza-1'),
+        await XmppMessageStore(db).markRetracted(chat, 'room-stanza-1'),
         isTrue,
       );
       final row = (await db.watchMessages(chat).first).single;
@@ -128,7 +128,7 @@ void main() {
     test('a moderation records the moderator nick', () async {
       await store(stanzaId: id, incoming: true);
       expect(
-        await MessagesService(db).markRetracted(chat, id, by: 'mod'),
+        await XmppMessageStore(db).markRetracted(chat, id, by: 'mod'),
         isTrue,
       );
       final row = (await db.watchMessages(chat).first).single;
@@ -143,9 +143,9 @@ void main() {
         // A plain retract can land first and mark the row with nobody's name.
         // The moderation that names the moderator still has to be recorded.
         await store(stanzaId: id, incoming: true);
-        expect(await MessagesService(db).markRetracted(chat, id), isTrue);
+        expect(await XmppMessageStore(db).markRetracted(chat, id), isTrue);
         expect(
-          await MessagesService(db)
+          await XmppMessageStore(db)
               .markRetracted(chat, id, by: 'mod', reason: 'spam'),
           isTrue,
         );
@@ -154,7 +154,7 @@ void main() {
         expect(row.retractedReason, 'spam');
         final at = row.retractedAt;
         expect(
-          await MessagesService(db)
+          await XmppMessageStore(db)
               .markRetracted(chat, id, by: 'other', reason: 'nope'),
           isFalse,
         );
@@ -168,7 +168,7 @@ void main() {
     test('an empty reason is not stored', () async {
       await store(stanzaId: id, incoming: true);
       expect(
-        await MessagesService(db)
+        await XmppMessageStore(db)
             .markRetracted(chat, id, by: 'mod', reason: '   '),
         isTrue,
       );
@@ -190,7 +190,7 @@ void main() {
         ),
       );
       expect(
-        await MessagesService(db)
+        await XmppMessageStore(db)
             .markRetracted(chat, 'room-stanza-9', by: 'mod', reason: 'spam'),
         isTrue,
       );
@@ -204,7 +204,7 @@ void main() {
   group('correction', () {
     test('replaces the body and marks it edited', () async {
       await store(stanzaId: id);
-      await MessagesService(db).applyCorrection(
+      await XmppMessageStore(db).applyCorrection(
         chatJid: chat,
         targetId: id,
         body: 'the corrected text',
@@ -226,7 +226,7 @@ void main() {
       // Order is not ours to choose: a correction can legitimately arrive
       // first. Showing the correction as a message of its own would put the
       // same text on screen twice — once stale, once correct.
-      await MessagesService(db).applyCorrection(
+      await XmppMessageStore(db).applyCorrection(
         chatJid: chat,
         targetId: id,
         body: 'the corrected text',
@@ -249,7 +249,7 @@ void main() {
     test('a held correction keeps the sender\'s declared track', () async {
       // An archived original carries no EME, so applying it would report "no
       // encryption" for a message the sender told us was encrypted.
-      await MessagesService(db).applyCorrection(
+      await XmppMessageStore(db).applyCorrection(
         chatJid: chat,
         targetId: id,
         body: 'the corrected text',
@@ -263,8 +263,8 @@ void main() {
       // The sender un-deleted it by correcting it; a placeholder that outlives
       // its message is the wrong history.
       await store(stanzaId: id);
-      await MessagesService(db).markRetracted(chat, id);
-      await MessagesService(db).applyCorrection(
+      await XmppMessageStore(db).markRetracted(chat, id);
+      await XmppMessageStore(db).applyCorrection(
         chatJid: chat,
         targetId: id,
         body: 'meant to say this',
@@ -277,13 +277,13 @@ void main() {
 
     test('a correction of a known message adds no row', () async {
       await store(stanzaId: id);
-      await MessagesService(db).applyCorrection(
+      await XmppMessageStore(db).applyCorrection(
         chatJid: chat,
         targetId: id,
         body: 'first fix',
         encMode: 'OM',
       );
-      await MessagesService(db).applyCorrection(
+      await XmppMessageStore(db).applyCorrection(
         chatJid: chat,
         targetId: id,
         body: 'second fix',
@@ -298,8 +298,8 @@ void main() {
       // The sender un-deleted it by correcting it; a placeholder that outlives
       // its message is the wrong history.
       await store(stanzaId: id);
-      await MessagesService(db).markRetracted(chat, id);
-      await MessagesService(db).applyCorrection(
+      await XmppMessageStore(db).markRetracted(chat, id);
+      await XmppMessageStore(db).applyCorrection(
         chatJid: chat,
         targetId: id,
         body: 'meant to say this',
@@ -312,7 +312,7 @@ void main() {
 
     test('an empty id is ignored', () async {
       await store(stanzaId: id);
-      await MessagesService(db).applyCorrection(
+      await XmppMessageStore(db).applyCorrection(
         chatJid: chat,
         targetId: '',
         body: 'nowhere',

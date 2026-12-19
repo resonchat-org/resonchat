@@ -4,8 +4,10 @@
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
-import 'package:resonchat/crypto/dual/fingerprint_trust.dart';
+import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/protocols/xmpp/encryption/trust.dart';
+import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 
 void main() {
   late AppDatabase db;
@@ -227,11 +229,7 @@ void main() {
 
   test('unknown trust labels never authorize encryption', () {
     for (final label in [null, '', 'trusted', 'other']) {
-      expect(
-        FingerprintTrust.parse(label).allowsEncrypt,
-        isFalse,
-        reason: label,
-      );
+      expect(OmemoTrust.parse(label).allowsEncrypt, isFalse, reason: label);
     }
   });
 }

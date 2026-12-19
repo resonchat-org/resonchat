@@ -46,141 +46,34 @@ void main() {
     'light': XColors.light(_scheme(Brightness.light)),
   };
 
-  group('body text is readable on every surface it sits on', () {
-    for (final entry in palettes.entries) {
-      final name = entry.key;
-      final x = entry.value;
-
-      test('$name — primary text on the page', () {
+  for (final MapEntry(key: name, value: x) in palettes.entries) {
+    test('$name palette meets contrast thresholds', () {
+      for (final (role, foreground, background, minimum) in [
+        ('primary', x.textPrimary, x.canvas, 4.5),
+        ('secondary on canvas', x.textSecondary, x.canvas, 4.5),
+        ('secondary on surface', x.textSecondary, x.surface, 4.5),
+        ('own message', x.onOwnBubble, x.ownBubble, 4.5),
+        ('peer message', x.onPeerBubble, x.peerBubble, 4.5),
+        ('badge count', x.onAccent, x.unreadBadge, 4.5),
+        ('tertiary', x.textTertiary, x.canvas, 3.0),
+        ('accent', x.accent, x.canvas, 3.0),
+        ('danger', x.danger, x.canvas, 3.0),
+        ('online', x.online, x.canvas, 3.0),
+      ]) {
         expect(
-          _contrast(x.textPrimary, x.canvas),
-          greaterThanOrEqualTo(4.5),
-          reason: '$name textPrimary on canvas',
+          _contrast(foreground, background),
+          greaterThanOrEqualTo(minimum),
+          reason: role,
         );
-      });
-
-      test('$name — primary text inside both bubbles', () {
-        // The two bubble colours are the surfaces a user reads the most text
-        // on, and they differ from the canvas, so they are checked separately.
-        expect(
-          _contrast(x.onOwnBubble, x.ownBubble),
-          greaterThanOrEqualTo(4.5),
-          reason: '$name own bubble',
-        );
-        expect(
-          _contrast(x.onPeerBubble, x.peerBubble),
-          greaterThanOrEqualTo(4.5),
-          reason: '$name peer bubble',
-        );
-      });
-
-      test('$name — secondary text is still readable', () {
-        // Secondary is where timestamps and previews live, so it is the text
-        // most likely to be complained about. It gets the body threshold, not
-        // a reduced one.
-        expect(
-          _contrast(x.textSecondary, x.canvas),
-          greaterThanOrEqualTo(4.5),
-          reason: '$name textSecondary on canvas',
-        );
-        expect(
-          _contrast(x.textSecondary, x.surface),
-          greaterThanOrEqualTo(4.5),
-          reason: '$name textSecondary on surface',
-        );
-      });
-
-      test('$name — tertiary text meets the large-text threshold', () {
-        // Deliberately the lower bar: this is the "sent" tick and a field
-        // hint. It is allowed to be quiet, but not to be invisible.
-        expect(
-          _contrast(x.textTertiary, x.canvas),
-          greaterThanOrEqualTo(3.0),
-          reason: '$name textTertiary on canvas',
-        );
-      });
-    }
-  });
-
-  group('meaningful non-text elements meet 3:1', () {
-    for (final entry in palettes.entries) {
-      final name = entry.key;
-      final x = entry.value;
-
-      test('$name — the unread badge against its own background', () {
-        // A badge nobody can see is an unread count that does not exist, which
-        // is the whole feature failing silently.
-        expect(
-          _contrast(x.onAccent, x.unreadBadge),
-          greaterThanOrEqualTo(4.5),
-          reason: '$name badge count on badge fill',
-        );
-      });
-
-      test('$name — the accent against the page', () {
-        // The lock icon in the chat list, the selected tab: these carry meaning
-        // without text and must be distinguishable from the background.
-        expect(
-          _contrast(x.accent, x.canvas),
-          greaterThanOrEqualTo(3.0),
-          reason: '$name accent on canvas',
-        );
-      });
-
-      test('$name — danger against the page', () {
-        expect(
-          _contrast(x.danger, x.canvas),
-          greaterThanOrEqualTo(3.0),
-          reason: '$name danger on canvas',
-        );
-      });
-
-      test('$name — online against the page', () {
-        expect(
-          _contrast(x.online, x.canvas),
-          greaterThanOrEqualTo(3.0),
-          reason: '$name online on canvas',
-        );
-      });
-    }
-  });
-
-  group('surfaces are actually distinguishable from each other', () {
-    for (final entry in palettes.entries) {
-      final name = entry.key;
-      final x = entry.value;
-
-      test('$name — canvas, surface and raised differ', () {
-        // Flat elevation has no other cue: if two surfaces are the same
-        // colour, a sheet and the page behind it merge into one shape and the
-        // user loses the sense of depth the layout is expressing.
-        expect(x.canvas, isNot(x.surface), reason: '$name canvas vs surface');
-        expect(
-          x.surface,
-          isNot(x.surfaceRaised),
-          reason: '$name surface vs raised',
-        );
-      });
-
-      test('$name — the two bubbles differ', () {
-        // Own and peer bubbles at the same colour remove the one cue that
-        // tells you at a glance who said what.
-        expect(
-          x.ownBubble,
-          isNot(x.peerBubble),
-          reason: '$name own vs peer bubble',
-        );
-      });
-
-      test('$name — a separator is visible but not loud', () {
-        // A separator that matches the surface is invisible; one that reads as
-        // text is worse than no rule at all.
-        final vsCanvas = _contrast(x.separator, x.canvas);
-        expect(vsCanvas, greaterThan(1.05), reason: '$name too invisible');
-        expect(vsCanvas, lessThan(3.0), reason: '$name too loud');
-      });
-    }
-  });
+      }
+    });
+    test('$name surfaces, bubbles and separators remain distinct', () {
+      expect(x.canvas, isNot(x.surface));
+      expect(x.surface, isNot(x.surfaceRaised));
+      expect(x.ownBubble, isNot(x.peerBubble));
+      expect(_contrast(x.separator, x.canvas), inExclusiveRange(1.05, 3.0));
+    });
+  }
 
   group('dark palette specifics', () {
     final x = XColors.dark(_scheme(Brightness.dark));
@@ -227,63 +120,49 @@ void main() {
     });
   });
 
-  group('the spacing scale is a scale', () {
-    test('every step is a multiple of the unit', () {
-      const steps = [
-        XDimens.xs,
-        XDimens.sm,
-        XDimens.md,
-        XDimens.lg,
-        XDimens.xl,
-        XDimens.xxl,
-      ];
-      for (final step in steps) {
-        expect(step % XDimens.unit, 0, reason: '$step is off-grid');
-      }
-    });
+  test('spacing grows in whole grid units', () {
+    const steps = [
+      XDimens.xs,
+      XDimens.sm,
+      XDimens.md,
+      XDimens.lg,
+      XDimens.xl,
+      XDimens.xxl,
+    ];
+    for (final step in steps) {
+      expect(step % XDimens.unit, 0, reason: '$step is off-grid');
+    }
+    for (var i = 1; i < steps.length; i++) {
+      expect(steps[i], greaterThan(steps[i - 1]));
+    }
+  });
 
-    test('and strictly increasing', () {
-      // A scale that is not monotonic means one of the two names is lying.
-      const steps = [
-        XDimens.xs,
-        XDimens.sm,
-        XDimens.md,
-        XDimens.lg,
-        XDimens.xl,
-        XDimens.xxl,
-      ];
-      for (var i = 1; i < steps.length; i++) {
-        expect(steps[i], greaterThan(steps[i - 1]));
-      }
-    });
+  test('type sizes decrease from display to caption', () {
+    // Descending, not ascending: display is the largest and caption the
+    // smallest. The assertion was originally written the other way round,
+    // which would have passed for any scale that happened to be increasing —
+    // including one whose names were shuffled.
+    const type = [
+      XDimens.typeDisplay,
+      XDimens.typeTitle,
+      XDimens.typeHeadline,
+      XDimens.typeBody,
+      XDimens.typeLabel,
+      XDimens.typeCaption,
+    ];
+    for (var i = 1; i < type.length; i++) {
+      expect(
+        type[i],
+        lessThan(type[i - 1]),
+        reason: 'step $i is not smaller than the one before it',
+      );
+    }
+  });
 
-    test('type sizes decrease from display to caption', () {
-      // Descending, not ascending: display is the largest and caption the
-      // smallest. The assertion was originally written the other way round,
-      // which would have passed for any scale that happened to be increasing —
-      // including one whose names were shuffled.
-      const type = [
-        XDimens.typeDisplay,
-        XDimens.typeTitle,
-        XDimens.typeHeadline,
-        XDimens.typeBody,
-        XDimens.typeLabel,
-        XDimens.typeCaption,
-      ];
-      for (var i = 1; i < type.length; i++) {
-        expect(
-          type[i],
-          lessThan(type[i - 1]),
-          reason: 'step $i is not smaller than the one before it',
-        );
-      }
-    });
-
-    test('caption is still legible, not merely smaller', () {
-      // Below about 11sp glyphs stop being distinguishable on a low-density
-      // panel; below 10 they do not survive a screenshot.
-      expect(XDimens.typeCaption, greaterThanOrEqualTo(11));
-      expect(XDimens.typeBody, greaterThanOrEqualTo(15));
-    });
+  test('caption is still legible, not merely smaller', () {
+    // Below about 11sp glyphs stop being distinguishable on a low-density
+    // panel; below 10 they do not survive a screenshot.
+    expect(XDimens.typeCaption, greaterThanOrEqualTo(11));
+    expect(XDimens.typeBody, greaterThanOrEqualTo(15));
   });
 }

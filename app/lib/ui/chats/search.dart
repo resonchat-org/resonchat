@@ -13,18 +13,16 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui/chats/unread.dart';
+import 'package:resonchat/ui/account_color.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/theme.dart';
 
 /// One hit in a search result list.
 class SearchHit {
   const SearchHit({
-    required this.chatJid,
+    required this.chatKey,
     required this.chatTitle,
     required this.body,
     required this.time,
@@ -32,7 +30,7 @@ class SearchHit {
     required this.messageAnchor,
   });
 
-  final String chatJid;
+  final String chatKey;
   final String chatTitle;
   final String body;
   final DateTime time;
@@ -167,11 +165,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       Navigator.of(context).pop(hit);
       return;
     }
-    // Global search stores bare JIDs; open via ChatRef when we can match a row.
-    final chats = await accountHub.snapshotChats();
-    final match = chats.where((c) => c.chat.jid == hit.chatJid).firstOrNull;
-    final key = match?.ref.key ?? hit.chatJid;
-    if (!mounted) return;
+    final key = hit.chatKey;
     openChat(context, key, focusMessageAnchor: hit.messageAnchor);
   }
 
@@ -221,12 +215,12 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           final hits = [
             for (final m in messages)
               SearchHit(
-                chatJid: m.chatJid,
-                chatTitle: titles[m.chatJid] ?? m.chatJid,
+                chatKey: m.ref.key,
+                chatTitle: titles[m.ref.key] ?? m.ref.conversationId,
                 body: m.body,
                 time: m.timestamp,
                 incoming: m.incoming,
-                messageAnchor: unreadAnchorOf(m),
+                messageAnchor: m.anchor,
               ),
           ];
           return SearchResults(hits: hits, running: false, onOpen: _openHit);
@@ -246,7 +240,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   Map<String, String> _titles(WidgetRef ref) {
     final chats = ref.watch(chatsProvider).value;
     if (chats == null) return const {};
-    return {for (final c in chats) c.chat.jid: c.chat.conversationName};
+    return {for (final c in chats) c.ref.key: c.chat.conversationName};
   }
 }
 
@@ -313,10 +307,10 @@ class ForwardTargetSheet extends ConsumerWidget {
                             ),
                             title: Text(title),
                             subtitle: Text(
-                              entry.account.bareJid,
+                              entry.account.userId,
                               style: TextStyle(
                                 fontSize: 12,
-                                color: entry.accent,
+                                color: accountAccent(entry.account.userId),
                               ),
                             ),
                             onTap: () =>

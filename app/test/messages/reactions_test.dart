@@ -12,21 +12,21 @@
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
-import 'package:resonchat/domain/messages_service.dart';
 import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/xmpp/chat/reactions.dart';
-import 'package:resonchat/xmpp/inbound/reaction_update.dart';
+import 'package:resonchat/protocols/xmpp/chat/reactions.dart';
+import 'package:resonchat/protocols/xmpp/inbound/reaction_update.dart';
+import 'package:resonchat/protocols/xmpp/message_store.dart';
 
 void main() {
   late AppDatabase db;
-  late MessagesService messages;
+  late XmppMessageStore messages;
   const me = 'me@example.org';
   const peer = 'peer@example.org';
   const target = 'origin-id-1';
 
   setUp(() {
     db = AppDatabase(NativeDatabase.memory());
-    messages = MessagesService(db);
+    messages = XmppMessageStore(db);
   });
   tearDown(() => db.close());
 

@@ -10,8 +10,8 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
+import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/xmpp/message_send_status.dart';
 
 void main() {
   late AppDatabase db;

@@ -15,7 +15,7 @@ import 'dart:async';
 
 import 'package:test/test.dart';
 
-import 'package:resonchat/crypto/dual/bounded.dart';
+import 'package:resonchat/protocols/xmpp/encryption/bounded.dart';
 
 void main() {
   group('every element runs exactly once', () {

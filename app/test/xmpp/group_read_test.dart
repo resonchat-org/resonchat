@@ -3,8 +3,8 @@
 
 import 'package:test/test.dart';
 
-import 'package:resonchat/xmpp/group_read.dart';
-import 'package:resonchat/xmpp/muc/muc.dart';
+import 'package:resonchat/protocols/xmpp/chat/group_read.dart';
+import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 
 Occupant member(String nick, String jid) => Occupant(
   nick: nick,

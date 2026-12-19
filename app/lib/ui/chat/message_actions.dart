@@ -13,13 +13,12 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
-import 'package:resonchat/crypto/dual/track.dart';
+import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui/chat/emoji_picker_panel.dart';
 import 'package:resonchat/ui/chat/reaction_recents.dart';
 import 'package:resonchat/ui/motion.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/chat/reactions.dart';
 
 /// The actions available on one message.
 class MessageActions {
@@ -1040,7 +1039,3 @@ class PlaintextNotice extends StatelessWidget {
     );
   }
 }
-
-/// The track of a stored message, for callers that only need the enum.
-Track storedTrack(String encMode) =>
-    EncModeToken.parse(encMode).track ?? Track.none;

@@ -12,7 +12,7 @@
 
 import 'package:test/test.dart';
 
-import 'package:resonchat/xmpp/roster/bookmarks.dart';
+import 'package:resonchat/protocols/xmpp/roster/bookmarks.dart';
 
 void main() {
   /// What a bookmark's row reads as, which is all a test needs to assert on.
@@ -55,32 +55,15 @@ void main() {
       }
     });
 
-    test('a room with a resource keeps the room', () {
-      // The resource of a room address is *our nickname*, which changes every
-      // time we rejoin under another one. Dropping the whole address would
-      // lose a bookmark the user clearly meant.
-      final uri = BookmarkUri.parse('xmpp:room@conference.example.org/me?join');
-      expect(uri!.jid, 'room@conference.example.org');
-      expect(uri.join, isTrue);
-    });
-
-    test('an empty resource is dropped, not refused', () {
-      // `room@server/` is what a truncated paste looks like. The room in front
-      // of the slash is unambiguous, and refusing the address over a character
-      // the user cannot see loses the bookmark for nothing.
-      expect(
-        BookmarkUri.parse('xmpp:room@conference.example.org/')!.jid,
-        'room@conference.example.org',
-      );
-    });
-
-    test('a nickname containing a slash is dropped whole, not truncated', () {
-      // Nothing to preserve — it is a resource — but it must not turn into a
-      // shorter address that happens to parse.
-      expect(
-        BookmarkUri.parse('xmpp:room@conference.example.org/a/b')!.jid,
-        'room@conference.example.org',
-      );
+    test('a resource is stripped without changing the join request', () {
+      const room = 'room@conference.example.org';
+      for (final suffix in ['/', '/me', '/a/b']) {
+        expect(
+          BookmarkUri.parse('xmpp:$room$suffix?join')!.toUriString(),
+          'xmpp:$room?join',
+          reason: suffix,
+        );
+      }
     });
 
     test('a bookmark built on a refused address is a caller bug, loudly', () {
@@ -324,29 +307,15 @@ void main() {
       ),
     ];
 
-    test('no operations and nothing worth publishing', () {
-      // A republish that changes nothing still wakes every one of the user's
-      // other devices and transfers a whole list of rooms to say nothing.
-      final plan = diffBookmarks(
-        current: list,
-        desired: list,
-        intent: BookmarkIntent.replace,
-      );
-      expect(plan.operations, isEmpty);
-      expect(plan.needsPublish, isFalse);
-      expect(plan.retained, isEmpty);
-      expect(plan.publishList, hasLength(2));
-    });
-
-    test('a reordered list is still an unchanged list', () {
-      // Order is derived, never stored. Two devices holding the same bookmarks
-      // must agree without either of them publishing anything.
+    test('reordering does not trigger publication', () {
       final plan = diffBookmarks(
         current: list,
         desired: list.reversed.toList(),
         intent: BookmarkIntent.replace,
       );
       expect(plan.operations, isEmpty);
+      expect(plan.needsPublish, isFalse);
+      expect(plan.retained, isEmpty);
       expect(labels(plan.publishList), ['Room', 'Peer']);
     });
 
@@ -413,9 +382,7 @@ void main() {
       expect(labels(plan.publishList), ['One', 'Three', 'Two']);
     });
 
-    test('replace mode does remove, so the last one can go', () {
-      // A guard that cannot be turned off is not restraint, it is a bug waiting
-      // for the user who really did delete everything.
+    test('replace removes every omitted bookmark', () {
       final plan = diffBookmarks(
         current: rooms,
         desired: const [],
@@ -424,6 +391,12 @@ void main() {
       expect(labels(plan.removed), ['One', 'Two']);
       expect(plan.publishList, isEmpty);
       expect(plan.needsPublish, isTrue);
+      for (final op in plan.operations) {
+        expect(op.change, BookmarkChange.removed);
+        expect(op.before, isNotNull);
+        expect(op.after, isNull);
+        expect(op.bookmark.key, op.before!.key);
+      }
     });
 
     test('an empty current list cannot remove what was never seen', () {
@@ -451,33 +424,7 @@ void main() {
       Bookmark(jid: 'room@conference.example.org', name: 'Room'),
     ];
 
-    test('it survives a list that no longer contains it', () {
-      // There is no room to re-join and no contact to re-add for the one
-      // conversation that is our own address — only a box to type it into.
-      final plan = diffBookmarks(
-        current: rooms,
-        desired: [rooms.last],
-        intent: BookmarkIntent.replace,
-        ourOwnJid: me,
-      );
-      expect(plan.removed, isEmpty);
-      expect(plan.publishList, hasLength(2));
-    });
-
-    test('and the user is told which row did not move', () {
-      // Silently keeping it would leave the user staring at a delete they did,
-      // waiting for a list that never changes.
-      final plan = diffBookmarks(
-        current: rooms,
-        desired: [rooms.last],
-        intent: BookmarkIntent.replace,
-        ourOwnJid: me,
-      );
-      expect(labels(plan.retained), ['Notes to self']);
-      expect(plan.needsPublish, isFalse);
-    });
-
-    test('the protection is on the address, not the spelling of it', () {
+    test('replace retains the own bookmark by normalized JID', () {
       final plan = diffBookmarks(
         current: rooms,
         desired: [rooms.last],
@@ -485,7 +432,9 @@ void main() {
         ourOwnJid: 'ME@Example.ORG',
       );
       expect(plan.removed, isEmpty);
-      expect(plan.retained, hasLength(1));
+      expect(plan.publishList, hasLength(2));
+      expect(labels(plan.retained), ['Notes to self']);
+      expect(plan.needsPublish, isFalse);
     });
 
     test('an address we cannot parse protects nothing, and says so', () {
@@ -631,42 +580,20 @@ void main() {
     });
   });
 
-  group('the node is the one the standard names', () {
-    test('the payload namespace and the feature string coincide', () {
-      // They answer different questions and go in different stanzas, so they
-      // are two constants; only one spelling keeps them from drifting.
-      expect(bookmarksNamespace, 'urn:xmpp:bookmarks:1');
-      expect(bookmarksFeature, bookmarksNamespace);
-      expect(bookmarksNode, 'storage:bookmarks');
-    });
-
-    test('the list is one item, which is why removal is a republish', () {
-      // A removal is not a retract: there is a single item, so there is
-      // nothing to retract. Any code that reaches for a per-item delete is
-      // implementing a different XEP.
-      expect(bookmarksItemId, 'current');
-    });
-
-    test('the node is private and unbounded', () {
-      // `presence` would hand the room list to any roster member who asks; a
-      // fixed item cap would drop the oldest bookmark of a user with many
-      // rooms and the only symptom would be a room that stopped opening.
-      expect(bookmarksAccessModel, 'whitelist');
-      expect(bookmarksMaxItems, 'max');
-      expect(bookmarksSendLastPublishedItem, 'never');
-    });
-
-    test('the config form is the owner one, not the publisher one', () {
-      // `pubsub#owner` configures the node; a publish carries no access model
-      // at all, because re-configuring an existing node on every publish is how
-      // a private room list becomes readable by the whole roster.
-      expect(pubsubOwnerXmlns, 'http://jabber.org/protocol/pubsub#owner');
-      expect(
-        pubsubNodeConfigFormType,
-        'http://jabber.org/protocol/pubsub#node_config',
-      );
-      expect(bookmarksNotifyFeature, 'storage:bookmarks+notify');
-    });
+  test('XEP bookmark node and publication settings', () {
+    expect(bookmarksNamespace, 'urn:xmpp:bookmarks:1');
+    expect(bookmarksFeature, bookmarksNamespace);
+    expect(bookmarksNode, 'storage:bookmarks');
+    expect(bookmarksItemId, 'current');
+    expect(bookmarksAccessModel, 'whitelist');
+    expect(bookmarksMaxItems, 'max');
+    expect(bookmarksSendLastPublishedItem, 'never');
+    expect(pubsubOwnerXmlns, 'http://jabber.org/protocol/pubsub#owner');
+    expect(
+      pubsubNodeConfigFormType,
+      'http://jabber.org/protocol/pubsub#node_config',
+    );
+    expect(bookmarksNotifyFeature, 'storage:bookmarks+notify');
   });
 
   group('the diff says what it is doing', () {
@@ -698,19 +625,6 @@ void main() {
       expect(op.before!.name, 'Old');
       expect(op.after!.name, 'New');
       expect(op.bookmark.name, 'New');
-    });
-
-    test('a removal has nothing after it', () {
-      final plan = diffBookmarks(
-        current: [Bookmark(jid: 'room@conference.example.org')],
-        desired: const [],
-        intent: BookmarkIntent.replace,
-      );
-      final op = plan.operations.single;
-      expect(op.change, BookmarkChange.removed);
-      expect(op.before, isNotNull);
-      expect(op.after, isNull);
-      expect(op.bookmark.key, 'room@conference.example.org');
     });
   });
 }

@@ -3,8 +3,9 @@
 
 import 'dart:convert';
 
-import 'package:resonchat/xmpp/edit_history.dart';
 import 'package:test/test.dart';
+
+import 'package:resonchat/protocols/xmpp/chat/edit_history.dart';
 
 void main() {
   final now = DateTime.utc(2026);

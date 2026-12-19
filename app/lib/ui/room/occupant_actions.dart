@@ -12,13 +12,13 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:resonchat/account/resolve.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/muc/muc.dart';
+import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/chats/chats_viewmodel.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/connection.dart';
-import 'package:resonchat/xmpp/muc/muc.dart';
 
 enum OccupantSheetAction {
   privateChat,
@@ -64,7 +64,7 @@ Future<OccupantSheetAction?> showOccupantActionsSheet({
   final roster = ref.read(rosterProvider).value ?? const [];
   final onRoster =
       hasJid &&
-      roster.any((c) => c.account.id == accountId && c.entry.jid == realJid);
+      roster.any((c) => c.account.id == accountId && c.userId == realJid);
   final canAddContact = hasJid && !onRoster;
 
   // Gajim `get_groupchat_mod_menu`: empty / "Not Available" when offline.
@@ -155,7 +155,7 @@ Future<OccupantSheetAction?> showOccupantActionsSheet({
                       color: tg.danger,
                     ),
                     title: Text(
-                      l10n.kickFromRoom,
+                      l10n.removeMember,
                       style: TextStyle(color: tg.danger),
                     ),
                     onTap: () =>
@@ -318,7 +318,7 @@ Future<bool> applyOccupantSheetAction({
       final accountId = resolveChatKey(chatKey).session.account.id;
       final result = await ref
           .read(chatsViewModelProvider.notifier)
-          .openChatByJid(realJid, accountId: accountId);
+          .startChat(realJid, accountId: accountId);
       if (!context.mounted) return false;
       final ok = result.contactAdded == true || result.chatKey != null;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -329,9 +329,9 @@ Future<bool> applyOccupantSheetAction({
       if (!live.isOnline) return false;
       final confirmed = await _confirmDanger(
         context,
-        title: l10n.kickFromRoom,
-        body: l10n.kickFromRoomConfirm(live.nick),
-        actionLabel: l10n.kickFromRoom,
+        title: l10n.removeMember,
+        body: l10n.removeMemberConfirm(live.nick),
+        actionLabel: l10n.removeMember,
       );
       if (!confirmed || !context.mounted) return false;
       final ok = await xmpp.kickOccupant(roomJid, live);

@@ -3,7 +3,7 @@
 
 import 'package:test/test.dart';
 
-import 'package:resonchat/xmpp/jid_input.dart';
+import 'package:resonchat/protocols/xmpp/jid_input.dart';
 
 void main() {
   group('jidOfUserInput (Conversations ofUserInput)', () {

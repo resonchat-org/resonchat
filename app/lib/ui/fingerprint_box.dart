@@ -6,8 +6,8 @@
 
 import 'package:flutter/material.dart';
 
-import 'package:resonchat/crypto/fingerprint.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/xmpp/encryption/fingerprint.dart';
 import 'package:resonchat/ui/theme.dart';
 
 /// Displays a formatted fingerprint with [copyFingerprint] inside the frame.

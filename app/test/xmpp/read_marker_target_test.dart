@@ -6,7 +6,7 @@
 
 import 'package:test/test.dart';
 
-import 'package:resonchat/xmpp/read_marker_target.dart';
+import 'package:resonchat/protocols/xmpp/chat/read_marker_target.dart';
 
 void main() {
   test('a 1:1 chat takes the direct path even with a resource', () {

@@ -6,15 +6,33 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:omemo_pq/omemo_pq.dart';
 
-import 'package:resonchat/crypto/dual/fingerprint_trust.dart';
 import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/omemo2_device_store.dart';
-import 'package:resonchat/persistence/omemo2_pq_pin_store.dart';
-import 'package:resonchat/persistence/omemo2_store.dart';
+import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/device_store.dart';
+import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pin_store.dart';
+import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/store.dart';
+import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(OmemoPq.init);
+
+  test(
+    'an unreadable keystore entry leaves the PQ snapshot recoverable',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      const secure = FlutterSecureStorage();
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final store = Omemo2DeviceStore.database('bob', db);
+      final device = await Omemo2DeviceState.generate(jid: 'bob@example.org');
+      await store.save(Omemo2SealedState(device));
+      final key = await secure.read(key: store.sealingKeyName);
+      await secure.write(key: store.sealingKeyName, value: 'invalid!');
+      await expectLater(store.load(), throwsFormatException);
+      await secure.write(key: store.sealingKeyName, value: key);
+      expect((await store.load())?.device.deviceId, device.deviceId);
+    },
+  );
 
   test(
     'pre-key receive persists the session and key consumption together',

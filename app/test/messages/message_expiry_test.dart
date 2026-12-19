@@ -3,7 +3,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:resonchat/xmpp/message_expiry.dart';
+import 'package:resonchat/protocols/xmpp/chat/message_expiry.dart';
 
 void main() {
   group('AutomaticMessageDeletion', () {

@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:resonchat/account/chat_ref.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/column_mode.dart';
 

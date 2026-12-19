@@ -1,8 +1,5 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//
-// Full MUC bookmark list (XEP-0402 / legacy). Opened from the single
-// "Groups" entry on Contacts — never interleaved with roster rows.
 
 import 'dart:async';
 
@@ -10,16 +7,17 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/domain/contacts.dart';
+import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui/account_color.dart';
 import 'package:resonchat/ui/account_filter_overlay.dart';
 import 'package:resonchat/ui/account_list_chrome.dart';
 import 'package:resonchat/ui/contact_avatar.dart';
 import 'package:resonchat/ui/dialog_cell.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/roster/local_nickname.dart';
 
 class GroupsBookmarksPage extends ConsumerStatefulWidget {
   const GroupsBookmarksPage({super.key, this.initialAccountId});
@@ -86,7 +84,7 @@ class _GroupsBookmarksPageState extends ConsumerState<GroupsBookmarksPage>
     final bookmarks = ref.watch(bookmarksProvider);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.groupBookmarks)),
+      appBar: AppBar(title: Text(l10n.groups)),
       body: AccountFilterOverlay(
         controller: _accountPanel,
         slide: _accountSlide,
@@ -130,9 +128,9 @@ class _GroupsBookmarksPageState extends ConsumerState<GroupsBookmarksPage>
                       child: Divider(height: 0.5, color: tg.separator),
                     ),
                     itemBuilder: (context, i) {
-                      return _BookmarkTile(
+                      return GroupBookmarkTile(
                         row: filtered[i],
-                        colorAccounts: _accountId == null,
+                        showAccountColor: _accountId == null,
                       );
                     },
                   );
@@ -148,28 +146,33 @@ class _GroupsBookmarksPageState extends ConsumerState<GroupsBookmarksPage>
   }
 }
 
-class _BookmarkTile extends ConsumerWidget {
-  const _BookmarkTile({required this.row, required this.colorAccounts});
+class GroupBookmarkTile extends ConsumerWidget {
+  const GroupBookmarkTile({
+    super.key,
+    required this.row,
+    required this.showAccountColor,
+  });
 
   final AccountBookmark row;
-  final bool colorAccounts;
+  final bool showAccountColor;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tg = context.appColors;
     final l10n = context.l10n;
     final multi =
-        colorAccounts && ref.watch(accountHubProvider).accounts.length > 1;
-    final accent = row.accent;
-    final b = row.bookmark;
+        showAccountColor && ref.watch(accountHubProvider).accounts.length > 1;
+    final accent = accountAccent(row.account.userId);
     final chat = ref.watch(chatProvider(row.ref.key)).value;
     final title = conversationDisplayName(
       storedLocalNickname: chat?.localNickname,
-      title: b.displayName,
-      jid: b.jid,
+      title: row.displayName,
+      jid: row.roomId,
       isRoom: true,
     );
-    final detail = b.autoJoin ? '${b.jid} · ${l10n.bookmarkAutoJoin}' : b.jid;
+    final detail = row.autoJoin
+        ? '${row.roomId} · ${l10n.bookmarkAutoJoin}'
+        : row.roomId;
     final detailStyle = TextStyle(
       color: tg.textSecondary,
       fontSize: AppDimens.timeFontSize,
@@ -177,35 +180,23 @@ class _BookmarkTile extends ConsumerWidget {
     );
     return DialogCell(
       onTap: () async {
-        final session = accountHub.session(row.account.id);
-        if (session != null) {
-          final nick = (b.nick != null && b.nick!.trim().isNotEmpty)
-              ? b.nick!.trim()
-              : row.account.bareJid.split('@').first;
-          final bookmarkName = b.name?.trim();
-          await session.db.upsertChat(
-            b.jid,
-            title: (bookmarkName != null && bookmarkName.isNotEmpty)
-                ? bookmarkName
-                : null,
-            isGroup: true,
-            mucNick: nick,
-          );
-        }
+        await row.open();
         if (!context.mounted) return;
         openChat(context, row.ref.key);
       },
-      onLongPress: () => _confirmRemove(context, ref, title),
+      onLongPress: row.remove == null
+          ? null
+          : () => _confirmRemove(context, title),
       leading: accountAvatarRing(
         show: multi,
         accent: accent,
-        child: ContactAvatar(jid: b.jid, title: title),
+        child: ContactAvatar(jid: row.roomId, title: title),
       ),
       title: title,
       subtitle: Row(
         children: [
           if (multi) ...[
-            Flexible(child: accountViaText(row.account.bareJid, accent)),
+            Flexible(child: accountViaText(row.account.userId, accent)),
             const SizedBox(width: 8),
           ],
           Flexible(
@@ -221,11 +212,7 @@ class _BookmarkTile extends ConsumerWidget {
     );
   }
 
-  Future<void> _confirmRemove(
-    BuildContext context,
-    WidgetRef ref,
-    String title,
-  ) async {
+  Future<void> _confirmRemove(BuildContext context, String title) async {
     final l10n = context.l10n;
     final ok = await showDialog<bool>(
       context: context,
@@ -245,7 +232,6 @@ class _BookmarkTile extends ConsumerWidget {
       ),
     );
     if (ok != true) return;
-    final session = accountHub.session(row.account.id);
-    await session?.xmpp.retractConferenceBookmark(row.bookmark.jid);
+    await row.remove?.call();
   }
 }

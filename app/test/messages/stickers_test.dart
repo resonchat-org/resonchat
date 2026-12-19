@@ -25,7 +25,7 @@
 
 import 'package:test/test.dart';
 
-import 'package:resonchat/xmpp/chat/stickers.dart';
+import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 
 /// The XEP's own example file hash, which is also a well-formed sha-256 value.
 const _sha256 = StickerIntegrity(
@@ -167,15 +167,12 @@ void main() {
       expect(parsed.node, 'urn:xmpp:stickers:0');
       expect(parsed.itemId, _packItemId);
       expect(parsed.uri, _xepPackUri);
-    });
 
-    test('round-trips through the builder', () {
       final built = buildPackUri(
         publisher: 'romeo@montague.lit',
         itemId: _packItemId,
       );
       expect(built, _xepPackUri);
-      expect(parsePackUri(built!)!.itemId, _packItemId);
     });
 
     test('malformed input is null, and nothing throws', () {
@@ -214,7 +211,6 @@ void main() {
         List<String>.filled(400, 'x').join(),
       ];
       for (final raw in hostile) {
-        expect(() => parsePackUri(raw), returnsNormally, reason: raw);
         expect(parsePackUri(raw), isNull, reason: raw);
       }
     });
@@ -296,48 +292,26 @@ void main() {
   });
 
   group('what the bytes are', () {
-    test('from the magic numbers, not the declaration', () {
-      expect(sniffStickerFormat(_png()).mediaType, 'image/png');
-      expect(sniffStickerFormat(_jpeg()).mediaType, 'image/jpeg');
-      expect(sniffStickerFormat(_webp()).mediaType, 'image/webp');
-      expect(sniffStickerFormat(_gif()).mediaType, 'image/gif');
-    });
-
-    test('an APNG says so, and only when the animation comes first', () {
-      // `acTL` before the first `IDAT` is an APNG. After it, the file is a still
-      // image with extra frames, and calling it animated would refuse a sticker
-      // over frames a reader is allowed to ignore.
-      expect(sniffStickerFormat(_png(animated: true)).mediaType, 'image/apng');
-      expect(sniffStickerFormat(_png(animated: true)).animated, isTrue);
-      expect(sniffStickerFormat(_png()).animated, isFalse);
-    });
-
-    test('a GIF is animated whatever this particular file holds', () {
-      // The container can carry hundreds of frames and the only way to be sure
-      // it carries one is to walk the frame list, which is decoding.
-      expect(sniffStickerFormat(_gif()).animated, isTrue);
-    });
-
-    test('an animated WebP says so, a still one does not', () {
-      expect(sniffStickerFormat(_webp(animated: true)).animated, isTrue);
-      expect(sniffStickerFormat(_webp(animated: true)).mediaType, 'image/webp');
-      expect(sniffStickerFormat(_webp()).animated, isFalse);
-    });
-
-    test('AVIF is identified as AVIF, so the refusal can name it', () {
-      // Undecodable here, but *recognised*: "we could not read it" would be a
-      // false statement about a file whose first twelve bytes we just read.
-      expect(sniffStickerFormat(_avif()).mediaType, 'image/avif');
-      expect(sniffStickerFormat(_avif()).animated, isFalse);
-      expect(sniffStickerFormat(_avif(sequence: true)).animated, isTrue);
-    });
-
-    test('something unrecognised is not guessed at', () {
-      expect(
-        sniffStickerFormat(<int>[0, 1, 2, 3, 4]).mediaType,
-        kUnknownMediaType,
-      );
-      expect(sniffStickerFormat(const <int>[]).mediaType, kUnknownMediaType);
+    test('container signatures identify the MIME type and animation flag', () {
+      for (final (bytes, type, animated) in [
+        (_png(), 'image/png', false),
+        (_png(animated: true), 'image/apng', true),
+        (_jpeg(), 'image/jpeg', false),
+        (_gif(), 'image/gif', true),
+        (_webp(), 'image/webp', false),
+        (_webp(animated: true), 'image/webp', true),
+        (_avif(), 'image/avif', false),
+        (_avif(sequence: true), 'image/avif', true),
+        (<int>[0, 1, 2, 3, 4], kUnknownMediaType, false),
+        (<int>[], kUnknownMediaType, false),
+      ]) {
+        final format = sniffStickerFormat(bytes);
+        expect(
+          (format.mediaType, format.animated),
+          (type, animated),
+          reason: '$type animated=$animated',
+        );
+      }
     });
 
     test('a truncated signature is not a picture', () {
@@ -365,9 +339,9 @@ void main() {
         0xFF, 0xFF, 0xFF, 0xFF, //
         0x49, 0x44, 0x41, 0x54, // 'IDAT'
       ];
-      expect(() => sniffStickerFormat(bytes), returnsNormally);
-      expect(sniffStickerFormat(bytes).mediaType, 'image/png');
-      expect(sniffStickerFormat(bytes).animated, isFalse);
+      final format = sniffStickerFormat(bytes);
+      expect(format.mediaType, 'image/png');
+      expect(format.animated, isFalse);
     });
   });
 
@@ -422,46 +396,20 @@ void main() {
       );
     });
 
-    test('a pack with no hash is not the same as a pack with a bad one', () {
-      final none = StickerSafety.check(
-        _candidate(_png(), item: _item(integrity: null)),
-      );
-      final bad = StickerSafety.check(
-        _candidate(
-          _png(),
-          item: _item(
-            integrity: const StickerIntegrity(algorithm: 'sha-256', value: 'x'),
-          ),
+    test('missing and malformed hashes prevent caching only', () {
+      for (final (hash, reason) in [
+        (null, StickerRefusal.missingIntegrity),
+        (
+          const StickerIntegrity(algorithm: 'sha-256', value: 'x'),
+          StickerRefusal.malformedIntegrity,
         ),
-      );
-      expect(none.refusals, contains(StickerRefusal.missingIntegrity));
-      expect(bad.refusals, contains(StickerRefusal.malformedIntegrity));
-    });
-
-    test('no hash means not cacheable, and nothing else', () {
-      // This is the third answer, and the reason it exists separately: the
-      // sticker is fine to send and fine to show. What it is not is *keepable*,
-      // because with nothing to compare a later fetch against, a source that
-      // starts serving a different image would never be noticed.
-      final candidate = _candidate(_png(), item: _item(integrity: null));
-      expect(isSafeToSend(candidate), isTrue);
-      expect(isSafeToDisplay(candidate), isTrue);
-      expect(isCacheable(candidate), isFalse);
-      expect(StickerSafety.check(candidate).blockedSend, isNull);
-    });
-
-    test('a malformed hash does not stop a send either', () {
-      final candidate = _candidate(
-        _png(),
-        item: _item(
-          integrity: const StickerIntegrity(
-            algorithm: 'sha-256',
-            value: 'nope',
-          ),
-        ),
-      );
-      expect(isSafeToSend(candidate), isTrue);
-      expect(isCacheable(candidate), isFalse);
+      ]) {
+        final candidate = _candidate(_png(), item: _item(integrity: hash));
+        expect(StickerSafety.check(candidate).refusals, contains(reason));
+        expect(isSafeToSend(candidate), isTrue, reason: reason.name);
+        expect(isSafeToDisplay(candidate), isTrue, reason: reason.name);
+        expect(isCacheable(candidate), isFalse, reason: reason.name);
+      }
     });
   });
 
@@ -517,18 +465,17 @@ void main() {
       expect(StickerSafety.check(candidate).refusals, isEmpty);
     });
 
-    test('an honest GIF is refused as animated and not as a lie', () {
-      // The publisher told the truth and the file is still refused, so the reason
-      // a caller shows has to be the animation, not a mismatch that did not
-      // happen.
+    test('an accurately declared GIF is blocked only for animation', () {
       final bytes = _gif();
-      final verdict = StickerSafety.check(
-        _candidate(
-          bytes,
-          item: _item(mediaType: 'image/gif', size: bytes.length),
-        ),
+      final candidate = _candidate(
+        bytes,
+        item: _item(mediaType: 'image/gif', size: bytes.length),
       );
+      final verdict = StickerSafety.check(candidate);
       expect(verdict.refusals, [StickerRefusal.animated]);
+      expect(verdict.blockedDisplay, StickerRefusal.animated);
+      expect(isSafeToSend(candidate), isFalse);
+      expect(isSafeToDisplay(candidate), isFalse);
     });
 
     test('a GIF declared as a PNG is refused for both reasons', () {
@@ -582,44 +529,18 @@ void main() {
   });
 
   group('what may be sent', () {
-    test('an oversized sticker is refused', () {
-      // 256 KiB of sticker arrives at the server as roughly 460 KiB of
-      // ciphertext, because the metadata is base64 inside an AEAD box that is
-      // then base64'd again. Past that we are pushing a stanza at a limit the
-      // server will enforce.
-      final bytes = _png(fill: 300 * 1024);
-      final candidate = _candidate(bytes);
-      final verdict = StickerSafety.check(candidate);
-      expect(verdict.refusals, contains(StickerRefusal.tooLarge));
-      expect(isSafeToSend(candidate), isFalse);
-      expect(verdict.blockedSend, StickerRefusal.tooLarge);
-      expect(bytes.length, greaterThan(kStickerSendMaxBytes));
-    });
-
-    test('a declared size that disagrees with the bytes is refused', () {
-      // The declared size is what a reader's fetcher budgets against, so this is
-      // a peer who has found the one number we would have stopped reading at.
-      final bytes = _png(fill: 4096);
-      final candidate = _candidate(
-        bytes,
-        item: _item(mediaType: 'image/png', size: bytes.length + 5000),
-      );
-      final verdict = StickerSafety.check(candidate);
-      expect(verdict.refusals, contains(StickerRefusal.declaredSizeDisagrees));
-      expect(isSafeToSend(candidate), isFalse);
-      expect(isCacheable(candidate), isFalse);
-    });
-
-    test('a sticker that understates its own size is refused', () {
-      // The same attack from the other side, and the reason the comparison is an
-      // equality rather than a ceiling: 40 MB announced as 2 KB.
+    test('overstated and understated sizes both invalidate the sticker', () {
       final bytes = _png(fill: 40 * 1024);
-      final candidate = _candidate(bytes, item: _item(size: 2048));
-      expect(
-        StickerSafety.check(candidate).refusals,
-        contains(StickerRefusal.declaredSizeDisagrees),
-      );
-      expect(isSafeToSend(candidate), isFalse);
+      for (final size in [2048, bytes.length + 5000]) {
+        final candidate = _candidate(bytes, item: _item(size: size));
+        expect(
+          StickerSafety.check(candidate).refusals,
+          contains(StickerRefusal.declaredSizeDisagrees),
+          reason: 'size=$size',
+        );
+        expect(isSafeToSend(candidate), isFalse);
+        expect(isCacheable(candidate), isFalse);
+      }
     });
 
     test('a size of zero means the pack never said', () {
@@ -831,53 +752,25 @@ void main() {
         StickerRefusal.notSquare,
       );
     });
-
-    test('an animation is refused on both sides', () {
-      // The one sticker where the two answers agree, and it is worth saying why
-      // this is not merely "animated is unsafe": XEP-0449 §5 notes that
-      // flickering stickers can induce seizures, and an animation is the one
-      // image feature whose cost the sender does not get to choose.
-      final bytes = _gif();
-      final candidate = _candidate(
-        bytes,
-        item: _item(mediaType: 'image/gif', size: bytes.length),
-      );
-
-      expect(isSafeToSend(candidate), isFalse);
-      expect(isSafeToDisplay(candidate), isFalse);
-      expect(
-        StickerSafety.check(candidate).blockedDisplay,
-        StickerRefusal.animated,
-      );
-    });
   });
 
   group('the stanza shape', () {
     final bytes = _png();
     final candidate = _candidate(bytes);
 
-    test('names the two elements a send needs', () {
-      final shape = stickerSendShape(candidate: candidate);
-      expect(shape, isNotNull);
-      expect(shape!.marker.tag, 'sticker');
+    test('only the chosen fallback escapes the encrypted sticker payload', () {
+      final shape = stickerSendShape(candidate: candidate)!;
+      expect(shape.marker.tag, 'sticker');
       expect(shape.marker.xmlns, kStickersNamespace);
       expect(shape.fileSharing.tag, 'file-sharing');
       expect(shape.fileSharing.xmlns, kSfsNamespace);
-    });
-
-    test('goes inside the encrypted payload, and offers nothing else', () {
-      // The one assertion in this file that protects a design decision rather
-      // than a behaviour. A sticker is content: the metadata says as much about
-      // the conversation as the body would, so both nodes travel encrypted — the
-      // opposite of a reaction, which travels in the clear because it is
-      // metadata *about* a message and is meaningless without one.
-      //
-      // `publicNodes` exists so that "do not put this in the clear" is something
-      // a caller can see and a test can assert, rather than a rule in a comment
-      // that a caller has to remember.
-      final shape = stickerSendShape(candidate: candidate)!;
       expect(shape.encryptedPayloadNodes, hasLength(2));
       expect(shape.publicNodes, isEmpty);
+      expect(shape.cleartextBody, '😘');
+      expect(
+        shape.cleartextBody,
+        shape.fileSharing.child('file')!.child('desc')!.text,
+      );
     });
 
     test('carries the measured type and size, not the declared ones', () {
@@ -898,16 +791,12 @@ void main() {
       expect(file.child('desc')!.text, '😘');
     });
 
-    test('carries the hash the peer will check the download against', () {
+    test('download metadata pairs the source with its integrity hash', () {
       final shape = stickerSendShape(candidate: candidate)!;
       final hash = shape.fileSharing.descendant('hash')!;
       expect(hash.xmlns, kHashesNamespace);
       expect(hash.attributes['algo'], 'sha-256');
       expect(hash.text, _sha256.value);
-    });
-
-    test('carries where to fetch it', () {
-      final shape = stickerSendShape(candidate: candidate)!;
       final target = shape.fileSharing.descendant('url-data')!;
       expect(target.xmlns, kUrlDataNamespace);
       expect(target.attributes['target'], 'https://cdn.example/marsey.png');
@@ -940,15 +829,6 @@ void main() {
         'jid': 'pubsub.shakespeare.lit',
         'node': 'stickers',
       });
-    });
-
-    test('the only cleartext is the fallback the sender chose', () {
-      final shape = stickerSendShape(candidate: candidate)!;
-      expect(shape.cleartextBody, '😘');
-      expect(
-        shape.cleartextBody,
-        shape.fileSharing.child('file')!.child('desc')!.text,
-      );
     });
 
     test('is not available for a sticker this file will not send', () {

@@ -5,7 +5,7 @@
 
 import 'package:test/test.dart';
 
-import 'package:resonchat/xmpp/reconnect_backoff.dart';
+import 'package:resonchat/protocols/xmpp/connection/reconnect_backoff.dart';
 
 void main() {
   group('timeToNextAttemptSeconds', () {

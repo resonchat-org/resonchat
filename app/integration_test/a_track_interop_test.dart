@@ -20,12 +20,12 @@ import 'package:moxxmpp/moxxmpp.dart';
 import 'package:omemo_dart/omemo_dart.dart' show AxolotlBundle;
 import 'package:xml/xml.dart';
 
-import 'package:resonchat/crypto/axolotl/defacto.dart';
-import 'package:resonchat/crypto/dual/dual_track_manager.dart';
-import 'package:resonchat/crypto/dual/track.dart';
-import 'package:resonchat/xmpp/connection.dart';
-import 'package:resonchat/xmpp/encryption/capabilities.dart';
-import 'package:resonchat/xmpp/inbound/inbound_message.dart';
+import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
+import 'package:resonchat/protocols/xmpp/encryption/dual_track_manager.dart';
+import 'package:resonchat/protocols/xmpp/encryption/omemo/defacto.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
 
 final results = <String, bool>{};
 

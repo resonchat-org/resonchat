@@ -9,26 +9,27 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
-import 'package:resonchat/crypto/dual/track.dart';
+import 'package:resonchat/domain/messaging/message_send_status.dart';
+import 'package:resonchat/domain/messaging/reactions.dart';
+import 'package:resonchat/domain/messaging/security.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
 import 'package:resonchat/ui/chat/appearance.dart';
 import 'package:resonchat/ui/chat/linkified_text.dart';
 import 'package:resonchat/ui/chat/media_attachment.dart';
 import 'package:resonchat/ui/chat/message_actions.dart'
     show messageMenuTapRegionGroup;
+import 'package:resonchat/ui/chat/message_security.dart';
 import 'package:resonchat/ui/chat/read_ring.dart';
 import 'package:resonchat/ui/motion.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/chat/reactions.dart';
-import 'package:resonchat/xmpp/message_send_status.dart';
 
 enum BubbleSide { incoming, outgoing }
 
 /// Hide the raw share URL, or the filename shown while an upload is in
 /// flight, when the media chrome already represents the file.
-bool _shouldHideUrlBody(Message? message, String text) {
+bool _shouldHideUrlBody(ChatMessage? message, String text) {
   if (message == null) return false;
   final trimmed = text.trim();
   if (trimmed.isEmpty) return false;
@@ -42,7 +43,7 @@ bool _shouldHideUrlBody(Message? message, String text) {
       trimmed == message.mediaName.trim();
 }
 
-bool _showsAttachment(Message? message) {
+bool _showsAttachment(ChatMessage? message) {
   if (message == null) return false;
   return message.mediaUrl.isNotEmpty || message.localPath.isNotEmpty;
 }
@@ -143,7 +144,7 @@ class MessageBubble extends StatelessWidget {
     this.senderName,
     this.senderColor,
     this.sendStatus = MessageSendStatus.received,
-    this.encMode = EncModeToken.none,
+    this.encMode = const MessageSecurity.plaintext(),
     this.reactions = const [],
     this.retracted = false,
     this.edited = false,
@@ -180,7 +181,7 @@ class MessageBubble extends StatelessWidget {
     this.reserveAvatarGutter = false,
   });
 
-  /// Conversations `Message.status` for outgoing ticks.
+  /// Conversations `ChatMessage.status` for outgoing ticks.
   final int sendStatus;
 
   final String text;
@@ -192,7 +193,7 @@ class MessageBubble extends StatelessWidget {
   final bool translating;
 
   /// When set and carrying a media URL, render download / image UI.
-  final Message? message;
+  final ChatMessage? message;
 
   /// Owning conversation key ([ChatRef.key]) for media download / DB writes.
   final String? chatKey;
@@ -212,10 +213,10 @@ class MessageBubble extends StatelessWidget {
 
   /// Track (+ optional Gajim trust) this message actually used.
   ///
-  /// Defaults to [EncModeToken.none]: a bubble that forgets to say so would
+  /// Defaults to [const MessageSecurity.plaintext()]: a bubble that forgets to say so would
   /// claim "no encryption" for an encrypted message — the one mistake this
   /// label must never make.
-  final EncModeToken encMode;
+  final MessageSecurity encMode;
 
   /// Reaction chips to draw under the bubble (XEP-0444).
   final List<ReactionGroup> reactions;
@@ -803,9 +804,7 @@ class _QuoteChrome extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     // monocles `quote_box_scrim`: #16000000 light / #26FFFFFF dark.
     final scrim = dark ? const Color(0x26FFFFFF) : const Color(0x16000000);
-    final label = kind == _QuoteKind.forward
-        ? l10n.forwardedLabel
-        : l10n.replyQuoteLabel;
+    final label = kind == _QuoteKind.forward ? l10n.forwardedLabel : l10n.reply;
     final title = author.isEmpty ? label : '$label $author';
     return Material(
       color: scrim,
@@ -948,7 +947,7 @@ class _MetaRow extends StatelessWidget {
   final DateTime time;
   final int sendStatus;
   final bool mine;
-  final EncModeToken encMode;
+  final MessageSecurity encMode;
 
   String get _timeText {
     final h = time.hour.toString().padLeft(2, '0');
@@ -1083,7 +1082,7 @@ class RetractedNotice extends StatelessWidget {
     required this.label,
   });
 
-  final Message message;
+  final ChatMessage message;
   final String chatKey;
   final String label;
 
@@ -1137,7 +1136,7 @@ class RetractedNotice extends StatelessWidget {
     final l10n = context.l10n;
     final body = message.body.trim();
     final hideUrl = _shouldHideUrlBody(message, message.body);
-    final failed = message.encMode == 'error';
+    final failed = message.security.decryptionFailed;
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(

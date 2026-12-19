@@ -4,9 +4,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/crypto/dual/track.dart';
+import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/protocols/xmpp/chat/message_expiry.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/xmpp/message_expiry.dart';
 
 /// Privacy preference toggles for Settings.
 class SettingsUiState {
@@ -44,29 +46,23 @@ class SettingsUiState {
 class SettingsViewModel extends Notifier<SettingsUiState> {
   @override
   SettingsUiState build() {
-    final xmpp = ref.read(xmppServiceOrNullProvider);
     Future.microtask(() async {
       final db = ref.read(databaseOrNullProvider);
-      if (db == null) return;
       final prefs = ref.read(prefsDatabaseProvider);
-      final delivery = await db.sendDeliveryReceiptsEnabled();
-      final receipts = await db.sendReadReceiptsEnabled();
-      final states = await db.sendChatStatesEnabled();
-      final peertransAdmins = await db.peertransAdminsOnly();
+      final delivery = await prefs.sendDeliveryReceiptsEnabled();
+      final receipts = await prefs.sendReadReceiptsEnabled();
+      final states = await prefs.sendChatStatesEnabled();
+      final peertransAdmins = await db?.peertransAdminsOnly();
       final deletion = await loadAutomaticMessageDeletion(prefs);
       state = state.copyWith(
-        deliveryReceipts: delivery,
-        readReceipts: receipts,
-        chatStates: states,
+        deliveryReceipts: state.deliveryReceipts ?? delivery,
+        readReceipts: state.readReceipts ?? receipts,
+        chatStates: state.chatStates ?? states,
         peertransAdminsOnly: peertransAdmins,
         automaticDeletion: deletion,
       );
     });
-    return SettingsUiState(
-      deliveryReceipts: xmpp?.sendDeliveryReceipts,
-      readReceipts: xmpp?.sendReadReceipts,
-      chatStates: xmpp?.sendTypingNotifications,
-    );
+    return const SettingsUiState();
   }
 
   Future<void> setGlobalEncryption(Track track) async {
@@ -77,31 +73,37 @@ class SettingsViewModel extends Notifier<SettingsUiState> {
   Future<void> setDeliveryReceipts(bool value) async {
     state = state.copyWith(deliveryReceipts: value);
     // Global privacy toggle — every account / every chat.
-    for (final session in accountHub.sessions) {
+    for (final session in accountHub.xmppSessions) {
       session.xmpp.sendDeliveryReceipts = value;
-      await session.db.setSendDeliveryReceipts(value);
     }
+    await ref.read(prefsDatabaseProvider).setSendDeliveryReceipts(value);
   }
 
   Future<void> setReadReceipts(bool value) async {
     state = state.copyWith(readReceipts: value);
-    for (final session in accountHub.sessions) {
+    for (final session in accountHub.xmppSessions) {
       session.xmpp.sendReadReceipts = value;
-      await session.db.setSendReadReceipts(value);
     }
+    for (final session in accountHub.sessions.whereType<MatrixSession>()) {
+      session.client.receiptsPublicByDefault = value;
+    }
+    await ref.read(prefsDatabaseProvider).setSendReadReceipts(value);
   }
 
   Future<void> setChatStates(bool value) async {
     state = state.copyWith(chatStates: value);
-    for (final session in accountHub.sessions) {
+    for (final session in accountHub.xmppSessions) {
       session.xmpp.sendTypingNotifications = value;
-      await session.db.setSendChatStates(value);
     }
+    for (final session in accountHub.sessions.whereType<MatrixSession>()) {
+      session.sendTypingNotifications = value;
+    }
+    await ref.read(prefsDatabaseProvider).setSendChatStates(value);
   }
 
   Future<void> setPeertransAdminsOnly(bool value) async {
     state = state.copyWith(peertransAdminsOnly: value);
-    for (final session in accountHub.sessions) {
+    for (final session in accountHub.xmppSessions) {
       await session.db.setPeertransAdminsOnly(value);
     }
   }

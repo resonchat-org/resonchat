@@ -3,7 +3,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:resonchat/xmpp/auto_reply.dart';
+import 'package:resonchat/protocols/xmpp/chat/auto_reply.dart';
 
 AutoReplyRule _rule(String id, String pattern, String reply) {
   return AutoReplyRule(id: id, pattern: pattern, reply: reply);

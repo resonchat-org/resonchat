@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/xmpp/muc/muc.dart';
+import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 
 void main() {
   test('room member codec keeps the fields the read ring needs', () {

@@ -9,14 +9,15 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:resonchat/l10n/connect_failure_label.dart';
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/net/app_network.dart';
+import 'package:resonchat/protocols/matrix/config.dart';
+import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/ui/login/login_viewmodel.dart';
 import 'package:resonchat/ui/resonchat_logo.dart';
 import 'package:resonchat/ui/settings/socks5_proxy_sheet.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/jid_input.dart';
 
 /// Parsed `--dart-define` credentials, or null when unset.
 ({String jid, String password})? smokeCredentials() {
@@ -44,13 +45,14 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final _host = TextEditingController();
   bool _busy = false;
   bool _smokeRan = false;
-  String? _error;
+  LoginResult? _error;
 
   @override
   void initState() {
     super.initState();
-    _jid.addListener(() => setState(() {}));
-    _password.addListener(() => setState(() {}));
+    _jid.addListener(_credentialsChanged);
+    _password.addListener(_credentialsChanged);
+    _host.addListener(_credentialsChanged);
     if (widget.addAccountMode) return;
     final smoke = smokeCredentials();
     if (smoke != null) {
@@ -64,10 +66,19 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
+  void _credentialsChanged() => setState(() => _error = null);
+
+  ProtocolId _protocol = ProtocolId.xmpp;
+  bool get _matrix => _protocol == ProtocolId.matrix;
+  bool get _validId => _matrix
+      ? MatrixConfig.validUserId(_jid.text.trim())
+      : completeJidCandidate(_jid.text) != null;
+  bool get _invalidHost =>
+      _matrix &&
+      _host.text.trim().isNotEmpty &&
+      MatrixConfig.parseServer(_host.text) == null;
   bool get _canConnect =>
-      !_busy &&
-      completeJidCandidate(_jid.text) != null &&
-      _password.text.isNotEmpty;
+      !_busy && _validId && !_invalidHost && _password.text.isNotEmpty;
 
   @override
   void dispose() {
@@ -78,21 +89,25 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 
   Future<void> _connect() async {
+    if (!_canConnect) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     final result = await ref
         .read(loginViewModelProvider.notifier)
-        .connect(jid: _jid.text, password: _password.text, host: _host.text);
+        .connect(
+          protocol: _protocol,
+          jid: _jid.text,
+          password: _password.text,
+          host: _host.text,
+        );
     if (!mounted) return;
-    setState(() => _busy = false);
-    if (!result.success) {
-      setState(
-        () => _error = connectFailureLabel(context.l10n, result.failure),
-      );
-      return;
-    }
+    setState(() {
+      _busy = false;
+      if (!result.success) _error = result;
+    });
+    if (!result.success) return;
     if (widget.addAccountMode) {
       Navigator.of(context).pop();
     } else {
@@ -120,14 +135,36 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 const Center(child: ResonChatLogo(size: 72)),
                 const SizedBox(height: 20),
               ],
+              SegmentedButton<ProtocolId>(
+                segments: [
+                  ButtonSegment(
+                    value: ProtocolId.xmpp,
+                    label: Text(l10n.protocolXmpp),
+                  ),
+                  ButtonSegment(
+                    value: ProtocolId.matrix,
+                    label: Text(l10n.protocolMatrix),
+                  ),
+                ],
+                selected: {_protocol},
+                onSelectionChanged: _busy
+                    ? null
+                    : (value) => setState(() {
+                        _protocol = value.single;
+                        _password.clear();
+                        _host.clear();
+                        _error = null;
+                      }),
+              ),
+              const SizedBox(height: 16),
               TextField(
                 controller: _jid,
                 decoration: InputDecoration(
-                  labelText: l10n.jid,
-                  errorText:
-                      _jid.text.trim().isNotEmpty &&
-                          completeJidCandidate(_jid.text) == null
-                      ? l10n.invalidJid
+                  labelText: _matrix ? l10n.matrixUserId : l10n.jid,
+                  hintText: _matrix ? l10n.matrixIdHint : null,
+                  errorMaxLines: 2,
+                  errorText: _jid.text.trim().isNotEmpty && !_validId
+                      ? (_matrix ? l10n.matrixInvalidId : l10n.invalidJid)
                       : null,
                 ),
                 textInputAction: TextInputAction.next,
@@ -140,14 +177,23 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 controller: _password,
                 decoration: InputDecoration(labelText: l10n.password),
                 obscureText: true,
-                textInputAction: TextInputAction.next,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _connect(),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: _host,
+                autocorrect: false,
+                keyboardType: TextInputType.url,
                 decoration: InputDecoration(
                   labelText: l10n.hostOptional,
-                  helperText: kIsWeb ? l10n.hostOptionalWebHint : null,
+                  errorText: _invalidHost ? l10n.matrixInvalidHost : null,
+                  helperMaxLines: 3,
+                  helperText: _matrix
+                      ? l10n.matrixHostHint
+                      : kIsWeb
+                      ? l10n.hostOptionalWebHint
+                      : null,
                 ),
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _connect(),
@@ -170,7 +216,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () async {
-                    await showSocks5ProxySheet(context, ref);
+                    await showSocks5ProxySheet(context);
                     if (mounted) setState(() {});
                   },
                 ),
@@ -180,7 +226,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Text(
-                    _error!,
+                    _error!.message(l10n),
                     style: TextStyle(color: tg.danger),
                     textAlign: TextAlign.center,
                   ),
@@ -195,17 +241,18 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 child: Text(_busy ? l10n.connecting : l10n.connect),
               ),
               const SizedBox(height: 8),
-              TextButton(
-                onPressed: _busy
-                    ? null
-                    : () {
-                        Navigator.of(context).pushNamed(
-                          '/register',
-                          arguments: widget.addAccountMode,
-                        );
-                      },
-                child: Text(l10n.createAccount),
-              ),
+              if (!_matrix)
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () {
+                          Navigator.of(context).pushNamed(
+                            '/register',
+                            arguments: widget.addAccountMode,
+                          );
+                        },
+                  child: Text(l10n.createAccount),
+                ),
             ],
           ),
         ),

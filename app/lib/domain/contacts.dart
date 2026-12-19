@@ -1,0 +1,107 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
+
+class AccountContact {
+  const AccountContact({
+    required this.account,
+    required this.userId,
+    required this.name,
+    required this.ref,
+  });
+  final Account account;
+  final String userId;
+  final String name;
+  final ChatRef ref;
+  String get displayName => name.trim().isEmpty ? userId : name.trim();
+}
+
+/// A saved conference or a joined group. Only explicit bookmarks can be removed.
+class AccountBookmark {
+  const AccountBookmark({
+    required this.account,
+    required this.roomId,
+    required this.displayName,
+    required this.open,
+    this.autoJoin = false,
+    this.remove,
+  });
+
+  final Account account;
+  final String roomId;
+  final String displayName;
+  final bool autoJoin;
+  final Future<void> Function() open;
+  final Future<bool> Function()? remove;
+  ChatRef get ref => ChatRef(accountId: account.id, conversationId: roomId);
+}
+
+class ContactRequest {
+  const ContactRequest(this.account, this.userId, this.outgoing, this.askedAt);
+  final Account account;
+  final String userId;
+  final bool outgoing;
+  final DateTime askedAt;
+}
+
+class GroupInvitation {
+  const GroupInvitation(
+    this.account,
+    this.roomId,
+    this.sender,
+    this.invitedAt, {
+    this.suggestedNick,
+  });
+  final Account account;
+  final String roomId;
+  final String sender;
+  final DateTime invitedAt;
+  final String? suggestedNick;
+}
+
+class AcceptInviteResult {
+  const AcceptInviteResult.joined(this.chatKey) : reason = null;
+  const AcceptInviteResult.failed([this.reason]) : chatKey = null;
+  final String? chatKey;
+  final String? reason;
+}
+
+abstract interface class ContactService {
+  Stream<List<AccountContact>> watchContacts();
+  Stream<List<AccountBookmark>> watchBookmarks();
+  Stream<List<ContactRequest>> watchRequests();
+  Stream<List<GroupInvitation>> watchInvitations();
+  Future<String?> openContact(AccountContact row);
+  Future<OpenChatResult> startChat(String raw);
+  Future<void> declineInvite(GroupInvitation invite);
+  Future<AcceptInviteResult> acceptInvite(
+    GroupInvitation invite, {
+    required String nick,
+  });
+}
+
+/// Outcome of opening a chat from the roster bar.
+class OpenChatResult {
+  const OpenChatResult({
+    this.chatKey,
+    this.invalidAddress = false,
+    this.contactAdded,
+    this.isRoom = false,
+    this.roomId,
+  });
+
+  final String? chatKey;
+  final bool invalidAddress;
+
+  /// Null when offline / no roster attempt; otherwise roster add success.
+  final bool? contactAdded;
+
+  /// Address is a MUC / channel — never add as a roster contact (Conversations
+  /// `findOrCreateConversation(..., muc=true)`).
+  final bool isRoom;
+
+  /// Bare room JID when [isRoom]; caller should open the join sheet.
+  final String? roomId;
+}

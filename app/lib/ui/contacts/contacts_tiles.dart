@@ -8,20 +8,27 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/domain/contacts.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/protocols/xmpp/roster/last_seen.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui/account_color.dart';
 import 'package:resonchat/ui/account_list_chrome.dart';
 import 'package:resonchat/ui/contact_avatar.dart';
 import 'package:resonchat/ui/contacts/contacts_viewmodel.dart';
 import 'package:resonchat/ui/contacts/groups_bookmarks_page.dart';
 import 'package:resonchat/ui/dialog_cell.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
+import 'package:resonchat/ui/protocols/matrix/profile.dart';
 import 'package:resonchat/ui/room/channel_discovery_sheet.dart';
 import 'package:resonchat/ui/room/create_group_sheet.dart';
 import 'package:resonchat/ui/room/room_sheet.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/roster/last_seen.dart';
-import 'package:resonchat/xmpp/roster/local_nickname.dart';
 
 TextStyle _detailStyle(Color color) {
   return TextStyle(
@@ -80,38 +87,57 @@ class IdleContactsList extends StatelessWidget {
   List<Widget> _prefix(BuildContext context) {
     final l10n = context.l10n;
     final accountId = filterAccountId;
+    final sessions = accountHub.sessions.where(
+      (s) => accountId == null || s.account.id == accountId,
+    );
     return [
       ContactActionTile(
         icon: Icons.person_add_outlined,
         title: l10n.addContact,
         onTap: onAddContact,
       ),
-      ContactActionTile(
-        icon: Icons.login,
-        title: l10n.joinGroup,
-        onTap: () => showJoinRoomSheet(context, accountId: accountId),
-      ),
-      ContactActionTile(
-        icon: Icons.travel_explore_outlined,
-        title: l10n.discoverChannels,
-        onTap: () => showChannelDiscoverySheet(context, accountId: accountId),
-      ),
-      ContactActionTile(
-        icon: Icons.group_add_outlined,
-        title: l10n.createPrivateGroup,
-        onTap: () => showCreatePrivateGroupSheet(context, accountId: accountId),
-      ),
-      ContactActionTile(
-        icon: Icons.campaign_outlined,
-        title: l10n.createPublicChannel,
-        onTap: () =>
-            showCreatePublicChannelSheet(context, accountId: accountId),
-      ),
+      for (final session in sessions.whereType<MatrixSession>())
+        ContactActionTile(
+          icon: Icons.group_add_outlined,
+          title: '${l10n.matrixCreateGroup} · ${session.account.label}',
+          onTap: () => createMatrixGroup(
+            context,
+            session,
+            (id) => openChat(
+              context,
+              ChatRef(accountId: session.account.id, conversationId: id).key,
+            ),
+          ),
+        ),
+      if (sessions.whereType<XmppSession>().isNotEmpty) ...[
+        ContactActionTile(
+          icon: Icons.login,
+          title: l10n.joinGroup,
+          onTap: () => showJoinRoomSheet(context, accountId: accountId),
+        ),
+        ContactActionTile(
+          icon: Icons.travel_explore_outlined,
+          title: l10n.discoverChannels,
+          onTap: () => showChannelDiscoverySheet(context, accountId: accountId),
+        ),
+        ContactActionTile(
+          icon: Icons.group_add_outlined,
+          title: l10n.createPrivateGroup,
+          onTap: () =>
+              showCreatePrivateGroupSheet(context, accountId: accountId),
+        ),
+        ContactActionTile(
+          icon: Icons.campaign_outlined,
+          title: l10n.createPublicChannel,
+          onTap: () =>
+              showCreatePublicChannelSheet(context, accountId: accountId),
+        ),
+      ],
       GroupsBookmarkEntry(
         count: bookmarkCount,
         filterAccountId: filterAccountId,
       ),
-      SearchSectionHeader(title: l10n.searchSectionContacts),
+      SearchSectionHeader(title: l10n.contacts),
     ];
   }
 
@@ -258,17 +284,20 @@ class ContactRosterTile extends ConsumerWidget {
     final tg = context.appColors;
     final multi =
         showAccountColor && ref.watch(accountHubProvider).accounts.length > 1;
-    final accent = entry.accent;
-    final presence = ref.watch(contactPresenceProvider(entry.ref.key)).value;
+    final accent = accountAccent(entry.account.userId);
+    final showPresence = entry.account.protocol == ProtocolId.xmpp;
+    final presence = showPresence
+        ? ref.watch(contactPresenceProvider(entry.ref.key)).value
+        : null;
     final seen = lastSeenLine(context.l10n, presence?.idleSince);
     final chat = ref.watch(chatProvider(entry.ref.key)).value;
     final title = conversationDisplayName(
       storedLocalNickname: chat?.localNickname,
-      title: entry.entry.name,
-      jid: entry.entry.jid,
+      title: entry.name,
+      jid: entry.userId,
       isRoom: false,
     );
-    final jid = title == entry.entry.jid ? null : entry.entry.jid;
+    final jid = title == entry.userId ? null : entry.userId;
     return DialogCell(
       onTap: () async {
         final key = await ref
@@ -281,9 +310,9 @@ class ContactRosterTile extends ConsumerWidget {
         show: multi,
         accent: accent,
         child: ContactAvatar(
-          jid: entry.entry.jid,
+          jid: entry.userId,
           title: title,
-          showPresence: true,
+          showPresence: showPresence,
           presence: presence?.show,
         ),
       ),
@@ -292,7 +321,7 @@ class ContactRosterTile extends ConsumerWidget {
         leading: seen,
         leadingColor: tg.textSecondary,
         rest: [
-          if (multi) accountViaText(entry.account.bareJid, accent),
+          if (multi) accountViaText(entry.account.userId, accent),
           if (jid != null)
             Text(
               jid,
@@ -300,58 +329,6 @@ class ContactRosterTile extends ConsumerWidget {
               overflow: TextOverflow.ellipsis,
               style: _detailStyle(tg.textSecondary),
             ),
-        ],
-      ),
-    );
-  }
-}
-
-class GroupBookmarkTile extends ConsumerWidget {
-  const GroupBookmarkTile({
-    super.key,
-    required this.row,
-    required this.onTap,
-    this.showAccountColor = true,
-  });
-
-  final AccountBookmark row;
-  final VoidCallback onTap;
-
-  /// Account halo and via label. Off when the list is filtered to one account.
-  final bool showAccountColor;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final tg = context.appColors;
-    final multi =
-        showAccountColor && ref.watch(accountHubProvider).accounts.length > 1;
-    final accent = row.accent;
-    final b = row.bookmark;
-    final chat = ref.watch(chatProvider(row.ref.key)).value;
-    final title = conversationDisplayName(
-      storedLocalNickname: chat?.localNickname,
-      title: b.displayName,
-      jid: b.jid,
-      isRoom: true,
-    );
-    return DialogCell(
-      onTap: onTap,
-      leading: accountAvatarRing(
-        show: multi,
-        accent: accent,
-        child: ContactAvatar(jid: b.jid, title: title),
-      ),
-      title: title,
-      subtitle: _secondLine(
-        leadingColor: tg.textSecondary,
-        rest: [
-          if (multi) accountViaText(row.account.bareJid, accent),
-          Text(
-            b.jid,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: _detailStyle(tg.textSecondary),
-          ),
         ],
       ),
     );
@@ -430,7 +407,7 @@ class GroupsBookmarkEntry extends StatelessWidget {
         ),
       ),
       leading: _actionAvatar(Icons.groups, tg.accent),
-      title: l10n.groupBookmarks,
+      title: l10n.groups,
       subtitle: Text(
         count == 0 ? l10n.groupBookmarksEmpty : l10n.groupBookmarksCount(count),
         maxLines: 1,

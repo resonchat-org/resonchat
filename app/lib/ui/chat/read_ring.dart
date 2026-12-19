@@ -11,10 +11,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/ui/room/occupant_matrix.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/muc/muc.dart';
 
 const double _ringSize = 15;
 const double _stroke = 1.6;
@@ -99,43 +96,4 @@ class _ReadRingPainter extends CustomPainter {
       old.fraction != fraction ||
       old.ringColor != ringColor ||
       old.fillColor != fillColor;
-}
-
-/// Two matrices: who has read this message, and who has not.
-Future<void> showGroupReadSheet(
-  BuildContext context, {
-  required String roomJid,
-  required List<Occupant> read,
-  required List<Occupant> unread,
-}) {
-  return showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (context) {
-      final l10n = context.l10n;
-      return SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _heading(context.appText.sectionHeader, l10n.messageReaders),
-              OccupantMatrix(roomJid: roomJid, occupants: read),
-              _heading(context.appText.sectionHeader, l10n.messageUnreaders),
-              OccupantMatrix(roomJid: roomJid, occupants: unread),
-            ],
-          ),
-        ),
-      );
-    },
-  );
-}
-
-Widget _heading(TextStyle style, String label) {
-  return Padding(
-    padding: const EdgeInsets.fromLTRB(8, 12, 16, 4),
-    child: Text(label, style: style),
-  );
 }

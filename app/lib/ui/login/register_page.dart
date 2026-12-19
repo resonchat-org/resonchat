@@ -13,14 +13,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart' show ExtendedRegistration;
 
-import 'package:resonchat/l10n/connect_failure_label.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/net/app_network.dart';
+import 'package:resonchat/protocols/xmpp/connection/registration.dart';
+import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/ui/login/login_viewmodel.dart';
 import 'package:resonchat/ui/settings/socks5_proxy_sheet.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/jid_input.dart';
-import 'package:resonchat/xmpp/registration.dart';
 
 final _log = Logger('RegisterPage');
 
@@ -219,7 +218,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (!login.success) {
-      setState(() => _error = connectFailureLabel(l10n, login.failure));
+      setState(() => _error = login.message(l10n));
       return;
     }
     if (widget.addAccountMode) {
@@ -370,7 +369,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () async {
-                    await showSocks5ProxySheet(context, ref);
+                    await showSocks5ProxySheet(context);
                     if (mounted) setState(() {});
                   },
                 ),

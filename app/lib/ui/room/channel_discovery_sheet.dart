@@ -10,14 +10,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/account/chat_ref.dart';
+import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/xmpp/muc/muc.dart';
+import 'package:resonchat/protocols/xmpp/roster/channel_discovery.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/accounts/account_action_picker.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/xmpp/muc/muc.dart';
-import 'package:resonchat/xmpp/roster/channel_discovery.dart';
 
 /// Search and join public MUCs via jabber.network or local disco.
 Future<void> showChannelDiscoverySheet(
@@ -55,8 +57,8 @@ class _ChannelDiscoverySheetState extends ConsumerState<ChannelDiscoverySheet> {
     final existing = _service;
     if (existing != null) return existing;
     final session = _accountId == null
-        ? accountHub.primarySession
-        : accountHub.session(_accountId!);
+        ? accountHub.firstXmppSession
+        : accountHub.xmppSession(_accountId!);
     final created = ChannelDiscoveryService(
       xmpp: session?.xmpp ?? ref.read(xmppServiceProvider),
     );
@@ -67,12 +69,17 @@ class _ChannelDiscoverySheetState extends ConsumerState<ChannelDiscoverySheet> {
   @override
   void initState() {
     super.initState();
-    _accountId = defaultActionAccountId(preferred: widget.initialAccountId);
+    _accountId = defaultActionAccountId(
+      protocol: ProtocolId.xmpp,
+      preferred: widget.initialAccountId,
+    );
     unawaited(_bootstrap());
   }
 
   void _bindServiceToAccount() {
-    final session = _accountId == null ? null : accountHub.session(_accountId!);
+    final session = _accountId == null
+        ? null
+        : accountHub.xmppSession(_accountId!);
     if (session == null) return;
     _service = ChannelDiscoveryService(xmpp: session.xmpp);
   }
@@ -136,7 +143,9 @@ class _ChannelDiscoverySheetState extends ConsumerState<ChannelDiscoverySheet> {
 
   Future<void> _join(PublicChannel channel) async {
     final l10n = context.l10n;
-    final session = _accountId == null ? null : accountHub.session(_accountId!);
+    final session = _accountId == null
+        ? null
+        : accountHub.xmppSession(_accountId!);
     if (session == null) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(l10n.noAccountReady)));
@@ -144,7 +153,7 @@ class _ChannelDiscoverySheetState extends ConsumerState<ChannelDiscoverySheet> {
     }
     final xmpp = session.xmpp;
     final nickCtrl = TextEditingController(
-      text: session.account.bareJid.split('@').first,
+      text: session.account.userId.split('@').first,
     );
     final nick = await showDialog<String>(
       context: context,
@@ -226,7 +235,10 @@ class _ChannelDiscoverySheetState extends ConsumerState<ChannelDiscoverySheet> {
     Navigator.of(context).pop();
     openChat(
       context,
-      ChatRef(accountId: session.account.id, jid: channel.address).key,
+      ChatRef(
+        accountId: session.account.id,
+        conversationId: channel.address,
+      ).key,
     );
   }
 
@@ -290,6 +302,7 @@ class _ChannelDiscoverySheetState extends ConsumerState<ChannelDiscoverySheet> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
                 child: AccountActionPicker(
+                  accounts: accountsReadyForActions(protocol: ProtocolId.xmpp),
                   selectedId: _accountId,
                   onChanged: (id) {
                     setState(() => _accountId = id);
