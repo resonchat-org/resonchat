@@ -1203,5 +1203,8 @@
   "mapPreviewsSummary": "Show on-device map tiles for shared locations (loads from the tile server)",
   "mapTileServer": "Map tile server",
   "mapTileServerHint": "https://tile.openstreetmap.org/z/x/y.png",
-  "mapTileServerInvalid": "Enter an http(s) URL containing the z, x and y placeholders"
+  "mapTileServerInvalid": "Enter an http(s) URL containing the z, x and y placeholders",
+  "undo": "Undo",
+  "chatArchived": "Chat archived",
+  "unarchive": "Restore"
 }

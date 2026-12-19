@@ -193,7 +193,25 @@ class ChatRow extends ConsumerWidget {
       ),
     );
 
-    if (chat.archived) return row;
+    if (chat.archived) {
+      return Slidable(
+        key: ValueKey('archived-row-$chatKey'),
+        endActionPane: ActionPane(
+          motion: const DrawerMotion(),
+          extentRatio: 0.28,
+          children: [
+            SlidableAction(
+              onPressed: (_) => _restore(context, chat),
+              backgroundColor: tg.accent,
+              foregroundColor: Colors.white,
+              icon: Icons.unarchive_outlined,
+              label: l10n.unarchive,
+            ),
+          ],
+        ),
+        child: row,
+      );
+    }
 
     return Slidable(
       key: ValueKey('chat-row-$chatKey'),
@@ -278,13 +296,32 @@ class ChatRow extends ConsumerWidget {
   }
 
   /// Conversations overview / menu archive.
+  Future<void> _restore(BuildContext context, Conversation chat) async {
+    await accountHub.session(entry.account.id)?.conversations.restore(chat.id);
+    if (context.mounted) await Slidable.of(context)?.close();
+  }
+
   Future<void> _archive(
     BuildContext context,
     String chatKey,
     Conversation chat,
   ) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final l10n = context.l10n;
     await accountHub.session(entry.account.id)?.conversations.archive(chat.id);
     if (context.mounted) await Slidable.of(context)?.close();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(l10n.chatArchived),
+        action: SnackBarAction(
+          label: l10n.undo,
+          onPressed: () => accountHub
+              .session(entry.account.id)
+              ?.conversations
+              .restore(chat.id),
+        ),
+      ),
+    );
   }
 
   static String _timeOf(DateTime t) {
