@@ -360,6 +360,7 @@ class _AppState extends ConsumerState<App> {
   Widget build(BuildContext context) {
     final localeOverride = ref.watch(localeOverrideProvider);
     final accent = ref.watch(accentPreferenceProvider);
+    final themeMode = ref.watch(themeModeProvider);
     final platformAccent = ref.watch(systemAccentColorProvider).valueOrNull;
     return DynamicColorBuilder(
       builder: (lightDynamic, darkDynamic) {
@@ -379,6 +380,7 @@ class _AppState extends ConsumerState<App> {
             dynamicScheme: darkDynamic,
             platformAccent: platformAccent,
           ),
+          themeMode: themeMode,
           locale: localeOverride,
           supportedLocales: supportedAppLocales,
           localizationsDelegates: const [

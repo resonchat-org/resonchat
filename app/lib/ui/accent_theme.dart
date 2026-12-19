@@ -164,6 +164,44 @@ AppColors _colorsFromPlatformAccent(Color accent, Brightness brightness) {
   );
 }
 
+const prefThemeModeKey = 'pref_theme_mode';
+
+String themeModeStored(ThemeMode mode) => switch (mode) {
+  ThemeMode.light => 'light',
+  ThemeMode.dark => 'dark',
+  ThemeMode.system => 'system',
+};
+
+ThemeMode themeModeFromStored(String? raw) => switch (raw) {
+  'light' => ThemeMode.light,
+  'dark' => ThemeMode.dark,
+  _ => ThemeMode.system,
+};
+
+final themeModeProvider = StateNotifierProvider<ThemeModeNotifier, ThemeMode>((
+  ref,
+) {
+  return ThemeModeNotifier();
+});
+
+class ThemeModeNotifier extends StateNotifier<ThemeMode> {
+  ThemeModeNotifier() : super(ThemeMode.system) {
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final raw = await appPrefs.getString(prefThemeModeKey);
+      state = themeModeFromStored(raw);
+    } catch (_) {}
+  }
+
+  Future<void> setMode(ThemeMode mode) async {
+    state = mode;
+    await appPrefs.setString(prefThemeModeKey, themeModeStored(mode));
+  }
+}
+
 final accentPreferenceProvider =
     StateNotifierProvider<AccentPreferenceNotifier, AccentPreference>((ref) {
       return AccentPreferenceNotifier();

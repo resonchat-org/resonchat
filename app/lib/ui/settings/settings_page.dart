@@ -86,6 +86,39 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     unawaited(_reloadPinnedStatus());
   }
 
+  Future<void> _pickThemeMode(BuildContext context, ThemeMode current) async {
+    final l10n = context.l10n;
+    final chosen = await showModalBottomSheet<ThemeMode>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final mode in const [
+              ThemeMode.system,
+              ThemeMode.light,
+              ThemeMode.dark,
+            ])
+              ListTile(
+                title: Text(switch (mode) {
+                  ThemeMode.light => l10n.themeModeLight,
+                  ThemeMode.dark => l10n.themeModeDark,
+                  ThemeMode.system => l10n.themeModeSystem,
+                }),
+                trailing: current == mode
+                    ? Icon(Icons.check, color: context.appColors.accent)
+                    : null,
+                onTap: () => Navigator.pop(ctx, mode),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (chosen == null || !context.mounted) return;
+    await ref.read(themeModeProvider.notifier).setMode(chosen);
+  }
+
   Future<void> _reloadPinnedStatus() async {
     final enabled = await appPrefs.pinnedStatusMessageEnabled();
     if (!mounted) return;
@@ -461,6 +494,22 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     ? _DynamicAccentDot(color: swatch)
                     : _AccentDot(color: swatch),
                 onTap: () => unawaited(_pickAccent(context, pref)),
+              );
+            },
+          ),
+          Consumer(
+            builder: (context, ref, _) {
+              final mode = ref.watch(themeModeProvider);
+              final label = switch (mode) {
+                ThemeMode.light => l10n.themeModeLight,
+                ThemeMode.dark => l10n.themeModeDark,
+                ThemeMode.system => l10n.themeModeSystem,
+              };
+              return ListTile(
+                leading: const Icon(Icons.brightness_6_outlined),
+                title: Text(l10n.themeMode),
+                subtitle: Text(label),
+                onTap: () => unawaited(_pickThemeMode(context, mode)),
               );
             },
           ),

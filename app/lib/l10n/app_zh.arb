@@ -1034,5 +1034,9 @@
   "exportChatSaved": "已导出到 {path}",
   "exportChatFailed": "导出聊天失败：{error}",
   "pinnedStatusMessage": "置顶状态消息",
-  "pinnedStatusMessageSummary": "在单聊顶部显示对方的状态消息"
+  "pinnedStatusMessageSummary": "在单聊顶部显示对方的状态消息",
+  "themeMode": "主题模式",
+  "themeModeSystem": "跟随系统",
+  "themeModeLight": "浅色",
+  "themeModeDark": "深色"
 }
