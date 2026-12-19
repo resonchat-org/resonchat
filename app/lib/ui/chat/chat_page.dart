@@ -17,6 +17,7 @@ import 'package:mime/mime.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/domain/messaging/location.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/threads.dart';
@@ -1107,6 +1108,51 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // The row is inserted before this returns; the provider listener animates
     // once it is laid out. Only a send that left no row must drop the flag.
     if (!result.queued && !result.sent) _followNewest = false;
+  }
+
+  Future<void> _showAttachMenu() async {
+    final l10n = context.l10n;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.attach_file),
+              title: Text(l10n.attachFiles),
+              onTap: () => Navigator.pop(ctx, 'file'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.location_on_outlined),
+              title: Text(l10n.attachLocation),
+              onTap: () => Navigator.pop(ctx, 'location'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'file') {
+      await _attachFile();
+    } else if (choice == 'location') {
+      await _shareLocation();
+    }
+  }
+
+  Future<void> _shareLocation() async {
+    final point = await showDialog<GeoPoint>(
+      context: context,
+      builder: (_) => const _LocationInputDialog(),
+    );
+    if (point == null || !mounted) return;
+    _input.value = TextEditingValue(
+      text: point.toGeoUri(),
+      selection: TextSelection.collapsed(offset: point.toGeoUri().length),
+    );
+    _vm.onInputChanged(_input.text);
+    await _send();
   }
 
   Future<void> _attachFile() async {
@@ -2831,7 +2877,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                     focusNode: _focus,
                                     onChanged: _vm.onInputChanged,
                                     onSend: _send,
-                                    onAttach: _attachFile,
+                                    onAttach: () =>
+                                        unawaited(_showAttachMenu()),
                                     onVoice: _sendVoice,
                                     onStickers: _toggleStickers,
                                     stickersOpen: _stickersOpen,
@@ -2964,6 +3011,99 @@ class _ChatNoticeBanner extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Manual coordinate entry for a static `geo:` location message. Kept simple
+/// and permission-free: no GPS plugin, works identically on desktop and web.
+class _LocationInputDialog extends StatefulWidget {
+  const _LocationInputDialog();
+
+  @override
+  State<_LocationInputDialog> createState() => _LocationInputDialogState();
+}
+
+class _LocationInputDialogState extends State<_LocationInputDialog> {
+  final _lat = TextEditingController();
+  final _lon = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _lat.dispose();
+    _lon.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final lat = double.tryParse(_lat.text.trim().replaceAll(',', '.'));
+    final lon = double.tryParse(_lon.text.trim().replaceAll(',', '.'));
+    if (lat == null ||
+        lon == null ||
+        lat < -90 ||
+        lat > 90 ||
+        lon < -180 ||
+        lon > 180) {
+      setState(() => _error = context.l10n.locationInvalid);
+      return;
+    }
+    Navigator.pop(context, GeoPoint(latitude: lat, longitude: lon, zoom: 15));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(l10n.shareLocationTitle),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _lat,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(
+              decimal: true,
+              signed: true,
+            ),
+            decoration: InputDecoration(
+              labelText: l10n.latitude,
+              hintText: '35.6762',
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _lon,
+            keyboardType: const TextInputType.numberWithOptions(
+              decimal: true,
+              signed: true,
+            ),
+            decoration: InputDecoration(
+              labelText: l10n.longitude,
+              hintText: '139.6503',
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _error!,
+              style: TextStyle(
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(onPressed: _submit, child: Text(l10n.sendFiles)),
+      ],
     );
   }
 }

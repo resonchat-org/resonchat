@@ -1147,5 +1147,13 @@
   "backupUnavailable": "Local backup files are not available on this platform",
   "backupEmpty": "There is nothing to back up yet",
   "backupLast": "Last backup: {when}",
-  "@backupLast": {"placeholders": {"when": {"type": "String"}}}
+  "@backupLast": {"placeholders": {"when": {"type": "String"}}},
+  "attachFiles": "Files",
+  "attachLocation": "Location",
+  "shareLocationTitle": "Share location",
+  "latitude": "Latitude",
+  "longitude": "Longitude",
+  "locationInvalid": "Enter a valid latitude (-90 to 90) and longitude (-180 to 180)",
+  "locationPreviewLabel": "Map preview at {coords}",
+  "@locationPreviewLabel": {"placeholders": {"coords": {"type": "String"}}}
 }

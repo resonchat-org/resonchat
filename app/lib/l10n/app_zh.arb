@@ -1011,5 +1011,12 @@
   "restoreFailed": "恢复失败：{reason}",
   "backupUnavailable": "此平台不支持本地备份文件",
   "backupEmpty": "还没有可备份的内容",
-  "backupLast": "上次备份：{when}"
+  "backupLast": "上次备份：{when}",
+  "attachFiles": "文件",
+  "attachLocation": "位置",
+  "shareLocationTitle": "分享位置",
+  "latitude": "纬度",
+  "longitude": "经度",
+  "locationInvalid": "请输入有效的纬度（-90 到 90）和经度（-180 到 180）",
+  "locationPreviewLabel": "位置地图预览：{coords}"
 }

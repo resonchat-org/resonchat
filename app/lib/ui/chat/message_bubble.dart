@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import 'package:resonchat/domain/messaging/location.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/security.dart';
@@ -17,6 +18,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
 import 'package:resonchat/ui/chat/appearance.dart';
 import 'package:resonchat/ui/chat/linkified_text.dart';
+import 'package:resonchat/ui/chat/location_preview.dart';
 import 'package:resonchat/ui/chat/media_attachment.dart';
 import 'package:resonchat/ui/chat/message_actions.dart'
     show messageMenuTapRegionGroup;
@@ -344,6 +346,7 @@ class MessageBubble extends StatelessWidget {
       color: tg.textPrimary,
       height: 1.3,
     );
+    final geo = retracted ? null : GeoPoint.tryParse(text);
 
     // Telegram ChatMessageCell checkbox: left of the bubble for both sides.
     // Bottom-aligned with the row (same as the avatar gutter). Do not wrap the
@@ -446,7 +449,12 @@ class MessageBubble extends StatelessWidget {
                         chatKey: chatKey,
                       ),
                     ),
-                  if (!_shouldHideUrlBody(message, text) &&
+                  if (geo != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: LocationPreview(point: geo),
+                    )
+                  else if (!_shouldHideUrlBody(message, text) &&
                       (textSelecting || text.isNotEmpty))
                     textSelecting
                         ? _SelectingMessageText(
