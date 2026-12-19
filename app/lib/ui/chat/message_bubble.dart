@@ -884,32 +884,62 @@ class ReactionChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final duration = reduceMotion ? Duration.zero : kMotionFast;
+    final mine = reaction.mine;
     return Material(
-      // Tinted rather than filled: our own reaction has to be readable at a
-      // glance across a list, without the chip competing with the message.
-      color: reaction.mine
-          ? theme.colorScheme.primaryContainer
-          : theme.colorScheme.surfaceContainerHighest,
+      color: Colors.transparent,
       borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
-        child: Padding(
+        child: AnimatedContainer(
+          duration: duration,
+          curve: kMotionStandard,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            // Tinted rather than filled: our own reaction has to be readable
+            // at a glance across a list, without competing with the message.
+            color: mine
+                ? scheme.primaryContainer
+                : scheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: mine
+                  ? scheme.primary.withValues(alpha: 0.35)
+                  : Colors.transparent,
+              width: 1,
+            ),
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(reaction.emoji, style: emojiTextStyle(fontSize: 14)),
               if (reaction.count > 1) ...[
                 const SizedBox(width: 4),
-                Text(
-                  '${reaction.count}',
-                  style: TextStyle(
-                    fontSize: AppDimens.timeFontSize,
-                    fontWeight: FontWeight.w600,
-                    color: reaction.mine
-                        ? theme.colorScheme.onPrimaryContainer
-                        : theme.colorScheme.onSurfaceVariant,
+                AnimatedSwitcher(
+                  duration: duration,
+                  switchInCurve: kMotionExpressive,
+                  switchOutCurve: kMotionExit,
+                  transitionBuilder: (child, animation) => ScaleTransition(
+                    scale: Tween<double>(
+                      begin: 0.72,
+                      end: 1,
+                    ).animate(animation),
+                    child: FadeTransition(opacity: animation, child: child),
+                  ),
+                  child: Text(
+                    '${reaction.count}',
+                    key: ValueKey(reaction.count),
+                    style: TextStyle(
+                      fontSize: AppDimens.timeFontSize,
+                      fontWeight: FontWeight.w600,
+                      color: mine
+                          ? scheme.onPrimaryContainer
+                          : scheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],
