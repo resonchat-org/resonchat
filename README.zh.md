@@ -54,7 +54,7 @@ Android 构建产物挂在 [GitHub Releases](https://github.com/resonchat-org/re
 | 数据库落盘加密 | 已完成 | SQLCipher，口令由 Android Keystore 保护 |
 | 标准协议扩展 | 已完成 | MAM（XEP-0313）历史同步、回执（XEP-0184）、输入状态（XEP-0085）、Carbons（XEP-0280） |
 | 平台支持 | 部分完成 | Android（arm64-v8a / x86_64，`pqcrypto` + native `libsignal`）；Web（Dart→Wasm + Drift WASM + WebSocket）；Linux AppImage / deb / rpm；Windows 安装包；iOS 未做 |
-| UI | 进行中 | 自有气泡、色板与列表布局；输入栏移植自 Telegram Android。动画、平板适配未做 |
+| UI | 进行中 | MD3E 动态取色与组件形状、Telegram 风格输入栏/气泡/转场、语音播放与迷你播放器、图片查看器、位置地图预览、共享媒体、右滑回复/双击回应、输入状态、主题模式与文字大小；平板适配继续 |
 
 ## 状态
 

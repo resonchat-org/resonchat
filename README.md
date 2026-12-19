@@ -54,7 +54,7 @@ Every release so far is a **developer preview** signed with the debug keystore. 
 | Encrypted database at rest | Done | SQLCipher, with the key protected by the Android Keystore |
 | Standard protocol extensions | Done | MAM (XEP-0313) history sync, delivery receipts (XEP-0184), chat states (XEP-0085), carbons (XEP-0280) |
 | Platform support | Partial | Android (arm64-v8a / x86_64, `pqcrypto` + native `libsignal`); Web (Dart→Wasm + Drift WASM + WebSocket); Linux AppImage / deb / rpm; Windows installer; iOS not started |
-| UI | In progress | Own palette, bubbles and list layout; the composer is ported from Telegram for Android. Animation and tablet layout are not done |
+| UI | In progress | MD3E dynamic palette and expressive shapes, Telegram-style composer/bubbles/transitions, voice playback + mini player, image viewer, location map previews, shared media browser, swipe reply/double-tap reactions, typing indicators, theme mode and text size. Tablet layout continues |
 
 ## Status
 
