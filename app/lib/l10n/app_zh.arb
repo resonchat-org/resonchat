@@ -1040,5 +1040,10 @@
   "themeModeLight": "浅色",
   "themeModeDark": "深色",
   "attachImages": "图片",
-  "contactDetails": "联系人资料"
+  "contactDetails": "联系人资料",
+  "sharedMedia": "共享媒体",
+  "sharedMediaSummary": "此会话中的图片、文件和语音",
+  "mediaTab": "媒体",
+  "filesTab": "文件",
+  "noSharedMedia": "还没有共享媒体"
 }

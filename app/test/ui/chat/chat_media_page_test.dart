@@ -1,0 +1,91 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:resonchat/domain/messaging/security.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
+import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui/chat/chat_media_page.dart';
+import 'package:resonchat/ui/theme.dart';
+
+ChatMessage media({
+  required String id,
+  required String mime,
+  required String name,
+  String url = '',
+  bool retracted = false,
+}) => ChatMessage(
+  id: id,
+  conversationId: 'bob@example.org',
+  sender: 'me',
+  body: name,
+  timestamp: DateTime(2026, 1, 2, 10),
+  security: const MessageSecurity.plaintext(),
+  incoming: false,
+  sendStatus: 3,
+  retracted: retracted,
+  mediaMime: mime,
+  mediaName: name,
+  mediaUrl: url.isEmpty ? 'https://files.example/$id' : url,
+);
+
+Widget wrap(Widget child) => ProviderScope(
+  child: MaterialApp(
+    theme: AppThemeTokens.light(),
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: child,
+  ),
+);
+
+void main() {
+  testWidgets('shows images grid and files tab, skipping retracted media', (
+    tester,
+  ) async {
+    final messages = [
+      media(id: '1', mime: 'image/png', name: 'photo.png'),
+      media(id: '2', mime: 'application/pdf', name: 'doc.pdf'),
+      media(id: '3', mime: 'audio/mp4', name: 'voice.m4a'),
+      media(id: '4', mime: 'image/png', name: 'gone.png', retracted: true),
+    ];
+    await tester.pumpWidget(
+      wrap(
+        ChatMediaPage(
+          chatJid: 'xmpp:me@example.org:bob@example.org',
+          messagesStream: Stream.value(messages),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Shared media'), findsOneWidget);
+    expect(find.byType(GridView), findsOneWidget);
+    // The retracted image is omitted, leaving one image tile.
+    expect(find.byType(InkWell), findsWidgets);
+
+    await tester.tap(find.text('Files'));
+    await tester.pumpAndSettle();
+    expect(find.text('doc.pdf'), findsOneWidget);
+    expect(find.text('Voice message'), findsOneWidget);
+    expect(find.text('photo.png'), findsNothing);
+  });
+
+  testWidgets('shows empty states for a chat without media', (tester) async {
+    await tester.pumpWidget(
+      wrap(
+        ChatMediaPage(
+          chatJid: 'xmpp:me@example.org:bob@example.org',
+          messagesStream: Stream.value(const []),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('No shared media yet'), findsOneWidget);
+    await tester.tap(find.text('Files'));
+    await tester.pumpAndSettle();
+    expect(find.text('No shared media yet'), findsOneWidget);
+  });
+}

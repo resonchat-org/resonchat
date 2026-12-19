@@ -1179,5 +1179,10 @@
   "themeModeLight": "Light",
   "themeModeDark": "Dark",
   "attachImages": "Images",
-  "contactDetails": "Contact details"
+  "contactDetails": "Contact details",
+  "sharedMedia": "Shared media",
+  "sharedMediaSummary": "Photos, files and voice messages in this chat",
+  "mediaTab": "Media",
+  "filesTab": "Files",
+  "noSharedMedia": "No shared media yet"
 }

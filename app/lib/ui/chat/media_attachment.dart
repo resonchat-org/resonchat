@@ -42,12 +42,21 @@ bool isAudioMime(String mime, String pathOrName) {
 
 /// Renders a downloaded image or a download affordance for a file message.
 class MediaAttachment extends ConsumerStatefulWidget {
-  const MediaAttachment({super.key, required this.message, this.chatKey});
+  const MediaAttachment({
+    super.key,
+    required this.message,
+    this.chatKey,
+    this.autoDownload = true,
+  });
 
   final ChatMessage message;
 
   /// [ChatRef.key] when known; otherwise primary session is used.
   final String? chatKey;
+
+  /// False in the media browser, where opening the page must not download
+  /// every remote file in the conversation.
+  final bool autoDownload;
 
   @override
   ConsumerState<MediaAttachment> createState() => _MediaAttachmentState();
@@ -90,7 +99,7 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
   }
 
   Future<void> _maybeAutoDownload() async {
-    if (_hasLocal || m.mediaUrl.isEmpty) return;
+    if (!widget.autoDownload || _hasLocal || m.mediaUrl.isEmpty) return;
     final maxBytes = await loadPreviewMaxFileSize();
     if (!mounted) return;
     final key = widget.chatKey;

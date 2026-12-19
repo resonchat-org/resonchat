@@ -26,6 +26,7 @@ import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/chat/appearance.dart';
+import 'package:resonchat/ui/chat/chat_media_page.dart';
 import 'package:resonchat/ui/chat/thread_identicon.dart';
 import 'package:resonchat/ui/chat/thread_prefs.dart';
 import 'package:resonchat/ui/chats/notify_mode_sheet.dart';
@@ -404,6 +405,16 @@ class ChatHistoryActions extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        ListTile(
+          leading: const Icon(Icons.photo_library_outlined),
+          title: Text(l10n.sharedMedia),
+          subtitle: Text(l10n.sharedMediaSummary),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ChatMediaPage(chatJid: chatJid),
+            ),
+          ),
+        ),
         ListTile(
           leading: const Icon(Icons.history),
           title: Text(l10n.loadArchivedMessages),
