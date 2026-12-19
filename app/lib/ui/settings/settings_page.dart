@@ -69,6 +69,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _backupBusy = false;
   QuietHours _quietHours = const QuietHours();
   bool _pinnedStatus = true;
+  bool _awayWhenScreenOff = false;
 
   @override
   void initState() {
@@ -84,6 +85,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     unawaited(_reloadBackupState());
     unawaited(_reloadQuietHours());
     unawaited(_reloadPinnedStatus());
+    unawaited(_reloadAwayWhenScreenOff());
+  }
+
+  Future<void> _reloadAwayWhenScreenOff() async {
+    final enabled = await appPrefs.awayWhenScreenOff();
+    if (!mounted) return;
+    setState(() => _awayWhenScreenOff = enabled);
+  }
+
+  Future<void> _setAwayWhenScreenOff(bool enabled) async {
+    await appPrefs.setAwayWhenScreenOff(enabled);
+    if (!mounted) return;
+    setState(() => _awayWhenScreenOff = enabled);
   }
 
   Future<void> _pickThemeMode(BuildContext context, ThemeMode current) async {
@@ -558,6 +572,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 );
               },
             ),
+          SwitchListTile(
+            secondary: const Icon(Icons.bedtime_outlined),
+            title: Text(l10n.awayWhenScreenOff),
+            subtitle: Text(l10n.awayWhenScreenOffSummary),
+            value: _awayWhenScreenOff,
+            onChanged: (v) => unawaited(_setAwayWhenScreenOff(v)),
+          ),
           SwitchListTile(
             secondary: const Icon(Icons.link_off_outlined),
             title: Text(l10n.removeTracking),

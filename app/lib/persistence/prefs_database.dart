@@ -85,6 +85,12 @@ class PrefsDatabase extends _$PrefsDatabase {
     );
   }
 
+  Future<bool> awayWhenScreenOff() async =>
+      (await getString('pref_away_when_screen_off')) == '1';
+
+  Future<void> setAwayWhenScreenOff(bool enabled) =>
+      setString('pref_away_when_screen_off', enabled ? '1' : '0');
+
   Future<bool> pinnedStatusMessageEnabled() async =>
       (await getString('pref_pinned_status_message')) != '0';
 

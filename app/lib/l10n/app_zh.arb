@@ -1048,5 +1048,7 @@
   "noSharedMedia": "还没有共享媒体",
   "linksTab": "链接",
   "noSharedLinks": "还没有链接",
-  "typingIndicator": "正在输入…"
+  "typingIndicator": "正在输入…",
+  "awayWhenScreenOff": "切到后台时显示离开",
+  "awayWhenScreenOffSummary": "锁屏或应用进入后台时把状态设为离开"
 }

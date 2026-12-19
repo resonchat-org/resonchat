@@ -1187,5 +1187,7 @@
   "noSharedMedia": "No shared media yet",
   "linksTab": "Links",
   "noSharedLinks": "No links yet",
-  "typingIndicator": "typing…"
+  "typingIndicator": "typing…",
+  "awayWhenScreenOff": "Away when in background",
+  "awayWhenScreenOffSummary": "Show as away while the screen is off or the app is in the background"
 }
