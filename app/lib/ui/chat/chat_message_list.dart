@@ -698,6 +698,18 @@ class _ChatReactionBubble extends ConsumerWidget {
                         : reactor,
                   ),
                 ),
+              if (reaction.mine)
+                ListTile(
+                  leading: Icon(Icons.remove_circle_outline, color: tg.danger),
+                  title: Text(
+                    l10n.removeReaction,
+                    style: TextStyle(color: tg.danger),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    onReact(reaction.emoji);
+                  },
+                ),
             ],
           ),
         ),

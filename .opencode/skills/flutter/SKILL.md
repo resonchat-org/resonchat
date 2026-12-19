@@ -49,4 +49,6 @@ Generated files: `database.g.dart`, `prefs_database.g.dart`, `l10n/generated/*` 
 - Web uses conditional imports (`*_io.dart` / `*_web.dart` / `*_stub.dart`); never import `dart:io` directly in shared code.
 - Drift schema changes need a migration + regenerated `.g.dart`; bump `schema_version.dart`.
 - `flutter_rust_bridge` / `omemo_pq` builds Rust on native; keep pure-Dart tests injectable so they don't require the hook.
+- In `lib/l10n/app_*.arb`, braces like `{z}` are ICU placeholders; escape/avoid literal braces or add placeholder metadata, then run `flutter gen-l10n`.
+- New user prefs live in `PrefsDatabase` key/value helpers; never read `appPrefs` from widgets in tests without a fallback `try/catch`.
 - Submodules live in `vendor/`; commit pointer bumps separately from app changes.

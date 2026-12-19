@@ -1206,5 +1206,6 @@
   "mapTileServerInvalid": "Enter an http(s) URL containing the z, x and y placeholders",
   "undo": "Undo",
   "chatArchived": "Chat archived",
-  "unarchive": "Restore"
+  "unarchive": "Restore",
+  "removeReaction": "Remove my reaction"
 }
