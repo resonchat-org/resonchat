@@ -1047,5 +1047,6 @@
   "filesTab": "文件",
   "noSharedMedia": "还没有共享媒体",
   "linksTab": "链接",
-  "noSharedLinks": "还没有链接"
+  "noSharedLinks": "还没有链接",
+  "typingIndicator": "正在输入…"
 }

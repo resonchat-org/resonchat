@@ -56,6 +56,7 @@ class ChatRow extends ConsumerWidget {
       conversationEncryptionProvider((chatKey, chat.canEncrypt)),
     );
     final preview = ref.watch(lastMessageProvider(chatKey));
+    final typing = ref.watch(contactTypingProvider(chatKey)).value ?? false;
     final locked = track?.enabled ?? false;
     final notifyMode = chat.notifyMode;
     final silenced = notifyMode.isSilenced;
@@ -164,13 +165,14 @@ class ChatRow extends ConsumerWidget {
                     children: [...previous, ?current],
                   ),
                   child: Text(
-                    preview.value ?? '',
-                    key: ValueKey(preview.value ?? ''),
+                    typing ? l10n.typingIndicator : (preview.value ?? ''),
+                    key: ValueKey(typing ? 'typing' : (preview.value ?? '')),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: AppDimens.chatSubtitleFontSize,
-                      color: tg.textSecondary,
+                      color: typing ? tg.accent : tg.textSecondary,
+                      fontWeight: typing ? FontWeight.w600 : null,
                     ),
                   ),
                 ),

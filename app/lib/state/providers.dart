@@ -505,6 +505,32 @@ final roomOccupantsProvider = StreamProvider.family<List<Occupant>, String>((
       .map((chat) => chat?.occupants ?? const []);
 });
 
+/// True while the peer is composing in this chat (XEP-0085), for the chat
+/// list preview even when the chat page is not open.
+final contactTypingProvider = StreamProvider.autoDispose.family<bool, String>((
+  ref,
+  chatKey,
+) async* {
+  final chat = ChatRef.tryParse(chatKey);
+  if (chat == null) {
+    yield false;
+    return;
+  }
+  final session = ref.watch(_sessionProvider(chat.accountId));
+  if (session is! XmppSession) {
+    yield false;
+    return;
+  }
+  final xmpp = session.xmpp;
+  final bare = chat.conversationId.toLowerCase();
+  yield xmpp.typingStateFor(bare) == TypingState.composing;
+  await for (final event in xmpp.typingStates) {
+    if (event.from.toBare().toString().toLowerCase() == bare) {
+      yield event.state == TypingState.composing;
+    }
+  }
+});
+
 /// Aggregated RFC 6121 presence for a 1:1 chat (null = offline / unknown).
 /// Global pref: pinned status banner at the top of 1:1 chats.
 final pinnedStatusEnabledProvider = FutureProvider<bool>((ref) async {

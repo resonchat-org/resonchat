@@ -1186,5 +1186,6 @@
   "filesTab": "Files",
   "noSharedMedia": "No shared media yet",
   "linksTab": "Links",
-  "noSharedLinks": "No links yet"
+  "noSharedLinks": "No links yet",
+  "typingIndicator": "typing…"
 }

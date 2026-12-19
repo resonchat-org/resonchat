@@ -26,6 +26,7 @@ import 'package:resonchat/protocols/xmpp/chat/peertrans_manager.dart';
 import 'package:resonchat/protocols/xmpp/chat/replies.dart';
 import 'package:resonchat/protocols/xmpp/chat/thread_manager.dart';
 import 'package:resonchat/protocols/xmpp/chat/threads.dart';
+import 'package:resonchat/protocols/xmpp/chat/typing_tracker.dart';
 import 'package:resonchat/protocols/xmpp/connection/connect_failure.dart';
 import 'package:resonchat/protocols/xmpp/connection/reconnect_backoff.dart';
 import 'package:resonchat/protocols/xmpp/connection/reconnect_policy.dart';
@@ -243,6 +244,11 @@ class XmppService {
   final _deliveryReceipts = StreamController<DeliveryReceipt>.broadcast();
   final _readReceipts = StreamController<ReadReceipt>.broadcast();
   final _typingStates = StreamController<TypingNotification>.broadcast();
+  final _typingTracker = TypingTracker();
+
+  /// Latest peer chat state for [bareJid] (used by the chat list preview).
+  TypingState typingStateFor(String bareJid) =>
+      _typingTracker.stateFor(bareJid);
 
   /// Contact presence (RFC 6121), aggregated per bare JID.
   final presence = PresenceStore();
@@ -2491,6 +2497,7 @@ class XmppService {
           clearStatus: _ownStatus.isEmpty,
         );
     presence.clear();
+    _typingTracker.clear();
 
     // Conversations advertises OMEMO `…devicelist+notify` as Entity Caps
     // features (DiscoManager.getServiceDescription), never as PubSub nodes.
@@ -4288,15 +4295,14 @@ class XmppService {
         // Conversations ChatStateManager.process: update UI on change.
         // A body message often carries `active` too — that clears the
         // "is typing" indicator rather than being ignored.
+        final typingState = switch (chatState) {
+          ChatState.composing => TypingState.composing,
+          ChatState.paused => TypingState.paused,
+          _ => TypingState.inactive,
+        };
+        _typingTracker.apply(event.from.toBare().toString(), typingState);
         _typingStates.add(
-          TypingNotification(
-            from: event.from,
-            state: switch (chatState) {
-              ChatState.composing => TypingState.composing,
-              ChatState.paused => TypingState.paused,
-              _ => TypingState.inactive,
-            },
-          ),
+          TypingNotification(from: event.from, state: typingState),
         );
       }
 
