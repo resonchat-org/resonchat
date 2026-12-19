@@ -5,11 +5,13 @@
 // Secondary pages are full-screen routes on the root navigator.
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/home/navigation_dock.dart';
 
-class PortraitHome extends StatelessWidget {
+class PortraitHome extends ConsumerWidget {
   const PortraitHome({
     super.key,
     required this.tab,
@@ -22,8 +24,9 @@ class PortraitHome extends StatelessWidget {
   final ValueChanged<int> onSelect;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    final unread = ref.watch(totalUnreadProvider);
 
     return Scaffold(
       extendBody: true,
@@ -61,6 +64,7 @@ class PortraitHome extends StatelessWidget {
                     NavigationDockDestination(
                       icon: Icons.chat_bubble,
                       label: l10n.tabChats,
+                      badge: unread,
                     ),
                     NavigationDockDestination(
                       icon: Icons.people,

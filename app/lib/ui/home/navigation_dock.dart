@@ -152,10 +152,17 @@ List<BoxShadow> _dockShadows(ColorScheme colorScheme) {
 }
 
 class NavigationDockDestination {
-  const NavigationDockDestination({required this.icon, required this.label});
+  const NavigationDockDestination({
+    required this.icon,
+    required this.label,
+    this.badge = 0,
+  });
 
   final IconData icon;
   final String label;
+
+  /// Unread count drawn on the icon; 0 hides the badge.
+  final int badge;
 }
 
 class NavigationDock extends StatelessWidget {
@@ -619,7 +626,21 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(widget.destination.icon, size: _iconSize, color: color),
+            Badge(
+              isLabelVisible: widget.destination.badge > 0,
+              backgroundColor: colorScheme.error,
+              textColor: colorScheme.onError,
+              label: Text(
+                widget.destination.badge > 99
+                    ? '99+'
+                    : '${widget.destination.badge}',
+              ),
+              child: Icon(
+                widget.destination.icon,
+                size: _iconSize,
+                color: color,
+              ),
+            ),
             const SizedBox(height: _labelGap),
             SizedBox(
               height: widget.labelHeight,

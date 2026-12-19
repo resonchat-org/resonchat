@@ -106,6 +106,14 @@ class LandscapeNavRail extends ConsumerWidget {
     final l10n = context.l10n;
     final tg = context.appColors;
     final tab = ref.watch(homeTabIndexProvider);
+    final unread = ref.watch(totalUnreadProvider);
+    Widget chatsIcon(IconData icon) => Badge(
+      isLabelVisible: unread > 0,
+      backgroundColor: tg.danger,
+      textColor: Colors.white,
+      label: Text(unread > 99 ? '99+' : '$unread'),
+      child: Icon(icon),
+    );
     return NavigationRail(
       selectedIndex: tab,
       onDestinationSelected: onSelectTab,
@@ -148,8 +156,8 @@ class LandscapeNavRail extends ConsumerWidget {
       ),
       destinations: [
         NavigationRailDestination(
-          icon: const Icon(Icons.chat_bubble_outline),
-          selectedIcon: const Icon(Icons.chat_bubble),
+          icon: chatsIcon(Icons.chat_bubble_outline),
+          selectedIcon: chatsIcon(Icons.chat_bubble),
           label: Text(l10n.tabChats),
         ),
         NavigationRailDestination(

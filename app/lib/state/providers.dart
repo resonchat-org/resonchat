@@ -14,6 +14,7 @@ import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
+import 'package:resonchat/domain/conversation/unread_total.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
@@ -558,6 +559,17 @@ final contactPresenceProvider = StreamProvider.family<ContactPresence?, String>(
 );
 
 /// Archived conversations across accounts.
+/// Global unread badge for the Chats destination (muted chats excluded).
+final totalUnreadProvider = Provider<int>((ref) {
+  try {
+    final rows = ref.watch(chatsProvider).value ?? const <AccountChat>[];
+    return totalUnreadOf(rows);
+  } catch (_) {
+    // Bare tests / previews without an installed AccountHub.
+    return 0;
+  }
+});
+
 final archivedChatsProvider = StreamProvider<List<AccountChat>>((ref) {
   return accountHub.watchMergedChats(archivedOnly: true);
 });
