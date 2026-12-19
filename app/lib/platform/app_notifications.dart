@@ -8,6 +8,7 @@ import 'package:logging/logging.dart';
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/notifications/quiet_hours.dart';
+import 'package:resonchat/persistence/prefs_database.dart';
 
 /// Posts the notification text approved by the conversation policy.
 ///
@@ -174,6 +175,10 @@ final class AppNotifications {
     required String body,
   }) async {
     if (await isQuietHoursActive()) return;
+    var shownBody = body;
+    try {
+      if (!await appPrefs.notificationPreviewEnabled()) shownBody = '';
+    } catch (_) {}
     await ensureReady();
     if (!_ready) return;
     await _ensurePermission();
@@ -195,7 +200,7 @@ final class AppNotifications {
         importance: Importance.high,
         priority: Priority.high,
         category: AndroidNotificationCategory.message,
-        styleInformation: BigTextStyleInformation(body),
+        styleInformation: BigTextStyleInformation(shownBody),
       ),
       linux: const LinuxNotificationDetails(suppressSound: false),
       iOS: darwin,
@@ -206,7 +211,7 @@ final class AppNotifications {
     );
 
     try {
-      await _plugin.show(id, title, body, details, payload: chatKey);
+      await _plugin.show(id, title, shownBody, details, payload: chatKey);
     } catch (e, st) {
       _log.fine('show failed: $e', e, st);
     }

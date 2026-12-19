@@ -85,6 +85,12 @@ class PrefsDatabase extends _$PrefsDatabase {
     );
   }
 
+  Future<bool> notificationPreviewEnabled() async =>
+      (await getString('pref_notification_preview')) != '0';
+
+  Future<void> setNotificationPreviewEnabled(bool enabled) =>
+      setString('pref_notification_preview', enabled ? '1' : '0');
+
   Future<bool> awayWhenScreenOff() async =>
       (await getString('pref_away_when_screen_off')) == '1';
 

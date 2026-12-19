@@ -1207,5 +1207,7 @@
   "undo": "Undo",
   "chatArchived": "Chat archived",
   "unarchive": "Restore",
-  "removeReaction": "Remove my reaction"
+  "removeReaction": "Remove my reaction",
+  "notificationPreview": "Show message preview",
+  "notificationPreviewSummary": "Include message text in notifications. Turn off to show only the conversation name."
 }

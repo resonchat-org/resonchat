@@ -74,6 +74,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _awayWhenScreenOff = false;
   MapPreviewSettings _mapSettings = const MapPreviewSettings();
   String? _mapTemplateError;
+  bool _notificationPreview = true;
 
   @override
   void initState() {
@@ -91,6 +92,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     unawaited(_reloadPinnedStatus());
     unawaited(_reloadAwayWhenScreenOff());
     unawaited(_reloadMapSettings());
+    unawaited(_reloadNotificationPreview());
+  }
+
+  Future<void> _reloadNotificationPreview() async {
+    final enabled = await appPrefs.notificationPreviewEnabled();
+    if (!mounted) return;
+    setState(() => _notificationPreview = enabled);
+  }
+
+  Future<void> _setNotificationPreview(bool enabled) async {
+    await appPrefs.setNotificationPreviewEnabled(enabled);
+    if (!mounted) return;
+    setState(() => _notificationPreview = enabled);
   }
 
   Future<void> _reloadMapSettings() async {
@@ -802,6 +816,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ),
 
           _header(context, tg, l10n.messages),
+          SwitchListTile(
+            secondary: const Icon(Icons.notifications_active_outlined),
+            title: Text(l10n.notificationPreview),
+            subtitle: Text(l10n.notificationPreviewSummary),
+            value: _notificationPreview,
+            onChanged: (v) => unawaited(_setNotificationPreview(v)),
+          ),
           SwitchListTile(
             secondary: const Icon(Icons.do_not_disturb_on_outlined),
             title: Text(l10n.quietHours),

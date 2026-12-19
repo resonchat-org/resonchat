@@ -1068,5 +1068,7 @@
   "undo": "撤销",
   "chatArchived": "已归档会话",
   "unarchive": "恢复",
-  "removeReaction": "撤回我的回应"
+  "removeReaction": "撤回我的回应",
+  "notificationPreview": "显示消息预览",
+  "notificationPreviewSummary": "在通知中显示消息内容。关闭后仅显示会话名称。"
 }
