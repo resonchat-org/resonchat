@@ -1177,5 +1177,6 @@
   "themeMode": "Theme",
   "themeModeSystem": "Follow system",
   "themeModeLight": "Light",
-  "themeModeDark": "Dark"
+  "themeModeDark": "Dark",
+  "attachImages": "Images"
 }

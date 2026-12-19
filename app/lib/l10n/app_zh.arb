@@ -1038,5 +1038,6 @@
   "themeMode": "主题模式",
   "themeModeSystem": "跟随系统",
   "themeModeLight": "浅色",
-  "themeModeDark": "深色"
+  "themeModeDark": "深色",
+  "attachImages": "图片"
 }

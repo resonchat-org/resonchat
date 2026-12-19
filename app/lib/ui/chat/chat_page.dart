@@ -1121,6 +1121,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: Text(l10n.attachImages),
+              onTap: () => Navigator.pop(ctx, 'image'),
+            ),
+            ListTile(
               leading: const Icon(Icons.attach_file),
               title: Text(l10n.attachFiles),
               onTap: () => Navigator.pop(ctx, 'file'),
@@ -1135,12 +1140,18 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       ),
     );
     if (!mounted) return;
-    if (choice == 'file') {
+    if (choice == 'image') {
+      await _attachImages();
+    } else if (choice == 'file') {
       await _attachFile();
     } else if (choice == 'location') {
       await _shareLocation();
     }
   }
+
+  Future<void> _attachImages() => _pickAndSendAttachments(type: FileType.image);
+
+  Future<void> _attachFile() => _pickAndSendAttachments();
 
   Future<void> _shareLocation() async {
     final point = await showDialog<GeoPoint>(
@@ -1156,7 +1167,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     await _send();
   }
 
-  Future<void> _attachFile() async {
+  Future<void> _pickAndSendAttachments({FileType type = FileType.any}) async {
     final ui = _ui;
     if (ui.sending || ui.pickingFile) return;
     // Button is disabled when upload is unavailable; keep this as a guard.
@@ -1174,7 +1185,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     try {
       // monocles allows several attachments at once; queue them sequentially
       // so each keeps its own bubble, upload progress and failure state.
-      picked = await FilePicker.pickFiles();
+      picked = await FilePicker.pickFiles(type: type);
     } finally {
       _vm.setPickingFile(false);
     }
