@@ -22,8 +22,10 @@ import 'package:resonchat/platform/linux_cli_io.dart'
 import 'package:resonchat/platform/linux_cli_types.dart';
 import 'package:resonchat/protocols/xmpp/media/file_preview.dart';
 import 'package:resonchat/protocols/xmpp/media/http_files.dart';
+import 'package:resonchat/ui/chat/media_viewer_page.dart';
 import 'package:resonchat/ui/chat/upload_progress.dart';
 import 'package:resonchat/ui/chat/voice_message.dart';
+import 'package:resonchat/ui/motion.dart';
 import 'package:resonchat/ui/theme.dart';
 
 bool isImageMime(String mime, String pathOrName) {
@@ -122,19 +124,37 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
     }
   }
 
+  String get _heroTag => 'media-image:${widget.chatKey ?? ''}:${m.id}';
+
   void _openInApp(BuildContext context) {
     final bytes = _imageBytes;
     if (bytes == null) return;
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => Scaffold(
-          backgroundColor: Colors.black,
-          appBar: AppBar(
-            backgroundColor: Colors.black,
-            foregroundColor: Colors.white,
-          ),
-          body: Center(child: InteractiveViewer(child: Image.memory(bytes))),
-        ),
+      PageRouteBuilder<void>(
+        transitionDuration: reduceMotion ? Duration.zero : kMotionSlow,
+        reverseTransitionDuration: reduceMotion ? Duration.zero : kMotionBase,
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            MediaViewerPage(
+              bytes: bytes,
+              title: m.mediaName,
+              heroTag: _heroTag,
+              onSave: () => mediaStore.copyToPublic(
+                m.localPath,
+                mime: m.mediaMime,
+                preferredName: m.mediaName.isNotEmpty ? m.mediaName : 'image',
+              ),
+            ),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          return FadeTransition(
+            opacity: CurvedAnimation(
+              parent: animation,
+              curve: kMotionEnter,
+              reverseCurve: kMotionExit,
+            ),
+            child: child,
+          );
+        },
       ),
     );
   }
@@ -205,16 +225,19 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
           child: InkWell(
             onTap: () => _openInApp(context),
             borderRadius: BorderRadius.circular(8),
-            child: Image.memory(
-              _imageBytes!,
-              width: 220,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) => _FileRow(
-                name: name,
-                busy: false,
-                error: _error ?? l10n.couldNotOpenFile,
-                subtitle: l10n.tapToOpen,
-                onTap: _openLocal,
+            child: Hero(
+              tag: _heroTag,
+              child: Image.memory(
+                _imageBytes!,
+                width: 220,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) => _FileRow(
+                  name: name,
+                  busy: false,
+                  error: _error ?? l10n.couldNotOpenFile,
+                  subtitle: l10n.tapToOpen,
+                  onTap: _openLocal,
+                ),
               ),
             ),
           ),
