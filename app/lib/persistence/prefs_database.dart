@@ -85,6 +85,12 @@ class PrefsDatabase extends _$PrefsDatabase {
     );
   }
 
+  Future<bool> dailyBackupEnabled() async =>
+      (await getString('pref_daily_backup')) == '1';
+
+  Future<void> setDailyBackupEnabled(bool enabled) =>
+      setString('pref_daily_backup', enabled ? '1' : '0');
+
   Future<void> setSocks5Proxy(Socks5ProxyConfig value) => transaction(() async {
     await setString('pref_socks5_enabled', value.enabled ? '1' : '0');
     await setString('pref_socks5_host', value.host);

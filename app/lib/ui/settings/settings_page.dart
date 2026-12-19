@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:dynamic_color/dynamic_color.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
@@ -22,6 +23,11 @@ import 'package:resonchat/protocols/xmpp/encryption/blind_trust_prefs.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/media/file_preview.dart';
 import 'package:resonchat/protocols/xmpp/roster/channel_discovery.dart';
+import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/persistence/backup_format.dart';
+import 'package:resonchat/persistence/backup_service.dart';
+import 'package:resonchat/persistence/backup_storage.dart';
+import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/translate/translation_engine.dart';
@@ -57,6 +63,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _devLogEnabled = false;
   AutoReplyConfig _autoReply = AutoReplyConfig.empty;
   HistorySyncSetting _historySync = HistorySyncSetting.fallback;
+  bool _dailyBackupEnabled = false;
+  List<BackupFileEntry> _backupFiles = const [];
+  bool _backupBusy = false;
 
   @override
   void initState() {
@@ -69,6 +78,161 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     unawaited(_reloadDevLog());
     unawaited(_reloadAutoReply());
     unawaited(_reloadHistorySync());
+    unawaited(_reloadBackupState());
+  }
+
+  Future<void> _reloadBackupState() async {
+    var enabled = false;
+    List<BackupFileEntry> files = const [];
+    try {
+      enabled = await appPrefs.dailyBackupEnabled();
+      if (isBackupStorageSupported) files = await listBackupFiles();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _dailyBackupEnabled = enabled;
+      _backupFiles = files;
+    });
+  }
+
+  Future<void> _setDailyBackup(bool enabled) async {
+    await appPrefs.setDailyBackupEnabled(enabled);
+    if (enabled) {
+      try {
+        await runDailyBackups(ref.read(accountHubProvider));
+      } catch (_) {}
+    }
+    await _reloadBackupState();
+  }
+
+  Future<void> _backupNow() async {
+    if (_backupBusy) return;
+    final l10n = context.l10n;
+    final hub = ref.read(accountHubProvider);
+    setState(() => _backupBusy = true);
+    var saved = 0;
+    Object? failure;
+    try {
+      for (final account in hub.accounts) {
+        if (!account.enabled || hub.session(account.id) == null) continue;
+        await createBackupNow(
+          accountId: account.id,
+          accountJid: account.userId,
+          db: hub.database(account.id),
+        );
+        saved++;
+      }
+    } catch (e) {
+      failure = e;
+    }
+    if (!mounted) return;
+    setState(() => _backupBusy = false);
+    await _reloadBackupState();
+    if (!mounted) return;
+    final message = failure != null
+        ? l10n.backupFailed('$failure')
+        : saved == 0
+        ? l10n.backupEmpty
+        : l10n.backupDone(saved);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _restoreBackup() async {
+    if (_backupBusy) return;
+    final l10n = context.l10n;
+    PlatformFile? picked;
+    Object? failure;
+    try {
+      picked = await FilePicker.pickFile();
+    } catch (e) {
+      failure = e;
+    }
+    if (!mounted) return;
+    if (failure != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l10n.restoreFailed('$failure'))));
+      return;
+    }
+    if (picked == null) return;
+    final bytes = await picked.readAsBytes();
+    if (!mounted) return;
+    final outcome = decodeBackup(bytes);
+    final archive = outcome.archive;
+    if (archive == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.restoreFailed(outcome.problem))),
+      );
+      return;
+    }
+    final hub = ref.read(accountHubProvider);
+    final active = hub.accounts
+        .where((a) => a.enabled && hub.session(a.id) != null)
+        .toList();
+    StoredAccount? target;
+    for (final account in active) {
+      if (account.userId == archive.manifest.accountJid) {
+        target = account;
+        break;
+      }
+    }
+    target ??= active.length == 1 ? active.single : null;
+    if (target == null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.restoreNoAccount)));
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.restoreConfirmTitle),
+        content: Text(
+          l10n.restoreConfirmBody(
+            archive.manifest.accountJid,
+            archive.manifest.messageCount,
+            archive.manifest.chatCount,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(l10n.restoreBackup),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _backupBusy = true);
+    var restored = 0;
+    Object? restoreError;
+    try {
+      restored = await restoreBackupInto(hub.database(target.id), archive);
+    } catch (e) {
+      restoreError = e;
+    }
+    if (!mounted) return;
+    setState(() => _backupBusy = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          restoreError != null
+              ? l10n.restoreFailed('$restoreError')
+              : l10n.restoreDone(restored),
+        ),
+      ),
+    );
+  }
+
+  String _formatBackupTime(DateTime t) {
+    final local = t.toLocal();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${local.year}-${two(local.month)}-${two(local.day)} '
+        '${two(local.hour)}:${two(local.minute)}';
   }
 
   Future<void> _reloadTranslationPrefs() async {
@@ -300,6 +464,61 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               value: _omemoBlindTrust,
               onChanged: (v) => unawaited(_setOmemoBlindTrust(v)),
             ),
+
+          _header(context, tg, l10n.backup),
+          SwitchListTile(
+            secondary: const Icon(Icons.backup_outlined),
+            title: Text(l10n.dailyBackup),
+            subtitle: Text(
+              isBackupStorageSupported
+                  ? l10n.dailyBackupSummary
+                  : l10n.backupUnavailable,
+            ),
+            value: _dailyBackupEnabled,
+            onChanged: isBackupStorageSupported
+                ? (v) => unawaited(_setDailyBackup(v))
+                : null,
+          ),
+          if (isBackupStorageSupported)
+            ListTile(
+              leading: const Icon(Icons.save_alt),
+              title: Text(l10n.backupNow),
+              subtitle: Text(l10n.backupNowSummary),
+              trailing: _backupBusy
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : null,
+              onTap: _backupBusy ? null : () => unawaited(_backupNow()),
+            ),
+          if (_backupFiles.isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.history),
+              title: Text(
+                l10n.backupLast(_formatBackupTime(_backupFiles.first.savedAt)),
+              ),
+              subtitle: Text(
+                _backupFiles.first.path,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+          ListTile(
+            leading: const Icon(Icons.restore),
+            title: Text(l10n.restoreBackup),
+            subtitle: Text(l10n.restoreBackupSummary),
+            trailing: _backupBusy
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : null,
+            onTap: _backupBusy ? null : () => unawaited(_restoreBackup()),
+          ),
 
           _header(context, tg, l10n.messages),
           if (isDesktopSendShortcutHost)

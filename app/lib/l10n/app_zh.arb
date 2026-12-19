@@ -994,5 +994,22 @@
   "voicePlay": "播放语音消息",
   "voicePause": "暂停语音消息",
   "voiceClose": "关闭播放器",
-  "voiceSpeed": "播放速度"
+  "voiceSpeed": "播放速度",
+  "backup": "备份",
+  "dailyBackup": "每日备份",
+  "dailyBackupSummary": "每天在应用存储中保存一份未加密副本，保留最近 7 份。绝不包含加密密钥。",
+  "backupNow": "立即备份",
+  "backupNowSummary": "为所有已启用账号创建备份文件",
+  "backupDone": "已保存 {count} 份备份",
+  "backupFailed": "备份失败：{error}",
+  "restoreBackup": "恢复备份",
+  "restoreBackupSummary": "将备份文件合并到匹配的账号",
+  "restoreConfirmTitle": "恢复此备份？",
+  "restoreConfirmBody": "账号：{account}\n{messages} 条消息、{chats} 个会话。现有数据会保留，重复消息会跳过。",
+  "restoreDone": "已恢复 {count} 行",
+  "restoreNoAccount": "没有匹配此备份的已启用账号",
+  "restoreFailed": "恢复失败：{reason}",
+  "backupUnavailable": "此平台不支持本地备份文件",
+  "backupEmpty": "还没有可备份的内容",
+  "backupLast": "上次备份：{when}"
 }

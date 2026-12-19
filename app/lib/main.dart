@@ -18,6 +18,7 @@ import 'package:resonchat/l10n/locale_controller.dart';
 import 'package:resonchat/logging/dev_log.dart';
 import 'package:resonchat/logging/dev_log_prefs.dart';
 import 'package:resonchat/net/app_network.dart';
+import 'package:resonchat/persistence/backup_service.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/platform/system_color_emoji_font.dart';
@@ -41,6 +42,8 @@ import 'package:resonchat/ui/profile/profile_page.dart';
 import 'package:resonchat/ui/room/room_profile_page.dart';
 import 'package:resonchat/ui/security/security_page.dart';
 import 'package:resonchat/ui/settings/settings_page.dart';
+
+DailyBackupScheduler? _dailyBackupScheduler;
 
 /// Root navigator — used to remap `/chat` ↔ column pane across resizes.
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
@@ -114,6 +117,11 @@ Future<StartupResult> bootApp() async {
   final hub = AccountHub(protocols: [XmppProtocol(), MatrixProtocol()]);
   installAccountHub(hub);
   await hub.openSessions();
+
+  // Local daily backup (opt-in in Settings) + next-midnight scheduler.
+  unawaited(runDailyBackups(hub));
+  _dailyBackupScheduler?.dispose();
+  _dailyBackupScheduler = DailyBackupScheduler(hub)..start();
 
   AppNotifications.instance.onOpenChat = _openChatFromNotification;
   await AppNotifications.instance.ensureReady();

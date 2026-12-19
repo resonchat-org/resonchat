@@ -1123,24 +1123,26 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _vm.setPickingFile(true);
     // Paint the barrier before the native picker steals the next frame.
     await WidgetsBinding.instance.endOfFrame;
-    PlatformFile? picked;
+    List<PlatformFile> picked = const [];
     try {
-      // Single file; bytes via readAsBytes (works on web without a path).
-      picked = await FilePicker.pickFile();
+      // monocles allows several attachments at once; queue them sequentially
+      // so each keeps its own bubble, upload progress and failure state.
+      picked = await FilePicker.pickFiles();
     } finally {
       _vm.setPickingFile(false);
     }
-    if (!mounted || picked == null) return;
-    final bytes = await picked.readAsBytes();
-    if (!mounted || bytes.isEmpty) return;
-
-    final prepared = await _prepareImageBytesForSend(
-      Uint8List.fromList(bytes),
-      fileName: picked.name,
-    );
-    if (!mounted || prepared == null) return;
-
-    await _uploadAndSend(prepared, fileName: picked.name);
+    if (!mounted || picked.isEmpty) return;
+    for (final file in picked) {
+      if (!mounted) return;
+      final bytes = await file.readAsBytes();
+      if (!mounted || bytes.isEmpty) continue;
+      final prepared = await _prepareImageBytesForSend(
+        Uint8List.fromList(bytes),
+        fileName: file.name,
+      );
+      if (!mounted || prepared == null) continue;
+      await _uploadAndSend(prepared, fileName: file.name);
+    }
   }
 
   /// Uploads [bytes] and sends them as a file message.
