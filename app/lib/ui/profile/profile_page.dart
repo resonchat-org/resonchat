@@ -22,10 +22,19 @@ import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/protocols/xmpp/roster/last_seen.dart';
+import 'package:resonchat/protocols/xmpp/roster/vcard.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/chat/auto_translate_sheet.dart';
 import 'package:resonchat/ui/chat/chat_profile_sections.dart';
 import 'package:resonchat/ui/theme.dart';
+
+final contactVCardProvider = FutureProvider.autoDispose.family<VCard?, String>((
+  ref,
+  chatJid,
+) async {
+  final resolved = resolveChatKey(chatJid);
+  return resolved.session.xmpp.fetchVCard(JID.fromString(resolved.jid));
+});
 
 final contactStatusMessageProvider = FutureProvider.autoDispose
     .family<String?, String>((ref, chatJid) async {
@@ -52,6 +61,7 @@ class ProfilePage extends ConsumerWidget {
     final presence = ref.watch(contactPresenceProvider(chatJid)).value;
     final connected = xmpp.state == ConnectionStatus.connected;
     final seen = lastSeenLine(l10n, presence?.idleSince);
+    final vcard = ref.watch(contactVCardProvider(chatJid)).value;
     final liveStatus = presence?.status?.trim();
     final statusMessage = (liveStatus != null && liveStatus.isNotEmpty)
         ? liveStatus
@@ -170,6 +180,7 @@ class ProfilePage extends ConsumerWidget {
                   ),
           ),
 
+          if (vcard != null) _VCardDetails(card: vcard),
           ChatEncryptionSection(chatJid: chatJid),
           ChatNotifySection(chatJid: chatJid),
           ChatRecentThreadsSection(chatJid: chatJid),
@@ -278,4 +289,64 @@ Future<void> confirmDeleteContact(
     return;
   }
   Navigator.of(context).pop();
+}
+
+class _VCardDetails extends StatelessWidget {
+  const _VCardDetails({required this.card});
+
+  final VCard card;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final tg = context.appColors;
+    final rows = <({IconData icon, String value})>[];
+    final org = [
+      if (card.organisation != null) card.organisation!,
+      if (card.jobTitle != null) card.jobTitle!,
+      if (card.role != null) card.role!,
+    ].join(' · ');
+    if (org.trim().isNotEmpty) {
+      rows.add((icon: Icons.business_outlined, value: org));
+    }
+    if (card.email != null) {
+      rows.add((icon: Icons.alternate_email, value: card.email!));
+    }
+    if (card.phone != null) {
+      rows.add((icon: Icons.phone_outlined, value: card.phone!));
+    }
+    if (card.url != null) {
+      rows.add((icon: Icons.link, value: card.url!));
+    }
+    final address = card.address?.oneLine;
+    if (address != null && address.isNotEmpty) {
+      rows.add((icon: Icons.place_outlined, value: address));
+    }
+    if (card.birthday != null) {
+      rows.add((icon: Icons.cake_outlined, value: card.birthday!));
+    }
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ChatProfileSectionTitle(l10n.contactDetails),
+        for (final row in rows)
+          ListTile(
+            leading: Icon(row.icon, color: tg.textSecondary),
+            title: Text(row.value),
+            trailing: Icon(
+              Icons.copy_outlined,
+              size: 16,
+              color: tg.textSecondary,
+            ),
+            onTap: () async {
+              await Clipboard.setData(ClipboardData(text: row.value));
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(SnackBar(content: Text(l10n.copied)));
+            },
+          ),
+      ],
+    );
+  }
 }

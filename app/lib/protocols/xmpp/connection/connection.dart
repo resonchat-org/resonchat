@@ -54,6 +54,7 @@ import 'package:resonchat/protocols/xmpp/roster/avatar.dart';
 import 'package:resonchat/protocols/xmpp/roster/blocked_inbound.dart';
 import 'package:resonchat/protocols/xmpp/roster/blocking.dart';
 import 'package:resonchat/protocols/xmpp/roster/presence_store.dart';
+import 'package:resonchat/protocols/xmpp/roster/vcard.dart' as app_vcard;
 
 export 'package:resonchat/domain/messaging/typing.dart';
 
@@ -859,6 +860,13 @@ class XmppService {
     );
     if (result == null || result.attributes['type'] != 'result') return null;
     return result.firstTag('vCard', xmlns: vCardTempXmlns);
+  }
+
+  /// Full parsed contact vCard (public profile fields), or null.
+  Future<app_vcard.VCard?> fetchVCard(JID jid) async {
+    final node = await _requestVCardNode(jid);
+    if (node == null) return null;
+    return app_vcard.parseVCardResponse(node.toXml());
   }
 
   /// Contact profile status message (vCard NOTE), or null when unset.
