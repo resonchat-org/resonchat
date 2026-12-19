@@ -1057,5 +1057,7 @@
   "textSizeLarge": "大",
   "textSizeExtraLarge": "特大",
   "markUnread": "标为未读",
-  "markRead": "标为已读"
+  "markRead": "标为已读",
+  "reactionsTitle": "表情回应",
+  "reactionYou": "你"
 }

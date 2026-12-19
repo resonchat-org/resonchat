@@ -175,6 +175,7 @@ class MessageBubble extends StatelessWidget {
     this.translating = false,
     this.onReact,
     this.quickReaction = '',
+    this.onReactionLongPress,
     this.onSwipeReply,
     this.onMenu,
     this.textSelecting = false,
@@ -231,6 +232,9 @@ class MessageBubble extends StatelessWidget {
 
   /// Emoji sent by double-tapping this bubble (Telegram quick reaction).
   final String quickReaction;
+
+  /// Long-press a reaction chip to see who reacted.
+  final void Function(ReactionGroup reaction)? onReactionLongPress;
 
   /// Swipe right on the row to reply (Telegram swipe-to-reply).
   final VoidCallback? onSwipeReply;
@@ -626,6 +630,9 @@ class MessageBubble extends StatelessWidget {
                         onTap: onReact == null
                             ? null
                             : () => onReact!(reaction.emoji),
+                        onLongPress: onReactionLongPress == null
+                            ? null
+                            : () => onReactionLongPress!(reaction),
                       ),
                   ],
                 ),
@@ -906,10 +913,16 @@ class _QuoteChrome extends StatelessWidget {
 /// The count is on the chip rather than hidden behind a long press because the
 /// question a reader asks first is "is this what I thought", not "who".
 class ReactionChip extends StatelessWidget {
-  const ReactionChip({super.key, required this.reaction, this.onTap});
+  const ReactionChip({
+    super.key,
+    required this.reaction,
+    this.onTap,
+    this.onLongPress,
+  });
 
   final ReactionGroup reaction;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -924,6 +937,7 @@ class ReactionChip extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         borderRadius: BorderRadius.circular(12),
         child: AnimatedContainer(
           duration: duration,

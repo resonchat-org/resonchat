@@ -48,6 +48,24 @@ void main() {
     expect(decoration.color, scheme.primaryContainer);
   });
 
+  testWidgets('long-press opens reactor details callback', (tester) async {
+    var longPressed = 0;
+    await tester.pumpWidget(
+      wrap(
+        ReactionChip(
+          reaction: const ReactionGroup(
+            emoji: '👍',
+            reactors: {'bob@example.org'},
+            mine: false,
+          ),
+          onLongPress: () => longPressed++,
+        ),
+      ),
+    );
+    await tester.longPress(find.byType(ReactionChip));
+    expect(longPressed, 1);
+  });
+
   testWidgets('reaction chip respects reduced motion', (tester) async {
     await tester.pumpWidget(
       wrap(

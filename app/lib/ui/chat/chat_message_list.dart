@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Transcript list for an open chat: day separators, unread divider, bubbles.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +12,7 @@ import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
 import 'package:resonchat/ui/chat/appearance.dart';
@@ -639,6 +642,69 @@ class _ChatReactionBubble extends ConsumerWidget {
   final bool translating;
   final void Function(String emoji) onReact;
   final void Function(String body, Rect anchor) onMenu;
+
+  void _showReactors(BuildContext context, ReactionGroup reaction) {
+    final l10n = context.l10n;
+    final tg = context.appColors;
+    final session = resolveChatKey(chatKey).session;
+    final myJid = session.account.userId;
+    final reactors = reaction.reactors.toList()
+      ..sort((a, b) {
+        final am = a.toLowerCase() == myJid.toLowerCase();
+        final bm = b.toLowerCase() == myJid.toLowerCase();
+        if (am != bm) return am ? -1 : 1;
+        return a.toLowerCase().compareTo(b.toLowerCase());
+      });
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (ctx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                child: Row(
+                  children: [
+                    Text(reaction.emoji, style: emojiTextStyle(fontSize: 22)),
+                    const SizedBox(width: 8),
+                    Text(
+                      l10n.reactionsTitle,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: tg.textPrimary,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${reaction.count}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: tg.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              for (final reactor in reactors)
+                ListTile(
+                  leading: const Icon(Icons.person_outline),
+                  title: Text(
+                    reactor.toLowerCase() == myJid.toLowerCase()
+                        ? l10n.reactionYou
+                        : reactor,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   final VoidCallback? onReplyTap;
   final VoidCallback? onForwardTap;
   final bool textSelecting;
@@ -736,6 +802,7 @@ class _ChatReactionBubble extends ConsumerWidget {
           : () => onOccupantAvatarLongPress(chromeNick),
       onReact: onReact,
       quickReaction: quickReaction,
+      onReactionLongPress: (group) => _showReactors(context, group),
       onSwipeReply: onSwipeReply == null || message.retracted
           ? null
           : () => onSwipeReply!(

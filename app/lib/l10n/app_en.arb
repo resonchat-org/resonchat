@@ -1196,5 +1196,7 @@
   "textSizeLarge": "Large",
   "textSizeExtraLarge": "Extra large",
   "markUnread": "Mark unread",
-  "markRead": "Mark read"
+  "markRead": "Mark read",
+  "reactionsTitle": "Reactions",
+  "reactionYou": "You"
 }
