@@ -1026,5 +1026,11 @@
   "quietHours": "免打扰时段",
   "quietHoursSummary": "在这段时间内不弹出通知",
   "quietHoursStart": "开始时间",
-  "quietHoursEnd": "结束时间"
+  "quietHoursEnd": "结束时间",
+  "exportChat": "导出聊天",
+  "exportChatSummary": "将此会话保存为纯文本文件",
+  "exportChatWarningTitle": "导出为未加密文件？",
+  "exportChatWarningBody": "文本文件包含此会话的可读内容，任何能打开该文件的人都能看到。不需要时请删除。",
+  "exportChatSaved": "已导出到 {path}",
+  "exportChatFailed": "导出聊天失败：{error}"
 }

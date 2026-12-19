@@ -1163,5 +1163,13 @@
   "quietHours": "Quiet hours",
   "quietHoursSummary": "Mute notifications during this time window",
   "quietHoursStart": "Start time",
-  "quietHoursEnd": "End time"
+  "quietHoursEnd": "End time",
+  "exportChat": "Export chat",
+  "exportChatSummary": "Save this conversation as a plain text file",
+  "exportChatWarningTitle": "Export unencrypted?",
+  "exportChatWarningBody": "The text file contains this conversation in readable form. Anyone who can open the file can read it. Delete it when you no longer need it.",
+  "exportChatSaved": "Exported to {path}",
+  "@exportChatSaved": {"placeholders": {"path": {"type": "String"}}},
+  "exportChatFailed": "Could not export chat: {error}",
+  "@exportChatFailed": {"placeholders": {"error": {"type": "String"}}}
 }

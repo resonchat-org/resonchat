@@ -5,13 +5,17 @@
 // name, encryption entry, notification mode, appearance, and local history.
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/domain/conversation/local_nickname.dart';
+import 'package:resonchat/domain/messaging/chat_export.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/track_label.dart';
@@ -407,6 +411,12 @@ class ChatHistoryActions extends StatelessWidget {
           onTap: () => loadChatHistory(context, chatJid),
         ),
         ListTile(
+          leading: const Icon(Icons.file_download_outlined),
+          title: Text(l10n.exportChat),
+          subtitle: Text(l10n.exportChatSummary),
+          onTap: () => exportChatHistory(context, chatJid),
+        ),
+        ListTile(
           leading: Icon(Icons.delete_outline, color: tg.danger),
           title: Text(
             l10n.clearHistoryOnDevice,
@@ -490,4 +500,62 @@ Future<void> confirmClearChatHistory(
   final paths = await db.localPathsForChat(bare);
   await db.clearChatMessages(bare);
   await mediaStore.deletePaths(paths);
+}
+
+/// Exports the local transcript as a plain-text file after an explicit
+/// unencrypted-copy warning (Telegram / monocles readable export).
+Future<void> exportChatHistory(BuildContext context, String chatJid) async {
+  final l10n = context.l10n;
+  final messenger = ScaffoldMessenger.of(context);
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(l10n.exportChatWarningTitle),
+      content: Text(l10n.exportChatWarningBody),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(l10n.exportChat),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true) return;
+  try {
+    final resolved = resolveChatKey(chatJid);
+    final chat = await resolved.session.db.getChat(resolved.jid);
+    final messages = await resolved.session
+        .timeline(resolved.jid)
+        .watch()
+        .first;
+    final title = chat?.title.trim().isNotEmpty == true
+        ? chat!.title.trim()
+        : resolved.jid;
+    final text = formatChatExport(
+      title: title,
+      peer: resolved.jid,
+      messages: messages,
+    );
+    final safe = resolved.jid.replaceAll(RegExp(r'[^A-Za-z0-9._@-]'), '_');
+    final stamp = formatExportStamp(DateTime.now())
+        .replaceAll(RegExp(r'[^0-9]'), '')
+        .substring(0, 12);
+    final uri = await FilePicker.saveFile(
+      fileName: 'resonchat_${safe}_$stamp.txt',
+      bytes: Uint8List.fromList(utf8.encode(text)),
+      mimeType: 'text/plain',
+    );
+    if (uri == null) return;
+    messenger.showSnackBar(
+      SnackBar(content: Text(l10n.exportChatSaved(uri.toString()))),
+    );
+  } catch (e) {
+    messenger.showSnackBar(
+      SnackBar(content: Text(l10n.exportChatFailed('$e'))),
+    );
+  }
 }
