@@ -2606,6 +2606,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                       child: ChatMessageList(
                                         chatKey: widget.chatJid,
                                         messages: visible,
+                                        quickReaction: _quickReactions.first,
                                         showThreadFeature: threadsOn,
                                         scroll: _scroll,
                                         onRetryDecrypt: () => _loadHistory(),

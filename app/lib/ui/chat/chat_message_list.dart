@@ -62,6 +62,7 @@ class ChatMessageList extends StatefulWidget {
     required this.selfNick,
     this.loadingOlder = false,
     this.showThreadFeature = false,
+    this.quickReaction = '👍',
   });
 
   final String chatKey;
@@ -70,6 +71,9 @@ class ChatMessageList extends StatefulWidget {
   /// When true, show Github-style thread identicons on bubbles that have a
   /// RFC 6121 `<thread/>` id (monocles `show_thread_feature`).
   final bool showThreadFeature;
+
+  /// Emoji sent by double-tapping a bubble (most recent quick reaction).
+  final String quickReaction;
   final ScrollController scroll;
   final VoidCallback onRetryDecrypt;
 
@@ -441,6 +445,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
     Widget bubble = _ChatReactionBubble(
       chatKey: chatKey,
       message: m,
+      quickReaction: widget.quickReaction,
       text: hasForward ? m.body : reply.body,
       replyBody: hasForward ? '' : reply.quote,
       replyAuthor: hasForward ? '' : reply.author,
@@ -560,6 +565,7 @@ class _ChatReactionBubble extends ConsumerWidget {
   const _ChatReactionBubble({
     required this.chatKey,
     required this.message,
+    this.quickReaction = '👍',
     required this.text,
     required this.replyBody,
     required this.replyAuthor,
@@ -592,6 +598,7 @@ class _ChatReactionBubble extends ConsumerWidget {
 
   final String chatKey;
   final ChatMessage message;
+  final String quickReaction;
   final bool showThreadFeature;
 
   /// The bubble text after removing the reply's leading quote block.
@@ -721,6 +728,7 @@ class _ChatReactionBubble extends ConsumerWidget {
           ? null
           : () => onOccupantAvatarLongPress(chromeNick),
       onReact: onReact,
+      quickReaction: quickReaction,
       textSelecting: textSelecting,
       onTextSelectionChanged: onTextSelectionChanged,
       // Long-press → context menu (incl. Select). Tap toggles only while

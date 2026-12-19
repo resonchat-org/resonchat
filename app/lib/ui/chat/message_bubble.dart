@@ -8,6 +8,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 
 import 'package:resonchat/domain/messaging/location.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
@@ -173,6 +174,7 @@ class MessageBubble extends StatelessWidget {
     this.translation,
     this.translating = false,
     this.onReact,
+    this.quickReaction = '',
     this.onMenu,
     this.textSelecting = false,
     this.onTextSelectionChanged,
@@ -225,6 +227,9 @@ class MessageBubble extends StatelessWidget {
 
   /// Tapping a chip toggles it; offered the whole quick set for a new one.
   final void Function(String emoji)? onReact;
+
+  /// Emoji sent by double-tapping this bubble (Telegram quick reaction).
+  final String quickReaction;
 
   /// True once the sender retracted this message (XEP-0424).
   final bool retracted;
@@ -678,8 +683,21 @@ class MessageBubble extends StatelessWidget {
             onMenu!(box.localToGlobal(Offset.zero) & box.size);
           }
 
+          final canDoubleTapReact =
+              !selectionMode &&
+              !textSelecting &&
+              !retracted &&
+              onReact != null &&
+              quickReaction.isNotEmpty &&
+              !reactions.any((r) => r.emoji == quickReaction && r.mine);
           return GestureDetector(
             onTap: onTap,
+            onDoubleTap: canDoubleTapReact
+                ? () {
+                    HapticFeedback.lightImpact();
+                    onReact!(quickReaction);
+                  }
+                : null,
             // While the body is a live selection, this detector must not take
             // the pointer or the handles cannot move.
             onLongPress: textSelecting || onMenu == null ? null : openMenu,
