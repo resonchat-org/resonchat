@@ -67,6 +67,10 @@ class MatrixConversations implements ConversationService {
   }
 
   @override
+  Future<void> setUnread(String id, bool unread) =>
+      rooms.room(id).markUnread(unread);
+
+  @override
   Future<void> restore(String id) async {
     if (!_archived.containsKey(id)) return;
     await _archive.delete(id);

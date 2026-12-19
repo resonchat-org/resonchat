@@ -1194,5 +1194,7 @@
   "textSizeSmall": "Small",
   "textSizeDefault": "Default",
   "textSizeLarge": "Large",
-  "textSizeExtraLarge": "Extra large"
+  "textSizeExtraLarge": "Extra large",
+  "markUnread": "Mark unread",
+  "markRead": "Mark read"
 }

@@ -1650,6 +1650,17 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  /// Marks a conversation unread from the chat list (user action, not an
+  /// arrival). Keeps an existing larger count; a read chat gets a 1 badge.
+  Future<void> markChatManuallyUnread(String chatJid) async {
+    await customUpdate(
+      'UPDATE chats SET unread_count = CASE WHEN unread_count > 0 '
+      'THEN unread_count ELSE 1 END WHERE jid = ?',
+      variables: [Variable(chatJid)],
+      updates: {chats},
+    );
+  }
+
   /// Count live arrivals atomically, including those in the read marker's
   /// second. Ignore older archive replays.
   Future<void> markChatUnread(

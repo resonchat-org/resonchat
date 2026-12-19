@@ -1055,5 +1055,7 @@
   "textSizeSmall": "小",
   "textSizeDefault": "默认",
   "textSizeLarge": "大",
-  "textSizeExtraLarge": "特大"
+  "textSizeExtraLarge": "特大",
+  "markUnread": "标为未读",
+  "markRead": "标为已读"
 }

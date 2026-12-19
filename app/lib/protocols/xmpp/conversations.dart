@@ -104,6 +104,15 @@ class XmppConversations implements ConversationService {
   }
 
   @override
+  Future<void> setUnread(String id, bool unread) async {
+    if (unread) {
+      await db.markChatManuallyUnread(id);
+    } else {
+      await db.markChatRead(id);
+    }
+  }
+
+  @override
   Future<void> restore(String id) async {
     final chat = await db.getChat(id);
     if (chat == null || !chat.archived) return;

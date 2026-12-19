@@ -48,6 +48,7 @@ abstract interface class ConversationService {
   Future<void> setNotifyMode(String id, ChatNotifyMode mode);
   Future<void> archive(String id);
   Future<void> restore(String id);
+  Future<void> setUnread(String id, bool unread);
 }
 
 class MessageMatch {

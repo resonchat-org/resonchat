@@ -64,6 +64,7 @@ class ChatRow extends ConsumerWidget {
     // Fully muted only for this shortcut (never ↔ all). Highlights stays in
     // the room/contact profile.
     final fullyMuted = notifyMode == ChatNotifyMode.never;
+    final hasUnread = chat.unreadCount > 0 || chat.unreadMentions > 0;
 
     // Open restores from archive (Conversations findOrCreate), so archived
     // rows are not slidable. Main list: reveal pin / mute / archive.
@@ -198,7 +199,7 @@ class ChatRow extends ConsumerWidget {
       key: ValueKey('chat-row-$chatKey'),
       endActionPane: ActionPane(
         motion: const DrawerMotion(),
-        extentRatio: 0.58,
+        extentRatio: 0.76,
         children: [
           SlidableAction(
             onPressed: (ctx) => _togglePinned(ctx, chatKey, chat),
@@ -215,6 +216,15 @@ class ChatRow extends ConsumerWidget {
                 ? Icons.notifications_none
                 : Icons.notifications_off,
             label: fullyMuted ? l10n.unmute : l10n.mute,
+          ),
+          SlidableAction(
+            onPressed: (ctx) => _toggleUnread(ctx, chatKey, hasUnread),
+            backgroundColor: tg.barBackground,
+            foregroundColor: Colors.white,
+            icon: hasUnread
+                ? Icons.mark_chat_read_outlined
+                : Icons.mark_chat_unread_outlined,
+            label: hasUnread ? l10n.markRead : l10n.markUnread,
           ),
           SlidableAction(
             onPressed: (ctx) => _archive(ctx, chatKey, chat),
@@ -252,6 +262,18 @@ class ChatRow extends ConsumerWidget {
         .session(entry.account.id)
         ?.conversations
         .setNotifyMode(chat.id, next);
+    if (context.mounted) await Slidable.of(context)?.close();
+  }
+
+  Future<void> _toggleUnread(
+    BuildContext context,
+    String chatKey,
+    bool currentlyUnread,
+  ) async {
+    await accountHub
+        .session(entry.account.id)
+        ?.conversations
+        .setUnread(entry.chat.id, !currentlyUnread);
     if (context.mounted) await Slidable.of(context)?.close();
   }
 

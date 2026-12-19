@@ -468,4 +468,16 @@ void main() {
       expect(row?.roomStanzaId, 'room-a');
     },
   );
+
+  test('manual mark unread sets a badge and markChatRead clears it', () async {
+    await db.upsertChat('bob@example.org');
+    await db.markChatRead('bob@example.org');
+    await db.markChatManuallyUnread('bob@example.org');
+    expect((await db.getChat('bob@example.org'))!.unreadCount, 1);
+    // A second manual mark keeps the existing count untouched.
+    await db.markChatManuallyUnread('bob@example.org');
+    expect((await db.getChat('bob@example.org'))!.unreadCount, 1);
+    await db.markChatRead('bob@example.org');
+    expect((await db.getChat('bob@example.org'))!.unreadCount, 0);
+  });
 }
