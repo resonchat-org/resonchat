@@ -23,6 +23,7 @@ import 'package:resonchat/state/xmpp/contacts.dart';
 import 'package:resonchat/ui/accounts/account_color.dart';
 import 'package:resonchat/ui/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui/avatar/contact_avatar.dart';
+import 'package:resonchat/ui/calls/call_button.dart';
 import 'package:resonchat/ui/chats/notify_mode.dart';
 import 'package:resonchat/ui/dialog_cell.dart';
 import 'package:resonchat/ui/motion.dart';
@@ -58,6 +59,11 @@ class ChatRow extends ConsumerWidget {
       conversationEncryptionProvider((chatKey, chat.canEncrypt)),
     );
     final preview = ref.watch(lastMessageProvider(chatKey));
+    final ongoing =
+        entry.account.protocol == ProtocolId.matrix &&
+        ref.watch(
+          callEntryProvider(entry.ref).select((value) => value?.active == true),
+        );
     final typing = ref.watch(contactTypingProvider(chatKey)).value ?? false;
     final locked = track?.enabled ?? false;
     final notifyMode = chat.notifyMode;
@@ -87,6 +93,11 @@ class ChatRow extends ConsumerWidget {
           ? FontWeight.w700
           : FontWeight.w500,
       titleLeading: [
+        if (ongoing)
+          Tooltip(
+            message: l10n.callOngoing,
+            child: _Flag(icon: Icons.phone_in_talk, color: tg.accent),
+          ),
         if (chat.pinned) _Flag(icon: Icons.push_pin, color: tg.textSecondary),
         if (silenced)
           _Flag(icon: notifyModeIcon(notifyMode), color: tg.textSecondary),

@@ -98,6 +98,13 @@ set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}/lib")
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 
+# Keep the startup error dialog independent of Flutter and its plugins.
+add_executable(startup-error packaging/startup_error.cc)
+target_link_options(startup-error PRIVATE -Wl,--as-needed)
+target_link_libraries(startup-error PRIVATE PkgConfig::GTK)
+install(TARGETS startup-error RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}/helpers"
+  COMPONENT Runtime)
+
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
 

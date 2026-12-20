@@ -18,6 +18,7 @@ import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/protocols/protocol.dart';
+import 'package:resonchat/protocols/xmpp/calls.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/connection/account_connection_controller.dart';
 import 'package:resonchat/protocols/xmpp/connection/account_connection_state.dart';
@@ -45,6 +46,8 @@ import 'package:resonchat/protocols/xmpp/timeline.dart';
 
 /// Live session for one account.
 class XmppSession implements AccountSession {
+  @override
+  late final XmppCalls calls;
   XmppSession({
     required this.owner,
     required this.visibility,
@@ -54,6 +57,7 @@ class XmppSession implements AccountSession {
   }) : messages = XmppMessageStore(db),
        roster = XmppRosterStore(db) {
     // A bounce can arrive long after the conversation page has closed.
+    calls = XmppCalls(this);
     subs.add(xmpp.deliveryFailures.listen(_recordFailure));
   }
 
@@ -102,6 +106,14 @@ class XmppSession implements AccountSession {
   final _updates = StreamController<SessionUpdate>.broadcast();
   @override
   Stream<SessionUpdate> get updates => _updates.stream;
+
+  /// Re-read the effective block list after both local edits and server pushes.
+  Future<void> refreshBlockedContacts() async {
+    xmpp.blockedJids = await db.blockedJids();
+    calls.blocksChanged();
+    invalidate(SessionUpdate.blockedContacts);
+  }
+
   void invalidate(SessionUpdate event) {
     if (!_updates.isClosed) _updates.add(event);
   }
@@ -130,6 +142,7 @@ class XmppSession implements AccountSession {
 
   @override
   Future<void> dispose() async {
+    await calls.dispose();
     owner._detach(this);
     for (final sub in subs) {
       await sub.cancel();
@@ -160,8 +173,7 @@ class XmppProtocol implements Protocol {
       connectFailureState: _controllerFailureState,
       // Fail closed: a plugin error must not look like "network restored".
       checkNetwork: () => _connectivity.hasConnectionStrict(failOpen: false),
-      // No Jingle/calls yet — hook returns false; SEE_OTHER_HOST still aggressive.
-      hasActiveJingleRtpCall: (_) => false,
+      hasActiveJingleRtpCall: (id) => _sessions[id]?.calls.active ?? false,
       wakeScheduler: wakeScheduler ?? AndroidWakeScheduler(),
     );
   }
@@ -261,6 +273,7 @@ class XmppProtocol implements Protocol {
     // TCP drop flips xmpp.state; controller reconnects — keep hub/UI in sync.
     session.subs.add(
       session.xmpp.stateChanges.listen((_) {
+        session.calls.availabilityChanged();
         session.changed();
       }),
     );

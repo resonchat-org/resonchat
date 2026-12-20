@@ -41,6 +41,11 @@ class _ResourcePresence {
 class PresenceStore {
   final Map<String, Map<String, _ResourcePresence>> _byBare = {};
 
+  Iterable<String> resources(String bare) =>
+      (_byBare[bare.toLowerCase()]?.keys ?? const <String>[])
+          .where((key) => key.isNotEmpty)
+          .map((key) => '$bare/$key');
+
   /// Aggregated show for [bareJid], or `null` when offline / unknown.
   ContactPresence? of(String bareJid) {
     final resources = _byBare[bareJid.toLowerCase()];

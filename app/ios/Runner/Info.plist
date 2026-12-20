@@ -26,12 +26,14 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>ResonChat uses the microphone to send voice messages.</string>
+	<string>ResonChat uses the microphone for voice messages and calls.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>ResonChat uses the camera to scan QR codes.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>ResonChat uses your photos when you attach an image.</string>
+	<string>ResonChat uses the camera to scan QR codes and when you enable video in a call.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

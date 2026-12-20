@@ -9,6 +9,9 @@ ResonChat 自有代码使用 **AGPL-3.0-or-later**，见仓库根目录的 [LICE
 | 组件 | 许可证 | 备注 |
 |---|---|---|
 | moxxmpp | **GPL-3.0** | 上游 MIT 声明见 `vendor/moxxmpp/LICENSE.upstream` |
+| flutter_webrtc、webrtc_interface | MIT | 分发时同时保留平台 WebRTC 原生库及其第三方许可声明 |
+| livekit_client | Apache-2.0 | MatrixRTC 媒体和 Web 加密 worker |
+| FluffyChat MatrixRTC 适配代码 | AGPL-3.0-or-later | 保留原作者及贡献者声明，见 app/lib/protocols/matrix/rtc |
 | omemo_dart | MIT | |
 | Telegram for Android（输入栏等移植组件） | **GPL-2.0-or-later** | 来源标注见对应文件头 |
 | moxlib | **GPL-3.0** | `vendor/moxxmpp/LICENSE` |

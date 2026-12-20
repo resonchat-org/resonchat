@@ -12,9 +12,11 @@ import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/call_history.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
+import 'package:resonchat/ui/calls/call_history_tile.dart';
 import 'package:resonchat/ui/chat/appearance.dart';
 import 'package:resonchat/ui/chat/chat_nicks.dart';
 import 'package:resonchat/ui/chat/message_bubble.dart';
@@ -32,6 +34,7 @@ class ChatMessageList extends StatefulWidget {
   const ChatMessageList({
     super.key,
     required this.chatKey,
+    this.history = const [],
     required this.messages,
     this.quoteSources,
     required this.scroll,
@@ -70,6 +73,7 @@ class ChatMessageList extends StatefulWidget {
     this.onSwipeReply,
   });
 
+  final List<CallHistoryEntry> history;
   final String chatKey;
   final List<ChatMessage> messages;
   final List<ChatMessage>? quoteSources;
@@ -285,33 +289,23 @@ class _ChatMessageListState extends State<ChatMessageList> {
 
   /// Prior bubble for merge chrome, or null when a separator broke the group.
   ChatMessage? _previousBubbleForMerge(List<TranscriptRow> rows, int index) {
-    for (var i = index - 1; i >= 0; i--) {
-      final row = rows[i];
-      if (row.kind == TranscriptRowKind.date ||
-          row.kind == TranscriptRowKind.unread ||
-          row.kind == TranscriptRowKind.loadingOlder) {
-        return null;
-      }
-      if (row.kind == TranscriptRowKind.message) {
-        final m = row.message!;
-        if (m.retracted || m.security.decryptionFailed) {
-          return null;
-        }
-        return m;
-      }
-    }
-    return null;
+    if (index == 0) return null;
+    final m = rows[index - 1].message;
+    if (m == null || m.retracted || m.security.decryptionFailed) return null;
+    return m;
   }
 
   @override
   Widget build(BuildContext context) {
+    final history = widget.history;
     final messages = widget.messages;
-    if (messages.isEmpty) {
+    if (messages.isEmpty && history.isEmpty) {
       return Center(child: Text(context.l10n.noMessagesYet));
     }
 
     final rows = buildTranscriptRows(
       messages,
+      history: history,
       readAt: widget.readAt,
       unreadCount: widget.unreadCount,
       loadingOlder: widget.loadingOlder,
@@ -341,6 +335,12 @@ class _ChatMessageListState extends State<ChatMessageList> {
         final ascendingIndex = rows.length - 1 - index;
         final row = rows[ascendingIndex];
         switch (row.kind) {
+          case TranscriptRowKind.call:
+            return CallHistoryTile(
+              row.call!,
+              chatKey: widget.chatKey,
+              group: widget.isGroup,
+            );
           case TranscriptRowKind.loadingOlder:
             return const Padding(
               key: ValueKey('transcript-loading-older'),

@@ -37,6 +37,7 @@ String formatLogRecord(LogRecord record, {required bool redact}) {
   final trace = record.stackTrace;
   if (trace != null) buffer.write('\n$trace');
   final line = buffer.toString();
+  if (sensitiveCallData(line)) return '[call data redacted]';
   return redact ? redactLogLine(line) : line;
 }
 
@@ -83,3 +84,9 @@ String _tag(String value) {
   }
   return hash.toRadixString(16).padLeft(8, '0');
 }
+
+bool sensitiveCallData(String line) => _callData.hasMatch(line);
+final _callData = RegExp(
+  r'livekit|iceServers|access_token|openid_token|/sfu/get|io\.element\.call|jwt|urn:xmpp:(jingle|extdisco)|m\.call\.|candidate:|a=ice-|a=fingerprint:|turns?:[^ ]+:[0-9]+|<candidate |<service .*password=',
+  caseSensitive: false,
+);

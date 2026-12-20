@@ -117,7 +117,27 @@ jobs:
   build-linux:
     name: Build Linux
     runs-on: ubuntu-latest
+    # Keep the release ABI independent of the hosted runner's glibc.
+    container: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
     steps:
+      - name: Install Linux desktop and packaging tools
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates file git curl wget jq zip unzip xz-utils zstd \
+            build-essential clang cmake ninja-build pkg-config libssl-dev \
+            libgtk-3-dev liblzma-dev libsecret-1-dev libgbm-dev libdrm-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            ffmpeg protobuf-compiler libprotobuf-dev dpkg-dev rpm
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
       - uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -127,23 +147,13 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Install Linux desktop build deps
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y \
-            clang cmake ninja-build pkg-config \
-            libgtk-3-dev liblzma-dev libsecret-1-dev \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-            curl ffmpeg protobuf-compiler
-
       - name: Set up Rust
         run: ./scripts/setup_rust.sh
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: vendor/pq-omemo-2/dart/rust -> target
-          key: linux
+          key: linux-jammy
 
       - name: Resolve app dependencies
         working-directory: app
@@ -153,61 +163,55 @@ jobs:
         working-directory: app
         run: dart run build_runner build
 
-      - name: Build AppImage
-        run: ./scripts/build_appimage.sh
-
-      - name: Install native packaging tools
+      - name: Build and check shared Linux bundle
+        id: bundle
         run: |
-          set -euo pipefail
-          sudo apt-get install -y dpkg-dev rpm
+          flutter config --enable-linux-desktop
+          (cd app && flutter build linux --release --no-pub --target-platform linux-x64)
+          ./scripts/test_linux_launcher.sh
+          mkdir -p dist
 
-      - name: Build .deb / .rpm
-        # Reuses the Flutter bundle from the AppImage step (--skip-build).
-        # Linked .so → dpkg-shlibdeps / rpm AutoReq; tools and playback plugins → scripts/linux_pkg_deps.sh.
-        run: ./scripts/build_deb_rpm.sh --skip-build
-
-      - name: Check Linux package dependencies
+      # Each format stages its file only after its own checks pass.
+      - name: Package AppImage
         run: |
-          set -euo pipefail
+          ./scripts/build_appimage.sh --skip-build
+          mv app/build/resonchat-*-x86_64.AppImage "dist/resonchat-${TAG}-x86_64.AppImage"
+
+      - name: Package and check Deb
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        run: |
+          ./scripts/build_deb_rpm.sh --skip-build --deb-only
           apt-get --simulate --no-install-recommends install ./app/build/resonchat_*.deb
           source scripts/linux_pkg_deps.sh
           deb_deps=$(dpkg-deb -f app/build/resonchat_*.deb Depends | tr ',' '\n' | sed 's/^ *//')
-          rpm_deps=$(rpm -qpR app/build/resonchat-*.rpm)
           for dep in "${DEBIAN_RUNTIME[@]}"; do
             grep -Fx "$dep" <<< "$deb_deps"
           done
+          mv app/build/resonchat_*.deb "dist/resonchat-${TAG}-x86_64.deb"
+
+      - name: Package and check RPM
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        run: |
+          ./scripts/build_deb_rpm.sh --skip-build --rpm-only
+          source scripts/linux_pkg_deps.sh
+          rpm_deps=$(rpm -qpR app/build/resonchat-*.rpm)
           for dep in "${RPM_RUNTIME[@]}"; do
             grep -Fx "$dep" <<< "$rpm_deps"
           done
           grep -F 'libgstreamer-1.0.so.0' <<< "$rpm_deps"
-          if grep -E '^lib(flutter_linux_gtk|.*_plugin)[.]so' <<< "$rpm_deps"; then
+          if grep -E '^lib(flutter_linux_gtk|webrtc|.*_plugin)[.]so' <<< "$rpm_deps"; then
             echo "RPM requires a bundled Flutter library" >&2
             exit 1
           fi
-
-      - name: Stage Linux artifacts
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          src=$(ls app/build/resonchat-*-x86_64.AppImage | head -1)
-          test -f "$src"
-          cp "$src" "dist/resonchat-${TAG}-x86_64.AppImage"
-          chmod +x "dist/resonchat-${TAG}-x86_64.AppImage"
-          deb=$(ls app/build/resonchat_*.deb | head -1)
-          test -f "$deb"
-          cp "$deb" "dist/resonchat-${TAG}-x86_64.deb"
-          rpm=$(ls app/build/resonchat-*.rpm | head -1)
-          test -f "$rpm"
-          cp "$rpm" "dist/resonchat-${TAG}-x86_64.rpm"
+          mv app/build/resonchat-*.rpm "dist/resonchat-${TAG}-x86_64.rpm"
 
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         with:
           name: linux-packages
-          path: |
-            dist/resonchat-*-x86_64.AppImage
-            dist/resonchat-*-x86_64.deb
-            dist/resonchat-*-x86_64.rpm
-          if-no-files-found: error
+          path: dist/resonchat-*-x86_64.*
+          if-no-files-found: ignore
+          overwrite: true
 
   build-windows:
     name: Build Windows setup
@@ -285,8 +289,18 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Install ffmpeg + protoc
-        run: brew install ffmpeg protobuf
+      # Avoid Homebrew source builds on Intel runners. The official archive
+      # contains both host architectures and the standard protobuf includes.
+      - name: Install protoc for macOS
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --connect-timeout 15 --max-time 120 \
+            https://github.com/protocolbuffers/protobuf/releases/download/v33.5/protoc-33.5-osx-universal_binary.zip \
+            -o protoc.zip
+          echo 'f998ba34b5a4e3c1d0657ad615f5e73e492eff2b186525303e84e6b6f7bbd2b1  protoc.zip' | shasum -a 256 -c -
+          unzip -q protoc.zip -d protoc
+          echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
 
       # flutter build macos is universal: the hook runs for both arches.
       - name: Set up Rust
@@ -379,6 +393,8 @@ jobs:
 
   upload-release:
     name: Attach to GitHub Release
+    # A failed platform or matrix entry must not block the other assets.
+    if: ${{ !cancelled() }}
     needs: [build-apk, build-linux, build-windows, build-macos, build-web]
     runs-on: ubuntu-latest
     steps:
@@ -387,21 +403,10 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: List assets
-        run: ls -la dist/
-
-      - name: Upload assets to release
+      - name: Upload available assets to release
+        if: ${{ hashFiles('dist/resonchat-*') != '' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
-          files: |
-            dist/resonchat-*-arm64.apk
-            dist/resonchat-*-x86_64.apk
-            dist/resonchat-*-x86_64.AppImage
-            dist/resonchat-*-x86_64.deb
-            dist/resonchat-*-x86_64.rpm
-            dist/resonchat-*-x86_64-setup.exe
-            dist/resonchat-*-arm64.dmg
-            dist/resonchat-*-x86_64.dmg
-            dist/resonchat-*-wasm.tar.gz
+          files: dist/resonchat-*
           fail_on_unmatched_files: true

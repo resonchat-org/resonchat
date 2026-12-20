@@ -52,16 +52,16 @@ if [[ ! -f "$SRC" ]]; then
   exit 1
 fi
 
-if ! command -v ffmpeg >/dev/null 2>&1; then
-  echo "ffmpeg required to generate macOS icons from $SRC" >&2
-  exit 1
-fi
-
 echo "==> macos app icons from $SRC"
 mkdir -p "$SET"
 scale() {
   local size="$1" name="$2"
-  ffmpeg -y -loglevel error -i "$SRC" -vf "scale=${size}:${size}" "$SET/$name"
+  if command -v sips >/dev/null 2>&1; then
+    sips -z "$size" "$size" "$SRC" --out "$SET/$name" >/dev/null
+  else
+    # Keep --prepare-only usable outside macOS.
+    ffmpeg -y -loglevel error -i "$SRC" -vf "scale=${size}:${size}" "$SET/$name"
+  fi
 }
 scale 16   app_icon_16.png
 scale 32   app_icon_32.png

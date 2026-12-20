@@ -703,11 +703,13 @@ class EncBadge extends StatelessWidget {
     super.key,
     required this.label,
     required this.locked,
+    this.compact = false,
     this.onTap,
   });
 
   final String label;
   final bool locked;
+  final bool compact;
   final VoidCallback? onTap;
 
   @override
@@ -720,6 +722,14 @@ class EncBadge extends StatelessWidget {
     // Locked: full contrast with other AppBar actions. Open lock: slightly
     // softer so plaintext reads as a weaker state without leaving the bar palette.
     final color = locked ? onBar : onBar.withValues(alpha: 0.72);
+    final icon = Icon(
+      locked ? Icons.lock_outline : Icons.lock_open_outlined,
+      size: 24,
+      color: color,
+    );
+    if (compact) {
+      return IconButton(icon: icon, tooltip: label, onPressed: onTap);
+    }
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppDimens.controlRadius),
@@ -728,11 +738,7 @@ class EncBadge extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              locked ? Icons.lock_outline : Icons.lock_open_outlined,
-              size: 24,
-              color: color,
-            ),
+            icon,
             const SizedBox(width: 4),
             Text(
               label,

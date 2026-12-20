@@ -11,7 +11,7 @@
 // across an app run is not a supported operation, and the tail of a log lost
 // to a crash is exactly the part worth having. A private directory takes
 // ordinary appends, and the export is one whole-file copy at a moment the user
-// chose. Desktop copies straight into its own Downloads directory; the web
+// chose. macOS uses a save panel. Other desktops use Downloads. The web
 // stub has neither and does nothing.
 
 import 'dart:async';
@@ -27,6 +27,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:resonchat/logging/dev_log_prefs.dart';
 import 'package:resonchat/logging/log_file_writer.dart';
 import 'package:resonchat/logging/log_line.dart';
+import 'package:resonchat/platform/save_destination.dart';
 
 /// Owns the log file and the [Logger.root] subscription for a native build.
 class DevLog {
@@ -146,6 +147,11 @@ class DevLog {
         'name': name,
         'bytes': await newest.readAsBytes(),
       });
+    }
+    if (Platform.isMacOS) {
+      final path = await macSaveDestination(name);
+      if (path != newest.path) await newest.copy(path);
+      return path;
     }
     final downloads = await getDownloadsDirectory();
     if (downloads == null) return null;

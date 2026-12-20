@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/platform/save_destination.dart';
 import 'package:resonchat/ui/motion.dart';
 
 class MediaViewerPage extends StatefulWidget {
@@ -115,6 +116,8 @@ class _MediaViewerPageState extends State<MediaViewerPage>
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(l10n.savedToPath(path))));
+    } on SaveCancelled {
+      return;
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)

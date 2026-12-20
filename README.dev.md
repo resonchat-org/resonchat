@@ -62,6 +62,8 @@ flutter gen-l10n                     # 修改 ARB 后更新本地化代码
 
 ### Linux 打包
 
+Linux 发布包在 Ubuntu 22.04 容器中构建。CD 使用 `scripts/test_linux_launcher.sh` 检查主程序、插件和预编译库能否在该环境中加载。直接在较新的系统上打包可能提高 glibc 和 libstdc++ 版本要求。
+
 Linux 构建需要 Flutter 桌面工具链和 GStreamer 开发包。AppImage 使用系统的 GStreamer 插件播放语音。Debian / Ubuntu 用户可安装以下依赖。
 
 ```bash
@@ -137,6 +139,8 @@ Web（`--wasm`）tar.gz，并挂到该 Release 的 Assets。iOS 不打：未签�
 `resonchat-<tag>-arm64.dmg` /
 `resonchat-<tag>-x86_64.dmg` /
 `resonchat-<tag>-wasm.tar.gz`。
+
+部分构建失败时，CD 仍会上传通过检查的产物，工作流保留失败状态。Linux 三种包共用一次编译，分别打包和检查。取消工作流会跳过尚未开始的发布。
 
 手动触发 `gh workflow run CD -f tag=0.0.4` 时，工作流构建所选分支的代码，将附件上传到指定 Release。排查补发产物时要核对构建运行对应的提交。
 
@@ -225,3 +229,7 @@ Matrix 原生连接使用应用注入的 HTTP 客户端，Web 使用浏览器网
 | `app/tool/prepare_web_assets.sh` | 准备 Drift、vodozemac 的 Web 运行资源 |
 | `app/tool/previews/` | 把 UI 渲染成 PNG 供设计评审 |
 | `app/tool/matrix_smoke_test.dart` | 模拟 Matrix 登录、同步、加密发送、回显解密和设备恢复 |
+
+## 语音和视频通话
+
+参见[通话架构与验证](docs/16-voice-calls.md)。Linux 和 Windows 首次构建时 flutter_webrtc 的 CMake 脚本从 GitHub Releases 下载对应架构的 libwebrtc。Android 使用 Gradle 提供的 WebRTC 和 AudioSwitch。Web 需要 HTTPS 或 localhost 才能使用麦克风和摄像头。

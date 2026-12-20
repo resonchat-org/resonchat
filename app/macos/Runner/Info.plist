@@ -24,8 +24,10 @@
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>$(PRODUCT_COPYRIGHT)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>ResonChat uses the camera when you enable video in a call.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>ResonChat uses the microphone to send voice messages.</string>
+	<string>ResonChat uses the microphone for voice messages and calls.</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>

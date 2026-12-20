@@ -167,12 +167,22 @@ final class AppNotifications {
     }
   }
 
+  static const _callId = -3110;
+  Future<void> cancelCall() async {
+    if (_ready) {
+      try {
+        await _plugin.cancel(_callId);
+      } catch (_) {}
+    }
+  }
+
   /// Show (or replace) the shade entry for one conversation.
   Future<void> post({
     required String accountId,
     required String chatJid,
     required String title,
     required String body,
+    bool call = false,
   }) async {
     if (await isQuietHoursActive()) return;
     var shownBody = body;
@@ -181,10 +191,11 @@ final class AppNotifications {
     } catch (_) {}
     await ensureReady();
     if (!_ready) return;
-    await _ensurePermission();
+    // A remote caller must never trigger a runtime permission dialog.
+    if (!call) await _ensurePermission();
 
     final chatKey = ChatRef(accountId: accountId, conversationId: chatJid).key;
-    final id = _idFor(chatKey);
+    final id = call ? _callId : _idFor(chatKey);
     const darwin = DarwinNotificationDetails(
       presentAlert: true,
       presentBanner: true,
@@ -194,12 +205,15 @@ final class AppNotifications {
     );
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
-        _channelId,
-        _channelName,
-        channelDescription: _channelDescription,
+        call ? 'incoming_calls' : _channelId,
+        call ? title : _channelName,
+        playSound: !call,
+        channelDescription: call ? null : _channelDescription,
         importance: Importance.high,
         priority: Priority.high,
-        category: AndroidNotificationCategory.message,
+        category: call
+            ? AndroidNotificationCategory.call
+            : AndroidNotificationCategory.message,
         styleInformation: BigTextStyleInformation(shownBody),
       ),
       linux: const LinuxNotificationDetails(suppressSound: false),

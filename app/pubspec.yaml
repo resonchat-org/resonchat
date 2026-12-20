@@ -1,7 +1,7 @@
 name: resonchat
 description: Flutter messaging client for XMPP and Matrix.
 publish_to: none
-version: 0.0.6+6
+version: 0.0.7
 
 environment:
   sdk: ^3.13.4
@@ -31,11 +31,10 @@ dependencies:
 
   flutter_riverpod: ^2.6.1
   drift: ^2.35.1
-  sqlite3_flutter_libs: ^0.5.24
   flutter_secure_storage: ^11.2.0
   path_provider: ^2.1.0
   logging: ^1.2.0
-  sqlite3: ^3.5.2
+  sqlite3: ^3.9.2
   http: ^1.2.0
   file_picker: ^13.1.0
   desktop_drop: ^0.8.4
@@ -46,9 +45,11 @@ dependencies:
   dynamic_color: ^1.7.0
   flutter_local_notifications: ^19.0.0
   record: ^7.1.2
+  flutter_webrtc: 1.6.2+hotfix.4
+  livekit_client: ^2.13.1
   web: ^1.1.1
   flutter_slidable: ^4.0.3
-  connectivity_plus: ^6.1.4
+  connectivity_plus: ^7.0.0
   mobile_scanner: ^7.4.2
   audioplayers: ^6.8.1
 hooks:

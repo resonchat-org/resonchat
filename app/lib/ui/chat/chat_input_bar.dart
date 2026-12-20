@@ -52,6 +52,7 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/platform/linux_cli_types.dart';
 import 'package:resonchat/platform/voice_recorder.dart';
@@ -183,6 +184,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     _tick?.cancel();
     _dotBlink.dispose();
     final recorder = _recorder;
+    if (_recording) calls.recording = false;
     if (recorder != null) unawaited(recorder.dispose());
     super.dispose();
   }
@@ -197,6 +199,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
 
   Future<void> _beginRecord() async {
     if (_recording || _starting) return;
+    if (calls.current != null || calls.recording) return;
     final l10n = context.l10n;
     if (!widget.attachEnabled) {
       ScaffoldMessenger.of(context)
@@ -209,6 +212,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
       return;
     }
     _starting = true;
+    calls.recording = true;
     final recorder = _recorder ??= VoiceRecorder();
     try {
       final ok = await recorder.ensurePermission();
@@ -258,6 +262,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
       }
     } finally {
       _starting = false;
+      if (!_recording) calls.recording = false;
     }
   }
 
@@ -269,7 +274,9 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
       return;
     }
     _tick?.cancel();
-    final clip = await recorder.stop(send: send);
+    final clip = await recorder
+        .stop(send: send)
+        .whenComplete(() => calls.recording = false);
     if (!mounted) return;
     _dotBlink
       ..stop()

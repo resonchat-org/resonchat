@@ -7,10 +7,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/net/socks5_config.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/ui/calls/call_settings.dart';
 
 /// Bottom sheet: enable SOCKS5 + host + port.
 Future<void> showSocks5ProxySheet(BuildContext context) {
@@ -57,6 +59,13 @@ class _Socks5ProxySheetState extends State<_Socks5ProxySheet> {
       host: host,
       port: parsed,
     );
+    if (!await confirmCallPolicy(
+      context,
+      proxy: config.enabled,
+      enabled: calls.enabled,
+    )) {
+      return;
+    }
     await appPrefs.setSocks5Proxy(config);
     appNetwork.config = config;
 

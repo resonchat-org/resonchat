@@ -45,50 +45,20 @@ class LandscapeFrame extends ConsumerWidget {
       topLeft: Radius.circular(kDesktopContentRadius),
       bottomLeft: Radius.circular(kDesktopContentRadius),
     );
-    return _ShellOverlay(
-      child: ColoredBox(
-        color: tg.pageBackground,
-        child: Row(
-          children: [
-            LandscapeNavRail(
-              navigatorKey: navigatorKey,
-              onSelectTab: (index) => _selectTab(ref, index),
-            ),
-            Expanded(
-              child: ClipRRect(borderRadius: contentRadius, child: child),
-            ),
-          ],
-        ),
+    return ColoredBox(
+      color: tg.pageBackground,
+      child: Row(
+        children: [
+          LandscapeNavRail(
+            navigatorKey: navigatorKey,
+            onSelectTab: (index) => _selectTab(ref, index),
+          ),
+          Expanded(
+            child: ClipRRect(borderRadius: contentRadius, child: child),
+          ),
+        ],
       ),
     );
-  }
-}
-
-/// The rail is a sibling of the navigator, so it needs its own overlay for
-/// tooltips. The entry is rebuilt whenever the frame's child changes.
-class _ShellOverlay extends StatefulWidget {
-  const _ShellOverlay({required this.child});
-
-  final Widget child;
-
-  @override
-  State<_ShellOverlay> createState() => _ShellOverlayState();
-}
-
-class _ShellOverlayState extends State<_ShellOverlay> {
-  late final OverlayEntry _entry = OverlayEntry(
-    builder: (context) => widget.child,
-  );
-
-  @override
-  void didUpdateWidget(covariant _ShellOverlay oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (_entry.mounted) _entry.markNeedsBuild();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Overlay(initialEntries: [_entry]);
   }
 }
 

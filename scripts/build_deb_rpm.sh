@@ -238,7 +238,7 @@ BuildArch:      ${PKG_ARCH}
 AutoReq:        yes
 AutoProv:       no
 %global __requires_exclude_from ^/usr/lib/resonchat/lib/libdartjni[.]so\$
-%global __requires_exclude ^lib(flutter_linux_gtk|.*_plugin)[.]so[(]
+%global __requires_exclude ^lib(flutter_linux_gtk|webrtc|.*_plugin)[.]so[(]
 # No -debuginfo subpackage: find-debuginfo needs eu-strip (elfutils, only a
 # Suggests of Debian/Ubuntu rpm) and its output would also match the lookup
 # of the built package below.

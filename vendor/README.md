@@ -26,3 +26,5 @@
 - `app/lib/protocols/xmpp/encryption/` 负责双轨设备发现、信任状态和选轨。
 
 构建前按[开发指南](../README.dev.md)准备 Rust、Drift 和相应平台资源。子模块中的示例和独立集成测试不参与应用构建。
+
+- 语音和视频通话使用 moxxmpp 的 Jingle 与 SDP 转换，以及 matrix-dart-sdk 的成员状态与加密设备消息接口。MatrixRTC 媒体由 LiveKit 处理。Flutter 媒体和权限集成由主应用负责，见[通话说明](../docs/16-voice-calls.md)。

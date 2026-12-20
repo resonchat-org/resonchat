@@ -7,8 +7,9 @@ list(APPEND FLUTTER_PLUGIN_LIST
   desktop_drop
   dynamic_color
   flutter_secure_storage_linux
+  flutter_webrtc
+  livekit_client
   record_linux
-  sqlite3_flutter_libs
   url_launcher_linux
 )
 

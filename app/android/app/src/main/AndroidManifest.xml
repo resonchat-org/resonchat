@@ -7,6 +7,9 @@
     <!-- Required to run ConnectionKeepAliveService (typed FGS on API 34+). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- record_android supplies RECORD_AUDIO. AudioSwitch supplies audio routing
+         and BLUETOOTH only through API 30. No nearby-device permission. -->
     <!-- Needed for Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS after a
          UI explanation (Conversations ConversationsActivity). Not auto-requested. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -63,6 +66,8 @@
             android:name=".ConnectionKeepAliveService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <service android:name=".CallForegroundService" android:exported="false"
+            android:stopWithTask="true" android:foregroundServiceType="microphone" />
         <receiver
             android:name=".ConnectionWakeReceiver"
             android:exported="false" />

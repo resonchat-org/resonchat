@@ -111,21 +111,7 @@ cp "$METAINFO_SRC" "$APPDIR/usr/share/metainfo/org.resonchat.resonchat.metainfo.
 mkdir -p "$APPDIR/helpers"
 install -m 0755 "linux/packaging/parecord-shim.sh" "$APPDIR/helpers/parecord"
 
-cat > "$APPDIR/AppRun" <<'EOF'
-#!/bin/bash
-set -euo pipefail
-HERE="$(dirname "$(readlink -f "$0")")"
-export LD_LIBRARY_PATH="${HERE}/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-# parecord shim → pw-record, else host parecord (stock record_linux).
-export PATH="${HERE}/helpers${PATH:+:$PATH}"
-# Let the desktop shell find the bundled .desktop entry and hicolor icons by
-# app id (org.resonchat.resonchat), so Wayland shows the real icon even when
-# the AppImage was not integrated into the menu.
-export XDG_DATA_DIRS="${HERE}/usr/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
-cd "$HERE"
-exec "$HERE/resonchat" "$@"
-EOF
-chmod +x "$APPDIR/AppRun"
+install -m 0755 linux/packaging/resonchat-wrapper.sh "$APPDIR/AppRun"
 
 # appimagetool expects Exec= to match a file inside AppDir; Flutter already
 # ships ./resonchat next to AppRun.

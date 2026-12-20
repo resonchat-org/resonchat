@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/ui/calls/call_button.dart';
 import 'package:resonchat/ui/chats/matrix/notify_mode_sheet.dart';
 import 'package:resonchat/ui/contacts/matrix/block_dialog.dart';
 import 'package:resonchat/ui/dialogs/confirmation_dialog.dart';
@@ -60,7 +61,9 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
 
   Iterable<Widget> _room(mx.Room room) sync* {
     if (!room.isSpace) {
-      final key = session.rooms.refFor(room.id).key;
+      final chat = session.rooms.refFor(room.id);
+      final key = chat.key;
+      yield CallButton.profile(chat, group: !room.isDirectChat);
       yield ChatNotifySection(
         mode: session.conversations.notifyMode(room),
         onTap: () async {

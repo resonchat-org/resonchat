@@ -40,19 +40,13 @@ class _BlockedContactsPageState extends ConsumerState<BlockedContactsPage> {
     });
   }
 
-  Future<void> _bump() async {
-    final s = _session;
-    if (s != null) s.xmpp.blockedJids = await s.db.blockedJids();
-    ref.read(blockRevisionProvider.notifier).state++;
-  }
-
   Future<void> _syncFromServer() async {
     final s = _session;
     if (s == null) return;
     setState(() => _syncing = true);
     try {
       await mergeServerBlocklist(s.xmpp, s.db);
-      await _bump();
+      await s.refreshBlockedContacts();
     } finally {
       if (mounted) setState(() => _syncing = false);
     }
@@ -73,7 +67,7 @@ class _BlockedContactsPageState extends ConsumerState<BlockedContactsPage> {
     );
     if (result == null || !mounted) return;
     await blockContact(s.xmpp, s.db, result.jid);
-    await _bump();
+    await s.refreshBlockedContacts();
     if (mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(l10n.contactBlocked)));
@@ -85,7 +79,7 @@ class _BlockedContactsPageState extends ConsumerState<BlockedContactsPage> {
     final s = _session;
     if (s == null) return;
     await unblockContact(s.xmpp, s.db, jid);
-    await _bump();
+    await s.refreshBlockedContacts();
     if (mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(l10n.contactUnblocked)));

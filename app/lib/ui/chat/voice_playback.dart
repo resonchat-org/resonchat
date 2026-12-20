@@ -12,6 +12,8 @@ import 'package:flutter/foundation.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:resonchat/domain/calls/calls.dart';
+
 /// Audio bytes or URL handed to the playback backend.
 class VoiceSource {
   const VoiceSource.bytes(Uint8List this.bytes, {this.mime = ''}) : url = '';
@@ -169,6 +171,7 @@ class VoicePlaybackState {
 class VoicePlaybackController extends ChangeNotifier {
   VoicePlaybackController({VoiceAudioBackend? backend})
     : _backend = backend ?? AudioplayersVoiceBackend() {
+    calls.addListener(_interrupt);
     _subs.add(
       _backend.onPosition.listen((p) {
         if (_state.activeId == null) return;
@@ -201,12 +204,17 @@ class VoicePlaybackController extends ChangeNotifier {
   VoicePlaybackState get state => _state;
 
   /// Starts [id], or pauses/resumes it when it is already the active clip.
+  void _interrupt() {
+    if (calls.current != null && _state.activeId != null) unawaited(close());
+  }
+
   Future<void> toggle({
     required String id,
     required String chatKey,
     required String title,
     required Future<VoiceSource> Function() loadSource,
   }) async {
+    if (calls.current != null) return;
     if (_state.activeId == id) {
       if (_state.loading) return;
       if (_state.playing) {
@@ -233,7 +241,7 @@ class VoicePlaybackController extends ChangeNotifier {
 
     final session = ++_session;
     await _backend.stop();
-    if (_disposed || session != _session) return;
+    if (_disposed || session != _session || calls.current != null) return;
     _state = VoicePlaybackState(
       activeId: id,
       chatKey: chatKey,
@@ -244,12 +252,12 @@ class VoicePlaybackController extends ChangeNotifier {
     notifyListeners();
     try {
       final source = await loadSource();
-      if (_disposed || session != _session) return;
+      if (_disposed || session != _session || calls.current != null) return;
       await _backend.play(source, speed: _state.speed);
-      if (_disposed || session != _session) return;
+      if (_disposed || session != _session || calls.current != null) return;
       _state = _state.copyWith(loading: false, playing: true, clearError: true);
     } catch (e) {
-      if (_disposed || session != _session) return;
+      if (_disposed || session != _session || calls.current != null) return;
       _state = VoicePlaybackState(speed: _state.speed, error: '$e');
     }
     notifyListeners();
@@ -293,6 +301,7 @@ class VoicePlaybackController extends ChangeNotifier {
 
   @override
   void dispose() {
+    calls.removeListener(_interrupt);
     _disposed = true;
     for (final s in _subs) {
       unawaited(s.cancel());

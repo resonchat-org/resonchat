@@ -131,6 +131,22 @@ class SendOutcome {
 }
 
 class XmppService {
+  bool Function()? callsEnabled;
+  Future<bool> Function(String, XMLNode)? onJingle;
+  JingleManager? get jingle =>
+      _connection?.getManagerById<JingleManager>('jingle-audio');
+  Future<void> refreshCallFeatures() async {
+    if (callsEnabled?.call() == true) {
+      disco?.addFeatures(JingleManager.features);
+    } else {
+      disco?.removeFeatures(JingleManager.features);
+    }
+    await _connection
+        ?.getManagerById<EntityCapabilitiesManager>(entityCapabilitiesManager)
+        ?.refreshFeatures();
+    await sendAvailablePresence();
+  }
+
   XmppService({
     this.deviceStore,
     this.bTrack,
@@ -2338,6 +2354,12 @@ class XmppService {
       ]),
       // XEP-0115: injects <c/> on presence; answers disco#info on ver node.
       EntityCapabilitiesManager('https://resonchat.org'),
+      JingleManager(
+        () => callsEnabled?.call() == true,
+        (from, node) async =>
+            identical(connection, _connection) &&
+            (await onJingle?.call(from, node) ?? false),
+      ),
       _pubsub!,
       // XEP-0402 PEP Native Bookmarks (+ XEP-0048 PEP-conversion fallback).
       _bookmarks!,

@@ -12,11 +12,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/locale_controller.dart';
 import 'package:resonchat/logging/dev_log.dart';
 import 'package:resonchat/logging/dev_log_prefs.dart';
+import 'package:resonchat/logging/log_line.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/persistence/backup_service.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
@@ -28,6 +30,7 @@ import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/app_wiring.dart';
 import 'package:resonchat/ui/accent_theme.dart';
 import 'package:resonchat/ui/accounts/manage_accounts_page.dart';
+import 'package:resonchat/ui/calls/call_ui.dart';
 import 'package:resonchat/ui/chat/chat_page.dart';
 import 'package:resonchat/ui/chat/map_prefs.dart';
 import 'package:resonchat/ui/contacts/xmpp/contact_profile_page.dart';
@@ -38,6 +41,7 @@ import 'package:resonchat/ui/home/home_shell.dart';
 import 'package:resonchat/ui/home/landscape_rail.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/home/shell_chrome.dart';
+import 'package:resonchat/ui/home/shell_overlay.dart';
 import 'package:resonchat/ui/login/login_page.dart';
 import 'package:resonchat/ui/room/xmpp/room_profile_page.dart';
 import 'package:resonchat/ui/security/xmpp/security_page.dart';
@@ -58,6 +62,7 @@ void main() {
   if (kDebugMode) {
     Logger.root.level = Level.ALL;
     Logger.root.onRecord.listen((record) {
+      if (sensitiveCallData(record.message)) return;
       debugPrint(
         '[${record.level.name}] ${record.loggerName}: ${record.message}',
       );
@@ -116,6 +121,10 @@ Future<StartupResult> bootApp() async {
 
   // Load the outbound route before constructing either protocol's clients.
   appNetwork.config = await prefs.socks5Proxy();
+  final policy = await prefs.callPolicy().catchError(
+    (Object _) => (false, false),
+  );
+  calls.configure(policy.$1, policy.$2);
   final hub = AccountHub(protocols: [XmppProtocol(), MatrixProtocol()]);
   installAccountHub(hub);
   await hub.openSessions();
@@ -417,12 +426,11 @@ class _AppState extends ConsumerState<App> {
               child: ListenableBuilder(
                 listenable: AppLock.instance,
                 builder: (context, _) {
-                  final navigator = scaled;
-                  final body = ColumnModeSync(
+                  final frame = ColumnModeSync(
                     navigatorKey: appNavigatorKey,
                     child: ValueListenableBuilder<bool>(
                       valueListenable: shellChrome.visible,
-                      child: navigator,
+                      child: scaled,
                       builder: (context, shellVisible, navigator) {
                         final rail = usesNavigationRail(context);
                         final page = navigator ?? const SizedBox.shrink();
@@ -434,6 +442,7 @@ class _AppState extends ConsumerState<App> {
                       },
                     ),
                   );
+                  final body = ShellOverlay(child: CallLayer(child: frame));
                   if (!AppLock.instance.needsDisguise) return body;
                   // Keep navigator mounted under the disguise so unlock
                   // restores the previous route tree.

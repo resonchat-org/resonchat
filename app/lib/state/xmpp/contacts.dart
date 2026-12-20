@@ -101,7 +101,6 @@ final isBlockedProvider = Provider.family<bool, String>((ref, chatKey) {
 
 /// Blocks or unblocks the peer for [chatKey], on the owning session.
 Future<void> toggleBlocked(
-  WidgetRef ref,
   String chatKey, {
   required bool currentlyBlocked,
 }) async {
@@ -114,11 +113,7 @@ Future<void> toggleBlocked(
   } else {
     await blockContact(xmpp, db, jid);
   }
-  // Both writes happened; re-read rather than guessing, because a server push
-  // can arrive in between and the tile has to show what is actually enforced.
-  xmpp.blockedJids = await db.blockedJids();
-  ref.read(blockRevisionProvider.notifier).state =
-      ref.read(blockRevisionProvider) + 1;
+  await r.session.refreshBlockedContacts();
 }
 
 final contactStatusProvider =

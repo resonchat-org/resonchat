@@ -25,6 +25,7 @@ import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/app_notifications.dart';
+import 'package:resonchat/platform/save_destination.dart';
 import 'package:resonchat/platform/voice_recorder.dart';
 import 'package:resonchat/state/conversation_encryption.dart';
 import 'package:resonchat/state/providers.dart';
@@ -35,6 +36,7 @@ import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/translate/translation_service.dart';
 import 'package:resonchat/ui/avatar/contact_avatar.dart';
+import 'package:resonchat/ui/calls/call_button.dart';
 import 'package:resonchat/ui/chat/appearance.dart';
 import 'package:resonchat/ui/chat/chat_input_bar.dart';
 import 'package:resonchat/ui/chat/chat_message_list.dart';
@@ -198,9 +200,16 @@ class _ChatPageState extends ConsumerState<ChatPage>
   String? get _activeFocusAnchor =>
       _focusMessageAnchor ?? widget.focusMessageAnchor;
 
+  bool get _showCallHistory =>
+      !_lockThread && (!_ui.isGroup || _vm.xmpp == null);
+
   List<TranscriptRow> _transcriptRows(List<ChatMessage> list) {
     return buildTranscriptRows(
       list,
+      history: !_showCallHistory
+          ? const []
+          : ref.read(callHistoryProvider(widget.chatJid)).valueOrNull ??
+                const [],
       readAt: ref.read(conversationProvider(widget.chatJid))?.lastReadAt,
       unreadCount: _unreadCountHere ?? 0,
       loadingOlder: _loadingOlder,
@@ -2004,6 +2013,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
       );
       if (!mounted) return;
       messenger.showSnackBar(SnackBar(content: Text(l10n.savedToPath(dest))));
+    } on SaveCancelled {
+      return;
     } catch (e) {
       if (!mounted) return;
       messenger.showSnackBar(
@@ -2440,6 +2451,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
     _syncVisibility();
     final ui = ref.watch(chatViewModelProvider(widget.chatJid));
     final messages = ref.watch(messagesProvider(widget.chatJid));
+    final history = _showCallHistory
+        ? ref.watch(callHistoryProvider(widget.chatJid)).valueOrNull
+        : null;
     _renderedLatest = messages.valueOrNull?.lastOrNull;
     final threadsOn =
         _vm.isMatrix ||
@@ -2487,6 +2501,13 @@ class _ChatPageState extends ConsumerState<ChatPage>
         ref.watch(uploadAvailableProvider(widget.chatJid)).value ?? false;
     final chatRow = ref.watch(conversationProvider(widget.chatJid));
     final title = chatRow?.conversationName ?? _peerJid;
+    final compact =
+        MediaQuery.sizeOf(context).width < (widget.embedded ? 900 : 480);
+    final tools = [
+      (Icons.search, l10n.searchInChat, _openInChatSearch),
+      (Icons.push_pin_outlined, l10n.pinnedMessages, _showPinned),
+      (Icons.more_vert, l10n.details, _openChatProfile),
+    ];
     // Telegram ChatAction mode: back clears selection. Monocles: back also
     // leaves "only this thread" before leaving the chat.
     return PopScope(
@@ -2606,8 +2627,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
                       ),
                     ]
                   : [
+                      if (!ui.isGroup || _vm.xmpp == null)
+                        CallButton(_chatRef, group: ui.isGroup),
                       if (_vm.xmpp == null || !ui.isGroup || ui.mucEncryptable)
                         EncBadge(
+                          compact: compact,
                           label: track?.label ?? '',
                           locked: track?.enabled ?? false,
                           onTap: _vm.xmpp == null
@@ -2618,21 +2642,35 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                   widget.chatJid,
                                 ),
                         ),
-                      IconButton(
-                        icon: const Icon(Icons.search),
-                        tooltip: l10n.searchInChat,
-                        onPressed: _openInChatSearch,
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.push_pin_outlined),
-                        tooltip: l10n.pinnedMessages,
-                        onPressed: _showPinned,
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.more_vert),
-                        tooltip: l10n.details,
-                        onPressed: () => unawaited(_openChatProfile()),
-                      ),
+                      if (compact)
+                        PopupMenuButton<VoidCallback>(
+                          icon: const Icon(Icons.more_vert),
+                          onSelected: (action) => action(),
+                          itemBuilder: (context) => [
+                            for (final (icon, label, run) in tools)
+                              PopupMenuItem(
+                                value: run,
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      icon == Icons.more_vert
+                                          ? Icons.info_outline
+                                          : icon,
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Flexible(child: Text(label)),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        )
+                      else
+                        for (final (icon, label, run) in tools)
+                          IconButton(
+                            icon: Icon(icon),
+                            tooltip: label,
+                            onPressed: run,
+                          ),
                     ],
             ),
             body: DropTarget(
@@ -2663,6 +2701,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
                     Positioned.fill(
                       child: Column(
                         children: [
+                          if (_vm.isMatrix && ui.isGroup)
+                            CallButton.groupBanner(_chatRef),
                           // Rooms are not roster contacts — no subscription banner.
                           if (_vm.xmpp != null && !ui.isGroup)
                             ChatSubscriptionBanner(chatJid: widget.chatJid),
@@ -2684,7 +2724,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                 messages.when(
                                   data: (list) {
                                     final visible = _visibleMessages(list);
-                                    if (visible.isEmpty) {
+                                    if (visible.isEmpty &&
+                                        (history == null || history.isEmpty)) {
                                       return Center(
                                         child: Text(context.l10n.noMessagesYet),
                                       );
@@ -2703,6 +2744,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                       onNotification: _onScrollNotification,
                                       child: ChatMessageList(
                                         chatKey: widget.chatJid,
+                                        history: history ?? const [],
                                         messages: visible,
                                         quickReaction: _quickReactions.first,
                                         onSwipeReply: _startReply,

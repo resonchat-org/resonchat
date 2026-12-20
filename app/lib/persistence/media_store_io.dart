@@ -11,6 +11,8 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'package:resonchat/platform/save_destination.dart';
+
 /// Disk-backed media cache for native platforms.
 class MediaStore {
   Future<String> writeBytes(Uint8List bytes, String preferredName) async {
@@ -71,12 +73,15 @@ class MediaStore {
     if (!await src.exists()) {
       throw StateError('file not found: $sourcePath');
     }
+    final suggested = _safeName(preferredName ?? p.basename(sourcePath));
+    if (Platform.isMacOS) {
+      final path = await macSaveDestination(suggested);
+      if (path != src.path) await src.copy(path);
+      return path;
+    }
     final dir = await _publicDir(mime);
     if (!await dir.exists()) await dir.create(recursive: true);
-    final name = _uniquePublicName(
-      dir,
-      _safeName(preferredName ?? p.basename(sourcePath)),
-    );
+    final name = _uniquePublicName(dir, suggested);
     final dest = File(p.join(dir.path, name));
     await src.copy(dest.path);
     return dest.path;

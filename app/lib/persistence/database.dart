@@ -1987,6 +1987,7 @@ class AppDatabase extends _$AppDatabase {
   /// Drops a chat row and its messages/pins (after room destroy / leave wipe).
   Future<void> deleteChat(String chatJid) {
     return transaction(() async {
+      await deleteMetaValue('calls:$chatJid');
       await (delete(
         pinnedMessages,
       )..where((p) => p.chatJid.equals(chatJid))).go();
@@ -2011,6 +2012,7 @@ class AppDatabase extends _$AppDatabase {
   /// Callers should delete [localPathsForChat] files before/after this.
   Future<int> clearChatMessages(String chatJid) {
     return transaction(() async {
+      await deleteMetaValue('calls:$chatJid');
       await (delete(
         pinnedMessages,
       )..where((p) => p.chatJid.equals(chatJid))).go();

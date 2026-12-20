@@ -231,7 +231,6 @@ class _TrackPickerState extends ConsumerState<_TrackPicker> {
                 final wasBlocked = ref.read(isBlockedProvider(widget.chatJid));
                 Navigator.of(context).pop();
                 await toggleBlocked(
-                  ref,
                   widget.chatJid,
                   currentlyBlocked: wasBlocked,
                 );

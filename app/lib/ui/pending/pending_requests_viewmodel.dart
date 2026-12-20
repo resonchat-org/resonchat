@@ -13,7 +13,6 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/protocols/xmpp/roster/blocking.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
-import 'package:resonchat/state/xmpp/contacts.dart';
 
 final pendingRequestsViewModelProvider =
     NotifierProvider<PendingRequestsViewModel, void>(
@@ -52,12 +51,8 @@ class PendingRequestsViewModel extends Notifier<void> {
   Future<void> blockSubscription(ContactRequest request) async {
     final owner = accountHub.xmppSession(request.account.id);
     if (owner == null) return;
-    final xmpp = owner.xmpp;
-    final db = owner.db;
-    await blockContact(xmpp, db, request.userId);
-    xmpp.blockedJids = await db.blockedJids();
-    ref.read(blockRevisionProvider.notifier).state =
-        ref.read(blockRevisionProvider) + 1;
+    await blockContact(owner.xmpp, owner.db, request.userId);
+    await owner.refreshBlockedContacts();
   }
 
   Future<void> declineInvite(GroupInvitation invite) async {

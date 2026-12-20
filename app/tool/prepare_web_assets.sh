@@ -107,4 +107,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/resonchat-web.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 prepare_drift
 prepare_vodozemac
-echo "Drift and vodozemac web assets ready"
+livekit="${PUB_CACHE:-$HOME/.pub-cache}/hosted/pub.dev/livekit_client-$(locked_version livekit_client)"
+dart compile js --packages=.dart_tool/package_config.json -m --no-source-maps "$livekit/web/e2ee.worker.dart" -o "$tmp/e2ee.worker.dart.js"
+cp "$tmp/e2ee.worker.dart.js" web/e2ee.worker.dart.js
+echo "Drift, vodozemac and LiveKit web assets ready"

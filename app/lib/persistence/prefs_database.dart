@@ -75,6 +75,13 @@ class PrefsDatabase extends _$PrefsDatabase {
   Future<void> setGlobalTrack(Track track) =>
       setString(_globalTrackKey, track.stored);
 
+  Future<(bool, bool)> callPolicy() async =>
+      (await getString('calls') == '1', await getString('calls_relay') == '1');
+  Future<void> setCallPolicy(bool enabled, bool relay) => transaction(() async {
+    await setString('calls', enabled ? '1' : '0');
+    await setString('calls_relay', relay ? '1' : '0');
+  });
+
   Future<Socks5ProxyConfig> socks5Proxy() async {
     final host = (await getString('pref_socks5_host'))?.trim() ?? '';
     final port = int.tryParse(await getString('pref_socks5_port') ?? '');

@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/domain/account/connection_status.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
@@ -25,6 +26,7 @@ import 'package:resonchat/protocols/xmpp/roster/last_seen.dart';
 import 'package:resonchat/protocols/xmpp/roster/vcard.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
+import 'package:resonchat/ui/calls/call_button.dart';
 import 'package:resonchat/ui/contacts/xmpp/subscription.dart';
 import 'package:resonchat/ui/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui/expressive.dart';
@@ -252,6 +254,8 @@ class XmppContactProfilePage extends ConsumerWidget {
             ChatAutoTranslateSection(chatKey: chatJid),
             ChatAppearanceSection(chatJid: chatJid),
 
+            if (chat?.isGroup != true)
+              CallButton.profile(ChatRef.tryParse(chatJid)!),
             ChatProfileSectionTitle(l10n.actions),
             if (chat?.isGroup != true) ...[
               Builder(
@@ -274,11 +278,7 @@ class XmppContactProfilePage extends ConsumerWidget {
                           : l10n.blockContactSubtitle,
                     ),
                     onTap: () async {
-                      await toggleBlocked(
-                        ref,
-                        chatJid,
-                        currentlyBlocked: blocked,
-                      );
+                      await toggleBlocked(chatJid, currentlyBlocked: blocked);
                       if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(

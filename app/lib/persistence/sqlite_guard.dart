@@ -175,6 +175,27 @@ final class _GuardedDatabase implements Database {
   DatabaseConfig get config => _inner.config;
 
   @override
+  SqliteTraceCallback? get trace => _inner.trace;
+
+  @override
+  set trace(SqliteTraceCallback? callback) => _inner.trace = callback;
+
+  @override
+  ({int current, int highwater}) status(
+    StatusParameter option, {
+    bool reset = false,
+  }) => _inner.status(option, reset: reset);
+
+  @override
+  void releaseMemory() => _inner.releaseMemory();
+
+  @override
+  void interrupt() => _inner.interrupt();
+
+  @override
+  bool get isInterrupted => _inner.isInterrupted;
+
+  @override
   int get userVersion => _inner.userVersion;
 
   @override

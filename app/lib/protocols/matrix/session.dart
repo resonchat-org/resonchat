@@ -22,12 +22,15 @@ import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/protocols/matrix/auto_reply.dart';
 import 'package:resonchat/protocols/matrix/blocks.dart';
+import 'package:resonchat/protocols/matrix/calls.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/matrix/contacts.dart';
 import 'package:resonchat/protocols/matrix/conversations.dart';
 import 'package:resonchat/protocols/matrix/login_failure.dart';
 import 'package:resonchat/protocols/matrix/messaging.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
+import 'package:resonchat/protocols/matrix/rtc/matrix_live_kit_call.dart';
+import 'package:resonchat/protocols/matrix/rtc/matrix_live_kit_call_member.dart';
 import 'package:resonchat/protocols/matrix/store.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
 import 'package:resonchat/protocols/protocol.dart';
@@ -58,6 +61,7 @@ class MatrixProtocol implements Protocol {
       account.id,
       database: mx.MatrixSdkDatabase(account.id, store),
       httpClient: network,
+      importantStateEvents: {MatrixRtcCallMember.eventType},
       receiptsPublicByDefault: readReceipts,
       verificationMethods: {
         KeyVerificationMethod.emoji,
@@ -77,6 +81,8 @@ class MatrixProtocol implements Protocol {
 }
 
 class MatrixSession implements AccountSession {
+  @override
+  late final MatrixCalls calls;
   MatrixSession(
     this.account,
     this.client,
@@ -84,6 +90,7 @@ class MatrixSession implements AccountSession {
     this.store,
     this.visibility,
   ) {
+    calls = MatrixCalls(this);
     _subs.add(client.onNotification.stream.listen(_notify));
     final replies = MatrixAutoReply(this);
     _subs.add(client.onTimelineEvent.stream.listen(replies.onTimeline));
@@ -129,6 +136,11 @@ class MatrixSession implements AccountSession {
   final ConversationVisibility visibility;
 
   void _notify(mx.Event event) {
+    if (event.type.startsWith('m.call.') ||
+        event.isRtcNotificationEvent ||
+        isRtcDecline(event.type)) {
+      return;
+    }
     if (closed ||
         blocks.contains(event.senderId) ||
         isVerificationEvent(event) ||
@@ -215,6 +227,7 @@ class MatrixSession implements AccountSession {
   void _status(ConnectionStatus next) {
     if (closed || status == next) return;
     status = next;
+    calls.availabilityChanged();
     _changes.add(null);
   }
 
@@ -229,6 +242,7 @@ class MatrixSession implements AccountSession {
 
   late final blocks = MatrixBlocks(this);
   void refreshBlocks() {
+    calls.blocksChanged();
     for (final timeline in _timelines.values) {
       timeline.refresh();
     }
@@ -332,6 +346,7 @@ class MatrixSession implements AccountSession {
   @override
   Future<void> dispose() async {
     closed = true;
+    await calls.dispose();
     for (final request in _requests) {
       request.onUpdate = null;
     }

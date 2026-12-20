@@ -99,7 +99,7 @@ class XmppInbound {
     final xmpp = session.xmpp;
     final subscriptions = session.subs;
     await _loadPrivacyPrefs(session);
-    await _loadBlocked(session);
+    await session.refreshBlockedContacts();
     subscriptions.add(
       xmpp.capabilityChanges.listen((jid) {
         _caps?.invalidate(jid);
@@ -153,7 +153,7 @@ class XmppInbound {
           case BlocklistCleared():
             await applyUnblockPush(db, const {});
         }
-        await _loadBlocked(session);
+        await session.refreshBlockedContacts();
       }),
     );
     subscriptions.add(
@@ -332,11 +332,5 @@ class XmppInbound {
     for (final jid in xmpp.pendingOutgoingRequests) {
       await db.addOutgoingRequest(jid);
     }
-  }
-
-  Future<void> _loadBlocked(XmppSession session) async {
-    final jids = await session.db.blockedJids();
-    session.xmpp.blockedJids = jids;
-    session.invalidate(SessionUpdate.blockedContacts);
   }
 }

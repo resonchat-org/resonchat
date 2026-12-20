@@ -21,6 +21,7 @@ ResonChat is a Flutter chat client for **XMPP and Matrix**. Keep accounts on bot
 ## Features
 
 - **Messaging** · Search messages, save drafts, reply, forward, follow threads and share photos, files and voice messages.
+- **Calls** · Opt in under Settings → Privacy for one-to-one XMPP voice calls and MatrixRTC voice and video calls in direct messages and groups. WebRTC may bypass your proxy and reveal your IP address.
 - **People and groups** · Find group chats in bookmarks, review invitations and verification requests together, and manage members using each network’s permissions.
 - **XMPP** · Use rosters, MUC group chats, MAM history sync, Conversations-compatible OMEMO and experimental PQ-OMEMO with compatible devices.
 - **Matrix** · Use encrypted rooms, verify devices, recover keys, browse public rooms, review join requests and organize rooms into Spaces.
@@ -31,7 +32,7 @@ ResonChat is a Flutter chat client for **XMPP and Matrix**. Keep accounts on bot
 Choose an asset from [GitHub Releases](https://github.com/resonchat-org/resonchat/releases).
 
 - **Android** · Choose the arm64 or x86_64 APK for your device, or use Obtainium below.
-- **Linux x86_64** · Install the `.deb` or `.rpm` package, or make the AppImage executable and run it. The AppImage uses system GStreamer plugins for voice playback.
+- **Linux x86_64** · Install the `.deb` or `.rpm` package, or make the AppImage executable and run it. The AppImage uses system GTK 3, libsecret and GStreamer. The launcher shows missing runtime libraries in a dialog when possible. To bypass a missing FUSE runtime, run `./resonchat-*.AppImage --appimage-extract-and-run`.
 - **Windows x86_64** · Run the `*-setup.exe` installer.
 - **macOS** · Choose arm64 for Apple silicon or x86_64 for Intel. The app in the DMG is unsigned.
 - **Web** · Extract `*-wasm.tar.gz` to an HTTPS static site, keeping the directory structure intact.

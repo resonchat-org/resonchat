@@ -23,6 +23,7 @@ import 'package:resonchat/persistence/backup_service.dart';
 import 'package:resonchat/persistence/backup_storage.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/android_keepalive.dart';
+import 'package:resonchat/platform/save_destination.dart';
 import 'package:resonchat/protocols/xmpp/chat/history_sync.dart';
 import 'package:resonchat/protocols/xmpp/chat/message_expiry.dart';
 import 'package:resonchat/protocols/xmpp/encryption/blind_trust_prefs.dart';
@@ -38,6 +39,7 @@ import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/ui/accent_theme.dart';
 import 'package:resonchat/ui/archive/archive_page.dart';
+import 'package:resonchat/ui/calls/call_settings.dart';
 import 'package:resonchat/ui/chat/map_prefs.dart';
 import 'package:resonchat/ui/chat/send_shortcut_prefs.dart';
 import 'package:resonchat/ui/chat/thread_prefs.dart';
@@ -568,6 +570,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     Object? failure;
     try {
       path = await devLog.exportToDownloads();
+    } on SaveCancelled {
+      return;
     } catch (e) {
       failure = e;
     }
@@ -704,6 +708,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             index: 1,
             child: ExpressiveGroup(
               children: [
+                const CallSettings(),
                 ListenableBuilder(
                   listenable: AppLock.instance,
                   builder: (context, _) {

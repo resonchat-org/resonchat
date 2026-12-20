@@ -1,0 +1,5 @@
+<resources>
+    <string name="call_active">语音通话中</string>
+    <string name="call_mute">静音 / 取消静音</string>
+    <string name="call_hangup">挂断</string>
+</resources>

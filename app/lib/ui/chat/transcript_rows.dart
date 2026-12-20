@@ -8,14 +8,15 @@
 // Scroll helpers take these ascending indices and map them to offsets.
 
 import 'package:resonchat/domain/messaging/timeline.dart';
+import 'package:resonchat/persistence/call_history.dart';
 import 'package:resonchat/ui/chats/unread.dart';
 
 /// One slot in the chat transcript [ListView].
-enum TranscriptRowKind { loadingOlder, date, unread, message }
+enum TranscriptRowKind { loadingOlder, date, unread, call, message }
 
 /// Lightweight row descriptor — no widgets, safe to rebuild every frame.
 class TranscriptRow {
-  const TranscriptRow._(this.kind, {this.message, this.date});
+  const TranscriptRow._(this.kind, {this.message, this.date, this.call});
 
   const TranscriptRow.loadingOlder() : this._(TranscriptRowKind.loadingOlder);
 
@@ -27,6 +28,10 @@ class TranscriptRow {
   const TranscriptRow.message(ChatMessage m)
     : this._(TranscriptRowKind.message, message: m);
 
+  const TranscriptRow.call(CallHistoryEntry entry)
+    : this._(TranscriptRowKind.call, call: entry);
+
+  final CallHistoryEntry? call;
   final TranscriptRowKind kind;
   final ChatMessage? message;
   final DateTime? date;
@@ -35,6 +40,7 @@ class TranscriptRow {
 /// Same shape as [ChatMessageList]: spinner, then per message date → unread → body.
 List<TranscriptRow> buildTranscriptRows(
   List<ChatMessage> messages, {
+  List<CallHistoryEntry> history = const [],
   DateTime? readAt,
   int unreadCount = 0,
   bool loadingOlder = false,
@@ -42,24 +48,40 @@ List<TranscriptRow> buildTranscriptRows(
   final rows = <TranscriptRow>[
     if (loadingOlder) const TranscriptRow.loadingOlder(),
   ];
-  if (messages.isEmpty) return rows;
+  if (messages.isEmpty && history.isEmpty) return rows;
 
   final firstUnread = firstUnreadId(messages, readAt, unreadCount: unreadCount);
   var unreadMarked = firstUnread == null;
   DateTime? lastDay;
 
-  for (final m in messages) {
-    final day = DateTime(m.timestamp.year, m.timestamp.month, m.timestamp.day);
+  void markDay(DateTime timestamp) {
+    final day = DateTime(timestamp.year, timestamp.month, timestamp.day);
     if (lastDay == null || day != lastDay) {
-      rows.add(TranscriptRow.date(m.timestamp));
+      rows.add(TranscriptRow.date(timestamp));
       lastDay = day;
     }
+  }
+
+  var next = 0;
+  void appendCalls([DateTime? before]) {
+    while (next < history.length &&
+        (before == null || history[next].date.isBefore(before))) {
+      final call = history[next++];
+      markDay(call.date);
+      rows.add(TranscriptRow.call(call));
+    }
+  }
+
+  for (final m in messages) {
+    appendCalls(m.timestamp);
+    markDay(m.timestamp);
     if (!unreadMarked && matchesUnreadAnchor(m, firstUnread)) {
       rows.add(const TranscriptRow.unread());
       unreadMarked = true;
     }
     rows.add(TranscriptRow.message(m));
   }
+  appendCalls();
   return rows;
 }
 

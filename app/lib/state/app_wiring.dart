@@ -10,9 +10,11 @@ import 'package:moxxmpp/moxxmpp.dart' show PresenceShow;
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/account/session.dart';
+import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/presence/presence_lifecycle.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/call_history.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/chat/message_expiry.dart';
@@ -34,6 +36,7 @@ class _AppWiringState extends ConsumerState<AppWiring>
     with WidgetsBindingObserver {
   StreamSubscription<SessionUpdate>? _updates;
   StreamSubscription<void>? _hubSub;
+  late final StreamSubscription<CallSession> _ended;
   final _messageExpiry = MessageExpiryRunner();
   final _presenceLifecycle = PresenceLifecycle();
 
@@ -41,6 +44,15 @@ class _AppWiringState extends ConsumerState<AppWiring>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _ended = calls.ended.listen((call) {
+      if (accountHub.session(call.account.id) == null) return;
+      unawaited(
+        accountHub
+            .database(call.account.id)
+            .recordCall(call)
+            .catchError((Object _) {}),
+      );
+    });
     _updates = accountHub.updates.listen((update) {
       switch (update) {
         case SessionUpdate.reactions:
@@ -133,6 +145,7 @@ class _AppWiringState extends ConsumerState<AppWiring>
     WidgetsBinding.instance.removeObserver(this);
     _messageExpiry.stop();
     _hubSub?.cancel();
+    unawaited(_ended.cancel());
     _updates?.cancel();
     super.dispose();
   }

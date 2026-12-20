@@ -130,6 +130,7 @@ Thumbs.db
 # Drift web assets (fetched by app/tool/prepare_web_assets.sh)
 app/web/sqlite3.wasm
 app/web/drift_worker.js
+app/web/e2ee.worker.dart.js*
 app/web/pkg/
 app/web/vodozemac/
 

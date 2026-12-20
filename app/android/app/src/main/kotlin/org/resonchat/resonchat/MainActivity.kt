@@ -17,11 +17,71 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private val callAudio by lazy { CallAudio(this) { method, value ->
+        calls?.invokeMethod(method, value)
+    } }
+    private var calls: MethodChannel? = null
     private var keepaliveChannel: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         instance = this
+        calls = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.resonchat.resonchat/calls")
+        calls?.setMethodCallHandler { call, result ->
+            val intent = Intent(this, CallForegroundService::class.java)
+            val audio = getSystemService(AudioManager::class.java)
+            when (call.method) {
+                "ring" -> {
+                    callAudio.ring()
+                    result.success(null)
+                }
+                "stopRing" -> {
+                    callAudio.stopRing()
+                    result.success(null)
+                }
+                "resumeAudio" -> result.success(callAudio.resume())
+                "start" -> {
+                    if (!callAudio.start()) {
+                        result.error("focus", "Audio in use", null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+                        result.success(null)
+                    } catch (e: RuntimeException) {
+                        callAudio.stop()
+                        result.error("service", e.message, null)
+                    }
+                }
+                // Route only to devices Android already exposes for communication.
+                // No pairing, Bluetooth discovery or device-address access.
+                "outputs" -> {
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        result.success(audio.availableCommunicationDevices.map {
+                            mapOf("id" to it.id, "name" to it.productName.toString(), "type" to it.type)
+                        })
+                    } else {
+                        result.success(null)
+                    }
+                }
+                "route" -> {
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        val device = audio.availableCommunicationDevices.firstOrNull {
+                            it.id == call.arguments as? Int
+                        }
+                        result.success(device != null && audio.setCommunicationDevice(device))
+                    } else {
+                        result.success(false)
+                    }
+                }
+                "stop" -> {
+                    callAudio.stop()
+                    stopService(intent)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "org.resonchat.resonchat/audio",
@@ -172,6 +232,9 @@ class MainActivity : FlutterActivity() {
     }
 
     companion object {
+        fun callAction(action: String) {
+            instance?.calls?.invokeMethod(action, null)
+        }
         @Volatile private var instance: MainActivity? = null
 
         fun notifyConnectionWake(requestCode: Int) {
@@ -183,7 +246,11 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
-        if (instance === this) instance = null
+        callAudio.stop()
+        if (instance === this) {
+            stopService(Intent(this, CallForegroundService::class.java))
+            instance = null
+        }
         super.onDestroy()
     }
 
