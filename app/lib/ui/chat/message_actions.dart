@@ -602,13 +602,13 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
             ),
             AnimatedPositioned(
               duration: motionDuration(context, kMotionBase),
-              curve: kMotionStandard,
+              curve: kMotionBaseCurve,
               left: left,
               top: top,
               width: cardWidth,
               child: AnimatedSize(
                 duration: motionDuration(context, kMotionBase),
-                curve: kMotionStandard,
+                curve: kMotionBaseCurve,
                 alignment: Alignment.topLeft,
                 child: AnimatedSwitcher(
                   duration: motionDuration(context, kMotionBase),
