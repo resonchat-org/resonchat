@@ -53,8 +53,7 @@ import 'package:resonchat/ui/text_scale.dart';
 import 'package:resonchat/ui/theme.dart';
 import 'package:resonchat/untracker/prefs.dart';
 
-/// App settings. Deliberately free of branding that would suggest any
-/// affiliation with other messengers (docs/05 §6).
+/// Application settings and account-independent preferences.
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
 

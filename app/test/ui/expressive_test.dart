@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:flutter/material.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:resonchat/ui/expressive.dart';
@@ -51,49 +52,25 @@ void main() {
     expect(tapped, 1);
   });
 
-  testWidgets('press scale shrinks on press and honours reduced motion', (
+  testWidgets('enabling reduced motion finishes a running entrance', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      wrap(
-        Center(
-          child: PressScale(
-            onTap: () {},
-            child: const SizedBox(width: 100, height: 50),
-          ),
-        ),
-      ),
+    const entrance = ExpressiveEntrance(child: Text('Entry'));
+    await tester.pumpWidget(wrap(entrance));
+    await tester.pump(const Duration(milliseconds: 30));
+    final fade = find.descendant(
+      of: find.byType(ExpressiveEntrance),
+      matching: find.byType(Opacity),
     );
-    final gesture = await tester.startGesture(
-      tester.getCenter(find.byType(PressScale)),
-    );
-    await tester.pump(const Duration(milliseconds: 160));
-    var scale = tester.widget<AnimatedScale>(find.byType(AnimatedScale));
-    expect(scale.scale, lessThan(1));
-    await gesture.up();
-    await tester.pumpAndSettle();
-
-    await tester.pumpWidget(
-      wrap(
-        Center(
-          child: PressScale(
-            onTap: () {},
-            child: const SizedBox(width: 100, height: 50),
-          ),
-        ),
-        reduceMotion: true,
-      ),
-    );
-    final gesture2 = await tester.startGesture(
-      tester.getCenter(find.byType(PressScale)),
-    );
-    await tester.pump();
-    scale = tester.widget<AnimatedScale>(find.byType(AnimatedScale));
-    expect(scale.duration, Duration.zero);
-    await gesture2.up();
+    expect(tester.widget<Opacity>(fade).opacity, lessThan(1));
+    await tester.pumpWidget(wrap(entrance, reduceMotion: true));
+    expect(tester.widget<Opacity>(fade).opacity, 1);
   });
 
-  testWidgets('empty state shows title and subtitle', (tester) async {
+  testWidgets('empty state stays readable in a short viewport', (tester) async {
+    tester.view.physicalSize = const Size(320, 140);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
       wrap(
         const ExpressiveEmptyState(
@@ -104,7 +81,9 @@ void main() {
       ),
     );
     expect(find.text('Nothing here'), findsOneWidget);
-    expect(find.text('Pick a chat'), findsOneWidget);
+    await tester.ensureVisible(find.text('Pick a chat'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pick a chat').hitTestable(), findsOneWidget);
     expect(find.byIcon(Icons.forum_outlined), findsOneWidget);
   });
 }

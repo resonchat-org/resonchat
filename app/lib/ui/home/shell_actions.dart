@@ -12,8 +12,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/pending.dart';
 import 'package:resonchat/ui/home/column_mode.dart';
+import 'package:resonchat/ui/home/count_badge.dart';
 import 'package:resonchat/ui/pending/pending_requests_page.dart';
-import 'package:resonchat/ui/theme.dart';
 
 void openPendingRequests(NavigatorState nav) {
   nav.push(
@@ -52,18 +52,11 @@ class PendingRequestsButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final count = ref.watch(actionablePendingCountProvider);
-    final label = count > 99 ? '99+' : '$count';
     return IconButton(
       tooltip: l10n.pendingRequests,
       color: color,
       onPressed: onPressed ?? () => openPendingRequests(Navigator.of(context)),
-      icon: Badge(
-        isLabelVisible: count > 0,
-        backgroundColor: context.appColors.danger,
-        textColor: Colors.white,
-        label: Text(label),
-        child: const Icon(Icons.person_add_alt),
-      ),
+      icon: CountBadge(count: count, child: const Icon(Icons.person_add_alt)),
     );
   }
 }

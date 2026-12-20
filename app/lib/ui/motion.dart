@@ -198,12 +198,10 @@ class MotionCollapse extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final effective = reduceMotion ? Duration.zero : duration;
     return AnimatedSwitcher(
-      duration: effective,
-      switchInCurve: reduceMotion ? Curves.linear : kMotionEnter,
-      switchOutCurve: reduceMotion ? Curves.linear : kMotionExit,
+      duration: motionDuration(context, duration),
+      switchInCurve: motionCurve(context, kMotionEnter),
+      switchOutCurve: motionCurve(context, kMotionExit),
       transitionBuilder: (child, animation) {
         return FadeTransition(
           opacity: animation,

@@ -4,7 +4,7 @@
 // Chat bubble translated from Telegram for Android's `ChatMessageCell`
 // (GPL-2.0-or-later): rounded body with a corner tail, timestamp sitting
 // on the same baseline as the text, and read receipts. Colours come from
-// the theme; no Telegram assets are bundled.
+// the theme.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';

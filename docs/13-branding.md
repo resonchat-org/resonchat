@@ -112,7 +112,7 @@ Linux 下 GTK 的 `APPLICATION_ID` 是 `org.resonchat.resonchat`。Wayland（GNO
 ./scripts/generate_brand_assets.py
 ```
 
-需要 `rsvg-convert` 与 Pillow（`python3-pil`）。生成结果已提交，普通构建不依赖这两个工具。
+先初始化 `vendor/materialyoucolor`，再安装 `rsvg-convert` 与 Pillow（`python3-pil`）。基础图标已提交，平台打包脚本会按需生成各尺寸资源，详见[开发指南](../README.dev.md#应用图标)。
 
 Linux 桌面图标（按当前系统主题色生成用户级图标）：
 

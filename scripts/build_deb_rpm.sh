@@ -12,8 +12,7 @@
 #   ./scripts/build_deb_rpm.sh --rpm-only
 #
 # Linked .so Depends come from dpkg-shlibdeps / rpm AutoReq.
-# Manual Depends (linux_pkg_deps.sh) are CLI-only: pipewire-bin, wireplumber,
-# ffmpeg, xdg-utils — see linux_runtime_deps.md.
+# linux_pkg_deps.sh lists command-line tools and GStreamer playback plugins.
 #
 # Outputs (under app/build/):
 #   ResonChat_<version>_<arch>.deb
@@ -139,8 +138,8 @@ done
   echo "XMPP client with dual-track OMEMO (standard + post-quantum)."
   echo "Homepage: https://github.com/resonchat-org/resonchat"
   echo
-  echo "Runtime CLI dependencies (not linked — see scripts/linux_pkg_deps.sh):"
-  echo "  pipewire-bin (pw-record), wireplumber (wpctl), ffmpeg, xdg-utils"
+  echo "Voice playback requires GStreamer base, good and libav plugins."
+  echo "External tools: pw-record, wpctl, ffmpeg, xdg-open."
 } > "$STAGE/usr/share/doc/resonchat/README"
 if [ -f "$REPO/LICENSE" ]; then
   install -m 0644 "$REPO/LICENSE" "$STAGE/usr/share/doc/resonchat/copyright"
@@ -148,7 +147,8 @@ fi
 
 build_deb() {
   local deb_root deb_name shlib_depends depends
-  deb_root="${OUT_DIR}/deb-root"
+  local work="${OUT_DIR}/deb-root"
+  deb_root="$work/debian/resonchat"
   deb_name="resonchat_${VERSION}_${PKG_ARCH}.deb"
   echo "==> building ${deb_name}"
   rm -rf "$deb_root"
@@ -158,32 +158,33 @@ build_deb() {
   chmod -R u+rw,go+r "$deb_root"
   chmod 0755 "$deb_root/usr/bin/resonchat" "$deb_root/usr/lib/resonchat/resonchat"
 
-  # Linked .so → Depends via dpkg-shlibdeps (GTK, libsecret, …).
-  # -l points at the private Flutter lib dir so bundled .so resolve locally
-  # and do not become package Depends.
-  shlib_depends=""
-  if command -v dpkg-shlibdeps >/dev/null 2>&1; then
-    shlib_depends="$(
-      dpkg-shlibdeps \
-        -e "$deb_root/usr/lib/resonchat/resonchat" \
-        -l "$deb_root/usr/lib/resonchat/lib" \
-        --ignore-missing-info \
-        -O 2>/dev/null \
-        | sed -n 's/^shlibs:Depends=//p' \
-        || true
-    )"
-  else
-    echo "warning: dpkg-shlibdeps missing; .deb will only list CLI Depends" >&2
-  fi
+  # dpkg-shlibdeps expects a Debian source layout. Scan the runner and
+  # bundled libraries, including plugins loaded only at runtime.
+  cat > "$work/debian/control" <<EOF
+Source: resonchat
 
-  if [ -n "$shlib_depends" ]; then
-    depends="${shlib_depends}, $(debian_cli_csv)"
-  else
-    depends="$(debian_cli_csv)"
+Package: resonchat
+Architecture: any
+EOF
+  shlib_depends="$(
+    cd "$work"
+    root=debian/resonchat/usr/lib/resonchat
+    binaries=("$root/resonchat")
+    for lib in "$root"/lib/*.so; do
+      # Flutter also ships the optional JNI bridge. Linux does not use a JVM.
+      [[ "$lib" == "$root/lib/libdartjni.so" ]] || binaries+=("$lib")
+    done
+    dpkg-shlibdeps -O --warnings=1 -l"$root/lib" "${binaries[@]}" |
+      sed -n 's/^shlibs:Depends=//p'
+  )"
+  if [[ "$shlib_depends" != *libgstreamer1.0-0* || "$shlib_depends" != *libgtk-3-* ]]; then
+    echo "Missing GTK or GStreamer dependencies in Linux bundle: $shlib_depends" >&2
+    exit 1
   fi
+  depends="${shlib_depends}, $(debian_runtime_csv)"
 
   cat > "$deb_root/DEBIAN/control" <<EOF
-Package: ResonChat
+Package: resonchat
 Version: ${VERSION}
 Section: net
 Priority: optional
@@ -196,8 +197,7 @@ Description: XMPP client with dual-track OMEMO
  ResonChat is a Flutter XMPP messenger with standard OMEMO and an optional
  post-quantum track. This package installs the Linux desktop build.
  .
- Linked libraries come from dpkg-shlibdeps. Extra Depends are CLI tools
- (pipewire-bin, wireplumber, ffmpeg, xdg-utils) that ELF scanners cannot see.
+ Voice messages use GStreamer for playback and PipeWire for recording.
 EOF
 
   local size_kb
@@ -234,11 +234,11 @@ License:        AGPL-3.0-or-later
 URL:            https://github.com/resonchat-org/resonchat
 Source0:        resonchat-${VERSION}.tar.gz
 BuildArch:      ${PKG_ARCH}
-# AutoReq → linked system libs (gtk3, libsecret, …). Skip private Flutter
-# libs under /usr/lib/resonchat/lib (bundled; would invent fake Requires).
+# Scan plugin dependencies too. Exclude bundled Flutter SONAMEs and JNI.
 AutoReq:        yes
 AutoProv:       no
-%global __requires_exclude_from ^/usr/lib/resonchat/lib/.*\$
+%global __requires_exclude_from ^/usr/lib/resonchat/lib/libdartjni[.]so\$
+%global __requires_exclude ^lib(flutter_linux_gtk|.*_plugin)[.]so[(]
 # No -debuginfo subpackage: find-debuginfo needs eu-strip (elfutils, only a
 # Suggests of Debian/Ubuntu rpm) and its output would also match the lookup
 # of the built package below.
@@ -297,8 +297,8 @@ EOF
 }
 
 if [ "$DO_DEB" -eq 1 ]; then
-  if ! command -v dpkg-deb >/dev/null 2>&1; then
-    echo "dpkg-deb not found; install dpkg to produce .deb" >&2
+  if ! command -v dpkg-shlibdeps >/dev/null 2>&1; then
+    echo "Install dpkg-dev to generate .deb dependencies" >&2
     exit 1
   fi
   build_deb

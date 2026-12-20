@@ -1,87 +1,30 @@
 # ResonChat — 构建、测试与本地开发
 
-## 工具链
+## 首次准备
 
-| 组件 | 版本 | 说明 |
-|---|---|---|
-| Flutter | 3.47.5（stable） | `~/development/flutter` |
-| Dart | 3.13.4 | 随 Flutter |
-| JDK | 21 | `JAVA_HOME` 指向 system jdk 即可 |
-| Android SDK | platform 35 + build-tools 35.0.0 | `~/Android/Sdk` |
-| Android NDK | 随 Flutter | `omemo_pq` 的 Rust 交叉编译需要 |
-| Rust | `vendor/pq-omemo-2/rust-toolchain` 固定的 nightly | `omemo_pq` 构建钩子用 cargo 现编；`./scripts/setup_rust.sh [--android arm\|x86\|all] [--web]` |
-| protoc | 任意 3.x+ | libsignal-protocol 构建时生成 protobuf |
-| wasm-pack | 0.15.0 | 仅 web；`setup_rust.sh --web` 会装 |
-
-环境变量：
+在仓库根目录执行以下命令。新克隆可直接使用 [README 中的递归克隆命令](README.zh.md)。
 
 ```bash
-export PATH="$HOME/development/flutter/bin:$HOME/Android/Sdk/cmdline-tools/latest/bin:$HOME/Android/Sdk/platform-tools:$PATH"
-export ANDROID_HOME="$HOME/Android/Sdk"
+git submodule update --init --recursive
+flutter doctor -v
+./scripts/setup_rust.sh
 ```
 
-## 仓库结构
+- 使用 Flutter stable，Dart 版本满足 [app/pubspec.yaml](app/pubspec.yaml) 的 `^3.13.4`。先安装 rustup 和 `protoc`。`setup_rust.sh` 读取 `vendor/pq-omemo-2/rust-toolchain`，无参数时准备宿主平台。
+- Android 使用 JDK 21、Android SDK（compileSdk 至少 36）及 NDK。先运行 `./scripts/setup_rust.sh --android all`。单 ABI 可指定 `arm` 或 `x86`。
+- Linux 桌面需要 GTK、libsecret 和 GStreamer 开发包。Debian / Ubuntu 的安装命令见[平台打包](#linux-打包)。语音播放还需要运行时插件，打包依赖由 [linux_pkg_deps.sh](scripts/linux_pkg_deps.sh) 维护。
+- Web 先运行 `./scripts/setup_rust.sh --web` 安装 Wasm 目标和 wasm-pack，再按下文准备浏览器资源。
+- Windows 打包需要 Visual Studio C++ 工具链与 Inno Setup 6。macOS 和 iOS 使用 Xcode。各平台的工具安装与目标架构可对照 [CD](.github/workflows/cd.yml) 和 `scripts/build_*.sh`。
 
-```
-resonchat/
-├─ docs/                     设计文档集
-├─ scripts/                  CI/打包包装层
-├─ app/                      Flutter 应用
-│  ├─ lib/
-│  │  ├─ account/            多账号枢纽
-│  │  ├─ crypto/             双轨选择、设备指纹和信任状态
-│  │  ├─ persistence/       数据库、密钥、备份、聊天文件与背景
-│  │  ├─ state/              跨 feature Riverpod 读模型
-│  │  ├─ ui/                 feature 页面 + 主题/壳层小组件
-│  │  └─ xmpp/               连接生命周期与事件分发
-│  ├─ test/                  按关注点：crypto / rooms / persistence / messages / session / ui
-│  └─ tool/                  Flutter 构建前置（web assets 等）+ Dart 探针
-└─ vendor/                 上游 fork（git 子模块，path 依赖）
-   ├─ moxxmpp
-   ├─ omemo_dart
-   └─ pq-omemo-2/dart        omemo_pq（Rust + flutter_rust_bridge 的 OMEMO 2 / PQ 轨）
-```
+## 代码入口
 
-去掉 `scripts/` 后在 `app/` 内仍可：
+Flutter 工程在 `app/`。四个 Dart 路径依赖和品牌工具的来源见 [vendor](vendor/README.md)。下面的路径相对 `app/lib/`。
 
-```bash
-flutter build apk
-./tool/prepare_web_assets.sh && flutter build web --wasm
-```
-
-### fork 说明
-
-下列组件均来自上游 并保留原 license（子模块远程见 `.gitmodules`）：
-
-| 包 | 上游 | 许可证 | 本地改动 |
-|---|---|---|---|
-| `moxxmpp` | codeberg.org/moxxy/moxxmpp | GPL-3.0（上游 MIT） | 移除私有 registry；Dart 3；并入 MAM；RFC 7395 / XEP-0156 |
-| `omemo_dart` | github.com/PapaTutuWawa/omemo_dart | MIT | 移除私有 registry；axolotl 路径 |
-| `moxxmpp/lib/src/util/result.dart` | codeberg.org/moxxy/moxlib | **GPL-3.0** | 并入 moxxmpp，见 `LICENSE` |
-
-## Architecture: MVVM + Riverpod
-
-贴近 Flutter 官方 MVVM（View + ViewModel），目录按 feature 组织：
-
-| 层 | 本仓库落点 | 职责 |
-|---|---|---|
-| **View** | `ui/<feature>/*_page.dart` 等 | 渲染、滚动、对话框；不写协议/DB |
-| **ViewModel** | 同目录 `*_viewmodel.dart`（Riverpod `Notifier`，按需） | UI 状态与命令 |
-| **读模型** | `state/providers.dart` | 跨页面 Stream/Future providers |
-| **Data** | `account/`、`persistence/`、`xmpp/`、`crypto/` | 经 `AccountHub` / `resolveChatKey` / providers 访问 |
-
-```
-ui/
-  theme.dart                       主题与色板
-  contact_avatar.dart              跨 feature 小组件
-  column_mode*.dart, …             宽屏双栏壳层
-  chat/
-    appearance.dart                会话外观与壁纸
-    emoji_data.dart                emoji 目录
-  chats/  login/  settings/  room/  …
-```
-
-类名：`ChatViewModel` + `ChatPage`。有状态/命令的 feature 才加 ViewModel；View 只绑回调与导航。
+- `account/` 管理账号启停、会话和数据库生命周期。`domain/` 定义跨协议数据与服务契约，`state/` 用 Riverpod 汇总账号、会话、未处理请求和消息流。
+- `protocols/xmpp/` 和 `protocols/matrix/` 从各自的 `session.dart` 接入。连接、联系人、历史、发送和协议专属加密在这里实现。协议特有的 Provider 放在 `state/xmpp/` 或 `state/matrix/`。
+- `persistence/` 管理全局偏好库和每账号的 Drift 库。Matrix SDK 通过 `protocols/matrix/store.dart` 写入同一账号库，消息只保留一份。`net/` 提供代理和连接工厂。
+- `ui/` 按功能组织。复杂页面由 ViewModel 协调状态和动作，简单组件直接消费 Provider。房间权限、设备验证等专属视图放在对应功能的协议子目录。文案在 `l10n/` 维护。
+- 排查跨账号问题时从 `ChatRef` 开始，检查本地账号 ID 和会话 ID 是否一起传递。详见[账号与协议适配](docs/14-accounts.md)。
 
 ## 常用命令
 
@@ -93,17 +36,52 @@ dart run build_runner build          # 生成 drift 代码（database.g.dart）
 dart format --output=none --set-exit-if-changed lib test integration_test tool
 dart analyze lib test integration_test tool
 flutter test                         # app/test/ 下的全部测试
+flutter run -d linux                 # 或换成 flutter devices 中的目标
+flutter gen-l10n                     # 修改 ARB 后更新本地化代码
+```
 
-# Flutter 构建前置（在 app/ 下，不依赖 scripts/）
-./tool/prepare_web_assets.sh            # 准备 Drift 和 vodozemac（仅 Web）
+### 格式化与打包
 
-# CI / 打包包装（在仓库根目录）
+在仓库根目录运行。格式化脚本会改写导入和 Dart 源文件。默认只处理主库，指定子模块时每次仅处理一个。
+
+```bash
+./scripts/format.sh
+./scripts/format.sh vendor/matrix-dart-sdk
+
 ./scripts/build_android.sh           # mipmap + flutter build apk
 ./scripts/build_ios.sh               # 1024 图标 + flutter build ios
 ./scripts/build_macos.sh             # 各档图标 + flutter build macos + 本机架构 DMG
 ./scripts/build_web.sh               # tool/prepare_web_assets + flutter build web --wasm
 ./scripts/build_appimage.sh          # Linux AppImage（需 GTK 3 等桌面依赖）
+./scripts/build_deb_rpm.sh           # Linux deb / rpm
+```
+
+```powershell
 .\scripts\build_windows.ps1          # Windows Inno Setup（需 VS C++ + Inno Setup 6）
+```
+
+### Linux 打包
+
+Linux 构建需要 Flutter 桌面工具链和 GStreamer 开发包。AppImage 使用系统的 GStreamer 插件播放语音。Debian / Ubuntu 用户可安装以下依赖。
+
+```bash
+sudo apt install clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev \
+  libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+
+./scripts/build_appimage.sh
+# → app/build/resonchat-<version>-x86_64.AppImage
+chmod +x app/build/resonchat-*-x86_64.AppImage
+./app/build/resonchat-*-x86_64.AppImage
+```
+
+Debian / RPM（同一 release bundle；打包工具会扫描链接库，命令行工具和播放插件依赖见 `scripts/linux_pkg_deps.sh`）：
+
+```bash
+sudo apt install dpkg-dev rpm
+./scripts/build_deb_rpm.sh          # 或 --skip-build 复用已有 bundle
+# → app/build/resonchat_<version>_x86_64.deb
+#   app/build/resonchat-<version>-1.x86_64.rpm
 ```
 
 ### 底层测试放在哪里
@@ -113,7 +91,7 @@ flutter test                         # app/test/ 下的全部测试
 | `vendor/moxxmpp/test` | TCP 字节流、XML 分片、连接、收发队列、IQ 应答和写失败清理 |
 | `vendor/moxxmpp/test/xeps` | 按 XEP 编号验证协议行为，包括流恢复、历史分页、消息副本、OMEMO 报文和回复标记 |
 | `vendor/omemo_dart/test` | 经典 OMEMO 的密钥、会话、设备快照、收件设备去重和加解密，不依赖 XMPP 连接 |
-| `app/test` | 轨道选择、设备信任与缓存、消息展示、持久化和账号生命周期 |
+| `app/test` | 双协议适配、设备信任、消息展示、持久化和账号生命周期 |
 | `app/integration_test` | 需要真实账号或服务端的互通验证，单独运行 |
 
 在负责该行为的包中保留回归测试。跨包测试检查交接结果，例如流恢复时比较首次发送和重发的 XML，算法测试则在加密库中验证密文能否解开。
@@ -124,6 +102,23 @@ flutter test                         # app/test/ 下的全部测试
 for package in omemo_dart moxxmpp; do
   (cd "vendor/$package" && dart pub get && dart test) || exit 1
 done
+```
+
+[应用测试目录](app/test/README.md)按行为划分。`flutter test` 不运行 `tool/` 或 `integration_test/` 下的测试。Matrix 模拟服务器测试需要先构建 vodozemac，见[冒烟测试步骤](docs/14-accounts.md#验证)。
+
+在 Linux 单独运行 `omemo_pq` 的 Dart 测试时，先按 [CI](.github/workflows/ci.yml) 构建并指定动态库。在仓库根目录执行以下命令。
+
+```bash
+(
+  set -e
+  cd vendor/pq-omemo-2/dart
+  dart pub get
+  host=$(rustc --print host-tuple)
+  cargo build --manifest-path rust/Cargo.toml --locked --release --target "$host" --target-dir rust/target
+  export OMEMO_PQ_LIBRARY="$PWD/rust/target/$host/release/libomemo_pq_frb.so"
+  test -s "$OMEMO_PQ_LIBRARY"
+  dart test
+)
 ```
 
 ### 发布（CD）
@@ -143,9 +138,11 @@ Web（`--wasm`）tar.gz，并挂到该 Release 的 Assets。iOS 不打：未签�
 `resonchat-<tag>-x86_64.dmg` /
 `resonchat-<tag>-wasm.tar.gz`。
 
+手动触发 `gh workflow run CD -f tag=0.0.4` 时，工作流构建所选分支的代码，将附件上传到指定 Release。排查补发产物时要核对构建运行对应的提交。
+
 本地单 ABI：`./scripts/build_android.sh --release --abi arm` 或 `--abi x86`。
 
-> 当前 release APK 仍用 debug 签名（`android/app/build.gradle.kts`）；上架
+> 当前 release APK 仍用 debug 签名（`app/android/app/build.gradle.kts`）；上架
 > 商店前需换成正式 keystore。
 
 ### opencode 自动化
@@ -176,10 +173,10 @@ runner 内本地 `commandcode-proxy` 经 `opencode.json` 的 `ccproxy` provider 
 
 | 平台 | 连接 | 物理存储 |
 |---|---|---|
-| 原生 | `database_connection_io.dart` → SQLCipher / SQLite 文件 | 本地文件 |
+| 原生 | `database_connection_io.dart` → SQLCipher 加密文件 | 本地文件 |
 | Web | `database_connection_web.dart` → `WasmDatabase.open` | OPFS，否则 IndexedDB |
 
-条件导入入口：`lib/persistence/database_connection.dart`（与 matrix-dart-sdk 的 box 切换同思路）。
+条件导入入口：`lib/persistence/database_connection.dart`。
 
 运行 `flutter pub get` 后，在仓库根目录执行 `./scripts/build_web.sh`。脚本按
 `app/pubspec.lock` 准备 Drift 的 `sqlite3.wasm`、`drift_worker.js`，以及
@@ -202,53 +199,18 @@ XMPP 传输同样条件导入（`lib/protocols/xmpp/connection/socket/xmpp_socke
 RFC 7395 framing / `WebSocketXmppSocket` 与 XEP-0156 在 `vendor/moxxmpp`（`rfcs/rfc_7395`、`xeps/xep_0156`），主库只做平台工厂。
 登录页「主机」可填 `wss://…` 覆盖自动发现；SOCKS5 UI 在 web 上隐藏。
 
-## 当前实现状态
+Matrix 原生连接使用应用注入的 HTTP 客户端，Web 使用浏览器网络栈。Web 站点需要允许访问目标 homeserver 的跨域请求。原生代理切换行为见[网络与代理](docs/14-accounts.md#网络与代理)。
 
-验证：`dart analyze lib test tool integration_test` 无告警 · `flutter test` 通过 ·
-`./scripts/build_android.sh` 成功 · `vendor/pq-omemo-2/dart` 的 `cargo test` / `dart test` 通过 ·
-与真实 Conversations 的互通验收通过（两次运行，见 `app/tool/m2_verify_conversations.sh`）。
-
-### 已踩过的坑（避免重蹈）
+## XMPP 调试注意事项
 
 | 坑 | 现象 | 正确做法 |
 |---|---|---|
-| `cryptography` 的 `SecretBox.concatenation()` | 返回「密文 **+ 零填充**」，不是线格式 | 用 `cipherText` 再显式拼 tag；解密用 `SecretBox.fromConcatenation` |
-| moxxmpp `OmemoManager.publishBundle` | 返回的 bool 是 `isType<PubSubError>()`，**true 表示失败** | 与 `PubSubManager.publish` 语义相反，别混用 |
-| SASL 机制 | 只注册 SCRAM-SHA-256 时，对端只提供 PLAIN/SHA-1 就完全登不上 | 按强度降级注册：sha256→sha512→sha1→PLAIN |
-| `OMEMOAuthenticatedMessage` | 不能手工拼 `message`+`mac` | 必须用 `writeToBuffer()` / `fromBuffer()` |
-| Double Ratchet 关联数据 | `IK_发起方 ‖ IK_接收方` 顺序反了不会报错，只是每条消息都解密失败 | 两侧顺序必须一致 |
-| ratchet 存储 key | 同一 ratchet 挂两个 key 会状态污染 | 每个远端设备只存一份，以 (对端jid, 对端id) 为 key |
-| `calloc.asTypedList()` | 返回的视图在 `free` 后仍被使用（use-after-free，不崩只静默出错） | 先 `Uint8List.fromList` 复制再释放 |
-| C 符号导出 | `-fvisibility=hidden` 下 `.so` 能加载但符号全找不到 | 导出函数加 `__attribute__((visibility("default")))` |
-| adb 输入法 | 中文 TTS IME 会吞掉 `@` 和 `.`，把 `xmpprev@jabber.fr` 变成「下面品牌Rev@就ABB而.」 | `adb shell ime disable` 禁用全部输入法后 `input text` 原样注入 |
-| XEP-0384 线格式 | 规范节点名 `urn:xmpp:omemo:2:*` 没有任何客户端实现；真实世界是 `eu.siacs.conversations.axolotl.*` | 出入站都同时支持两种方言（`lib/protocols/xmpp/encryption/omemo/defacto.dart`） |
-| Signal 公钥序列化 | 公钥是「1 字节类型前缀 0x05 + 32 字节密钥」= 33 字节；omemo_dart 用裸 32 字节 | 读时剥前缀、写时加前缀（`stripKeyTypeByte`/`addKeyTypeByte`） |
 | PubSub item id | 真实客户端把 bundle 挂在 `current` 上，moxxmpp 用设备号 | 取整节点，谁的 item 能解析就用谁 |
 | `ShouldEncrypt` 回调 | moxxmpp 对**每个**出站 stanza 都问一次「要不要加密」 | 只对 `message` 回答；否则能力解析会为每个 PubSub IQ 再发 IQ，形成无界级联把登录饿死 |
-| RFC 6121 版本控制 | 服务器无变更时回不含 `<query/>` 的 `<iq/>`，moxxmpp 转成**空**增量 | 联系人列表必须从本地缓存读，不能直接用 IQ 返回值 |
 
-| 里程碑 | 状态 | 要点 |
-|---|---|---|
-| M0 工程骨架 | 已完成 | 应用/包结构、fork 接线、CI、分析与测试全绿、Android debug APK 可构建 |
-| M1 通信基线 | 已完成 | 连接/SASL SCRAM-SHA-256、资源绑定、roster（drift 持久化 + RFC 6121 版本）、明文收发、XEP-0184 回执、XEP-0085 输入状态、XEP-0280 Carbons、**XEP-0313 MAM**（已从上游 `feat/mam` 并入）、drift 消息存储、最小 UI。剩余验证项：与真实服务端/客户端的双账号互发 |
-| M2 标准 OMEMO | 已完成 | **与真实 Conversations 2.20.4 互通验收通过**：我们加密的消息被第三方客户端解密并显示（唯一标记 + 抓第三方 view hierarchy 自动判定，见 `app/tool/m2_verify_conversations.sh`）。为此修掉 3 处「按规范实现但真实世界不认」的互不兼容：PEP 节点名、bundle 元素名、Signal 公钥类型字节 |
-| M3 PQ 内核 | 已完成 | PQXDH 到 Double Ratchet 接线完成；B 轨走 `omemo_pq`（Rust libsignal + ML-KEM/ML-DSA，flutter_rust_bridge；web 为 wasm32）；**双账号跨服务器真实互测通过**（conversations.im 与 jabber.fr，10/10 检查）；PQ bundle 已真实发布到服务器 |
-| M4 协商与发送策略 | 已完成 | `decideEncMode` / `CapabilityService` 给出最高可达轨道；发送由用户 Track + `TrackResolver` 判定（见 docs/10）。PEP 变更订阅：四个节点（两种方言 × 两轨）任一变化即失效缓存 |
-| M5 存储与保护 | 已完成 | OMEMO 设备密钥经 Keystore 封存落库；数据库用 SQLCipher 加密（口令在 Keystore，验收测试直接搜原始文件证明明文不外泄）。**密钥备份/恢复、「不保存明文」选项仍未做** |
-| M6 UI | 进行中 | 已按 docs/05 重做：MD3E 动态取色与组件形状、统一推入转场、CustomPainter 气泡带尾角、日期分隔、未读线、会话列表两行布局、滚动到底 FAB、输入栏（空输入变麦克风）、语音播放/迷你播放器、位置预览与瓦片设置、每日本地备份、共享媒体、状态消息、免打扰、字体/主题模式、双击回应/右滑回复、输入状态与全局未读徽标；平板适配继续 |
-| M7 发布 | 未开始 | — |
+## 验证工具
 
-## 关键待办（下一步优先级）
-
-1. **反向互通（Conversations 到本客户端）**：A 轨已改为完整 OMEMO 0.3.0/axolotl
-   （`omemo_dart` + `eu.siacs.conversations.axolotl` 消息路径）。出站曾通过
-   M2 验收；入站需两台真实设备补齐（conversations.im 非双向订阅会拒投递）。
-2. **密钥备份与恢复**：设备密钥目前只在本机 Keystore，换机即全部会话失效。
-3. **「不保存明文」选项**与消息删除：目前消息一律落库（虽已加密）。
-4. **UI 打磨**：见 docs/05，语音消息播放/迷你播放器、位置地图预览、MD3E 动态取色与统一页面转场已接；平板适配继续。
-5. **iOS**：尚未做。
-
-## 已完成的验证工具
+以下路径从仓库根目录计算。真实互通测试请使用专门的测试账号，避免在日志中暴露凭据。
 
 | 工具 | 用途 |
 |---|---|
@@ -256,9 +218,10 @@ RFC 7395 framing / `WebSocketXmppSocket` 与 XEP-0156 在 `vendor/moxxmpp`（`rf
 | `app/tool/m2_verify_conversations.sh <jid> <pass> <peer>` | **M2 验收**：发一条带唯一标记的加密消息，再抓第三方客户端的界面确认它解出来了 |
 | `app/tool/send_text.dart <jid> <pass> <peer> <text>` | 绕开本客户端的明文发送工具，用来判定「服务器不路由」还是「客户端处理错」 |
 | `app/tool/peek_pep.dart <jid> <pass> <peer>` | 直读对端 PEP 节点与自身 roster，并打印服务器原始 IQ 回复 |
-| `integration_test/a_track_interop_test.dart` | 两个独立客户端实例跨服务器交换真实 OMEMO 消息（可复现回归） |
-| `integration_test/m2_interop_test.dart` | 与真实客户端的能力协商全流程：读它的 bundle、判定轨道、发消息、等入站 |
+| `app/integration_test/a_track_interop_test.dart` | 两个独立客户端实例跨服务器交换真实 OMEMO 消息（可复现回归） |
+| `app/integration_test/m2_interop_test.dart` | 与真实客户端的能力协商全流程：读它的 bundle、判定轨道、发消息、等入站 |
 | `app/tool/interop_probe.dart <jid> <pass> [peer]` | A 轨 bundle 线格式与 PEP 发布校验 |
-| `flutter test integration_test/b_track_interop_test.dart --dart-define=RESONCHAT_A_JID=… …` | **B 轨双账号真实互测**：PQ 加解密 + PEP 能力发现 |
+| `app/integration_test/b_track_interop_test.dart` | **B 轨双账号真实互测**：PQ 加解密 + PEP 能力发现 |
 | `app/tool/prepare_web_assets.sh` | 准备 Drift、vodozemac 的 Web 运行资源 |
 | `app/tool/previews/` | 把 UI 渲染成 PNG 供设计评审 |
+| `app/tool/matrix_smoke_test.dart` | 模拟 Matrix 登录、同步、加密发送、回显解密和设备恢复 |

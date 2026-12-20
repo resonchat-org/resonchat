@@ -15,6 +15,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'package:resonchat/ui/home/count_badge.dart';
 import 'package:resonchat/ui/motion.dart';
 
 const double _barHeight = 62;
@@ -36,22 +37,7 @@ const _pill = RoundedSuperellipseBorder(
   borderRadius: BorderRadius.all(Radius.circular(1000)),
 );
 
-// MD3 Expressive spring specs: spatial bounce for the lens, critically
-// damped effects springs for hover/fade.
-final _settleSpring = Md3Motion.fastSpatialSpring;
-final _hoverSpring = Md3Motion.fastEffectsSpring;
-final _fadeSpring = Md3Motion.defaultEffectsSpring;
-
-/// The lens's box, measured from the start edge of the destination at 0.
-Rect _lensRect({
-  required double position,
-  required double extent,
-  required double height,
-}) {
-  return Rect.fromLTWH(position * extent, 0, extent, height);
-}
-
-/// A value that springs toward a target the finger may move every frame.
+/// Retargetable spring for the selection and mouse hover highlights.
 ///
 /// [AnimationController.animateWith] restarts its ticker, whose first frame
 /// reads no elapsed time, so retargeting it on every pointer move holds the
@@ -75,7 +61,19 @@ class _Spring extends ChangeNotifier implements ValueListenable<double> {
 
   double get velocity => _simulation?.dx(_now - _start) ?? 0;
 
+  bool _reduceMotion = false;
+
+  set reduceMotion(bool value) {
+    _reduceMotion = value;
+    if (value && _simulation != null) jumpTo(target);
+  }
+
   void springTo(double target, SpringDescription spring) {
+    if (this.target == target) return;
+    if (_reduceMotion) {
+      jumpTo(target);
+      return;
+    }
     _simulation = SpringSimulation(spring, _value, target, velocity);
     _target = target;
     if (_ticker.isActive) {
@@ -288,7 +286,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
   late final _Spring _hover = _Spring(this, 0);
   late final _Spring _hoverShow = _Spring(this, 0);
   late final Listenable _hoverMotion = Listenable.merge([_hover, _hoverShow]);
-  int? _pointer;
+  PointerDownEvent? _pointer;
   int? _pressedIndex;
   Offset? _cursor;
 
@@ -297,11 +295,20 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
   int get _selectedIndex => widget.selectedIndex.clamp(0, _lastIndex);
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _lens.reduceMotion = reduce;
+    _hover.reduceMotion = reduce;
+    _hoverShow.reduceMotion = reduce;
+  }
+
+  @override
   void didUpdateWidget(covariant FloatingNavigationBar oldWidget) {
     super.didUpdateWidget(oldWidget);
     final rest = _selectedIndex.toDouble();
     if (_pressedIndex == null && _lens.target != rest) {
-      _lens.springTo(rest, _settleSpring);
+      _lens.springTo(rest, Md3Motion.fastSpatialSpring);
     }
   }
 
@@ -334,9 +341,9 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
     if (_hoverShow.target == 0 && _hoverShow.value == 0) {
       _hover.jumpTo(target);
     } else {
-      _hover.springTo(target, _hoverSpring);
+      _hover.springTo(target, Md3Motion.fastEffectsSpring);
     }
-    _hoverShow.springTo(1, _fadeSpring);
+    _hoverShow.springTo(1, Md3Motion.defaultEffectsSpring);
   }
 
   void _handleHover(PointerHoverEvent event) {
@@ -351,24 +358,43 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
 
   void _handleExit(PointerExitEvent event) {
     _cursor = null;
-    _hoverShow.springTo(0, _fadeSpring);
+    _hoverShow.springTo(0, Md3Motion.defaultEffectsSpring);
   }
 
   void _handlePointerDown(PointerDownEvent event) {
     if (_pointer != null || event.buttons & kPrimaryButton == 0) {
       return;
     }
-    _pointer = event.pointer;
-    _hoverShow.springTo(0, _fadeSpring);
+    _pointer = event;
+    _hoverShow.springTo(0, Md3Motion.defaultEffectsSpring);
     _press(event.localPosition);
   }
 
+  void _handlePointerMove(PointerMoveEvent event) {
+    final down = _pointer;
+    if (down == null ||
+        event.pointer != down.pointer ||
+        _pressedIndex == null) {
+      return;
+    }
+    final distance = (event.position - down.position).distance;
+    if (distance >
+        computeHitSlop(event.kind, MediaQuery.gestureSettingsOf(context))) {
+      _release(commit: false);
+    }
+  }
+
   void _handlePointerEnd(PointerEvent event) {
-    if (event.pointer != _pointer) {
+    if (event.pointer != _pointer?.pointer) {
       return;
     }
     _pointer = null;
-    _release(commit: event is PointerUpEvent);
+    _release(
+      commit:
+          event is PointerUpEvent &&
+          widget.destinations.isNotEmpty &&
+          _indexAt(_positionAt(event.localPosition)) == _pressedIndex,
+    );
     if (_cursor != null) {
       _cursor = event.localPosition;
       _showHover();
@@ -381,7 +407,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
     }
     final index = _indexAt(_positionAt(localPosition));
     _pressedIndex = index;
-    _lens.springTo(index.toDouble(), _settleSpring);
+    _lens.springTo(index.toDouble(), Md3Motion.fastSpatialSpring);
   }
 
   void _release({required bool commit}) {
@@ -391,10 +417,9 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
     }
     _pressedIndex = null;
     if (!commit) {
-      _lens.springTo(_selectedIndex.toDouble(), _settleSpring);
+      _lens.springTo(_selectedIndex.toDouble(), Md3Motion.fastSpatialSpring);
       return;
     }
-    _lens.springTo(index.toDouble(), _settleSpring);
     if (index != widget.selectedIndex) {
       widget.onSelected(index);
     }
@@ -436,6 +461,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
         child: Listener(
           behavior: HitTestBehavior.opaque,
           onPointerDown: _handlePointerDown,
+          onPointerMove: _handlePointerMove,
           onPointerUp: _handlePointerEnd,
           onPointerCancel: _handlePointerEnd,
           child: MouseRegion(
@@ -560,12 +586,11 @@ class _Lens extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final rect = _lensRect(position: position, extent: extent, height: height);
     return PositionedDirectional(
-      start: rect.left,
-      top: rect.top,
-      width: rect.width,
-      height: rect.height,
+      start: position * extent,
+      top: 0,
+      width: extent,
+      height: height,
       child: DecoratedBox(
         decoration: ShapeDecoration(
           color: colorScheme.secondaryContainer,
@@ -615,70 +640,46 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final color = colorScheme.onSurfaceVariant;
-    final content = _LensTint(
-      lens: widget.lens,
-      index: widget.index,
-      color: colorScheme.primary,
-      textDirection: Directionality.of(context),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: _labelInset),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            SizedBox(
-              width: 32,
-              height: _iconSize,
-              child: Stack(
-                clipBehavior: Clip.none,
-                alignment: Alignment.center,
-                children: [
-                  Icon(widget.destination.icon, size: _iconSize, color: color),
-                  if (widget.destination.badge > 0)
-                    Positioned(
-                      top: -5,
-                      right: -4,
-                      child: Container(
-                        constraints: const BoxConstraints(minWidth: 16),
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        height: 16,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: colorScheme.error,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          widget.destination.badge > 99
-                              ? '99+'
-                              : '${widget.destination.badge}',
-                          style: TextStyle(
-                            color: colorScheme.onError,
-                            fontSize: 9.5,
-                            height: 1,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: _labelGap),
-            SizedBox(
-              height: widget.labelHeight,
-              child: Center(
-                child: Text(
-                  widget.destination.label,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: widget.labelStyle?.copyWith(color: color),
+    final count = widget.destination.badge;
+    final content = AnimatedBuilder(
+      animation: widget.lens,
+      builder: (context, _) {
+        final distance = (widget.lens.value - widget.index).abs();
+        final color = Color.lerp(
+          colorScheme.primary,
+          colorScheme.onSurfaceVariant,
+          distance.clamp(0.0, 1.0),
+        )!;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: _labelInset),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              CountBadge(
+                count: count,
+                child: Icon(
+                  widget.destination.icon,
+                  size: _iconSize,
+                  color: color,
                 ),
               ),
-            ),
-          ],
-        ),
-      ),
+              const SizedBox(height: _labelGap),
+              SizedBox(
+                height: widget.labelHeight,
+                child: Center(
+                  child: Text(
+                    widget.destination.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: widget.labelStyle?.copyWith(color: color),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
     return FocusableActionDetector(
       actions: _actions,
@@ -689,6 +690,7 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
         button: true,
         selected: widget.selected,
         label: widget.destination.label,
+        value: count > 0 ? count.toString() : null,
         excludeSemantics: true,
         onTap: widget.onActivate,
         child: DecoratedBox(
@@ -708,177 +710,5 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
         ),
       ),
     );
-  }
-}
-
-/// Paints what lies under the lens in [color] and the rest as it is, cut to
-/// the lens's own shape so a destination it passes over turns part by part.
-class _LensTint extends SingleChildRenderObjectWidget {
-  const _LensTint({
-    required this.lens,
-    required this.index,
-    required this.color,
-    required this.textDirection,
-    super.child,
-  });
-
-  final _Spring lens;
-  final int index;
-  final Color color;
-  final TextDirection textDirection;
-
-  @override
-  RenderObject createRenderObject(BuildContext context) {
-    return _RenderLensTint(lens, index, color, textDirection);
-  }
-
-  @override
-  void updateRenderObject(BuildContext context, _RenderLensTint renderObject) {
-    renderObject
-      ..lens = lens
-      ..index = index
-      ..color = color
-      ..textDirection = textDirection;
-  }
-}
-
-class _RenderLensTint extends RenderProxyBox {
-  _RenderLensTint(this._lens, this._index, this._color, this._textDirection);
-
-  final _outside = LayerHandle<ClipPathLayer>();
-  final _inside = LayerHandle<ClipPathLayer>();
-  final _tint = LayerHandle<ColorFilterLayer>();
-
-  _Spring _lens;
-  set lens(_Spring value) {
-    if (value == _lens) {
-      return;
-    }
-    if (attached) {
-      _lens.removeListener(markNeedsPaint);
-      value.addListener(markNeedsPaint);
-    }
-    _lens = value;
-    markNeedsPaint();
-  }
-
-  int _index;
-  set index(int value) {
-    if (value == _index) {
-      return;
-    }
-    _index = value;
-    markNeedsPaint();
-  }
-
-  Color _color;
-  set color(Color value) {
-    if (value == _color) {
-      return;
-    }
-    _color = value;
-    markNeedsPaint();
-  }
-
-  TextDirection _textDirection;
-  set textDirection(TextDirection value) {
-    if (value == _textDirection) {
-      return;
-    }
-    _textDirection = value;
-    markNeedsPaint();
-  }
-
-  @override
-  void attach(PipelineOwner owner) {
-    super.attach(owner);
-    _lens.addListener(markNeedsPaint);
-  }
-
-  @override
-  void detach() {
-    _lens.removeListener(markNeedsPaint);
-    super.detach();
-  }
-
-  @override
-  void dispose() {
-    _outside.layer = null;
-    _inside.layer = null;
-    _tint.layer = null;
-    super.dispose();
-  }
-
-  Rect get _lensBounds {
-    final rect = _lensRect(
-      position: _lens.value - _index,
-      extent: size.width,
-      height: size.height,
-    );
-    return _textDirection == TextDirection.ltr
-        ? rect
-        : Rect.fromLTRB(
-            size.width - rect.right,
-            rect.top,
-            size.width - rect.left,
-            rect.bottom,
-          );
-  }
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    if (child == null) {
-      return;
-    }
-    final bounds = Offset.zero & size;
-    final lensBounds = _lensBounds;
-    // Touching edges do not overlap, so a lens at rest on a neighbour leaves
-    // this destination unclipped.
-    if (!lensBounds.overlaps(bounds)) {
-      _outside.layer = null;
-      _inside.layer = null;
-      _tint.layer = null;
-      super.paint(context, offset);
-      return;
-    }
-    final reach = bounds.inflate(_labelInset);
-    final lens = _pill.getOuterPath(lensBounds);
-    _outside.layer = context.pushClipPath(
-      needsCompositing,
-      offset,
-      reach,
-      Path()
-        ..fillType = PathFillType.evenOdd
-        ..addRect(reach)
-        ..addPath(lens, Offset.zero),
-      super.paint,
-      oldLayer: _outside.layer,
-    );
-    _inside.layer = context.pushClipPath(
-      needsCompositing,
-      offset,
-      lensBounds,
-      lens,
-      (context, offset) => _paintTinted(context, offset, lensBounds),
-      oldLayer: _inside.layer,
-    );
-  }
-
-  void _paintTinted(PaintingContext context, Offset offset, Rect lensBounds) {
-    final filter = ColorFilter.mode(_color, BlendMode.srcIn);
-    if (needsCompositing) {
-      _tint.layer = context.pushColorFilter(
-        offset,
-        filter,
-        super.paint,
-        oldLayer: _tint.layer,
-      );
-      return;
-    }
-    _tint.layer = null;
-    final canvas = context.canvas
-      ..saveLayer(lensBounds.shift(offset), Paint()..colorFilter = filter);
-    super.paint(context, offset);
-    canvas.restore();
   }
 }

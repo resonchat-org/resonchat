@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:flutter/material.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:resonchat/ui/home/navigation_dock.dart';
@@ -32,7 +33,7 @@ void main() {
                     NavigationDockDestination(
                       icon: Icons.chat_bubble,
                       label: 'Chats',
-                      badge: 12,
+                      badge: 123,
                     ),
                     NavigationDockDestination(
                       icon: Icons.people,
@@ -49,9 +50,14 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(find.text('12'), findsOneWidget);
+    expect(find.text('99+'), findsOneWidget);
+    expect(tester.getSemantics(find.text('Chats')).value, '123');
     expect(find.text('Chats'), findsOneWidget);
     expect(find.byType(NavigationDock), findsOneWidget);
+    await tester.drag(find.text('Me'), const Offset(0, -120));
+    await tester.pumpAndSettle();
+    expect(selected, 0);
+
     await tester.tap(find.text('Contacts'));
     await tester.pumpAndSettle();
     expect(selected, 1);

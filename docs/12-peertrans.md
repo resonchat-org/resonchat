@@ -242,6 +242,8 @@ Namespace / feature: `urn:resonchat:peertrans:0`
 
 # Part 2 — ResonChat client notes (non-normative)
 
+This extension applies to XMPP. See [the parser](../app/lib/protocols/xmpp/chat/peertrans.dart) and [the merge logic](../app/lib/protocols/xmpp/chat/peertrans_apply.dart). The separate [pre-send translation setting](14-accounts.md) applies to both XMPP and Matrix.
+
 * Trust: everyone (default), or MUC owner/admin only.
 * Merge under the parent translation strip; no separate bubble.
 * Strip reply compatibility fallback before merge.

@@ -157,7 +157,7 @@
       "when": { "type": "String" }
     }
   },
-  "aboutBody": "ResonChat — 支持 XMPP 和 Matrix 的即时通讯客户端。\n采用 AGPL-3.0-or-later 许可。\n\n独立项目，与任何其他即时通讯产品均无关联、背书或派生关系。\n\n后量子轨道为自定义扩展，尚未经过独立审计。使用风险自负。",
+  "aboutBody": "ResonChat 支持同时使用 XMPP 和 Matrix 账号。\n采用 AGPL-3.0-or-later 许可。\n\nXMPP 的实验性 PQ-OMEMO 扩展尚未经过独立审计。",
   "jid": "XMPP 地址（JID）",
   "password": "密码",
   "protocolXmpp": "XMPP",

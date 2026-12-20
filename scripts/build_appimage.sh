@@ -8,7 +8,7 @@
 #   ./scripts/build_appimage.sh              # flutter build linux --release + pack
 #   ./scripts/build_appimage.sh --skip-build # pack an existing release bundle
 #
-# Requires: Flutter Linux desktop toolchain (clang, cmake, ninja, GTK 3, …).
+# Requires: Flutter Linux desktop toolchain (clang, cmake, ninja, GTK 3, GStreamer development files).
 # Downloads appimagetool into build/appimage-tools/ on first run.
 #
 # Output: app/build/resonchat-<version>-x86_64.AppImage

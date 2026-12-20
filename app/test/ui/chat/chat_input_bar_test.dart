@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // The composer mirrors Telegram's `ChatActivityEnterView` inside its floating
-// "input island" (docs/05 §3.1), so these lock the geometry both layers use:
+// "input island" (docs/05 §3.2), so these lock the geometry both layers use:
 // the 7dp/9dp card with 22dp corners, the 44dp slots, the 29dp smiley on its
 // 42×38 tile, the microphone of the empty right-hand slot, and the 38dp send
 // circle.

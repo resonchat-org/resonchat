@@ -1,6 +1,6 @@
 # 15 — 全界面 Expressive 重构长期目标
 
-目标：把 ResonChat 的**每个界面**统一到本次登录/注册页确立的 MD3 Expressive 视觉与动效标准，不再保留“临时骨架”观感。
+这份清单记录界面改造目标。实现入口为 [expressive.dart](../app/lib/ui/expressive.dart)、[motion.dart](../app/lib/ui/motion.dart) 和 [theme.dart](../app/lib/ui/theme.dart)。页面职责与双协议验收见[界面规范](05-ui.md)。
 
 ## 统一标准
 
@@ -8,7 +8,7 @@
 - 容器：`ExpressiveCard` / `ExpressiveGroup`（22–28dp 圆角、surfaceContainerLow、细描边、轻阴影）。
 - 行：`ExpressiveTile` / `ExpressiveIconBadge`，全局 ListTileTheme 圆角 + 统一字重/次级文字色。
 - 输入：全局 filled 圆角 16dp，聚焦主题色描边；登录/注册使用 `authInputDecoration`。
-- 动效：全部迁移到 **MD3 Expressive 弹簧物理**（`Md3Motion`：空间弹簧 stiffness 800/380/200、阻尼 0.6/0.8；效果弹簧 3800/1600/800、阻尼 1.0），`ExpressiveEntrance` 空间+效果双曲线、`PressScale` fast spatial、页面转场 default spatial 500ms / 返回 350ms、Dock 使用原生 `SpringDescription`，尊重减少动画。
+- 动效：全部迁移到 **MD3 Expressive 弹簧物理**（`Md3Motion`：空间弹簧 stiffness 800/380/200、阻尼 0.6/0.8；效果弹簧 3800/1600/800、阻尼 1.0），`ExpressiveEntrance` 空间+效果双曲线、页面转场 default spatial 500ms / 返回 350ms、Dock 使用原生 `SpringDescription`，尊重减少动画。
 - 空状态：`ExpressiveEmptyState`（主题色圆形图标 + 标题/副标题）。
 
 ## 进度
@@ -28,3 +28,4 @@
 - [ ] 会话页顶栏、输入栏、菜单、面板细节统一
 - [ ] 所有弹窗、底部面板、选择器统一 Expressive 样式
 - [ ] 逐页截图验收（Linux 桌面版）并修正溢出/对比度
+- [ ] 对照验收 XMPP 与 Matrix 的登录、注册、账号资料、待处理请求和房间成员页，单独检查 Matrix Space 与设备验证布局。

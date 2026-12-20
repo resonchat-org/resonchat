@@ -11,24 +11,39 @@ English | [中文](README.zh.md)
 
 </div>
 
-A Flutter XMPP client that implements **post-quantum encryption isomorphic to OMEMO** — X25519 + ML-KEM-1024 — with **no server changes and no new XEP**, while staying **interoperable with standard OMEMO clients**. The UI is ResonChat's own; the composer is ported from Telegram for Android. Android first.
+ResonChat is a Flutter chat client for **XMPP and Matrix**. Keep accounts on both networks online and follow direct and group conversations in one inbox. Each conversation uses its own account. ResonChat does not bridge the two networks.
+
+**Developer preview** builds may introduce incompatible changes to local data. The experimental PQ-OMEMO extension for XMPP has not been independently audited. Avoid using it for highly sensitive conversations.
 
 > [!CAUTION]
-> **DO NOT log in to anti-spam servers such as conversations.im.** ResonChat is still in development and is sometimes **misclassified as spam** by those hosts. The cause is **not fixed** yet — signing in can get your account **banned**.
+> **Avoid signing in to XMPP servers with anti-spam filters such as conversations.im.** Some servers misclassify traffic from preview builds as spam and may ban your account.
 
-## Developer preview
+## Features
 
-ResonChat is early and iterating quickly. **M0–M5 are complete, M6 is in progress and M7 has not started. THERE WILL BE COMPATIBILITY-BREAKING CHANGES.**
-
-The encryption is a custom post-quantum extension to OMEMO and has **not been audited by a third party**. Do not rely on it for high-sensitivity use, and do not claim that it is secure.
+- **Messaging** · Search messages, save drafts, reply, forward, follow threads and share photos, files and voice messages.
+- **People and groups** · Find group chats in bookmarks, review invitations and verification requests together, and manage members using each network’s permissions.
+- **XMPP** · Use rosters, MUC group chats, MAM history sync, Conversations-compatible OMEMO and experimental PQ-OMEMO with compatible devices.
+- **Matrix** · Use encrypted rooms, verify devices, recover keys, browse public rooms, review join requests and organize rooms into Spaces.
+- **Automation and networking** · Set up automatic replies for direct chats, enable translation per conversation or configure a shared SOCKS5 proxy on native platforms.
 
 ## Install
 
-Android builds are attached to the [GitHub Releases](https://github.com/resonchat-org/resonchat/releases) page. [Obtainium](https://github.com/ImranR98/Obtainium) installs straight from there and keeps the app updated:
+Choose an asset from [GitHub Releases](https://github.com/resonchat-org/resonchat/releases).
+
+- **Android** · Choose the arm64 or x86_64 APK for your device, or use Obtainium below.
+- **Linux x86_64** · Install the `.deb` or `.rpm` package, or make the AppImage executable and run it. The AppImage uses system GStreamer plugins for voice playback.
+- **Windows x86_64** · Run the `*-setup.exe` installer.
+- **macOS** · Choose arm64 for Apple silicon or x86_64 for Intel. The app in the DMG is unsigned.
+- **Web** · Extract `*-wasm.tar.gz` to an HTTPS static site, keeping the directory structure intact.
+- **iOS** · Build from source with Xcode. Releases do not include an iOS package.
+
+### Android updates
+
+[Obtainium](https://github.com/ImranR98/Obtainium) can install ResonChat from GitHub Releases and check for updates.
 
 [![Get it on Obtainium](https://img.shields.io/badge/Get_it_on-Obtainium-3DDC84?logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.resonchat.resonchat%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fresonchat-org%2Fresonchat%22%2C%22author%22%3A%22resonchat-org%22%2C%22name%22%3A%22ResonChat%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22autoApkFilterByArch%5C%22%3Atrue%7D%22%7D)
 
-The link carries the whole configuration, so no directory listing is involved: it adds ResonChat following the **newest release including pre-releases** (the developer previews below), and lets Obtainium pick the `arm64` or `x86_64` APK for the device automatically.
+This configuration includes pre-releases. Obtainium selects the APK for your device automatically.
 
 <details>
 <summary>The config the link adds, and how to add it by hand</summary>
@@ -41,54 +56,25 @@ Adding `https://github.com/resonchat-org/resonchat` as an Obtainium source by ha
 
 </details>
 
-Every release so far is a **developer preview** signed with the debug keystore. If you have a locally built APK installed, uninstall it first — a locally built APK and a release APK share the package name (`org.resonchat.resonchat`) but not the signing key, so Android will refuse to replace one with the other.
+Preview APKs use debug signing keys. Android rejects updates signed with a different key. **Uninstalling deletes local data.** Check that you can recover the keys and history you need first.
 
-## Features
+## Get started
 
-| Feature | Status | Notes |
-|---|---|---|
-| Dual-track end-to-end encryption (A track) | Done | Standard OMEMO (XEP-0384), interoperable with Conversations / Moxxy / Dino. Verified end to end against a real Conversations 2.20.4 |
-| Dual-track end-to-end encryption (B track) | Done | PQ-OMEMO (X25519 + ML-KEM-1024 hybrid, PQXDH + SPQR). Sent when the user picks O2 and the peer's devices are reachable. Cross-tested between two accounts on different servers |
-| Track selection (O2 / OM / NO) | Done | The user's choice plus a `TrackResolver` feasibility decision — see [docs/10](docs/10-track-selection.md) |
-| Zero server changes / zero new XEPs | Done | Reuses existing standards (PEP, EME, …) |
-| Encrypted database at rest | Done | SQLCipher, with the key protected by the Android Keystore |
-| Standard protocol extensions | Done | MAM (XEP-0313) history sync, delivery receipts (XEP-0184), chat states (XEP-0085), carbons (XEP-0280) |
-| Platform support | Partial | Android (arm64-v8a / x86_64, `pqcrypto` + native `libsignal`); Web (Dart→Wasm + Drift WASM + WebSocket); Linux AppImage / deb / rpm; Windows installer; iOS not started |
-| UI | In progress | MD3E dynamic palette and expressive shapes, Telegram-style composer/bubbles/transitions, voice playback + mini player, image viewer, location map previews, shared media browser, swipe reply/double-tap reactions, typing indicators, theme mode and text size. Tablet layout continues |
+1. Choose a protocol and enter your full XMPP JID (`alice@example.org`) or Matrix user ID (`@alice:example.org`). You can usually leave the host blank. Choose **Create account** if your server allows registration.
+2. Start a direct chat from contacts or join a room by address. Add and enable another account in the account list to use both at once.
+3. Check encryption in conversation details. On a new Matrix device, use the account page to verify the device and restore an existing key backup. For XMPP, check which encryption methods the other devices support.
 
-## Status
+Pre-send translation is off by default. If you choose an online engine, the translation service receives the original text before encryption.
 
-**M0–M5 are complete, M6 is in progress and M7 has not started.**
+## Development
 
-| Milestone | Status | Highlights |
-|---|---|---|
-| M0 Project skeleton | Done | Monorepo skeleton, upstream forks wired in, CI, drift storage, PQXDH and dual-track codecs, a buildable Android debug APK |
-| M1 Communication baseline | Done | SASL SCRAM-SHA-256, resource binding, roster (RFC 6121 versioning), plaintext send/receive, MAM history sync, carbons, message storage |
-| M2 Standard OMEMO | Done | **Interoperability accepted against a real Conversations 2.20.4** (messages we encrypt are decrypted and shown by a third-party client) |
-| M3 PQ core | Done | ML-KEM / PQXDH / SPQR through native `libsignal`; pure-Dart `pqcrypto` for ML-DSA-87 and SHA3-512; **cross-tested between two accounts on different servers** (conversations.im and jabber.fr); the PQ bundle is really published to the server |
-| M4 Negotiation and send policy | Done | Capability service, user track choice and `TrackResolver` (docs/10); PEP changes invalidate the cache |
-| M5 Storage and protection | Done | OMEMO device keys sealed through the Keystore, SQLCipher-encrypted database, a chat-history backup format. **Key backup/restore and a "never store plaintext" option are not done** |
-| M6 UI | In progress | Per [docs/05](docs/05-ui.md) |
-| M7 Release | Not started | — |
-
-CI runs `dart analyze` and the full `flutter test` suite on every push, and compiles Linux and Web together as a smoke check.
-
-**Known limitations and unfinished work** (the complete list is in [`README.dev.md`](README.dev.md)):
-
-- Reverse interoperability (Conversations → this client) is not verified yet; the acceptance environment refuses delivery to non-mutually-subscribed devices, so two real devices are still needed
-- Device keys live only in the local Keystore, so **switching devices invalidates every session** (no backup or restore)
-- iOS is not started; Android is only built for arm64-v8a / x86_64
-- Messages are always stored (encrypted), with no "don't store plaintext" option
-- The encryption protocol has **not been audited by a third party**
-
-## Building
-
-The app uses path dependencies from [Git submodules](.gitmodules). Clone them with the repository.
+Install the [platform prerequisites](README.dev.md#首次准备) and clone the repository with its submodules.
 
 ### Requirements
 
-- [Flutter](https://docs.flutter.dev/get-started/install) stable (Dart 3.13+, matching [`README.dev.md`](README.dev.md))
+- [Flutter](https://docs.flutter.dev/get-started/install) stable (Dart 3.13.4+, matching [`README.dev.md`](README.dev.md))
 - Android: JDK 21 and the Android SDK (needed to run or package an APK)
+- Rust via rustup and `protoc`. For Android or Web, run `./scripts/setup_rust.sh --android all` or `./scripts/setup_rust.sh --web` respectively.
 
 ### 1. Clone the repository and its submodules
 
@@ -107,98 +93,14 @@ dart run build_runner build   # generates drift: database.g.dart, …
 flutter run                   # with a device or emulator attached
 ```
 
-Debug APK, from the repository root:
+## Further reading
 
-```bash
-./scripts/build_android.sh
-```
+Most developer documentation is in Chinese.
 
-Linux AppImage (x86_64 / aarch64; needs the Flutter Linux desktop dependencies installed — clang, cmake, ninja, GTK 3, libsecret, …):
+- [Development guide](README.dev.md) · Toolchains, testing, packaging and releases
+- [Architecture](docs/01-overview.md) · [Accounts, proxies and Matrix verification](docs/14-accounts.md) · [XMPP encryption choices](docs/10-track-selection.md)
+- [Design documents](docs/README.md) · [Known limitations](docs/08-risks-open-questions.md)
 
-```bash
-./scripts/build_appimage.sh
-# → app/build/resonchat-<version>-x86_64.AppImage
-chmod +x app/build/resonchat-*-x86_64.AppImage
-./app/build/resonchat-*-x86_64.AppImage
-```
+## License
 
-Debian / RPM (the same release bundle; library dependencies are inferred by the packaging tools, CLI dependencies are listed in `scripts/linux_pkg_deps.sh`):
-
-```bash
-./scripts/build_deb_rpm.sh          # or --skip-build to reuse an existing bundle
-# → app/build/resonchat_<version>_x86_64.deb
-#   app/build/resonchat-<version>-1.x86_64.rpm
-```
-
-Windows installer, from PowerShell (`scripts/build_windows.ps1`):
-
-```powershell
-./scripts/build_windows.ps1
-# → app/build/windows/installer/resonchat-<version>-x86_64-setup.exe
-```
-
-Web (Drift `sqlite3.wasm` + Dart→Wasm; output in `app/build/web/`):
-
-```bash
-./scripts/build_web.sh
-# release tarball: resonchat-<tag>-wasm.tar.gz (CD tars up app/build/web)
-```
-
-The `omemo_pq` build hook compiles the Rust library locally. Install Rust and `protoc` for native builds and `wasm-pack` for web builds.
-
-A fuller toolchain list, plus the analysis and test commands, is in [`README.dev.md`](README.dev.md) (Chinese).
-
-## Development
-
-Local setup, analysis and tests: [`README.dev.md`](README.dev.md) (Chinese).
-
-## Documentation
-
-The full design documentation lives in [`docs/`](docs/README.md) (Chinese):
-
-| Document | Contents |
-|---|---|
-| [Overview and key decisions](docs/01-overview.md) | Goals, constraints, ADRs, architecture |
-| [Protocol specification](docs/02-protocol-pqomemo.md) | Dual-track OMEMO, PQXDH, message format |
-| [XMPP integration](docs/03-xmpp-integration.md) | PEP nodes, send and receive flows |
-| [Cryptography](docs/04-crypto-android.md) | pqcrypto / libsignal, key storage |
-| [UI specification](docs/05-ui.md) | Layout, components, ported composer |
-| [Milestones](docs/06-android-milestones.md) | M0–M7 |
-| [Compliance](docs/07-licensing-compliance.md) | Licenses and trademarks |
-| [Risks](docs/08-risks-open-questions.md) | Risks and open questions |
-| [Briar lessons](docs/09-briar-lessons.md) | Trust UX, power-saving design |
-| [Track selection](docs/10-track-selection.md) | User choice, feasibility, label consistency |
-
-## Third-party code
-
-This project is released under AGPL-3.0-or-later and contains the following third-party code. The full matrix is in [`docs/07-licensing-compliance.md`](docs/07-licensing-compliance.md).
-
-### Upstream forks in the repository (`vendor/`, Git submodules)
-
-| Path | Upstream | License | Local changes |
-|---|---|---|---|
-| `vendor/moxxmpp` | [codeberg.org/moxxy/moxxmpp](https://codeberg.org/moxxy/moxxmpp) | GPL-3.0 (upstream MIT) | Removed the private registry; Dart 3; MAM; RFC 7395 / XEP-0156 |
-| `vendor/omemo_dart` | [github.com/PapaTutuWawa/omemo_dart](https://github.com/PapaTutuWawa/omemo_dart) | MIT | Removed the private registry; axolotl path |
-| `vendor/pq-omemo-2` | [monocles/pq-omemo-2](https://codeberg.org/monocles/pq-omemo-2) | **AGPL-3.0-only** | Dart bindings and Rust build hook for PQ-OMEMO2 |
-| `vendor/moxxmpp/lib/src/util/result.dart` | [codeberg.org/moxxy/moxlib](https://codeberg.org/moxxy/moxlib) | **GPL-3.0** | Bundled in moxxmpp, see `LICENSE` |
-
-### UI design reference
-
-The interface under `app/lib/ui/` is ResonChat's own design. Specific components — notably the composer — are ported from Telegram for Android (GPL-2.0-or-later). Files ported from Telegram keep their original copyright notices and NOTICE, and note the source and date of modification prominently. **This project is not an official Telegram client and is not affiliated with Telegram**; the Telegram name and logo are trademarks of their respective owners.
-
-### Runtime dependencies (obtained through package managers, not in this repository)
-
-| Dependency | License |
-|---|---|
-| `cryptography` (Dart) | Apache-2.0 |
-| `libsignal_protocol_dart` | GPL-3.0 |
-| drift | MIT |
-| SQLCipher | BSD-style (includes OpenSSL) |
-| flutter_secure_storage | BSD-3-Clause |
-| riverpod / flutter_riverpod | MIT |
-
-> Our own source files all carry an `SPDX-License-Identifier: AGPL-3.0-or-later` header.
-
-## Disclaimer
-
-The encryption protocol is a custom post-quantum extension to OMEMO and **has not been audited by a third party**. Until an independent audit is done, do not use it for high-sensitivity material and do not claim that it is secure.
+ResonChat’s own code is licensed under [AGPL-3.0-or-later](LICENSE). See the [submodule guide](vendor/README.md) and [third-party notices](docs/07-licensing-compliance.md) for dependency sources and licenses.

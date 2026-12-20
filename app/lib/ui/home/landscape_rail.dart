@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui/home/count_badge.dart';
 import 'package:resonchat/ui/home/desktop_surface.dart';
 import 'package:resonchat/ui/home/shell_actions.dart';
 import 'package:resonchat/ui/theme.dart';
@@ -107,13 +108,8 @@ class LandscapeNavRail extends ConsumerWidget {
     final tg = context.appColors;
     final tab = ref.watch(homeTabIndexProvider);
     final unread = ref.watch(totalUnreadProvider);
-    Widget chatsIcon(IconData icon) => Badge(
-      isLabelVisible: unread > 0,
-      backgroundColor: tg.danger,
-      textColor: Colors.white,
-      label: Text(unread > 99 ? '99+' : '$unread'),
-      child: Icon(icon),
-    );
+    Widget chatsIcon(IconData icon) =>
+        CountBadge(count: unread, child: Icon(icon));
     return NavigationRail(
       selectedIndex: tab,
       onDestinationSelected: onSelectTab,
@@ -128,6 +124,7 @@ class LandscapeNavRail extends ConsumerWidget {
       unselectedLabelTextStyle: context.appText.helper.copyWith(
         color: tg.textPrimary,
       ),
+      scrollable: true,
       trailingAtBottom: true,
       trailing: Padding(
         // Same 9dp the chat composer keeps under its island.

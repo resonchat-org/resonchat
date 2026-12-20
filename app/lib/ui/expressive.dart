@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Shared MD3 Expressive building blocks used across every screen: tonal
-// backdrop, rounded group cards, icon badges, press-scale feedback, staggered
+// backdrop, rounded group cards, icon badges, staggered
 // entrances and consistent empty states.
 
 import 'package:flutter/material.dart';
@@ -21,10 +21,7 @@ class ExpressiveBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Theme.of(context).colorScheme.surface,
-      child: child,
-    );
+    return Material(color: Theme.of(context).colorScheme.surface, child: child);
   }
 }
 
@@ -233,50 +230,6 @@ class ExpressiveIconBadge extends StatelessWidget {
   }
 }
 
-/// Tactile press-scale wrapper for cards and buttons.
-class PressScale extends StatefulWidget {
-  const PressScale({
-    super.key,
-    required this.child,
-    this.onTap,
-    this.onLongPress,
-    this.scale = 0.975,
-  });
-
-  final Widget child;
-  final VoidCallback? onTap;
-  final VoidCallback? onLongPress;
-  final double scale;
-
-  @override
-  State<PressScale> createState() => _PressScaleState();
-}
-
-class _PressScaleState extends State<PressScale> {
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final duration = reduce ? Duration.zero : Md3Motion.fastSpatialDuration;
-    final active = widget.onTap != null || widget.onLongPress != null;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.onTap,
-      onLongPress: widget.onLongPress,
-      onTapDown: active ? (_) => setState(() => _pressed = true) : null,
-      onTapUp: active ? (_) => setState(() => _pressed = false) : null,
-      onTapCancel: active ? () => setState(() => _pressed = false) : null,
-      child: AnimatedScale(
-        scale: _pressed ? widget.scale : 1,
-        duration: duration,
-        curve: kMotionExpressive,
-        child: widget.child,
-      ),
-    );
-  }
-}
-
 /// One-shot fade + rise used to stagger list content on first build.
 class ExpressiveEntrance extends StatefulWidget {
   const ExpressiveEntrance({
@@ -302,16 +255,13 @@ class _ExpressiveEntranceState extends State<ExpressiveEntrance>
         Md3Motion.defaultSpatialDuration +
         Duration(milliseconds: 45 * widget.index.clamp(0, 5)),
   );
-  bool _started = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_started) return;
-    _started = true;
     if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
-      _controller.value = 1;
-    } else {
+      if (!_controller.isCompleted) _controller.value = 1;
+    } else if (_controller.isDismissed) {
       _controller.forward();
     }
   }
@@ -360,7 +310,8 @@ class ExpressiveEmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
+        primary: false,
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,

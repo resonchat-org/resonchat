@@ -157,7 +157,7 @@
       "when": { "type": "String" }
     }
   },
-  "aboutBody": "ResonChat — a messaging client for XMPP and Matrix.\nLicensed AGPL-3.0-or-later.\n\nIndependent project. Not affiliated with, endorsed by, or derived from any other messaging product.\n\nThe post-quantum track is a custom extension and has not been independently audited. Use at your own risk.",
+  "aboutBody": "ResonChat supports XMPP and Matrix accounts side by side.\nLicensed under AGPL-3.0-or-later.\n\nThe experimental PQ-OMEMO extension for XMPP has not been independently audited.",
   "jid": "XMPP address (JID)",
   "password": "Password",
   "protocolXmpp": "XMPP",

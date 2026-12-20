@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Composer bar, translated from Telegram for Android's
-// `ChatActivityEnterView` (GPL-2.0-or-later); see docs/05 §3.1.
+// `ChatActivityEnterView` (GPL-2.0-or-later); see docs/05 §3.2.
 //
 // The bar is Telegram's floating "input island" — a 22dp rounded card that
 // sits 7dp in from the screen edges and 9dp above the system inset, filled
@@ -31,9 +31,7 @@
 //   * far right: the reference keeps its own control in the 44dp column — the
 //     mic while the field is empty and the paper plane once it has text, which
 //     is a 38dp `chat_messagePanelSend` circle inset 3dp (`:3230`-`:3258`,
-//     `:10609`). Stock Telegram's empty state shows the chat's menu button as
-//     a ⋮ there instead, and that is the picture we are matching: with no text
-//     the slot is a plain ⋮ (no circle), with text it is the send circle;
+//     `:10609`).
 //   * the card is rounded and holds no divider line — the separation from the
 //     transcript comes from the blur and the card's own shadow
 //     (`ChatInputViewsContainer.java:79`-`:88`);
@@ -45,8 +43,7 @@
 //     min(35% of the width, 140dp) (`:731`, `:3188`), ~126dp on a phone, which
 //     reads sluggish, so [cancelSlide] is a fixed 64dp.
 //
-// Branding stays ours (docs/05 §6): the accent is the app theme's, not
-// stock Telegram blue, and the glyphs are Material icons.
+// The accent comes from the app theme and the glyphs are Material icons.
 
 import 'dart:async';
 
@@ -124,7 +121,7 @@ class _EnterView {
 
 /// Bottom input bar: smiley, text, paperclip, and send-or-mic — or the
 /// recording row while the mic is held (Telegram `ChatActivityEnterView`,
-/// docs/05 §4.2).
+/// docs/05 §3.2).
 class ChatInputBar extends ConsumerStatefulWidget {
   const ChatInputBar({
     super.key,

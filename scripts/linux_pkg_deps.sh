@@ -8,9 +8,9 @@
 #   Debian: dpkg-shlibdeps
 #   RPM:    rpmbuild AutoReq (with private Flutter libs excluded from the scan)
 #
-# This file lists CLI binaries started via Process.run / Process.start — they
-# never appear in ELF NEEDED and are easy to miss.
-#
+# Command-line tools and dynamically loaded GStreamer elements are invisible
+# to ELF scanners. audioplayers uses playbin (base), audiopanorama,
+# autoaudiosink and the MP4 demuxer (good). Native voice notes use AAC (libav).
 # Evidence (app + plugins, Linux desktop; deb/rpm declare PipeWire only):
 #   wpctl     — lib/platform/voice_mic_check_io.dart (wireplumber)
 #   pw-record — record_linux via linux/packaging/parecord-shim.sh
@@ -19,11 +19,11 @@
 #
 # AppImage may fall back to host PulseAudio (pactl / real parecord); that is
 # not a deb/rpm Depends.
-#
-# See also: linux_runtime_deps.md
 
-# --- Command-line tools (NOT linked; must be declared explicitly) ---
-DEBIAN_CLI=(
+DEBIAN_RUNTIME=(
+  gstreamer1.0-plugins-base
+  gstreamer1.0-plugins-good
+  gstreamer1.0-libav
   pipewire-bin # /usr/bin/pw-record (pulled by pipewire; explicit for clarity)
   wireplumber  # /usr/bin/wpctl
   ffmpeg       # /usr/bin/ffmpeg
@@ -32,7 +32,10 @@ DEBIAN_CLI=(
 
 # ffmpeg-free is in Fedora; rpmfusion's ffmpeg also satisfies the binary.
 # Fedora: pw-* live in pipewire-utils; wpctl in wireplumber.
-RPM_CLI=(
+RPM_RUNTIME=(
+  gstreamer1-plugins-base
+  gstreamer1-plugins-good
+  gstreamer1-plugin-libav
   pipewire-utils
   wireplumber
   '(ffmpeg-free or ffmpeg)'
@@ -52,9 +55,9 @@ RPM_RECOMMENDS=(
   google-noto-color-emoji-fonts
 )
 
-debian_cli_csv() {
+debian_runtime_csv() {
   local IFS=', '
-  echo "${DEBIAN_CLI[*]}"
+  echo "${DEBIAN_RUNTIME[*]}"
 }
 
 debian_recommends_csv() {
@@ -62,10 +65,10 @@ debian_recommends_csv() {
   echo "${DEBIAN_RECOMMENDS[*]}"
 }
 
-# Manual Requires only (CLI). Linked libs come from AutoReq.
+# Linked libraries come from AutoReq.
 rpm_manual_requires_lines() {
   local p
-  for p in "${RPM_CLI[@]}"; do
+  for p in "${RPM_RUNTIME[@]}"; do
     printf 'Requires: %s\n' "$p"
   done
   for p in "${RPM_RECOMMENDS[@]}"; do

@@ -17,8 +17,8 @@ import 'package:resonchat/ui/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui/avatar/contact_avatar.dart';
 import 'package:resonchat/ui/dialog_cell.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
-import 'package:resonchat/ui/theme.dart';
 import 'package:resonchat/ui/motion.dart';
+import 'package:resonchat/ui/theme.dart';
 
 class GroupsBookmarksPage extends ConsumerStatefulWidget {
   const GroupsBookmarksPage({super.key, this.initialAccountId});

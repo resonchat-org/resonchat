@@ -5,10 +5,7 @@
 //
 // Layout and interaction conventions are translated from Telegram for
 // Android (GPL-2.0-or-later); the colour values below are our own
-// sampling. Branding is deliberately distinct (docs/05 §6): no Telegram
-// name, logo, or paper-plane glyph is used, and the accent hue is
-// shifted away from stock Telegram blue so the apps are not
-// confusable.
+// sampling.
 
 import 'package:flutter/material.dart';
 
@@ -72,9 +69,7 @@ class AppColors extends ThemeExtension<AppColors> {
   /// `ThemeColors.java` `defaultColors` map (`key_chat_inBubble`
   /// #ffffff, `key_chat_outBubble` #efffde, `key_chat_inTimeText`
   /// #a1aab3, `key_chat_outTimeText` #70b15c, `key_chat_messagePanelHint`
-  /// #a4acb3, `key_chat_messagePanelSend` #62b0eb). The accent is
-  /// intentionally *not* stock Telegram blue so the apps are not
-  /// confusable (docs/05 §6).
+  /// #a4acb3, `key_chat_messagePanelSend` #62b0eb).
   const AppColors.light()
     : barBackground = const Color(0xFF517DA2),
       pageBackground = const Color(0xFFFFFFFF),

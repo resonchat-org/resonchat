@@ -1,6 +1,8 @@
 # 03 — XMPP 集成层
 
-基础库：**moxxmpp**（本地 GPL-3.0，上游 MIT，git 子模块 `vendor/moxxmpp`，path 依赖 `vendor/moxxmpp`）。
+应用入口为 [XMPP 会话](../app/lib/protocols/xmpp/session.dart)。账号启停、代理和 Matrix 网络配置见[账号文档](14-accounts.md)。
+
+基础库为**moxxmpp**（本地 GPL-3.0，上游 MIT，git 子模块 `vendor/moxxmpp`，path 依赖 `vendor/moxxmpp`）。
 
 ## 1. 依赖能力（moxxmpp 已具备）
 
@@ -25,7 +27,7 @@
 
 B 轨 `urn:monocles:omemo-pq:1` 还不是 XEP，stanza / PEP XML 留在应用里（`lib/protocols/xmpp/encryption/pq_omemo/` 的 codec）。等 PQ OMEMO2 成为 XEP 后再迁进 moxxmpp。元素里的 `header`/`keys`/`key` 和 `spk`/`ik`/`prekeys` 外形接近 XEP-0384 0.9.1，但 xmlns 不是 `urn:xmpp:omemo:2`，经典公钥是 32 字节裸钥，并且同一元素里还有强制的 `<commit>` 与 `kem-*` / `pq-ik` / `pq-sig` / `ik-sig`。拆出半个解析器对不齐 moxxmpp 里现有的 0.9.1 / axolotl helper，所以整段 XML 先留在应用。moxxmpp 只认这个 xmlns，避免把已经是 OMEMO2 的 stanza 再按 axolotl 加密一次。
 
-应用侧另有 **MAM 保留策略**（`urn:xmpp:mam:prefs:0`，`app/lib/protocols/xmpp/chat/mam_prefs.dart`）与**多账号枢纽**（`app/lib/account/`）。
+`chat/mam_prefs.dart` 描述 MAM 保留策略报文，`chat/history_sync.dart` 处理历史同步设置。
 
 ### 1.1 地址发现（SRV）—— 应用侧必须补的钩子
 
@@ -100,7 +102,7 @@ DNS 非 0 状态码一律降级为「无记录」，绝不抛异常。
 UI 提交明文 + 用户选定 Track（会话覆盖 ?: 全局默认）
    │
    ▼
-[TrackResolver] resolveTrack(requested, capabilities)
+resolveTrack(requested, capabilities)
    │
    ├─ canSend → 按 requested 加密（pq / standard / none）
    └─ blocked → 弹窗说明后果与可选替代轨，用户改选后再发
@@ -140,7 +142,7 @@ moxxmpp managers → MessageEvent（extensions）
 connection：MessageEvent → InboundMessage（入站 DTO）
    │
    ▼
-MessagesService.storeInbound → AppDatabase（纯 SQL）
+XmppInbound → XmppMessageStore.storeInbound → AppDatabase（Drift）
    │
    ▼
 推送 UI
@@ -148,7 +150,7 @@ MessagesService.storeInbound → AppDatabase（纯 SQL）
 
 账户库 `schemaVersion` 为 **1**（`onCreate` 即当前表结构）。
 
-解密失败时**不得**崩溃或丢弃消息：显示「无法解密」占位，保留原始 payload 以便设备密钥恢复后重试（OMEMO 常见问题，需专门处理）。
+解密失败时显示占位提示。排查时区分实时消息和历史副本，检查收到的加密类型和本机设备状态。
 
 ## 6. 能力协商的具体实现
 
@@ -168,11 +170,11 @@ Future<PqDeviceListSnapshot> _getPqSnapshot(Jid jid) {
 | 场景 | 处理 |
 |---|---|
 | 用户选 OM，对方有 A 轨 | 走 A 轨；气泡标 `OM` |
-| 用户选 O2，对方全部设备 PQ 可用 | 走 B 轨；气泡标 `O2` |
-| 用户选 O2，存在非 PQ 设备 | `TrackBlocked.pqUnavailable`：阻断发送，提示改用 OM |
-| 用户选 OM，存在无 OMEMO bundle 的设备 | `TrackBlocked.standardUnavailable`：阻断，提示改用 NO |
+| 用户选 O2，有 PQ 设备且加密成功 | 走 B 轨；气泡标 `O2` |
+| 用户选 O2，对方 PQ 设备列表可靠但为空 | `TrackBlocked.pqUnavailable`：阻断发送，提示改用 OM |
+| 用户选 OM，存在无 OMEMO bundle 的设备 | `TrackBlocked.standardUnavailable`：阻断，检查设备能力或手动改选 |
 | 能力快照不可靠 | `TrackBlocked.unknownPeers`：阻断，直至可读 |
-| 收到未知设备的 A 轨消息 | 正常解密（双轨都实现） |
+| 收到未知设备的 A 轨消息 | 按 A 轨处理，检查会话和设备信任 |
 | 收到 B 轨消息但己方无对应私钥 | 「无法解密」占位，标签仍反映 EME |
 
 ## 8. 服务端兼容性测试清单
