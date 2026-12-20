@@ -59,7 +59,7 @@ void main() {
         Center(
           child: PressScale(
             onTap: () {},
-            child: Container(width: 100, height: 50),
+            child: const SizedBox(width: 100, height: 50),
           ),
         ),
       ),
@@ -78,7 +78,7 @@ void main() {
         Center(
           child: PressScale(
             onTap: () {},
-            child: Container(width: 100, height: 50),
+            child: const SizedBox(width: 100, height: 50),
           ),
         ),
         reduceMotion: true,
