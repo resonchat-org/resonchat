@@ -1,0 +1,28 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'package:matrix/matrix.dart' as mx;
+
+import 'package:resonchat/domain/conversation/visibility.dart';
+import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/protocols/matrix/store.dart';
+
+MatrixSession createMatrixSession(
+  StoredAccount account,
+  AppDatabase db,
+  ConversationVisibility visibility,
+) {
+  final store = DriftMatrixStore(db);
+  final network = mx.FakeMatrixApi();
+  final client = mx.Client(
+    account.id,
+    httpClient: network,
+    database: mx.MatrixSdkDatabase(account.id, store),
+  );
+  client.rooms.add(
+    mx.Room(id: const mx.RoomId('!room:example.org'), client: client),
+  );
+  return MatrixSession(account, client, network, store, visibility);
+}

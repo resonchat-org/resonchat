@@ -1270,11 +1270,9 @@ class AppDatabase extends _$AppDatabase {
     rows,
   }) {
     return transaction(() async {
-      await (delete(messageTranslations)..where(
-            (t) => t.chatJid.equals(chatJid) & t.stanzaId.equals(stanzaId),
-          ))
-          .go();
-      if (stanzaId.isEmpty || rows.isEmpty) return;
+      if (stanzaId.isEmpty) return;
+      await deleteTranslations(chatJid, stanzaId);
+      if (rows.isEmpty) return;
       await batch((b) {
         b.insertAll(messageTranslations, [
           for (final row in rows)
@@ -1486,13 +1484,11 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// Translations are keyed by the stored origin id, even for room messages.
-  Future<void> deleteTranslationsFor(Message message) async {
-    if (message.stanzaId.isEmpty) return;
-    await (delete(messageTranslations)..where(
-          (t) =>
-              t.chatJid.equals(message.chatJid) &
-              t.stanzaId.equals(message.stanzaId),
-        ))
+  Future<void> deleteTranslations(String chatJid, String eventId) async {
+    if (eventId.isEmpty) return;
+    await (delete(
+          messageTranslations,
+        )..where((t) => t.chatJid.equals(chatJid) & t.stanzaId.equals(eventId)))
         .go();
   }
 
@@ -1513,20 +1509,26 @@ class AppDatabase extends _$AppDatabase {
         : setMetaValue(key, text);
   }
 
-  /// MUC subject text the user dismissed after reading, or null.
+  /// A slow send must not erase text entered for the next message.
+  Future<void> clearSentDraft(String chatJid, String sent) async {
+    await (delete(meta)
+          ..where((m) => m.key.equals('draft:$chatJid') & m.value.equals(sent)))
+        .go();
+  }
+
+  /// Last group topic dismissed by this account.
   ///
   /// Compared to the live subject: equal → hide the floating banner; different
   /// (or missing) → show again until they open the detail and dismiss.
-  Future<String?> mucSubjectRead(String chatJid) =>
-      metaValue('muc_subject_read:$chatJid');
+  Future<String?> readTopic(String chatJid) => metaValue('read_topic:$chatJid');
 
-  Future<void> setMucSubjectRead(String chatJid, String subject) async {
+  Future<void> setReadTopic(String chatJid, String subject) async {
     final trimmed = subject.trim();
     if (trimmed.isEmpty) {
-      await deleteMetaValue('muc_subject_read:$chatJid');
+      await deleteMetaValue('read_topic:$chatJid');
       return;
     }
-    await setMetaValue('muc_subject_read:$chatJid', trimmed);
+    await setMetaValue('read_topic:$chatJid', trimmed);
   }
 
   /// Pins a message, or unpins it when already pinned.
@@ -1611,39 +1613,40 @@ class AppDatabase extends _$AppDatabase {
     await (delete(blockedContacts)..where((b) => b.jid.equals(jid))).go();
   }
 
-  /// Marks [chatJid] as read up to [at] (default: now).
-  ///
-  /// Badges are *recomputed* from inbound messages newer than the marker,
-  /// not forced to zero. Leave-chat calls this asynchronously after dispose;
-  /// a message that landed in that gap used to be counted by
-  /// [markChatUnread] and then wiped here (first @ invisible; second showed
-  /// `1`). Recomputing keeps those rows.
-  ///
-  /// Prefer passing [at] captured *before* any await on the leave path so the
-  /// marker is the moment the user left, not when this SQL eventually runs.
-  Future<void> markChatRead(String chatJid, {DateTime? at}) async {
+  /// Drift timestamps have second precision. Break ties with the visible
+  /// row id so another arrival in that second keeps its unread badge.
+  Future<void> markChatRead(
+    String chatJid, {
+    DateTime? at,
+    int? throughId,
+  }) async {
     final readSec = (at ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
-    // Drift stores DateTime as unix seconds (integer). Same unit as
-    // [markChatUnread].
+    final readTime = throughId == null ? '?' : 'MAX(last_read_at, ?)';
+    final newer = throughId == null
+        ? 'timestamp > ?'
+        : '(timestamp, id) > (?, ?)';
+    final boundary = [
+      Variable(chatJid),
+      Variable(readSec),
+      if (throughId != null) Variable(throughId),
+    ];
     await customUpdate(
       'UPDATE chats SET '
-      'last_read_at = ?, '
+      'last_read_at = $readTime, '
       'unread_count = ('
       '  SELECT COUNT(*) FROM messages '
-      '  WHERE chat_jid = ? AND incoming = 1 AND timestamp > ?'
+      '  WHERE chat_jid = ? AND incoming = 1 AND $newer'
       '), '
       'unread_mentions = ('
       '  SELECT COUNT(*) FROM messages '
       '  WHERE chat_jid = ? AND incoming = 1 AND mentions_me = 1 '
-      '    AND timestamp > ?'
+      '    AND $newer'
       ') '
       'WHERE jid = ?',
       variables: [
         Variable(readSec),
-        Variable(chatJid),
-        Variable(readSec),
-        Variable(chatJid),
-        Variable(readSec),
+        ...boundary,
+        ...boundary,
         Variable(chatJid),
       ],
       updates: {chats},
@@ -2296,40 +2299,34 @@ class AppDatabase extends _$AppDatabase {
     }
   });
 
-  /// Newest incoming room message that has a stanza-id, for a group
-  /// `<displayed/>`.
-  Future<Message?> lastIncomingWithRoomStanza(String chatJid) {
-    return (select(messages)
-          ..where(
-            (m) =>
-                m.chatJid.equals(chatJid) &
-                m.incoming.equals(true) &
-                m.roomStanzaId.isNotValue(''),
-          )
-          ..orderBy([
-            (m) => OrderingTerm.desc(m.timestamp),
-            (m) => OrderingTerm.desc(m.id),
-          ])
-          ..limit(1))
-        .getSingleOrNull();
-  }
-
-  /// Newest incoming markable message in [chatJid], for sending `<displayed/>`.
-  Future<Message?> lastIncomingMarkable(String chatJid) {
-    return (select(messages)
-          ..where(
-            (m) =>
-                m.chatJid.equals(chatJid) &
-                m.incoming.equals(true) &
-                m.markable.equals(true) &
-                m.stanzaId.isNotValue(''),
-          )
-          ..orderBy([
-            (m) => OrderingTerm.desc(m.timestamp),
-            (m) => OrderingTerm.desc(m.id),
-          ])
-          ..limit(1))
-        .getSingleOrNull();
+  /// XEP-0333 uses the room stanza id in private groups and the origin
+  /// id of the newest markable inbound message in direct chats.
+  Future<String?> displayedMarker(
+    String chatJid, {
+    required bool group,
+    required DateTime at,
+    required int throughId,
+  }) async {
+    final row =
+        await (select(messages)
+              ..where(
+                (m) =>
+                    m.chatJid.equals(chatJid) &
+                    m.incoming.equals(true) &
+                    (m.timestamp.isSmallerThanValue(at) |
+                        (m.timestamp.equals(at) &
+                            m.id.isSmallerOrEqualValue(throughId))) &
+                    (group
+                        ? m.roomStanzaId.isNotValue('')
+                        : m.markable.equals(true) & m.stanzaId.isNotValue('')),
+              )
+              ..orderBy([
+                (m) => OrderingTerm.desc(m.timestamp),
+                (m) => OrderingTerm.desc(m.id),
+              ])
+              ..limit(1))
+            .getSingleOrNull();
+    return group ? row?.roomStanzaId : row?.stanzaId;
   }
 
   /// Own RFC 6121 `<show/>` preference (`online` / `chat` / `away` / `xa` / `dnd`).

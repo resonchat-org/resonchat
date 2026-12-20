@@ -4,5 +4,19 @@
 /// Session handlers can run before Flutter mounts or while the app is hidden.
 class ConversationVisibility {
   bool foreground = true;
-  String? openChatKey;
+  String? _openChatKey;
+  bool _atLatest = false;
+
+  String? get openChatKey => _openChatKey;
+
+  bool isReading(String key) => foreground && _atLatest && _openChatKey == key;
+
+  void show(String key, {required bool atLatest}) {
+    _openChatKey = key;
+    _atLatest = atLatest;
+  }
+
+  void hide(String key) {
+    if (_openChatKey == key) _openChatKey = null;
+  }
 }

@@ -49,23 +49,6 @@ class BlocklistCleared extends BlocklistChange {
   const BlocklistCleared();
 }
 
-/// Why an inbound message from a blocked contact was not handled normally.
-///
-/// Not an error: the message arrived and was dealt with, which is exactly what
-/// the user asked for. Surfaced so the UI can say so if asked, rather than
-/// leaving the user to wonder whether blocking worked.
-class BlockedMessageDropped {
-  const BlockedMessageDropped({required this.from, required this.reason});
-
-  final String from;
-
-  /// 'decrypted', 'stored' or 'counted'.
-  final String reason;
-
-  @override
-  String toString() => 'BlockedMessageDropped(from=$from, $reason)';
-}
-
 /// What the local block list looks like right now.
 Future<Set<String>> blockedJids(AppDatabase db) => db.blockedJids();
 

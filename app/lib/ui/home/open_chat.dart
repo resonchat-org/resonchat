@@ -8,8 +8,12 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui/column_mode.dart';
+import 'package:resonchat/ui/home/column_mode.dart';
+import 'package:resonchat/ui/spaces/matrix/spaces_page.dart';
 
 /// Arguments for `/chat` — same shape in portrait and landscape.
 class OpenChatArgs {
@@ -47,6 +51,15 @@ void openChat(
   bool lockThread = false,
 }) {
   if (chatKey.isEmpty) return;
+  final ref = ChatRef.tryParse(chatKey);
+  if (ref != null) {
+    final session = accountHub.session(ref.accountId);
+    if (session is MatrixSession &&
+        session.room(ref.conversationId)?.isSpace == true) {
+      showMatrixSpaces(context, session, ref.conversationId);
+      return;
+    }
+  }
   final nav = Navigator.of(context);
   final trimmed = focusMessageAnchor?.trim();
   final focus = (trimmed == null || trimmed.isEmpty) ? null : trimmed;

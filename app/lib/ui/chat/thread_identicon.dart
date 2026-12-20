@@ -3,25 +3,14 @@
 //
 // Github-style 5×5 identicon for message thread ids (monocles thread_identicon).
 
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 
-import 'package:cryptography/cryptography.dart';
-
-import 'package:resonchat/ui/account_color.dart';
+import 'package:resonchat/ui/accounts/account_color.dart';
 
 /// Stable color for [threadId] (XEP-0392-ish hash via [accountAccent]).
 Color threadIdenticonColor(String threadId) => accountAccent(threadId);
 
-/// SHA-1 first 4 bytes as int32 (monocles `UIHelper.identiconHash`).
-Future<int> threadIdenticonHash(String threadId) async {
-  final digest = await Sha1().hash(utf8.encode(threadId));
-  final b = digest.bytes;
-  return (b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3];
-}
-
-/// Sync hash for paint (FNV of threadId) when async SHA-1 is unavailable.
+/// Stable synchronous hash used by the painter.
 int threadIdenticonHashSync(String threadId) {
   var hash = 0x811c9dc5;
   for (final u in threadId.codeUnits) {

@@ -10,8 +10,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui/column_mode.dart';
+import 'package:resonchat/state/pending.dart';
+import 'package:resonchat/ui/home/column_mode.dart';
 import 'package:resonchat/ui/pending/pending_requests_page.dart';
 import 'package:resonchat/ui/theme.dart';
 

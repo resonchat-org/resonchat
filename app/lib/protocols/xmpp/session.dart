@@ -38,6 +38,7 @@ import 'package:resonchat/protocols/xmpp/inbound.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
+import 'package:resonchat/protocols/xmpp/rooms.dart';
 import 'package:resonchat/protocols/xmpp/roster/roster_state.dart';
 import 'package:resonchat/protocols/xmpp/roster_store.dart';
 import 'package:resonchat/protocols/xmpp/timeline.dart';
@@ -73,6 +74,7 @@ class XmppSession implements AccountSession {
   final AppDatabase db;
   @override
   late final contacts = XmppContacts(this);
+  late final rooms = XmppRooms(this);
   @override
   MessagingService messaging(String id, {SendOptions? options}) =>
       XmppMessaging(

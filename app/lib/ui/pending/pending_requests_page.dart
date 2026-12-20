@@ -13,11 +13,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui/contact_avatar.dart';
+import 'package:resonchat/protocols/matrix/contacts.dart';
+import 'package:resonchat/state/matrix/pending.dart';
+import 'package:resonchat/state/pending.dart';
+import 'package:resonchat/ui/avatar/contact_avatar.dart';
 import 'package:resonchat/ui/expressive.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/pending/pending_requests_viewmodel.dart';
+import 'package:resonchat/ui/room/matrix/member_actions.dart';
+import 'package:resonchat/ui/security/matrix/verification_page.dart';
 import 'package:resonchat/ui/theme.dart';
 
 /// True while [PendingRequestsPage] is on screen.
@@ -85,7 +89,13 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
   ) {
     final incoming = rows.where((r) => !r.outgoing).toList(growable: false);
     final outgoing = rows.where((r) => r.outgoing).toList(growable: false);
-    if (rows.isEmpty && roomRows.isEmpty) {
+    final checks =
+        ref.watch(matrixVerificationsProvider).asData?.value ??
+        const <MatrixVerification>[];
+    final knocks =
+        ref.watch(matrixJoinRequestsProvider).asData?.value ??
+        const <MatrixJoinRequest>[];
+    if (rows.isEmpty && roomRows.isEmpty && checks.isEmpty && knocks.isEmpty) {
       return ExpressiveEmptyState(
         icon: Icons.mark_email_unread_outlined,
         title: l10n.nothingWaiting,
@@ -94,6 +104,35 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
     return ListView(
       padding: const EdgeInsets.only(top: 4, bottom: 28),
       children: [
+        if (checks.isNotEmpty) ...[
+          ExpressiveSectionLabel(l10n.matrixVerifications),
+          for (final check in checks)
+            ListTile(
+              leading: const Icon(Icons.verified_user_outlined),
+              title: Text(check.request.userId),
+              subtitle: Text(check.session.account.label),
+              onTap: () =>
+                  showMatrixVerification(context, check.session, check.request),
+            ),
+        ],
+        if (knocks.isNotEmpty) ...[
+          ExpressiveSectionLabel(l10n.joinRequest),
+          for (final item in knocks)
+            ListTile(
+              leading: const Icon(Icons.group_add_outlined),
+              title: Text(item.member.id),
+              subtitle: Text(
+                [
+                  item.session.rooms.displayName(item.member.room),
+                  item.session.account.label,
+                  if (item.member.content['reason'] case final String reason)
+                    reason,
+                ].join(' · '),
+              ),
+              onTap: () =>
+                  matrixMemberActions(context, item.session, item.member),
+            ),
+        ],
         if (incoming.isNotEmpty) ...[
           ExpressiveSectionLabel(l10n.wantToSeeYou),
           ExpressiveEntrance(
@@ -107,38 +146,31 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
         ],
         if (outgoing.isNotEmpty) ...[
           ExpressiveSectionLabel(l10n.waitingForThem),
-          ExpressiveEntrance(
-            index: 1,
-            child: ExpressiveGroup(
-              dividers: true,
-              children: [
-                for (final r in outgoing)
-                  ListTile(
-                    leading: ContactAvatar(jid: r.userId, title: r.userId),
-                    title: Text(r.userId),
-                    subtitle: Text(l10n.theyHaveNotAnswered),
-                    trailing: TextButton(
-                      onPressed: () => ref
-                          .read(pendingRequestsViewModelProvider.notifier)
-                          .cancelOutgoing(r),
-                      child: Text(l10n.cancel),
-                    ),
+          ExpressiveGroup(
+            dividers: true,
+            children: [
+              for (final r in outgoing)
+                ListTile(
+                  leading: ContactAvatar(
+                    accountId: r.account.id,
+                    jid: r.userId,
+                    title: r.userId,
                   ),
-              ],
-            ),
+                  title: Text(r.userId),
+                  subtitle: Text(l10n.theyHaveNotAnswered),
+                  trailing: TextButton(
+                    onPressed: () => ref
+                        .read(pendingRequestsViewModelProvider.notifier)
+                        .cancelOutgoing(r),
+                    child: Text(l10n.cancel),
+                  ),
+                ),
+            ],
           ),
         ],
         if (roomRows.isNotEmpty) ...[
-          ExpressiveSectionLabel(l10n.groupInvitations),
-          ExpressiveEntrance(
-            index: 2,
-            child: ExpressiveGroup(
-              dividers: true,
-              children: [
-                for (final inv in roomRows) _RoomInviteRow(invite: inv),
-              ],
-            ),
-          ),
+          ExpressiveSectionLabel(l10n.invitations),
+          for (final inv in roomRows) _RoomInviteRow(invite: inv),
         ],
       ],
     );
@@ -184,6 +216,7 @@ class _IncomingContactRowState extends ConsumerState<_IncomingContactRow> {
     final l10n = context.l10n;
     return ListTile(
       leading: ContactAvatar(
+        accountId: widget.request.account.id,
         jid: widget.request.userId,
         title: widget.request.userId,
       ),
@@ -314,11 +347,15 @@ class _RoomInviteRowState extends ConsumerState<_RoomInviteRow> {
     return ListTile(
       leading: CircleAvatar(
         backgroundColor: tg.accent.withValues(alpha: 0.18),
-        child: Icon(Icons.groups_outlined, color: tg.accent),
+        child: Icon(switch (inv.kind) {
+          InvitationKind.group => Icons.groups_outlined,
+          InvitationKind.direct => Icons.chat_outlined,
+          InvitationKind.space => Icons.hub_outlined,
+        }, color: tg.accent),
       ),
-      title: Text(inv.roomId),
+      title: Text(inv.displayName ?? inv.roomId),
       subtitle: Text(
-        subtitle,
+        '$subtitle · ${inv.account.label}',
         style: TextStyle(color: tg.textSecondary, fontSize: 12),
       ),
       trailing: _busy

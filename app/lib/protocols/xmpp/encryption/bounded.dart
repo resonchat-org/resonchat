@@ -46,34 +46,3 @@ Future<void> forEachBounded<T>(
   }
   await Future.wait(pending);
 }
-
-/// The largest number of [items] that were ever in flight at once, running the
-/// same [limit] the caller would use.
-///
-/// Exposed for tests, and for the one caller that needs to justify its limit.
-///
-/// [limit] is a parameter rather than being pinned wide on purpose. Pinned wide,
-/// this would run everything at once and report the *runner's* natural
-/// concurrency rather than the concurrency the caller asked for — which is
-/// exactly the number a test of the limit needs to check, so a pinned-wide
-/// version cannot fail when the limit stops working. A measurement that cannot
-/// detect the bug it exists to detect is worse than none, because it reads as
-/// evidence.
-Future<int> measurePeakConcurrency<T>(
-  Iterable<T> items,
-  int limit,
-  Future<void> Function(T) action,
-) async {
-  var live = 0;
-  var peak = 0;
-  await forEachBounded(items, limit, (item) async {
-    live++;
-    if (live > peak) peak = live;
-    try {
-      await action(item);
-    } finally {
-      live--;
-    }
-  });
-  return peak;
-}

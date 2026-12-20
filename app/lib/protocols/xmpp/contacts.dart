@@ -1,14 +1,11 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'dart:async';
-
 import 'package:moxxmpp/moxxmpp.dart' show JID, RosterManager, rosterManager;
 
 import 'package:resonchat/domain/account/connection_status.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
-import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc_detect.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 
@@ -179,34 +176,9 @@ class XmppContacts implements ContactService {
     GroupInvitation invite, {
     required String nick,
   }) async {
-    final xmpp = session.xmpp;
-    final failure = await xmpp.joinGroupChat(invite.roomId, nick);
-    if (failure != null) {
-      return AcceptInviteResult.failed('$failure');
-    }
-    final db = session.db;
-    final features = await xmpp.queryRoomFeatures(invite.roomId);
-    final encryptable = isPrivateAndNonAnonymous(features);
-    await xmpp.refreshRoomMembership(
-      invite.roomId,
-      privateNonAnonymous: encryptable,
-      nonAnonymous: isNonAnonymousRoom(features),
-    );
-    await db.upsertChat(
-      invite.roomId,
-      isGroup: true,
-      mucNick: nick,
-      title: invite.roomId,
-      mucPrivateNonAnonymous: encryptable,
-    );
-    await xmpp.removeFromRosterIfPresent(invite.roomId);
-    unawaited(
-      xmpp.publishConferenceBookmark(roomJid: invite.roomId, nick: nick),
-    );
-    await db.removeRoomInvitation(invite.roomId);
-
-    return AcceptInviteResult.joined(
-      ChatRef(accountId: session.account.id, conversationId: invite.roomId).key,
-    );
+    final failure = await session.rooms.join(invite.roomId, nick);
+    if (failure != null) return AcceptInviteResult.failed('$failure');
+    await session.db.removeRoomInvitation(invite.roomId);
+    return AcceptInviteResult.joined(session.rooms.refFor(invite.roomId).key);
   }
 }

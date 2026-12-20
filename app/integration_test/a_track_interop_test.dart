@@ -233,7 +233,7 @@ void main() {
         print('[A] from=${m.from} body="${m.body}" err=${m.encryptionError}');
       });
       final traces = <String>[];
-      final traceSub = a.rawMessages.listen((t) => traces.add('$t'));
+      final traceSub = a.rawMessages.listen(traces.add);
 
       // --- send both ways, encrypted --------------------------------------
       // preferPq stays on: the B track declines on its own because neither

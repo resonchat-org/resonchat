@@ -16,21 +16,23 @@ import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/matrix/address.dart';
+import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui/account_filter_overlay.dart';
-import 'package:resonchat/ui/expressive.dart';
 import 'package:resonchat/ui/accounts/account_action_picker.dart';
+import 'package:resonchat/ui/accounts/account_filter_overlay.dart';
 import 'package:resonchat/ui/contacts/contacts_match.dart';
 import 'package:resonchat/ui/contacts/contacts_tiles.dart';
 import 'package:resonchat/ui/contacts/contacts_viewmodel.dart';
 import 'package:resonchat/ui/contacts/groups_bookmarks_page.dart';
+import 'package:resonchat/ui/expressive.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/home/shell_actions.dart';
 import 'package:resonchat/ui/motion.dart';
 import 'package:resonchat/ui/qr/qr_scan_page.dart';
 import 'package:resonchat/ui/qr/qr_scan_result.dart';
-import 'package:resonchat/ui/room/room_sheet.dart';
+import 'package:resonchat/ui/room/join_room_sheet.dart';
 import 'package:resonchat/ui/theme.dart';
 
 class ContactsPage extends ConsumerStatefulWidget {
@@ -93,11 +95,12 @@ class _ContactsPageState extends ConsumerState<ContactsPage>
     });
   }
 
-  Future<void> _promptAddContact() async {
+  Future<void> _promptAddContact({String? matrixId}) async {
     final submit = await showModalBottomSheet<_AddContactSubmit>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _AddContactSheet(initialAccountId: _accountId),
+      builder: (_) =>
+          _AddContactSheet(initialAccountId: _accountId, matrixId: matrixId),
     );
     if (submit == null || submit.jid.isEmpty || !mounted) return;
     await _addContact(submit.jid, accountId: submit.accountId);
@@ -107,6 +110,20 @@ class _ContactsPageState extends ConsumerState<ContactsPage>
     final raw = await Navigator.of(context)
         .push<String>(MaterialPageRoute(builder: (_) => const QrScanPage()));
     if (raw == null || raw.isEmpty || !mounted) return;
+    final address = matrixScanAddress(raw);
+    if (address != null &&
+        accountsReadyForActions(protocol: ProtocolId.matrix).isNotEmpty) {
+      if (isMatrixRoomAddress(address)) {
+        await showJoinRoomSheet(
+          context,
+          initialRoomJid: address,
+          accountId: _accountId,
+        );
+      } else {
+        await _promptAddContact(matrixId: address);
+      }
+      return;
+    }
     await handleQrScanResult(context, raw, accountId: _accountId);
   }
 
@@ -212,6 +229,26 @@ class _ContactsPageState extends ConsumerState<ContactsPage>
     );
     final bookmarkCount = bookmarkList.length;
     final searching = _needle.trim().isNotEmpty;
+    final value = _needle.trim();
+    final jid = completeJidCandidate(value);
+    final matrixUser = jid == null && MatrixConfig.validUserId(value);
+    final matrixRoom = jid == null && isMatrixRoomAddress(value);
+    final protocol = jid != null ? ProtocolId.xmpp : ProtocolId.matrix;
+    final actionId =
+        searching &&
+            (filterId == null ||
+                hub.session(filterId)?.account.protocol == protocol)
+        ? defaultActionAccountId(preferred: filterId, protocol: protocol)
+        : null;
+    final contact = actionId == null
+        ? null
+        : jid ?? (matrixUser ? value : null);
+    final room = actionId == null ? null : jid ?? (matrixRoom ? value : null);
+    void join(String address) => unawaited(
+      showJoinRoomSheet(context, initialRoomJid: address, accountId: actionId),
+    );
+    void add(String address) =>
+        unawaited(_addContact(address, accountId: actionId));
 
     return Scaffold(
       appBar: AppBar(
@@ -257,8 +294,11 @@ class _ContactsPageState extends ConsumerState<ContactsPage>
                         onChanged: _onQueryChanged,
                         textInputAction: TextInputAction.search,
                         onSubmitted: (_) {
-                          final jid = completeJidCandidate(_needle);
-                          if (jid != null) unawaited(_addContact(jid));
+                          if (contact != null) {
+                            add(contact);
+                          } else if (room != null) {
+                            join(room);
+                          }
                         },
                         style: TextStyle(
                           fontSize: AppDimens.chatSubtitleFontSize,
@@ -337,15 +377,10 @@ class _ContactsPageState extends ConsumerState<ContactsPage>
                       ),
                       onToggleGroups: () =>
                           setState(() => _groupsExpanded = !_groupsExpanded),
-                      onAddJid: (jid) =>
-                          unawaited(_addContact(jid, accountId: _accountId)),
-                      onAddGroup: (jid) => unawaited(
-                        showJoinRoomSheet(
-                          context,
-                          initialRoomJid: jid,
-                          accountId: _accountId,
-                        ),
-                      ),
+                      contactAddress: contact,
+                      roomAddress: room,
+                      onAddJid: add,
+                      onAddGroup: join,
                       showAccountColor: _accountId == null,
                     );
                   },
@@ -372,6 +407,8 @@ class _SearchResults extends ConsumerWidget {
     required this.previewLimit,
     required this.onToggleContacts,
     required this.onToggleGroups,
+    required this.contactAddress,
+    required this.roomAddress,
     required this.onAddJid,
     required this.onAddGroup,
     required this.showAccountColor,
@@ -385,6 +422,8 @@ class _SearchResults extends ConsumerWidget {
   final int previewLimit;
   final VoidCallback onToggleContacts;
   final VoidCallback onToggleGroups;
+  final String? contactAddress;
+  final String? roomAddress;
   final ValueChanged<String> onAddJid;
   final ValueChanged<String> onAddGroup;
   final bool showAccountColor;
@@ -392,6 +431,7 @@ class _SearchResults extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    final tg = context.appColors;
     final chats = ref.watch(chatsProvider).value ?? const <AccountChat>[];
 
     final contactHits = contacts
@@ -431,13 +471,17 @@ class _SearchResults extends ConsumerWidget {
         )
         .toList();
 
-    final addJid = completeJidCandidate(needle);
+    final contact = contactAddress;
+    final room = roomAddress;
+    bool same(Account owner, String a, String b) =>
+        owner.protocol == ProtocolId.matrix
+        ? a == b
+        : a.toLowerCase() == b.toLowerCase();
     final showAddContact =
-        addJid != null &&
-        !contacts.any((c) => c.userId.toLowerCase() == addJid.toLowerCase());
+        contact != null &&
+        !contacts.any((c) => same(c.account, c.userId, contact));
     final showAddGroup =
-        addJid != null &&
-        !bookmarks.any((g) => g.roomId.toLowerCase() == addJid.toLowerCase());
+        room != null && !bookmarks.any((g) => same(g.account, g.roomId, room));
 
     if (!showAddContact &&
         !showAddGroup &&
@@ -450,10 +494,9 @@ class _SearchResults extends ConsumerWidget {
     }
 
     final rows = <Widget>[
-      if (addJid != null && showAddContact)
-        AddJidTile(jid: addJid, onTap: () => onAddJid(addJid)),
-      if (addJid != null && showAddGroup)
-        AddGroupTile(jid: addJid, onTap: () => onAddGroup(addJid)),
+      if (showAddContact)
+        AddJidTile(jid: contact, onTap: () => onAddJid(contact)),
+      if (showAddGroup) AddGroupTile(jid: room, onTap: () => onAddGroup(room)),
       if (contactHits.isNotEmpty) ...[
         SearchSectionHeader(title: l10n.contacts, count: contactHits.length),
         ...visibleSlice(
@@ -489,37 +532,19 @@ class _SearchResults extends ConsumerWidget {
       ],
     ];
 
-    final children = <Widget>[];
-    for (var i = 0; i < rows.length; i++) {
-      final row = rows[i];
-      if (row is SearchSectionHeader) {
-        children.add(ExpressiveSectionLabel(row.title));
-        continue;
-      }
-      final isToggle = row is SearchExpandToggle;
-      children.add(
-        ExpressiveEntrance(
-          index: i.clamp(0, 6),
-          child: isToggle
-              ? row
-              : ExpressiveCard(
-                  margin: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 3,
-                  ),
-                  padding: EdgeInsets.zero,
-                  radius: 22,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(22),
-                    child: row,
-                  ),
-                ),
-        ),
-      );
-    }
-    return ListView(
-      padding: const EdgeInsets.only(top: 6, bottom: 96),
-      children: children,
+    return ListView.separated(
+      itemCount: rows.length,
+      separatorBuilder: (context, i) {
+        final cur = rows[i];
+        if (cur is SearchSectionHeader || cur is SearchExpandToggle) {
+          return const SizedBox.shrink();
+        }
+        return Padding(
+          padding: const EdgeInsets.only(left: 82),
+          child: Divider(height: 0.5, color: tg.separator),
+        );
+      },
+      itemBuilder: (context, i) => rows[i],
     );
   }
 
@@ -551,7 +576,8 @@ class _AddContactSubmit {
 
 /// Same shape as the join-room sheet: a short form pulled up from the bottom.
 class _AddContactSheet extends StatefulWidget {
-  const _AddContactSheet({this.initialAccountId});
+  const _AddContactSheet({this.initialAccountId, this.matrixId});
+  final String? matrixId;
 
   final String? initialAccountId;
 
@@ -566,7 +592,11 @@ class _AddContactSheetState extends State<_AddContactSheet> {
   @override
   void initState() {
     super.initState();
-    _accountId = defaultActionAccountId(preferred: widget.initialAccountId);
+    _accountId = defaultActionAccountId(
+      preferred: widget.initialAccountId,
+      protocol: widget.matrixId == null ? null : ProtocolId.matrix,
+    );
+    _jid.text = widget.matrixId ?? '';
     _jid.addListener(() => setState(() {}));
   }
 
@@ -582,7 +612,9 @@ class _AddContactSheetState extends State<_AddContactSheet> {
   String? get _address {
     final value = _jid.text.trim();
     if (!_matrix) return completeJidCandidate(value);
-    return RegExp(r'^[@#!][^:\s]+:[^/\s]+$').hasMatch(value) ? value : null;
+    return MatrixConfig.validUserId(value) || isMatrixRoomAddress(value)
+        ? value
+        : null;
   }
 
   void _submit() {
@@ -615,6 +647,9 @@ class _AddContactSheetState extends State<_AddContactSheet> {
           Text(l10n.addContact, style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 12),
           AccountActionPicker(
+            accounts: widget.matrixId == null
+                ? null
+                : accountsReadyForActions(protocol: ProtocolId.matrix),
             selectedId: _accountId,
             onChanged: (id) => setState(() => _accountId = id),
           ),
@@ -628,7 +663,7 @@ class _AddContactSheetState extends State<_AddContactSheet> {
             },
             decoration: InputDecoration(
               labelText: _matrix ? l10n.matrixAddress : l10n.jid,
-              hintText: _matrix ? l10n.matrixAddressHint : l10n.addContactHint,
+              hintText: _matrix ? l10n.matrixAddressHint : l10n.jidHint,
               errorText: jidError,
             ),
           ),

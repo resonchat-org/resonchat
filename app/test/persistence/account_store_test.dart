@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:test/test.dart';
 
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 
@@ -22,6 +23,21 @@ void main() {
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
     store = AccountStore();
+  });
+
+  test('stored account identity includes the protocol', () {
+    const full = StoredAccount(
+      id: 'a',
+      config: XmppConfig('alice@example.org/Phone', 'first', null),
+    );
+    final loaded = StoredAccount.fromJson(full.toJson());
+    expect(loaded.identity, (ProtocolId.xmpp, 'alice@example.org'));
+    expect(loaded.id, 'a');
+    expect((loaded.config as XmppConfig).jid, 'alice@example.org/Phone');
+    expect(
+      () => StoredAccount.fromJson({...alice.toJson(), 'protocol': 'other'}),
+      throwsArgumentError,
+    );
   });
 
   test('concurrent additions preserve both accounts', () async {

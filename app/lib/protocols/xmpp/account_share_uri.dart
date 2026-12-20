@@ -10,7 +10,16 @@
 
 import 'dart:convert';
 
+import 'package:moxxmpp/moxxmpp.dart' show XmppUri;
+
 import 'package:resonchat/protocols/xmpp/encryption/fingerprint.dart';
+
+/// Accept explicit XMPP URIs and bare addresses, never other URI schemes.
+XmppUri? parseXmppLink(String raw) {
+  if (raw.toLowerCase().startsWith('xmpp:')) return XmppUri.tryParse(raw);
+  if (!raw.contains('@') || raw.contains(':')) return null;
+  return XmppUri.tryParse('xmpp:$raw');
+}
 
 /// Share URI encoded the way monocles builds `XmppUri.getFingerprintUri`.
 ///

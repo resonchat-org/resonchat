@@ -17,11 +17,13 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/state/conversation_encryption.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui/account_color.dart';
-import 'package:resonchat/ui/account_list_chrome.dart';
-import 'package:resonchat/ui/chats/notify_mode_sheet.dart';
-import 'package:resonchat/ui/contact_avatar.dart';
+import 'package:resonchat/state/xmpp/contacts.dart';
+import 'package:resonchat/ui/accounts/account_color.dart';
+import 'package:resonchat/ui/accounts/account_list_chrome.dart';
+import 'package:resonchat/ui/avatar/contact_avatar.dart';
+import 'package:resonchat/ui/chats/notify_mode.dart';
 import 'package:resonchat/ui/dialog_cell.dart';
 import 'package:resonchat/ui/motion.dart';
 import 'package:resonchat/ui/theme.dart';
@@ -365,6 +367,7 @@ class _AccountAvatar extends ConsumerWidget {
         : ref.watch(contactPresenceProvider(chatKey)).value?.show;
     final child = ContactAvatar(
       jid: chat.id,
+      chatKey: chatKey,
       title: title,
       hero: true,
       showPresence: showPresence,

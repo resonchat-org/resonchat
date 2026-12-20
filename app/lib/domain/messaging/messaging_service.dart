@@ -3,6 +3,7 @@
 
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/generated/app_localizations.dart';
 
@@ -74,6 +75,7 @@ abstract interface class MessagingService {
   Future<bool> isUploadAvailable();
   Future<ChatAttachResult> sendAttachmentBytes(
     List<int> bytes, {
+    String threadId = '',
     required String fileName,
     required UploadProgress progress,
     required AppLocalizations l10n,
@@ -82,8 +84,12 @@ abstract interface class MessagingService {
 
   Future<ChatAttachResult> sendSticker(
     SavedSticker sticker, {
+    String threadId = '',
     required AppLocalizations l10n,
   });
+
+  /// Interval for renewing a server-side typing lease, if it expires.
+  Duration? get typingRefresh;
   Future<void> type(TypingState state);
   Future<List<ReactionGroup>> reactions(String targetId);
   Future<bool> toggleReaction(String targetId, String emoji);
@@ -93,6 +99,7 @@ abstract interface class MessagingService {
     String body, {
     required AppLocalizations l10n,
   });
-  Future<void> sendDisplayedForLatest();
-  Future<void> markRead(DateTime at);
+
+  /// Advance local badges and protocol receipts through the visible row.
+  Future<void> markRead(ChatMessage through);
 }

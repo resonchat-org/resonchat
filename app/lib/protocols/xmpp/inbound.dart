@@ -10,6 +10,8 @@ import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/domain/conversation/notify_policy.dart';
+import 'package:resonchat/domain/messaging/auto_reply.dart';
+import 'package:resonchat/persistence/auto_reply.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/app_notifications.dart';
@@ -27,6 +29,7 @@ import 'package:resonchat/protocols/xmpp/session.dart';
 class XmppInbound {
   XmppInbound(this.session);
   final XmppSession session;
+  final _autoReply = AutoReplyEngine(loadAutoReply);
   final _lastCapabilities = <String, ChatCapabilities>{};
   final _advice = StreamController<TrackAdvice>.broadcast();
   Stream<TrackAdvice> get advice => _advice.stream;
@@ -214,12 +217,11 @@ class XmppInbound {
     final isGroup = chat?.isGroup ?? msg.type == 'groupchat';
     final privateMessage =
         isGroup && msg.type == 'chat' && msg.from.resource.isNotEmpty;
-    final openKey = session.visibility.openChatKey;
     final chatKey = ChatRef(
       accountId: session.account.id,
       conversationId: chatJid,
     ).key;
-    final reading = openKey == chatKey;
+    final reading = session.visibility.isReading(chatKey);
     final foreground = session.visibility.foreground;
 
     final exceptSender = await _senderStillNotifies(
@@ -276,7 +278,8 @@ class XmppInbound {
       );
     }
     unawaited(
-      maybeSendAutoReply(
+      handleXmppAutoReply(
+        engine: _autoReply,
         session: session,
         msg: msg,
         chatJid: chatJid,

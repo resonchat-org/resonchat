@@ -10,6 +10,7 @@ import 'package:dynamic_color/dynamic_color.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:resonchat/domain/messaging/auto_reply.dart';
 import 'package:resonchat/domain/notifications/quiet_hours.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/locale_controller.dart';
@@ -22,7 +23,6 @@ import 'package:resonchat/persistence/backup_service.dart';
 import 'package:resonchat/persistence/backup_storage.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/android_keepalive.dart';
-import 'package:resonchat/protocols/xmpp/chat/auto_reply.dart';
 import 'package:resonchat/protocols/xmpp/chat/history_sync.dart';
 import 'package:resonchat/protocols/xmpp/chat/message_expiry.dart';
 import 'package:resonchat/protocols/xmpp/encryption/blind_trust_prefs.dart';
@@ -31,6 +31,9 @@ import 'package:resonchat/protocols/xmpp/media/file_preview.dart';
 import 'package:resonchat/protocols/xmpp/roster/channel_discovery.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/state/xmpp/connection.dart';
+import 'package:resonchat/state/xmpp/contacts.dart';
+import 'package:resonchat/state/xmpp/encryption.dart';
 import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/ui/accent_theme.dart';
@@ -39,9 +42,10 @@ import 'package:resonchat/ui/chat/map_prefs.dart';
 import 'package:resonchat/ui/chat/send_shortcut_prefs.dart';
 import 'package:resonchat/ui/chat/thread_prefs.dart';
 import 'package:resonchat/ui/expressive.dart';
-import 'package:resonchat/ui/protocols/xmpp/track_presentation.dart';
+import 'package:resonchat/ui/security/xmpp/track_presentation.dart';
 import 'package:resonchat/ui/settings/app_lock_pin_sheet.dart';
 import 'package:resonchat/ui/settings/auto_reply_page.dart';
+import 'package:resonchat/ui/settings/auto_reply_viewmodel.dart';
 import 'package:resonchat/ui/settings/settings_viewmodel.dart';
 import 'package:resonchat/ui/settings/socks5_proxy_sheet.dart';
 import 'package:resonchat/ui/settings/translation_settings_sheet.dart';
@@ -65,7 +69,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _omemoBlindTrust = true;
   int _previewMaxBytes = kDefaultPreviewMaxFileSize;
   bool _devLogEnabled = false;
-  AutoReplyConfig _autoReply = AutoReplyConfig.empty;
+
   HistorySyncSetting _historySync = HistorySyncSetting.fallback;
   bool _dailyBackupEnabled = false;
   List<BackupFileEntry> _backupFiles = const [];
@@ -86,7 +90,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     unawaited(_reloadOmemoBlindTrust());
     unawaited(_reloadPreviewMax());
     unawaited(_reloadDevLog());
-    unawaited(_reloadAutoReply());
+
     unawaited(_reloadHistorySync());
     unawaited(_reloadBackupState());
     unawaited(_reloadQuietHours());
@@ -501,12 +505,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     setState(() => _previewMaxBytes = bytes);
   }
 
-  Future<void> _reloadAutoReply() async {
-    final config = await loadAutoReply();
-    if (!mounted) return;
-    setState(() => _autoReply = config);
-  }
-
   Future<void> _reloadHistorySync() async {
     final setting = await loadHistorySyncSetting(
       ref.read(prefsDatabaseProvider),
@@ -595,6 +593,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final tg = context.appColors;
     final l10n = context.l10n;
     final settings = ref.watch(settingsViewModelProvider);
+    final autoReply =
+        ref.watch(autoReplyProvider).valueOrNull ?? AutoReplyConfig.empty;
     final xmpp = ref.watch(xmppServiceOrNullProvider);
     final deliveryReceipts =
         settings.deliveryReceipts ?? xmpp?.sendDeliveryReceipts ?? true;
@@ -972,25 +972,24 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     ),
                     onTap: () => unawaited(_pickPreviewMax(context)),
                   ),
-                  ListTile(
-                    leading: const Icon(Icons.quickreply_outlined),
-                    title: Text(l10n.autoReply),
-                    subtitle: Text(
-                      _autoReply.enabled
-                          ? l10n.autoReplyRuleCount(_autoReply.rules.length)
-                          : l10n.off,
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () async {
-                      await Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const AutoReplyPage(),
-                        ),
-                      );
-                      await _reloadAutoReply();
-                    },
-                  ),
                 ],
+                ListTile(
+                  leading: const Icon(Icons.quickreply_outlined),
+                  title: Text(l10n.autoReply),
+                  subtitle: Text(
+                    autoReply.enabled
+                        ? l10n.autoReplyRuleCount(autoReply.rules.length)
+                        : l10n.off,
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const AutoReplyPage(),
+                      ),
+                    );
+                  },
+                ),
               ],
             ),
           ),

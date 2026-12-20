@@ -30,18 +30,17 @@ import 'package:resonchat/ui/accent_theme.dart';
 import 'package:resonchat/ui/accounts/manage_accounts_page.dart';
 import 'package:resonchat/ui/chat/chat_page.dart';
 import 'package:resonchat/ui/chat/map_prefs.dart';
-import 'package:resonchat/ui/column_mode.dart';
-import 'package:resonchat/ui/column_mode_sync.dart';
+import 'package:resonchat/ui/contacts/xmpp/contact_profile_page.dart';
 import 'package:resonchat/ui/disguise/disguise_2048_page.dart';
+import 'package:resonchat/ui/home/column_mode.dart';
+import 'package:resonchat/ui/home/column_mode_sync.dart';
 import 'package:resonchat/ui/home/home_shell.dart';
 import 'package:resonchat/ui/home/landscape_rail.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/home/shell_chrome.dart';
 import 'package:resonchat/ui/login/login_page.dart';
-import 'package:resonchat/ui/login/register_page.dart';
-import 'package:resonchat/ui/profile/profile_page.dart';
-import 'package:resonchat/ui/room/room_profile_page.dart';
-import 'package:resonchat/ui/security/security_page.dart';
+import 'package:resonchat/ui/room/xmpp/room_profile_page.dart';
+import 'package:resonchat/ui/security/xmpp/security_page.dart';
 import 'package:resonchat/ui/settings/settings_page.dart';
 import 'package:resonchat/ui/text_scale.dart';
 
@@ -460,12 +459,6 @@ class _AppState extends ConsumerState<App> {
                   settings: settings,
                   builder: (_) => LoginPage(addAccountMode: addAccount),
                 );
-              case '/register':
-                final addAccount = settings.arguments == true;
-                return MaterialPageRoute<void>(
-                  settings: settings,
-                  builder: (_) => RegisterPage(addAccountMode: addAccount),
-                );
               case '/chats':
                 return MaterialPageRoute<void>(
                   settings: settings,
@@ -501,8 +494,9 @@ class _AppState extends ConsumerState<App> {
               case '/profile':
                 return MaterialPageRoute<void>(
                   settings: settings,
-                  builder: (_) =>
-                      ProfilePage(chatJid: settings.arguments! as String),
+                  builder: (_) => XmppContactProfilePage(
+                    chatJid: settings.arguments! as String,
+                  ),
                 );
               case '/room-profile':
                 return MaterialPageRoute<RoomProfileResult>(

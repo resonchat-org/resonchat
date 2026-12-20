@@ -25,6 +25,7 @@ class MessageActions {
   const MessageActions({
     required this.canReply,
     required this.canOnlyThisThread,
+    this.startsThread = false,
     required this.canForward,
     required this.canReact,
     required this.canCopy,
@@ -33,6 +34,7 @@ class MessageActions {
     required this.canSelect,
     required this.canEdit,
     required this.canRetract,
+    this.canReport = false,
     required this.canSaveFile,
     this.canSaveSticker = false,
     required this.isPinned,
@@ -46,6 +48,7 @@ class MessageActions {
 
   /// Monocles "Show only this thread" — needs a non-empty thread id + feature.
   final bool canOnlyThisThread;
+  final bool startsThread;
 
   /// XEP-0297 user forward: plaintext only (never ciphertext / decrypt-error).
   final bool canForward;
@@ -77,6 +80,7 @@ class MessageActions {
   /// Our own messages (XEP-0424), or someone else's in a group we moderate
   /// (XEP-0425). The message still has to be addressable.
   final bool canRetract;
+  final bool canReport;
 
   /// File / image message with a downloaded private cache copy (Copinc
   /// “Save file”). Hidden for plain text and for undownloaded attachments.
@@ -99,6 +103,7 @@ class MessageActions {
     required bool addressable,
     required bool pinned,
     bool plaintext = false,
+    bool matrix = false,
     bool canSaveFile = false,
     bool canSaveSticker = false,
     bool canTranslate = false,
@@ -107,17 +112,22 @@ class MessageActions {
     bool groupchat = false,
     bool hasRoomStanzaId = true,
     bool canOnlyThisThread = false,
+    bool startsThread = false,
+    bool editable = true,
   }) {
     return MessageActions(
       canReply: !retracted && addressable,
       canOnlyThisThread: canOnlyThisThread,
-      canForward: !retracted && decrypted && plaintext,
+      startsThread: startsThread,
+      canForward:
+          !retracted && decrypted && (plaintext || matrix && addressable),
+      canReport: matrix && !mine && !retracted && addressable,
       canReact: !retracted && addressable,
       canCopy: decrypted && !retracted,
       canCopySelection: decrypted && !retracted && canCopySelection,
       canTranslate: canTranslate,
       canSelect: !retracted && addressable,
-      canEdit: mine && !retracted && decrypted,
+      canEdit: editable && mine && !retracted && decrypted,
       // Group messages are addressed by the room stanza-id. Offering retract
       // without that id sends the origin-id, which other clients cannot match.
       canRetract:
@@ -140,6 +150,7 @@ class MessageActions {
       !canSelect &&
       !canEdit &&
       !canForward &&
+      !canReport &&
       !canRetract &&
       !canSaveFile &&
       !canSaveSticker;
@@ -177,6 +188,7 @@ enum MessageAction {
   edit,
   forward,
   pin,
+  report,
   retract,
   saveFile,
   saveSticker,
@@ -369,7 +381,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
       if (actions.canOnlyThisThread)
         _MenuItem(
           icon: Icons.filter_list,
-          label: l10n.onlyThisThread,
+          label: actions.startsThread ? l10n.startThread : l10n.onlyThisThread,
           action: MessageAction.onlyThisThread,
         ),
       if (actions.canCopy)
@@ -425,6 +437,12 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
           icon: Icons.checklist,
           label: l10n.selectMessages,
           action: MessageAction.select,
+        ),
+      if (actions.canReport)
+        _MenuItem(
+          icon: Icons.flag_outlined,
+          label: l10n.reportMessage,
+          action: MessageAction.report,
         ),
       if (actions.canRetract)
         _MenuItem(

@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/ui/account_color.dart';
+import 'package:resonchat/ui/accounts/account_color.dart';
 import 'package:resonchat/ui/motion.dart';
 import 'package:resonchat/ui/theme.dart';
 

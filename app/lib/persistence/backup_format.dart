@@ -422,7 +422,7 @@ const Map<BackupTable, BackupTableSpec> kBackupTables = {
       BackupColumn('key', BackupColumnKind.text),
       BackupColumn('value', BackupColumnKind.text),
     ],
-    metaKeyPrefixes: ['draft:', 'plaintext_ack:', 'muc_subject_read:'],
+    metaKeyPrefixes: ['draft:', 'plaintext_ack:', 'read_topic:'],
   ),
 };
 

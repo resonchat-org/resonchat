@@ -72,7 +72,7 @@ flutter build apk
 
 ```
 ui/
-  theme.dart, design_tokens.dart   主题 / tokens
+  theme.dart                       主题与色板
   contact_avatar.dart              跨 feature 小组件
   column_mode*.dart, …             宽屏双栏壳层
   chat/

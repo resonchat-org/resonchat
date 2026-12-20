@@ -19,6 +19,7 @@ import 'package:resonchat/protocols/xmpp/chat/message_expiry.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/state/xmpp/contacts.dart';
 
 class AppWiring extends ConsumerStatefulWidget {
   const AppWiring({super.key, required this.child});
@@ -40,11 +41,6 @@ class _AppWiringState extends ConsumerState<AppWiring>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    ref.listenManual(
-      openChatKeyProvider,
-      (_, key) => accountHub.visibility.openChatKey = key,
-      fireImmediately: true,
-    );
     _updates = accountHub.updates.listen((update) {
       switch (update) {
         case SessionUpdate.reactions:

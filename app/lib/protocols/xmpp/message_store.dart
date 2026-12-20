@@ -60,7 +60,7 @@ class XmppMessageStore {
         retractedReason: why.isEmpty ? const Value.absent() : Value(why),
       ),
     );
-    if (!row.retracted) await _db.deleteTranslationsFor(row);
+    if (!row.retracted) await _db.deleteTranslations(row.chatJid, row.stanzaId);
     return true;
   });
 
@@ -87,7 +87,7 @@ class XmppMessageStore {
           retracted: const Value(false),
         ),
       );
-      await _db.deleteTranslationsFor(row);
+      await _db.deleteTranslations(row.chatJid, row.stanzaId);
       return;
     }
     await _db.upsertPendingCorrection(

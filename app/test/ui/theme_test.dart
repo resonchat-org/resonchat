@@ -7,6 +7,14 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:resonchat/ui/theme.dart';
 
+Widget wrap(Widget child) => MaterialApp(
+  debugShowCheckedModeBanner: false,
+  theme: AppThemeTokens.light(),
+  // A Scaffold supplies the Material ancestor that InkWell-based widgets
+  // (such as EncBadge) require.
+  home: Scaffold(body: Center(child: child)),
+);
+
 void main() {
   test('dynamic theme derives every role from the harmonized scheme', () {
     for (final brightness in Brightness.values) {
@@ -61,5 +69,49 @@ void main() {
       isA<RoundedRectangleBorder>(),
     );
     expect(theme.navigationBarTheme.indicatorColor, isNotNull);
+  });
+
+  group('EncBadge', () {
+    testWidgets('shows the track and a closed lock when encrypted', (
+      tester,
+    ) async {
+      await tester.pumpWidget(wrap(const EncBadge(label: 'PQ', locked: true)));
+      expect(find.text('PQ'), findsOneWidget);
+      expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+    });
+
+    testWidgets('shows an open lock when unencrypted', (tester) async {
+      await tester.pumpWidget(
+        wrap(const EncBadge(label: 'Unencrypted', locked: false)),
+      );
+      expect(find.byIcon(Icons.lock_open_outlined), findsOneWidget);
+    });
+  });
+
+  group('theme', () {
+    test('light and dark differ on every surface token', () {
+      const light = AppColors.light();
+      const dark = AppColors.dark();
+      expect(light.pageBackground, isNot(dark.pageBackground));
+      expect(light.ownBubble, isNot(dark.ownBubble));
+      expect(light.peerBubble, isNot(dark.peerBubble));
+      expect(light.textPrimary, isNot(dark.textPrimary));
+    });
+
+    test('body text stays readable against its bubble in both themes', () {
+      double ratio(Color a, Color b) {
+        final la = a.computeLuminance(), lb = b.computeLuminance();
+        final hi = la > lb ? la : lb, lo = la > lb ? lb : la;
+        return (hi + 0.05) / (lo + 0.05);
+      }
+
+      const light = AppColors.light();
+      expect(ratio(light.textPrimary, light.ownBubble), greaterThan(7.0));
+      expect(ratio(light.textPrimary, light.peerBubble), greaterThan(7.0));
+
+      const dark = AppColors.dark();
+      expect(ratio(dark.textPrimary, dark.ownBubble), greaterThan(4.5));
+      expect(ratio(dark.textPrimary, dark.peerBubble), greaterThan(4.5));
+    });
   });
 }

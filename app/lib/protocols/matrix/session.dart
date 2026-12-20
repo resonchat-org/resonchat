@@ -20,6 +20,8 @@ import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/app_notifications.dart';
+import 'package:resonchat/protocols/matrix/auto_reply.dart';
+import 'package:resonchat/protocols/matrix/blocks.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/matrix/contacts.dart';
 import 'package:resonchat/protocols/matrix/conversations.dart';
@@ -83,6 +85,11 @@ class MatrixSession implements AccountSession {
     this.visibility,
   ) {
     _subs.add(client.onNotification.stream.listen(_notify));
+    final replies = MatrixAutoReply(this);
+    _subs.add(client.onTimelineEvent.stream.listen(replies.onTimeline));
+    _subs.add(
+      client.onDecryptedTimelineEvent.stream.listen(replies.onDecrypted),
+    );
     _subs.add(
       client.onLoginStateChanged.stream.listen((state) {
         if (state != mx.LoginState.loggedIn) {
@@ -95,7 +102,11 @@ class MatrixSession implements AccountSession {
     _subs.add(
       client.onSync.stream.listen((sync) {
         _status(ConnectionStatus.connected);
-        if (sync.rooms != null || sync.accountData != null) refresh();
+        if (sync.accountData?.any((e) => e.type == MatrixBlocks.type) == true) {
+          blocks.synced();
+        } else if (sync.rooms != null || sync.accountData != null) {
+          refresh();
+        }
       }),
     );
     _subs.add(
@@ -108,12 +119,7 @@ class MatrixSession implements AccountSession {
         }
       }),
     );
-    _subs.add(
-      client.onKeyVerificationRequest.stream.listen((request) {
-        verification = request;
-        refresh();
-      }),
-    );
+    _subs.add(client.onKeyVerificationRequest.stream.listen(trackVerification));
   }
   @override
   StoredAccount account;
@@ -123,7 +129,13 @@ class MatrixSession implements AccountSession {
   final ConversationVisibility visibility;
 
   void _notify(mx.Event event) {
-    if (closed || event.senderId == client.userID || event.redacted) return;
+    if (closed ||
+        blocks.contains(event.senderId) ||
+        isVerificationEvent(event) ||
+        event.senderId == client.userID ||
+        event.redacted) {
+      return;
+    }
     final room = event.room;
     final key = ChatRef(accountId: account.id, conversationId: room.id).key;
     final decision = decide(
@@ -131,10 +143,10 @@ class MatrixSession implements AccountSession {
         sender: NotifyIdentity(jid: event.senderId, nickname: event.senderId),
         me: NotifyIdentity(jid: account.userId, nickname: account.userId),
         isGroup: !room.isDirectChat,
-        body: event.body,
+        body: matrixBody(event),
         undecryptable: event.type == mx.EventTypes.Encrypted,
         appInForeground: visibility.foreground,
-        reading: visibility.openChatKey == key,
+        reading: visibility.isReading(key),
       ),
     );
     if (decision.notificationBody case final body?) {
@@ -149,7 +161,30 @@ class MatrixSession implements AccountSession {
     }
   }
 
-  KeyVerification? verification;
+  final _requests = <KeyVerification>[];
+  Iterable<KeyVerification> get pendingVerifications => _requests.where(
+    (v) =>
+        !blocks.contains(v.userId) &&
+        v.state != KeyVerificationState.done &&
+        v.state != KeyVerificationState.error,
+  );
+
+  void trackVerification(KeyVerification request) {
+    if (closed || _requests.contains(request)) return;
+    _requests.add(request);
+    void update() {
+      if (request.state == KeyVerificationState.done ||
+          request.state == KeyVerificationState.error) {
+        request.onUpdate = null;
+        _requests.remove(request);
+      }
+      refresh();
+    }
+
+    request.onUpdate = update;
+    update();
+  }
+
   final _subs = <StreamSubscription<dynamic>>[];
   final _refresh = StreamController<void>.broadcast();
   final _changes = StreamController<void>.broadcast();
@@ -191,6 +226,14 @@ class MatrixSession implements AccountSession {
             event.type == mx.EventTypes.Redaction,
       )
       .map((_) => SessionUpdate.reactions);
+
+  late final blocks = MatrixBlocks(this);
+  void refreshBlocks() {
+    for (final timeline in _timelines.values) {
+      timeline.refresh();
+    }
+    refresh();
+  }
 
   void refresh() {
     if (closed) return;
@@ -289,6 +332,10 @@ class MatrixSession implements AccountSession {
   @override
   Future<void> dispose() async {
     closed = true;
+    for (final request in _requests) {
+      request.onUpdate = null;
+    }
+    _requests.clear();
     for (final sub in _subs) {
       await sub.cancel();
     }

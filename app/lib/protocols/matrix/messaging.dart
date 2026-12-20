@@ -4,15 +4,19 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:logging/logging.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/encryption/megolm.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/translate/outgoing_text.dart';
+import 'package:resonchat/translate/translation_service.dart';
 
 class MatrixMessaging implements MessagingService {
   MatrixMessaging(this.session, this.id);
@@ -21,37 +25,43 @@ class MatrixMessaging implements MessagingService {
   mx.Room get room => session.rooms.room(id);
 
   @override
+  Duration get typingRefresh => const Duration(seconds: 20);
+
+  @override
   Future<void> type(TypingState state) async {
-    if (session.closed || !session.sendTypingNotifications) return;
+    if (session.closed ||
+        !session.sendTypingNotifications ||
+        session.blocks.contains(session.room(id)?.directChatMatrixID)) {
+      return;
+    }
     try {
-      await room.setTyping(state == TypingState.composing, timeout: 10000);
+      await room.setTyping(state == TypingState.composing, timeout: 30000);
     } catch (_) {}
   }
 
   String? _readMarker;
   @override
-  Future<void> markRead(DateTime at) async {
-    if (session.closed) return;
-    final current = session.room(id);
-    final last = current?.lastEvent;
-    if (current == null ||
-        last == null ||
-        !last.status.isSynced ||
-        last.originServerTs.isAfter(at) ||
-        _readMarker == last.eventId) {
+  Future<void> markRead(ChatMessage through) async {
+    if (session.closed ||
+        through.serverId.isEmpty ||
+        _readMarker == through.serverId) {
       return;
     }
-    _readMarker = last.eventId;
+    final current = session.room(id);
+    if (current == null ||
+        session.blocks.contains(current.directChatMatrixID)) {
+      return;
+    }
+    final marker = mx.EventId(through.serverId);
+    _readMarker = marker;
     try {
       // The SDK still sends m.read.private when public receipts are disabled.
-      await current.setReadMarker(last.eventId, mRead: last.eventId);
+      await current.setReadMarker(marker, mRead: marker);
     } catch (_) {
-      if (_readMarker == last.eventId) _readMarker = null;
+      if (_readMarker == marker) _readMarker = null;
     }
   }
 
-  @override
-  Future<void> sendDisplayedForLatest() async {}
   @override
   Future<bool> isUploadAvailable() async => session.client.isLogged();
 
@@ -69,14 +79,41 @@ class MatrixMessaging implements MessagingService {
       final target = reply == null
           ? null
           : await room.getEventById(mx.EventId(reply.id));
-      final sent = await room.sendTextEvent(
+      if (reply != null && target == null) {
+        return ChatSendResult(failureReason: l10n.unknownReason);
+      }
+      final prepared = await translationService.prepareOutgoingText(
+        session.store.db,
+        id,
         text,
+        l10n,
+      );
+      if (prepared.failure case final reason?) {
+        return ChatSendResult(failureReason: reason);
+      }
+      if (session.closed) {
+        return ChatSendResult(failureReason: l10n.notConnectedTryAgain);
+      }
+      final sent = await room.sendTextEvent(
+        prepared.text,
         inReplyTo: target,
+        threadRootEventId: threadId.isEmpty ? null : mx.EventId(threadId),
+        threadLastEventId: threadId.isEmpty
+            ? null
+            : session.timeline(id).lastThreadEvent(threadId),
         parseCommands: false,
         parseMarkdown: false,
       );
       if (sent == null) {
         return ChatSendResult(failureReason: l10n.unknownReason);
+      }
+      // The server already accepted the message. A local caption failure
+      // must not invite the user to resend it.
+      try {
+        await prepared.saveOriginal(session.store.db, id, sent);
+      } catch (error, stack) {
+        Logger('MatrixMessaging')
+            .warning('Saving original text failed', error, stack);
       }
       onQueued();
       return const ChatSendResult(sent: true, queued: true);
@@ -88,6 +125,7 @@ class MatrixMessaging implements MessagingService {
   @override
   Future<ChatAttachResult> sendAttachmentBytes(
     List<int> bytes, {
+    String threadId = '',
     required String fileName,
     required UploadProgress progress,
     required AppLocalizations l10n,
@@ -100,7 +138,13 @@ class MatrixMessaging implements MessagingService {
         name: fileName,
         mimeType: mimeOverride,
       );
-      final sent = await room.sendFileEvent(file);
+      final sent = await room.sendFileEvent(
+        file,
+        threadRootEventId: threadId.isEmpty ? null : mx.EventId(threadId),
+        threadLastEventId: threadId.isEmpty
+            ? null
+            : session.timeline(id).lastThreadEvent(threadId),
+      );
       if (sent == null) {
         return ChatAttachResult(failureReason: l10n.unknownReason);
       }
@@ -113,17 +157,31 @@ class MatrixMessaging implements MessagingService {
   @override
   Future<ChatAttachResult> sendSticker(
     SavedSticker sticker, {
+    String threadId = '',
     required AppLocalizations l10n,
   }) => sendAttachmentBytes(
     sticker.image,
+    threadId: threadId,
     fileName: 'sticker',
     progress: (_, _, _) {},
     l10n: l10n,
   );
+  // Local housekeeping must not turn an accepted edit or redaction into a
+  // failed send in the composer.
+  Future<void> _clearTranslations(String eventId) async {
+    try {
+      await session.store.db.deleteTranslations(id, eventId);
+    } catch (error, stack) {
+      Logger('MatrixMessaging')
+          .warning('Removing translations failed', error, stack);
+    }
+  }
+
   @override
   Future<bool> retractMessage(String targetId) async {
     try {
       await room.redactEvent(mx.EventId(targetId));
+      await _clearTranslations(targetId);
       return true;
     } catch (_) {
       return false;
@@ -145,10 +203,71 @@ class MatrixMessaging implements MessagingService {
             parseMarkdown: false,
           ) !=
           null) {
+        await _clearTranslations(targetId);
         return null;
       }
     } catch (_) {}
     return l10n.unknownReason;
+  }
+
+  /// Re-upload attachments so the destination gets its own encryption and
+  /// never receives the original event's file keys, mentions or relations.
+  Future<int> forward(
+    List<ChatMessage> messages,
+    AppLocalizations l10n, {
+    String? transcript,
+  }) async {
+    if (transcript != null &&
+        messages.any(
+          (m) =>
+              m.mediaUrl.isNotEmpty ||
+              m.retracted ||
+              m.security.decryptionFailed ||
+              session.blocks.contains(m.sender),
+        )) {
+      return 0;
+    }
+    var count = 0;
+    try {
+      for (final message in messages) {
+        if (session.closed ||
+            !room.canSendDefaultMessages ||
+            session.blocks.contains(room.directChatMatrixID) ||
+            message.retracted ||
+            message.security.decryptionFailed ||
+            session.blocks.contains(message.sender)) {
+          break;
+        }
+        if (message.mediaUrl.isNotEmpty) {
+          final event = await session.rooms
+              .room(message.conversationId)
+              .getEventById(mx.EventId(message.eventId));
+          if (event == null || event.redacted) break;
+          final file = await event.downloadAndDecryptAttachment();
+          final result = await sendAttachmentBytes(
+            file.bytes,
+            fileName: file.name,
+            mimeOverride: file.mimeType,
+            progress: (_, _, _) {},
+            l10n: l10n,
+          );
+          if (!result.sent) break;
+        } else {
+          requireEncryptionIfNeeded(room);
+          final sent = await room.sendTextEvent(
+            transcript ?? message.body,
+            parseMarkdown: false,
+            parseCommands: false,
+          );
+          if (sent == null) break;
+        }
+        count++;
+        if (transcript != null) break;
+      }
+    } catch (_) {
+      // Stop at the first failed download or send to preserve ordering.
+    }
+    return count;
   }
 
   String? _emoji(mx.Event event) {

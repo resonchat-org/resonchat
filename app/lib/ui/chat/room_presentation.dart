@@ -16,6 +16,9 @@ abstract interface class RoomPresentation {
   String get id;
   String? get subject;
   Iterable<String> get memberNames;
+
+  /// Keep the address for actions even if multiple members have the same name.
+  ({String address, String name})? memberIdentity(String sender);
   String subtitle(AppLocalizations l10n);
   Widget? avatar(String name, String sender);
   ReadSummary readSummary(BuildContext context, Set<String> readers);

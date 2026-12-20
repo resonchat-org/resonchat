@@ -11,12 +11,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
+import 'package:resonchat/ui/login/account_form.dart';
 import 'package:resonchat/ui/login/auth_chrome.dart';
 import 'package:resonchat/ui/login/login_viewmodel.dart';
-import 'package:resonchat/ui/settings/socks5_proxy_sheet.dart';
+import 'package:resonchat/ui/login/register_page.dart';
 
 /// Parsed `--dart-define` credentials, or null when unset.
 ({String jid, String password})? smokeCredentials() {
@@ -39,24 +39,23 @@ class LoginPage extends ConsumerStatefulWidget {
 }
 
 class _LoginPageState extends ConsumerState<LoginPage> {
-  final _jid = TextEditingController();
+  final _userId = TextEditingController();
   final _password = TextEditingController();
   final _host = TextEditingController();
   bool _busy = false;
-  bool _obscurePassword = true;
   bool _smokeRan = false;
   LoginResult? _error;
 
   @override
   void initState() {
     super.initState();
-    _jid.addListener(_credentialsChanged);
+    _userId.addListener(_credentialsChanged);
     _password.addListener(_credentialsChanged);
     _host.addListener(_credentialsChanged);
     if (widget.addAccountMode) return;
     final smoke = smokeCredentials();
     if (smoke != null) {
-      _jid.text = smoke.jid;
+      _userId.text = smoke.jid;
       _password.text = smoke.password;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || _smokeRan) return;
@@ -71,18 +70,17 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   ProtocolId _protocol = ProtocolId.xmpp;
   bool get _matrix => _protocol == ProtocolId.matrix;
   bool get _validId => _matrix
-      ? MatrixConfig.validUserId(_jid.text.trim())
-      : completeJidCandidate(_jid.text) != null;
-  bool get _invalidHost =>
-      _matrix &&
-      _host.text.trim().isNotEmpty &&
-      MatrixConfig.parseServer(_host.text) == null;
+      ? MatrixConfig.validUserId(_userId.text.trim())
+      : completeJidCandidate(_userId.text) != null;
   bool get _canConnect =>
-      !_busy && _validId && !_invalidHost && _password.text.isNotEmpty;
+      !_busy &&
+      _validId &&
+      !invalidHost(_protocol, _host.text) &&
+      _password.text.isNotEmpty;
 
   @override
   void dispose() {
-    _jid.dispose();
+    _userId.dispose();
     _password.dispose();
     _host.dispose();
     super.dispose();
@@ -98,7 +96,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         .read(loginViewModelProvider.notifier)
         .connect(
           protocol: _protocol,
-          jid: _jid.text,
+          jid: _userId.text,
           password: _password.text,
           host: _host.text,
         );
@@ -115,182 +113,100 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
+  Future<void> _createAccount() async {
+    final result = await Navigator.of(context).push<RegisteredAccount>(
+      MaterialPageRoute(
+        builder: (_) => RegisterPage(
+          protocol: _protocol,
+          addAccountMode: widget.addAccountMode,
+          initialHost: _host.text,
+          initialAddress: _validId ? _userId.text.trim() : null,
+        ),
+      ),
+    );
+    if (!mounted || result == null) return;
+    _userId.text = result.userId;
+    _password.text = result.password;
+    _host.text = result.host;
+    await _connect();
+    if (mounted && _error != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.registrationCreated)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final proxyOn = appNetwork.config.enabled;
-    final scheme = Theme.of(context).colorScheme;
     return AuthPageScaffold(
       title: widget.addAccountMode ? l10n.addAccount : null,
       showBack: widget.addAccountMode,
-      child: AuthCard(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AuthHeader(
-              showLogo: !widget.addAccountMode,
-              title: widget.addAccountMode
-                  ? l10n.addAccount
-                  : l10n.loginWelcome,
-              subtitle: l10n.loginSubtitle,
-            ),
-            SegmentedButton<ProtocolId>(
-              showSelectedIcon: false,
-              style: ButtonStyle(
-                visualDensity: VisualDensity.comfortable,
-                shape: WidgetStatePropertyAll(
-                  RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-              ),
-              segments: [
-                ButtonSegment(
-                  value: ProtocolId.xmpp,
-                  icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                  label: Text(l10n.protocolXmpp),
-                ),
-                ButtonSegment(
-                  value: ProtocolId.matrix,
-                  icon: const Icon(Icons.grid_view_outlined, size: 18),
-                  label: Text(l10n.protocolMatrix),
-                ),
-              ],
-              selected: {_protocol},
-              onSelectionChanged: _busy
-                  ? null
-                  : (value) => setState(() {
-                      _protocol = value.single;
-                      _password.clear();
-                      _host.clear();
-                      _error = null;
-                    }),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _jid,
-              decoration: authInputDecoration(
-                context,
-                labelText: _matrix ? l10n.matrixUserId : l10n.jid,
-                hintText: _matrix ? l10n.matrixIdHint : null,
-                icon: _matrix ? Icons.alternate_email : Icons.person_outline,
-                errorText: _jid.text.trim().isNotEmpty && !_validId
-                    ? (_matrix ? l10n.matrixInvalidId : l10n.invalidJid)
-                    : null,
-              ),
-              textInputAction: TextInputAction.next,
-              keyboardType: TextInputType.emailAddress,
-              autocorrect: false,
-              enableSuggestions: false,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _password,
-              obscureText: _obscurePassword,
-              decoration: authInputDecoration(
-                context,
-                labelText: l10n.password,
-                icon: Icons.lock_outline,
-                suffixIcon: IconButton(
-                  tooltip: _obscurePassword
-                      ? l10n.showPassword
-                      : l10n.hidePassword,
-                  onPressed: () =>
-                      setState(() => _obscurePassword = !_obscurePassword),
-                  icon: Icon(
-                    _obscurePassword
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                    size: 20,
-                  ),
-                ),
-              ),
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _connect(),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _host,
-              autocorrect: false,
-              keyboardType: TextInputType.url,
-              decoration: authInputDecoration(
-                context,
-                labelText: l10n.hostOptional,
-                icon: Icons.dns_outlined,
-                errorText: _invalidHost ? l10n.matrixInvalidHost : null,
-                helperText: _matrix
-                    ? l10n.matrixHostHint
-                    : kIsWeb
-                    ? l10n.hostOptionalWebHint
-                    : null,
-              ),
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _connect(),
-            ),
-            // Shared SOCKS prefs (same sheet as Settings). Add-account must
-            // not offer a second proxy. Browsers cannot do SOCKS CONNECT.
-            if (!widget.addAccountMode && !kIsWeb) ...[
-              const SizedBox(height: 12),
-              AuthProxyTile(
-                enabled: proxyOn,
-                title: l10n.socks5Proxy,
-                subtitle: proxyOn
-                    ? '${appNetwork.config.host}:${appNetwork.config.port}'
-                    : l10n.socks5ProxySummary,
-                onTap: () async {
-                  await showSocks5ProxySheet(context);
-                  if (mounted) setState(() {});
-                },
-              ),
-            ],
-            if (_error != null) ...[
-              const SizedBox(height: 14),
-              AuthErrorBanner(message: _error!.message(l10n)),
-            ],
-            const SizedBox(height: 18),
-            ElevatedButton(
-              onPressed: _canConnect ? _connect : null,
-              style: authPrimaryButtonStyle(context),
-              child: _busy
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: scheme.onPrimary,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Text(l10n.connecting),
-                      ],
-                    )
-                  : Text(l10n.connect),
-            ),
-            const SizedBox(height: 6),
-            if (!_matrix)
-              TextButton(
-                onPressed: _busy
-                    ? null
-                    : () {
-                        Navigator.of(context).pushNamed(
-                          '/register',
-                          arguments: widget.addAccountMode,
-                        );
-                      },
-                style: TextButton.styleFrom(
-                  minimumSize: const Size.fromHeight(44),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                child: Text(l10n.createAccount),
-              ),
-          ],
+      child: AccountForm(
+        protocol: _protocol,
+        host: _host,
+        busy: _busy,
+        addAccountMode: widget.addAccountMode,
+        error: _error?.message(l10n),
+        label: _busy ? l10n.connecting : l10n.connect,
+        submit: _canConnect ? _connect : null,
+        footer: TextButton(
+          onPressed: _busy ? null : _createAccount,
+          child: Text(l10n.createAccount),
         ),
+        fields: [
+          AuthHeader(
+            showLogo: !widget.addAccountMode,
+            title: widget.addAccountMode ? l10n.addAccount : l10n.loginWelcome,
+            subtitle: l10n.loginSubtitle,
+          ),
+          SegmentedButton<ProtocolId>(
+            segments: [
+              ButtonSegment(
+                value: ProtocolId.xmpp,
+                label: Text(l10n.protocolXmpp),
+              ),
+              ButtonSegment(
+                value: ProtocolId.matrix,
+                label: Text(l10n.protocolMatrix),
+              ),
+            ],
+            selected: {_protocol},
+            onSelectionChanged: _busy
+                ? null
+                : (value) => setState(() {
+                    _protocol = value.single;
+                    _userId.clear();
+                    _password.clear();
+                    _host.clear();
+                    _error = null;
+                  }),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _userId,
+            enabled: !_busy,
+            decoration: authInputDecoration(
+              context,
+              icon: Icons.alternate_email,
+              labelText: _matrix ? l10n.matrixUserId : l10n.jid,
+              hintText: _matrix ? l10n.matrixIdHint : l10n.jidHint,
+              errorText: _userId.text.trim().isNotEmpty && !_validId
+                  ? (_matrix ? l10n.matrixInvalidId : l10n.invalidJid)
+                  : null,
+            ),
+            textInputAction: TextInputAction.next,
+            keyboardType: TextInputType.emailAddress,
+            autocorrect: false,
+            enableSuggestions: false,
+          ),
+          const SizedBox(height: 12),
+          AccountPasswordField(
+            controller: _password,
+            label: l10n.password,
+            onSubmitted: (_) => _connect(),
+          ),
+        ],
       ),
     );
   }

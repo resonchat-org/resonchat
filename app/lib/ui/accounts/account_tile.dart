@@ -9,11 +9,11 @@ import 'package:resonchat/domain/account/connection_status.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
-import 'package:resonchat/ui/accounts/account_profile_page.dart';
+import 'package:resonchat/ui/accounts/matrix/account_profile_page.dart';
 import 'package:resonchat/ui/accounts/remove_account_dialog.dart';
-import 'package:resonchat/ui/contact_avatar.dart';
+import 'package:resonchat/ui/accounts/xmpp/account_profile_page.dart';
+import 'package:resonchat/ui/avatar/contact_avatar.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
-import 'package:resonchat/ui/protocols/matrix/profile.dart';
 
 class AccountTile extends StatefulWidget {
   AccountTile({required this.account, required this.hub, this.onEnabled})
@@ -70,7 +70,7 @@ class _AccountTileState extends State<AccountTile> {
           : () => Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => session is MatrixSession
-                    ? MatrixProfile(
+                    ? MatrixAccountProfilePage(
                         session,
                         openChat: (key) {
                           if (context.mounted) openChat(context, key);
@@ -85,6 +85,7 @@ class _AccountTileState extends State<AccountTile> {
         jid: account.userId,
       ),
       leading: ContactAvatar(
+        accountId: account.id,
         jid: account.userId,
         title: account.label,
         radius: 22,

@@ -1,0 +1,95 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:test/test.dart';
+
+import 'package:resonchat/protocols/xmpp/roster/avatar.dart';
+
+void main() {
+  test(
+    'avatar identity is the SHA-1 hex digest of the original bytes',
+    () async {
+      final avatar = AvatarData(
+        bytes: Uint8List.fromList(utf8.encode('hello')),
+        mimeType: 'image/png',
+      );
+      expect(await avatar.hash, 'aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d');
+    },
+  );
+
+  test(
+    'avatar signatures distinguish supported formats from invalid headers',
+    () {
+      for (final (bytes, mime) in [
+        ([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A], 'image/png'),
+        ([0xFF, 0xD8, 0xFF, 0xE0], 'image/jpeg'),
+        (ascii.encode('GIF89a'), 'image/gif'),
+        (ascii.encode('RIFF0000WEBP'), 'image/webp'),
+        ([0x00, 0x01, 0x02], 'application/octet-stream'),
+        ([0x89, 0x50], 'application/octet-stream'),
+        (<int>[], 'application/octet-stream'),
+      ]) {
+        expect(sniffMimeType(bytes), mime, reason: '$bytes');
+      }
+    },
+  );
+
+  group('an occupant avatar', () {
+    test('is the photo whose hash presence advertised', () async {
+      // XEP-0153: the <photo> text is the SHA-1 of the image bytes.
+      final face = Uint8List.fromList(utf8.encode('alice-face'));
+      final hash = await AvatarData(bytes: face, mimeType: 'image/png').hash;
+      expect(
+        occupantAvatarAccepted(advertisedSha1: hash, photoSha1: hash),
+        isTrue,
+      );
+      expect(
+        occupantAvatarAccepted(
+          advertisedSha1: hash.toUpperCase(),
+          photoSha1: hash,
+        ),
+        isTrue,
+      );
+    });
+
+    test('a room photo is not that occupant', () async {
+      // The bug: an IQ addressed to the bare room returns the room vCard,
+      // and that image was cached under room/nick. The hashes differ, so
+      // the room photo must be refused.
+      final room = Uint8List.fromList(utf8.encode('room-photo'));
+      final face = Uint8List.fromList(utf8.encode('alice-face'));
+      final roomHash = await AvatarData(
+        bytes: room,
+        mimeType: 'image/png',
+      ).hash;
+      final faceHash = await AvatarData(
+        bytes: face,
+        mimeType: 'image/png',
+      ).hash;
+      expect(
+        occupantAvatarAccepted(advertisedSha1: faceHash, photoSha1: roomHash),
+        isFalse,
+      );
+    });
+
+    test('no advertised hash means no avatar, not a guess', () {
+      // Empty <photo/> is "this occupant has no avatar". Querying anyway
+      // is what fetched the room photo.
+      expect(
+        occupantAvatarAccepted(advertisedSha1: null, photoSha1: 'a' * 40),
+        isFalse,
+      );
+      expect(
+        occupantAvatarAccepted(advertisedSha1: '', photoSha1: 'a' * 40),
+        isFalse,
+      );
+      expect(
+        occupantAvatarAccepted(advertisedSha1: 'not-a-sha1', photoSha1: 'ab'),
+        isFalse,
+      );
+    });
+  });
+}

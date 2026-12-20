@@ -13,7 +13,10 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
+import 'package:resonchat/domain/conversation/local_nickname.dart';
+import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/protocols/xmpp/message_store.dart';
 
 void main() {
   late AppDatabase db;
@@ -24,6 +27,155 @@ void main() {
   DateTime clock(int seconds) => DateTime(2026).add(Duration(seconds: seconds));
 
   Future<void> touch(String jid, int at) => db.upsertChat(jid, at: clock(at));
+
+  test('read marker excludes a later arrival in the same second', () async {
+    const chat = 'alice@example.org';
+    await touch(chat, 1);
+    for (final id in ['seen', 'later']) {
+      await db.insertMessageRow(
+        MessagesCompanion(
+          chatJid: const Value(chat),
+          sender: const Value(chat),
+          body: Value(id),
+          incoming: const Value(true),
+          timestamp: Value(clock(2)),
+          stanzaId: Value(id),
+          markable: const Value(true),
+          mentionsMe: const Value(true),
+        ),
+      );
+    }
+    final first = (await db.select(db.messages).get()).first;
+    await db.markChatRead(chat, at: first.timestamp, throughId: first.id);
+    final row = await db.getChat(chat);
+    expect(row!.unreadCount, 1);
+    expect(row.unreadMentions, 1);
+    expect(
+      await db.displayedMarker(
+        chat,
+        group: false,
+        at: first.timestamp,
+        throughId: first.id,
+      ),
+      'seen',
+    );
+  });
+
+  test('chats stream is ordered by most recent activity', () async {
+    await db.upsertChat('a@example.org', at: clock(10));
+    await db.upsertChat('b@example.org', at: clock(20));
+    var rows = await db.watchChats().first;
+    expect(rows.first.jid, 'b@example.org');
+
+    // Activity in the older chat moves it to the top.
+    await XmppMessageStore(db).insertMessage(
+      MessagesCompanion(
+        chatJid: const Value('a@example.org'),
+        sender: const Value('me'),
+        body: const Value('x'),
+        timestamp: Value(clock(30)),
+        incoming: const Value(false),
+      ),
+    );
+    rows = await db.watchChats().first;
+    expect(rows.first.jid, 'a@example.org');
+  });
+
+  test('upsertChat is idempotent and keeps a single row per JID', () async {
+    await db.upsertChat('bob@example.org', title: 'Bob', at: clock(0));
+    await db.upsertChat('bob@example.org', title: 'Bob B', at: clock(0));
+    final chats = await db.watchChats().first;
+    expect(chats.length, 1);
+    expect(chats.single.title, 'Bob B');
+    expect(await db.allRosterEntries(), isEmpty);
+  });
+
+  test('new chats without messages start at the activity epoch', () async {
+    await db.upsertChat('bob@example.org', title: 'Bob');
+    final chat = (await db.watchChats().first).single;
+    expect(chat.lastActivity, chatActivityEpoch);
+  });
+
+  test('roster-style upsert does not overwrite lastActivity', () async {
+    await db.upsertChat('bob@example.org', at: clock(50));
+    await db.upsertChat('bob@example.org', title: 'Bob');
+    final chat = (await db.watchChats().first).single;
+    expect(chat.title, 'Bob');
+    expect(chat.lastActivity, clock(50));
+  });
+
+  test(
+    'a display name survives a roster title update and can be cleared',
+    () async {
+      // The title column is rewritten from the roster and from bookmarks.
+      // The display name is the name the user set, so that rewrite must not
+      // take it with it.
+      await db.upsertChat('bob@example.org', title: 'Bob');
+      await db.setLocalNickname(
+        'bob@example.org',
+        LocalNickname.tryParse('Bobby'),
+      );
+      await db.upsertChat('bob@example.org', title: 'Robert');
+      final kept = await db.getChat('bob@example.org');
+      expect(kept!.title, 'Robert');
+      expect(kept.conversationName, 'Bobby');
+      expect(LocalNickname.decode(kept.localNickname)?.value, 'Bobby');
+
+      await db.setLocalNickname(
+        'carol@example.org',
+        LocalNickname.tryParse('C'),
+      );
+      final created = await db.getChat('carol@example.org');
+      expect(created, isNotNull);
+      expect(created!.conversationName, 'C');
+
+      await db.setLocalNickname('bob@example.org', null);
+      final cleared = await db.getChat('bob@example.org');
+      expect(cleared!.localNickname, isEmpty);
+      expect(cleared.conversationName, 'Robert');
+    },
+  );
+
+  test('clearChatMessages resets lastActivity to the epoch', () async {
+    await db.upsertChat('bob@example.org', at: clock(10));
+    await db.insertMessageRow(
+      MessagesCompanion(
+        chatJid: const Value('bob@example.org'),
+        sender: const Value('me'),
+        body: const Value('hi'),
+        timestamp: Value(clock(20)),
+        incoming: const Value(false),
+      ),
+    );
+    await db.clearChatMessages('bob@example.org');
+    expect(
+      (await db.watchChats().first).single.lastActivity,
+      chatActivityEpoch,
+    );
+  });
+
+  test('Still notify list survives a mode change', () async {
+    await db.upsertChat('room@conference.example', isGroup: true);
+    await db.setChatNotifySettings(
+      'room@conference.example',
+      mode: ChatNotifyMode.never,
+      except: const ['alice@example.org', 'nick:bob'],
+    );
+    final muted = await db.getChat('room@conference.example');
+    expect(muted!.muted, isTrue);
+    expect(decodeNotifyExcept(muted.notifyExcept), [
+      'alice@example.org',
+      'nick:bob',
+    ]);
+
+    await db.setChatNotifyMode('room@conference.example', ChatNotifyMode.all);
+    final unmuted = await db.getChat('room@conference.example');
+    expect(unmuted!.muted, isFalse);
+    expect(decodeNotifyExcept(unmuted.notifyExcept), [
+      'alice@example.org',
+      'nick:bob',
+    ]);
+  });
 
   test(
     'pinning overrides activity and JID tie breaks until unpinned',

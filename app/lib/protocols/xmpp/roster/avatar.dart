@@ -257,34 +257,3 @@ Future<void> noteAvatarChanged(AppDatabase db, String jid, String hash) async {
 /// The last known avatar hash for [jid], or null when never seen.
 Future<String?> lastAvatarHash(AppDatabase db, String jid) =>
     db.metaValue('avatar:$jid');
-
-/// The initial letter shown when there is no avatar.
-///
-/// Uses the nickname when the contact has one, so "Alex Chen" gives A rather
-/// than the X of a bare JID — the whole point of a nickname is that it should
-/// be what identifies the person.
-String avatarInitial(String title, String jid) {
-  final source = title.trim().isNotEmpty ? title.trim() : jid;
-  if (source.isEmpty) return '?';
-  // Find the first letter rather than taking source[0]: a nickname in Chinese,
-  // Japanese or Korean starts with a character whose first UTF-16 unit is a
-  // lone surrogate, and `substring(0, 1)` on that produces a broken glyph.
-  for (final rune in source.runes) {
-    if (_isLetter(rune)) return String.fromCharCode(rune).toUpperCase();
-  }
-  return String.fromCharCode(source.runes.first).toUpperCase();
-}
-
-bool _isLetter(int rune) {
-  // Latin, Greek, Cyrillic, Hebrew, Arabic and the CJK-ish ranges we actually
-  // meet. Numbers and punctuation are skipped so a nickname like "404" still
-  // falls through to something readable rather than showing "4".
-  return (rune >= 0x41 && rune <= 0x5A) ||
-      (rune >= 0x61 && rune <= 0x7A) ||
-      (rune >= 0xC0 && rune <= 0x24F) ||
-      (rune >= 0x370 && rune <= 0x5FF) ||
-      (rune >= 0x600 && rune <= 0x6FF) ||
-      (rune >= 0x4E00 && rune <= 0x9FFF) ||
-      (rune >= 0x3040 && rune <= 0x30FF) ||
-      (rune >= 0xAC00 && rune <= 0xD7AF);
-}

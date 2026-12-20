@@ -422,7 +422,8 @@ await senderIkOf(senderBareJid, message.senderDeviceId);
 
 - `app/lib/protocols/xmpp/encryption/pq_omemo/b_track_manager.dart`
 - `app/tool/pq_interop.dart`
-- `app/test/crypto/pq_wire_roundtrip_test.dart`
+- `app/test/protocols/xmpp/encryption/pq_omemo/pq_incoming_test.dart`
+- `app/test/protocols/xmpp/encryption/pq_omemo/pq_send_test.dart`
 
 如果 `DualTrackManager.deviceById` 最终没有其他调用者，一并删除，避免被重新接回发送/接收路径。
 

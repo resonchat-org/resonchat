@@ -21,7 +21,7 @@ class ExpressiveBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(
+    return Material(
       color: Theme.of(context).colorScheme.surface,
       child: child,
     );

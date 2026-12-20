@@ -12,6 +12,7 @@ import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/account/connection_status.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/generated/app_localizations.dart';
 import 'package:resonchat/l10n/track_label.dart';
 import 'package:resonchat/persistence/database.dart';
@@ -27,10 +28,7 @@ import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 import 'package:resonchat/protocols/xmpp/inbound/reaction_update.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
-import 'package:resonchat/translate/chat_auto_translate.dart';
-import 'package:resonchat/translate/translatable_text.dart';
-import 'package:resonchat/translate/translation_engine.dart';
-import 'package:resonchat/translate/translation_prefs.dart';
+import 'package:resonchat/translate/outgoing_text.dart';
 import 'package:resonchat/translate/translation_service.dart';
 
 typedef ConfirmPlaintextFn = Future<bool> Function({
@@ -57,16 +55,6 @@ class ChatTrackConfirm {
   final AskTrackSubstituteFn askTrackSubstitute;
 }
 
-/// Body that should go on the wire.
-class PreparedSend {
-  const PreparedSend(this.text, {this.failure});
-
-  final String text;
-
-  /// When set, the send stops and the queued row is marked failed.
-  final String? failure;
-}
-
 bool _neverDisposed() => false;
 
 class XmppSendOptions implements SendOptions {
@@ -88,8 +76,13 @@ class XmppMessaging implements MessagingService {
   XmppMessaging(this.session, this.peerJid, this.options);
   final XmppSendOptions options;
   @override
+  Duration? get typingRefresh => null;
+
+  @override
   Future<void> type(TypingState state) async {
-    if (!isGroup) await _xmpp.sendChatState(JID.fromString(peerJid), state);
+    if (!isGroup && !_xmpp.blockedJids.contains(peerJid)) {
+      await _xmpp.sendChatState(JID.fromString(peerJid), state);
+    }
   }
 
   @override
@@ -108,33 +101,23 @@ class XmppMessaging implements MessagingService {
   bool get _disposed => options.isDisposed();
 
   @override
-  Future<void> markRead(DateTime at) => _db.markChatRead(peerJid, at: at);
-
-  /// Sends XEP-0333 displayed for the newest inbound message we can mark.
-  ///
-  /// A private non-anonymous room uses the room stanza-id (Conversations
-  /// `DisplayedManager.displayedMessage`). Other rooms send nothing. 1:1 uses
-  /// the origin id of the newest markable message.
-  @override
-  Future<void> sendDisplayedForLatest() async {
-    final chat = await session.db.getChat(peerJid);
-    if (chat?.isGroup == true) {
-      if (chat?.mucPrivateNonAnonymous != true) return;
-      final last = await session.db.lastIncomingWithRoomStanza(peerJid);
-      final id = last?.roomStanzaId ?? '';
-      if (id.isEmpty) return;
-      await session.xmpp.sendDisplayedMarker(
-        JID.fromString(peerJid),
-        id,
-        groupchat: true,
-      );
-      return;
-    }
-    final last = await session.db.lastIncomingMarkable(peerJid);
-    if (last == null || last.stanzaId.isEmpty) return;
-    await session.xmpp.sendDisplayedMarker(
+  Future<void> markRead(ChatMessage through) async {
+    final rowId = int.parse(through.id);
+    await _db.markChatRead(peerJid, at: through.timestamp, throughId: rowId);
+    if (!_xmpp.sendReadReceipts || _xmpp.blockedJids.contains(peerJid)) return;
+    final chat = await _db.getChat(peerJid);
+    if (chat == null || (chat.isGroup && !chat.mucPrivateNonAnonymous)) return;
+    final marker = await _db.displayedMarker(
+      peerJid,
+      group: chat.isGroup,
+      at: through.timestamp,
+      throughId: rowId,
+    );
+    if (marker == null) return;
+    await _xmpp.sendDisplayedMarker(
       JID.fromString(peerJid),
-      last.stanzaId,
+      marker,
+      groupchat: chat.isGroup,
     );
   }
 
@@ -310,11 +293,11 @@ class XmppMessaging implements MessagingService {
         );
       }
 
-      final prepared = await _prepareAutoTranslate(
-        chatJid: peerStr,
-        stanzaId: stanzaId,
-        text: text,
-        l10n: l10n,
+      final prepared = await translationService.prepareOutgoingText(
+        _db,
+        peerStr,
+        text,
+        l10n,
       );
       if (prepared.failure != null) {
         return await _failQueued(
@@ -326,6 +309,12 @@ class XmppMessaging implements MessagingService {
         );
       }
 
+      if (prepared.original != null) {
+        await _db.transaction(() async {
+          await _db.updateOutgoingBody(peerStr, stanzaId, prepared.text);
+          await prepared.saveOriginal(_db, peerStr, stanzaId);
+        });
+      }
       outcome = reply == null
           ? await xmpp.sendOnTrack(
               sendTo,
@@ -400,53 +389,6 @@ class XmppMessaging implements MessagingService {
       deliveryError: why,
     );
     return ChatSendResult(queued: true, failureReason: why);
-  }
-
-  /// Applies the conversation's auto-translate setting.
-  ///
-  /// When it is on, the queued body becomes the translation and the typed
-  /// text is stored locally so the bubble can show it underneath. The stanza
-  /// carries only the translation. A translation that does not complete
-  /// fails the send.
-  Future<PreparedSend> _prepareAutoTranslate({
-    required String chatJid,
-    required String stanzaId,
-    required String text,
-    required AppLocalizations l10n,
-  }) async {
-    final lang = await _db.chatAutoTranslate(chatJid);
-    final setting = ChatAutoTranslate(lang: lang);
-    if (setting.isOff || !isTranslatableText(text)) {
-      return PreparedSend(text);
-    }
-    final prefs = await TranslationPrefs.load();
-    if (!translationService.isConfigured(prefs)) {
-      return PreparedSend(text, failure: l10n.translationNotConfigured);
-    }
-    try {
-      final result = await translationService.translateTo(
-        text,
-        prefs: prefs,
-        targetLang: setting.lang!,
-      );
-      await _db.updateOutgoingBody(chatJid, stanzaId, result.text);
-      await _db.replaceMessageTranslations(
-        chatJid: chatJid,
-        stanzaId: stanzaId,
-        rows: [
-          (
-            lang: kLocalOriginalLang,
-            body: text,
-            sourceLang: languageTag(result.detectedSource) ?? '',
-            engine: prefs.engine.stored,
-          ),
-        ],
-      );
-      return PreparedSend(result.text);
-    } catch (e, st) {
-      _log.warning('auto-translate for $chatJid failed', e, st);
-      return PreparedSend(text, failure: l10n.translationFailed('$e'));
-    }
   }
 
   /// Adds or withdraws [emoji] on the message addressed by [targetId].
@@ -590,6 +532,7 @@ class XmppMessaging implements MessagingService {
   @override
   Future<ChatAttachResult> sendAttachmentBytes(
     List<int> bytes, {
+    String threadId = '',
     required String fileName,
     required UploadProgress progress,
     required AppLocalizations l10n,
@@ -719,6 +662,7 @@ class XmppMessaging implements MessagingService {
   @override
   Future<ChatAttachResult> sendSticker(
     SavedSticker sticker, {
+    String threadId = '',
 
     required AppLocalizations l10n,
   }) async {

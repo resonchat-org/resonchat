@@ -6,11 +6,11 @@
 
 import 'package:flutter/material.dart';
 
-import 'package:moxxmpp/moxxmpp.dart' show XmppUri;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/ui/chat/linkified_text.dart';
+import 'package:resonchat/protocols/xmpp/account_share_uri.dart';
+import 'package:resonchat/ui/chat/xmpp/uri_actions.dart';
 
 /// Handle a QR payload the way Conversations does after a scan.
 Future<void> handleQrScanResult(
@@ -21,15 +21,7 @@ Future<void> handleQrScanResult(
   final trimmed = raw.trim();
   if (trimmed.isEmpty) return;
 
-  final xmpp =
-      XmppUri.tryParse(trimmed) ??
-      (trimmed.contains('@') && !trimmed.contains('://')
-          ? XmppUri.tryParse(
-              trimmed.toLowerCase().startsWith('xmpp:')
-                  ? trimmed
-                  : 'xmpp:$trimmed',
-            )
-          : null);
+  final xmpp = parseXmppLink(trimmed);
   if (xmpp != null) {
     await handleXmppUri(context, xmpp, accountId: accountId);
     return;

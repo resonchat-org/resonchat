@@ -9,6 +9,7 @@ import 'package:resonchat/protocols/xmpp/chat/message_expiry.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/state/xmpp/encryption.dart';
 
 /// Privacy preference toggles for Settings.
 class SettingsUiState {
@@ -47,7 +48,7 @@ class SettingsViewModel extends Notifier<SettingsUiState> {
   @override
   SettingsUiState build() {
     Future.microtask(() async {
-      final db = ref.read(databaseOrNullProvider);
+      final db = ref.read(accountHubProvider).firstXmppSession?.db;
       final prefs = ref.read(prefsDatabaseProvider);
       final delivery = await prefs.sendDeliveryReceiptsEnabled();
       final receipts = await prefs.sendReadReceiptsEnabled();

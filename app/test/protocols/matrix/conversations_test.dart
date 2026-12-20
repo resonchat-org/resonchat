@@ -1,0 +1,75 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:matrix/matrix.dart' as mx;
+
+import 'package:resonchat/domain/conversation/visibility.dart';
+import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/protocols/matrix/config.dart';
+
+import 'session_fixture.dart';
+
+void main() {
+  test(
+    'Matrix search matches the displayed edit at the original anchor',
+    () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final session = createMatrixSession(
+        const StoredAccount(
+          id: 'm',
+          config: MatrixConfig('@alice:example.org'),
+        ),
+        db,
+        ConversationVisibility(),
+      );
+      addTearDown(session.dispose);
+      final client = session.client;
+      final room = client.rooms.single;
+      Future<void> save(
+        String id,
+        String body,
+        int minute, {
+        bool foreign = false,
+      }) async {
+        final event = mx.Event(
+          content: {
+            'msgtype': 'm.text',
+            'body': body,
+            if (minute > 0) ...{
+              'm.relates_to': {
+                'rel_type': 'm.replace',
+                'event_id': r'$original',
+              },
+              'm.new_content': {'msgtype': 'm.text', 'body': body},
+            },
+          },
+          type: mx.EventTypes.Message,
+          eventId: mx.EventId(id),
+          senderId: mx.UserId(foreign ? '@mallory:test' : '@alice:test'),
+          originServerTs: DateTime.utc(2026, 1, 1, 0, minute),
+          room: room,
+        );
+        await client.database.storeEventUpdate(
+          room.id,
+          event,
+          mx.EventUpdateType.timeline,
+          client,
+        );
+      }
+
+      await save(r'$original', 'old', 0);
+      await save(r'$first', 'earlier', 1);
+      await save(r'$second', 'Current', 2);
+      await save(r'$foreign', 'forged', 3, foreign: true);
+      final matches = await session.conversations.search('current').first;
+      expect(matches.single.anchor, r'$original');
+      expect(matches.single.body, 'Current');
+      expect(await session.conversations.search('old').first, isEmpty);
+      expect(await session.conversations.search('forged').first, isEmpty);
+    },
+  );
+}

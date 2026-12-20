@@ -1,7 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Floating MUC subject under the AppBar: tap for detail, dismiss only after
+// Floating group topic under the AppBar: tap for detail, dismiss only after
 // opening the detail; dismissed text is stored so a later subject change
 // brings the banner back.
 
@@ -9,9 +9,24 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/theme.dart';
+
+/// Each account remembers the last group topic dismissed in this conversation.
+final _readTopicProvider = FutureProvider.autoDispose.family<String?, String>((
+  ref,
+  key,
+) {
+  final chat = localChat(key);
+  return chat.db.readTopic(chat.id);
+});
+
+Future<void> _markTopicRead(WidgetRef ref, String key, String topic) async {
+  final chat = localChat(key);
+  await chat.db.setReadTopic(chat.id, topic);
+  if (ref.context.mounted) ref.invalidate(_readTopicProvider(key));
+}
 
 /// Hover-style topic strip for group chats when the subject is non-empty and
 /// not yet marked read for the current text.
@@ -40,7 +55,8 @@ class _ChatTopicBannerState extends ConsumerState<ChatTopicBanner> {
   @override
   void didUpdateWidget(covariant ChatTopicBanner oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.subject.trim() != _subject) {
+    if (oldWidget.chatJid != widget.chatJid ||
+        oldWidget.subject.trim() != _subject) {
       _viewedSubject = null;
     }
   }
@@ -105,7 +121,7 @@ class _ChatTopicBannerState extends ConsumerState<ChatTopicBanner> {
 
   Future<void> _dismiss() async {
     if (!_canDismiss) return;
-    await markMucSubjectRead(ref, widget.chatJid, _subject);
+    await _markTopicRead(ref, widget.chatJid, _subject);
   }
 
   @override
@@ -113,8 +129,10 @@ class _ChatTopicBannerState extends ConsumerState<ChatTopicBanner> {
     final subject = _subject;
     if (subject.isEmpty) return const SizedBox.shrink();
 
-    final read = ref.watch(mucSubjectReadProvider(widget.chatJid)).value;
-    if (read != null && read == subject) return const SizedBox.shrink();
+    final read = ref.watch(_readTopicProvider(widget.chatJid));
+    if (read.isLoading || read.valueOrNull == subject) {
+      return const SizedBox.shrink();
+    }
 
     final tg = context.appColors;
     final l10n = context.l10n;

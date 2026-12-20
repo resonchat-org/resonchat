@@ -7,6 +7,7 @@ import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/protocols/matrix/timeline.dart';
 
 class MatrixConversations implements ConversationService {
   MatrixConversations(this.session);
@@ -21,6 +22,12 @@ class MatrixConversations implements ConversationService {
       _archived[e.key] = DateTime.fromMillisecondsSinceEpoch(e.value);
     }
   }
+
+  ChatNotifyMode notifyMode(mx.Room room) => switch (room.pushRuleState) {
+    mx.PushRuleState.dontNotify => ChatNotifyMode.never,
+    mx.PushRuleState.mentionsOnly => ChatNotifyMode.highlights,
+    _ => ChatNotifyMode.all,
+  };
 
   bool _hidden(mx.Room room) =>
       _archived[room.id]?.isBefore(room.latestEventReceivedTime) == false;
@@ -40,11 +47,7 @@ class MatrixConversations implements ConversationService {
                 canEncrypt: room.encrypted,
                 unreadCount: room.notificationCount,
                 unreadMentions: room.highlightCount,
-                notifyMode: switch (room.pushRuleState) {
-                  mx.PushRuleState.dontNotify => ChatNotifyMode.never,
-                  mx.PushRuleState.mentionsOnly => ChatNotifyMode.highlights,
-                  _ => ChatNotifyMode.all,
-                },
+                notifyMode: notifyMode(room),
               ),
         ],
       );
@@ -95,12 +98,17 @@ class MatrixConversations implements ConversationService {
           if (target != null) (edits[target] ??= []).add(event);
         }
         for (final event in events) {
-          if (event.redacted ||
+          if (session.blocks.contains(event.senderId) ||
+              event.redacted ||
+              isVerificationEvent(event) ||
               event.type != mx.EventTypes.Message ||
               event.relationshipType == mx.RelationshipTypes.edit) {
             continue;
           }
-          final body = event.applyEdits(edits[event.eventId] ?? const []).body;
+          final body = matrixBody(
+            event,
+            event.applyEdits(edits[event.eventId] ?? const []),
+          );
           if (!body.toLowerCase().contains(query)) continue;
           result.add(
             MessageMatch(

@@ -20,94 +20,20 @@ import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/generated/app_localizations.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
-import 'package:resonchat/protocols/xmpp/encryption/track_advice.dart';
+import 'package:resonchat/protocols/matrix/timeline.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui/chat/room_presentation.dart';
+import 'package:resonchat/ui/chat/chat_ui_state.dart';
+import 'package:resonchat/ui/chat/matrix/chat_actions.dart';
 import 'package:resonchat/ui/chat/upload_progress.dart';
-import 'package:resonchat/ui/protocols/matrix/room_presentation.dart';
-import 'package:resonchat/ui/protocols/xmpp/chat_actions.dart';
+import 'package:resonchat/ui/chat/xmpp/chat_actions.dart';
 
 typedef ChatDeleteResult = ({int mine, int deleted});
-const Object _keep = Object();
-
-class ChatUiState {
-  const ChatUiState({
-    this.isGroup = false,
-    this.mucNick = '',
-    this.mucEncryptable = false,
-    this.canModerate = false,
-    this.room,
-    this.mucPmNick,
-    this.peerTyping = TypingState.inactive,
-    this.advice,
-    this.sending = false,
-    this.pickingFile = false,
-  });
-
-  /// Conversations MODE_MULTI — from the chat row, never from parsing the JID.
-  final bool isGroup;
-  final String mucNick;
-
-  /// Conversations `isPrivateAndNonAnonymous` — OMEMO allowed only then.
-  final bool mucEncryptable;
-
-  /// Moderator in a room that advertises XEP-0425.
-  final bool canModerate;
-
-  /// The group chat being shown, or null for 1:1 / not loaded yet.
-  final RoomPresentation? room;
-
-  /// Conversations `nextCounterpart` nick for in-room private messages.
-  final String? mucPmNick;
-
-  /// Peer chat state (Conversations ChatStateManager.incoming).
-  final TypingState peerTyping;
-
-  /// Most recent advice about *this* conversation, or null.
-  final TrackAdvice? advice;
-
-  /// Guards against a double tap sending twice while the first send awaits.
-  final bool sending;
-
-  /// True while the system file picker is open — freezes the chat behind it.
-  final bool pickingFile;
-
-  /// Nullable fields are replaced
-  /// by whatever is passed, including an explicit `null`; omit to keep.
-  ChatUiState copyWith({
-    bool? isGroup,
-    String? mucNick,
-    bool? mucEncryptable,
-    bool? canModerate,
-    Object? room = _keep,
-    Object? mucPmNick = _keep,
-    TypingState? peerTyping,
-    Object? advice = _keep,
-    bool? sending,
-    bool? pickingFile,
-  }) {
-    return ChatUiState(
-      isGroup: isGroup ?? this.isGroup,
-      mucNick: mucNick ?? this.mucNick,
-      mucEncryptable: mucEncryptable ?? this.mucEncryptable,
-      canModerate: canModerate ?? this.canModerate,
-      room: identical(room, _keep) ? this.room : room as RoomPresentation?,
-      mucPmNick: identical(mucPmNick, _keep)
-          ? this.mucPmNick
-          : mucPmNick as String?,
-      peerTyping: peerTyping ?? this.peerTyping,
-      advice: identical(advice, _keep) ? this.advice : advice as TrackAdvice?,
-      sending: sending ?? this.sending,
-      pickingFile: pickingFile ?? this.pickingFile,
-    );
-  }
-}
 
 /// One view model per chat ([ChatRef.key]).
 ///
-/// Auto-disposed: its subscriptions (inbound displayed markers, delivery
+/// Auto-disposed: its subscriptions (delivery
 /// failures, typing, …) mean "this chat is open", so they must not outlive the
 /// page that watches it.
 final chatViewModelProvider = NotifierProvider.autoDispose
@@ -119,11 +45,13 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
   /// True while we have announced `composing` and not yet `paused`/`active`
   /// (Conversations EditMessage.isUserTyping).
   bool _typingNotified = false;
+  Timer? _typingRefresh;
 
   /// Clears composing → paused after Config.TYPING_TIMEOUT (8s).
   Timer? _typingTimeout;
 
-  XmppChatActions? extensions;
+  XmppChatActions? xmpp;
+  MatrixChatActions? matrix;
   final _failureCtl = StreamController<String>.broadcast();
   final _noticeCtl = StreamController<String>.broadcast();
 
@@ -146,30 +74,18 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
     _disposed = false;
     final session = sessionForChat(chatKey);
     var initial = const ChatUiState();
-    if (session is MatrixSession) {
-      ChatUiState project(ChatUiState current) {
-        final room = session.room(conversationId);
-        if (room == null) return current;
-        return current.copyWith(
-          isGroup: !room.isDirectChat,
-          room: MatrixRoomPresentation(room),
-          mucNick: session.account.userId,
-          peerTyping:
-              room.typingUsers.any((user) => user.id != session.account.userId)
-              ? TypingState.composing
-              : TypingState.inactive,
-        );
-      }
 
-      initial = project(initial);
+    if (session is MatrixSession) {
+      final actions = matrix = MatrixChatActions(session, conversationId);
+      initial = actions.project(initial);
       final updates = session.roomChanges.listen((_) {
-        _set(project);
+        _set(actions.project);
       });
       ref.onDispose(updates.cancel);
       unawaited(session.conversations.restore(conversationId));
     }
     if (session is XmppSession) {
-      extensions = XmppChatActions(
+      xmpp = XmppChatActions(
         session,
         arg,
         ref,
@@ -182,7 +98,8 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
     ref.onDispose(() {
       _disposed = true;
       _typingTimeout?.cancel();
-      extensions?.dispose();
+      _typingRefresh?.cancel();
+      xmpp?.dispose();
       _failureCtl.close();
       _noticeCtl.close();
     });
@@ -203,90 +120,38 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
   // --- Read markers / chat states ------------------------------------------
 
   MessagingService _messaging([ChatTrackConfirm? confirm]) =>
-      messagingFor(arg, options: extensions?.options(confirm));
-  Future<void> sendDisplayedForLatest() =>
-      _messaging().sendDisplayedForLatest();
+      messagingFor(arg, options: xmpp?.options(confirm));
+  Future<void> markRead(ChatMessage through) => _messaging().markRead(through);
 
-  /// Marks the chat read locally and sends XEP-0333 `<displayed/>`
-  /// (Conversations `markRead` → `DisplayedManager.displayed`).
-  ///
-  /// Called when the newest row becomes visible and again as the page goes
-  /// away. Safe in both places: everything that needs `ref` is read before the
-  /// first await.
-  Future<void> markReadAndSendDisplayed() async {
-    final messaging = _messaging();
-
-    // Capture before any await: dispose fires this without awaiting, and a
-    // message can arrive before markChatRead runs. The marker must be "left
-    // at", not "SQL finished at", or that message is wiped from the badges.
-    final leftAt = DateTime.now();
-    await messaging.markRead(leftAt);
-
-    await messaging.sendDisplayedForLatest();
-  }
-
-  /// Publishes leave chat state (Conversations `updateChatState`): paused if a
-  /// draft remains, else active.
   Future<void> publishComposerChatState({required bool composerEmpty}) async {
+    if (!_typingNotified) return;
     _typingTimeout?.cancel();
+    _typingRefresh?.cancel();
     _typingNotified = false;
     await _messaging().type(
       composerEmpty ? TypingState.inactive : TypingState.paused,
     );
   }
 
-  /// Draft saved on every keystroke (the app can be killed or the chat
-  /// switched from a notification, neither of which gives a callback), then
-  /// the XEP-0085 part.
   void onInputChanged(String value) {
     unawaited(_db.setDraft(conversationId, value));
-    _notifyTypingOnInput(value);
-  }
-
-  /// XEP-0085 send path aligned with Conversations EditMessage:
-  /// composing on first non-empty keystroke, paused after idle timeout,
-  /// active when the box is cleared.
-  void _notifyTypingOnInput(String value) {
-    // Groupchat chat-states are not the 1:1 typing model.
-    if (state.isGroup) return;
-
-    _typingTimeout?.cancel();
-    final length = value.trim().length;
-    final messaging = _messaging();
-
-    if (length == 0) {
-      // onTextDeleted → DEFAULT_CHAT_STATE (active).
-      _typingNotified = false;
-      unawaited(messaging.type(TypingState.inactive));
+    if (value.trim().isEmpty) {
+      unawaited(publishComposerChatState(composerEmpty: true));
       return;
     }
-
-    _typingTimeout = Timer(const Duration(seconds: _typingTimeoutSecs), () {
-      if (!_typingNotified) return;
-      // onTypingStopped → paused; next keystroke re-sends composing.
-      _typingNotified = false;
-      unawaited(messaging.type(TypingState.paused));
-    });
-
-    if (!_typingNotified) {
-      _typingNotified = true;
-      unawaited(messaging.type(TypingState.composing));
-    }
-  }
-
-  /// The page put a stored draft back into the composer.
-  void onDraftRestored(String draft) {
-    _typingNotified = draft.trim().isNotEmpty;
-  }
-
-  /// The composer was emptied by a successful send: drop the draft and tell
-  /// the peer we are no longer composing.
-  void onMessageSent() {
     _typingTimeout?.cancel();
-    unawaited(_db.setDraft(conversationId, null));
-    _typingNotified = false;
-    if (!state.isGroup) {
-      unawaited(_messaging().type(TypingState.inactive));
+    _typingTimeout = Timer(const Duration(seconds: _typingTimeoutSecs), () {
+      unawaited(publishComposerChatState(composerEmpty: false));
+    });
+    if (_typingNotified) return;
+    _typingNotified = true;
+    final messaging = _messaging();
+    unawaited(messaging.type(TypingState.composing));
+    // Matrix typing expires on the server even during continuous input.
+    if (messaging.typingRefresh case final interval?) {
+      _typingRefresh = Timer.periodic(interval, (_) {
+        unawaited(messaging.type(TypingState.composing));
+      });
     }
   }
 
@@ -297,6 +162,7 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
   /// [ChatSendResult.queued] is true (row already in the local DB).
   Future<ChatSendResult> sendText(
     String text, {
+    required String draft,
     required ChatTrackConfirm confirm,
     required AppLocalizations l10n,
     ChatReplyTarget? reply,
@@ -307,7 +173,8 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
     _set((s) => s.copyWith(sending: true));
     try {
       final MessagingService messaging = _messaging(confirm);
-      return await messaging.sendText(
+      unawaited(publishComposerChatState(composerEmpty: true));
+      final result = await messaging.sendText(
         text,
         l10n: l10n,
         reply: reply,
@@ -315,6 +182,10 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
         threadId: threadId,
         threadParent: threadParent,
       );
+      if (result.queued || result.sent) {
+        unawaited(_db.clearSentDraft(conversationId, draft));
+      }
+      return result;
     } finally {
       _set((s) => s.copyWith(sending: false));
     }
@@ -342,8 +213,13 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
   void setPickingFile(bool picking) =>
       _set((s) => s.copyWith(pickingFile: picking));
 
+  MatrixTimeline? get matrixTimeline =>
+      timeline is MatrixTimeline ? timeline as MatrixTimeline : null;
+  bool get isMatrix => matrixTimeline != null;
+
   Future<ChatAttachResult> sendAttachmentBytes(
     List<int> bytes, {
+    String threadId = '',
     required String fileName,
     required ChatTrackConfirm confirm,
     required AppLocalizations l10n,
@@ -357,6 +233,7 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
         bytes,
         fileName: fileName,
         l10n: l10n,
+        threadId: threadId,
         mimeOverride: mimeOverride,
         progress: (id, sent, total) {
           if (_disposed) return;
@@ -383,13 +260,15 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
 
   Future<ChatAttachResult> sendSticker(
     SavedSticker sticker, {
+    String threadId = '',
     required ChatTrackConfirm confirm,
     required AppLocalizations l10n,
   }) async {
     if (state.sending) return const ChatAttachResult();
     _set((s) => s.copyWith(sending: true));
     try {
-      return await _messaging(confirm).sendSticker(sticker, l10n: l10n);
+      return await _messaging(confirm)
+          .sendSticker(sticker, threadId: threadId, l10n: l10n);
     } finally {
       _set((s) => s.copyWith(sending: false));
     }

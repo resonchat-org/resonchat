@@ -192,8 +192,6 @@ class ChannelDiscoveryService {
     return results;
   }
 
-  void clearCache() => _cache.clear();
-
   Future<List<PublicChannel>> _discoverMuclumbus(String query) async {
     final client = _clientFactory();
     try {

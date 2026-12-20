@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Per-conversation auto-translate. Outgoing text is replaced with one
-// translation. The typed original stays in the local database.
+// translation. The local database keeps the typed original.
 
-import 'package:moxxmpp/moxxmpp.dart'
-    show xmppLanguagePrimary, xmppLanguageTagsMatch;
+final _languageSeparator = RegExp('[-_]');
+String _primaryLanguage(String tag) =>
+    tag.trim().toLowerCase().split(_languageSeparator).first;
 
 /// A language the auto-translate picker offers. The label is the language's
 /// own name, so it stays readable when the UI language is the other one.
@@ -38,7 +39,7 @@ const kLocalOriginalLang = 'original';
 /// A detected source language worth storing, or null.
 String? languageTag(String? raw) {
   if (raw == null) return null;
-  final primary = xmppLanguagePrimary(raw);
+  final primary = _primaryLanguage(raw);
   if (primary.length < 2 || primary == 'auto' || primary == 'und') return null;
   return primary;
 }
@@ -81,12 +82,13 @@ TranslationDisplayRow? translationMatchingUi(
 ) {
   final ui = uiLanguageCode.trim().toLowerCase();
   if (ui.isEmpty) return null;
+  final primary = _primaryLanguage(ui);
   TranslationDisplayRow? loose;
   for (final row in rows) {
     if (row.lang == kLocalOriginalLang) continue;
     if (row.text.trim().isEmpty) continue;
     if (row.lang.trim().toLowerCase() == ui) return row;
-    if (loose == null && xmppLanguageTagsMatch(row.lang, ui)) {
+    if (loose == null && _primaryLanguage(row.lang) == primary) {
       loose = row;
     }
   }

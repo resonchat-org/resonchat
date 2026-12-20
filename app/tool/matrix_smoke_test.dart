@@ -6,35 +6,70 @@ import 'dart:convert';
 import 'dart:ui' show Locale;
 
 import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_vodozemac/flutter_vodozemac.dart' as vod;
 import 'package:http/http.dart' as http;
+import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/account/connection_status.dart';
 import 'package:resonchat/domain/conversation/visibility.dart';
+import 'package:resonchat/domain/messaging/auto_reply.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/persistence/auto_reply.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/matrix/encryption/megolm.dart';
 import 'package:resonchat/protocols/matrix/login_failure.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/matrix/store.dart';
+import 'package:resonchat/protocols/matrix/timeline.dart';
 import 'package:resonchat/ui/login/login_viewmodel.dart';
+import 'package:resonchat/ui/settings/matrix/account_settings_viewmodel.dart';
 
 class _Server extends mx.FakeMatrixApi {
   Map<String, dynamic>? encrypted;
+  Completer<void>? autoReplySent;
   final readMarkers = <Map<String, dynamic>>[];
   int typingRequests = 0;
+  String deviceName = 'Desktop';
+  String? updatedDevice;
+  Map<String, dynamic> ignored = {
+    'ignored_users': {
+      '@old:example.org': {'note': 'preserve'},
+    },
+  };
+
   Uri? discovery;
   bool rejectPassword = false;
   final syncTimeouts = <String?>[];
   Completer<void>? interruptSync;
   @override
   Future<http.Response> mockIntercept(http.Request request) async {
+    if (request.url.path.contains('/client/v3/devices/')) {
+      final id = request.url.pathSegments.last;
+      if (request.method == 'PUT') {
+        updatedDevice = id;
+        deviceName = jsonDecode(request.body)['display_name'] as String;
+        return http.Response('{}', 200);
+      }
+      return http.Response(
+        jsonEncode({'device_id': id, 'display_name': deviceName}),
+        200,
+      );
+    }
+    if (request.url.path.endsWith('/account_data/m.ignored_user_list')) {
+      if (request.method == 'PUT') {
+        ignored = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response('{}', 200);
+      }
+      return http.Response(jsonEncode(ignored), 200);
+    }
     if (request.url.path.endsWith('/read_markers')) {
       readMarkers.add(jsonDecode(request.body) as Map<String, dynamic>);
       return http.Response('{}', 200);
@@ -65,6 +100,11 @@ class _Server extends mx.FakeMatrixApi {
     }
     if (request.url.path.contains('/send/m.room.encrypted/')) {
       encrypted = jsonDecode(request.body) as Map<String, dynamic>;
+      if (autoReplySent case final signal?) {
+        signal.complete();
+        autoReplySent = null;
+        return http.Response(r'{"event_id":"$automatic"}', 200);
+      }
       return http.Response(r'{"event_id":"$echo"}', 200);
     }
     return super.mockIntercept(request);
@@ -73,147 +113,290 @@ class _Server extends mx.FakeMatrixApi {
 
 /// Run after flutter build linux --debug. All requests stay inside FakeMatrixApi.
 void main() {
-  test(
-    'password login, sync, encrypted device and session restoration',
-    () async {
-      await vod.init(libraryPath: 'build/linux/x64/debug/bundle/lib/');
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
-      final config = MatrixConfig.login(
-        '@test:fakeServer.notExisting',
-        'fixture',
+  test('password login, sync, encrypted device and session restoration', () async {
+    await vod.init(libraryPath: 'build/linux/x64/debug/bundle/lib/');
+    final prefs = PrefsDatabase(NativeDatabase.memory());
+    installAppPrefs(prefs);
+    addTearDown(prefs.close);
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final config = MatrixConfig.login(
+      '@test:fakeServer.notExisting',
+      'fixture',
+    );
+    final account = StoredAccount(id: 'matrix', config: config);
+    final store = DriftMatrixStore(db);
+    MatrixSession create(StoredAccount current) {
+      final network = _Server();
+      final client = mx.Client(
+        current.id,
+        httpClient: network,
+        database: mx.MatrixSdkDatabase(current.id, store),
       );
-      final account = StoredAccount(id: 'matrix', config: config);
-      final store = DriftMatrixStore(db);
-      MatrixSession create(StoredAccount current) {
-        final network = _Server();
-        final client = mx.Client(
-          current.id,
-          httpClient: network,
-          database: mx.MatrixSdkDatabase(current.id, store),
-        );
-        mx.FakeMatrixApi.client = client;
-        return MatrixSession(
-          current,
-          client,
-          network,
-          store,
-          ConversationVisibility(),
-        );
-      }
+      mx.FakeMatrixApi.client = client;
+      return MatrixSession(
+        current,
+        client,
+        network,
+        store,
+        ConversationVisibility(),
+      );
+    }
 
-      final rejected = create(
-        StoredAccount(
-          id: account.id,
-          config: MatrixConfig.login(
-            '@test:fakeServer.notExisting:1337',
-            'wrong',
+    final rejected = create(
+      StoredAccount(
+        id: account.id,
+        config: MatrixConfig.login(
+          '@test:fakeServer.notExisting:1337',
+          'wrong',
+        ),
+      ),
+    );
+    try {
+      final server = rejected.network as _Server;
+      server.rejectPassword = true;
+      await expectLater(
+        rejected.connect(),
+        throwsA(
+          isA<MatrixLoginException>().having(
+            (e) =>
+                LoginResult.matrix(e)
+                    .message(lookupAppLocalizations(const Locale('zh'))),
+            'localized rejection',
+            '服务器拒绝登录。请检查 Matrix 用户 ID 和密码。 (M_FORBIDDEN)',
           ),
         ),
       );
+      expect(server.discovery?.port, 1337);
+    } finally {
+      await rejected.dispose();
+    }
+    final session = create(account);
+    String? device;
+    try {
+      final login = session.connect();
+      expect(session.connect(), same(login));
+      expect(await login.timeout(const Duration(seconds: 20)), isTrue);
+      expect(session.client.encryptionEnabled, isTrue);
+      final requests = [
+        for (final name in ['alice', 'bob'])
+          KeyVerification(
+            encryption: session.client.encryption!,
+            userId: mx.UserId('@$name:example.com'),
+          ),
+      ];
+      for (final request in requests) {
+        session.trackVerification(request);
+      }
+      requests.first.setState(KeyVerificationState.done);
+      expect(session.pendingVerifications.single, same(requests.last));
+      requests.last.setState(KeyVerificationState.error);
+      expect(session.pendingVerifications, isEmpty);
+      device = session.client.deviceID;
+      expect(device, isNotNull);
+      expect(
+        await session.conversations.watch(archived: false).first,
+        isNotEmpty,
+      );
+      final room = session.client.rooms.firstWhere(
+        (r) => r.encrypted && r.membership == mx.Membership.join,
+      );
+      final server = session.network as _Server;
+      final container = ProviderContainer();
       try {
-        final server = rejected.network as _Server;
-        server.rejectPassword = true;
-        await expectLater(
-          rejected.connect(),
-          throwsA(
-            isA<MatrixLoginException>().having(
-              (e) =>
-                  LoginResult.matrix(e)
-                      .message(lookupAppLocalizations(const Locale('zh'))),
-              'localized rejection',
-              '服务器拒绝登录。请检查 Matrix 用户 ID 和密码。 (M_FORBIDDEN)',
-            ),
+        final settings = matrixSettingsProvider(session);
+        container.listen(settings, (_, _) {});
+        expect(await container.read(settings.future), 'Desktop');
+        await container.read(settings.notifier).rename('Laptop');
+        expect(server.updatedDevice, device);
+        expect(server.deviceName, 'Laptop');
+        expect(container.read(settings).requireValue, 'Laptop');
+      } finally {
+        container.dispose();
+      }
+      final joined = session.client.rooms.length;
+      const blocked = '@stranger:example.org';
+      await session.blocks.set(blocked, true);
+      expect(session.blocks.contains(blocked), isTrue);
+      expect(server.ignored['ignored_users'], contains(blocked));
+      await session.blocks.set(blocked, false);
+      expect(server.ignored['ignored_users'], {
+        '@old:example.org': {'note': 'preserve'},
+      });
+      expect(session.client.rooms.length, joined);
+      final latest = session.client.rooms.firstWhere(
+        (r) =>
+            r.membership == mx.Membership.join &&
+            r.lastEvent?.status.isSynced == true,
+      );
+      final messaging = session.messaging(latest.id);
+      session.sendTypingNotifications = false;
+      session.client.receiptsPublicByDefault = false;
+      await messaging.type(TypingState.composing);
+      expect(server.typingRequests, 0);
+      final event = latest.lastEvent!;
+      final visible = matrixMessage(event, event, '');
+      await messaging.markRead(visible);
+      await messaging.markRead(visible);
+      final marker = server.readMarkers.single;
+      expect(marker['m.read.private'], latest.lastEvent!.eventId);
+      expect(marker.containsKey('m.read'), isFalse);
+
+      const text = 'ResonChat encrypted test';
+      final result = await session
+          .messaging(room.id)
+          .sendText(
+            text,
+            l10n: lookupAppLocalizations(const Locale('en')),
+            onQueued: () {},
+            threadId: r'$root',
+          );
+      expect(result.sent, isTrue);
+      final content = (session.network as _Server).encrypted!;
+      expect(content['algorithm'], 'm.megolm.v1.aes-sha2');
+      expect(jsonEncode(content), isNot(contains(text)));
+      final echo = mx.Event(
+        content: content,
+        type: mx.EventTypes.Encrypted,
+        eventId: const mx.EventId(r'$echo'),
+        senderId: session.client.userID!,
+        originServerTs: DateTime.now(),
+        room: room,
+      );
+      expect(matrixMessageSecurity(echo).decryptionFailed, isTrue);
+      final decrypted = await session.client.encryption!.decryptRoomEvent(echo);
+      expect(decrypted.body, text);
+      final message = matrixMessage(decrypted, decrypted, '');
+      expect(message.threadId, r'$root');
+      expect(message.replyTo, isEmpty);
+      expect(decrypted.inReplyToEventId(), r'$root');
+      final root = mx.Event(
+        content: {'msgtype': 'm.text', 'body': 'Root'},
+        type: mx.EventTypes.Message,
+        eventId: const mx.EventId(r'$root'),
+        senderId: session.client.userID!,
+        originServerTs: DateTime.now(),
+        room: room,
+      );
+      expect(
+        matrixMessage(root, root, '', roots: {message.threadId}).threadId,
+        root.eventId,
+      );
+      final reply = mx.Event(
+        content: {
+          'msgtype': 'm.text',
+          'body':
+              '> <@sender:example.org> old text\n> second line\n\nQuoted reply',
+          'm.relates_to': {
+            'rel_type': 'm.thread',
+            'event_id': root.eventId,
+            'm.in_reply_to': {'event_id': decrypted.eventId},
+            'is_falling_back': false,
+          },
+        },
+        type: mx.EventTypes.Message,
+        eventId: const mx.EventId(r'$reply'),
+        senderId: session.client.userID!,
+        originServerTs: DateTime.now(),
+        room: room,
+      );
+      final quoted = matrixMessage(reply, reply, '');
+      expect(quoted.replyTo, decrypted.eventId);
+      expect(quoted.body, 'Quoted reply');
+      final security = matrixMessageSecurity(decrypted);
+      expect(security.scheme, EncryptionScheme.megolm);
+      expect(security.decryptionFailed, isFalse);
+      server.encrypted = null;
+      await db.setChatAutoTranslate(chatJid: room.id, lang: 'en');
+      final english = lookupAppLocalizations(const Locale('en'));
+      final failed = await session
+          .messaging(room.id)
+          .sendText(
+            'do not send',
+            l10n: english,
+            onQueued: () =>
+                fail('Translation failure must not queue original text'),
+          );
+      expect(failed.failureReason, english.translationNotConfigured);
+      expect(server.encrypted, isNull);
+      // Forwarding and auto-replies bypass the composer translation setting.
+      expect(
+        await session.messaging(room.id).forward([
+          message,
+        ], lookupAppLocalizations(const Locale('en'))),
+        1,
+      );
+      expect(server.encrypted, isNotNull);
+      expect(server.encrypted, isNot(contains('m.relates_to')));
+      expect(jsonEncode(server.encrypted), isNot(contains(text)));
+
+      // A live DM triggers an encrypted notice, independently of push rules.
+      const peer = '@peer:example.org';
+      session.client.accountData['m.direct'] = mx.BasicEvent(
+        type: 'm.direct',
+        content: {
+          peer: [room.id],
+        },
+      );
+      room.summary
+        ..mJoinedMemberCount = 2
+        ..mInvitedMemberCount = 0;
+      await saveAutoReply(
+        const AutoReplyConfig(
+          enabled: true,
+          rules: [AutoReplyRule(id: '1', pattern: 'ping', reply: 'away')],
+        ),
+      );
+      final signal = server.autoReplySent = Completer<void>();
+      void incoming(String type, String body) {
+        session.client.onTimelineEvent.add(
+          mx.Event(
+            content: {'msgtype': type, 'body': body},
+            type: mx.EventTypes.Message,
+            eventId: mx.EventId('\$$type'),
+            senderId: const mx.UserId(peer),
+            originServerTs: DateTime.now(),
+            room: room,
           ),
         );
-        expect(server.discovery?.port, 1337);
-      } finally {
-        await rejected.dispose();
       }
-      final session = create(account);
-      String? device;
-      try {
-        final login = session.connect();
-        expect(session.connect(), same(login));
-        expect(await login.timeout(const Duration(seconds: 20)), isTrue);
-        expect(session.client.encryptionEnabled, isTrue);
-        device = session.client.deviceID;
-        expect(device, isNotNull);
-        expect(
-          await session.conversations.watch(archived: false).first,
-          isNotEmpty,
-        );
-        final room = session.client.rooms.firstWhere(
-          (r) => r.encrypted && r.membership == mx.Membership.join,
-        );
-        final server = session.network as _Server;
-        final latest = session.client.rooms.firstWhere(
-          (r) =>
-              r.membership == mx.Membership.join &&
-              r.lastEvent?.status.isSynced == true,
-        );
-        final messaging = session.messaging(latest.id);
-        session.sendTypingNotifications = false;
-        session.client.receiptsPublicByDefault = false;
-        await messaging.type(TypingState.composing);
-        expect(server.typingRequests, 0);
-        final timestamp = latest.lastEvent!.originServerTs;
-        await messaging.markRead(timestamp);
-        await messaging.markRead(timestamp);
-        final marker = server.readMarkers.single;
-        expect(marker['m.read.private'], latest.lastEvent!.eventId);
-        expect(marker.containsKey('m.read'), isFalse);
 
-        const text = 'ResonChat encrypted test';
-        final result = await session
-            .messaging(room.id)
-            .sendText(
-              text,
-              l10n: lookupAppLocalizations(const Locale('en')),
-              onQueued: () {},
-            );
-        expect(result.sent, isTrue);
-        final content = (session.network as _Server).encrypted!;
-        expect(content['algorithm'], 'm.megolm.v1.aes-sha2');
-        expect(jsonEncode(content), isNot(contains(text)));
-        final echo = mx.Event(
-          content: content,
+      incoming('m.notice', 'ignore');
+      incoming('m.text', 'ping');
+      await signal.future.timeout(const Duration(seconds: 5));
+      final automatic = await session.client.encryption!.decryptRoomEvent(
+        mx.Event(
+          content: server.encrypted!,
           type: mx.EventTypes.Encrypted,
-          eventId: const mx.EventId(r'$echo'),
+          eventId: const mx.EventId(r'$automatic'),
           senderId: session.client.userID!,
           originServerTs: DateTime.now(),
           room: room,
-        );
-        expect(matrixMessageSecurity(echo).decryptionFailed, isTrue);
-        final decrypted = await session.client.encryption!.decryptRoomEvent(
-          echo,
-        );
-        expect(decrypted.body, text);
-        final security = matrixMessageSecurity(decrypted);
-        expect(security.scheme, EncryptionScheme.megolm);
-        expect(security.decryptionFailed, isFalse);
-      } finally {
-        await session.dispose();
-      }
-      final restored = create(StoredAccount.fromJson(account.toJson()));
-      try {
-        final server = restored.network as _Server;
-        final offline = server.interruptSync = Completer<void>();
-        restored.client.syncErrorTimeoutSec = 0;
-        expect(await restored.connect(), isTrue);
-        expect(restored.status, ConnectionStatus.connecting);
-        expect(restored.client.rooms, isNotEmpty);
-        final online = restored.changes.firstWhere(
-          (_) => restored.status == ConnectionStatus.connected,
-        );
-        offline.complete();
-        await online.timeout(const Duration(seconds: 5));
-        expect(server.syncTimeouts.take(2), ['0', '0']);
-        expect(restored.client.deviceID, device);
-        expect(restored.client.encryptionEnabled, isTrue);
-      } finally {
-        await restored.dispose();
-      }
-    },
-  );
+        ),
+      );
+      expect(automatic.messageType, mx.MessageTypes.Notice);
+      expect(automatic.text, 'away');
+    } finally {
+      await session.dispose();
+    }
+    final restored = create(StoredAccount.fromJson(account.toJson()));
+    try {
+      final server = restored.network as _Server;
+      final offline = server.interruptSync = Completer<void>();
+      restored.client.syncErrorTimeoutSec = 0;
+      expect(await restored.connect(), isTrue);
+      expect(restored.status, ConnectionStatus.connecting);
+      expect(restored.client.rooms, isNotEmpty);
+      final online = restored.changes.firstWhere(
+        (_) => restored.status == ConnectionStatus.connected,
+      );
+      offline.complete();
+      await online.timeout(const Duration(seconds: 5));
+      expect(server.syncTimeouts.take(2), ['0', '0']);
+      expect(restored.client.deviceID, device);
+      expect(restored.client.encryptionEnabled, isTrue);
+    } finally {
+      await restored.dispose();
+    }
+  });
 }

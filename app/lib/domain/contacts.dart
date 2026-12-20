@@ -46,6 +46,8 @@ class ContactRequest {
   final DateTime askedAt;
 }
 
+enum InvitationKind { direct, group, space }
+
 class GroupInvitation {
   const GroupInvitation(
     this.account,
@@ -53,12 +55,16 @@ class GroupInvitation {
     this.sender,
     this.invitedAt, {
     this.suggestedNick,
+    this.displayName,
+    this.kind = InvitationKind.group,
   });
   final Account account;
   final String roomId;
   final String sender;
   final DateTime invitedAt;
   final String? suggestedNick;
+  final String? displayName;
+  final InvitationKind kind;
 }
 
 class AcceptInviteResult {

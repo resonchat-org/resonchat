@@ -42,6 +42,32 @@ class MatrixRooms {
     _labels ?? const mx.MatrixDefaultLocalizations(),
   );
 
+  Future<Map<String, String>> invitees() async => {
+    for (final contact in await session.contacts.watchContacts().first)
+      contact.userId: contact.displayName,
+  };
+
+  Future<void> requestJoin(
+    String address,
+    String reason, {
+    List<String>? via,
+  }) async {
+    await client.knockRoom(
+      address,
+      via: via,
+      reason: reason.isEmpty ? null : reason,
+    );
+  }
+
+  Future<ChatRef> createGroup(String name, List<String> invite) async {
+    final id = await client.createGroupChat(
+      groupName: name.isEmpty ? null : name,
+      enableEncryption: true,
+      invite: invite,
+    );
+    return refFor(id);
+  }
+
   ChatRef refFor(String id) =>
       ChatRef(accountId: session.account.id, conversationId: id);
   mx.Room room(String id) => session.room(id)!;

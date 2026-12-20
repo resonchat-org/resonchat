@@ -13,9 +13,10 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui/account_color.dart';
+import 'package:resonchat/ui/accounts/account_color.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/theme.dart';
 
@@ -249,11 +250,13 @@ class ForwardTargetSheet extends ConsumerWidget {
   const ForwardTargetSheet({
     super.key,
     required this.selectionCount,
+    this.matrixAccountId,
     required this.subtitle,
   });
 
   /// How many messages the user is forwarding (may be 1 after merge).
   final int selectionCount;
+  final String? matrixAccountId;
 
   /// Resend vs XEP-0297 explanation under the title.
   final String subtitle;
@@ -262,7 +265,17 @@ class ForwardTargetSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final tg = context.appColors;
     final l10n = context.l10n;
-    final chats = ref.watch(chatsProvider);
+    final chats = ref
+        .watch(chatsProvider)
+        .whenData(
+          (list) => list
+              .where(
+                (entry) => matrixAccountId == null
+                    ? entry.account.protocol == ProtocolId.xmpp
+                    : entry.account.id == matrixAccountId,
+              )
+              .toList(),
+        );
     final count = selectionCount;
     return DraggableScrollableSheet(
       expand: false,

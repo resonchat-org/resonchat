@@ -7,41 +7,23 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:resonchat/domain/messaging/auto_reply.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/protocols/xmpp/chat/auto_reply.dart';
+import 'package:resonchat/ui/dialogs/confirmation_dialog.dart';
+import 'package:resonchat/ui/settings/auto_reply_viewmodel.dart';
 import 'package:resonchat/ui/theme.dart';
 
-class AutoReplyPage extends StatefulWidget {
+class AutoReplyPage extends ConsumerStatefulWidget {
   const AutoReplyPage({super.key});
 
   @override
-  State<AutoReplyPage> createState() => _AutoReplyPageState();
+  ConsumerState<AutoReplyPage> createState() => _AutoReplyPageState();
 }
 
-class _AutoReplyPageState extends State<AutoReplyPage> {
-  AutoReplyConfig _config = AutoReplyConfig.empty;
-  var _loaded = false;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_load());
-  }
-
-  Future<void> _load() async {
-    final config = await loadAutoReply();
-    if (!mounted) return;
-    setState(() {
-      _config = config;
-      _loaded = true;
-    });
-  }
-
-  Future<void> _save(AutoReplyConfig config) async {
-    setState(() => _config = config);
-    await saveAutoReply(config);
-  }
-
+class _AutoReplyPageState extends ConsumerState<AutoReplyPage> {
+  AutoReplyViewModel get model => ref.read(autoReplyProvider.notifier);
   Future<void> _edit({AutoReplyRule? existing}) async {
     final result = await showModalBottomSheet<_RuleResult>(
       context: context,
@@ -49,41 +31,31 @@ class _AutoReplyPageState extends State<AutoReplyPage> {
       builder: (_) => _RuleSheet(existing: existing),
     );
     if (result == null || !mounted) return;
-    final rules = [..._config.rules];
-    if (result.deleted) {
-      rules.removeWhere((rule) => rule.id == existing?.id);
-    } else {
-      final rule = result.rule!;
-      final index = rules.indexWhere((item) => item.id == rule.id);
-      if (index >= 0) {
-        rules[index] = rule;
-      } else {
-        rules.add(rule);
-      }
-    }
-    await _save(AutoReplyConfig(enabled: _config.enabled, rules: rules));
-  }
-
-  void _reorder(int oldIndex, int newIndex) {
-    final rules = [..._config.rules];
-    final rule = rules.removeAt(oldIndex);
-    rules.insert(newIndex, rule);
-    unawaited(_save(AutoReplyConfig(enabled: _config.enabled, rules: rules)));
+    await model.edit(existing?.id ?? result.rule!.id, result.rule);
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final tg = context.appColors;
-    final rules = _config.rules;
+    final state = ref.watch(autoReplyProvider);
+    final config = state.valueOrNull;
+    final rules = config?.rules ?? const <AutoReplyRule>[];
     return Scaffold(
       appBar: AppBar(title: Text(l10n.autoReply)),
       floatingActionButton: FloatingActionButton(
         tooltip: l10n.autoReplyAdd,
-        onPressed: _loaded ? () => unawaited(_edit()) : null,
+        onPressed: config != null ? () => unawaited(_edit()) : null,
         child: const Icon(Icons.add),
       ),
-      body: !_loaded
+      body: state.hasError
+          ? Center(
+              child: TextButton(
+                onPressed: () => ref.invalidate(autoReplyProvider),
+                child: Text(l10n.retry),
+              ),
+            )
+          : config == null
           ? const Center(child: CircularProgressIndicator())
           : Column(
               children: [
@@ -91,10 +63,8 @@ class _AutoReplyPageState extends State<AutoReplyPage> {
                   secondary: const Icon(Icons.quickreply_outlined),
                   title: Text(l10n.autoReplyEnabled),
                   subtitle: Text(l10n.autoReplyEnabledSummary),
-                  value: _config.enabled,
-                  onChanged: (value) => unawaited(
-                    _save(AutoReplyConfig(enabled: value, rules: rules)),
-                  ),
+                  value: config.enabled,
+                  onChanged: model.enable,
                 ),
                 Expanded(
                   child: rules.isEmpty
@@ -107,7 +77,7 @@ class _AutoReplyPageState extends State<AutoReplyPage> {
                       : ReorderableListView.builder(
                           buildDefaultDragHandles: false,
                           itemCount: rules.length,
-                          onReorderItem: _reorder,
+                          onReorderItem: model.reorder,
                           itemBuilder: (context, index) {
                             final rule = rules[index];
                             return ListTile(
@@ -145,11 +115,9 @@ class _AutoReplyPageState extends State<AutoReplyPage> {
 }
 
 class _RuleResult {
-  const _RuleResult.save(this.rule) : deleted = false;
-  const _RuleResult.delete() : rule = null, deleted = true;
-
+  const _RuleResult.save(this.rule);
+  const _RuleResult.delete() : rule = null;
   final AutoReplyRule? rule;
-  final bool deleted;
 }
 
 class _RuleSheet extends StatefulWidget {
@@ -214,23 +182,13 @@ class _RuleSheetState extends State<_RuleSheet> {
 
   Future<void> _delete() async {
     final l10n = context.l10n;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        content: Text(l10n.autoReplyDeleteConfirm),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.deleteAction),
-          ),
-        ],
-      ),
+    final ok = await showConfirmationDialog(
+      context,
+      title: l10n.autoReplyDeleteConfirm,
+      actionLabel: l10n.deleteAction,
+      destructive: true,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     Navigator.pop(context, const _RuleResult.delete());
   }
 

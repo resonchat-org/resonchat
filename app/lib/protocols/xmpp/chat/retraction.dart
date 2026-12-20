@@ -49,18 +49,6 @@ Future<bool> retractMessage(
   );
 }
 
-/// Applies a retraction that arrived, and reports whether it changed anything.
-///
-/// [by] is the moderator's nick when the retraction is XEP-0425.
-/// [reason] is omitted when the moderator gave none.
-Future<bool> applyRetraction(
-  XmppMessageStore messages,
-  String chatJid,
-  String targetId, {
-  String? by,
-  String? reason,
-}) => messages.markRetracted(chatJid, targetId, by: by, reason: reason);
-
 /// Replaces the content of the message addressed by [targetId].
 ///
 /// Idempotent in both directions, so the caller does not have to know whether

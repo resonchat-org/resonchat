@@ -11,10 +11,10 @@ import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui/account_color.dart';
-import 'package:resonchat/ui/account_filter_overlay.dart';
-import 'package:resonchat/ui/account_list_chrome.dart';
-import 'package:resonchat/ui/contact_avatar.dart';
+import 'package:resonchat/ui/accounts/account_color.dart';
+import 'package:resonchat/ui/accounts/account_filter_overlay.dart';
+import 'package:resonchat/ui/accounts/account_list_chrome.dart';
+import 'package:resonchat/ui/avatar/contact_avatar.dart';
 import 'package:resonchat/ui/dialog_cell.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/theme.dart';
@@ -188,7 +188,11 @@ class GroupBookmarkTile extends ConsumerWidget {
       leading: accountAvatarRing(
         show: multi,
         accent: accent,
-        child: ContactAvatar(jid: row.roomId, title: title),
+        child: ContactAvatar(
+          jid: row.roomId,
+          chatKey: row.ref.key,
+          title: title,
+        ),
       ),
       title: title,
       subtitle: Row(

@@ -33,6 +33,7 @@ class ChatMessageList extends StatefulWidget {
     super.key,
     required this.chatKey,
     required this.messages,
+    this.quoteSources,
     required this.scroll,
     required this.onRetryDecrypt,
     required this.onReact,
@@ -71,6 +72,7 @@ class ChatMessageList extends StatefulWidget {
 
   final String chatKey;
   final List<ChatMessage> messages;
+  final List<ChatMessage>? quoteSources;
 
   /// When true, show Github-style thread identicons on bubbles that have a
   /// RFC 6121 `<thread/>` id (monocles `show_thread_feature`).
@@ -318,7 +320,8 @@ class _ChatMessageListState extends State<ChatMessageList> {
     // Reply cards name the quoted message, so keep the rows we can resolve by
     // the id `replyTo` points at (origin-id or, for older rows, the room id).
     final quotedById = <String, ChatMessage>{};
-    for (final m in messages) {
+    final sources = widget.quoteSources;
+    for (final m in sources == null ? messages : sources.followedBy(messages)) {
       if (m.eventId.isNotEmpty) quotedById[m.eventId] = m;
       if (m.serverId.isNotEmpty) quotedById[m.serverId] = m;
     }
@@ -473,7 +476,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
       showThreadFeature: widget.showThreadFeature,
       translation:
           widget.translations[cacheKey] ??
-          (m.incoming
+          (m.incoming || m.editedAt != null || m.retracted
               ? widget.incomingTranslations[m.eventId]
               : _outgoingCaption(widget.outgoingOriginals[m.eventId]) ??
                     widget.incomingTranslations[m.eventId]),
@@ -759,10 +762,12 @@ class _ChatReactionBubble extends ConsumerWidget {
       readFraction = summary?.fraction ?? 0;
       onReadRing = summary?.showDetails;
     }
-    final nick = isGroup && message.incoming
-        ? occupantNick(message.sender)
+    final member = isGroup && message.incoming
+        ? room?.memberIdentity(message.sender)
         : null;
-    // Null when merged into the previous row — hide nick + avatar only.
+    final nick =
+        member?.address ??
+        (isGroup && message.incoming ? occupantNick(message.sender) : null);
     final chromeNick = showSenderChrome ? nick : null;
     final avatar = chromeNick == null
         ? null
@@ -771,7 +776,7 @@ class _ChatReactionBubble extends ConsumerWidget {
       text: text,
       time: message.timestamp,
       side: message.incoming ? BubbleSide.incoming : BubbleSide.outgoing,
-      senderName: chromeNick,
+      senderName: showSenderChrome ? member?.name ?? nick : null,
       senderColor: chromeNick == null ? null : nickColor(chromeNick),
       readFraction: readFraction,
       onReadRing: onReadRing,

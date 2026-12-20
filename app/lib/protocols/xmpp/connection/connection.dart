@@ -80,40 +80,6 @@ class DeliveryFailure {
   String toString() => 'DeliveryFailure($stanzaId from $from: $reason)';
 }
 
-/// What arrived for one inbound message, before the UI sees it.
-///
-/// Diagnostic counterpart to [InboundMessage]: `encrypted` plus a null
-/// `decryptionError` and an empty `body` is the signature of a message we
-/// could not open, whereas no entry at all means the server never routed
-/// it to us.
-class MessageTrace {
-  const MessageTrace({
-    required this.from,
-    required this.encrypted,
-    required this.id,
-    required this.type,
-    required this.error,
-    required this.decryptionError,
-    required this.body,
-  });
-
-  final JID from;
-  final bool encrypted;
-  final String? id;
-  final String? type;
-  final String? error;
-  final String? decryptionError;
-  final String body;
-
-  @override
-  String toString() =>
-      'MessageTrace(from=$from id=$id type=$type '
-      'encrypted=$encrypted error=$error decryptionError=$decryptionError '
-      'body=${body.isEmpty ? "<none>" : '"$body"'})';
-}
-
-/// The peer's typing state (XEP-0085).
-
 /// A delivery receipt for a message we sent (XEP-0184).
 class DeliveryReceipt {
   const DeliveryReceipt({required this.from, required this.stanzaId});
@@ -204,10 +170,6 @@ class XmppService {
 
   /// Fired when a live stream is lost after login (controller reconnects).
   void Function(XmppConnectFailure? failure)? onStreamLost;
-
-  /// A B-track message we could not open, reported instead of swallowed.
-  Stream<PqDecryptFailure> get pqFailures => _pqFailures.stream;
-  final _pqFailures = StreamController<PqDecryptFailure>.broadcast();
 
   XmppConnection? _connection;
 
@@ -2028,10 +1990,6 @@ class XmppService {
   /// week. [AppWiring] keeps it in step with the store.
   Set<String> blockedJids = const {};
 
-  /// A blocked contact's message we refused to open.
-  Stream<BlockedMessageDropped> get blockedMessages => _blockedDropped.stream;
-  final _blockedDropped = StreamController<BlockedMessageDropped>.broadcast();
-
   /// Server blocklist pushes (XEP-0191), as distinct add / remove / clear-all.
   Stream<BlocklistChange> get blocklistChanges => _blocklistChanges.stream;
   final _blocklistChanges = StreamController<BlocklistChange>.broadcast();
@@ -2067,10 +2025,9 @@ class XmppService {
   /// Peer typing/composing notifications (XEP-0085).
   Stream<TypingNotification> get typingStates => _typingStates.stream;
 
-  /// Every inbound message stanza as it came off the wire, before any
-  /// decryption. Diagnostic counterpart to [inbound].
-  Stream<MessageTrace> get rawMessages => _rawMessages.stream;
-  final _rawMessages = StreamController<MessageTrace>.broadcast();
+  /// Interop diagnostics. Only format metadata when a listener is present.
+  final _rawMessages = StreamController<String>.broadcast();
+  Stream<String> get rawMessages => _rawMessages.stream;
 
   /// Messages the server refused, keyed by the stanza id we sent them with.
   ///
@@ -2114,7 +2071,6 @@ class XmppService {
   /// different account cannot leave reactions attributed to the previous one.
   String? get myJid => _connection?.connectionSettings.jid.toBare().toString();
 
-  /// Sends an "available" presence, announcing this resource to contacts.
   Future<void> sendAvailablePresence() async {
     await _presenceManager()?.sendPresence(
       show: _ownShow,
@@ -2236,8 +2192,6 @@ class XmppService {
   Stream<JID> get subscriptionRequests => _subscriptionRequests.stream;
   final _subscriptionRequests = StreamController<JID>.broadcast();
 
-  /// True once the server accepted our Carbons enable request.
-  bool get carbonsEnabled => _carbonsEnabled;
   bool _carbonsEnabled = false;
 
   /// True when the last successful [connect] resumed SM (Conversations
@@ -2267,10 +2221,6 @@ class XmppService {
   /// business holding user-facing text.
   XmppConnectFailure? lastFailure;
 
-  /// Whether this room's disco result advertised MAM. False until disco runs.
-  bool roomMamAvailable(String roomJid) =>
-      _roomMam[roomJid.trim().toLowerCase()] ?? false;
-
   Future<HistorySyncSetting> _loadHistorySync() async {
     try {
       return await loadHistorySyncSetting(appPrefs);
@@ -2281,7 +2231,6 @@ class XmppService {
 
   /// Whether the server advertises the MAM archive (XEP-0313). Queried
   /// lazily; cached per connection.
-  bool get mamAvailable => _mamAvailable;
   bool _mamAvailable = false;
 
   /// Connects, logs in, and attaches roster/MAM-bootstrap managers.
@@ -2323,11 +2272,6 @@ class XmppService {
     final blockedInbound = BlockedInboundManager(() => blockedJids, (from) {
       final jid = from.toBare().toString();
       _log.info('dropped a message from blocked $jid before opening it');
-      if (!_blockedDropped.isClosed) {
-        _blockedDropped.add(
-          BlockedMessageDropped(from: jid, reason: 'refused before decrypt'),
-        );
-      }
     });
     // On web, the optional "host" field may be a full wss:// URL (manual
     // override when host-meta is missing). TCP hosts stay unchanged on IO.
@@ -2464,7 +2408,6 @@ class XmppService {
       // body with no error: a silent, perfectly plausible-looking delivery.
       PqIncomingManager(_decryptIncomingPq, (failure) {
         _log.warning('inbound PQ message not opened: ${failure.reason}');
-        if (!_pqFailures.isClosed) _pqFailures.add(failure);
       }),
     ]);
     await connection.registerFeatureNegotiators([
@@ -4250,6 +4193,12 @@ class XmppService {
       return;
     }
     if (event is MessageEvent) {
+      if (_rawMessages.hasListener) {
+        _rawMessages.add(
+          'from=${event.from} id=${event.id} type=${event.type} encrypted=${event.encrypted} '
+          'error=${event.error} decryptionError=${event.encryptionError}',
+        );
+      }
       final error = event.encryptionError;
       // Our own message coming back as an error: it was refused, not
       // delivered. Report it so the UI can correct the stored row instead of
@@ -4387,21 +4336,6 @@ class XmppService {
       if (!_bookmarksChanges.isClosed) _bookmarksChanges.add(null);
     } else if (event is PubSubNotificationEvent) {
       _onPepNotification(event);
-    } else if (event is MessageEvent) {
-      // Raw view of every message stanza, before decryption is attempted.
-      // A caller diagnosing "nothing arrived" needs to tell routing apart
-      // from decryption, and only the raw form can do that.
-      _rawMessages.add(
-        MessageTrace(
-          from: event.from,
-          id: event.id,
-          type: event.type,
-          encrypted: event.encrypted,
-          error: event.error?.toString(),
-          decryptionError: event.encryptionError?.toString(),
-          body: event.get<MessageBodyData>()?.body ?? '',
-        ),
-      );
     } else if (event is PresenceReceivedEvent) {
       // MUC occupant presence is consumed by MUCManager (higher priority).
       // What reaches here is roster / 1:1 availability (RFC 6121 §4).

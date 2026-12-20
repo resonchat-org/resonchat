@@ -162,7 +162,7 @@ desired = pq
 | 8 | 选定 O2/OM 但有设备不支持 → 阻断直至用户改选 |
 | 9 | 全局偏好 `global_track` 和会话覆盖 `chats.track_override` 读写往返 |
 
-覆盖见 `app/test/crypto/track_*.dart` 等。
+协议行为见 `app/test/protocols/xmpp/encryption/track_*.dart`，界面展示见 `app/test/ui/security/xmpp/track_presentation_test.dart` 和 `app/test/ui/chat/message_security_test.dart`。
 
 ## 12. 实现清单
 

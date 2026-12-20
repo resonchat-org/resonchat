@@ -44,6 +44,15 @@ void main() {
       expect(await db.metaValue('draft:a@example.org'), isNull);
     });
 
+    test('send completion only clears the submitted draft', () async {
+      const chat = '!room:example.org';
+      await db.setDraft(chat, 'next');
+      await db.clearSentDraft(chat, 'previous');
+      expect(await db.draft(chat), 'next');
+      await db.clearSentDraft(chat, 'next');
+      expect(await db.draft(chat), isNull);
+    });
+
     test('clearing with null works the same way', () async {
       await db.setDraft('a@example.org', 'something');
       await db.setDraft('a@example.org', null);

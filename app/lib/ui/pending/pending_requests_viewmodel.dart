@@ -13,7 +13,7 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/protocols/xmpp/roster/blocking.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
-import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/state/xmpp/contacts.dart';
 
 final pendingRequestsViewModelProvider =
     NotifierProvider<PendingRequestsViewModel, void>(

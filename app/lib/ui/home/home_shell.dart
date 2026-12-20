@@ -14,15 +14,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui/accounts/manage_accounts_page.dart';
 import 'package:resonchat/ui/chat/chat_page.dart';
 import 'package:resonchat/ui/chats/chats_page.dart';
-import 'package:resonchat/ui/column_mode.dart';
 import 'package:resonchat/ui/contacts/contacts_page.dart';
-import 'package:resonchat/ui/empty_chat_pane.dart';
+import 'package:resonchat/ui/home/column_mode.dart';
+import 'package:resonchat/ui/home/empty_chat_pane.dart';
 import 'package:resonchat/ui/home/portrait_home.dart';
 import 'package:resonchat/ui/home/shell_actions.dart';
-import 'package:resonchat/ui/me/me_page.dart';
-import 'package:resonchat/ui/two_column_layout.dart';
+import 'package:resonchat/ui/home/two_column_layout.dart';
 
 /// Route `/chats`.
 class HomeShell extends ConsumerWidget {
@@ -57,7 +57,11 @@ class HomeShell extends ConsumerWidget {
                   ),
           )
         : const ChatsPage();
-    final pages = [chatsBody, const ContactsPage(), const MePage()];
+    final pages = [
+      chatsBody,
+      const ContactsPage(),
+      const ManageAccountsPage.me(),
+    ];
 
     if (wide) {
       return IndexedStack(index: tab, sizing: StackFit.expand, children: pages);
