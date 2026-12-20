@@ -1070,5 +1070,10 @@
   "unarchive": "恢复",
   "removeReaction": "撤回我的回应",
   "notificationPreview": "显示消息预览",
-  "notificationPreviewSummary": "在通知中显示消息内容。关闭后仅显示会话名称。"
+  "notificationPreviewSummary": "在通知中显示消息内容。关闭后仅显示会话名称。",
+  "loginWelcome": "欢迎回来",
+  "loginSubtitle": "使用 XMPP 或 Matrix 账号登录",
+  "registerSubtitle": "选择公共服务器或使用自己的服务器",
+  "showPassword": "显示密码",
+  "hidePassword": "隐藏密码"
 }

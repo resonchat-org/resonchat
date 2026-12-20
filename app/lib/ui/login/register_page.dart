@@ -17,9 +17,9 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/protocols/xmpp/connection/registration.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
+import 'package:resonchat/ui/login/auth_chrome.dart';
 import 'package:resonchat/ui/login/login_viewmodel.dart';
 import 'package:resonchat/ui/settings/socks5_proxy_sheet.dart';
-import 'package:resonchat/ui/theme.dart';
 
 final _log = Logger('RegisterPage');
 
@@ -44,6 +44,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   late String _selectedDomain;
   bool _useOwn = false;
   bool _busy = false;
+  bool _obscurePassword = true;
   bool _fetchingProviders = false;
   String? _error;
 
@@ -230,171 +231,242 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
 
   @override
   Widget build(BuildContext context) {
-    final tg = context.appColors;
     final l10n = context.l10n;
     final proxyOn = appNetwork.config.enabled;
+    final scheme = Theme.of(context).colorScheme;
     final preview = _fullJid;
 
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.createAccount)),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                l10n.pickAServer,
-                style: Theme.of(context).textTheme.titleLarge,
+    return AuthPageScaffold(
+      title: l10n.createAccount,
+      showBack: true,
+      child: AuthCard(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AuthHeader(
+              icon: Icons.person_add_alt_1_outlined,
+              title: l10n.createAccount,
+              subtitle: l10n.registerSubtitle,
+            ),
+            Text(
+              l10n.pickAServer,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurface,
               ),
-              const SizedBox(height: 8),
-              Text(
-                l10n.serverSelectText,
-                style: TextStyle(color: tg.textSecondary),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              l10n.serverSelectText,
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.35,
+                color: scheme.onSurfaceVariant,
               ),
-              const SizedBox(height: 16),
-              InputDecorator(
-                decoration: InputDecoration(
-                  labelText: l10n.chooseYourServer,
-                  enabled: !_useOwn && !_fetchingProviders,
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    isExpanded: true,
-                    value: _providers.contains(_selectedDomain)
-                        ? _selectedDomain
-                        : null,
-                    items: [
-                      for (final d in _providers)
-                        DropdownMenuItem(value: d, child: Text(d)),
-                    ],
-                    onChanged: _useOwn || _fetchingProviders
-                        ? null
-                        : (v) {
-                            if (v == null) return;
-                            setState(() => _selectedDomain = v);
-                          },
-                  ),
-                ),
+            ),
+            const SizedBox(height: 12),
+            InputDecorator(
+              decoration: authInputDecoration(
+                context,
+                labelText: l10n.chooseYourServer,
+                icon: Icons.public,
               ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: _useOwn || _fetchingProviders || _busy
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  isExpanded: true,
+                  isDense: true,
+                  value: _providers.contains(_selectedDomain)
+                      ? _selectedDomain
+                      : null,
+                  items: [
+                    for (final d in _providers)
+                      DropdownMenuItem(value: d, child: Text(d)),
+                  ],
+                  onChanged: _useOwn || _fetchingProviders
                       ? null
-                      : _fetchProviders,
-                  icon: _fetchingProviders
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.cloud_download_outlined, size: 18),
-                  label: Text(
-                    _fetchingProviders
-                        ? l10n.fetchingProvidersList
-                        : l10n.fetchProvidersList,
-                  ),
+                      : (v) {
+                          if (v == null) return;
+                          setState(() => _selectedDomain = v);
+                        },
                 ),
               ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(l10n.useOwnProvider),
-                value: _useOwn,
-                onChanged: (v) => setState(() => _useOwn = v ?? false),
-              ),
-              if (_useOwn)
-                TextField(
-                  controller: _ownDomain,
-                  decoration: InputDecoration(
-                    labelText: l10n.serverDomain,
-                    hintText: 'example.org',
-                  ),
-                  textInputAction: TextInputAction.next,
-                  onChanged: (_) => setState(() {}),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _useOwn || _fetchingProviders || _busy
+                    ? null
+                    : _fetchProviders,
+                icon: _fetchingProviders
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.cloud_download_outlined, size: 18),
+                label: Text(
+                  _fetchingProviders
+                      ? l10n.fetchingProvidersList
+                      : l10n.fetchProvidersList,
                 ),
-              const SizedBox(height: 16),
+              ),
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: Text(l10n.useOwnProvider),
+              value: _useOwn,
+              onChanged: (v) => setState(() => _useOwn = v ?? false),
+            ),
+            if (_useOwn) ...[
               TextField(
-                controller: _username,
-                decoration: InputDecoration(labelText: l10n.username),
+                controller: _ownDomain,
+                decoration: authInputDecoration(
+                  context,
+                  labelText: l10n.serverDomain,
+                  hintText: 'example.org',
+                  icon: Icons.dns_outlined,
+                ),
                 textInputAction: TextInputAction.next,
-                autocorrect: false,
                 onChanged: (_) => setState(() {}),
               ),
-              if (preview != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  l10n.yourFullJidWillBe(preview),
-                  style: context.appText.helper,
-                ),
-              ],
               const SizedBox(height: 12),
-              TextField(
-                controller: _password,
-                decoration: InputDecoration(labelText: l10n.password),
-                obscureText: true,
-                textInputAction: TextInputAction.next,
+            ],
+            TextField(
+              controller: _username,
+              decoration: authInputDecoration(
+                context,
+                labelText: l10n.username,
+                icon: Icons.alternate_email,
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _password2,
-                decoration: InputDecoration(labelText: l10n.confirmPassword),
-                obscureText: true,
-                textInputAction: TextInputAction.next,
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _host,
-                decoration: InputDecoration(
-                  labelText: l10n.hostOptional,
-                  helperText: kIsWeb ? l10n.hostOptionalWebHint : null,
+              textInputAction: TextInputAction.next,
+              autocorrect: false,
+              onChanged: (_) => setState(() {}),
+            ),
+            if (preview != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
                 ),
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _busy ? null : _register(),
-              ),
-              if (!widget.addAccountMode && !kIsWeb) ...[
-                const SizedBox(height: 8),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    Icons.vpn_key_outlined,
-                    color: proxyOn ? tg.accent : tg.textSecondary,
-                  ),
-                  title: Text(l10n.socks5Proxy),
-                  subtitle: Text(
-                    proxyOn
-                        ? '${appNetwork.config.host}:${appNetwork.config.port}'
-                        : l10n.socks5ProxySummary,
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () async {
-                    await showSocks5ProxySheet(context);
-                    if (mounted) setState(() {});
-                  },
+                decoration: BoxDecoration(
+                  color: scheme.primaryContainer.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(12),
                 ),
-              ],
-              const SizedBox(height: 16),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    _error!,
-                    style: TextStyle(color: tg.danger),
-                    textAlign: TextAlign.center,
-                  ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.check_circle_outline,
+                      size: 16,
+                      color: scheme.onPrimaryContainer,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        l10n.yourFullJidWillBe(preview),
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: scheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ElevatedButton(
-                onPressed: _busy || _fullJid == null ? null : _register,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: tg.accent,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-                child: Text(_busy ? l10n.registering : l10n.createAccount),
               ),
             ],
-          ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _password,
+              obscureText: _obscurePassword,
+              decoration: authInputDecoration(
+                context,
+                labelText: l10n.password,
+                icon: Icons.lock_outline,
+                suffixIcon: IconButton(
+                  tooltip: _obscurePassword
+                      ? l10n.showPassword
+                      : l10n.hidePassword,
+                  onPressed: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
+                  icon: Icon(
+                    _obscurePassword
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    size: 20,
+                  ),
+                ),
+              ),
+              textInputAction: TextInputAction.next,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _password2,
+              obscureText: _obscurePassword,
+              decoration: authInputDecoration(
+                context,
+                labelText: l10n.confirmPassword,
+                icon: Icons.lock_outline,
+              ),
+              textInputAction: TextInputAction.next,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _host,
+              decoration: authInputDecoration(
+                context,
+                labelText: l10n.hostOptional,
+                icon: Icons.dns_outlined,
+                helperText: kIsWeb ? l10n.hostOptionalWebHint : null,
+              ),
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _busy ? null : _register(),
+            ),
+            if (!widget.addAccountMode && !kIsWeb) ...[
+              const SizedBox(height: 12),
+              AuthProxyTile(
+                enabled: proxyOn,
+                title: l10n.socks5Proxy,
+                subtitle: proxyOn
+                    ? '${appNetwork.config.host}:${appNetwork.config.port}'
+                    : l10n.socks5ProxySummary,
+                onTap: () async {
+                  await showSocks5ProxySheet(context);
+                  if (mounted) setState(() {});
+                },
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 14),
+              AuthErrorBanner(message: _error!),
+            ],
+            const SizedBox(height: 18),
+            ElevatedButton(
+              onPressed: _busy || _fullJid == null ? null : _register,
+              style: authPrimaryButtonStyle(context),
+              child: _busy
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: scheme.onPrimary,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(l10n.registering),
+                      ],
+                    )
+                  : Text(l10n.createAccount),
+            ),
+          ],
         ),
       ),
     );
