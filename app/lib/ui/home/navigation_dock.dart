@@ -431,8 +431,12 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
         shadows: _dockShadows(colorScheme),
       ),
       child: Material(
-        color: colorScheme.surfaceContainer,
-        shape: _pill,
+        color: colorScheme.surfaceContainerHigh,
+        shape: _pill.copyWith(
+          side: BorderSide(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.55),
+          ),
+        ),
         child: Listener(
           behavior: HitTestBehavior.opaque,
           onPointerDown: _handlePointerDown,
@@ -626,19 +630,41 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Badge(
-              isLabelVisible: widget.destination.badge > 0,
-              backgroundColor: colorScheme.error,
-              textColor: colorScheme.onError,
-              label: Text(
-                widget.destination.badge > 99
-                    ? '99+'
-                    : '${widget.destination.badge}',
-              ),
-              child: Icon(
-                widget.destination.icon,
-                size: _iconSize,
-                color: color,
+            SizedBox(
+              width: 32,
+              height: _iconSize,
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.center,
+                children: [
+                  Icon(widget.destination.icon, size: _iconSize, color: color),
+                  if (widget.destination.badge > 0)
+                    Positioned(
+                      top: -5,
+                      right: -4,
+                      child: Container(
+                        constraints: const BoxConstraints(minWidth: 16),
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        height: 16,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: colorScheme.error,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          widget.destination.badge > 99
+                              ? '99+'
+                              : '${widget.destination.badge}',
+                          style: TextStyle(
+                            color: colorScheme.onError,
+                            fontSize: 9.5,
+                            height: 1,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
             const SizedBox(height: _labelGap),
