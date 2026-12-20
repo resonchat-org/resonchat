@@ -8,7 +8,7 @@
 - 容器：`ExpressiveCard` / `ExpressiveGroup`（22–28dp 圆角、surfaceContainerLow、细描边、轻阴影）。
 - 行：`ExpressiveTile` / `ExpressiveIconBadge`，全局 ListTileTheme 圆角 + 统一字重/次级文字色。
 - 输入：全局 filled 圆角 16dp，聚焦主题色描边；登录/注册使用 `authInputDecoration`。
-- 动效：`ExpressiveEntrance` 列表交错淡入上移、`PressScale` 按压缩放、统一 `Md3PageTransitionsBuilder` 转场、尊重减少动画。
+- 动效：全部迁移到 **MD3 Expressive 弹簧物理**（`Md3Motion`：空间弹簧 stiffness 800/380/200、阻尼 0.6/0.8；效果弹簧 3800/1600/800、阻尼 1.0），`ExpressiveEntrance` 空间+效果双曲线、`PressScale` fast spatial、页面转场 default spatial 500ms / 返回 350ms、Dock 使用原生 `SpringDescription`，尊重减少动画。
 - 空状态：`ExpressiveEmptyState`（主题色圆形图标 + 标题/副标题）。
 
 ## 进度
@@ -22,6 +22,7 @@
 - [x] 移动端底部 Dock 徽标/胶囊样式与 390dp 宽度布局测试
 - [x] 设置页按分组卡片化（背景、标签、分组卡片）
 - [ ] 账号资料页 / 群资料头部卡片化
-- [ ] 会话页顶栏、输入栏、菜单、面板统一动效
+- [x] 所有动画迁移到 MD3E 弹簧标准（motion.dart 统一 token + 测试）
+- [ ] 会话页顶栏、输入栏、菜单、面板细节统一
 - [ ] 所有弹窗、底部面板、选择器统一 Expressive 样式
 - [ ] 逐页截图验收（Linux 桌面版）并修正溢出/对比度

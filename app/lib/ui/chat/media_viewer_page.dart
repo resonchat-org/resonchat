@@ -44,10 +44,8 @@ class _MediaViewerPageState extends State<MediaViewerPage>
   @override
   void initState() {
     super.initState();
-    _settle = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 180),
-    )..addListener(_onSettleTick);
+    _settle = AnimationController(vsync: this, duration: kMotionFast)
+      ..addListener(_onSettleTick);
     _transform.addListener(_onTransform);
   }
 
@@ -61,7 +59,8 @@ class _MediaViewerPageState extends State<MediaViewerPage>
   void _onSettleTick() {
     if (!mounted) return;
     setState(
-      () => _drag = _dragStart * (1 - kMotionStandard.transform(_settle.value)),
+      () =>
+          _drag = _dragStart * (1 - kMotionFastCurve.transform(_settle.value)),
     );
   }
 

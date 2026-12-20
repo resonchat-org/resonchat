@@ -682,7 +682,7 @@ class MessageBubble extends StatelessWidget {
       // Fading through a transparent version of the tint (rather than
       // `Colors.transparent`) keeps the hue from flashing grey on dark themes.
       duration: motionDuration(context, kMotionFast),
-      curve: kMotionStandard,
+      curve: kMotionFastCurve,
       color: tint,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
       child: Builder(
@@ -941,7 +941,7 @@ class ReactionChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         child: AnimatedContainer(
           duration: duration,
-          curve: kMotionStandard,
+          curve: kMotionFastCurve,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           decoration: BoxDecoration(
             // Tinted rather than filled: our own reaction has to be readable
@@ -1355,7 +1355,7 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
             ),
           AnimatedContainer(
             duration: _animating ? kMotionFast : Duration.zero,
-            curve: kMotionStandard,
+            curve: kMotionFastCurve,
             transform: Matrix4.translationValues(_drag, 0, 0),
             child: widget.child,
           ),

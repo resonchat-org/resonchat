@@ -258,7 +258,7 @@ class _PressScaleState extends State<PressScale> {
   @override
   Widget build(BuildContext context) {
     final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final duration = reduce ? Duration.zero : kMotionFast;
+    final duration = reduce ? Duration.zero : Md3Motion.fastSpatialDuration;
     final active = widget.onTap != null || widget.onLongPress != null;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -299,7 +299,8 @@ class _ExpressiveEntranceState extends State<ExpressiveEntrance>
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration:
-        kMotionSlow + Duration(milliseconds: 40 * widget.index.clamp(0, 5)),
+        Md3Motion.defaultSpatialDuration +
+        Duration(milliseconds: 45 * widget.index.clamp(0, 5)),
   );
   bool _started = false;
 
@@ -327,11 +328,13 @@ class _ExpressiveEntranceState extends State<ExpressiveEntrance>
       animation: _controller,
       child: widget.child,
       builder: (context, child) {
-        final t = kMotionEnter.transform(_controller.value);
+        final v = _controller.value;
+        final fade = Md3Motion.defaultEffects.transform(v).clamp(0.0, 1.0);
+        final move = Md3Motion.defaultSpatial.transform(v);
         return Opacity(
-          opacity: t.clamp(0.0, 1.0),
+          opacity: fade,
           child: Transform.translate(
-            offset: Offset(0, widget.offset * (1 - t)),
+            offset: Offset(0, widget.offset * (1 - move)),
             child: child,
           ),
         );

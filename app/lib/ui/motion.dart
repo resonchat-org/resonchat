@@ -1,44 +1,172 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Shared motion vocabulary.
+// Material 3 Expressive motion standard.
 //
-// One set of durations and curves keeps every surface moving at the same
-// tempo. Without it, one panel slides for 280ms with easeOutCubic, another
-// pops in instantly, and the app reads as a collection of unrelated screens.
-//
-// The durations are deliberately short. These are interface transitions, not
-// entertainment: anything above ~350ms starts to feel like waiting for the
-// app rather than moving with it.
+// Android's M3 Expressive motion scheme is spring-based:
+//   spatial  — position/size/shape, may bounce (damping 0.6 / 0.8)
+//   effects  — opacity/colour, critically damped (damping 1.0)
+// Fast/default/slow spatial springs use stiffness 800 / 380 / 200; effects
+// use 3800 / 1600 / 800. Flutter implicit animations still take a Duration
+// and Curve, so [Md3SpringCurve] evaluates the closed-form spring response
+// over the matching MD3E duration.
+
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-/// A state change that must feel immediate: hover, press, small fades.
-const Duration kMotionFast = Duration(milliseconds: 140);
+/// Closed-form spring curve with MD3 Expressive physics.
+class Md3SpringCurve extends Curve {
+  const Md3SpringCurve({
+    required this.stiffness,
+    required this.dampingRatio,
+    required this.duration,
+  });
 
-/// The default for panels, bubbles, and content swaps.
-const Duration kMotionBase = Duration(milliseconds: 220);
+  final double stiffness;
 
-/// A route or a large panel that travels a meaningful distance.
-const Duration kMotionSlow = Duration(milliseconds: 320);
+  /// 1.0 = critically damped (no bounce), <1 = expressive overshoot.
+  final double dampingRatio;
+  final Duration duration;
 
-/// Material's emphasised deceleration: fast out of the gate, soft landing.
-const Curve kMotionStandard = Cubic(0.2, 0.0, 0.0, 1.0);
+  @override
+  double transformInternal(double t) {
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    final seconds = duration.inMicroseconds / Duration.microsecondsPerSecond;
+    final time = t * seconds;
+    final omega = math.sqrt(stiffness);
+    if ((dampingRatio - 1.0).abs() < 1e-4) {
+      final value = 1 - (1 + omega * time) * math.exp(-omega * time);
+      return value;
+    }
+    final zeta = dampingRatio.clamp(0.05, 1.0);
+    final decay = zeta * omega;
+    final damped = omega * math.sqrt(1 - zeta * zeta);
+    final value =
+        1 -
+        math.exp(-decay * time) *
+            (math.cos(damped * time) +
+                (decay / damped) * math.sin(damped * time));
+    return value;
+  }
+}
 
-/// Entering content. Slightly more front-loaded than [kMotionStandard].
-const Curve kMotionEnter = Cubic(0.05, 0.7, 0.1, 1.0);
+/// MD3 Expressive motion tokens (spatial + effects springs).
+abstract final class Md3Motion {
+  // Spatial springs (position, size, shape — may overshoot).
+  static const Duration fastSpatialDuration = Duration(milliseconds: 350);
+  static const Duration defaultSpatialDuration = Duration(milliseconds: 500);
+  static const Duration slowSpatialDuration = Duration(milliseconds: 650);
 
-/// Leaving content. Stays visible briefly, then gets out of the way.
-const Curve kMotionExit = Cubic(0.3, 0.0, 0.8, 0.15);
+  // Effects springs (opacity, colour — critically damped, no overshoot).
+  static const Duration fastEffectsDuration = Duration(milliseconds: 150);
+  static const Duration defaultEffectsDuration = Duration(milliseconds: 250);
+  static const Duration slowEffectsDuration = Duration(milliseconds: 400);
 
-/// Material 3 Expressive spring overshoot for playful micro-interactions
-/// (badges, reaction chips). Only on small surfaces that do not move layout.
-const Curve kMotionExpressive = Cubic(0.34, 1.56, 0.64, 1.0);
+  static const Md3SpringCurve fastSpatial = Md3SpringCurve(
+    stiffness: 800,
+    dampingRatio: 0.6,
+    duration: fastSpatialDuration,
+  );
+  static const Md3SpringCurve defaultSpatial = Md3SpringCurve(
+    stiffness: 380,
+    dampingRatio: 0.8,
+    duration: defaultSpatialDuration,
+  );
+  static const Md3SpringCurve slowSpatial = Md3SpringCurve(
+    stiffness: 200,
+    dampingRatio: 0.8,
+    duration: slowSpatialDuration,
+  );
+
+  static const Md3SpringCurve fastEffects = Md3SpringCurve(
+    stiffness: 3800,
+    dampingRatio: 1.0,
+    duration: fastEffectsDuration,
+  );
+  static const Md3SpringCurve defaultEffects = Md3SpringCurve(
+    stiffness: 1600,
+    dampingRatio: 1.0,
+    duration: defaultEffectsDuration,
+  );
+  static const Md3SpringCurve slowEffects = Md3SpringCurve(
+    stiffness: 800,
+    dampingRatio: 1.0,
+    duration: slowEffectsDuration,
+  );
+
+  /// Android Compose `MotionScheme.expressive()` spring descriptions for
+  /// physics-driven widgets (e.g. the navigation dock).
+  static const SpringDescription fastSpatialSpring = SpringDescription(
+    mass: 1,
+    stiffness: 800,
+    damping: 33.94112549695428,
+  );
+  static const SpringDescription defaultSpatialSpring = SpringDescription(
+    mass: 1,
+    stiffness: 380,
+    damping: 31.18974190466813,
+  );
+  static const SpringDescription slowSpatialSpring = SpringDescription(
+    mass: 1,
+    stiffness: 200,
+    damping: 22.627416997969522,
+  );
+  static const SpringDescription fastEffectsSpring = SpringDescription(
+    mass: 1,
+    stiffness: 3800,
+    damping: 123.28828005937953,
+  );
+  static const SpringDescription defaultEffectsSpring = SpringDescription(
+    mass: 1,
+    stiffness: 1600,
+    damping: 80,
+  );
+  static const SpringDescription slowEffectsSpring = SpringDescription(
+    mass: 1,
+    stiffness: 800,
+    damping: 56.5685424949238,
+  );
+}
+
+/// Backwards-compatible duration aliases mapped to MD3E effects springs.
+const Duration kMotionFast = Md3Motion.fastEffectsDuration; // 150ms
+const Duration kMotionBase = Md3Motion.defaultEffectsDuration; // 250ms
+const Duration kMotionSlow = Md3Motion.slowEffectsDuration; // 400ms
+
+/// Matching curves for the durations above.
+const Curve kMotionFastCurve = Md3Motion.fastEffects;
+const Curve kMotionBaseCurve = Md3Motion.defaultEffects;
+const Curve kMotionSlowCurve = Md3Motion.slowEffects;
+
+/// Spatial curves for movement/size/shape transitions.
+const Curve kMotionSpatialFast = Md3Motion.fastSpatial;
+const Curve kMotionSpatialBase = Md3Motion.defaultSpatial;
+const Curve kMotionSpatialSlow = Md3Motion.slowSpatial;
+
+/// Generic curve used by existing colour/small-state animations.
+const Curve kMotionStandard = Md3Motion.defaultEffects;
+
+/// Entering content: MD3E effects spring (critically damped).
+const Curve kMotionEnter = Md3Motion.defaultEffects;
+
+/// Leaving content: quick effects spring.
+const Curve kMotionExit = Md3Motion.fastEffects;
+
+/// Playful spatial overshoot for small surfaces (badges, reaction chips,
+/// press scales). Never use on opacity — spatial springs may exceed 1.
+const Curve kMotionExpressive = Md3Motion.fastSpatial;
 
 /// Text/content replacement. The old child is gone before the new one starts
 /// fading in, so two different strings never paint on top of each other.
-const Curve kMotionSwapOut = Interval(0.0, 0.38, curve: kMotionExit);
-const Curve kMotionSwapIn = Interval(0.38, 1.0, curve: kMotionEnter);
+const Curve kMotionSwapOut = Interval(0.0, 0.35, curve: kMotionExit);
+const Curve kMotionSwapIn = Interval(0.35, 1.0, curve: kMotionEnter);
+
+/// MD3E spatial duration counterparts for widgets that need a Duration.
+const Duration kMotionSpatialFastDuration = Md3Motion.fastSpatialDuration;
+const Duration kMotionSpatialBaseDuration = Md3Motion.defaultSpatialDuration;
+const Duration kMotionSpatialSlowDuration = Md3Motion.slowSpatialDuration;
 
 /// [duration], or zero when the platform asks for reduced motion.
 Duration motionDuration(BuildContext context, Duration duration) =>
@@ -46,12 +174,14 @@ Duration motionDuration(BuildContext context, Duration duration) =>
     ? Duration.zero
     : duration;
 
+/// [curve], or linear when reduced motion is requested (so a zero-duration
+/// animation lands directly on its end state).
+Curve motionCurve(BuildContext context, Curve curve) =>
+    (MediaQuery.maybeDisableAnimationsOf(context) ?? false)
+    ? Curves.linear
+    : curve;
+
 /// An inline surface that grows, shrinks, and fades as [visible] changes.
-///
-/// Built for Column children such as the reply strip, notices, and the sticker
-/// panel: their height is content-driven, and adding them in one frame makes
-/// the composer jump. [SizeTransition] drives the surrounding layout while the
-/// fade hides the first/last frame of the clipped content.
 class MotionCollapse extends StatelessWidget {
   const MotionCollapse({
     super.key,
@@ -72,18 +202,14 @@ class MotionCollapse extends StatelessWidget {
     final effective = reduceMotion ? Duration.zero : duration;
     return AnimatedSwitcher(
       duration: effective,
-      switchInCurve: kMotionEnter,
-      switchOutCurve: kMotionExit,
+      switchInCurve: reduceMotion ? Curves.linear : kMotionEnter,
+      switchOutCurve: reduceMotion ? Curves.linear : kMotionExit,
       transitionBuilder: (child, animation) {
         return FadeTransition(
           opacity: animation,
           child: SizeTransition(
             sizeFactor: animation,
             axis: axis,
-            // Keep the child at its natural cross-axis width. Without this,
-            // SizeTransition gives a vertical child the full available width
-            // and centres it, which visibly detaches a translation or a short
-            // reaction run from the bubble edge it belongs to.
             fixedCrossAxisSizeFactor: 1.0,
             alignment: axis == Axis.vertical
                 ? Alignment.topCenter
@@ -99,12 +225,16 @@ class MotionCollapse extends StatelessWidget {
   }
 }
 
-/// Telegram-like route transition: the incoming page slides in a short
-/// distance while fading, and the page underneath drifts back slightly
-/// instead of scaling away like Material's stock Zoom transition. Paired with
-/// the shared [kMotionSlow] route duration, it reads as one continuous push.
+/// MD3 Expressive page transition: incoming page rises gently with spatial
+/// spring + fade; outgoing page drifts back with a subtle scale/fade.
 class Md3PageTransitionsBuilder extends PageTransitionsBuilder {
   const Md3PageTransitionsBuilder();
+
+  @override
+  Duration get transitionDuration => Md3Motion.defaultSpatialDuration;
+
+  @override
+  Duration get reverseTransitionDuration => Md3Motion.fastSpatialDuration;
 
   @override
   Widget buildTransitions<T>(
@@ -117,32 +247,46 @@ class Md3PageTransitionsBuilder extends PageTransitionsBuilder {
     if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return child;
     final enter = CurvedAnimation(
       parent: animation,
-      curve: kMotionEnter,
-      reverseCurve: kMotionExit,
+      curve: Md3Motion.defaultSpatial,
+      reverseCurve: Md3Motion.fastSpatial.flipped,
     );
     final exit = CurvedAnimation(
       parent: secondaryAnimation,
-      curve: kMotionStandard,
-      reverseCurve: kMotionStandard,
+      curve: Md3Motion.fastSpatial,
+      reverseCurve: Md3Motion.fastSpatial,
     );
-    final fade = CurvedAnimation(
+    final fadeIn = CurvedAnimation(
       parent: animation,
-      curve: const Interval(0.0, 0.75, curve: kMotionEnter),
-      reverseCurve: kMotionExit,
+      curve: Md3Motion.defaultEffects,
+      reverseCurve: Md3Motion.fastEffects,
+    );
+    final fadeOut = CurvedAnimation(
+      parent: secondaryAnimation,
+      curve: Md3Motion.fastEffects,
+      reverseCurve: Md3Motion.fastEffects,
     );
     return SlideTransition(
       position: Tween<Offset>(
         begin: Offset.zero,
-        end: const Offset(-0.04, 0),
+        end: const Offset(-0.025, 0),
       ).animate(exit),
       child: FadeTransition(
-        opacity: fade,
-        child: SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(0.07, 0),
-            end: Offset.zero,
-          ).animate(enter),
-          child: child,
+        opacity: Tween<double>(begin: 1, end: 0.86).animate(fadeOut),
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 1, end: 0.985).animate(exit),
+          child: FadeTransition(
+            opacity: fadeIn,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.96, end: 1).animate(enter),
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, 0.035),
+                  end: Offset.zero,
+                ).animate(enter),
+                child: child,
+              ),
+            ),
+          ),
         ),
       ),
     );

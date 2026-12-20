@@ -15,6 +15,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:resonchat/ui/motion.dart';
+
 /// Scrolls the least amount so [key] is fully visible.
 ///
 /// Uses leading/trailing [RenderAbstractViewport.getOffsetToReveal] rather
@@ -24,7 +26,7 @@ bool bringKeyedIntoView(
   ScrollController controller,
   GlobalKey key, {
   bool animate = true,
-  Duration duration = const Duration(milliseconds: 220),
+  Duration duration = kMotionBase,
 }) {
   final target = key.currentContext;
   if (target == null || !controller.hasClients) return false;
@@ -57,7 +59,7 @@ bool bringKeyedIntoView(
 
   if (animate && (offset - current).abs() < _shortAnimatePx(position)) {
     unawaited(
-      controller.animateTo(offset, duration: duration, curve: Curves.easeOut),
+      controller.animateTo(offset, duration: duration, curve: kMotionBaseCurve),
     );
   } else {
     controller.jumpTo(offset);
@@ -200,7 +202,7 @@ void scrollToLatest({
         milliseconds: (160 + remaining * 0.2).clamp(160, 280).round(),
       );
       controller
-          .animateTo(target, duration: duration, curve: Curves.easeOutCubic)
+          .animateTo(target, duration: duration, curve: kMotionBaseCurve)
           .then((_) {
             if (!isMounted() || !controller.hasClients) return;
             SchedulerBinding.instance.addPostFrameCallback(

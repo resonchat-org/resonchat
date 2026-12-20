@@ -15,6 +15,8 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'package:resonchat/ui/motion.dart';
+
 const double _barHeight = 62;
 const double _barPadding = 4;
 const double _edgeMargin = 21;
@@ -34,17 +36,11 @@ const _pill = RoundedSuperellipseBorder(
   borderRadius: BorderRadius.all(Radius.circular(1000)),
 );
 
-final _settleSpring = SpringDescription.withDurationAndBounce(
-  duration: const Duration(milliseconds: 500),
-  bounce: 0.32,
-);
-final _hoverSpring = SpringDescription.withDurationAndBounce(
-  duration: const Duration(milliseconds: 260),
-  bounce: 0.18,
-);
-final _fadeSpring = SpringDescription.withDurationAndBounce(
-  duration: const Duration(milliseconds: 200),
-);
+// MD3 Expressive spring specs: spatial bounce for the lens, critically
+// damped effects springs for hover/fade.
+final _settleSpring = Md3Motion.fastSpatialSpring;
+final _hoverSpring = Md3Motion.fastEffectsSpring;
+final _fadeSpring = Md3Motion.defaultEffectsSpring;
 
 /// The lens's box, measured from the start edge of the destination at 0.
 Rect _lensRect({

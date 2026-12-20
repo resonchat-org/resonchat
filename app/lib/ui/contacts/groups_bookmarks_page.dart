@@ -18,6 +18,7 @@ import 'package:resonchat/ui/contact_avatar.dart';
 import 'package:resonchat/ui/dialog_cell.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/theme.dart';
+import 'package:resonchat/ui/motion.dart';
 
 class GroupsBookmarksPage extends ConsumerStatefulWidget {
   const GroupsBookmarksPage({super.key, this.initialAccountId});
@@ -40,14 +41,11 @@ class _GroupsBookmarksPageState extends ConsumerState<GroupsBookmarksPage>
   void initState() {
     super.initState();
     _accountId = widget.initialAccountId;
-    _accountPanel = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 280),
-    );
-    _accountSlide = Tween<Offset>(begin: const Offset(-1, 0), end: Offset.zero)
-        .animate(
-          CurvedAnimation(parent: _accountPanel, curve: Curves.easeOutCubic),
-        );
+    _accountPanel = AnimationController(vsync: this, duration: kMotionSlow);
+    _accountSlide = Tween<Offset>(
+      begin: const Offset(-1, 0),
+      end: Offset.zero,
+    ).animate(CurvedAnimation(parent: _accountPanel, curve: kMotionSlowCurve));
   }
 
   @override

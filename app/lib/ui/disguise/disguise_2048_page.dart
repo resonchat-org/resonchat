@@ -13,6 +13,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/ui/disguise/game_2048.dart';
+import 'package:resonchat/ui/motion.dart';
 
 /// App-wide best score for the disguise board ([PrefsDatabase]).
 const prefDisguise2048BestKey = 'pref_disguise_2048_best';
@@ -38,7 +39,7 @@ class _Disguise2048PageState extends State<Disguise2048Page> {
   var _moveAnimating = false;
   Timer? _moveAnimTimer;
 
-  static const _moveDuration = Duration(milliseconds: 90);
+  static const _moveDuration = kMotionFast;
 
   @override
   void initState() {
@@ -326,7 +327,7 @@ class _AnimatedBoard extends StatelessWidget {
                 AnimatedPositioned(
                   key: ValueKey(tile.id),
                   duration: moveDuration,
-                  curve: Curves.easeOut,
+                  curve: kMotionFastCurve,
                   left: left(tile.x),
                   top: top(tile.y),
                   width: cell,
@@ -442,8 +443,8 @@ class _TileFace extends StatelessWidget {
     if (!popIn) return face;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0.0, end: 1.0),
-      duration: const Duration(milliseconds: 90),
-      curve: Curves.easeOut,
+      duration: kMotionFast,
+      curve: kMotionFastCurve,
       builder: (context, t, child) => Transform.scale(scale: t, child: child),
       child: face,
     );

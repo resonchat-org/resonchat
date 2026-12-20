@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/ui/chat/message_bubble.dart';
+import 'package:resonchat/ui/motion.dart';
 import 'package:resonchat/ui/theme.dart';
 
 Widget wrap(Widget child, {bool disableAnimations = false}) => MaterialApp(
@@ -34,7 +35,7 @@ void main() {
     final box = tester.widget<AnimatedContainer>(
       find.byType(AnimatedContainer),
     );
-    expect(box.duration, const Duration(milliseconds: 140));
+    expect(box.duration, kMotionFast);
     expect(find.text('2'), findsOneWidget);
 
     await tester.pumpWidget(wrap(const ReactionChip(reaction: mine)));

@@ -76,7 +76,7 @@ class _DialogCellState extends State<DialogCell> {
         onLongPress: widget.onLongPress,
         child: AnimatedContainer(
           duration: motionDuration(context, kMotionFast),
-          curve: kMotionStandard,
+          curve: kMotionFastCurve,
           height: AppDimens.chatsRowHeight,
           color: background,
           padding: const EdgeInsets.symmetric(
@@ -97,7 +97,7 @@ class _DialogCellState extends State<DialogCell> {
                         Expanded(
                           child: AnimatedDefaultTextStyle(
                             duration: motionDuration(context, kMotionFast),
-                            curve: kMotionStandard,
+                            curve: kMotionFastCurve,
                             style: TextStyle(
                               fontSize: AppDimens.chatTitleFontSize,
                               fontWeight: widget.titleWeight,

@@ -62,7 +62,7 @@ class _ContactsPageState extends ConsumerState<ContactsPage>
     _accountSlide = Tween<Offset>(
       begin: const Offset(-1, 0),
       end: Offset.zero,
-    ).animate(CurvedAnimation(parent: _accountPanel, curve: kMotionStandard));
+    ).animate(CurvedAnimation(parent: _accountPanel, curve: kMotionSlowCurve));
   }
 
   @override
