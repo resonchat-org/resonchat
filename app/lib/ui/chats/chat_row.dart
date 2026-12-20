@@ -16,10 +16,11 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
+import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/state/contact_activity.dart';
 import 'package:resonchat/state/conversation_encryption.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/state/xmpp/contacts.dart';
 import 'package:resonchat/ui/accounts/account_color.dart';
 import 'package:resonchat/ui/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui/avatar/contact_avatar.dart';
@@ -64,7 +65,9 @@ class ChatRow extends ConsumerWidget {
         ref.watch(
           callEntryProvider(entry.ref).select((value) => value?.active == true),
         );
-    final typing = ref.watch(contactTypingProvider(chatKey)).value ?? false;
+    final typing =
+        ref.watch(contactTypingProvider(chatKey)).value ==
+        TypingState.composing;
     final locked = track?.enabled ?? false;
     final notifyMode = chat.notifyMode;
     final silenced = notifyMode.isSilenced;
@@ -85,8 +88,7 @@ class ChatRow extends ConsumerWidget {
         title: title,
         accent: accent,
         ring: multi && showAccountChrome,
-        showPresence:
-            !chat.isGroup && entry.account.protocol == ProtocolId.xmpp,
+        showPresence: !chat.isGroup,
       ),
       title: title,
       titleWeight: chat.unreadCount > 0 && !silenced

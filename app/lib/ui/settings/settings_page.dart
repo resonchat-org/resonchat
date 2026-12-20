@@ -31,9 +31,9 @@ import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/media/file_preview.dart';
 import 'package:resonchat/protocols/xmpp/roster/channel_discovery.dart';
 import 'package:resonchat/security/app_lock.dart';
+import 'package:resonchat/state/contact_activity.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/connection.dart';
-import 'package:resonchat/state/xmpp/contacts.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
 import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
@@ -48,6 +48,7 @@ import 'package:resonchat/ui/security/xmpp/track_presentation.dart';
 import 'package:resonchat/ui/settings/app_lock_pin_sheet.dart';
 import 'package:resonchat/ui/settings/auto_reply_page.dart';
 import 'package:resonchat/ui/settings/auto_reply_viewmodel.dart';
+import 'package:resonchat/ui/settings/privacy_controls.dart';
 import 'package:resonchat/ui/settings/settings_viewmodel.dart';
 import 'package:resonchat/ui/settings/socks5_proxy_sheet.dart';
 import 'package:resonchat/ui/settings/translation_settings_sheet.dart';
@@ -599,12 +600,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final autoReply =
         ref.watch(autoReplyProvider).valueOrNull ?? AutoReplyConfig.empty;
     final xmpp = ref.watch(xmppServiceOrNullProvider);
-    final deliveryReceipts =
-        settings.deliveryReceipts ?? xmpp?.sendDeliveryReceipts ?? true;
-    final readReceipts =
-        settings.readReceipts ?? xmpp?.sendReadReceipts ?? true;
-    final chatStates =
-        settings.chatStates ?? xmpp?.sendTypingNotifications ?? true;
     final localeOverride = ref.watch(localeOverrideProvider);
     final vm = ref.read(settingsViewModelProvider.notifier);
 
@@ -722,6 +717,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     );
                   },
                 ),
+                const PrivacyControls(),
                 if (xmpp != null)
                   Consumer(
                     builder: (context, ref, _) {
@@ -897,28 +893,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       ref.read(sendWithEnterProvider.notifier).setEnabled(v),
                     ),
                   ),
-                if (xmpp != null)
-                  SwitchListTile(
-                    secondary: const Icon(Icons.done),
-                    title: Text(l10n.deliveryReceipts),
-                    subtitle: Text(l10n.deliveryReceiptsSummary),
-                    value: deliveryReceipts,
-                    onChanged: (v) => unawaited(vm.setDeliveryReceipts(v)),
-                  ),
-                SwitchListTile(
-                  secondary: const Icon(Icons.done_all),
-                  title: Text(l10n.readReceipts),
-                  subtitle: Text(l10n.readReceiptsSummary),
-                  value: readReceipts,
-                  onChanged: (v) => unawaited(vm.setReadReceipts(v)),
-                ),
-                SwitchListTile(
-                  secondary: const Icon(Icons.edit_outlined),
-                  title: Text(l10n.typingNotifications),
-                  subtitle: Text(l10n.typingNotificationsSummary),
-                  value: chatStates,
-                  onChanged: (v) => unawaited(vm.setChatStates(v)),
-                ),
                 if (xmpp != null) ...[
                   SwitchListTile(
                     secondary: const Icon(Icons.tag),

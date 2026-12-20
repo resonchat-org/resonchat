@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:cross_file/cross_file.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +19,7 @@ import 'package:mime/mime.dart';
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/messaging/location.dart';
+import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
@@ -26,7 +28,10 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/platform/save_destination.dart';
+import 'package:resonchat/platform/shared_files.dart';
 import 'package:resonchat/platform/voice_recorder.dart';
+import 'package:resonchat/protocols/matrix/address.dart';
+import 'package:resonchat/state/contact_activity.dart';
 import 'package:resonchat/state/conversation_encryption.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
@@ -49,9 +54,14 @@ import 'package:resonchat/ui/chat/chat_viewmodel.dart';
 import 'package:resonchat/ui/chat/chat_wallpaper.dart';
 import 'package:resonchat/ui/chat/conference_mention.dart';
 import 'package:resonchat/ui/chat/conversation_profile.dart';
+import 'package:resonchat/ui/chat/forward_target_sheet.dart';
+import 'package:resonchat/ui/chat/matrix/event_context.dart';
 import 'package:resonchat/ui/chat/matrix/message_actions.dart';
+import 'package:resonchat/ui/chat/matrix/polls_page.dart';
 import 'package:resonchat/ui/chat/media_attachment.dart';
 import 'package:resonchat/ui/chat/message_actions.dart';
+import 'package:resonchat/ui/chat/message_details.dart';
+import 'package:resonchat/ui/chat/photo_editor.dart';
 import 'package:resonchat/ui/chat/pinned_sheet.dart';
 import 'package:resonchat/ui/chat/quoted_transcript.dart';
 import 'package:resonchat/ui/chat/reaction_recents.dart';
@@ -60,11 +70,15 @@ import 'package:resonchat/ui/chat/thread_identicon.dart';
 import 'package:resonchat/ui/chat/thread_prefs.dart';
 import 'package:resonchat/ui/chat/transcript_rows.dart';
 import 'package:resonchat/ui/chat/voice_message.dart';
+import 'package:resonchat/ui/chat/voice_playback.dart';
+import 'package:resonchat/ui/chat/voice_preview.dart';
 import 'package:resonchat/ui/chat/xmpp/chat_subscription_banner.dart';
 import 'package:resonchat/ui/chats/chats_viewmodel.dart';
 import 'package:resonchat/ui/chats/search.dart';
 import 'package:resonchat/ui/chats/unread.dart';
+import 'package:resonchat/ui/contacts/last_seen.dart';
 import 'package:resonchat/ui/contacts/xmpp/subscription.dart';
+import 'package:resonchat/ui/home/external_input.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/motion.dart';
 import 'package:resonchat/ui/profile/chat_preferences.dart';
@@ -72,6 +86,7 @@ import 'package:resonchat/ui/room/join_room_sheet.dart';
 import 'package:resonchat/ui/security/xmpp/track_dialogs.dart';
 import 'package:resonchat/ui/theme.dart';
 import 'package:resonchat/untracker/image_metadata.dart';
+import 'package:resonchat/untracker/media_metadata.dart';
 import 'package:resonchat/untracker/prefs.dart';
 import 'package:resonchat/untracker/untracker.dart';
 
@@ -385,9 +400,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
     });
   }
 
-  Future<void> _openInChatSearch() async {
+  Future<void> _openInChatSearch({bool calendar = false}) async {
     final hit = await Navigator.of(context).push<SearchHit>(
-      MaterialPageRoute(builder: (_) => SearchPage(chatJid: widget.chatJid)),
+      MaterialPageRoute(
+        builder: (_) => SearchPage(chatJid: widget.chatJid, calendar: calendar),
+      ),
     );
     if (!mounted || hit == null) return;
     final found = _messageForFocus(hit.messageAnchor);
@@ -395,10 +412,18 @@ class _ChatPageState extends ConsumerState<ChatPage>
       _focusAndScrollTo(found);
       return;
     }
-    setState(() => _focusMessageAnchor = hit.messageAnchor);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _jumpToFocusMessage();
-    });
+    await _missingFocus(hit.messageAnchor);
+  }
+
+  Future<void> _missingFocus(String anchor) async {
+    final matrix = _vm.matrixTimeline;
+    if (matrix != null) {
+      await showEventContext(context, matrix, anchor);
+    } else {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.replyTargetNotFound)));
+    }
   }
 
   /// A file drag is over this chat. The overlay is the only thing shown then.
@@ -514,6 +539,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
     _scroll.addListener(_onScroll);
     _focus.addListener(_onComposerFocus);
     _bindViewModel();
+    sharedDraft.addListener(_checkShare);
+    _checkShare();
     unawaited(_loadOlderExhausted());
     unawaited(_restoreQuickReactions());
     WidgetsBinding.instance.addObserver(this);
@@ -571,7 +598,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (_lockThread) {
       unawaited(_vm.matrixTimeline?.loadThread(_currentThreadId));
     }
-    unawaited(_restoreDraft(_vm));
+    _draftReady = _restoreDraft(_vm);
     _stickers = _vm.watchStickers();
     _failureNoticeSub?.cancel();
     _noticeSub?.cancel();
@@ -696,11 +723,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    if (accountHub.session(_chatRef.accountId) != null) {
-      unawaited(
-        _vm.publishComposerChatState(composerEmpty: _input.text.trim().isEmpty),
-      );
-    }
+    _stopTyping();
     _failureNoticeSub?.cancel();
     _noticeSub?.cancel();
     _noticeTimer?.cancel();
@@ -708,6 +731,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     _scroll
       ..removeListener(_onScroll)
       ..dispose();
+    sharedDraft.removeListener(_checkShare);
     _input.dispose();
     _focus.dispose();
     super.dispose();
@@ -755,8 +779,18 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (atOldest && towardOlder) unawaited(_maybeLoadOlder());
   }
 
+  void _stopTyping() {
+    if (accountHub.session(_chatRef.accountId) != null) {
+      unawaited(_vm.publishComposerChatState(composerEmpty: true));
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      _stopTyping();
+    }
     if (state == AppLifecycleState.resumed) _scheduleReadCheck();
   }
 
@@ -981,11 +1015,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
           _jumpToFocusMessage(animate: false);
           return;
         }
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(context.l10n.replyTargetNotFound)),
-          );
-        }
+        _didInitialScroll = true;
+        unawaited(_missingFocus(focus));
+        return;
       }
       _didInitialScroll = true;
       final list =
@@ -1009,6 +1041,37 @@ class _ChatPageState extends ConsumerState<ChatPage>
   }
 
   /// A late disk read must never overwrite input or follow a chat switch.
+  late Future<void> _draftReady;
+  void _checkShare() {
+    if (sharedDraft.value?.key != widget.chatJid) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _draftReady;
+      final draft = sharedDraft.value;
+      if (!mounted ||
+          draft == null ||
+          draft.key != widget.chatJid ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      sharedDraft.value = null;
+      _vm.setMucPmNick(null);
+      setState(() {
+        _replyingTo = null;
+        _editingId = null;
+        _selection.clear();
+        _lockThread = false;
+        _userSelectedThread = false;
+        _currentThreadId = '';
+        _currentThreadParent = '';
+      });
+      if (draft.text.isNotEmpty) {
+        _input.selection = TextSelection.collapsed(offset: _input.text.length);
+        _insertText('${_input.text.isEmpty ? '' : '\n'}${draft.text}');
+      }
+      if (draft.files.isNotEmpty) await _confirmFiles(draft.files);
+    });
+  }
+
   Future<void> _restoreDraft(ChatViewModel owner) async {
     final draft = await owner.loadDraft();
     if (!mounted || owner != _vm || _input.text.isNotEmpty || draft == null) {
@@ -1181,12 +1244,19 @@ class _ChatPageState extends ConsumerState<ChatPage>
               title: Text(l10n.attachLocation),
               onTap: () => Navigator.pop(ctx, 'location'),
             ),
+            ListTile(
+              leading: const Icon(Icons.paste),
+              title: Text(l10n.pasteAttachment),
+              onTap: () => Navigator.pop(ctx, 'paste'),
+            ),
           ],
         ),
       ),
     );
     if (!mounted) return;
-    if (choice == 'image') {
+    if (choice == 'paste') {
+      await _paste();
+    } else if (choice == 'image') {
       await _attachImages();
     } else if (choice == 'file') {
       await _attachFile();
@@ -1240,12 +1310,62 @@ class _ChatPageState extends ConsumerState<ChatPage>
       if (!mounted) return;
       final bytes = await file.readAsBytes();
       if (!mounted || bytes.isEmpty) continue;
-      final prepared = await _prepareImageBytesForSend(
-        Uint8List.fromList(bytes),
-        fileName: file.name,
+      await _prepareAndSend(Uint8List.fromList(bytes), file.name);
+    }
+  }
+
+  Future<void> _prepareAndSend(Uint8List bytes, String name) async {
+    final owner = _vm;
+    final mime = lookupMimeType(name, headerBytes: bytes);
+    if (const {'image/jpeg', 'image/png', 'image/webp'}.contains(mime)) {
+      final result = await showDialog<PreparedPhoto>(
+        context: context,
+        builder: (_) => PhotoEditor((bytes: bytes, name: name)),
       );
-      if (!mounted || prepared == null) continue;
-      await _uploadAndSend(prepared, fileName: file.name);
+      if (!mounted || result == null || owner != _vm) return;
+      bytes = result.bytes;
+      name = result.name;
+    }
+    final cleaned = await _prepareMedia(bytes);
+    if (mounted && owner == _vm && cleaned != null) {
+      await _uploadAndSend(cleaned, fileName: name);
+    }
+  }
+
+  void _insertText(String text) {
+    final selection = _input.selection;
+    final start = selection.isValid ? selection.start : _input.text.length;
+    final next = _input.text.replaceRange(
+      start,
+      selection.isValid ? selection.end : start,
+      text,
+    );
+    _input.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: start + text.length),
+    );
+    _vm.onInputChanged(next);
+  }
+
+  Future<void> _paste({bool textFallback = false}) async {
+    final owner = _vm;
+    final List<XFile> files;
+    try {
+      files = await clipboardFiles();
+    } on PlatformException {
+      if (mounted) _showNotice(context.l10n.shareFailed);
+      return;
+    }
+    if (!mounted || owner != _vm) return;
+    if (files.isNotEmpty) return _confirmFiles(files);
+    if (textFallback) {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      if (mounted && owner == _vm && data?.text != null) {
+        _insertText(data!.text!);
+      }
+    } else {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(context.l10n.clipboardEmpty)));
     }
   }
 
@@ -1284,7 +1404,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
   /// the same way FluffyChat opens a send dialog on drop.
   Future<void> _onFilesDropped(DropDoneDetails details) async {
     setState(() => _draggingFile = false);
-    final files = details.files;
+    await _confirmFiles(details.files);
+  }
+
+  Future<void> _confirmFiles(List<XFile> files) async {
+    final owner = _vm;
     if (files.isEmpty || _ui.sending) return;
     if (!await _vm.isUploadAvailable()) {
       if (!mounted) return;
@@ -1331,15 +1455,17 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (send != true || !mounted) return;
     for (final file in files) {
       if (!mounted || _ui.sending) return;
-      final bytes = await file.readAsBytes();
+      final Uint8List bytes;
+      try {
+        bytes = await file.readAsBytes();
+      } catch (e) {
+        if (mounted) _showNotice(context.l10n.uploadFailed(e.toString()));
+        continue;
+      }
       if (!mounted || bytes.isEmpty) continue;
       final name = file.name.trim().isEmpty ? 'file' : file.name;
-      final prepared = await _prepareImageBytesForSend(
-        Uint8List.fromList(bytes),
-        fileName: name,
-      );
-      if (!mounted || prepared == null) return;
-      await _uploadAndSend(prepared, fileName: name);
+      if (owner != _vm) return;
+      await _prepareAndSend(bytes, name);
     }
   }
 
@@ -1353,6 +1479,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
       );
       return;
     }
+    if (!mounted) return;
+    await ref.read(voicePlaybackControllerProvider).close();
+    if (!mounted || !await previewVoice(context, widget.chatJid, clip)) return;
     if (!mounted) return;
     await _uploadAndSend(
       clip.bytes,
@@ -1582,27 +1711,28 @@ class _ChatPageState extends ConsumerState<ChatPage>
   /// Pre-send image metadata check (same preference / choices as URL untrack).
   ///
   /// Returns bytes to upload, or null if the user cancelled.
-  Future<Uint8List?> _prepareImageBytesForSend(
-    Uint8List raw, {
-    required String fileName,
-  }) async {
-    final mime = (lookupMimeType(fileName) ?? '').toLowerCase();
-    if (!mime.startsWith('image/')) return raw;
-
-    final enabled = await loadRemoveTrackingEnabled();
-    if (!mounted) return null;
-    if (!enabled) return raw;
-    if (!imageHasRemovableMetadata(raw)) return raw;
-
+  Future<Uint8List?> _prepareMedia(Uint8List raw) async {
+    if (!await loadRemoveTrackingEnabled() || !mounted) {
+      return mounted ? raw : null;
+    }
+    final image = imageHasRemovableMetadata(raw);
+    Uint8List? cleaned;
+    try {
+      cleaned = image ? stripImageMetadata(raw) : stripMediaTags(raw);
+      if (cleaned == null) return raw;
+      if (image && imageHasRemovableMetadata(cleaned)) cleaned = null;
+    } on FormatException {
+      cleaned = null;
+    }
     final l10n = context.l10n;
-    final cleaned = stripImageMetadata(raw);
-    if (imageHasRemovableMetadata(cleaned)) {
-      // Detected but could not strip — same shape as trackingNetworkError.
+    if (cleaned == null) {
       final sendOriginal = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text(l10n.trackingWarning),
-          content: Text(l10n.trackingExifStripFailed),
+          content: Text(
+            image ? l10n.trackingExifStripFailed : l10n.metadataFailed,
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -1622,7 +1752,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.trackingWarning),
-        content: Text(l10n.trackingExifDetected),
+        content: Text(image ? l10n.trackingExifDetected : l10n.metadataFound),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -1803,6 +1933,39 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (!mounted) return;
     // Before the pinned await, so another long-press never leaves a stale menu.
     dismissActiveMessageMenu();
+    if (!message.incoming &&
+        message.sendStatus == MessageSendStatus.sendFailed) {
+      final l = context.l10n;
+      final action = await failedMessageActions(context, message);
+      if (!mounted || action == null) return;
+      if (action == 'delete') {
+        await _vm.discardFailed(message);
+        return;
+      }
+      if (action == 'details') {
+        await showMessageDetails(context, widget.chatJid, message);
+        return;
+      }
+      String? edited;
+      if (action == 'edit') {
+        final text = await editFailedText(context, message.body);
+        if (text == null || !mounted) return;
+        edited = await _prepareBodyForSend(text);
+        if (edited == null || !mounted) return;
+      }
+      try {
+        final ok = await _vm.retry(
+          message,
+          sendConfirmation(context),
+          l,
+          edited: edited,
+        );
+        if (!ok && mounted) _showNotSent(l.messageNotDeliveredTitle);
+      } catch (_) {
+        if (mounted) _showNotSent(l.notConnectedTryAgain);
+      }
+      return;
+    }
     final pinned = await _vm.isPinned(message.eventId);
     if (!mounted) return;
 
@@ -1831,7 +1994,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
           ? message.eventId.startsWith(r'$')
           : message.eventId.isNotEmpty,
       editable:
-          !_vm.isMatrix || (!isFileMessage && message.eventId.startsWith(r'$')),
+          !_vm.isMatrix ||
+          (!message.isPoll &&
+              !isFileMessage &&
+              message.eventId.startsWith(r'$')),
       pinned: pinned,
       canSaveFile:
           !kIsWeb && isFileMessage && mediaStore.existsSync(message.localPath),
@@ -1880,6 +2046,12 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final choice = (picked as MessageMenuAction).action;
 
     switch (choice) {
+      case MessageAction.copyLink:
+        await _copyToClipboard(
+          matrixEventLink(message.conversationId, message.eventId),
+        );
+      case MessageAction.details:
+        await showMessageDetails(context, widget.chatJid, message);
       case MessageAction.reply:
         _adoptThreadForReply(message);
         setState(() {
@@ -2450,6 +2622,12 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final l10n = context.l10n;
     _syncVisibility();
     final ui = ref.watch(chatViewModelProvider(widget.chatJid));
+    final peerTyping =
+        ref.watch(contactTypingProvider(widget.chatJid)).value ??
+        TypingState.inactive;
+    final presence = ui.isGroup
+        ? null
+        : ref.watch(contactPresenceProvider(widget.chatJid)).value;
     final messages = ref.watch(messagesProvider(widget.chatJid));
     final history = _showCallHistory
         ? ref.watch(callHistoryProvider(widget.chatJid)).valueOrNull
@@ -2504,7 +2682,18 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final compact =
         MediaQuery.sizeOf(context).width < (widget.embedded ? 900 : 480);
     final tools = [
-      (Icons.search, l10n.searchInChat, _openInChatSearch),
+      (Icons.search, l10n.searchInChat, () => _openInChatSearch()),
+      if (_vm.isMatrix)
+        (
+          Icons.poll_outlined,
+          l10n.pollList,
+          () => openPolls(context, widget.chatJid),
+        ),
+      (
+        Icons.calendar_month,
+        l10n.searchCalendar,
+        () => _openInChatSearch(calendar: true),
+      ),
       (Icons.push_pin_outlined, l10n.pinnedMessages, _showPinned),
       (Icons.more_vert, l10n.details, _openChatProfile),
     ];
@@ -2547,15 +2736,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
                           title: title,
                           radius: AppDimens.avatarChat / 2,
                           hero: true,
-                          showPresence: !ui.isGroup && _vm.xmpp != null,
-                          presence: ui.isGroup || _vm.xmpp == null
-                              ? null
-                              : ref
-                                    .watch(
-                                      contactPresenceProvider(widget.chatJid),
-                                    )
-                                    .value
-                                    ?.show,
+                          showPresence: !ui.isGroup,
+                          presence: presence?.show,
                         ),
                         const SizedBox(width: 10),
                         Expanded(
@@ -2570,20 +2752,21 @@ class _ChatPageState extends ConsumerState<ChatPage>
                               ),
                               Text(
                                 ui.isGroup
-                                    ? ui.room?.subtitle(l10n) ?? l10n.joining
+                                    ? (peerTyping == TypingState.composing
+                                          ? l10n.typingIndicator
+                                          : ui.room?.subtitle(l10n) ??
+                                                l10n.joining)
                                     : _peerStatusSubtitle(
                                         context,
                                         title,
-                                        ui.peerTyping,
-                                        status: _vm.xmpp == null
-                                            ? ui.room?.subtitle(l10n) ??
-                                                  l10n.joining
-                                            : ref.watch(
-                                                contactStatusProvider((
-                                                  widget.chatJid,
-                                                  l10n,
-                                                )),
-                                              ),
+                                        peerTyping,
+                                        status: contactStatus(
+                                          l10n,
+                                          presence,
+                                          fallback: _vm.isMatrix
+                                              ? ui.room?.subtitle(l10n)
+                                              : null,
+                                        ),
                                       ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -2593,12 +2776,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                   color: Theme.of(context)
                                       .colorScheme
                                       .onSurfaceVariant,
-                                  fontStyle:
-                                      !ui.isGroup &&
-                                          (ui.peerTyping ==
-                                                  TypingState.composing ||
-                                              ui.peerTyping ==
-                                                  TypingState.paused)
+                                  fontStyle: peerTyping != TypingState.inactive
                                       ? FontStyle.italic
                                       : FontStyle.normal,
                                 ),
@@ -2701,12 +2879,19 @@ class _ChatPageState extends ConsumerState<ChatPage>
                     Positioned.fill(
                       child: Column(
                         children: [
+                          OutboxBanner(
+                            chatKey: widget.chatJid,
+                            onRetry: () => _vm.outbox.drain(
+                              only: _peerJid,
+                              confirm: sendConfirmation(context),
+                            ),
+                          ),
                           if (_vm.isMatrix && ui.isGroup)
                             CallButton.groupBanner(_chatRef),
                           // Rooms are not roster contacts — no subscription banner.
                           if (_vm.xmpp != null && !ui.isGroup)
                             ChatSubscriptionBanner(chatJid: widget.chatJid),
-                          if (_vm.xmpp != null && !ui.isGroup)
+                          if (!ui.isGroup)
                             ChatPinnedStatusBanner(
                               chatJid: widget.chatJid,
                               onTap: () => unawaited(_openChatProfile()),
@@ -2726,6 +2911,16 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                     final visible = _visibleMessages(list);
                                     if (visible.isEmpty &&
                                         (history == null || history.isEmpty)) {
+                                      final focus = _activeFocusAnchor;
+                                      if (!_didInitialScroll && focus != null) {
+                                        _didInitialScroll = true;
+                                        WidgetsBinding.instance
+                                            .addPostFrameCallback((_) {
+                                              if (mounted) {
+                                                unawaited(_missingFocus(focus));
+                                              }
+                                            });
+                                      }
                                       return Center(
                                         child: Text(context.l10n.noMessagesYet),
                                       );
@@ -2789,7 +2984,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                         bubbleStyle: appearance.bubble,
                                         isGroup: ui.isGroup,
                                         groupReads:
-                                            ui.isGroup && ui.mucEncryptable,
+                                            ui.isGroup &&
+                                            (_vm.isMatrix || ui.mucEncryptable),
                                         room: ui.room,
                                         highlightNicks: highlightNicksFor(
                                           mucNick: ui.mucNick,
@@ -3030,6 +3226,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                     onAttach: () =>
                                         unawaited(_showAttachMenu()),
                                     onVoice: _sendVoice,
+                                    onPaste: () => _paste(textFallback: true),
                                     onStickers: _toggleStickers,
                                     stickersOpen: _stickersOpen,
                                     attachEnabled: attachEnabled,

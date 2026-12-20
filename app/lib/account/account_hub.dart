@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:logging/logging.dart';
 import 'package:synchronized/synchronized.dart';
 
+import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
@@ -22,6 +23,7 @@ import 'package:resonchat/protocols/protocol.dart';
 
 class _ActiveAccount {
   _ActiveAccount(this.session, this.db);
+  late final outbox = Outbox(session, db);
   final AccountSession session;
   final AppDatabase db;
   final subscriptions = <StreamSubscription<void>>[];
@@ -35,6 +37,7 @@ class _ActiveAccount {
   }
 
   Future<void> close() async {
+    outbox.close();
     try {
       for (final init in ready.values) {
         if (!init.isCompleted) init.complete();
@@ -78,6 +81,7 @@ class AccountHub extends ChangeNotifier {
   int _sessionRevision = 0;
   int get sessionRevision => _sessionRevision;
   Stream<void> get sessionChanges => _sessionChanges.stream;
+  Outbox outbox(String id) => _active[id]!.outbox;
   AppDatabase database(String id) => _active[id]!.db;
   List<StoredAccount> get accounts => List.unmodifiable(_accounts);
   Iterable<AccountSession> get sessions => _active.values.map((s) => s.session);
@@ -143,6 +147,7 @@ class AccountHub extends ChangeNotifier {
     try {
       active.subscriptions.add(
         opened.changes.listen((_) {
+          active.outbox.update();
           if (!_disposed) notifyListeners();
         }),
       );
@@ -174,6 +179,7 @@ class AccountHub extends ChangeNotifier {
       }
       if (_disposed) throw StateError('Hub disposed');
       _active[account.id] = active;
+      active.outbox.update();
       return opened;
     } catch (_) {
       await active.close();

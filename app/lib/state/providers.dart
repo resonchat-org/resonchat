@@ -65,8 +65,11 @@ final homeTabIndexProvider = StateProvider<int>((ref) => 0);
 
 final uploadAvailableProvider = FutureProvider.autoDispose.family<bool, String>(
   (ref, key) async {
-    ref.watch(accountHubProvider);
-    return messagingFor(key).isUploadAvailable();
+    final hub = ref.watch(accountHubProvider);
+    final id = ChatRef.tryParse(key)!.accountId;
+    if (hub.session(id) == null) return false;
+    return !hub.outbox(id).online ||
+        await messagingFor(key).isUploadAvailable();
   },
 );
 
@@ -178,32 +181,33 @@ final lastMessageProvider = StreamProvider.autoDispose.family<String?, String>((
       Stream.value(null);
 });
 
-/// Full-text search across every conversation, newest first.
-///
-final messageSearchProvider = StreamProvider.autoDispose
-    .family<List<MessageMatch>, String>((ref, needle) {
-      if (needle.trim().isEmpty) return Stream.value(const []);
-      final sessions = ref.watch(activeSessionsProvider);
+typedef HistoryQuery = ({
+  String needle,
+  String? key,
+  String? account,
+  HistoryFilter filter,
+});
+final historySearchProvider = StreamProvider.autoDispose
+    .family<List<MessageMatch>, HistoryQuery>((ref, q) {
+      final chat = q.key == null ? null : ChatRef.tryParse(q.key!);
+      if (q.key != null && chat == null ||
+          q.needle.trim().isEmpty && q.filter == noFilter) {
+        return Stream.value([]);
+      }
+      final id = chat?.accountId ?? q.account;
+      final sessions = ref
+          .watch(activeSessionsProvider)
+          .where((s) => id == null || s.account.id == id);
       return mergeAccountRows<MessageMatch>(
-        sessions.map((s) => s.conversations.search(needle)),
-        (a, b) {
-          final byTime = b.timestamp.compareTo(a.timestamp);
-          return byTime != 0 ? byTime : b.ref.key.compareTo(a.ref.key);
-        },
-      ).map((rows) => rows.length > 200 ? rows.sublist(0, 200) : rows);
-    });
-
-/// Search inside one conversation.
-final chatMessageSearchProvider = StreamProvider.autoDispose
-    .family<List<MessageMatch>, ({String chatJid, String needle})>((ref, args) {
-      if (args.needle.trim().isEmpty) return Stream.value(const []);
-      final chat = ChatRef.tryParse(args.chatJid);
-      if (chat == null) return Stream.value(const []);
-      return ref
-              .watch(accountSessionProvider(chat.accountId))
-              ?.conversations
-              .search(args.needle, conversationId: chat.conversationId) ??
-          Stream.value(const []);
+        sessions.map(
+          (s) => s.conversations.search(
+            q.needle,
+            conversationId: chat?.conversationId,
+            filter: q.filter,
+          ),
+        ),
+        (a, b) => b.timestamp.compareTo(a.timestamp),
+      ).map((rows) => q.filter.calendar ? rows : rows.take(200).toList());
     });
 
 /// Archived conversations across accounts.

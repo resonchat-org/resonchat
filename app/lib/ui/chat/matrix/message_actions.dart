@@ -5,8 +5,8 @@ import 'package:flutter/material.dart';
 
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui/chat/forward_target_sheet.dart';
 import 'package:resonchat/ui/chat/matrix/chat_actions.dart';
-import 'package:resonchat/ui/chats/search.dart';
 import 'package:resonchat/ui/dialogs/text_input_dialog.dart';
 
 Future<void> reportMatrixEvent(

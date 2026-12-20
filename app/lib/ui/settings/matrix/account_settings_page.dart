@@ -6,13 +6,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/contacts/matrix/block_dialog.dart';
 import 'package:resonchat/ui/dialogs/text_input_dialog.dart';
+import 'package:resonchat/ui/home/matrix_link.dart';
 import 'package:resonchat/ui/profile/matrix/profile_actions.dart';
 import 'package:resonchat/ui/security/matrix/verification_page.dart';
 import 'package:resonchat/ui/settings/matrix/account_settings_viewmodel.dart';
+import 'package:resonchat/ui/settings/matrix/security_panel.dart';
 
 class MatrixSettingsTile extends StatelessWidget {
   const MatrixSettingsTile(this.session, {super.key, this.showAccount = false});
@@ -117,17 +120,11 @@ class _MatrixSettingsPageState extends ConsumerState<MatrixSettingsPage>
       ),
     );
     yield prompt(
-      l10n.matrixRecoverKeys,
-      (secret) async {
-        await model.recover(secret);
-        if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.matrixKeysLoaded)));
-        }
-      },
-      hint: l10n.matrixEnterRecoveryKey,
-      secret: true,
+      l10n.openMatrixLink,
+      (raw) => openMatrixLink(context, parseMatrixLink(raw), account: session),
+      hint: 'https://matrix.to/#/…',
     );
+    yield MatrixSecurityPanel(session, key: ValueKey(session));
     for (final v in session.pendingVerifications) {
       yield action(
         l10n.matrixVerifyDevice(v.userId),

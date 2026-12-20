@@ -4,8 +4,8 @@
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:test/test.dart';
 
-import 'package:resonchat/protocols/xmpp/roster/last_seen.dart';
 import 'package:resonchat/protocols/xmpp/roster/presence_store.dart';
+import 'package:resonchat/ui/contacts/last_seen.dart';
 
 void main() {
   test('last seen is the latest idle only when every resource is idle', () {

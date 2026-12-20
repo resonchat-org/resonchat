@@ -130,7 +130,7 @@ final _quoteRx = RegExp(r'^(?:[>»].*(?:\n|$))+', multiLine: true);
 final _unquoteRx = RegExp(r'^[>»] ?', multiLine: true);
 
 final _uriOrJidRx = RegExp(
-  r'''(?<![\w+.-])(?:https?|mailto|xmpp|ftp|ftps|geo|tel):[^\s<>"']+|www\.[^\s<>"']+|[^\s@<>"']+@[^\s@<>"']+''',
+  r'''(?<![\w+.-])(?:https?|mailto|xmpp|matrix|ftp|ftps|geo|tel):[^\s<>"']+|www\.[^\s<>"']+|[^\s@<>"']+@[^\s@<>"']+''',
   caseSensitive: false,
 );
 
@@ -343,7 +343,17 @@ StyleLink? _makeHyperlink(String text, int start, int end, bool isJid) {
   }
   final scheme = Uri.tryParse(text)?.scheme;
   if (scheme == null || scheme.isEmpty) return null;
-  const ok = {'http', 'https', 'mailto', 'xmpp', 'ftp', 'ftps', 'geo', 'tel'};
+  const ok = {
+    'http',
+    'https',
+    'mailto',
+    'xmpp',
+    'matrix',
+    'ftp',
+    'ftps',
+    'geo',
+    'tel',
+  };
   if (!ok.contains(scheme.toLowerCase())) return null;
 
   return StyleLink(start: start, end: end, url: text, text: text);

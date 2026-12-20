@@ -11,6 +11,40 @@ import 'package:resonchat/protocols/matrix/timeline.dart';
 
 void main() {
   test(
+    'history uses replacement content from the original sender only',
+    () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final client = mx.Client(
+        'history',
+        database: mx.MatrixSdkDatabase('history', DriftMatrixStore(db)),
+      );
+      addTearDown(client.dispose);
+      final room = mx.Room(id: const mx.RoomId('!room:test'), client: client);
+      mx.Event event(int version, {String sender = '@alice:test'}) => mx.Event(
+        content: {
+          'msgtype': 'm.text',
+          'body': version == 0 ? 'original' : 'fallback',
+          if (version > 0) ...{
+            'm.new_content': {'msgtype': 'm.text', 'body': 'edit $version'},
+            'm.relates_to': {'rel_type': 'm.replace', 'event_id': r'$e0'},
+          },
+        },
+        type: mx.EventTypes.Message,
+        eventId: mx.EventId('\$e$version'),
+        senderId: mx.UserId(sender),
+        originServerTs: DateTime.utc(2026, 1, version + 1),
+        room: room,
+      );
+      final original = event(0);
+      final changes = [event(2), event(3, sender: '@bob:test'), event(1)];
+      final versions = previousMatrixVersions(original, changes);
+      expect(versions.map((e) => e.body), ['original', 'edit 1']);
+      expect(original.applyEdits(changes).body, 'edit 2');
+    },
+  );
+
+  test(
     'SDK timeline projects one event without writing to the XMPP message table',
     () async {
       final db = AppDatabase(NativeDatabase.memory());

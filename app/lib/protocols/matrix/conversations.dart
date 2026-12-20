@@ -5,6 +5,7 @@ import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
+import 'package:resonchat/protocols/matrix/polls.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
@@ -82,8 +83,13 @@ class MatrixConversations implements ConversationService {
   }
 
   @override
-  Stream<List<MessageMatch>> search(String needle, {String? conversationId}) {
-    final query = needle.toLowerCase();
+  Stream<List<MessageMatch>> search(
+    String needle, {
+    String? conversationId,
+    HistoryFilter filter = noFilter,
+  }) {
+    final query = needle.trim().toLowerCase();
+    if (query.isEmpty && filter == noFilter) return Stream.value([]);
     return rooms.watchRooms(() => rooms.joined.toList()).asyncMap((
       joined,
     ) async {
@@ -91,17 +97,13 @@ class MatrixConversations implements ConversationService {
       for (final room in joined) {
         if (conversationId != null && room.id != conversationId) continue;
         final events = await client.database.getEventList(room);
-        final edits = <String, List<mx.Event>>{};
-        for (final event in events) {
-          if (event.relationshipType != mx.RelationshipTypes.edit) continue;
-          final target = event.relationshipEventId;
-          if (target != null) (edits[target] ??= []).add(event);
-        }
+        final edits = matrixEdits(events);
         for (final event in events) {
           if (session.blocks.contains(event.senderId) ||
               event.redacted ||
               isVerificationEvent(event) ||
-              event.type != mx.EventTypes.Message ||
+              (event.type != mx.EventTypes.Message &&
+                  MatrixPoll.parse(event) == null) ||
               event.relationshipType == mx.RelationshipTypes.edit) {
             continue;
           }
@@ -110,6 +112,26 @@ class MatrixConversations implements ConversationService {
             event.applyEdits(edits[event.eventId] ?? const []),
           );
           if (!body.toLowerCase().contains(query)) continue;
+          final type = event.messageType;
+          final info = event.content['info'];
+          final mime = info is Map ? info['mimetype'] : null;
+          final fallback = switch (type) {
+            mx.MessageTypes.Audio => 'audio/',
+            mx.MessageTypes.Video => 'video/',
+            mx.MessageTypes.Image => 'image/',
+            _ => '',
+          };
+          if (!filter.matches(
+            author: filter.sender.isEmpty
+                ? event.senderId
+                : '${event.senderId} ${room.unsafeGetUserFromMemoryOrFallback(event.senderId).calcDisplayname()}',
+            time: event.originServerTs,
+            body: body,
+            mime: mime is String ? mime : fallback,
+            attached: fallback.isNotEmpty || type == mx.MessageTypes.File,
+          )) {
+            continue;
+          }
           result.add(
             MessageMatch(
               ref: rooms.refFor(room.id),
@@ -122,7 +144,7 @@ class MatrixConversations implements ConversationService {
         }
       }
       result.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-      return result.take(200).toList();
+      return filter.calendar ? result : result.take(200).toList();
     });
   }
 }

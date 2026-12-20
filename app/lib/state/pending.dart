@@ -4,8 +4,28 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/domain/contacts.dart';
+import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/matrix/pending.dart';
 import 'package:resonchat/state/providers.dart';
+
+typedef MessageRequest = ({XmppSession session, Chat chat});
+final messageRequestsProvider = StreamProvider<List<MessageRequest>>((ref) {
+  final accounts = ref.watch(activeSessionsProvider).whereType<XmppSession>();
+  return mergeAccountRows<MessageRequest>(
+    accounts.map(
+      (s) => s.db
+          .watchChats(includeArchived: true, requestsOnly: true)
+          .map((rows) => [for (final chat in rows) (session: s, chat: chat)]),
+    ),
+    (a, b) => a.chat.jid.compareTo(b.chat.jid),
+  );
+});
+
+final _policy = StreamProvider<Object?>(
+  (ref) => appPrefs.watchStrangerPolicy(),
+);
 
 final subscriptionRequestsProvider = StreamProvider<List<ContactRequest>>((
   ref,
@@ -19,6 +39,7 @@ final subscriptionRequestsProvider = StreamProvider<List<ContactRequest>>((
 
 final roomInvitationsProvider = StreamProvider<List<GroupInvitation>>((ref) {
   final sessions = ref.watch(activeSessionsProvider);
+  ref.watch(_policy);
   return mergeAccountRows<GroupInvitation>(
     sessions.map((s) => s.contacts.watchInvitations()),
     (a, b) => b.invitedAt.compareTo(a.invitedAt),
@@ -37,6 +58,7 @@ final actionablePendingCountProvider = Provider<int>((ref) {
     if (!row.outgoing) incoming++;
   }
   return incoming +
+      (ref.watch(messageRequestsProvider).asData?.value.length ?? 0) +
       invites.length +
       (ref.watch(matrixJoinRequestsProvider).asData?.value.length ?? 0) +
       (ref.watch(matrixVerificationsProvider).asData?.value.length ?? 0);

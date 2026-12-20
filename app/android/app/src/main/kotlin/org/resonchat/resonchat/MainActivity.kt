@@ -23,9 +23,43 @@ class MainActivity : FlutterActivity() {
     private var calls: MethodChannel? = null
     private var keepaliveChannel: MethodChannel? = null
 
+    private var shares: ShareReceiver? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        shares?.offer(intent)
+    }
+
+    private val privacy by lazy { getSharedPreferences("privacy", MODE_PRIVATE) }
+
+    private fun protectScreen(enabled: Boolean) {
+        val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        if (enabled) window.addFlags(flag) else window.clearFlags(flag)
+    }
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        protectScreen(privacy.getBoolean("preventScreenshots", false))
+        super.onCreate(savedInstanceState)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         instance = this
+        shares = ShareReceiver(this, flutterEngine.dartExecutor.binaryMessenger).also {
+            it.offer(intent)
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.resonchat.resonchat/privacy")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "preventScreenshots") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                (call.arguments as? Boolean)?.let {
+                    protectScreen(it)
+                    privacy.edit().putBoolean("preventScreenshots", it).apply()
+                }
+                result.success(privacy.getBoolean("preventScreenshots", false))
+            }
         calls = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.resonchat.resonchat/calls")
         calls?.setMethodCallHandler { call, result ->
             val intent = Intent(this, CallForegroundService::class.java)
@@ -246,6 +280,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        shares?.close()
         callAudio.stop()
         if (instance === this) {
             stopService(Intent(this, CallForegroundService::class.java))

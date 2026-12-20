@@ -40,7 +40,7 @@ Future<String?> showTextInputDialog(
           child: Text(ctx.l10n.cancel),
         ),
         FilledButton(
-          onPressed: () => Navigator.pop(ctx, value.trim()),
+          onPressed: () => Navigator.pop(ctx, secret ? value : value.trim()),
           child: Text(submit ?? ctx.l10n.continueAction),
         ),
       ],

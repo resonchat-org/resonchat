@@ -98,7 +98,8 @@ class XmppInbound {
     final db = session.db;
     final xmpp = session.xmpp;
     final subscriptions = session.subs;
-    await _loadPrivacyPrefs(session);
+    xmpp.knownContact = (bare) async => await db.rosterEntry(bare) != null;
+    await session.loadSharing(appPrefs);
     await session.refreshBlockedContacts();
     subscriptions.add(
       xmpp.capabilityChanges.listen((jid) {
@@ -134,6 +135,10 @@ class XmppInbound {
     );
     subscriptions.add(
       xmpp.roomInvites.listen((invite) async {
+        final sender = invite.inviter?.toBare().toString() ?? '';
+        if (!await appPrefs.strangerInvites() && !await db.knownPeer(sender)) {
+          return;
+        }
         await db.upsertRoomInvitation(
           roomJid: invite.roomJid.toBare().toString(),
           fromJid: invite.inviter?.toBare().toString() ?? '',
@@ -198,6 +203,27 @@ class XmppInbound {
     final db = session.db;
     final ownBare = session.xmpp.myJid;
     final chatJid = msg.chatJidFor(ownBare);
+    final prior = await db.getChat(chatJid);
+    // A sender-controlled stanza type alone cannot turn a request into a room.
+    if (msg.type == 'groupchat' &&
+        prior?.isGroup != true &&
+        await session.xmpp.groupChatState(chatJid) == null) {
+      return;
+    }
+    final stranger =
+        msg.type != 'groupchat' &&
+        msg.from.toBare().toString() != ownBare &&
+        prior?.isGroup != true &&
+        !await db.knownPeer(chatJid);
+    if (stranger) {
+      final policy = await appPrefs.strangerMessages();
+      if (policy == StrangerMessages.ignore) return;
+      if (policy == StrangerMessages.review && msg.reactions == null) {
+        await db.reviewPeer(chatJid);
+      }
+    } else if (await db.metaValue('request:$chatJid') != null) {
+      await db.deleteMetaValue('request:$chatJid');
+    }
     String? senderAffiliation;
     if (msg.peerTrans != null &&
         msg.type == 'groupchat' &&
@@ -266,6 +292,7 @@ class XmppInbound {
         mentionsMe: result == InboundResult.highlighted || mentionsUser(policy),
       );
     }
+    if (stranger && !await appPrefs.strangerAlerts()) return;
     if (decision.notificationBody case final body?) {
       final title = chat?.conversationName ?? chatJid;
       unawaited(
@@ -277,6 +304,7 @@ class XmppInbound {
         ),
       );
     }
+    if (stranger) return;
     unawaited(
       handleXmppAutoReply(
         engine: _autoReply,
@@ -314,13 +342,6 @@ class XmppInbound {
       }
     }
     return senderIsNotifyExcept(except: except, nick: nick, realJid: realJid);
-  }
-
-  Future<void> _loadPrivacyPrefs(XmppSession session) async {
-    final xmpp = session.xmpp;
-    xmpp.sendDeliveryReceipts = await appPrefs.sendDeliveryReceiptsEnabled();
-    xmpp.sendReadReceipts = await appPrefs.sendReadReceiptsEnabled();
-    xmpp.sendTypingNotifications = await appPrefs.sendChatStatesEnabled();
   }
 
   Future<void> _syncPendingRequests(XmppSession session) async {

@@ -24,7 +24,7 @@ import 'package:resonchat/ui/accounts/account_identity_editor.dart';
 import 'package:resonchat/ui/accounts/xmpp/account_profile_viewmodel.dart';
 import 'package:resonchat/ui/avatar/avatar_editor.dart';
 import 'package:resonchat/ui/avatar/contact_avatar.dart';
-import 'package:resonchat/ui/avatar/xmpp/presence_status_dot.dart';
+import 'package:resonchat/ui/avatar/presence_status_dot.dart';
 import 'package:resonchat/ui/contacts/xmpp/blocked_contacts_page.dart';
 import 'package:resonchat/ui/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui/expressive.dart';

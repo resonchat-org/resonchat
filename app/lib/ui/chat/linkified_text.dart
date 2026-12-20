@@ -13,12 +13,14 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/notify_policy.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/xmpp/account_share_uri.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/ui/chat/code_snippet.dart';
 import 'package:resonchat/ui/chat/emoji_body.dart';
 import 'package:resonchat/ui/chat/message_styling.dart';
 import 'package:resonchat/ui/chat/xmpp/uri_actions.dart';
+import 'package:resonchat/ui/home/matrix_link.dart';
 
 /// Message body with Gajim-unified styling.
 class LinkifiedText extends StatefulWidget {
@@ -401,6 +403,9 @@ InlineSpan linkAwareSpan(
 
 /// Open a web / mailto / tel / geo URL, or handle an `xmpp:` URI in-app.
 Future<void> activateMessageLink(BuildContext context, String raw) async {
+  if (parseMatrixLink(raw) case final link?) {
+    return openMatrixLink(context, link);
+  }
   final xmpp = parseXmppLink(raw);
   if (xmpp != null) {
     final key = accountHub.visibility.openChatKey;

@@ -9,19 +9,7 @@
 
 import 'package:moxxmpp/moxxmpp.dart';
 
-/// One contact's aggregated availability for the UI.
-class ContactPresence {
-  const ContactPresence({required this.show, this.status, this.idleSince});
-
-  final PresenceShow show;
-  final String? status;
-
-  /// Latest XEP-0319 idle time when every resource is idle. Null when any
-  /// resource is active (Gajim [BareContact.idle_datetime]).
-  final DateTime? idleSince;
-
-  bool get isAvailable => true;
-}
+import 'package:resonchat/domain/presence/contact_presence.dart';
 
 class _ResourcePresence {
   _ResourcePresence({
@@ -106,6 +94,8 @@ class PresenceStore {
       idleSince: idleSince,
     );
   }
+
+  void remove(String bare) => _byBare.remove(bare.toLowerCase());
 
   /// Clears all cached presence (disconnect / new session).
   void clear() => _byBare.clear();

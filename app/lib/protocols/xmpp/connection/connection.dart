@@ -26,7 +26,6 @@ import 'package:resonchat/protocols/xmpp/chat/peertrans_manager.dart';
 import 'package:resonchat/protocols/xmpp/chat/replies.dart';
 import 'package:resonchat/protocols/xmpp/chat/thread_manager.dart';
 import 'package:resonchat/protocols/xmpp/chat/threads.dart';
-import 'package:resonchat/protocols/xmpp/chat/typing_tracker.dart';
 import 'package:resonchat/protocols/xmpp/connection/connect_failure.dart';
 import 'package:resonchat/protocols/xmpp/connection/reconnect_backoff.dart';
 import 'package:resonchat/protocols/xmpp/connection/reconnect_policy.dart';
@@ -54,6 +53,8 @@ import 'package:resonchat/protocols/xmpp/muc/muc_iq.dart';
 import 'package:resonchat/protocols/xmpp/roster/avatar.dart';
 import 'package:resonchat/protocols/xmpp/roster/blocked_inbound.dart';
 import 'package:resonchat/protocols/xmpp/roster/blocking.dart';
+import 'package:resonchat/protocols/xmpp/roster/entity_time.dart';
+import 'package:resonchat/protocols/xmpp/roster/presence_privacy.dart';
 import 'package:resonchat/protocols/xmpp/roster/presence_store.dart';
 import 'package:resonchat/protocols/xmpp/roster/vcard.dart' as app_vcard;
 
@@ -98,14 +99,6 @@ class ReadReceipt {
   final String stanzaId;
 }
 
-/// The peer's typing state within one chat (XEP-0085).
-class TypingNotification {
-  const TypingNotification({required this.from, required this.state});
-
-  final JID from;
-  final TypingState state;
-}
-
 /// What a send on a chosen track actually did.
 ///
 /// [track] is the track that went out, never the one that was asked for.
@@ -131,6 +124,35 @@ class SendOutcome {
 }
 
 class XmppService {
+  bool shareTimeZone = false, shareStatus = true;
+  Future<bool> Function(String)? knownContact;
+  Future<void> updatePrivacy({required bool time, required bool status}) async {
+    if (time == shareTimeZone && status == shareStatus) return;
+    shareStatus = status;
+    if (time == shareTimeZone) {
+      if (_state == ConnectionStatus.connected) await sendAvailablePresence();
+      return;
+    }
+    shareTimeZone = time;
+    if (time) {
+      disco?.addFeatures([entityTimeNamespace]);
+    } else {
+      disco?.removeFeatures([entityTimeNamespace]);
+    }
+    await _refreshPresenceFeatures();
+  }
+
+  Future<Duration?> contactOffset(String bare) async {
+    final connection = _connection;
+    if (connection == null || blockedJids.contains(bare)) return null;
+    return queryContactOffset(
+      bare,
+      presence.resources(bare),
+      connection.sendStanza,
+      active: () => connection == _connection && !blockedJids.contains(bare),
+    );
+  }
+
   bool Function()? callsEnabled;
   Future<bool> Function(String, XMLNode)? onJingle;
   JingleManager? get jingle =>
@@ -141,6 +163,11 @@ class XmppService {
     } else {
       disco?.removeFeatures(JingleManager.features);
     }
+    await _refreshPresenceFeatures();
+  }
+
+  Future<void> _refreshPresenceFeatures() async {
+    if (_state != ConnectionStatus.connected) return;
     await _connection
         ?.getManagerById<EntityCapabilitiesManager>(entityCapabilitiesManager)
         ?.refreshFeatures();
@@ -221,12 +248,7 @@ class XmppService {
   final _inbound = StreamController<InboundMessage>.broadcast();
   final _deliveryReceipts = StreamController<DeliveryReceipt>.broadcast();
   final _readReceipts = StreamController<ReadReceipt>.broadcast();
-  final _typingStates = StreamController<TypingNotification>.broadcast();
-  final _typingTracker = TypingTracker();
-
-  /// Latest peer chat state for [bareJid] (used by the chat list preview).
-  TypingState typingStateFor(String bareJid) =>
-      _typingTracker.stateFor(bareJid);
+  final typing = TypingTracker(const Duration(seconds: 12));
 
   /// Contact presence (RFC 6121), aggregated per bare JID.
   final presence = PresenceStore();
@@ -240,9 +262,6 @@ class XmppService {
   /// Our presence status message (RFC 6121 `<status/>`, monocles status).
   String _ownStatus = '';
   String get ownStatus => _ownStatus;
-
-  /// Last chat state we sent per bare JID (Conversations ChatStateManager.outgoing).
-  final _outgoingChatState = <String, TypingState>{};
 
   /// Send XEP-0184 `<received/>` when a peer requests delivery confirmation.
   bool sendDeliveryReceipts = true;
@@ -2027,6 +2046,11 @@ class XmppService {
   void _setState(ConnectionStatus next) {
     if (_state == next) return;
     _state = next;
+    if (next != ConnectionStatus.connected) {
+      typing.clear();
+      presence.clear();
+      if (!_presenceChanges.isClosed) _presenceChanges.add(null);
+    }
     if (!_stateChanges.isClosed) _stateChanges.add(next);
   }
 
@@ -2037,9 +2061,6 @@ class XmppService {
 
   /// Read markers for messages we sent (XEP-0333 `<displayed/>`).
   Stream<ReadReceipt> get readReceipts => _readReceipts.stream;
-
-  /// Peer typing/composing notifications (XEP-0085).
-  Stream<TypingNotification> get typingStates => _typingStates.stream;
 
   /// Interop diagnostics. Only format metadata when a listener is present.
   final _rawMessages = StreamController<String>.broadcast();
@@ -2105,7 +2126,7 @@ class XmppService {
       status: _ownStatus.isEmpty ? null : _ownStatus,
       clearStatus: _ownStatus.isEmpty,
     );
-    if (_state == ConnectionStatus.connected) {
+    if (shareStatus && _state == ConnectionStatus.connected) {
       await manager.sendPresence(
         show: show,
         status: _ownStatus.isEmpty ? null : _ownStatus,
@@ -2125,7 +2146,7 @@ class XmppService {
       status: clean.isEmpty ? null : clean,
       clearStatus: clean.isEmpty,
     );
-    if (_state == ConnectionStatus.connected) {
+    if (shareStatus && _state == ConnectionStatus.connected) {
       await manager.sendPresence(
         show: _ownShow,
         status: clean.isEmpty ? null : clean,
@@ -2338,6 +2359,13 @@ class XmppService {
       PresenceManager(),
       // XEP-0319 idle timestamp on presence (parsed in moxxmpp).
       IdleManager(),
+      PresencePrivacyManager(
+        () => shareTimeZone,
+        () => shareStatus,
+        (bare) async =>
+            await knownContact?.call(bare) == true &&
+            !blockedJids.contains(bare),
+      ),
       // Inbound data clock for Conversations-style lastPacketReceived.
       _InboundPacketClockManager(() => onInboundPacket?.call()),
       RosterManager(
@@ -2461,8 +2489,6 @@ class XmppService {
           status: _ownStatus.isEmpty ? null : _ownStatus,
           clearStatus: _ownStatus.isEmpty,
         );
-    presence.clear();
-    _typingTracker.clear();
 
     // Conversations advertises OMEMO `…devicelist+notify` as Entity Caps
     // features (DiscoManager.getServiceDescription), never as PubSub nodes.
@@ -3044,7 +3070,9 @@ class XmppService {
   /// and a `store` hint so the receipt is archived. Gated by
   /// [sendDeliveryReceipts].
   Future<void> sendDeliveryReceipt(JID to, String id) async {
-    if (!sendDeliveryReceipts) return;
+    if (!sendDeliveryReceipts || blockedJids.contains(to.toBare().toString())) {
+      return;
+    }
     final mm = _connection?.getManagerById<MessageManager>(messageManager);
     if (mm == null || id.isEmpty) return;
     await mm.sendMessage(
@@ -3882,12 +3910,13 @@ class XmppService {
   /// - idle after typing → `paused`
   /// - `no-store` hint so the notification is not archived
   Future<void> sendChatState(JID to, TypingState state) async {
-    if (!sendTypingNotifications) return;
+    if (!sendTypingNotifications ||
+        _state != ConnectionStatus.connected ||
+        blockedJids.contains(to.toBare().toString())) {
+      return;
+    }
     final mm = _connection?.getManagerById<MessageManager>(messageManager);
     if (mm == null) return;
-    final bare = to.toBare().toString();
-    if (_outgoingChatState[bare] == state) return;
-    _outgoingChatState[bare] = state;
     final xmppState = switch (state) {
       TypingState.composing => ChatState.composing,
       TypingState.paused => ChatState.paused,
@@ -3914,7 +3943,9 @@ class XmppService {
     String messageId, {
     bool groupchat = false,
   }) async {
-    if (!sendReadReceipts) return;
+    if (!sendReadReceipts || blockedJids.contains(to.toBare().toString())) {
+      return;
+    }
     final mm = _connection?.getManagerById<MessageManager>(messageManager);
     if (mm == null || messageId.isEmpty) return;
     await mm.sendMessage(
@@ -3993,8 +4024,6 @@ class XmppService {
         _closeConnection(pending),
     ];
     if (closes.isNotEmpty) await Future.wait(closes);
-    presence.clear();
-    if (!_presenceChanges.isClosed) _presenceChanges.add(null);
     _setState(ConnectionStatus.disconnected);
   }
 
@@ -4262,7 +4291,10 @@ class XmppService {
       }
       final mam = event.get<MAMData>();
       final chatState = event.get<ChatState>();
-      if (chatState != null && !isCarbon) {
+      if (chatState != null &&
+          !isCarbon &&
+          mam == null &&
+          event.get<DelayedMessage>() == null) {
         // Conversations ChatStateManager.process: update UI on change.
         // A body message often carries `active` too — that clears the
         // "is typing" indicator rather than being ignored.
@@ -4271,10 +4303,8 @@ class XmppService {
           ChatState.paused => TypingState.paused,
           _ => TypingState.inactive,
         };
-        _typingTracker.apply(event.from.toBare().toString(), typingState);
-        _typingStates.add(
-          TypingNotification(from: event.from, state: typingState),
-        );
+        final bare = event.from.toBare().toString().toLowerCase();
+        if (!blockedJids.contains(bare)) typing.apply(bare, typingState);
       }
 
       final hasContent = messageEventHasContent(event);
@@ -4361,10 +4391,15 @@ class XmppService {
     } else if (event is PresenceReceivedEvent) {
       // MUC occupant presence is consumed by MUCManager (higher priority).
       // What reaches here is roster / 1:1 availability (RFC 6121 §4).
+      final bare = event.data.from.toBare().toString().toLowerCase();
+      if (blockedJids.contains(bare)) return;
       presence.apply(
         event.data,
         idleSince: event.data.available ? event.get<IdleData>()?.since : null,
       );
+      if (!event.data.available && presence.of(bare) == null) {
+        typing.apply(bare, TypingState.inactive);
+      }
       if (!_presenceChanges.isClosed) _presenceChanges.add(null);
     } else if (event is SubscriptionRequestReceivedEvent) {
       // Recorded, not approved. Auto-approving means anyone can subscribe and

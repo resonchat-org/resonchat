@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/domain/contacts.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/contacts.dart';
 import 'package:resonchat/state/matrix/pending.dart';
@@ -95,7 +96,16 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
     final knocks =
         ref.watch(matrixJoinRequestsProvider).asData?.value ??
         const <MatrixJoinRequest>[];
-    if (rows.isEmpty && roomRows.isEmpty && checks.isEmpty && knocks.isEmpty) {
+    final messages =
+        ref.watch(messageRequestsProvider).asData?.value ??
+        const <MessageRequest>[];
+    final direct = roomRows.where((r) => r.kind == InvitationKind.direct);
+    final groups = roomRows.where((r) => r.kind != InvitationKind.direct);
+    if (messages.isEmpty &&
+        rows.isEmpty &&
+        roomRows.isEmpty &&
+        checks.isEmpty &&
+        knocks.isEmpty) {
       return ExpressiveEmptyState(
         icon: Icons.mark_email_unread_outlined,
         title: l10n.nothingWaiting,
@@ -104,6 +114,54 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
     return ListView(
       padding: const EdgeInsets.only(top: 4, bottom: 28),
       children: [
+        if (messages.isNotEmpty || direct.isNotEmpty) ...[
+          ExpressiveSectionLabel(l10n.requestInbox),
+          for (final inv in direct) _RoomInviteRow(invite: inv),
+          for (final row in messages)
+            ListTile(
+              title: Text(row.chat.jid),
+              subtitle: StreamBuilder<String?>(
+                stream: row.session.db.watchLastMessage(row.chat.jid),
+                builder: (_, snapshot) => Text(
+                  '${row.session.account.label} · ${snapshot.data ?? l10n.requestInfo}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: l10n.decline,
+                    icon: const Icon(Icons.close),
+                    onPressed: () => row.session.db.resolveMessageRequest(
+                      row.chat.jid,
+                      accept: false,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: l10n.accept,
+                    icon: const Icon(Icons.check),
+                    onPressed: () async {
+                      await row.session.db.resolveMessageRequest(
+                        row.chat.jid,
+                        accept: true,
+                      );
+                      if (context.mounted) {
+                        openChat(
+                          context,
+                          ChatRef(
+                            accountId: row.session.account.id,
+                            conversationId: row.chat.jid,
+                          ).key,
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+        ],
         if (checks.isNotEmpty) ...[
           ExpressiveSectionLabel(l10n.matrixVerifications),
           for (final check in checks)
@@ -168,9 +226,9 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
             ],
           ),
         ],
-        if (roomRows.isNotEmpty) ...[
+        if (groups.isNotEmpty) ...[
           ExpressiveSectionLabel(l10n.invitations),
-          for (final inv in roomRows) _RoomInviteRow(invite: inv),
+          for (final inv in groups) _RoomInviteRow(invite: inv),
         ],
       ],
     );

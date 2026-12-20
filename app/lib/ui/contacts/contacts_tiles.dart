@@ -13,15 +13,15 @@ import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
-import 'package:resonchat/protocols/xmpp/roster/last_seen.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/state/contact_activity.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/state/xmpp/contacts.dart';
 import 'package:resonchat/ui/accounts/account_color.dart';
 import 'package:resonchat/ui/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui/avatar/contact_avatar.dart';
 import 'package:resonchat/ui/contacts/contacts_viewmodel.dart';
 import 'package:resonchat/ui/contacts/groups_bookmarks_page.dart';
+import 'package:resonchat/ui/contacts/last_seen.dart';
 import 'package:resonchat/ui/dialog_cell.dart';
 import 'package:resonchat/ui/expressive.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
@@ -316,10 +316,7 @@ class ContactRosterTile extends ConsumerWidget {
     final multi =
         showAccountColor && ref.watch(accountHubProvider).accounts.length > 1;
     final accent = accountAccent(entry.account.userId);
-    final showPresence = entry.account.protocol == ProtocolId.xmpp;
-    final presence = showPresence
-        ? ref.watch(contactPresenceProvider(entry.ref.key)).value
-        : null;
+    final presence = ref.watch(contactPresenceProvider(entry.ref.key)).value;
     final seen = lastSeenLine(context.l10n, presence?.idleSince);
     final chat = ref.watch(chatProvider(entry.ref.key)).value;
     final title = conversationDisplayName(
@@ -344,7 +341,7 @@ class ContactRosterTile extends ConsumerWidget {
           jid: entry.userId,
           chatKey: entry.ref.key,
           title: title,
-          showPresence: showPresence,
+          showPresence: true,
           presence: presence?.show,
         ),
       ),

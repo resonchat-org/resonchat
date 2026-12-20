@@ -147,6 +147,13 @@ jobs:
           channel: stable
           cache: true
 
+      # The SDK restored from the runner's tool cache can have a different
+      # owner from the user running Flutter inside the build container.
+      - name: Trust the Flutter SDK in the Linux container
+        run: |
+          git config --global --add safe.directory "${FLUTTER_ROOT:?}"
+          git -C "$FLUTTER_ROOT" rev-parse --verify HEAD
+
       - name: Set up Rust
         run: ./scripts/setup_rust.sh
 
@@ -280,6 +287,15 @@ jobs:
             runner: macos-15-intel
             artifact: x86_64
     steps:
+      # connectivity_plus references NWPath.isUltraConstrained, which the
+      # Intel runner's default Xcode 16.4 SDK cannot compile.
+      - name: Select Xcode 26 for Intel macOS
+        if: matrix.artifact == 'x86_64'
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+
       - uses: actions/checkout@v4
         with:
           submodules: recursive

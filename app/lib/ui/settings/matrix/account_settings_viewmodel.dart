@@ -32,13 +32,6 @@ class MatrixSettingsViewModel
     if (!_disposed) state = AsyncData(name);
   }
 
-  Future<void> recover(String secret) async {
-    final encryption = arg.client.encryption!;
-    await encryption.ssss.open().unlock(keyOrPassphrase: secret);
-    await encryption.keyManager.loadAllKeys();
-    arg.refresh();
-  }
-
   String get deviceId => arg.client.deviceID ?? '';
   Iterable<mx.DeviceKeys> get otherDevices sync* {
     final client = arg.client;

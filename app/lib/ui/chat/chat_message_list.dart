@@ -19,6 +19,7 @@ import 'package:resonchat/translate/chat_auto_translate.dart';
 import 'package:resonchat/ui/calls/call_history_tile.dart';
 import 'package:resonchat/ui/chat/appearance.dart';
 import 'package:resonchat/ui/chat/chat_nicks.dart';
+import 'package:resonchat/ui/chat/matrix/polls_page.dart';
 import 'package:resonchat/ui/chat/message_bubble.dart';
 import 'package:resonchat/ui/chat/message_merge.dart';
 import 'package:resonchat/ui/chat/reply_quote.dart';
@@ -773,7 +774,7 @@ class _ChatReactionBubble extends ConsumerWidget {
         ? null
         : room?.avatar(chromeNick, message.sender);
     return MessageBubble(
-      text: text,
+      text: message.isPoll ? '📊 $text' : text,
       time: message.timestamp,
       side: message.incoming ? BubbleSide.incoming : BubbleSide.outgoing,
       senderName: showSenderChrome ? member?.name ?? nick : null,
@@ -842,7 +843,9 @@ class _ChatReactionBubble extends ConsumerWidget {
                   : (forwardBody.isNotEmpty ? forwardBody : text),
               anchor,
             ),
-      onTap: message.retracted || !selectionMode || message.eventId.isEmpty
+      onTap: message.isPoll && !selectionMode && !message.retracted
+          ? () => openPolls(context, chatKey, focus: message.eventId)
+          : message.retracted || !selectionMode || message.eventId.isEmpty
           ? null
           : onToggleSelected,
     );

@@ -21,6 +21,7 @@ import 'package:resonchat/logging/dev_log_prefs.dart';
 import 'package:resonchat/logging/log_line.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/persistence/backup_service.dart';
+import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/platform/system_color_emoji_font.dart';
@@ -58,6 +59,7 @@ final shellChrome = ShellChrome();
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  unawaited(mediaStore.cleanViewerFiles().catchError((Object _) {}));
 
   if (kDebugMode) {
     Logger.root.level = Level.ALL;

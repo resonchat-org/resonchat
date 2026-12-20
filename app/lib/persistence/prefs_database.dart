@@ -7,11 +7,41 @@
 
 import 'package:drift/drift.dart';
 
+import 'package:resonchat/domain/account/status_sharing.dart';
 import 'package:resonchat/net/socks5_config.dart';
 import 'package:resonchat/persistence/database_connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
 part 'prefs_database.g.dart';
+
+extension StatusPreference on StatusSharing {
+  Future<bool> read(PrefsDatabase prefs) async {
+    final value = await prefs.getString(key);
+    return value == null ? defaultValue : value == '1';
+  }
+
+  Future<void> write(PrefsDatabase prefs, bool enabled) =>
+      prefs.setString(key, enabled ? '1' : '0');
+}
+
+enum StrangerMessages { review, allow, ignore }
+
+extension StrangerPolicy on PrefsDatabase {
+  Future<StrangerMessages> strangerMessages() async {
+    final value = await getString('stranger_messages');
+    return StrangerMessages.values.where((v) => v.name == value).firstOrNull ??
+        StrangerMessages.review;
+  }
+
+  Future<bool> strangerInvites() async =>
+      await getString('stranger_invites') != '0';
+  Future<bool> strangerCalls() async =>
+      await getString('stranger_calls') == '1';
+  Future<bool> strangerAlerts() async =>
+      await getString('stranger_alerts') == '1';
+  Stream<Object?> watchStrangerPolicy() =>
+      (select(prefs)..where((p) => p.key.like('stranger_%'))).watch();
+}
 
 /// Key/value store for app-wide prefs (not account-scoped).
 class Prefs extends Table {
@@ -45,25 +75,6 @@ class PrefsDatabase extends _$PrefsDatabase {
   Future<void> remove(String key) async {
     await (delete(prefs)..where((t) => t.key.equals(key))).go();
   }
-
-  /// Privacy settings apply to all accounts, including those currently disabled.
-  Future<bool> sendDeliveryReceiptsEnabled() async =>
-      (await getString('pref_delivery_receipts')) != '0';
-
-  Future<bool> sendReadReceiptsEnabled() async =>
-      (await getString('pref_read_receipts')) != '0';
-
-  Future<bool> sendChatStatesEnabled() async =>
-      (await getString('pref_chat_states')) != '0';
-
-  Future<void> setSendDeliveryReceipts(bool enabled) =>
-      setString('pref_delivery_receipts', enabled ? '1' : '0');
-
-  Future<void> setSendReadReceipts(bool enabled) =>
-      setString('pref_read_receipts', enabled ? '1' : '0');
-
-  Future<void> setSendChatStates(bool enabled) =>
-      setString('pref_chat_states', enabled ? '1' : '0');
 
   static const _globalTrackKey = 'global_track';
 

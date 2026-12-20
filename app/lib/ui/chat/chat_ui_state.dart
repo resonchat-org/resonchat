@@ -1,7 +1,6 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_advice.dart';
 import 'package:resonchat/ui/chat/room_presentation.dart';
 
@@ -15,7 +14,6 @@ class ChatUiState {
     this.canModerate = false,
     this.room,
     this.mucPmNick,
-    this.peerTyping = TypingState.inactive,
     this.advice,
     this.sending = false,
     this.pickingFile = false,
@@ -37,9 +35,6 @@ class ChatUiState {
   /// Conversations `nextCounterpart` nick for in-room private messages.
   final String? mucPmNick;
 
-  /// Peer chat state (Conversations ChatStateManager.incoming).
-  final TypingState peerTyping;
-
   /// Most recent advice about *this* conversation, or null.
   final TrackAdvice? advice;
 
@@ -58,7 +53,6 @@ class ChatUiState {
     bool? canModerate,
     Object? room = _keep,
     Object? mucPmNick = _keep,
-    TypingState? peerTyping,
     Object? advice = _keep,
     bool? sending,
     bool? pickingFile,
@@ -72,7 +66,6 @@ class ChatUiState {
       mucPmNick: identical(mucPmNick, _keep)
           ? this.mucPmNick
           : mucPmNick as String?,
-      peerTyping: peerTyping ?? this.peerTyping,
       advice: identical(advice, _keep) ? this.advice : advice as TrackAdvice?,
       sending: sending ?? this.sending,
       pickingFile: pickingFile ?? this.pickingFile,

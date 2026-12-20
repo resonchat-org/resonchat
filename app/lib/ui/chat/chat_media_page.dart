@@ -10,13 +10,13 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/messaging/message_links.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/media_store.dart';
+import 'package:resonchat/ui/chat/linkified_text.dart';
 import 'package:resonchat/ui/chat/media_attachment.dart';
 import 'package:resonchat/ui/chat/media_viewer_page.dart';
 import 'package:resonchat/ui/motion.dart';
@@ -162,10 +162,7 @@ class ChatMediaPage extends ConsumerWidget {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            onTap: () => launchUrl(
-                              Uri.parse(url),
-                              mode: LaunchMode.externalApplication,
-                            ),
+                            onTap: () => activateMessageLink(context, url),
                           );
                         },
                       ),

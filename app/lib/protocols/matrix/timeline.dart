@@ -9,6 +9,7 @@ import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/matrix/encryption/megolm.dart';
+import 'package:resonchat/protocols/matrix/polls.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 
 bool isVerificationEvent(mx.Event event) =>
@@ -16,7 +17,8 @@ bool isVerificationEvent(mx.Event event) =>
     event.type.startsWith('m.key.verification.');
 
 bool _visible(mx.Event event) =>
-    (event.type == mx.EventTypes.Message ||
+    (MatrixPoll.parse(event) != null ||
+        event.type == mx.EventTypes.Message ||
         event.type == mx.EventTypes.Encrypted ||
         event.type == mx.EventTypes.Sticker) &&
     !isVerificationEvent(event) &&
@@ -28,6 +30,7 @@ String? matrixThreadRoot(mx.Event event) =>
 /// Strip the legacy plaintext quotation only on actual Matrix replies.
 /// The original event retains the relation when an edit replaces its body.
 String matrixBody(mx.Event event, [mx.Event? display]) =>
+    MatrixPoll.parse(event)?.question ??
     (display ?? event).calcUnlocalizedBody(
       hideReply: event.inReplyToEventId() != null,
       hideEdit: true,
@@ -38,6 +41,7 @@ ChatMessage matrixMessage(
   mx.Event display,
   String path, {
   Set<String> roots = const {},
+  Set<String> readers = const {},
 }) {
   final incoming = event.senderId != event.room.client.userID;
   final content = display.content;
@@ -51,15 +55,20 @@ ChatMessage matrixMessage(
     eventId: event.eventId,
     serverId: event.status.isSynced ? event.eventId : '',
     body: matrixBody(event, display),
+    isPoll: MatrixPoll.starts(event.type),
     timestamp: event.originServerTs,
     security: matrixMessageSecurity(display),
     incoming: incoming,
+    readBy: readers,
     sendStatus: incoming
         ? MessageSendStatus.received
         : switch (event.status) {
             mx.EventStatus.error => MessageSendStatus.sendFailed,
             mx.EventStatus.sending => MessageSendStatus.waiting,
-            _ => MessageSendStatus.send,
+            _ =>
+              readers.isEmpty
+                  ? MessageSendStatus.send
+                  : MessageSendStatus.sendDisplayed,
           },
     retracted: event.redacted,
     editedAt: event.eventId == display.eventId ? null : display.originServerTs,
@@ -68,12 +77,39 @@ ChatMessage matrixMessage(
         (roots.contains(event.eventId) ? event.eventId : ''),
     replyTo: event.inReplyToEventId(includingFallback: false) ?? '',
     mediaUrl: url is String ? url : '',
-    mediaName: url == null ? '' : display.body,
+    mediaName:
+        url == null &&
+            !const {
+              mx.MessageTypes.Audio,
+              mx.MessageTypes.Image,
+              mx.MessageTypes.Video,
+              mx.MessageTypes.File,
+            }.contains(display.messageType)
+        ? ''
+        : display.body,
     mediaMime: info is Map && info['mimetype'] is String
         ? info['mimetype'] as String
         : '',
     localPath: path,
   );
+}
+
+/// Use the SDK's replacement validation and m.new_content projection for
+/// history as well as the current bubble. Ignore redacted and unrelated edits.
+List<mx.Event> previousMatrixVersions(
+  mx.Event source,
+  Iterable<mx.Event> changes,
+) {
+  final latest = source.applyEdits(changes);
+  if (latest.eventId == source.eventId) return [];
+  final previous =
+      changes
+          .where((event) => event.eventId != latest.eventId)
+          .map((event) => source.applyEdits([event]))
+          .where((event) => event.eventId != source.eventId)
+          .toList()
+        ..sort((a, b) => a.originServerTs.compareTo(b.originServerTs));
+  return [source, ...previous];
 }
 
 class MatrixTimeline implements Timeline {
@@ -166,12 +202,40 @@ class MatrixTimeline implements Timeline {
     if (!_ticks.isClosed) _ticks.add(null);
   }
 
+  /// Keep a historical context separate from the live read marker.
+  Future<List<ChatMessage>> contextFor(String anchor) async {
+    final cached = await session.client.database.getEventList(room);
+    final index = cached.indexWhere((e) => e.eventId == anchor);
+    final events = index < 0
+        ? (await room.getEventContext(mx.EventId(anchor)))?.events ??
+              <mx.Event>[]
+        : cached.sublist(
+            (index - 10).clamp(0, index),
+            (index + 11).clamp(0, cached.length),
+          );
+    final edits = matrixEdits(index < 0 ? events : cached);
+    return [
+      for (final e in events.reversed)
+        if (_visible(e) && !e.redacted && !session.blocks.contains(e.senderId))
+          matrixMessage(
+            e,
+            e.applyEdits(edits[e.eventId] ?? const []),
+            _paths[e.eventId] ?? '',
+          ),
+    ];
+  }
+
   @override
   Stream<List<ChatMessage>> watch() async* {
     _watchers++;
     try {
       final timeline = await _load();
       List<ChatMessage> rows() {
+        final readers = matrixReaders(
+          timeline.events,
+          room,
+          session.blocks.contains,
+        );
         final roots = timeline.events
             .map(matrixThreadRoot)
             .whereType<String>()
@@ -184,6 +248,7 @@ class MatrixTimeline implements Timeline {
                 e.getDisplayEvent(timeline),
                 _paths[e.eventId] ?? '',
                 roots: roots,
+                readers: readers[e.eventId] ?? const {},
               ),
         ];
       }
@@ -205,6 +270,7 @@ class MatrixTimeline implements Timeline {
     final last = session.room(id)?.lastEvent;
     return last == null ||
             session.blocks.contains(last.senderId) ||
+            isPollUpdate(last.type) ||
             isVerificationEvent(last)
         ? null
         : matrixBody(last);
@@ -248,9 +314,110 @@ class MatrixTimeline implements Timeline {
     refresh();
   }
 
+  Future<bool> retry(ChatMessage m, {String? edited}) async {
+    final event = await localEvent(m);
+    if (event == null ||
+        m.incoming ||
+        !event.status.isError ||
+        session.blocks.contains(room.directChatMatrixID)) {
+      return false;
+    }
+    requireEncryptionIfNeeded(room);
+    if (edited == null) return await event.sendAgain() != null;
+    return await room.sendEvent(
+          {...event.content, 'body': edited}
+            ..remove('formatted_body')
+            ..remove('format'),
+          txid: event.transactionId ?? event.eventId,
+        ) !=
+        null;
+  }
+
+  Future<mx.Event?> localEvent(ChatMessage message) async => (await _load())
+      .events
+      .where(
+        (e) => e.eventId == message.eventId && e.senderId == message.sender,
+      )
+      .firstOrNull;
+
+  Future<List<({String kind, String value, DateTime at})>> history(
+    ChatMessage message,
+  ) async {
+    final e = await localEvent(message);
+    if (e == null) return [];
+    final timeline = await _load();
+    return [
+      if (message.editedAt != null)
+        for (final old in previousMatrixVersions(
+          e,
+          e.aggregatedEvents(timeline, mx.RelationshipTypes.edit),
+        ))
+          (kind: 'edit', value: matrixBody(e, old), at: old.originServerTs),
+      if (!message.incoming)
+        for (final r in e.receipts)
+          if (r.user.id != session.client.userID &&
+              !session.blocks.contains(r.user.id))
+            (kind: 'read', value: r.user.id.toString(), at: r.time),
+    ];
+  }
+
   Future<Iterable<mx.Event>> annotations(String target) async =>
       (await _load()).aggregatedEvents[target]?['m.annotation']?.where(
         (e) => !e.redacted && !session.blocks.contains(e.senderId),
       ) ??
       const [];
+}
+
+Map<String, List<mx.Event>> matrixEdits(Iterable<mx.Event> events) {
+  final edits = <String, List<mx.Event>>{};
+  for (final event in events) {
+    if (event.relationshipType != mx.RelationshipTypes.edit) continue;
+    final target = event.relationshipEventId;
+    if (target != null) (edits[target] ??= []).add(event);
+  }
+  return edits;
+}
+
+/// SDK receipts point at a single event. Walk newest to oldest so a receipt
+/// also applies to older messages, without comparing client clocks.
+Map<String, Set<String>> matrixReaders(
+  List<mx.Event> newestFirst,
+  mx.Room room,
+  bool Function(String) blocked,
+) {
+  final receipts = room.receiptState;
+  final markers = <String, List<(String?, String)>>{};
+  void index(String? scope, mx.LatestReceiptStateForTimeline? timeline) {
+    if (timeline == null) return;
+    for (final entry in timeline.otherUsers.entries) {
+      if (entry.key == room.client.userID || blocked(entry.key)) continue;
+      (markers[entry.value.eventId] ??= []).add((scope, entry.key));
+    }
+  }
+
+  index(null, receipts.global);
+  index('main', receipts.mainThread);
+  receipts.byThread.forEach(index);
+  final active = <String?, Set<String>>{};
+  final result = <String, Set<String>>{};
+  final cache = <String, Set<String>>{};
+  for (final e in newestFirst) {
+    for (final (scope, user)
+        in markers[e.eventId] ?? const <(String?, String)>[]) {
+      (active[scope] ??= {}).add(user);
+      if (scope == null) {
+        cache.clear();
+      } else {
+        cache.remove(scope);
+      }
+    }
+    if (e.senderId != room.client.userID || active.isEmpty) continue;
+    final thread = matrixThreadRoot(e) ?? 'main';
+    final readers = cache[thread] ??= Set<String>.unmodifiable({
+      ...?active[null],
+      ...?active[thread],
+    });
+    if (readers.isNotEmpty) result[e.eventId] = readers;
+  }
+  return result;
 }

@@ -131,6 +131,7 @@ class ChatInputBar extends ConsumerStatefulWidget {
     required this.onChanged,
     required this.onSend,
     required this.onAttach,
+    this.onPaste,
     required this.onVoice,
     required this.onStickers,
     required this.stickersOpen,
@@ -142,6 +143,7 @@ class ChatInputBar extends ConsumerStatefulWidget {
   final ValueChanged<String> onChanged;
   final VoidCallback onSend;
   final VoidCallback onAttach;
+  final VoidCallback? onPaste;
   final Future<void> Function(VoiceClip clip) onVoice;
 
   /// Opens or closes the sticker panel under the composer.
@@ -536,6 +538,10 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     final sendWithEnter = ref.watch(sendWithEnterProvider);
     return CallbackShortcuts(
       bindings: {
+        if (widget.onPaste case final paste?) ...{
+          const SingleActivator(LogicalKeyboardKey.keyV, control: true): paste,
+          const SingleActivator(LogicalKeyboardKey.keyV, meta: true): paste,
+        },
         if (sendWithEnter)
           const SingleActivator(LogicalKeyboardKey.enter): _sendFromShortcut
         else

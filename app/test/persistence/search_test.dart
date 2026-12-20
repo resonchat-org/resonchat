@@ -155,7 +155,9 @@ void main() {
     test('another conversation, when searching one', () async {
       await seed('a@example.org', 'shared word');
       await seed('b@example.org', 'shared word');
-      final hits = await db.searchInChat('a@example.org', 'shared').first;
+      final hits = await db
+          .searchMessages('shared', chatJid: 'a@example.org')
+          .first;
       expect(hits.map((m) => m.chatJid), ['a@example.org']);
     });
   });
@@ -165,14 +167,17 @@ void main() {
       await seed('a@example.org', 'needle');
       await seed('b@example.org', 'needle');
       expect(
-        await db.searchInChat('b@example.org', 'needle').first,
+        await db.searchMessages('needle', chatJid: 'b@example.org').first,
         hasLength(1),
       );
     });
 
     test('an empty needle returns nothing', () async {
       await seed('a@example.org', 'needle');
-      expect(await db.searchInChat('a@example.org', '').first, isEmpty);
+      expect(
+        await db.searchMessages('', chatJid: 'a@example.org').first,
+        isEmpty,
+      );
     });
   });
 }

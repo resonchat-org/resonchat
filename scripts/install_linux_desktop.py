@@ -373,6 +373,7 @@ def desktop_entry(exec_path: str) -> str:
         "GenericName=XMPP Client\n"
         "Comment=XMPP client with dual-track OMEMO (standard + post-quantum)\n"
         f'Exec="{quoted}" %U\n'
+        "MimeType=x-scheme-handler/matrix;\n"
         f"Icon={APP_ID}\n"
         "Terminal=false\n"
         "Categories=Network;InstantMessaging;Chat;\n"

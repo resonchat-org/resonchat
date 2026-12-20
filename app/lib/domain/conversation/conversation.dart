@@ -42,13 +42,63 @@ class Conversation {
 }
 
 abstract interface class ConversationService {
-  Stream<List<MessageMatch>> search(String needle, {String? conversationId});
+  Stream<List<MessageMatch>> search(
+    String needle, {
+    String? conversationId,
+    HistoryFilter filter = noFilter,
+  });
   Stream<List<Conversation>> watch({required bool archived});
   Future<void> pin(String id, bool pinned);
   Future<void> setNotifyMode(String id, ChatNotifyMode mode);
   Future<void> archive(String id);
   Future<void> restore(String id);
   Future<void> setUnread(String id, bool unread);
+}
+
+enum HistoryType { any, text, image, audio, video, file, link }
+
+typedef HistoryFilter = ({
+  String sender,
+  DateTime? start,
+  DateTime? end,
+  HistoryType type,
+  bool calendar,
+});
+const HistoryFilter noFilter = (
+  sender: '',
+  start: null,
+  end: null,
+  type: HistoryType.any,
+  calendar: false,
+);
+
+extension HistoryMatching on HistoryFilter {
+  bool matches({
+    required String author,
+    required DateTime time,
+    required String body,
+    required String mime,
+    required bool attached,
+  }) {
+    if (start != null && time.isBefore(start!) ||
+        end != null && !time.isBefore(end!)) {
+      return false;
+    }
+    if (sender.isNotEmpty &&
+        !author.toLowerCase().contains(sender.toLowerCase())) {
+      return false;
+    }
+    return switch (type) {
+      HistoryType.any => true,
+      HistoryType.text => !attached,
+      HistoryType.file => attached,
+      HistoryType.link => RegExp(
+        r'https?://',
+        caseSensitive: false,
+      ).hasMatch(body),
+      _ => mime.toLowerCase().startsWith('${type.name}/'),
+    };
+  }
 }
 
 class MessageMatch {

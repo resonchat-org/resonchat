@@ -8,6 +8,8 @@ import 'dart:typed_data';
 
 /// Memory-backed media cache for the browser.
 class MediaStore {
+  Future<String> forViewer(String path, String preferredName) async => path;
+  Future<void> cleanViewerFiles() async {}
   final Map<String, Uint8List> _bytes = {};
 
   Future<String> writeBytes(Uint8List bytes, String preferredName) async {

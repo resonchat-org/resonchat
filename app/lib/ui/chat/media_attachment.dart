@@ -187,7 +187,19 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
       );
       return;
     }
-    final result = await OpenFilex.open(m.localPath);
+    final OpenResult result;
+    try {
+      result = await OpenFilex.open(
+        await mediaStore.forViewer(m.localPath, m.mediaName),
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(context.l10n.couldNotOpenFile)));
+      }
+      return;
+    }
     if (!mounted) return;
     if (result.type != ResultType.done) {
       ScaffoldMessenger.of(context).showSnackBar(

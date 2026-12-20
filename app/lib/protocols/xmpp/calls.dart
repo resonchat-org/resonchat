@@ -10,6 +10,7 @@ import 'package:synchronized/synchronized.dart';
 
 import 'package:resonchat/domain/account/connection_status.dart' as status;
 import 'package:resonchat/domain/calls/calls.dart';
+import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/webrtc/media.dart';
 import 'package:resonchat/protocols/xmpp/connection/ice_recovery.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
@@ -201,7 +202,8 @@ class XmppCalls extends AccountCalls {
         final chat = await session.db.getChat(bare);
         if (chat?.isGroup == true ||
             chat?.muted == true ||
-            (chat == null && await session.db.rosterEntry(bare) == null)) {
+            (!await session.db.knownPeer(bare) &&
+                !await appPrefs.strangerCalls())) {
           return false;
         }
       } catch (_) {

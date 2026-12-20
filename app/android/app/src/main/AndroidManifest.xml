@@ -17,8 +17,7 @@
     <!-- POST_NOTIFICATIONS / VIBRATE from flutter_local_notifications (merged);
          asked on first message shade post in Dart — never at cold start.
          RECORD_AUDIO from record_android — prompted on first use in Dart.
-         CAMERA is not declared here; mobile_scanner merges it and prompts
-         on first scan. Do not add CAMERA to this file.
+         ZXing supplies CAMERA. Scanning and video request it on demand.
 
          open_filex merges in gallery-scan READ_* permissions we do not need
          (we open via FileProvider/VIEW and pick via SAF). tools:node=remove
@@ -40,6 +39,9 @@
         android:label="resonchat"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- Scanning uses the embedded view, never the standalone activity. -->
+        <activity android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            tools:node="remove" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -60,6 +62,25 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="*/*"/>
+            </intent-filter>
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="matrix" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="matrix.to" />
             </intent-filter>
         </activity>
         <service

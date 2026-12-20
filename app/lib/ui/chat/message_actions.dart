@@ -34,6 +34,7 @@ class MessageActions {
     required this.canSelect,
     required this.canEdit,
     required this.canRetract,
+    this.canCopyLink = false,
     this.canReport = false,
     required this.canSaveFile,
     this.canSaveSticker = false,
@@ -80,6 +81,7 @@ class MessageActions {
   /// Our own messages (XEP-0424), or someone else's in a group we moderate
   /// (XEP-0425). The message still has to be addressable.
   final bool canRetract;
+  final bool canCopyLink;
   final bool canReport;
 
   /// File / image message with a downloaded private cache copy (Copinc
@@ -121,6 +123,7 @@ class MessageActions {
       startsThread: startsThread,
       canForward:
           !retracted && decrypted && (plaintext || matrix && addressable),
+      canCopyLink: matrix && addressable && !retracted,
       canReport: matrix && !mine && !retracted && addressable,
       canReact: !retracted && addressable,
       canCopy: decrypted && !retracted,
@@ -150,6 +153,7 @@ class MessageActions {
       !canSelect &&
       !canEdit &&
       !canForward &&
+      !canCopyLink &&
       !canReport &&
       !canRetract &&
       !canSaveFile &&
@@ -179,6 +183,8 @@ class MessageMenuReaction extends MessageMenuResult {
 
 /// A command picked from the message menu.
 enum MessageAction {
+  copyLink,
+  details,
   reply,
   onlyThisThread,
   copy,
@@ -438,12 +444,23 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
           label: l10n.selectMessages,
           action: MessageAction.select,
         ),
+      if (actions.canCopyLink)
+        _MenuItem(
+          icon: Icons.link,
+          label: l10n.copyEventLink,
+          action: MessageAction.copyLink,
+        ),
       if (actions.canReport)
         _MenuItem(
           icon: Icons.flag_outlined,
           label: l10n.reportMessage,
           action: MessageAction.report,
         ),
+      _MenuItem(
+        icon: Icons.info_outline,
+        label: l10n.details,
+        action: MessageAction.details,
+      ),
       if (actions.canRetract)
         _MenuItem(
           icon: Icons.undo,

@@ -22,11 +22,13 @@ import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
-import 'package:resonchat/protocols/xmpp/roster/last_seen.dart';
+import 'package:resonchat/protocols/xmpp/roster/entity_time.dart';
 import 'package:resonchat/protocols/xmpp/roster/vcard.dart';
+import 'package:resonchat/state/contact_activity.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
 import 'package:resonchat/ui/calls/call_button.dart';
+import 'package:resonchat/ui/contacts/last_seen.dart';
 import 'package:resonchat/ui/contacts/xmpp/subscription.dart';
 import 'package:resonchat/ui/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui/expressive.dart';
@@ -218,6 +220,27 @@ class XmppContactProfilePage extends ConsumerWidget {
                         : Text(seen, style: context.appText.caption),
                   ),
 
+                  ListTile(
+                    leading: const Icon(Icons.public),
+                    title: Text(l10n.contactTime),
+                    trailing: const Icon(Icons.refresh),
+                    onTap: !connected
+                        ? null
+                        : () async {
+                            Duration? offset;
+                            try {
+                              offset = await xmpp.contactOffset(peer);
+                            } catch (_) {
+                              offset = null;
+                            }
+                            if (!context.mounted) return;
+                            final message = offset == null
+                                ? l10n.timeUnavailable
+                                : '${DateTime.now().toUtc().add(offset).toIso8601String().substring(0, 16).replaceFirst('T', ' ')} UTC${formatOffset(offset)}';
+                            ScaffoldMessenger.of(context)
+                                .showSnackBar(SnackBar(content: Text(message)));
+                          },
+                  ),
                   ChatProfileSectionTitle(l10n.relationship),
                   ListTile(
                     leading: Icon(

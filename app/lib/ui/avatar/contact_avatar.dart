@@ -25,8 +25,8 @@ import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/avatar/avatar_circle.dart';
 import 'package:resonchat/ui/avatar/matrix/avatar_provider.dart';
+import 'package:resonchat/ui/avatar/presence_status_dot.dart';
 import 'package:resonchat/ui/avatar/xmpp/avatar_provider.dart';
-import 'package:resonchat/ui/avatar/xmpp/presence_status_dot.dart';
 import 'package:resonchat/ui/theme.dart';
 
 class ContactAvatar extends ConsumerWidget {

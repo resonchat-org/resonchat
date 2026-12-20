@@ -5,7 +5,6 @@ import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
-import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/generated/app_localizations.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
@@ -26,14 +25,6 @@ class MatrixChatActions {
       canModerate: room.canRedact,
       room: MatrixRoomPresentation(session, room),
       mucNick: session.account.userId,
-      peerTyping:
-          room.typingUsers.any(
-            (user) =>
-                user.id != session.account.userId &&
-                !session.blocks.contains(user.id),
-          )
-          ? TypingState.composing
-          : TypingState.inactive,
     );
   }
 

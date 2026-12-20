@@ -12,6 +12,7 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/account/connection_status.dart';
+import 'package:resonchat/domain/account/status_sharing.dart';
 import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
@@ -65,6 +66,8 @@ class _MatrixProtocol extends _TestProtocol {
 }
 
 class _Session implements AccountSession {
+  @override
+  Future<void> setSharing(StatusSharing setting, bool enabled) async {}
   @override
   CallService get calls => throw UnimplementedError();
   _Session(this.account, this.db);

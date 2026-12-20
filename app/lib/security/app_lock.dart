@@ -4,6 +4,7 @@
 // App lock + disguise gate (Amarok-Hider SecurityUtil / PrivacyCategory).
 // Disguise UI is 2048, not a calendar; PIN digits map to the 4×4 board.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -39,6 +40,45 @@ Future<String> hashAppLockPin(String pin) async {
 /// Process-wide lock / disguise flags (Amarok `SecurityUtil`).
 class AppLock extends ChangeNotifier {
   AppLock._();
+  static const delays = [0, 30, 60, 300, 900, 3600, -1];
+  int _seconds = 0;
+  int get seconds => _seconds;
+  DateTime? _deadline;
+  Timer? _timer;
+  Future<void> setDelay(int seconds) async {
+    if (!delays.contains(seconds)) return;
+    await appPrefs.setString('lock_delay', '$seconds');
+    _seconds = seconds;
+    notifyListeners();
+  }
+
+  void background() {
+    if (!enabled ||
+        !hasPassword ||
+        needsDisguise ||
+        _seconds < 0 ||
+        _deadline != null) {
+      return;
+    }
+    if (_seconds == 0) return lockAndDisguise();
+    final delay = Duration(seconds: _seconds);
+    _deadline = DateTime.now().add(delay);
+    _timer = Timer(delay, lockAndDisguise);
+  }
+
+  void resume() {
+    final deadline = _deadline;
+    _cancelTimer();
+    if (deadline != null && !DateTime.now().isBefore(deadline)) {
+      lockAndDisguise();
+    }
+  }
+
+  void _cancelTimer() {
+    _timer?.cancel();
+    _deadline = null;
+  }
+
   static final AppLock instance = AppLock._();
 
   bool _enabled = false;
@@ -57,6 +97,9 @@ class AppLock extends ChangeNotifier {
   bool get needsDisguise => _enabled && hasPassword && _disguised && _locked;
 
   Future<void> load(PrefsDatabase prefs) async {
+    _cancelTimer();
+    final delay = int.tryParse(await prefs.getString('lock_delay') ?? '');
+    _seconds = delays.contains(delay) ? delay! : 0;
     _enabled = (await prefs.getString('pref_app_lock_enabled')) == '1';
     final hash = await prefs.getString('pref_app_lock_password_hash');
     _passwordHash = (hash == null || hash.isEmpty) ? null : hash;
@@ -67,6 +110,7 @@ class AppLock extends ChangeNotifier {
   }
 
   Future<void> setEnabled(bool enabled) async {
+    _cancelTimer();
     _enabled = enabled;
     await appPrefs.setString('pref_app_lock_enabled', enabled ? '1' : '0');
     if (!enabled) {
@@ -86,6 +130,7 @@ class AppLock extends ChangeNotifier {
   }
 
   Future<void> clearPassword() async {
+    _cancelTimer();
     _passwordHash = null;
     _enabled = false;
     _locked = false;
@@ -96,6 +141,7 @@ class AppLock extends ChangeNotifier {
   }
 
   void lockAndDisguise() {
+    _cancelTimer();
     if (!_enabled || !hasPassword) return;
     _locked = true;
     _disguised = true;
@@ -103,6 +149,7 @@ class AppLock extends ChangeNotifier {
   }
 
   void unlock() {
+    _cancelTimer();
     _locked = false;
     _disguised = false;
     notifyListeners();

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:mime/mime.dart';
 import 'package:moxxmpp/moxxmpp.dart' show ConferenceBookmark, JID;
 
 import 'package:resonchat/domain/account/account.dart';
@@ -14,10 +15,11 @@ import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 class XmppConversations implements ConversationService {
   XmppConversations(Account account, this.db, this.xmpp)
     : accountId = account.id,
+      _owner = account.userId,
       _defaultNick = account.userId.split('@').first;
 
   final String accountId;
-  final String _defaultNick;
+  final String _owner, _defaultNick;
   final AppDatabase db;
   final XmppService xmpp;
 
@@ -53,22 +55,48 @@ class XmppConversations implements ConversationService {
   Future<void> setNotifyMode(String id, ChatNotifyMode mode) =>
       db.setChatNotifyMode(id, mode);
   @override
-  Stream<List<MessageMatch>> search(String needle, {String? conversationId}) =>
-      (conversationId == null
-              ? db.searchMessages(needle)
-              : db.searchInChat(conversationId, needle))
-          .map(
-            (rows) => [
-              for (final m in rows)
-                MessageMatch(
-                  ref: ChatRef(accountId: accountId, conversationId: m.chatJid),
-                  anchor: m.stanzaId.isEmpty ? '__row_${m.id}' : m.stanzaId,
-                  body: m.body,
-                  timestamp: m.timestamp,
-                  incoming: m.incoming,
-                ),
-            ],
-          );
+  Stream<List<MessageMatch>> search(
+    String needle, {
+    String? conversationId,
+    HistoryFilter filter = noFilter,
+  }) => db
+      .searchMessages(
+        needle,
+        chatJid: conversationId,
+        filtered: filter != noFilter,
+        start: filter.start,
+        end: filter.end,
+      )
+      .asyncMap((rows) async {
+        final names = filter.sender.isEmpty
+            ? const <String, String>{}
+            : {for (final r in await db.allRosterEntries()) r.jid: r.name};
+        final matches = rows.where(
+          (m) => filter.matches(
+            author:
+                '${m.sender} ${m.incoming ? names[m.sender.split('/').first] ?? '' : _owner}',
+            time: m.timestamp,
+            body: m.body,
+            mime: m.mediaMime.isEmpty && m.mediaName.isNotEmpty
+                ? lookupMimeType(m.mediaName) ?? ''
+                : m.mediaMime,
+            attached:
+                m.mediaName.isNotEmpty ||
+                m.mediaUrl.isNotEmpty ||
+                m.localPath.isNotEmpty,
+          ),
+        );
+        return [
+          for (final m in filter.calendar ? matches : matches.take(200))
+            MessageMatch(
+              ref: ChatRef(accountId: accountId, conversationId: m.chatJid),
+              anchor: m.stanzaId.isEmpty ? '__row_${m.id}' : m.stanzaId,
+              body: m.body,
+              timestamp: m.timestamp,
+              incoming: m.incoming,
+            ),
+        ];
+      });
 
   /// A bookmark update from the server must not publish the same change back.
   @override

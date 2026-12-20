@@ -39,6 +39,7 @@ class ChatMessage {
     this.mediaName = '',
     this.localPath = '',
     this.mentionsMe = false,
+    this.isPoll = false,
   });
   final String id;
   final String conversationId;
@@ -72,6 +73,7 @@ class ChatMessage {
   final String mediaName;
   final String localPath;
   final bool mentionsMe;
+  final bool isPoll;
 
   String get anchor => eventId.isEmpty ? '__row_$id' : eventId;
   bool addresses(String target) =>

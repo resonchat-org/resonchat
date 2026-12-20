@@ -4,6 +4,7 @@
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/contacts.dart';
+import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
@@ -99,32 +100,57 @@ class MatrixContacts implements ContactService {
   @override
   Stream<List<ContactRequest>> watchRequests() => Stream.value(const []);
   @override
-  Stream<List<GroupInvitation>> watchInvitations() => rooms.watchRooms(
-    () => [
-      for (final r in client.rooms)
-        if (r.membership == mx.Membership.invite &&
-            !session.blocks.contains(
-              r
-                  .getState(mx.EventTypes.RoomMember, session.account.userId)
-                  ?.senderId,
-            ))
-          GroupInvitation(
-            session.account,
-            r.id,
-            r
-                    .getState(mx.EventTypes.RoomMember, session.account.userId)
-                    ?.senderId ??
+  Stream<List<GroupInvitation>> watchInvitations() => rooms
+      .watchRooms(
+        () => [
+          for (final r in client.rooms)
+            if (r.membership == mx.Membership.invite &&
+                !session.blocks.contains(
+                  r
+                      .getState(
+                        mx.EventTypes.RoomMember,
+                        session.account.userId,
+                      )
+                      ?.senderId,
+                ))
+              GroupInvitation(
+                session.account,
                 r.id,
-            r.latestEventReceivedTime,
-            displayName: r.name.isEmpty ? r.directChatMatrixID : r.name,
-            kind: r.isSpace
-                ? InvitationKind.space
-                : r.isDirectChat
-                ? InvitationKind.direct
-                : InvitationKind.group,
-          ),
-    ],
-  );
+                r
+                        .getState(
+                          mx.EventTypes.RoomMember,
+                          session.account.userId,
+                        )
+                        ?.senderId ??
+                    r.id,
+                r.latestEventReceivedTime,
+                displayName: r.name.isEmpty ? r.directChatMatrixID : r.name,
+                kind: r.isSpace
+                    ? InvitationKind.space
+                    : r.isDirectChat
+                    ? InvitationKind.direct
+                    : InvitationKind.group,
+              ),
+        ],
+      )
+      .asyncMap((rows) async {
+        final messages = await appPrefs.strangerMessages();
+        final invites = await appPrefs.strangerInvites();
+        final known = {
+          for (final r in client.rooms)
+            if (r.membership == mx.Membership.join && r.isDirectChat)
+              r.directChatMatrixID,
+        };
+        return rows
+            .where(
+              (r) =>
+                  known.contains(r.sender) ||
+                  (r.kind == InvitationKind.direct
+                      ? messages != StrangerMessages.ignore
+                      : invites),
+            )
+            .toList();
+      });
   @override
   Future<String?> openContact(AccountContact row) async {
     await session.conversations.restore(row.ref.conversationId);
@@ -140,8 +166,11 @@ class MatrixContacts implements ContactService {
     if (user == null && !isMatrixRoomAddress(address)) {
       return const OpenChatResult(invalidAddress: true);
     }
+    final joined = address.startsWith('!') ? session.room(address) : null;
     final id = user == null
-        ? await client.joinRoom(address, via: via)
+        ? joined?.membership == mx.Membership.join
+              ? joined!.id
+              : await client.joinRoom(address, via: via)
         : await client.startDirectChat(user, enableEncryption: true);
     if (client.getRoomById(id)?.membership != mx.Membership.join) {
       await client

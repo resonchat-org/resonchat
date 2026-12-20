@@ -9,7 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/state/xmpp/contacts.dart';
+import 'package:resonchat/state/contact_activity.dart';
 import 'package:resonchat/ui/theme.dart';
 
 /// Remembers the status text the user dismissed; a later status change shows

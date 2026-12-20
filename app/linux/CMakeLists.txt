@@ -41,11 +41,7 @@ endif()
 # of modifying this function.
 function(APPLY_STANDARD_SETTINGS TARGET)
   target_compile_features(${TARGET} PUBLIC cxx_std_14)
-  # -Wno-error=deprecated-literal-operator: flutter_secure_storage's vendored
-  # nlohmann/json trips this on GCC 14+, and it is third-party code we must
-  # not patch.
-  target_compile_options(${TARGET} PRIVATE -Wall -Werror
-                         -Wno-error=deprecated-literal-operator)
+  target_compile_options(${TARGET} PRIVATE -Wall -Werror)
   target_compile_options(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:-O3>")
   target_compile_definitions(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:NDEBUG>")
 endfunction()
@@ -78,6 +74,13 @@ set_target_properties(${BINARY_NAME}
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# Only newer compilers warn about literal operators in the plugin's json.hpp.
+include(CheckCXXCompilerFlag)
+check_cxx_compiler_flag("-Wdeprecated-literal-operator" HAS_DEPRECATED_LITERAL_OPERATOR)
+if(TARGET flutter_secure_storage_linux_plugin AND HAS_DEPRECATED_LITERAL_OPERATOR)
+  target_compile_options(flutter_secure_storage_linux_plugin PRIVATE
+    -Wno-error=deprecated-literal-operator)
+endif()
 
 # === Installation ===
 # By default, "installing" just makes a relocatable bundle in the build

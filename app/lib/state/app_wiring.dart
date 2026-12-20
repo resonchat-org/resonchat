@@ -39,6 +39,7 @@ class _AppWiringState extends ConsumerState<AppWiring>
   late final StreamSubscription<CallSession> _ended;
   final _messageExpiry = MessageExpiryRunner();
   final _presenceLifecycle = PresenceLifecycle();
+  bool _background = false;
 
   @override
   void initState() {
@@ -93,18 +94,17 @@ class _AppWiringState extends ConsumerState<AppWiring>
 
     // Conversations isUiAction → PING_MIN_INTERVAL while the UI is up.
     accountHub.setForeground(foreground);
-    // Amarok ScreenStatusReceiver: re-lock when leaving the foreground.
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
-      AppLock.instance.lockAndDisguise();
-    }
     // Gajim `cleanup_chat_history` runs from `_shutdown_core`, including
     // max_age 0 ("Until Gajim is Closed"). Not on pause: backgrounding is
     // not closing the app.
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
+      _background = true;
+      AppLock.instance.background();
       unawaited(_maybeSetAway());
     } else if (state == AppLifecycleState.resumed) {
+      _background = false;
+      AppLock.instance.resume();
       _restorePresence();
     }
     if (state == AppLifecycleState.detached) {
@@ -119,24 +119,34 @@ class _AppWiringState extends ConsumerState<AppWiring>
     } catch (_) {
       return;
     }
-    if (!enabled || _presenceLifecycle.isAway) return;
-    final sessions = accountHub.xmppSessions.toList(growable: false);
+    if (!mounted || !_background || !enabled || _presenceLifecycle.isAway) {
+      return;
+    }
     final changed = _presenceLifecycle.enterBackground({
-      for (final s in sessions) s.account.id: s.xmpp.ownShow,
+      for (final s in accountHub.sessions)
+        s.account.id: s is XmppSession ? s.xmpp.ownShow : PresenceShow.online,
     });
-    for (final s in sessions) {
-      if (changed.contains(s.account.id)) {
-        unawaited(s.xmpp.setOwnPresence(PresenceShow.away));
-      }
+    for (final id in changed) {
+      unawaited(_setPresence(id, PresenceShow.away));
     }
   }
 
   void _restorePresence() {
-    final restore = _presenceLifecycle.enterForeground();
-    if (restore.isEmpty) return;
-    for (final s in accountHub.xmppSessions) {
-      final show = restore[s.account.id];
-      if (show != null) unawaited(s.xmpp.setOwnPresence(show));
+    _presenceLifecycle.enterForeground().forEach((id, show) {
+      unawaited(_setPresence(id, show));
+    });
+  }
+
+  Future<void> _setPresence(String id, PresenceShow show) async {
+    final session = accountHub.session(id);
+    try {
+      if (session is XmppSession) {
+        await session.xmpp.setOwnPresence(show);
+      } else if (session is MatrixSession) {
+        await session.setAway(show == PresenceShow.away);
+      }
+    } catch (_) {
+      // The next connection or sync uses the current preference.
     }
   }
 

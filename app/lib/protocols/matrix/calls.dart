@@ -85,6 +85,7 @@ class MatrixCalls extends AccountCalls {
     if (!calls.enabled || disposed) return false;
     final room = session.room(conversationId);
     if (room == null ||
+        room.membership != mx.Membership.join ||
         room.isSpace ||
         room.isExtinct ||
         !room.client.encryptionEnabled ||

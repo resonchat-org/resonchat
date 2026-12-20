@@ -5,11 +5,13 @@
 // caller treats the result like a tapped message link ([activateMessageLink]).
 // Desktop (Gajim) has no scanner; only Android / iOS show an entry point.
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 
-import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:qr_code_scanner_plus/qr_code_scanner_plus.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui/theme.dart';
@@ -30,36 +32,31 @@ class QrScanPage extends StatefulWidget {
 }
 
 class _QrScanPageState extends State<QrScanPage> {
-  late final MobileScannerController _controller = MobileScannerController(
-    detectionSpeed: DetectionSpeed.normal,
-    formats: const [BarcodeFormat.qrCode],
-  );
+  final _viewKey = GlobalKey();
+  StreamSubscription<Barcode>? _scans;
+  bool _handled = false;
+  bool _permissionDenied = false;
 
-  var _handled = false;
-  String? _error;
+  void _listen(QRViewController controller) {
+    _scans?.cancel();
+    _scans = controller.scannedDataStream.listen((barcode) {
+      final value = barcode.code?.trim() ?? '';
+      if (!mounted ||
+          _handled ||
+          value.isEmpty ||
+          barcode.format != BarcodeFormat.qrcode ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      _handled = true;
+      Navigator.pop(context, value);
+    });
+  }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _scans?.cancel();
     super.dispose();
-  }
-
-  void _onDetect(BarcodeCapture capture) {
-    if (_handled) return;
-    final raw = capture.barcodes
-        .map((b) => b.rawValue?.trim() ?? '')
-        .firstWhere((s) => s.isNotEmpty, orElse: () => '');
-    if (raw.isEmpty) return;
-    _handled = true;
-    Navigator.of(context).pop(raw);
-  }
-
-  void _onDetectError(Object error, StackTrace stackTrace) {
-    if (!mounted) return;
-    if (error is MobileScannerException &&
-        error.errorCode == MobileScannerErrorCode.permissionDenied) {
-      setState(() => _error = context.l10n.qrScanCameraDenied);
-    }
   }
 
   @override
@@ -68,21 +65,26 @@ class _QrScanPageState extends State<QrScanPage> {
     final tg = context.appColors;
     return Scaffold(
       appBar: AppBar(title: Text(l10n.scanQrCode)),
-      body: _error != null
+      body: _permissionDenied
           ? Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Text(
-                  _error!,
+                  l10n.qrScanCameraDenied,
                   textAlign: TextAlign.center,
                   style: TextStyle(color: tg.textSecondary),
                 ),
               ),
             )
-          : MobileScanner(
-              controller: _controller,
-              onDetect: _onDetect,
-              onDetectError: _onDetectError,
+          : QRView(
+              key: _viewKey,
+              formatsAllowed: const [BarcodeFormat.qrcode],
+              onQRViewCreated: _listen,
+              onPermissionSet: (_, granted) {
+                if (!granted && mounted) {
+                  setState(() => _permissionDenied = true);
+                }
+              },
             ),
     );
   }

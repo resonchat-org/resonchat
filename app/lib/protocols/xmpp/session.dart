@@ -11,6 +11,7 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/account/connection_status.dart';
+import 'package:resonchat/domain/account/status_sharing.dart';
 import 'package:resonchat/domain/conversation/visibility.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/net/app_network.dart';
@@ -97,6 +98,25 @@ class XmppSession implements AccountSession {
   final XmppMessageStore messages;
   final XmppRosterStore roster;
   final XmppService xmpp;
+
+  @override
+  Future<void> setSharing(StatusSharing setting, bool enabled) async {
+    switch (setting) {
+      case StatusSharing.deliveryReceipts:
+        xmpp.sendDeliveryReceipts = enabled;
+      case StatusSharing.readReceipts:
+        xmpp.sendReadReceipts = enabled;
+      case StatusSharing.typing:
+        xmpp.sendTypingNotifications = enabled;
+      case StatusSharing.timeZone:
+        await xmpp.updatePrivacy(time: enabled, status: xmpp.shareStatus);
+      case StatusSharing.presence:
+        await xmpp.updatePrivacy(time: xmpp.shareTimeZone, status: enabled);
+    }
+  }
+
+  int? _readyEpoch;
+  bool get outboxReady => _readyEpoch == xmpp.connectionEpoch;
   DualTrackManager? tracks;
   final List<StreamSubscription<Object?>> subs = [];
 
@@ -110,6 +130,10 @@ class XmppSession implements AccountSession {
   /// Re-read the effective block list after both local edits and server pushes.
   Future<void> refreshBlockedContacts() async {
     xmpp.blockedJids = await db.blockedJids();
+    for (final bare in xmpp.blockedJids) {
+      xmpp.presence.remove(bare);
+      xmpp.typing.apply(bare.toLowerCase(), TypingState.inactive);
+    }
     calls.blocksChanged();
     invalidate(SessionUpdate.blockedContacts);
   }
@@ -152,6 +176,7 @@ class XmppSession implements AccountSession {
     await _changes.close();
     await inbound.dispose();
     await _updates.close();
+    await xmpp.typing.close();
     await xmpp.disconnect();
   }
 }
@@ -405,6 +430,7 @@ class XmppProtocol implements Protocol {
       await bootstrapSession(session);
     } finally {
       if (epoch == session.xmpp.connectionEpoch) {
+        session._readyEpoch = epoch;
         session.changed();
       }
     }

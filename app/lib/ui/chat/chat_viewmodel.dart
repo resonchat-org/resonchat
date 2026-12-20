@@ -10,15 +10,19 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:matrix/matrix.dart' show EventStatus;
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/generated/app_localizations.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
@@ -61,6 +65,11 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
   late final _local = localChat(arg);
   String get conversationId => _local.id;
   AppDatabase get _db => _local.db;
+  Outbox get outbox => accountHub.outbox(ChatRef.tryParse(arg)!.accountId);
+  bool get _offline => !outbox.online;
+  Future<bool> _shouldQueue() => _offline
+      ? Future.value(true)
+      : _db.metaValue(Outbox.key(conversationId)).then((v) => v != null);
 
   /// Reasons for messages the server refused in *this* conversation, after the
   /// stored row was marked. The page shows the snackbar.
@@ -110,6 +119,39 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
   void _set(ChatUiState Function(ChatUiState s) f) {
     if (_disposed) return;
     state = f(state);
+  }
+
+  Future<bool> retry(
+    ChatMessage m,
+    ChatTrackConfirm confirm,
+    AppLocalizations l, {
+    String? edited,
+  }) async {
+    if (m.incoming ||
+        m.sendStatus != MessageSendStatus.sendFailed ||
+        m.conversationId != conversationId ||
+        _offline) {
+      return false;
+    }
+    if (matrixTimeline case final matrix?) {
+      return matrix.retry(m, edited: edited);
+    }
+    return (_messaging(confirm) as XmppMessaging).retry(m, l, edited: edited);
+  }
+
+  Future<void> discardFailed(ChatMessage m) async {
+    if (m.incoming ||
+        m.sendStatus != MessageSendStatus.sendFailed ||
+        m.conversationId != conversationId) {
+      return;
+    }
+    if (matrixTimeline case final matrix?) {
+      final e = await matrix.localEvent(m);
+      if (e != null && e.status == EventStatus.error) await e.cancelSend();
+      return;
+    }
+    final n = await _db.discardFailed(int.parse(m.id), conversationId);
+    if (n == 1) await mediaStore.deletePath(m.localPath);
   }
 
   Future<String?> loadDraft() => _db.draft(conversationId);
@@ -172,6 +214,20 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
     if (state.sending) return const ChatSendResult();
     _set((s) => s.copyWith(sending: true));
     try {
+      if (await _shouldQueue()) {
+        await outbox.enqueue(
+          conversationId,
+          text,
+          l10n,
+          thread: threadId,
+          parent: threadParent,
+          reply: reply,
+          pm: state.mucPmNick,
+        );
+        unawaited(_db.clearSentDraft(conversationId, draft));
+        return const ChatSendResult(queued: true);
+      }
+      if (_disposed) return const ChatSendResult();
       final MessagingService messaging = _messaging(confirm);
       unawaited(publishComposerChatState(composerEmpty: true));
       final result = await messaging.sendText(
@@ -207,7 +263,8 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
   );
 
   /// Whether the server offers XEP-0363 upload.
-  Future<bool> isUploadAvailable() => _messaging().isUploadAvailable();
+  Future<bool> isUploadAvailable() async =>
+      _offline || await _messaging().isUploadAvailable();
 
   /// Shows / hides the page's picker barrier.
   void setPickingFile(bool picking) =>
@@ -229,6 +286,19 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
     _set((s) => s.copyWith(sending: true));
     final key = arg;
     try {
+      if (await _shouldQueue()) {
+        await outbox.enqueue(
+          conversationId,
+          fileName,
+          l10n,
+          thread: threadId,
+          bytes: bytes,
+          mime: mimeOverride,
+          pm: state.mucPmNick,
+        );
+        return const ChatAttachResult(queued: true);
+      }
+      if (_disposed) return const ChatAttachResult();
       return await _messaging(confirm).sendAttachmentBytes(
         bytes,
         fileName: fileName,
@@ -267,6 +337,21 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
     if (state.sending) return const ChatAttachResult();
     _set((s) => s.copyWith(sending: true));
     try {
+      if (await _shouldQueue()) {
+        final file = await _db.stickerById(sticker.id);
+        if (_disposed || file == null) return const ChatAttachResult();
+        await outbox.enqueue(
+          conversationId,
+          'sticker.${file.mime.split('/').last}',
+          l10n,
+          thread: threadId,
+          bytes: sticker.image,
+          mime: file.mime,
+          pm: state.mucPmNick,
+        );
+        return const ChatAttachResult(queued: true);
+      }
+      if (_disposed) return const ChatAttachResult();
       return await _messaging(confirm)
           .sendSticker(sticker, threadId: threadId, l10n: l10n);
     } finally {

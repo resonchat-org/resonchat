@@ -20,16 +20,35 @@ import 'package:resonchat/ui/chats/chats_page.dart';
 import 'package:resonchat/ui/contacts/contacts_page.dart';
 import 'package:resonchat/ui/home/column_mode.dart';
 import 'package:resonchat/ui/home/empty_chat_pane.dart';
+import 'package:resonchat/ui/home/external_input.dart';
 import 'package:resonchat/ui/home/portrait_home.dart';
 import 'package:resonchat/ui/home/shell_actions.dart';
 import 'package:resonchat/ui/home/two_column_layout.dart';
 
 /// Route `/chats`.
-class HomeShell extends ConsumerWidget {
+class HomeShell extends ConsumerStatefulWidget {
   const HomeShell({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends ConsumerState<HomeShell> {
+  late final ExternalInput externalInput;
+  @override
+  void initState() {
+    super.initState();
+    externalInput = ExternalInput(context);
+  }
+
+  @override
+  void dispose() {
+    externalInput.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final wide = isColumnMode(context);
     final selected = ref.watch(selectedChatKeyProvider);
     final tab = ref.watch(homeTabIndexProvider);

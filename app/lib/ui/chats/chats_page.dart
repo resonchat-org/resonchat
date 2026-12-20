@@ -14,6 +14,8 @@ import 'package:flutter_slidable/flutter_slidable.dart';
 
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/recent_searches.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/chats/chat_row.dart';
 import 'package:resonchat/ui/chats/chats_filter_bar.dart';
@@ -89,6 +91,7 @@ class _ChatsPageState extends ConsumerState<ChatsPage>
   }
 
   Future<void> _openHit(SearchHit hit) async {
+    unawaited(appPrefs.rememberQuery(_needle));
     final key = hit.chatKey;
     openChat(context, key, focusMessageAnchor: hit.messageAnchor);
   }
@@ -99,7 +102,14 @@ class _ChatsPageState extends ConsumerState<ChatsPage>
     final l10n = context.l10n;
     final searching = _needle.isNotEmpty;
     final results = searching
-        ? ref.watch(messageSearchProvider(_needle))
+        ? ref.watch(
+            historySearchProvider((
+              needle: _needle,
+              key: null,
+              account: _accountId,
+              filter: noFilter,
+            )),
+          )
         : null;
 
     final hub = ref.watch(accountHubProvider);
@@ -187,6 +197,13 @@ class _ChatsPageState extends ConsumerState<ChatsPage>
           child: Column(
             children: [
               _MessageSearchBar(
+                onFilter: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        SearchPage(accountId: _accountId, initial: _query.text),
+                  ),
+                ),
                 controller: _query,
                 onChanged: _onQueryChanged,
                 onClear: () {
@@ -202,17 +219,7 @@ class _ChatsPageState extends ConsumerState<ChatsPage>
                           final titles = _chatTitles(ref);
                           final hits = [
                             for (final m in messages)
-                              if (_accountId == null ||
-                                  m.ref.accountId == _accountId)
-                                SearchHit(
-                                  chatKey: m.ref.key,
-                                  chatTitle:
-                                      titles[m.ref.key] ?? m.ref.conversationId,
-                                  body: m.body,
-                                  time: m.timestamp,
-                                  incoming: m.incoming,
-                                  messageAnchor: m.anchor,
-                                ),
+                              SearchHit.fromMatch(m, titles),
                           ];
                           return _filteredScroll(
                             body: SearchResults(
@@ -375,7 +382,9 @@ class _ChatsPageState extends ConsumerState<ChatsPage>
 }
 
 class _MessageSearchBar extends StatelessWidget {
+  final VoidCallback onFilter;
   const _MessageSearchBar({
+    required this.onFilter,
     required this.controller,
     required this.onChanged,
     required this.onClear,
@@ -407,7 +416,11 @@ class _MessageSearchBar extends StatelessWidget {
           isDense: true,
           hintText: l10n.searchMessages,
           hintStyle: TextStyle(color: tg.textSecondary),
-          prefixIcon: Icon(Icons.search, size: 18, color: tg.textSecondary),
+          prefixIcon: IconButton(
+            onPressed: onFilter,
+            tooltip: l10n.searchFilters,
+            icon: Icon(Icons.tune, size: 18, color: tg.textSecondary),
+          ),
           suffixIcon: hasQuery
               ? IconButton(
                   icon: Icon(Icons.close, size: 18, color: tg.textSecondary),

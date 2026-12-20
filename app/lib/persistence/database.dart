@@ -644,6 +644,40 @@ class AppDatabase extends _$AppDatabase {
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
+    beforeOpen: (_) async {
+      await customStatement(
+        'CREATE TABLE IF NOT EXISTS queued_files (conversation TEXT NOT NULL, token TEXT PRIMARY KEY, data BLOB NOT NULL)',
+      );
+      await customStatement(
+        """CREATE TRIGGER IF NOT EXISTS forget_private_recipient
+        AFTER DELETE ON messages WHEN OLD.incoming=0
+        BEGIN DELETE FROM meta WHERE key='pm:'||OLD.stanza_id; END""",
+      );
+      // Local history belongs to the message row, never to its untrusted wire id.
+      await customStatement('''CREATE TABLE IF NOT EXISTS message_history (
+        id INTEGER PRIMARY KEY, message_id INTEGER NOT NULL,
+        kind TEXT NOT NULL, value TEXT NOT NULL, stamp INTEGER NOT NULL)''');
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS history_message ON message_history(message_id)',
+      );
+      await customStatement(
+        """CREATE TRIGGER IF NOT EXISTS remember_edit
+        AFTER UPDATE OF body, edited_at ON messages
+        WHEN NEW.edited_at IS NOT NULL AND NEW.body != OLD.body
+        BEGIN INSERT INTO message_history(message_id,kind,value,stamp)
+        VALUES(OLD.id,'edit',OLD.body,COALESCE(OLD.edited_at,OLD.timestamp)); END""",
+      );
+      await customStatement(
+        """CREATE TRIGGER IF NOT EXISTS remember_status
+        AFTER UPDATE OF send_status ON messages
+        WHEN NEW.send_status != OLD.send_status AND OLD.incoming=0
+        BEGIN INSERT INTO message_history(message_id,kind,value,stamp)
+        VALUES(OLD.id,'status',NEW.send_status,CAST(strftime('%s','now') AS INTEGER)); END""",
+      );
+      await customStatement('''CREATE TRIGGER IF NOT EXISTS forget_history
+        AFTER DELETE ON messages BEGIN
+        DELETE FROM message_history WHERE message_id=OLD.id; END''');
+    },
     onCreate: (m) async {
       await m.createAll();
       for (final table in ['matrix_state', 'matrix_events']) {
@@ -663,6 +697,43 @@ class AppDatabase extends _$AppDatabase {
       );
     },
   );
+
+  Future<void> storeQueuedFile(String id, String token, Uint8List bytes) =>
+      customStatement(
+        'INSERT INTO queued_files(conversation,token,data) VALUES (?,?,?)',
+        [id, token, bytes],
+      );
+  Future<Uint8List?> queuedFile(String token) async => (await customSelect(
+    'SELECT data FROM queued_files WHERE token=?',
+    variables: [Variable.withString(token)],
+  ).getSingleOrNull())?.read<Uint8List>('data');
+  Future<void> removeQueuedFile(String token) =>
+      customStatement('DELETE FROM queued_files WHERE token=?', [token]);
+  Future<void> clearOutbox(String id) async {
+    await deleteMetaValue('outbox:$id');
+    await customStatement('DELETE FROM queued_files WHERE conversation=?', [
+      id,
+    ]);
+  }
+
+  Future<List<({String kind, String value, DateTime at})>> messageHistory(
+    int id,
+  ) async {
+    final rows = await customSelect(
+      'SELECT kind,value,stamp FROM message_history WHERE message_id=? ORDER BY id',
+      variables: [Variable.withInt(id)],
+    ).get();
+    return [
+      for (final row in rows)
+        (
+          kind: row.read<String>('kind'),
+          value: row.read<String>('value'),
+          at: DateTime.fromMillisecondsSinceEpoch(
+            row.read<int>('stamp') * 1000,
+          ),
+        ),
+    ];
+  }
 
   /// Update exactly the row resolved in the target conversation.
   Future<int> updateMessageRow(int id, MessagesCompanion changes) =>
@@ -1007,7 +1078,33 @@ class AppDatabase extends _$AppDatabase {
   /// Pinned first, then most recent. The tiebreaker on jid matters more than it
   /// looks: two conversations with the same last-activity second would otherwise
   /// swap places between rebuilds, which reads as the list jittering.
+  JoinedSelectStatement<$MetaTable, MetaData> _requestJids() => selectOnly(meta)
+    ..addColumns([meta.value])
+    ..where(meta.key.like('request:%'));
+
+  Future<bool> knownPeer(String jid) async =>
+      await rosterEntry(jid) != null ||
+      await metaValue('trusted:$jid') == '1' ||
+      await hasSentMessagesTo(jid);
+
+  Future<void> reviewPeer(String jid) => into(meta).insert(
+    MetaCompanion(key: Value('request:$jid'), value: Value(jid)),
+    mode: InsertMode.insertOrIgnore,
+  );
+
+  Future<void> resolveMessageRequest(String jid, {required bool accept}) =>
+      transaction(() async {
+        if (await metaValue('request:$jid') != jid) return;
+        await deleteMetaValue('request:$jid');
+        if (accept) {
+          await setMetaValue('trusted:$jid', '1');
+        } else if (!await knownPeer(jid)) {
+          await deleteChat(jid);
+        }
+      });
+
   Stream<List<Chat>> watchChats({
+    bool requestsOnly = false,
     bool includeArchived = false,
     bool archivedOnly = false,
   }) {
@@ -1017,6 +1114,11 @@ class AppDatabase extends _$AppDatabase {
         (c) => OrderingTerm.desc(c.lastActivity),
         (c) => OrderingTerm.asc(c.jid),
       ]);
+    final pending = _requestJids();
+    query.where(
+      (c) =>
+          requestsOnly ? c.jid.isInQuery(pending) : c.jid.isNotInQuery(pending),
+    );
     // Applied conditionally rather than as a Dart bool folded into the SQL
     // expression: `includeArchived || !archived` makes the query depend on a
     // value that is not in the database, so the same stream cannot serve both
@@ -1839,48 +1941,37 @@ class AppDatabase extends _$AppDatabase {
   /// Only ever consulted from a search, never on the message-list path: a `LIKE`
   /// scan per keystroke over a table that grows with the archive is fine, but
   /// running it for every conversation in the chat list is not.
-  Stream<List<Message>> searchMessages(String needle, {int limit = 200}) {
-    final trimmed = needle.trim();
-    if (trimmed.isEmpty) return Stream.value(const []);
-    final pattern = _likePattern(trimmed);
-    return (select(messages)
-          ..where(
-            (m) =>
-                m.body.like(pattern, escapeChar: r'\') &
-                m.retracted.equals(false) &
-                m.encMode.equals('error').not(),
-          )
-          ..orderBy([
-            (m) => OrderingTerm.desc(m.timestamp),
-            (m) => OrderingTerm.desc(m.id),
-          ])
-          ..limit(limit))
-        .watch();
-  }
-
-  /// Searches within one conversation.
-  Stream<List<Message>> searchInChat(
-    String chatJid,
+  Stream<List<Message>> searchMessages(
     String needle, {
     int limit = 200,
+    String? chatJid,
+    bool filtered = false,
+    DateTime? start,
+    DateTime? end,
   }) {
-    final trimmed = needle.trim();
-    if (trimmed.isEmpty) return Stream.value(const []);
-    final pattern = _likePattern(trimmed);
-    return (select(messages)
-          ..where(
-            (m) =>
-                m.chatJid.equals(chatJid) &
-                m.body.like(pattern, escapeChar: r'\') &
-                m.retracted.equals(false) &
-                m.encMode.equals('error').not(),
-          )
-          ..orderBy([
-            (m) => OrderingTerm.desc(m.timestamp),
-            (m) => OrderingTerm.desc(m.id),
-          ])
-          ..limit(limit))
-        .watch();
+    final text = needle.trim();
+    if (text.isEmpty && !filtered) return Stream.value(const []);
+    final query = select(messages)
+      ..where(
+        (m) =>
+            m.chatJid.isNotInQuery(_requestJids()) &
+            m.retracted.equals(false) &
+            m.encMode.equals('error').not(),
+      )
+      ..orderBy([
+        (m) => OrderingTerm.desc(m.timestamp),
+        (m) => OrderingTerm.desc(m.id),
+      ]);
+    if (chatJid != null) query.where((m) => m.chatJid.equals(chatJid));
+    if (start != null) {
+      query.where((m) => m.timestamp.isBiggerOrEqualValue(start));
+    }
+    if (end != null) query.where((m) => m.timestamp.isSmallerThanValue(end));
+    if (text.isNotEmpty) {
+      query.where((m) => m.body.like(_likePattern(text), escapeChar: r'\'));
+    }
+    if (!filtered) query.limit(limit);
+    return query.watch();
   }
 
   /// Creates or updates a chat row.
@@ -1951,7 +2042,7 @@ class AppDatabase extends _$AppDatabase {
   )..where((c) => c.isGroup.equals(true) & c.mucNick.equals('').not())).get();
 
   /// Inserts one message row (no pending-correction merge).
-  Future<void> insertMessageRow(MessagesCompanion message) =>
+  Future<int> insertMessageRow(MessagesCompanion message) =>
       into(messages).insert(message);
 
   /// Bumps [chatJid] lastActivity when [ts] is newer.
@@ -1987,7 +2078,10 @@ class AppDatabase extends _$AppDatabase {
   /// Drops a chat row and its messages/pins (after room destroy / leave wipe).
   Future<void> deleteChat(String chatJid) {
     return transaction(() async {
+      await deleteMetaValue('request:$chatJid');
+      await deleteMetaValue('trusted:$chatJid');
       await deleteMetaValue('calls:$chatJid');
+      await clearOutbox(chatJid);
       await (delete(
         pinnedMessages,
       )..where((p) => p.chatJid.equals(chatJid))).go();
@@ -2013,6 +2107,7 @@ class AppDatabase extends _$AppDatabase {
   Future<int> clearChatMessages(String chatJid) {
     return transaction(() async {
       await deleteMetaValue('calls:$chatJid');
+      await clearOutbox(chatJid);
       await (delete(
         pinnedMessages,
       )..where((p) => p.chatJid.equals(chatJid))).go();
@@ -2202,6 +2297,16 @@ class AppDatabase extends _$AppDatabase {
           .write(
             MessagesCompanion(body: Value(body), mediaUrl: Value(mediaUrl)),
           );
+
+  Future<int> discardFailed(int id, String chat) =>
+      (delete(messages)..where(
+            (m) =>
+                m.id.equals(id) &
+                m.chatJid.equals(chat) &
+                m.incoming.equals(false) &
+                m.sendStatus.equals(MessageSendStatus.sendFailed),
+          ))
+          .go();
 
   /// Removes a queued outgoing row that was never sent.
   ///

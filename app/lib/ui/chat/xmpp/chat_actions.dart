@@ -113,12 +113,10 @@ class XmppChatActions {
   XmppService get _xmpp => session.xmpp;
   AppDatabase get _db => session.db;
   StreamSubscription<DeliveryFailure>? _failureSub;
-  StreamSubscription<TypingNotification>? _typingSub;
   StreamSubscription<GroupChat?>? _roomSub;
   StreamSubscription<TrackAdvice>? _adviceSub;
 
   void bind() {
-    final xmpp = session.xmpp;
     final peer = peerJid;
 
     _failureSub = session.deliveryFailures.listen((f) {
@@ -127,7 +125,6 @@ class XmppChatActions {
       }
     });
     _adviceSub = session.inbound.advice.listen(onAdvice);
-    _typingSub = xmpp.typingStates.listen(onPeerTyping);
     unawaited(bootstrapRoom());
   }
 
@@ -135,7 +132,6 @@ class XmppChatActions {
     _disposed = true;
     _failureSub?.cancel();
     _adviceSub?.cancel();
-    _typingSub?.cancel();
     _roomSub?.cancel();
   }
   // --- Room (MODE_MULTI) ----------------------------------------------------
@@ -325,12 +321,6 @@ class XmppChatActions {
     isDisposed: () => _disposed,
     confirm: confirm,
   );
-  void onPeerTyping(TypingNotification n) {
-    if (n.from.toBare().toString() != peerJid) return;
-    if (_disposed) return;
-    if (n.state == state.peerTyping) return;
-    state = state.copyWith(peerTyping: n.state);
-  }
 
   // --- Track advice ---------------------------------------------------------
 

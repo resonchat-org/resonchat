@@ -6,6 +6,7 @@
 
 import 'package:moxxmpp/moxxmpp.dart' show PresenceShow;
 
+import 'package:resonchat/domain/presence/contact_presence.dart';
 import 'package:resonchat/l10n/l10n.dart';
 
 /// Clock (and date, when not today) for [idle].
@@ -40,4 +41,15 @@ String presenceLabel(AppLocalizations l10n, PresenceShow? show) {
     PresenceShow.xa => l10n.presenceXa,
     PresenceShow.dnd => l10n.presenceDnd,
   };
+}
+
+String contactStatus(
+  AppLocalizations l10n,
+  ContactPresence? presence, {
+  String? fallback,
+}) {
+  if (presence == null && fallback != null) return fallback;
+  final label = presenceLabel(l10n, presence?.show);
+  final seen = lastSeenLine(l10n, presence?.idleSince);
+  return seen == null ? label : '$label ($seen)';
 }

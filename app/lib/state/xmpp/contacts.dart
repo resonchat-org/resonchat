@@ -6,14 +6,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/domain/conversation/chat_ref.dart';
-import 'package:resonchat/domain/messaging/typing.dart';
-import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/protocols/xmpp/roster/blocking.dart';
-import 'package:resonchat/protocols/xmpp/roster/last_seen.dart';
-import 'package:resonchat/protocols/xmpp/roster/presence_store.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 
@@ -57,23 +51,6 @@ class ContactState {
   bool get isMutual => subscription == 'both';
 }
 
-/// Aggregated RFC 6121 presence for a 1:1 chat (null = offline / unknown).
-final contactPresenceProvider = StreamProvider.family<ContactPresence?, String>(
-  (ref, chatKey) async* {
-    final chat = ChatRef.tryParse(chatKey)!;
-    final session = ref.watch(accountSessionProvider(chat.accountId));
-    if (session is! XmppSession) {
-      yield null;
-      return;
-    }
-    final xmpp = session.xmpp;
-    yield xmpp.presence.of(chat.conversationId);
-    await for (final _ in xmpp.presenceChanges) {
-      yield xmpp.presence.of(chat.conversationId);
-    }
-  },
-);
-
 /// Bare JIDs blocked for [accountId] (XEP-0191 is per-account / per-server).
 ///
 /// Read from that account's store rather than the in-memory copy: this is what
@@ -115,47 +92,3 @@ Future<void> toggleBlocked(
   }
   await r.session.refreshBlockedContacts();
 }
-
-final contactStatusProvider =
-    Provider.family<String, (String, AppLocalizations)>((ref, args) {
-      final (key, l10n) = args;
-      final presence = ref.watch(contactPresenceProvider(key)).value;
-      final label = presenceLabel(l10n, presence?.show);
-      final seen = lastSeenLine(l10n, presence?.idleSince);
-      return seen == null ? label : '$label ($seen)';
-    });
-
-/// True while the peer is composing in this chat (XEP-0085), for the chat
-/// list preview even when the chat page is not open.
-final contactTypingProvider = StreamProvider.autoDispose.family<bool, String>((
-  ref,
-  chatKey,
-) async* {
-  final chat = ChatRef.tryParse(chatKey);
-  if (chat == null) {
-    yield false;
-    return;
-  }
-  final session = ref.watch(accountSessionProvider(chat.accountId));
-  if (session is! XmppSession) {
-    yield false;
-    return;
-  }
-  final xmpp = session.xmpp;
-  final bare = chat.conversationId.toLowerCase();
-  yield xmpp.typingStateFor(bare) == TypingState.composing;
-  await for (final event in xmpp.typingStates) {
-    if (event.from.toBare().toString().toLowerCase() == bare) {
-      yield event.state == TypingState.composing;
-    }
-  }
-});
-
-/// Global pref: pinned status banner at the top of 1:1 chats.
-final pinnedStatusEnabledProvider = FutureProvider<bool>((ref) async {
-  try {
-    return await appPrefs.pinnedStatusMessageEnabled();
-  } catch (_) {
-    return true;
-  }
-});

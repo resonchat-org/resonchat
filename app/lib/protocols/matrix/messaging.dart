@@ -19,7 +19,17 @@ import 'package:resonchat/translate/outgoing_text.dart';
 import 'package:resonchat/translate/translation_service.dart';
 
 class MatrixMessaging implements MessagingService {
-  MatrixMessaging(this.session, this.id);
+  MatrixMessaging(this.session, this.id, {this.transactionId});
+  final String? transactionId;
+
+  Future<bool> hasLocalEcho(String token) async {
+    final event = await session.client.database.getEventById(
+      mx.EventId(token),
+      room,
+    );
+    return event != null && event.senderId == session.client.userID;
+  }
+
   final MatrixSession session;
   final String id;
   mx.Room get room => session.rooms.room(id);
@@ -74,6 +84,7 @@ class MatrixMessaging implements MessagingService {
     String threadId = '',
     String threadParent = '',
   }) async {
+    String? token;
     try {
       requireEncryptionIfNeeded(room);
       final target = reply == null
@@ -94,8 +105,10 @@ class MatrixMessaging implements MessagingService {
       if (session.closed) {
         return ChatSendResult(failureReason: l10n.notConnectedTryAgain);
       }
+      token = transactionId ?? session.client.generateUniqueTransactionId();
       final sent = await room.sendTextEvent(
         prepared.text,
+        txid: token,
         inReplyTo: target,
         threadRootEventId: threadId.isEmpty ? null : mx.EventId(threadId),
         threadLastEventId: threadId.isEmpty
@@ -105,7 +118,10 @@ class MatrixMessaging implements MessagingService {
         parseMarkdown: false,
       );
       if (sent == null) {
-        return ChatSendResult(failureReason: l10n.unknownReason);
+        return ChatSendResult(
+          queued: await hasLocalEcho(token),
+          failureReason: l10n.unknownReason,
+        );
       }
       // The server already accepted the message. A local caption failure
       // must not invite the user to resend it.
@@ -118,7 +134,10 @@ class MatrixMessaging implements MessagingService {
       onQueued();
       return const ChatSendResult(sent: true, queued: true);
     } catch (_) {
-      return ChatSendResult(failureReason: l10n.notConnectedTryAgain);
+      return ChatSendResult(
+        queued: token != null && await hasLocalEcho(token),
+        failureReason: l10n.notConnectedTryAgain,
+      );
     }
   }
 
@@ -131,6 +150,7 @@ class MatrixMessaging implements MessagingService {
     required AppLocalizations l10n,
     String? mimeOverride,
   }) async {
+    String? token;
     try {
       requireEncryptionIfNeeded(room);
       final file = mx.MatrixFile.fromMimeType(
@@ -138,19 +158,27 @@ class MatrixMessaging implements MessagingService {
         name: fileName,
         mimeType: mimeOverride,
       );
+      token = transactionId ?? session.client.generateUniqueTransactionId();
       final sent = await room.sendFileEvent(
         file,
+        txid: token,
         threadRootEventId: threadId.isEmpty ? null : mx.EventId(threadId),
         threadLastEventId: threadId.isEmpty
             ? null
             : session.timeline(id).lastThreadEvent(threadId),
       );
       if (sent == null) {
-        return ChatAttachResult(failureReason: l10n.unknownReason);
+        return ChatAttachResult(
+          queued: await hasLocalEcho(token),
+          failureReason: l10n.unknownReason,
+        );
       }
       return const ChatAttachResult(sent: true, queued: true);
     } catch (_) {
-      return ChatAttachResult(error: l10n.notConnectedTryAgain);
+      return ChatAttachResult(
+        queued: token != null && await hasLocalEcho(token),
+        error: l10n.notConnectedTryAgain,
+      );
     }
   }
 

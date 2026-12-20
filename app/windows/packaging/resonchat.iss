@@ -51,6 +51,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\{#MyAppExeName}
 CloseApplications=yes
+ChangesAssociations=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -60,6 +61,15 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Registry]
+Root: HKA; Subkey: "Software\Classes\ResonChat.Matrix"; ValueType: string; ValueData: "URL:Matrix"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\ResonChat.Matrix"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\ResonChat.Matrix\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+Root: HKA; Subkey: "Software\ResonChat\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#MyAppName}"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\ResonChat\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "XMPP and Matrix chat client"
+Root: HKA; Subkey: "Software\ResonChat\Capabilities\URLAssociations"; ValueType: string; ValueName: "matrix"; ValueData: "ResonChat.Matrix"
+Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "ResonChat"; ValueData: "Software\ResonChat\Capabilities"; Flags: uninsdeletevalue
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

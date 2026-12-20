@@ -23,6 +23,7 @@ import 'package:resonchat/ui/chat/location_preview.dart';
 import 'package:resonchat/ui/chat/media_attachment.dart';
 import 'package:resonchat/ui/chat/message_actions.dart'
     show messageMenuTapRegionGroup;
+import 'package:resonchat/ui/chat/message_details.dart';
 import 'package:resonchat/ui/chat/message_security.dart';
 import 'package:resonchat/ui/chat/read_ring.dart';
 import 'package:resonchat/ui/motion.dart';
@@ -509,11 +510,20 @@ class MessageBubble extends StatelessWidget {
                         if (edited && !retracted)
                           Padding(
                             padding: const EdgeInsets.only(right: 6),
-                            child: Text(
-                              context.l10n.edited,
-                              style: TextStyle(
-                                fontSize: AppDimens.timeFontSize - 1,
-                                color: tg.textSecondary,
+                            child: GestureDetector(
+                              onTap: message == null || chatKey == null
+                                  ? null
+                                  : () => showMessageDetails(
+                                      context,
+                                      chatKey!,
+                                      message!,
+                                    ),
+                              child: Text(
+                                context.l10n.edited,
+                                style: TextStyle(
+                                  fontSize: AppDimens.timeFontSize - 1,
+                                  color: tg.textSecondary,
+                                ),
                               ),
                             ),
                           ),
@@ -694,7 +704,9 @@ class MessageBubble extends StatelessWidget {
             onMenu!(box.localToGlobal(Offset.zero) & box.size);
           }
 
+          final failed = mine && sendStatus == MessageSendStatus.sendFailed;
           final canDoubleTapReact =
+              !failed &&
               !selectionMode &&
               !textSelecting &&
               !retracted &&
@@ -702,7 +714,9 @@ class MessageBubble extends StatelessWidget {
               quickReaction.isNotEmpty &&
               !reactions.any((r) => r.emoji == quickReaction && r.mine);
           return GestureDetector(
-            onTap: onTap,
+            onTap: failed && !selectionMode && !textSelecting && onMenu != null
+                ? openMenu
+                : onTap,
             onDoubleTap: canDoubleTapReact
                 ? () {
                     HapticFeedback.lightImpact();

@@ -110,8 +110,15 @@ class XmppMessageStore {
   }
 
   /// Inserts [message], applying any held pending correction first.
-  Future<void> insertMessage(MessagesCompanion message) =>
-      _db.transaction(() => _insertMessage(message));
+  Future<void> insertMessage(
+    MessagesCompanion message, {
+    String? privateRecipient,
+  }) => _db.transaction(() async {
+    await _insertMessage(message);
+    if (privateRecipient != null) {
+      await _db.setMetaValue('pm:${message.stanzaId.value}', privateRecipient);
+    }
+  });
 
   Future<void> _insertMessage(MessagesCompanion message) async {
     final targetId = message.stanzaId.present ? message.stanzaId.value : '';
@@ -119,17 +126,17 @@ class XmppMessageStore {
     if (targetId.isNotEmpty) {
       pending = await _db.pendingCorrection(message.chatJid.value, targetId);
     }
-    final effective = pending == null
-        ? message
-        : message.copyWith(
-            body: Value(pending.body),
-            editedAt: Value(pending.correctedAt),
-            encMode: Value(pending.encMode),
-            retracted: const Value(false),
-          );
-
-    await _db.insertMessageRow(effective);
+    final id = await _db.insertMessageRow(message);
     if (pending != null) {
+      await _db.updateMessageRow(
+        id,
+        MessagesCompanion(
+          body: Value(pending.body),
+          editedAt: Value(pending.correctedAt),
+          encMode: Value(pending.encMode),
+          retracted: const Value(false),
+        ),
+      );
       await _db.clearPendingCorrection(message.chatJid.value, targetId);
     }
     final ts = message.timestamp.present

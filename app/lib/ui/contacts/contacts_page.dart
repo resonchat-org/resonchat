@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/contacts.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
@@ -27,6 +28,7 @@ import 'package:resonchat/ui/contacts/contacts_tiles.dart';
 import 'package:resonchat/ui/contacts/contacts_viewmodel.dart';
 import 'package:resonchat/ui/contacts/groups_bookmarks_page.dart';
 import 'package:resonchat/ui/expressive.dart';
+import 'package:resonchat/ui/home/matrix_link.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/home/shell_actions.dart';
 import 'package:resonchat/ui/motion.dart';
@@ -110,6 +112,10 @@ class _ContactsPageState extends ConsumerState<ContactsPage>
     final raw = await Navigator.of(context)
         .push<String>(MaterialPageRoute(builder: (_) => const QrScanPage()));
     if (raw == null || raw.isEmpty || !mounted) return;
+    final link = parseMatrixLink(raw);
+    if (link != null && (link.event != null || link.via.isNotEmpty)) {
+      return openMatrixLink(context, link);
+    }
     final address = matrixScanAddress(raw);
     if (address != null &&
         accountsReadyForActions(protocol: ProtocolId.matrix).isNotEmpty) {
@@ -255,6 +261,55 @@ class _ContactsPageState extends ConsumerState<ContactsPage>
         automaticallyImplyLeading: false,
         title: Text(l10n.contacts),
         actions: [
+          if (hub.sessions.any(
+            (s) =>
+                s.account.protocol == ProtocolId.xmpp &&
+                (filterId == null || filterId == s.account.id),
+          ))
+            IconButton(
+              tooltip: l10n.noteToSelf,
+              icon: const Icon(Icons.note_alt_outlined),
+              onPressed: () async {
+                final accounts = accountsReadyForActions(
+                  protocol: ProtocolId.xmpp,
+                ).where((a) => filterId == null || filterId == a.id).toList();
+                if (accounts.isEmpty) return;
+                final picked = accounts.length == 1
+                    ? accounts.first.id
+                    : await showModalBottomSheet<String>(
+                        context: context,
+                        builder: (ctx) => ListView(
+                          shrinkWrap: true,
+                          children: [
+                            for (final a in accounts)
+                              ListTile(
+                                title: Text(a.label),
+                                subtitle: Text(a.userId),
+                                onTap: () => Navigator.pop(ctx, a.id),
+                              ),
+                          ],
+                        ),
+                      );
+                if (picked == null || !context.mounted) return;
+                final a = hub.session(picked)?.account;
+                if (a == null) return;
+                final jid = a.userId.split('/').first;
+                final db = hub.database(picked);
+                await db.upsertChat(jid, isGroup: false);
+                if ((await db.getChat(jid))?.localNickname.isEmpty == true) {
+                  await db.setLocalNickname(
+                    jid,
+                    LocalNickname.tryParse(l10n.noteToSelf),
+                  );
+                }
+                if (context.mounted) {
+                  openChat(
+                    context,
+                    ChatRef(accountId: picked, conversationId: jid).key,
+                  );
+                }
+              },
+            ),
           if (supportsQrScan)
             IconButton(
               icon: const Icon(Icons.qr_code_scanner),

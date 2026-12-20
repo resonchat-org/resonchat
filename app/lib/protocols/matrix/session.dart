@@ -7,14 +7,17 @@ import 'package:flutter_vodozemac/flutter_vodozemac.dart' as vod;
 import 'package:http/http.dart' as http;
 import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart' as mx;
+import 'package:synchronized/synchronized.dart';
 
 import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/account/connection_status.dart';
+import 'package:resonchat/domain/account/status_sharing.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/notify_policy.dart';
 import 'package:resonchat/domain/conversation/visibility.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
+import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/database.dart';
@@ -28,6 +31,7 @@ import 'package:resonchat/protocols/matrix/contacts.dart';
 import 'package:resonchat/protocols/matrix/conversations.dart';
 import 'package:resonchat/protocols/matrix/login_failure.dart';
 import 'package:resonchat/protocols/matrix/messaging.dart';
+import 'package:resonchat/protocols/matrix/polls.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/rtc/matrix_live_kit_call.dart';
 import 'package:resonchat/protocols/matrix/rtc/matrix_live_kit_call_member.dart';
@@ -51,8 +55,6 @@ class MatrixProtocol implements Protocol {
       _crypto = null;
       throw MatrixLoginFailure.device.classify(e, stack);
     }
-    final readReceipts = await appPrefs.sendReadReceiptsEnabled();
-    final typing = await appPrefs.sendChatStatesEnabled();
     // The session owns this client. AppNetwork rotates the underlying pool
     // on proxy changes without discarding the SDK session or its sync token.
     final network = appNetwork.createHttpClient();
@@ -62,14 +64,15 @@ class MatrixProtocol implements Protocol {
       database: mx.MatrixSdkDatabase(account.id, store),
       httpClient: network,
       importantStateEvents: {MatrixRtcCallMember.eventType},
-      receiptsPublicByDefault: readReceipts,
+      receiptsPublicByDefault: false,
       verificationMethods: {
         KeyVerificationMethod.emoji,
         KeyVerificationMethod.numbers,
       },
     );
-    return MatrixSession(account, client, network, store, visibility)
-      ..sendTypingNotifications = typing;
+    final session = MatrixSession(account, client, network, store, visibility);
+    await session.loadSharing(appPrefs);
+    return session;
   }
 
   @override
@@ -114,6 +117,24 @@ class MatrixSession implements AccountSession {
         } else if (sync.rooms != null || sync.accountData != null) {
           refresh();
         }
+        sync.rooms?.join?.forEach((id, update) {
+          for (final event in update.ephemeral ?? const <mx.BasicEvent>[]) {
+            if (event.type == 'm.receipt') {
+              _timelines[id]?.refresh();
+            } else if (event.type == 'm.typing') {
+              final users = event.content['user_ids'];
+              final active =
+                  users is List &&
+                  users.whereType<String>().any(
+                    (user) => user != account.userId && !blocks.contains(user),
+                  );
+              typing.apply(
+                id,
+                active ? TypingState.composing : TypingState.inactive,
+              );
+            }
+          }
+        });
       }),
     );
     _subs.add(
@@ -135,8 +156,9 @@ class MatrixSession implements AccountSession {
   final DriftMatrixStore store;
   final ConversationVisibility visibility;
 
-  void _notify(mx.Event event) {
-    if (event.type.startsWith('m.call.') ||
+  Future<void> _notify(mx.Event event) async {
+    if (isPollUpdate(event.type) ||
+        event.type.startsWith('m.call.') ||
         event.isRtcNotificationEvent ||
         isRtcDecline(event.type)) {
       return;
@@ -149,6 +171,19 @@ class MatrixSession implements AccountSession {
       return;
     }
     final room = event.room;
+    if (room.membership != mx.Membership.join) {
+      if (room.membership != mx.Membership.invite) return;
+      final direct = room.isDirectChat;
+      if (!rooms.joined.any((r) => r.directChatMatrixID == event.senderId)) {
+        if (!await appPrefs.strangerAlerts()) return;
+        if (direct
+            ? await appPrefs.strangerMessages() == StrangerMessages.ignore
+            : !await appPrefs.strangerInvites()) {
+          return;
+        }
+      }
+      if (closed) return;
+    }
     final key = ChatRef(accountId: account.id, conversationId: room.id).key;
     final decision = decide(
       NotifyPolicy(
@@ -200,7 +235,52 @@ class MatrixSession implements AccountSession {
   final _subs = <StreamSubscription<dynamic>>[];
   final _refresh = StreamController<void>.broadcast();
   final _changes = StreamController<void>.broadcast();
+  late final typing = TypingTracker(client.typingIndicatorTimeout);
+
   bool sendTypingNotifications = true;
+  @override
+  Future<void> setSharing(StatusSharing setting, bool enabled) async {
+    switch (setting) {
+      case StatusSharing.readReceipts:
+        client.receiptsPublicByDefault = enabled;
+        return;
+      case StatusSharing.typing:
+        sendTypingNotifications = enabled;
+        return;
+      case StatusSharing.deliveryReceipts:
+      case StatusSharing.timeZone:
+        return;
+      case StatusSharing.presence:
+        break;
+    }
+    await _publishPresence(
+      enabled ? mx.PresenceType.online : mx.PresenceType.offline,
+    );
+  }
+
+  Future<void> setAway(bool away) async {
+    if (client.syncPresence == mx.PresenceType.offline) return;
+    await _publishPresence(
+      away ? mx.PresenceType.unavailable : mx.PresenceType.online,
+    );
+  }
+
+  final _presenceLock = Lock();
+
+  Future<void> _publishPresence(mx.PresenceType presence) async {
+    client.syncPresence = presence == mx.PresenceType.online ? null : presence;
+    final user = client.userID;
+    if (user == null || closed) return;
+    // An older foreground request must not finish after a later opt-out.
+    await _presenceLock.synchronized(() async {
+      if (closed ||
+          (client.syncPresence ?? mx.PresenceType.online) != presence) {
+        return;
+      }
+      await client.setPresence(user, presence);
+    });
+  }
+
   bool closed = false;
   @override
   ConnectionStatus status = ConnectionStatus.disconnected;
@@ -227,6 +307,7 @@ class MatrixSession implements AccountSession {
   void _status(ConnectionStatus next) {
     if (closed || status == next) return;
     status = next;
+    if (next != ConnectionStatus.connected) typing.clear();
     calls.availabilityChanged();
     _changes.add(null);
   }
@@ -242,6 +323,7 @@ class MatrixSession implements AccountSession {
 
   late final blocks = MatrixBlocks(this);
   void refreshBlocks() {
+    typing.clear();
     calls.blocksChanged();
     for (final timeline in _timelines.values) {
       timeline.refresh();
@@ -361,6 +443,7 @@ class MatrixSession implements AccountSession {
     network.close();
     await _connecting;
     await client.dispose();
+    await typing.close();
     await _refresh.close();
     await _changes.close();
   }
