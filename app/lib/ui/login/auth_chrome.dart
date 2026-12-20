@@ -28,119 +28,61 @@ class AuthPageScaffold extends StatelessWidget {
     final topInset = title != null ? 64.0 : 24.0;
     return Scaffold(
       backgroundColor: scheme.surface,
-      body: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              scheme.surface,
-              Color.alphaBlend(
-                scheme.primary.withValues(alpha: 0.10),
-                scheme.surface,
-              ),
-              Color.alphaBlend(
-                scheme.tertiary.withValues(alpha: 0.08),
-                scheme.surface,
-              ),
-            ],
-          ),
-        ),
+      body: SafeArea(
         child: Stack(
           children: [
-            // Soft tonal blobs behind the card (MD3 Expressive backdrop).
-            Positioned(
-              top: -90,
-              right: -70,
-              child: _Blob(
-                size: 260,
-                color: scheme.primary.withValues(alpha: 0.10),
-              ),
-            ),
-            Positioned(
-              bottom: -110,
-              left: -80,
-              child: _Blob(
-                size: 300,
-                color: scheme.tertiary.withValues(alpha: 0.09),
-              ),
-            ),
-            SafeArea(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  return SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(16, topInset, 16, 24),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: (constraints.maxHeight - topInset - 24)
-                            .clamp(0.0, double.infinity),
-                      ),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 440),
-                          child: child,
-                        ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                return SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(16, topInset, 16, 24),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: (constraints.maxHeight - topInset - 24).clamp(
+                        0.0,
+                        double.infinity,
                       ),
                     ),
-                  );
-                },
-              ),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 440),
+                        child: child,
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
             if (title != null)
               Positioned(
                 top: 0,
                 left: 0,
                 right: 0,
-                child: SafeArea(
-                  bottom: false,
-                  child: SizedBox(
-                    height: 52,
-                    child: Row(
-                      children: [
-                        if (showBack)
-                          IconButton(
-                            icon: const Icon(Icons.arrow_back),
-                            tooltip: MaterialLocalizations.of(context)
-                                .backButtonTooltip,
-                            onPressed: () => Navigator.of(context).maybePop(),
-                          )
-                        else
-                          const SizedBox(width: 12),
-                        Text(
-                          title!,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: scheme.onSurface,
-                          ),
+                child: SizedBox(
+                  height: 52,
+                  child: Row(
+                    children: [
+                      if (showBack)
+                        IconButton(
+                          icon: const Icon(Icons.arrow_back),
+                          tooltip: MaterialLocalizations.of(context)
+                              .backButtonTooltip,
+                          onPressed: () => Navigator.of(context).maybePop(),
+                        )
+                      else
+                        const SizedBox(width: 12),
+                      Text(
+                        title!,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSurface,
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Blob extends StatelessWidget {
-  const _Blob({required this.size, required this.color});
-
-  final double size;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: RadialGradient(colors: [color, color.withValues(alpha: 0)]),
         ),
       ),
     );

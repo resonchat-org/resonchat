@@ -4,7 +4,7 @@
 
 ## 统一标准
 
-- 页面：`ExpressiveScaffold` / `ExpressiveBackdrop`（MD3E 色调渐变 + 柔光斑），表面色 AppBar，取消旧式纯色通栏。
+- 页面：`ExpressiveScaffold` / `ExpressiveBackdrop`（纯色 tonal 画布，**不加渐变/光斑/模糊背景**），表面色 AppBar，取消旧式纯色通栏。
 - 容器：`ExpressiveCard` / `ExpressiveGroup`（22–28dp 圆角、surfaceContainerLow、细描边、轻阴影）。
 - 行：`ExpressiveTile` / `ExpressiveIconBadge`，全局 ListTileTheme 圆角 + 统一字重/次级文字色。
 - 输入：全局 filled 圆角 16dp，聚焦主题色描边；登录/注册使用 `authInputDecoration`。

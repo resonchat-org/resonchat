@@ -5,94 +5,25 @@
 // backdrop, rounded group cards, icon badges, press-scale feedback, staggered
 // entrances and consistent empty states.
 
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 
 import 'package:resonchat/ui/motion.dart';
 
-/// Soft tonal gradient with two blurred blobs behind page content.
+/// Flat expressive page surface. Earlier tonal gradients/blobs were too busy;
+/// keep the canvas quiet so cards and content carry the hierarchy.
 class ExpressiveBackdrop extends StatelessWidget {
   const ExpressiveBackdrop({super.key, required this.child, this.blur = true});
 
   final Widget child;
+
+  /// Kept for source compatibility; no decorative blur is drawn.
   final bool blur;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            scheme.surface,
-            Color.alphaBlend(
-              scheme.primary.withValues(alpha: 0.07),
-              scheme.surface,
-            ),
-            Color.alphaBlend(
-              scheme.tertiary.withValues(alpha: 0.06),
-              scheme.surface,
-            ),
-          ],
-        ),
-      ),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Positioned(
-            top: -110,
-            right: -90,
-            child: _Blob(
-              size: 280,
-              color: scheme.primary.withValues(alpha: 0.10),
-              blur: blur,
-            ),
-          ),
-          Positioned(
-            bottom: -130,
-            left: -100,
-            child: _Blob(
-              size: 320,
-              color: scheme.tertiary.withValues(alpha: 0.08),
-              blur: blur,
-            ),
-          ),
-          child,
-        ],
-      ),
-    );
-  }
-}
-
-class _Blob extends StatelessWidget {
-  const _Blob({required this.size, required this.color, this.blur = false});
-
-  final double size;
-  final Color color;
-  final bool blur;
-
-  @override
-  Widget build(BuildContext context) {
-    final circle = IgnorePointer(
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: blur ? color.withValues(alpha: 0.9) : null,
-          gradient: blur
-              ? null
-              : RadialGradient(colors: [color, color.withValues(alpha: 0)]),
-        ),
-      ),
-    );
-    if (!blur) return circle;
-    return ImageFiltered(
-      imageFilter: ImageFilter.blur(sigmaX: 42, sigmaY: 42),
-      child: circle,
+    return ColoredBox(
+      color: Theme.of(context).colorScheme.surface,
+      child: child,
     );
   }
 }
