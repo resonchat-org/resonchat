@@ -386,11 +386,7 @@ class AppThemeTokens {
   }) {
     final text = AppTextStyles.fromColors(tg);
     final controlShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppDimens.controlRadius),
-    );
-    // MD3 Expressive shape scale for raised surfaces.
-    final cardShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(14),
     );
     final dialogShape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(28),
@@ -406,18 +402,22 @@ class AppThemeTokens {
       colorScheme: scheme,
       brightness: brightness,
       scaffoldBackgroundColor: tg.pageBackground,
-      // Telegram's action bar has no elevation and no shadow.
+      // MD3 Expressive tonal top bar: surface-backed, bold title, no tint.
       appBarTheme: AppBarTheme(
-        backgroundColor: tg.barBackground,
-        foregroundColor: onBar,
-        iconTheme: IconThemeData(color: onBar),
-        actionsIconTheme: IconThemeData(color: onBar),
+        backgroundColor: scheme.surface,
+        foregroundColor: scheme.onSurface,
+        iconTheme: IconThemeData(color: scheme.onSurface),
+        actionsIconTheme: IconThemeData(color: scheme.onSurfaceVariant),
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
         elevation: 0,
+        toolbarHeight: 60,
         centerTitle: false,
         titleTextStyle: TextStyle(
-          color: onBar,
-          fontSize: AppDimens.chatTitleFontSize,
-          fontWeight: FontWeight.w600,
+          color: scheme.onSurface,
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.2,
         ),
       ),
       pageTransitionsTheme: const PageTransitionsTheme(
@@ -434,7 +434,53 @@ class AppThemeTokens {
         color: scheme.surfaceContainerLow,
         elevation: 0,
         margin: EdgeInsets.zero,
-        shape: cardShape,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+        prefixIconColor: scheme.onSurfaceVariant,
+        suffixIconColor: scheme.onSurfaceVariant,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 16,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide.none,
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: scheme.primary, width: 1.6),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: scheme.error, width: 1.2),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: scheme.error, width: 1.6),
+        ),
+      ),
+      listTileTheme: ListTileThemeData(
+        iconColor: scheme.onSurfaceVariant,
+        textColor: scheme.onSurface,
+        titleTextStyle: TextStyle(
+          color: scheme.onSurface,
+          fontSize: 15,
+          fontWeight: FontWeight.w500,
+        ),
+        subtitleTextStyle: TextStyle(
+          color: scheme.onSurfaceVariant,
+          fontSize: 12.5,
+          height: 1.3,
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: scheme.surfaceContainerHigh,
@@ -450,6 +496,8 @@ class AppThemeTokens {
           fontSize: 15,
           height: 1.35,
         ),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: scheme.surfaceContainerLow,
@@ -458,6 +506,8 @@ class AppThemeTokens {
         modalElevation: 2,
         shape: sheetShape,
         clipBehavior: Clip.antiAlias,
+        dragHandleColor: scheme.onSurfaceVariant.withValues(alpha: 0.4),
+        modalBarrierColor: scheme.scrim.withValues(alpha: 0.42),
       ),
       popupMenuTheme: PopupMenuThemeData(
         color: scheme.surfaceContainerHigh,
@@ -594,12 +644,6 @@ class AppThemeTokens {
         ),
       ),
       dividerTheme: DividerThemeData(color: tg.separator, space: 0.5),
-      inputDecorationTheme: InputDecorationTheme(
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppDimens.controlRadius),
-        ),
-        contentPadding: AppDimens.inputContentPadding,
-      ),
       chipTheme: ChipThemeData(
         showCheckmark: false,
         backgroundColor: scheme.surfaceContainer,
@@ -648,10 +692,6 @@ class AppThemeTokens {
         strokeCap: StrokeCap.round,
         color: scheme.primary,
         refreshBackgroundColor: scheme.primaryContainer,
-      ),
-      listTileTheme: ListTileThemeData(
-        iconColor: tg.textSecondary,
-        textColor: tg.textPrimary,
       ),
       extensions: <ThemeExtension<dynamic>>[tg, text],
     );

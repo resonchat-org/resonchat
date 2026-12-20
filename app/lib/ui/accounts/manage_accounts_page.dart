@@ -10,7 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/accounts/account_tile.dart';
-import 'package:resonchat/ui/theme.dart';
+import 'package:resonchat/ui/expressive.dart';
 
 class ManageAccountsPage extends ConsumerWidget {
   const ManageAccountsPage({super.key});
@@ -18,38 +18,48 @@ class ManageAccountsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final tg = context.appColors;
     final hub = ref.watch(accountHubProvider);
     final accounts = hub.accounts;
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.accounts)),
+    return ExpressiveScaffold(
+      title: l10n.accounts,
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => Navigator.of(context).pushNamed(
           '/login',
           arguments: true, // add-account mode
         ),
-        backgroundColor: tg.accent,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.person_add),
+        icon: const Icon(Icons.person_add_alt_1),
         label: Text(l10n.addAccount),
       ),
       body: accounts.isEmpty
-          ? Center(child: Text(l10n.noAccountsYet))
-          : ListView.separated(
-              itemCount: accounts.length,
-              separatorBuilder: (_, _) =>
-                  Divider(height: 0.5, color: tg.separator),
-              itemBuilder: (context, i) => AccountTile(
-                account: accounts[i],
-                hub: hub,
-                onEnabled: () {
-                  // Only the startup route needs to enter the chat shell.
-                  if (ModalRoute.of(context)?.isFirst == true &&
-                      hub.hasEnabledAccounts) {
-                    Navigator.of(context).pushReplacementNamed('/chats');
-                  }
-                },
-              ),
+          ? ExpressiveEmptyState(
+              icon: Icons.people_outline,
+              title: l10n.noAccountsYet,
+            )
+          : ListView(
+              padding: const EdgeInsets.only(top: 8, bottom: 112),
+              children: [
+                ExpressiveSectionLabel(l10n.accounts),
+                ExpressiveEntrance(
+                  child: ExpressiveGroup(
+                    dividers: true,
+                    children: [
+                      for (final account in accounts)
+                        AccountTile(
+                          account: account,
+                          hub: hub,
+                          onEnabled: () {
+                            // Only the startup route needs to enter the chat shell.
+                            if (ModalRoute.of(context)?.isFirst == true &&
+                                hub.hasEnabledAccounts) {
+                              Navigator.of(context)
+                                  .pushReplacementNamed('/chats');
+                            }
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              ],
             ),
     );
   }

@@ -48,7 +48,7 @@ void main() {
   test('MD3E component shapes and motion are wired up', () {
     final theme = AppThemeTokens.light();
     final card = theme.cardTheme.shape! as RoundedRectangleBorder;
-    expect(card.borderRadius, BorderRadius.circular(20));
+    expect(card.borderRadius, BorderRadius.circular(24));
     final dialog = theme.dialogTheme.shape! as RoundedRectangleBorder;
     expect(dialog.borderRadius, BorderRadius.circular(28));
     final sheet = theme.bottomSheetTheme.shape! as RoundedRectangleBorder;

@@ -23,6 +23,7 @@ import 'package:resonchat/ui/contact_avatar.dart';
 import 'package:resonchat/ui/contacts/contacts_viewmodel.dart';
 import 'package:resonchat/ui/contacts/groups_bookmarks_page.dart';
 import 'package:resonchat/ui/dialog_cell.dart';
+import 'package:resonchat/ui/expressive.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/protocols/matrix/profile.dart';
 import 'package:resonchat/ui/room/channel_discovery_sheet.dart';
@@ -165,19 +166,31 @@ class IdleContactsList extends StatelessWidget {
           ),
         ),
     ];
-    return ListView.separated(
-      itemCount: rows.length,
-      separatorBuilder: (context, i) {
-        if (rows[i] is SearchSectionHeader ||
-            rows[i + 1] is SearchSectionHeader) {
-          return const SizedBox.shrink();
-        }
-        return Padding(
-          padding: const EdgeInsets.only(left: 82),
-          child: Divider(height: 0.5, color: tg.separator),
-        );
-      },
-      itemBuilder: (context, i) => rows[i],
+    final children = <Widget>[];
+    for (var i = 0; i < rows.length; i++) {
+      final row = rows[i];
+      if (row is SearchSectionHeader) {
+        children.add(ExpressiveSectionLabel(row.title));
+        continue;
+      }
+      children.add(
+        ExpressiveEntrance(
+          index: i.clamp(0, 6),
+          child: ExpressiveCard(
+            margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            padding: EdgeInsets.zero,
+            radius: 22,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(22),
+              child: row,
+            ),
+          ),
+        ),
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.only(top: 6, bottom: 96),
+      children: children,
     );
   }
 }

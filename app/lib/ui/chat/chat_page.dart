@@ -2497,7 +2497,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                 style: TextStyle(
                                   fontSize: AppDimens.timeFontSize,
                                   fontWeight: FontWeight.w400,
-                                  color: Colors.white70,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
                                   fontStyle:
                                       !ui.isGroup &&
                                           (ui.peerTyping ==

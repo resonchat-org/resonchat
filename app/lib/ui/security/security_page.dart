@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui/expressive.dart';
 import 'package:resonchat/ui/fingerprint_box.dart';
 import 'package:resonchat/ui/security/fingerprint_trust_tile.dart';
 import 'package:resonchat/ui/security/security_viewmodel.dart';
@@ -43,20 +44,32 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     final l10n = context.l10n;
     final ui = ref.watch(securityViewModelProvider(widget.chatJid));
 
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.encryption)),
+    return ExpressiveScaffold(
+      title: l10n.encryption,
       body: ListView(
+        padding: const EdgeInsets.only(bottom: 32),
         children: [
-          _section(context, tg, l10n.devices),
-          ListTile(
-            leading: const Icon(Icons.smartphone),
-            title: Text(l10n.thisDeviceId('${ui.deviceId ?? '—'}')),
-            subtitle: Text(l10n.deviceCountedForCarbons),
+          ExpressiveSectionLabel(l10n.devices, icon: Icons.devices_outlined),
+          ExpressiveEntrance(
+            child: ExpressiveGroup(
+              children: [
+                ListTile(
+                  leading: const ExpressiveIconBadge(
+                    icon: Icons.smartphone_outlined,
+                  ),
+                  title: Text(l10n.thisDeviceId('${ui.deviceId ?? '—'}')),
+                  subtitle: Text(l10n.deviceCountedForCarbons),
+                ),
+              ],
+            ),
           ),
 
-          _section(context, tg, l10n.verifyIdentity),
+          ExpressiveSectionLabel(
+            l10n.verifyIdentity,
+            icon: Icons.verified_user_outlined,
+          ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            padding: const EdgeInsets.fromLTRB(24, 2, 24, 8),
             child: Text(
               l10n.verifyIdentityIntro,
               style: context.appText.helper,
@@ -64,37 +77,46 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
           ),
           if (ui.hybridFingerprint != null) ...[
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 6),
               child: Text(
                 l10n.omemo2Fingerprint,
                 style: context.appText.caption,
               ),
             ),
-            const SizedBox(height: 6),
-            FingerprintBox(
-              fingerprint: ui.hybridFingerprint!,
-              onCopy: () => _copyFingerprint(ui.hybridFingerprint),
+            ExpressiveCard(
+              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+              padding: const EdgeInsets.all(12),
+              child: FingerprintBox(
+                fingerprint: ui.hybridFingerprint!,
+                onCopy: () => _copyFingerprint(ui.hybridFingerprint),
+              ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
           ],
           if (ui.legacyFingerprint != null) ...[
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 6),
               child: Text(
                 l10n.omemoLegacyFingerprint,
                 style: context.appText.caption,
               ),
             ),
-            const SizedBox(height: 6),
-            FingerprintBox(
-              fingerprint: ui.legacyFingerprint!,
-              onCopy: () => _copyFingerprint(ui.legacyFingerprint),
+            ExpressiveCard(
+              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+              padding: const EdgeInsets.all(12),
+              child: FingerprintBox(
+                fingerprint: ui.legacyFingerprint!,
+                onCopy: () => _copyFingerprint(ui.legacyFingerprint),
+              ),
             ),
           ],
 
-          _section(context, tg, l10n.theirFingerprints),
+          ExpressiveSectionLabel(
+            l10n.theirFingerprints,
+            icon: Icons.fingerprint,
+          ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
             child: Text(
               l10n.theirFingerprintsIntro,
               style: context.appText.helper,
@@ -107,7 +129,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
             )
           else if (ui.peerError != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
               child: Text(
                 l10n.couldNotLoadPeerFingerprints,
                 style: TextStyle(color: tg.danger),
@@ -115,35 +137,33 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
             )
           else if ((ui.peerRows ?? const []).isEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
               child: Text(
                 l10n.noPeerFingerprintsYet,
                 style: context.appText.helper,
               ),
             )
           else
-            for (final row in ui.peerRows!)
-              FingerprintTrustTile(
-                row: row,
-                showPeerJid: ui.isGroup,
-                onCopy: () => _copyFingerprint(row.shownFingerprint),
-                onTrustChanged: (v) => ref
-                    .read(securityViewModelProvider(widget.chatJid).notifier)
-                    .setPeerTrust(row, v),
+            ExpressiveEntrance(
+              child: ExpressiveGroup(
+                dividers: true,
+                children: [
+                  for (final row in ui.peerRows!)
+                    FingerprintTrustTile(
+                      row: row,
+                      showPeerJid: ui.isGroup,
+                      onCopy: () => _copyFingerprint(row.shownFingerprint),
+                      onTrustChanged: (v) => ref
+                          .read(
+                            securityViewModelProvider(widget.chatJid).notifier,
+                          )
+                          .setPeerTrust(row, v),
+                    ),
+                ],
               ),
-
-          const SizedBox(height: 24),
+            ),
         ],
       ),
     );
   }
-
-  static Widget _section(BuildContext context, AppColors tg, String title) =>
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-        child: Text(
-          title,
-          style: context.appText.sectionHeader.copyWith(color: tg.accent),
-        ),
-      );
 }

@@ -64,6 +64,7 @@ class _AccountTileState extends State<AccountTile> {
               : l10n.matrixReconnect)
         : _statusLabel(l10n, state, account.enabled);
     return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
       onTap: account.protocol == ProtocolId.matrix && session == null
           ? null
           : () => Navigator.of(context).push(
@@ -88,8 +89,17 @@ class _AccountTileState extends State<AccountTile> {
         title: account.label,
         radius: 22,
       ),
-      title: Text(account.label),
-      subtitle: Text('${account.userId}\n$label'),
+      title: Text(
+        account.label,
+        style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
+      ),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: Text(
+          '${account.userId}\n$label',
+          style: const TextStyle(fontSize: 12.5, height: 1.35),
+        ),
+      ),
       isThreeLine: true,
       trailing: Switch(
         value: account.enabled,

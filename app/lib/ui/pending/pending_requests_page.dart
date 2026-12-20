@@ -15,6 +15,7 @@ import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/contact_avatar.dart';
+import 'package:resonchat/ui/expressive.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/pending/pending_requests_viewmodel.dart';
 import 'package:resonchat/ui/theme.dart';
@@ -58,8 +59,8 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
     final requests = ref.watch(subscriptionRequestsProvider);
     final invites = ref.watch(roomInvitationsProvider);
 
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.pendingRequests)),
+    return ExpressiveScaffold(
+      title: l10n.pendingRequests,
       body: requests.when(
         data: (rows) {
           return invites.when(
@@ -85,46 +86,63 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
     final incoming = rows.where((r) => !r.outgoing).toList(growable: false);
     final outgoing = rows.where((r) => r.outgoing).toList(growable: false);
     if (rows.isEmpty && roomRows.isEmpty) {
-      return Center(
-        child: Text(
-          l10n.nothingWaiting,
-          style: TextStyle(color: tg.textSecondary),
-        ),
+      return ExpressiveEmptyState(
+        icon: Icons.mark_email_unread_outlined,
+        title: l10n.nothingWaiting,
       );
     }
     return ListView(
+      padding: const EdgeInsets.only(top: 4, bottom: 28),
       children: [
         if (incoming.isNotEmpty) ...[
-          _header(context, l10n.wantToSeeYou),
-          for (final r in incoming) _IncomingContactRow(request: r),
+          ExpressiveSectionLabel(l10n.wantToSeeYou),
+          ExpressiveEntrance(
+            child: ExpressiveGroup(
+              dividers: true,
+              children: [
+                for (final r in incoming) _IncomingContactRow(request: r),
+              ],
+            ),
+          ),
         ],
         if (outgoing.isNotEmpty) ...[
-          _header(context, l10n.waitingForThem),
-          for (final r in outgoing)
-            ListTile(
-              leading: ContactAvatar(jid: r.userId, title: r.userId),
-              title: Text(r.userId),
-              subtitle: Text(l10n.theyHaveNotAnswered),
-              trailing: TextButton(
-                onPressed: () => ref
-                    .read(pendingRequestsViewModelProvider.notifier)
-                    .cancelOutgoing(r),
-                child: Text(l10n.cancel),
-              ),
+          ExpressiveSectionLabel(l10n.waitingForThem),
+          ExpressiveEntrance(
+            index: 1,
+            child: ExpressiveGroup(
+              dividers: true,
+              children: [
+                for (final r in outgoing)
+                  ListTile(
+                    leading: ContactAvatar(jid: r.userId, title: r.userId),
+                    title: Text(r.userId),
+                    subtitle: Text(l10n.theyHaveNotAnswered),
+                    trailing: TextButton(
+                      onPressed: () => ref
+                          .read(pendingRequestsViewModelProvider.notifier)
+                          .cancelOutgoing(r),
+                      child: Text(l10n.cancel),
+                    ),
+                  ),
+              ],
             ),
+          ),
         ],
         if (roomRows.isNotEmpty) ...[
-          _header(context, l10n.groupInvitations),
-          for (final inv in roomRows) _RoomInviteRow(invite: inv),
+          ExpressiveSectionLabel(l10n.groupInvitations),
+          ExpressiveEntrance(
+            index: 2,
+            child: ExpressiveGroup(
+              dividers: true,
+              children: [
+                for (final inv in roomRows) _RoomInviteRow(invite: inv),
+              ],
+            ),
+          ),
         ],
       ],
     );
   }
-
-  static Widget _header(BuildContext context, String title) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
-    child: Text(title, style: context.appText.sectionHeader),
-  );
 }
 
 class _IncomingContactRow extends ConsumerStatefulWidget {

@@ -20,6 +20,7 @@ import 'package:resonchat/ui/chats/chats_filter_bar.dart';
 import 'package:resonchat/ui/chats/search.dart';
 import 'package:resonchat/ui/column_mode.dart';
 import 'package:resonchat/ui/desktop_surface.dart';
+import 'package:resonchat/ui/expressive.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/home/shell_actions.dart';
 import 'package:resonchat/ui/motion.dart';
@@ -253,33 +254,56 @@ class _ChatsPageState extends ConsumerState<ChatsPage>
                                 if (filtered.isEmpty)
                                   SliverFillRemaining(
                                     hasScrollBody: false,
-                                    child: Center(child: Text(emptyLabel)),
+                                    child: ExpressiveEmptyState(
+                                      icon: Icons.chat_bubble_outline,
+                                      title: emptyLabel,
+                                    ),
                                   )
                                 else
-                                  SliverList.separated(
-                                    itemCount: filtered.length,
-                                    separatorBuilder: (_, _) => Padding(
-                                      padding: const EdgeInsets.only(left: 82),
-                                      child: Divider(
-                                        height: 0.5,
-                                        color: context.appColors.separator,
-                                      ),
+                                  SliverPadding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      8,
+                                      2,
+                                      8,
+                                      96,
                                     ),
-                                    itemBuilder: (context, i) {
-                                      final entry = filtered[i];
-                                      final key = entry.ref.key;
-                                      return _ChatRowEntrance(
-                                        key: ValueKey('row-entrance-$key'),
-                                        animate: enteringRows.contains(key),
-                                        child: ChatRow(
-                                          key: ValueKey(key),
-                                          entry: entry,
-                                          showAccountChrome: _accountId == null,
-                                          selected: widget.activeChatKey == key,
-                                          onOpen: () => openChat(context, key),
-                                        ),
-                                      );
-                                    },
+                                    sliver: SliverList.builder(
+                                      itemCount: filtered.length,
+                                      itemBuilder: (context, i) {
+                                        final entry = filtered[i];
+                                        final key = entry.ref.key;
+                                        return ExpressiveCard(
+                                          margin: const EdgeInsets.symmetric(
+                                            vertical: 3,
+                                          ),
+                                          padding: EdgeInsets.zero,
+                                          radius: 22,
+                                          child: ClipRRect(
+                                            borderRadius: BorderRadius.circular(
+                                              22,
+                                            ),
+                                            child: _ChatRowEntrance(
+                                              key: ValueKey(
+                                                'row-entrance-$key',
+                                              ),
+                                              animate: enteringRows.contains(
+                                                key,
+                                              ),
+                                              child: ChatRow(
+                                                key: ValueKey(key),
+                                                entry: entry,
+                                                showAccountChrome:
+                                                    _accountId == null,
+                                                selected:
+                                                    widget.activeChatKey == key,
+                                                onOpen: () =>
+                                                    openChat(context, key),
+                                              ),
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
                                   ),
                               ],
                             ),
@@ -392,18 +416,26 @@ class _MessageSearchBar extends StatelessWidget {
                 )
               : null,
           filled: true,
-          fillColor: tg.separator.withValues(alpha: 0.35),
+          fillColor: Theme.of(context).colorScheme.surfaceContainerHighest
+              .withValues(alpha: 0.5),
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 12,
             vertical: 8,
           ),
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(20),
             borderSide: BorderSide.none,
           ),
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(20),
             borderSide: BorderSide.none,
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(20),
+            borderSide: BorderSide(
+              color: Theme.of(context).colorScheme.primary,
+              width: 1.4,
+            ),
           ),
         ),
       ),

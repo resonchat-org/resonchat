@@ -19,6 +19,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/account_filter_overlay.dart';
+import 'package:resonchat/ui/expressive.dart';
 import 'package:resonchat/ui/accounts/account_action_picker.dart';
 import 'package:resonchat/ui/contacts/contacts_match.dart';
 import 'package:resonchat/ui/contacts/contacts_tiles.dart';
@@ -226,121 +227,135 @@ class _ContactsPageState extends ConsumerState<ContactsPage>
           ...portraitShellActions(context),
         ],
       ),
-      body: AccountFilterOverlay(
-        controller: _accountPanel,
-        slide: _accountSlide,
-        accounts: hub.accounts,
-        selectedAccountId: _accountId,
-        onDismiss: _closeAccountPanel,
-        onSelected: (id) {
-          setState(() => _accountId = id);
-          _closeAccountPanel();
-        },
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppDimens.chatsHorizontalPadding,
-                8,
-                AppDimens.chatsHorizontalPadding,
-                8,
-              ),
-              child: Row(
-                children: [
-                  AccountFilterMenuButton(onPressed: _openAccountPanel),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _query,
-                      onChanged: _onQueryChanged,
-                      textInputAction: TextInputAction.search,
-                      onSubmitted: (_) {
-                        final jid = completeJidCandidate(_needle);
-                        if (jid != null) unawaited(_addContact(jid));
-                      },
-                      style: TextStyle(
-                        fontSize: AppDimens.chatSubtitleFontSize,
-                      ),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        hintText: l10n.searchContactsHint,
-                        hintStyle: TextStyle(color: tg.textSecondary),
-                        prefixIcon: Icon(
-                          Icons.search,
-                          size: 18,
-                          color: tg.textSecondary,
+      body: ExpressiveBackdrop(
+        child: AccountFilterOverlay(
+          controller: _accountPanel,
+          slide: _accountSlide,
+          accounts: hub.accounts,
+          selectedAccountId: _accountId,
+          onDismiss: _closeAccountPanel,
+          onSelected: (id) {
+            setState(() => _accountId = id);
+            _closeAccountPanel();
+          },
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppDimens.chatsHorizontalPadding,
+                  8,
+                  AppDimens.chatsHorizontalPadding,
+                  8,
+                ),
+                child: Row(
+                  children: [
+                    AccountFilterMenuButton(onPressed: _openAccountPanel),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _query,
+                        onChanged: _onQueryChanged,
+                        textInputAction: TextInputAction.search,
+                        onSubmitted: (_) {
+                          final jid = completeJidCandidate(_needle);
+                          if (jid != null) unawaited(_addContact(jid));
+                        },
+                        style: TextStyle(
+                          fontSize: AppDimens.chatSubtitleFontSize,
                         ),
-                        suffixIcon: searching
-                            ? IconButton(
-                                icon: Icon(
-                                  Icons.clear,
-                                  color: tg.textSecondary,
-                                  size: 20,
-                                ),
-                                tooltip: l10n.cancel,
-                                onPressed: _clearQuery,
-                              )
-                            : null,
-                        filled: true,
-                        fillColor: tg.separator.withValues(alpha: 0.35),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(18),
-                          borderSide: BorderSide.none,
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(18),
-                          borderSide: BorderSide.none,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: l10n.searchContactsHint,
+                          hintStyle: TextStyle(color: tg.textSecondary),
+                          prefixIcon: Icon(
+                            Icons.search,
+                            size: 18,
+                            color: tg.textSecondary,
+                          ),
+                          suffixIcon: searching
+                              ? IconButton(
+                                  icon: Icon(
+                                    Icons.clear,
+                                    color: tg.textSecondary,
+                                    size: 20,
+                                  ),
+                                  tooltip: l10n.cancel,
+                                  onPressed: _clearQuery,
+                                )
+                              : null,
+                          filled: true,
+                          fillColor: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHighest
+                              .withValues(alpha: 0.5),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(20),
+                            borderSide: BorderSide.none,
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(20),
+                            borderSide: BorderSide.none,
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(20),
+                            borderSide: BorderSide(
+                              color: Theme.of(context).colorScheme.primary,
+                              width: 1.4,
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            Expanded(
-              child: roster.when(
-                data: (list) {
-                  final contacts = _filterContacts(list);
-                  if (!searching) {
-                    return IdleContactsList(
+              Expanded(
+                child: roster.when(
+                  data: (list) {
+                    final contacts = _filterContacts(list);
+                    if (!searching) {
+                      return IdleContactsList(
+                        contacts: contacts,
+                        bookmarkCount: bookmarkCount,
+                        filterAccountId: _accountId,
+                        onAddContact: () => unawaited(_promptAddContact()),
+                      );
+                    }
+                    return _SearchResults(
                       contacts: contacts,
-                      bookmarkCount: bookmarkCount,
-                      filterAccountId: _accountId,
-                      onAddContact: () => unawaited(_promptAddContact()),
-                    );
-                  }
-                  return _SearchResults(
-                    contacts: contacts,
-                    bookmarks: bookmarkList,
-                    needle: _needle,
-                    contactsExpanded: _contactsExpanded,
-                    groupsExpanded: _groupsExpanded,
-                    previewLimit: _previewLimit,
-                    onToggleContacts: () =>
-                        setState(() => _contactsExpanded = !_contactsExpanded),
-                    onToggleGroups: () =>
-                        setState(() => _groupsExpanded = !_groupsExpanded),
-                    onAddJid: (jid) =>
-                        unawaited(_addContact(jid, accountId: _accountId)),
-                    onAddGroup: (jid) => unawaited(
-                      showJoinRoomSheet(
-                        context,
-                        initialRoomJid: jid,
-                        accountId: _accountId,
+                      bookmarks: bookmarkList,
+                      needle: _needle,
+                      contactsExpanded: _contactsExpanded,
+                      groupsExpanded: _groupsExpanded,
+                      previewLimit: _previewLimit,
+                      onToggleContacts: () => setState(
+                        () => _contactsExpanded = !_contactsExpanded,
                       ),
-                    ),
-                    showAccountColor: _accountId == null,
-                  );
-                },
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (e, _) => Center(child: Text('$e')),
+                      onToggleGroups: () =>
+                          setState(() => _groupsExpanded = !_groupsExpanded),
+                      onAddJid: (jid) =>
+                          unawaited(_addContact(jid, accountId: _accountId)),
+                      onAddGroup: (jid) => unawaited(
+                        showJoinRoomSheet(
+                          context,
+                          initialRoomJid: jid,
+                          accountId: _accountId,
+                        ),
+                      ),
+                      showAccountColor: _accountId == null,
+                    );
+                  },
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
+                  error: (e, _) => Center(child: Text('$e')),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

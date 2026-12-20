@@ -11,7 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/accounts/account_tile.dart';
-import 'package:resonchat/ui/theme.dart';
+import 'package:resonchat/ui/expressive.dart';
 
 class MePage extends ConsumerWidget {
   const MePage({super.key});
@@ -19,42 +19,56 @@ class MePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final tg = context.appColors;
     final hub = ref.watch(accountHubProvider);
     final accounts = hub.accounts;
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.tabMe)),
+    return ExpressiveScaffold(
+      title: l10n.tabMe,
+      actions: [
+        IconButton(
+          icon: const Icon(Icons.settings_outlined),
+          tooltip: l10n.settings,
+          onPressed: () => Navigator.of(context).pushNamed('/settings'),
+        ),
+      ],
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () =>
             Navigator.of(context).pushNamed('/login', arguments: true),
-        backgroundColor: tg.accent,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.person_add),
+        icon: const Icon(Icons.person_add_alt_1),
         label: Text(l10n.addAccount),
       ),
       body: accounts.isEmpty
-          ? Center(child: Text(l10n.noAccountsYet))
+          ? ExpressiveEmptyState(
+              icon: Icons.person_add_alt_1_outlined,
+              title: l10n.noAccountsYet,
+            )
           : ListView(
+              padding: const EdgeInsets.only(top: 8, bottom: 112),
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                  child: Text(
-                    l10n.accounts,
-                    style: context.appText.sectionHeader,
+                ExpressiveSectionLabel(l10n.accounts),
+                ExpressiveEntrance(
+                  index: 0,
+                  child: ExpressiveGroup(
+                    dividers: true,
+                    children: [
+                      for (final account in accounts)
+                        AccountTile(account: account, hub: hub),
+                    ],
                   ),
                 ),
-                for (var i = 0; i < accounts.length; i++) ...[
-                  if (i > 0) Divider(height: 0.5, color: tg.separator),
-                  AccountTile(account: accounts[i], hub: hub),
-                ],
-                const SizedBox(height: 24),
-                ListTile(
-                  leading: Icon(Icons.settings, color: tg.accent),
-                  title: Text(l10n.settings),
-                  trailing: Icon(Icons.chevron_right, color: tg.textSecondary),
-                  onTap: () => Navigator.of(context).pushNamed('/settings'),
+                ExpressiveSectionLabel(l10n.settings),
+                ExpressiveEntrance(
+                  index: 1,
+                  child: ExpressiveGroup(
+                    children: [
+                      ExpressiveTile(
+                        icon: Icons.settings_outlined,
+                        title: l10n.settings,
+                        onTap: () =>
+                            Navigator.of(context).pushNamed('/settings'),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 96),
               ],
             ),
     );

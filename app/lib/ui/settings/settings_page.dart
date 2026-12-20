@@ -38,6 +38,7 @@ import 'package:resonchat/ui/archive/archive_page.dart';
 import 'package:resonchat/ui/chat/map_prefs.dart';
 import 'package:resonchat/ui/chat/send_shortcut_prefs.dart';
 import 'package:resonchat/ui/chat/thread_prefs.dart';
+import 'package:resonchat/ui/expressive.dart';
 import 'package:resonchat/ui/protocols/xmpp/track_presentation.dart';
 import 'package:resonchat/ui/settings/app_lock_pin_sheet.dart';
 import 'package:resonchat/ui/settings/auto_reply_page.dart';
@@ -604,16 +605,24 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final localeOverride = ref.watch(localeOverrideProvider);
     final vm = ref.read(settingsViewModelProvider.notifier);
 
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.settings)),
+    return ExpressiveScaffold(
+      title: l10n.settings,
       body: ListView(
+        padding: const EdgeInsets.only(bottom: 32),
         children: [
-          ListTile(
-            leading: const Icon(Icons.archive_outlined),
-            title: Text(l10n.archivedConversations),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const ArchivePage()),
+          ExpressiveEntrance(
+            child: ExpressiveGroup(
+              children: [
+                ExpressiveTile(
+                  icon: Icons.inventory_2_outlined,
+                  title: l10n.archivedConversations,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ArchivePage(),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
 
@@ -1584,13 +1593,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   static Widget _header(BuildContext context, AppColors tg, String title) =>
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-        child: Text(
-          title,
-          style: context.appText.sectionHeader.copyWith(color: tg.accent),
-        ),
-      );
+      ExpressiveSectionLabel(title);
 }
 
 class _AccentDot extends StatelessWidget {
