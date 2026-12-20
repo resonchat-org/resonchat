@@ -13,6 +13,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/ui/ban_list.dart';
+import 'package:resonchat/ui/expressive.dart';
 import 'package:resonchat/ui/theme.dart';
 
 class RoomOutcastsPage extends ConsumerStatefulWidget {
@@ -110,17 +111,15 @@ class _RoomOutcastsPageState extends ConsumerState<RoomOutcastsPage> {
   Widget build(BuildContext context) {
     final tg = context.appColors;
     final l10n = context.l10n;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.roomOutcasts),
-        actions: [
-          IconButton(
-            tooltip: l10n.refresh,
-            onPressed: _loading || _busy ? null : () => unawaited(_reload()),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
+    return ExpressiveScaffold(
+      title: l10n.roomOutcasts,
+      actions: [
+        IconButton(
+          tooltip: l10n.refresh,
+          onPressed: _loading || _busy ? null : () => unawaited(_reload()),
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
       floatingActionButton: FloatingActionButton(
         onPressed: _busy ? null : () => unawaited(_add()),
         tooltip: l10n.addToBanList,
@@ -136,22 +135,28 @@ class _RoomOutcastsPageState extends ConsumerState<RoomOutcastsPage> {
               ),
             )
           : _outcasts.isEmpty
-          ? Center(
-              child: Text(
-                l10n.roomOutcastsEmpty,
-                style: TextStyle(color: tg.textSecondary),
-              ),
+          ? ExpressiveEmptyState(
+              icon: Icons.person_off_outlined,
+              title: l10n.roomOutcastsEmpty,
             )
           : ListView(
+              padding: const EdgeInsets.only(top: 8, bottom: 96),
               children: [
-                for (final o in _outcasts)
-                  BanListTile(
-                    jid: o.realJid ?? o.nick,
-                    detail: o.reason,
-                    removeTooltip: l10n.unbanFromRoom,
-                    enabled: !_busy,
-                    onRemove: () => unawaited(_unban(o.realJid ?? '')),
+                ExpressiveEntrance(
+                  child: ExpressiveGroup(
+                    dividers: true,
+                    children: [
+                      for (final o in _outcasts)
+                        BanListTile(
+                          jid: o.realJid ?? o.nick,
+                          detail: o.reason,
+                          removeTooltip: l10n.unbanFromRoom,
+                          enabled: !_busy,
+                          onRemove: () => unawaited(_unban(o.realJid ?? '')),
+                        ),
+                    ],
                   ),
+                ),
               ],
             ),
     );

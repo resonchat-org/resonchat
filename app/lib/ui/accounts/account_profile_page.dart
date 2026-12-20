@@ -25,6 +25,7 @@ import 'package:resonchat/ui/accounts/account_profile_viewmodel.dart';
 import 'package:resonchat/ui/accounts/account_qr_code.dart';
 import 'package:resonchat/ui/accounts/blocked_contacts_page.dart';
 import 'package:resonchat/ui/contact_avatar.dart';
+import 'package:resonchat/ui/expressive.dart';
 import 'package:resonchat/ui/fingerprint_box.dart';
 import 'package:resonchat/ui/security/fingerprint_trust_tile.dart';
 import 'package:resonchat/ui/theme.dart';
@@ -259,16 +260,18 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final tg = context.appColors;
     final ui = ref.watch(accountProfileViewModelProvider(widget.accountId));
     return ListenableBuilder(
       listenable: accountHub,
       builder: (context, _) {
         final account = _account;
         if (account == null) {
-          return Scaffold(
-            appBar: AppBar(title: Text(l10n.editProfile)),
-            body: Center(child: Text(l10n.noAccountsYet)),
+          return ExpressiveScaffold(
+            title: l10n.editProfile,
+            body: ExpressiveEmptyState(
+              icon: Icons.person_off_outlined,
+              title: l10n.noAccountsYet,
+            ),
           );
         }
         final shareUri = accountShareUri(
@@ -278,215 +281,351 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
           omemo2ClassicalFingerprint: ui.omemo2ClassicalFingerprint,
           hybridFingerprint: ui.hybridFingerprint,
         );
+        final scheme = Theme.of(context).colorScheme;
         return Scaffold(
+          backgroundColor: scheme.surface,
           appBar: AppBar(title: Text(l10n.editProfile)),
-          body: ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              Center(
-                child: Padding(
-                  padding: avatarCameraBadgePadding(48),
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      if (ui.avatarPreview != null)
-                        ClipOval(
-                          child: Image.memory(
-                            ui.avatarPreview!,
-                            width: 96,
-                            height: 96,
-                            fit: BoxFit.cover,
+          body: ExpressiveBackdrop(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(0, 8, 0, 40),
+              children: [
+                ExpressiveEntrance(
+                  child: ExpressiveCard(
+                    margin: const EdgeInsets.symmetric(horizontal: 12),
+                    padding: const EdgeInsets.fromLTRB(20, 24, 20, 18),
+                    radius: 28,
+                    child: Column(
+                      children: [
+                        Padding(
+                          padding: avatarCameraBadgePadding(48),
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              if (ui.avatarPreview != null)
+                                ClipOval(
+                                  child: Image.memory(
+                                    ui.avatarPreview!,
+                                    width: 96,
+                                    height: 96,
+                                    fit: BoxFit.cover,
+                                  ),
+                                )
+                              else
+                                ContactAvatar(
+                                  jid: account.userId,
+                                  title: account.label,
+                                  radius: 48,
+                                ),
+                              AvatarCameraBadge(
+                                avatarRadius: 48,
+                                tooltip: l10n.changeAvatar,
+                                onPressed: ui.busy
+                                    ? null
+                                    : () => unawaited(_pickAvatar()),
+                              ),
+                            ],
                           ),
-                        )
-                      else
-                        ContactAvatar(
-                          jid: account.userId,
-                          title: account.label,
-                          radius: 48,
                         ),
-                      AvatarCameraBadge(
-                        avatarRadius: 48,
-                        tooltip: l10n.changeAvatar,
-                        onPressed: ui.busy
-                            ? null
-                            : () => unawaited(_pickAvatar()),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Center(
-                child: Text(
-                  account.userId,
-                  style: TextStyle(color: tg.textSecondary),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Center(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      AccountQrCode(data: shareUri),
-                      IconButton(
-                        tooltip: l10n.copyUri,
-                        onPressed: () => unawaited(_copyShareUri(shareUri)),
-                        icon: const Icon(Icons.copy_outlined),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 24),
-              TextField(
-                controller: _nick,
-                enabled: !ui.busy,
-                decoration: InputDecoration(labelText: l10n.displayName),
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => unawaited(_saveNick()),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _status,
-                enabled: !ui.busy,
-                maxLength: 140,
-                decoration: InputDecoration(
-                  labelText: l10n.statusMessage,
-                  hintText: l10n.statusMessageHint,
-                  suffixIcon: IconButton(
-                    tooltip: l10n.save,
-                    onPressed: ui.busy ? null : () => unawaited(_saveStatus()),
-                    icon: const Icon(Icons.check),
-                  ),
-                ),
-                textInputAction: TextInputAction.done,
-                onChanged: (_) => _statusEdited = true,
-                onSubmitted: (_) => unawaited(_saveStatus()),
-              ),
-              const SizedBox(height: 8),
-              FilledButton(
-                onPressed: ui.busy ? null : () => unawaited(_saveNick()),
-                child: ui.busy
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Text(l10n.save),
-              ),
-              const SizedBox(height: 8),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.key),
-                title: Text(l10n.changePassword),
-                subtitle: Text(l10n.changePasswordSummary),
-                enabled: !ui.busy,
-                onTap: () => unawaited(_changePassword()),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.block),
-                title: Text(l10n.blockedContacts),
-                subtitle: Text(l10n.blockedContactsSummary),
-                trailing: const Icon(Icons.chevron_right),
-                enabled: !ui.busy,
-                onTap: () {
-                  Navigator.of(context).push<void>(
-                    MaterialPageRoute<void>(
-                      builder: (_) =>
-                          BlockedContactsPage(accountId: widget.accountId),
+                        const SizedBox(height: 10),
+                        Text(
+                          account.label,
+                          style: const TextStyle(
+                            fontSize: 21,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          account.userId,
+                          style: TextStyle(
+                            color: scheme.onSurfaceVariant,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: scheme.surfaceContainerHighest.withValues(
+                              alpha: 0.45,
+                            ),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AccountQrCode(data: shareUri),
+                              const SizedBox(width: 8),
+                              Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: l10n.copyUri,
+                                    onPressed: () =>
+                                        unawaited(_copyShareUri(shareUri)),
+                                    icon: const Icon(Icons.copy_outlined),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                  );
-                },
-              ),
-              const SizedBox(height: 28),
-              Text(l10n.presenceStatus, style: context.appText.sectionHeader),
-              const SizedBox(height: 8),
-              _PresencePicker(
-                accountId: widget.accountId,
-                enabled: !ui.busy,
-                onSelected: _model.setPresence,
-              ),
-              const SizedBox(height: 28),
-              Text(l10n.omemoEncryption, style: context.appText.sectionHeader),
-              const SizedBox(height: 8),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.smartphone),
-                title: Text(l10n.thisDeviceId('${ui.deviceId ?? '—'}')),
-              ),
-              // monocles EditAccount: both stacks shown separately, never merged.
-              // Regenerate sits under the fingerprint it replaces.
-              Text(l10n.omemo2Fingerprint, style: context.appText.caption),
-              const SizedBox(height: 6),
-              if (ui.hybridFingerprint != null)
-                FingerprintBox(
-                  fingerprint: ui.hybridFingerprint!,
-                  margin: EdgeInsets.zero,
-                  enabled: !ui.busy,
-                  onCopy: () =>
-                      unawaited(_copyFingerprint(ui.hybridFingerprint)),
-                ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.refresh, color: tg.accent),
-                title: Text(l10n.regenerateKey),
-                enabled: !ui.busy,
-                onTap: () => unawaited(_confirmRegenerate(pq: true)),
-              ),
-              const SizedBox(height: 8),
-              Text(l10n.omemoLegacyFingerprint, style: context.appText.caption),
-              const SizedBox(height: 6),
-              if (ui.legacyFingerprint != null)
-                FingerprintBox(
-                  fingerprint: ui.legacyFingerprint!,
-                  margin: EdgeInsets.zero,
-                  enabled: !ui.busy,
-                  onCopy: () =>
-                      unawaited(_copyFingerprint(ui.legacyFingerprint)),
-                ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.refresh, color: tg.accent),
-                title: Text(l10n.regenerateKey),
-                enabled: !ui.busy,
-                onTap: () => unawaited(_confirmRegenerate(pq: false)),
-              ),
-              const SizedBox(height: 20),
-              Text(l10n.otherOwnDevices, style: context.appText.sectionHeader),
-              const SizedBox(height: 4),
-              Text(l10n.otherOwnDevicesIntro, style: context.appText.caption),
-              const SizedBox(height: 8),
-              if (ui.otherDevices.isEmpty)
-                Text(l10n.noOtherOwnDevices, style: context.appText.helper)
-              else
-                for (final row in ui.otherDevices)
-                  FingerprintTrustTile(
-                    row: row,
-                    margin: EdgeInsets.zero,
-                    enabled: !ui.busy,
-                    onCopy: () =>
-                        unawaited(_copyFingerprint(row.shownFingerprint)),
-                    onTrustChanged: (v) =>
-                        unawaited(_model.setOtherDeviceTrust(row, v)),
                   ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.devices_other, color: tg.accent),
-                title: Text(l10n.clearOtherOmemoDevices),
-                enabled: !ui.busy,
-                onTap: () => unawaited(_confirmClearDevices(pq: false)),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.devices_other, color: tg.accent),
-                title: Text(l10n.clearOtherOmemo2Devices),
-                enabled: !ui.busy,
-                onTap: () => unawaited(_confirmClearDevices(pq: true)),
-              ),
-            ],
+                ),
+                ExpressiveSectionLabel(l10n.editProfile),
+                ExpressiveEntrance(
+                  index: 1,
+                  child: ExpressiveCard(
+                    margin: const EdgeInsets.symmetric(horizontal: 12),
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextField(
+                          controller: _nick,
+                          enabled: !ui.busy,
+                          decoration: InputDecoration(
+                            labelText: l10n.displayName,
+                            prefixIcon: const Icon(Icons.badge_outlined),
+                          ),
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => unawaited(_saveNick()),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _status,
+                          enabled: !ui.busy,
+                          maxLength: 140,
+                          decoration: InputDecoration(
+                            labelText: l10n.statusMessage,
+                            hintText: l10n.statusMessageHint,
+                            prefixIcon: const Icon(Icons.mood_outlined),
+                            suffixIcon: IconButton(
+                              tooltip: l10n.save,
+                              onPressed: ui.busy
+                                  ? null
+                                  : () => unawaited(_saveStatus()),
+                              icon: const Icon(Icons.check),
+                            ),
+                          ),
+                          textInputAction: TextInputAction.done,
+                          onChanged: (_) => _statusEdited = true,
+                          onSubmitted: (_) => unawaited(_saveStatus()),
+                        ),
+                        const SizedBox(height: 4),
+                        FilledButton(
+                          onPressed: ui.busy
+                              ? null
+                              : () => unawaited(_saveNick()),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size.fromHeight(50),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                          child: ui.busy
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : Text(l10n.save),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                ExpressiveSectionLabel(l10n.actions),
+                ExpressiveEntrance(
+                  index: 2,
+                  child: ExpressiveGroup(
+                    dividers: true,
+                    children: [
+                      ExpressiveTile(
+                        icon: Icons.key_outlined,
+                        title: l10n.changePassword,
+                        subtitle: l10n.changePasswordSummary,
+                        onTap: ui.busy
+                            ? null
+                            : () => unawaited(_changePassword()),
+                      ),
+                      ExpressiveTile(
+                        icon: Icons.block_outlined,
+                        title: l10n.blockedContacts,
+                        subtitle: l10n.blockedContactsSummary,
+                        onTap: ui.busy
+                            ? null
+                            : () {
+                                Navigator.of(context).push<void>(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => BlockedContactsPage(
+                                      accountId: widget.accountId,
+                                    ),
+                                  ),
+                                );
+                              },
+                      ),
+                    ],
+                  ),
+                ),
+                ExpressiveSectionLabel(
+                  l10n.presenceStatus,
+                  icon: Icons.circle_outlined,
+                ),
+                ExpressiveEntrance(
+                  index: 3,
+                  child: ExpressiveGroup(
+                    children: [
+                      _PresencePicker(
+                        accountId: widget.accountId,
+                        enabled: !ui.busy,
+                        onSelected: _model.setPresence,
+                      ),
+                    ],
+                  ),
+                ),
+                ExpressiveSectionLabel(
+                  l10n.omemoEncryption,
+                  icon: Icons.lock_outline,
+                ),
+                ExpressiveEntrance(
+                  index: 4,
+                  child: ExpressiveGroup(
+                    dividers: true,
+                    children: [
+                      ListTile(
+                        leading: const ExpressiveIconBadge(
+                          icon: Icons.smartphone_outlined,
+                        ),
+                        title: Text(l10n.thisDeviceId('${ui.deviceId ?? '—'}')),
+                      ),
+                    ],
+                  ),
+                ),
+                // monocles EditAccount: both stacks shown separately, never merged.
+                // Regenerate sits under the fingerprint it replaces.
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 4),
+                  child: Text(
+                    l10n.omemo2Fingerprint,
+                    style: context.appText.caption,
+                  ),
+                ),
+                if (ui.hybridFingerprint != null)
+                  ExpressiveCard(
+                    margin: const EdgeInsets.symmetric(horizontal: 12),
+                    padding: const EdgeInsets.all(12),
+                    child: FingerprintBox(
+                      fingerprint: ui.hybridFingerprint!,
+                      margin: EdgeInsets.zero,
+                      enabled: !ui.busy,
+                      onCopy: () =>
+                          unawaited(_copyFingerprint(ui.hybridFingerprint)),
+                    ),
+                  ),
+                ExpressiveGroup(
+                  children: [
+                    ExpressiveTile(
+                      icon: Icons.refresh,
+                      title: l10n.regenerateKey,
+                      onTap: ui.busy
+                          ? null
+                          : () => unawaited(_confirmRegenerate(pq: true)),
+                    ),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 10, 24, 4),
+                  child: Text(
+                    l10n.omemoLegacyFingerprint,
+                    style: context.appText.caption,
+                  ),
+                ),
+                if (ui.legacyFingerprint != null)
+                  ExpressiveCard(
+                    margin: const EdgeInsets.symmetric(horizontal: 12),
+                    padding: const EdgeInsets.all(12),
+                    child: FingerprintBox(
+                      fingerprint: ui.legacyFingerprint!,
+                      margin: EdgeInsets.zero,
+                      enabled: !ui.busy,
+                      onCopy: () =>
+                          unawaited(_copyFingerprint(ui.legacyFingerprint)),
+                    ),
+                  ),
+                ExpressiveGroup(
+                  children: [
+                    ExpressiveTile(
+                      icon: Icons.refresh,
+                      title: l10n.regenerateKey,
+                      onTap: ui.busy
+                          ? null
+                          : () => unawaited(_confirmRegenerate(pq: false)),
+                    ),
+                  ],
+                ),
+                ExpressiveSectionLabel(
+                  l10n.otherOwnDevices,
+                  icon: Icons.devices_other,
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 6),
+                  child: Text(
+                    l10n.otherOwnDevicesIntro,
+                    style: context.appText.caption,
+                  ),
+                ),
+                if (ui.otherDevices.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 6, 24, 6),
+                    child: Text(
+                      l10n.noOtherOwnDevices,
+                      style: context.appText.helper,
+                    ),
+                  )
+                else
+                  ExpressiveGroup(
+                    dividers: true,
+                    children: [
+                      for (final row in ui.otherDevices)
+                        FingerprintTrustTile(
+                          row: row,
+                          margin: EdgeInsets.zero,
+                          enabled: !ui.busy,
+                          onCopy: () =>
+                              unawaited(_copyFingerprint(row.shownFingerprint)),
+                          onTrustChanged: (v) =>
+                              unawaited(_model.setOtherDeviceTrust(row, v)),
+                        ),
+                    ],
+                  ),
+                ExpressiveGroup(
+                  dividers: true,
+                  children: [
+                    ExpressiveTile(
+                      icon: Icons.devices_other,
+                      iconColor: scheme.primary,
+                      title: l10n.clearOtherOmemoDevices,
+                      onTap: ui.busy
+                          ? null
+                          : () => unawaited(_confirmClearDevices(pq: false)),
+                    ),
+                    ExpressiveTile(
+                      icon: Icons.devices_other,
+                      iconColor: scheme.primary,
+                      title: l10n.clearOtherOmemo2Devices,
+                      onTap: ui.busy
+                          ? null
+                          : () => unawaited(_confirmClearDevices(pq: true)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         );
       },

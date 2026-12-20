@@ -38,17 +38,14 @@ class ChatsFilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tg = context.appColors;
     final l10n = context.l10n;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final scheme = Theme.of(context).colorScheme;
 
-    // Shared chrome with the segment group: greyer track, whiter selected.
-    final track = isDark
-        ? tg.separator.withValues(alpha: 0.85)
-        : const Color(0xFFE8EBEE);
-    final selectedFill = isDark ? const Color(0xFF2A3A4A) : tg.pageBackground;
-    final selectedFg = tg.textPrimary;
-    final idleFg = tg.textSecondary;
+    // MD3 Expressive tonal segmented control.
+    final track = scheme.surfaceContainerHighest.withValues(alpha: 0.65);
+    final selectedFill = scheme.secondaryContainer;
+    final selectedFg = scheme.onSecondaryContainer;
+    final idleFg = scheme.onSurfaceVariant;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -105,14 +102,18 @@ class ChatsAccountDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final tg = context.appColors;
     final l10n = context.l10n;
     // Show disabled accounts too — filtering them out made the drawer look
     // empty after the only account was turned off (and clear-cache cannot
     // re-enable Secure Storage rows).
     return Material(
-      color: tg.pageBackground,
-      elevation: 8,
+      color: scheme.surfaceContainerLow,
+      elevation: 2,
+      shadowColor: Colors.black26,
+      borderRadius: const BorderRadius.horizontal(right: Radius.circular(24)),
+      clipBehavior: Clip.antiAlias,
       child: SafeArea(
         child: SizedBox(
           width: width,
@@ -302,7 +303,7 @@ class _SlidingScopeControlState extends State<_SlidingScopeControl> {
               if (widths != null)
                 AnimatedPositioned(
                   duration: _slide,
-                  curve: kMotionStandard,
+                  curve: kMotionBaseCurve,
                   left: thumbLeft,
                   top: _pad,
                   bottom: _pad,
@@ -382,7 +383,7 @@ class _ScopeHit extends StatelessWidget {
             child: Center(
               child: AnimatedDefaultTextStyle(
                 duration: _SlidingScopeControlState._slide,
-                curve: kMotionStandard,
+                curve: kMotionBaseCurve,
                 style: context.appText.sectionHeader.copyWith(
                   color: selected ? selectedFg : idleFg,
                 ),

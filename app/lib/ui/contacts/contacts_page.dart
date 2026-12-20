@@ -392,7 +392,6 @@ class _SearchResults extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final tg = context.appColors;
     final chats = ref.watch(chatsProvider).value ?? const <AccountChat>[];
 
     final contactHits = contacts
@@ -444,11 +443,9 @@ class _SearchResults extends ConsumerWidget {
         !showAddGroup &&
         contactHits.isEmpty &&
         groupHits.isEmpty) {
-      return Center(
-        child: Text(
-          l10n.noContactsMatch,
-          style: TextStyle(color: tg.textSecondary),
-        ),
+      return ExpressiveEmptyState(
+        icon: Icons.search_off,
+        title: l10n.noContactsMatch,
       );
     }
 
@@ -492,19 +489,37 @@ class _SearchResults extends ConsumerWidget {
       ],
     ];
 
-    return ListView.separated(
-      itemCount: rows.length,
-      separatorBuilder: (context, i) {
-        final cur = rows[i];
-        if (cur is SearchSectionHeader || cur is SearchExpandToggle) {
-          return const SizedBox.shrink();
-        }
-        return Padding(
-          padding: const EdgeInsets.only(left: 82),
-          child: Divider(height: 0.5, color: tg.separator),
-        );
-      },
-      itemBuilder: (context, i) => rows[i],
+    final children = <Widget>[];
+    for (var i = 0; i < rows.length; i++) {
+      final row = rows[i];
+      if (row is SearchSectionHeader) {
+        children.add(ExpressiveSectionLabel(row.title));
+        continue;
+      }
+      final isToggle = row is SearchExpandToggle;
+      children.add(
+        ExpressiveEntrance(
+          index: i.clamp(0, 6),
+          child: isToggle
+              ? row
+              : ExpressiveCard(
+                  margin: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 3,
+                  ),
+                  padding: EdgeInsets.zero,
+                  radius: 22,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(22),
+                    child: row,
+                  ),
+                ),
+        ),
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.only(top: 6, bottom: 96),
+      children: children,
     );
   }
 

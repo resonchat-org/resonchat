@@ -15,7 +15,7 @@ import 'package:resonchat/protocols/xmpp/roster/blocking.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/ban_list.dart';
-import 'package:resonchat/ui/theme.dart';
+import 'package:resonchat/ui/expressive.dart';
 
 class BlockedContactsPage extends ConsumerStatefulWidget {
   const BlockedContactsPage({super.key, required this.accountId});
@@ -94,34 +94,31 @@ class _BlockedContactsPageState extends ConsumerState<BlockedContactsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final tg = context.appColors;
     final l10n = context.l10n;
     final account = accountHub.accounts
         .where((a) => a.id == widget.accountId)
         .firstOrNull;
     final async = ref.watch(blockedJidsProvider(widget.accountId));
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.blockedContacts),
-        actions: [
-          if (_syncing)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            )
-          else
-            IconButton(
-              tooltip: l10n.refresh,
-              onPressed: () => unawaited(_syncFromServer()),
-              icon: const Icon(Icons.refresh),
+    return ExpressiveScaffold(
+      title: l10n.blockedContacts,
+      actions: [
+        if (_syncing)
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
             ),
-        ],
-      ),
+          )
+        else
+          IconButton(
+            tooltip: l10n.refresh,
+            onPressed: () => unawaited(_syncFromServer()),
+            icon: const Icon(Icons.refresh),
+          ),
+      ],
       floatingActionButton: FloatingActionButton(
         onPressed: () => unawaited(_add()),
         tooltip: l10n.addBlockedContact,
@@ -133,30 +130,28 @@ class _BlockedContactsPageState extends ConsumerState<BlockedContactsPage> {
         data: (set) {
           final list = set.toList()..sort();
           if (list.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  l10n.blockedContactsEmpty,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: tg.textSecondary),
-                ),
-              ),
+            return ExpressiveEmptyState(
+              icon: Icons.block_outlined,
+              title: l10n.blockedContactsEmpty,
             );
           }
           return ListView(
+            padding: const EdgeInsets.only(top: 6, bottom: 96),
             children: [
-              if (account != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                  child: Text(account.userId, style: context.appText.helper),
+              if (account != null) ExpressiveSectionLabel(account.userId),
+              ExpressiveEntrance(
+                child: ExpressiveGroup(
+                  dividers: true,
+                  children: [
+                    for (final jid in list)
+                      BanListTile(
+                        jid: jid,
+                        removeTooltip: l10n.unblockContact(jid),
+                        onRemove: () => unawaited(_remove(jid)),
+                      ),
+                  ],
                 ),
-              for (final jid in list)
-                BanListTile(
-                  jid: jid,
-                  removeTooltip: l10n.unblockContact(jid),
-                  onRemove: () => unawaited(_remove(jid)),
-                ),
+              ),
             ],
           );
         },
