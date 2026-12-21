@@ -93,7 +93,9 @@ class SearchResults extends StatelessWidget {
           leading: CircleAvatar(
             backgroundColor: tg.accent.withValues(alpha: 0.18),
             child: Text(
-              hit.chatTitle.isEmpty ? '?' : hit.chatTitle[0].toUpperCase(),
+              hit.chatTitle.isEmpty
+                  ? '?'
+                  : hit.chatTitle.characters.first.toUpperCase(),
               style: TextStyle(color: tg.accent),
             ),
           ),
@@ -190,8 +192,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   }
 
   Future<void> _history() async {
-    final enabled = await appPrefs.rememberSearches();
-    final list = await appPrefs.recentSearches();
+    final (:enabled, queries: list) = await appPrefs.searchHistory();
     if (mounted) {
       setState(() {
         remember = enabled;

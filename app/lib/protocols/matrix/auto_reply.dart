@@ -5,7 +5,7 @@ import 'dart:async';
 
 import 'package:matrix/matrix.dart' as mx;
 
-import 'package:resonchat/domain/account/connection_status.dart';
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/auto_reply.dart';
 import 'package:resonchat/persistence/auto_reply.dart';
 import 'package:resonchat/protocols/matrix/encryption/megolm.dart';

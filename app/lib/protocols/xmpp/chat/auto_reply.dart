@@ -5,7 +5,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
-import 'package:resonchat/domain/account/connection_status.dart';
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/auto_reply.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/persistence/database.dart';

@@ -252,6 +252,12 @@ bool isPrivateAndNonAnonymous(Iterable<String> discoFeatures) {
       features.contains('muc_nonanonymous');
 }
 
+/// Publicly listed members-only rooms must not trigger external requests.
+bool privateRoomForPreviews(Iterable<String> features) =>
+    isPrivateAndNonAnonymous(features) &&
+    !features.contains('muc_public') &&
+    !features.contains('muc_open');
+
 /// Conversations `MucOptions.AFFILIATION_RANKS`.
 int affiliationRank(String affiliation) {
   switch (affiliation) {
@@ -557,8 +563,6 @@ class GroupChat {
   /// Group messages use the bare [roomJid] with `type='groupchat'` instead
   /// (XEP-0045). Confusing the two is the classic silent MUC bug.
   String get myAddress => '${roomJid.isEmpty ? '' : '$roomJid/'}$nick';
-
-  bool get isMuc => true;
 
   /// The occupant whose nickname is [nick], or null.
   Occupant? occupant(String nick) {

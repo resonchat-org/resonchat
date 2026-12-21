@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:resonchat/domain/account/account.dart';
-import 'package:resonchat/domain/account/connection_status.dart';
-import 'package:resonchat/domain/account/status_sharing.dart';
 import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';

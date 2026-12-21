@@ -114,9 +114,8 @@ Future<int> expireOldMessagesAcrossAccounts({
   var total = 0;
   for (final session in accountHub.xmppSessions) {
     try {
-      final paths = await session.db.localPathsOlderThan(cutoff);
-      final n = await session.db.expireMessagesOlderThan(cutoff);
-      total += n;
+      final (:count, :paths) = await session.db.expireMessagesOlderThan(cutoff);
+      total += count;
       await mediaStore.deletePaths(paths);
     } catch (e, st) {
       _log.warning('expire for ${session.account.id}: $e\n$st');

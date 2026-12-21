@@ -12,13 +12,15 @@ import 'package:flutter_vodozemac/flutter_vodozemac.dart' as vod;
 import 'package:http/http.dart' as http;
 import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart' as mx;
+import 'package:vodozemac/vodozemac.dart' as crypto;
 
-import 'package:resonchat/domain/account/connection_status.dart';
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/visibility.dart';
 import 'package:resonchat/domain/messaging/auto_reply.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/migration/migration.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/auto_reply.dart';
 import 'package:resonchat/persistence/database.dart';
@@ -36,6 +38,7 @@ class _Server extends mx.FakeMatrixApi {
   Map<String, dynamic>? encrypted;
   Completer<void>? autoReplySent;
   final readMarkers = <Map<String, dynamic>>[];
+  bool rejectMarker = false;
   int typingRequests = 0;
   String deviceName = 'Desktop';
   String? updatedDevice;
@@ -71,6 +74,9 @@ class _Server extends mx.FakeMatrixApi {
       return http.Response(jsonEncode(ignored), 200);
     }
     if (request.url.path.endsWith('/read_markers')) {
+      if (rejectMarker) {
+        return http.Response('{"errcode":"M_FORBIDDEN","error":"test"}', 403);
+      }
       readMarkers.add(jsonDecode(request.body) as Map<String, dynamic>);
       return http.Response('{}', 200);
     }
@@ -201,6 +207,38 @@ void main() {
       final room = session.client.rooms.firstWhere(
         (r) => r.encrypted && r.membership == mx.Membership.join,
       );
+      final group = crypto.GroupSession();
+      final exported = [
+        {
+          'algorithm': 'm.megolm.v1.aes-sha2',
+          'room_id': room.id,
+          'session_id': group.sessionId,
+          'session_key': group.toInbound().exportAtFirstKnownIndex(),
+          'sender_key': crypto.Account().identityKeys.curve25519.toBase64(),
+          'forwarding_curve25519_key_chain': <String>[],
+        },
+      ];
+      final encrypted = group.encrypt('imported history');
+      expect(
+        await importMegolm(
+          session.client,
+          () => Stream.fromIterable(exported.cast<Map<String, dynamic>>()),
+        ),
+        1,
+      );
+      expect(
+        await importMegolm(
+          session.client,
+          () => Stream.fromIterable(exported.cast<Map<String, dynamic>>()),
+        ),
+        0,
+      );
+      final key = await session.client.encryption!.keyManager
+          .loadInboundGroupSession(room.id, group.sessionId);
+      expect(
+        key!.inboundGroupSession!.decrypt(encrypted).plaintext,
+        'imported history',
+      );
       final server = session.network as _Server;
       final container = ProviderContainer();
       try {
@@ -236,6 +274,9 @@ void main() {
       expect(server.typingRequests, 0);
       final event = latest.lastEvent!;
       final visible = matrixMessage(event, event, '');
+      server.rejectMarker = true;
+      await expectLater(messaging.markRead(visible), throwsA(anything));
+      server.rejectMarker = false;
       await messaging.markRead(visible);
       await messaging.markRead(visible);
       final marker = server.readMarkers.single;

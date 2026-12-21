@@ -770,7 +770,11 @@ VCardPhoto? _photo(XmlElement? el) {
   if (binval == null) return null;
   // Whitespace is transport detail inside base64, and clients that wrap it
   // break it across lines.
-  final compact = _ownText(binval).replaceAll(_base64Whitespace, '');
+  return decodeVCardPhoto(_ownText(binval));
+}
+
+VCardPhoto? decodeVCardPhoto(String encoded) {
+  final compact = encoded.replaceAll(_base64Whitespace, '');
   if (compact.isEmpty || compact.length > maxVCardPhotoBase64) return null;
   final Uint8List bytes;
   try {
@@ -778,8 +782,8 @@ VCardPhoto? _photo(XmlElement? el) {
   } catch (_) {
     return null;
   }
-  if (bytes.isEmpty) return null;
-  final mimeType = _sniffImageType(bytes);
+  if (bytes.isEmpty || bytes.length > maxVCardPhotoBytes) return null;
+  final mimeType = sniffImageType(bytes);
   if (mimeType == null) return null;
   return VCardPhoto(bytes: bytes, mimeType: mimeType);
 }
@@ -788,15 +792,7 @@ final RegExp _base64Whitespace = RegExp(r'\s');
 
 /// The image type of [bytes], or null when it is not an image.
 ///
-/// Duplicated from `sniffMimeType` in `avatar.dart` on purpose: sharing it
-/// would mean the value layer importing a module that imports the database,
-/// and a business card should not be able to reach the schema. When a third
-/// caller needs it, the answer is a shared `lib/protocols/xmpp/media/image.dart`, not a third
-/// copy.
-///
-/// Sniffed rather than declared, for the reason on [VCardPhoto.mimeType]: the
-/// bytes are what get decoded, so the bytes are what decide.
-String? _sniffImageType(List<int> bytes) {
+String? sniffImageType(List<int> bytes) {
   if (bytes.length >= 3 &&
       bytes[0] == 0x89 &&
       bytes[1] == 0x50 &&

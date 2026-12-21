@@ -24,7 +24,8 @@ class QuietHours {
   bool contains(DateTime local) {
     if (!enabled) return false;
     if (startMinutes == endMinutes) return false;
-    final m = local.toLocal().hour * 60 + local.toLocal().minute;
+    final time = local.toLocal();
+    final m = time.hour * 60 + time.minute;
     if (startMinutes < endMinutes) {
       return m >= startMinutes && m < endMinutes;
     }
@@ -50,22 +51,26 @@ class QuietHours {
 }
 
 Future<QuietHours> loadQuietHours([PrefsDatabase? prefs]) async {
-  final db = prefs ?? appPrefs;
   try {
-    final enabled = await db.getString('pref_quiet_hours_enabled') == '1';
-    final start = int.tryParse(
-      await db.getString('pref_quiet_hours_start') ?? '',
-    );
-    final end = int.tryParse(await db.getString('pref_quiet_hours_end') ?? '');
-    return QuietHours(
-      enabled: enabled,
-      startMinutes: (start != null && start >= 0 && start < 24 * 60)
-          ? start
-          : kDefaultQuietStartMinutes,
-      endMinutes: (end != null && end >= 0 && end < 24 * 60)
-          ? end
-          : kDefaultQuietEndMinutes,
-    );
+    final db = prefs ?? appPrefs;
+    return await db.transaction(() async {
+      final enabled = await db.getString('pref_quiet_hours_enabled') == '1';
+      final start = int.tryParse(
+        await db.getString('pref_quiet_hours_start') ?? '',
+      );
+      final end = int.tryParse(
+        await db.getString('pref_quiet_hours_end') ?? '',
+      );
+      return QuietHours(
+        enabled: enabled,
+        startMinutes: (start != null && start >= 0 && start < 24 * 60)
+            ? start
+            : kDefaultQuietStartMinutes,
+        endMinutes: (end != null && end >= 0 && end < 24 * 60)
+            ? end
+            : kDefaultQuietEndMinutes,
+      );
+    });
   } catch (_) {
     return const QuietHours();
   }
@@ -73,16 +78,12 @@ Future<QuietHours> loadQuietHours([PrefsDatabase? prefs]) async {
 
 Future<void> saveQuietHours(QuietHours value, {PrefsDatabase? prefs}) async {
   final db = prefs ?? appPrefs;
-  await db.setString('pref_quiet_hours_enabled', value.enabled ? '1' : '0');
-  await db.setString('pref_quiet_hours_start', '${value.startMinutes}');
-  await db.setString('pref_quiet_hours_end', '${value.endMinutes}');
+  await db.transaction(() async {
+    await db.setString('pref_quiet_hours_enabled', value.enabled ? '1' : '0');
+    await db.setString('pref_quiet_hours_start', '${value.startMinutes}');
+    await db.setString('pref_quiet_hours_end', '${value.endMinutes}');
+  });
 }
 
-Future<bool> isQuietHoursActive([DateTime? now]) async {
-  try {
-    final quiet = await loadQuietHours();
-    return quiet.contains(now ?? DateTime.now());
-  } catch (_) {
-    return false;
-  }
-}
+Future<bool> isQuietHoursActive([DateTime? now]) async =>
+    (await loadQuietHours()).contains(now ?? DateTime.now());

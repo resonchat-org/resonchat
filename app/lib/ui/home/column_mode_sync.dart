@@ -19,10 +19,12 @@ class ColumnModeSync extends ConsumerStatefulWidget {
     super.key,
     required this.navigatorKey,
     required this.child,
+    this.suspended = false,
   });
 
   final GlobalKey<NavigatorState> navigatorKey;
   final Widget child;
+  final bool suspended;
 
   @override
   ConsumerState<ColumnModeSync> createState() => _ColumnModeSyncState();
@@ -34,6 +36,9 @@ class _ColumnModeSyncState extends ConsumerState<ColumnModeSync> {
   @override
   Widget build(BuildContext context) {
     final wide = isColumnMode(context);
+    // A popUntil or a stacked chat push would dismiss or cover an open
+    // window. Reconcile the last applied width when the window closes.
+    if (widget.suspended) return widget.child;
     if (_wasWide != wide) {
       final previous = _wasWide;
       _wasWide = wide;

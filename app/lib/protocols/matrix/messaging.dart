@@ -69,6 +69,7 @@ class MatrixMessaging implements MessagingService {
       await current.setReadMarker(marker, mRead: marker);
     } catch (_) {
       if (_readMarker == marker) _readMarker = null;
+      rethrow;
     }
   }
 

@@ -150,8 +150,8 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
       if (e != null && e.status == EventStatus.error) await e.cancelSend();
       return;
     }
-    final n = await _db.discardFailed(int.parse(m.id), conversationId);
-    if (n == 1) await mediaStore.deletePath(m.localPath);
+    final result = await _db.discardFailed(int.parse(m.id), conversationId);
+    await mediaStore.deletePaths(result.paths);
   }
 
   Future<String?> loadDraft() => _db.draft(conversationId);
@@ -213,7 +213,16 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
   }) async {
     if (state.sending) return const ChatSendResult();
     _set((s) => s.copyWith(sending: true));
+    var released = false;
+    void releaseComposer() {
+      if (released) return;
+      released = true;
+      _set((s) => s.copyWith(sending: false));
+    }
+
     try {
+      final recipient = state.mucPmNick;
+      final messaging = _messaging(confirm);
       if (await _shouldQueue()) {
         await outbox.enqueue(
           conversationId,
@@ -222,19 +231,18 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
           thread: threadId,
           parent: threadParent,
           reply: reply,
-          pm: state.mucPmNick,
+          pm: recipient,
         );
         unawaited(_db.clearSentDraft(conversationId, draft));
         return const ChatSendResult(queued: true);
       }
       if (_disposed) return const ChatSendResult();
-      final MessagingService messaging = _messaging(confirm);
       unawaited(publishComposerChatState(composerEmpty: true));
       final result = await messaging.sendText(
         text,
         l10n: l10n,
         reply: reply,
-        onQueued: () => _set((s) => s.copyWith(sending: false)),
+        onQueued: releaseComposer,
         threadId: threadId,
         threadParent: threadParent,
       );
@@ -242,8 +250,13 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
         unawaited(_db.clearSentDraft(conversationId, draft));
       }
       return result;
+    } catch (_) {
+      return ChatSendResult(
+        queued: released,
+        failureReason: l10n.notConnectedTryAgain,
+      );
     } finally {
-      _set((s) => s.copyWith(sending: false));
+      releaseComposer();
     }
   }
 
@@ -286,6 +299,8 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
     _set((s) => s.copyWith(sending: true));
     final key = arg;
     try {
+      final recipient = state.mucPmNick;
+      final messaging = _messaging(confirm);
       if (await _shouldQueue()) {
         await outbox.enqueue(
           conversationId,
@@ -294,12 +309,12 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
           thread: threadId,
           bytes: bytes,
           mime: mimeOverride,
-          pm: state.mucPmNick,
+          pm: recipient,
         );
         return const ChatAttachResult(queued: true);
       }
       if (_disposed) return const ChatAttachResult();
-      return await _messaging(confirm).sendAttachmentBytes(
+      return await messaging.sendAttachmentBytes(
         bytes,
         fileName: fileName,
         l10n: l10n,
@@ -311,6 +326,8 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
               total == 0 ? null : FileUploadProgress(sent: sent, total: total);
         },
       );
+    } catch (_) {
+      return ChatAttachResult(failureReason: l10n.notConnectedTryAgain);
     } finally {
       _set((s) => s.copyWith(sending: false));
     }
@@ -337,6 +354,8 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
     if (state.sending) return const ChatAttachResult();
     _set((s) => s.copyWith(sending: true));
     try {
+      final recipient = state.mucPmNick;
+      final messaging = _messaging(confirm);
       if (await _shouldQueue()) {
         final file = await _db.stickerById(sticker.id);
         if (_disposed || file == null) return const ChatAttachResult();
@@ -347,13 +366,18 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
           thread: threadId,
           bytes: sticker.image,
           mime: file.mime,
-          pm: state.mucPmNick,
+          pm: recipient,
         );
         return const ChatAttachResult(queued: true);
       }
       if (_disposed) return const ChatAttachResult();
-      return await _messaging(confirm)
-          .sendSticker(sticker, threadId: threadId, l10n: l10n);
+      return await messaging.sendSticker(
+        sticker,
+        threadId: threadId,
+        l10n: l10n,
+      );
+    } catch (_) {
+      return ChatAttachResult(failureReason: l10n.notConnectedTryAgain);
     } finally {
       _set((s) => s.copyWith(sending: false));
     }
@@ -371,7 +395,8 @@ class ChatViewModel extends AutoDisposeFamilyNotifier<ChatUiState, String> {
     String targetId,
     String body, {
     required AppLocalizations l10n,
-  }) => _messaging().submitCorrection(targetId, body, l10n: l10n);
+    required ChatTrackConfirm confirm,
+  }) => _messaging(confirm).submitCorrection(targetId, body, l10n: l10n);
 
   Future<ChatDeleteResult> deleteMineByIds(List<String> ids) async {
     final messaging = _messaging();

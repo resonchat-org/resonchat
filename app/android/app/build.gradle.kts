@@ -24,6 +24,7 @@ android {
     ndkVersion = flutter.ndkVersion
 
     buildFeatures {
+        buildConfig = true
         aidl = true
     }
 

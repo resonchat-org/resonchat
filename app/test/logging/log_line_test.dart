@@ -83,4 +83,18 @@ void main() {
       expect(redactLogLine(''), '');
     });
   });
+
+  test('suppress call secrets in diagnostic output', () {
+    for (final line in [
+      '<services xmlns="urn:xmpp:extdisco:2">',
+      'candidate:1 1 udp',
+      'a=ice-pwd:x',
+      'm.call.answer',
+      'io.element.call.encryption_keys',
+      'openid_token',
+      'livekit',
+    ]) {
+      expect(sensitiveCallData(line), isTrue);
+    }
+  });
 }

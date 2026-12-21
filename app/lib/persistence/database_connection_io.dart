@@ -14,11 +14,12 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart' show Database, sqlite3;
 
+import 'package:resonchat/persistence/constants.dart';
 import 'package:resonchat/persistence/sqlite_guard.dart';
 
 /// Shared preferences DB (`resonchat.sqlite3`). Not an account store.
 Future<QueryExecutor> openPrefsDatabaseConnection() =>
-    _openFile('resonchat.sqlite3');
+    _openFile('$prefsDatabaseName.sqlite3');
 
 /// Per-account DB (`resonchat_<accountId>.sqlite3`). [accountId] is required.
 Future<QueryExecutor> openAccountDatabaseConnection(String accountId) {
@@ -26,7 +27,7 @@ Future<QueryExecutor> openAccountDatabaseConnection(String accountId) {
   if (id.isEmpty) {
     throw ArgumentError.value(accountId, 'accountId', 'must be non-empty');
   }
-  return _openFile('resonchat_$id.sqlite3');
+  return _openFile('$accountDatabasePrefix$id.sqlite3');
 }
 
 /// Unlocks [db] with [passphrase] and proves that it worked.

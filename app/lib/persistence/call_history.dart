@@ -42,7 +42,10 @@ class CallHistoryEntry {
     final entries = <CallHistoryEntry>[];
     for (final item in decoded) {
       if (item case {'id': String id, 'at': int at, 'in': bool incoming}) {
-        if (at.abs() > 8640000000000000) continue;
+        if (id.isEmpty || at < -8640000000000000 || at > 8640000000000000) {
+          continue;
+        }
+        final duration = item['duration'];
         entries.add(
           CallHistoryEntry(
             id: id,
@@ -52,7 +55,7 @@ class CallHistoryEntry {
             reason: CallEndReason.values
                 .where((r) => r.name == item['reason'])
                 .firstOrNull,
-            duration: item['duration'] is int ? item['duration'] : null,
+            duration: duration is int && duration >= 0 ? duration : null,
           ),
         );
       }
@@ -66,6 +69,8 @@ extension CallHistory on AppDatabase {
       watchMetaValue('calls:$room').map(CallHistoryEntry.decode);
 
   Future<void> recordCall(CallSession call) => transaction(() async {
+    final ended = call.endedAt;
+    if (ended == null) return;
     final key = 'calls:${call.room}';
     final entries = CallHistoryEntry.decode(await metaValue(key))
       ..removeWhere((entry) => entry.id == call.id);
@@ -79,9 +84,13 @@ extension CallHistory on AppDatabase {
         reason: call.reason,
         duration: connected == null
             ? null
-            : call.endedAt!.difference(connected).inSeconds,
+            : ended.isBefore(connected)
+            ? 0
+            : ended.difference(connected).inSeconds,
       ),
     );
-    await setMetaValue(key, jsonEncode(entries.reversed.take(100).toList()));
+    // Completion order can differ from start order.
+    entries.sort((a, b) => b.date.compareTo(a.date));
+    await setMetaValue(key, jsonEncode(entries.take(100).toList()));
   });
 }

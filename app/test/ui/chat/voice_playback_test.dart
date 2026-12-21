@@ -98,6 +98,27 @@ Widget wrap(Widget child, VoicePlaybackController controller) => ProviderScope(
 );
 
 void main() {
+  test(
+    'identical message IDs in different chats play distinct clips',
+    () async {
+      final backend = FakeVoiceBackend();
+      final controller = VoicePlaybackController(backend: backend);
+      addTearDown(controller.dispose);
+      for (final key in ['one', 'two']) {
+        await controller.toggle(
+          id: '1',
+          chatKey: key,
+          title: key,
+          loadSource: () async =>
+              VoiceSource.bytes(Uint8List.fromList(key.codeUnits)),
+        );
+      }
+      expect(controller.state.matches('one', '1'), isFalse);
+      expect(controller.state.matches('two', '1'), isTrue);
+      expect(backend.lastSource!.bytes, 'two'.codeUnits);
+    },
+  );
+
   test('waveform is deterministic, bounded and seed-dependent', () {
     final a = voiceWaveform('message-1');
     final b = voiceWaveform('message-1');
@@ -221,6 +242,29 @@ void main() {
       controller.dispose();
     },
   );
+
+  test('closing while the source is loading prevents late playback', () async {
+    final backend = FakeVoiceBackend();
+    final controller = VoicePlaybackController(backend: backend);
+    addTearDown(controller.dispose);
+    final started = Completer<void>();
+    final source = Completer<VoiceSource>();
+    final pending = controller.toggle(
+      id: '1',
+      chatKey: 'chat',
+      title: 'test',
+      loadSource: () {
+        started.complete();
+        return source.future;
+      },
+    );
+    await started.future;
+    await controller.close();
+    source.complete(VoiceSource.bytes(Uint8List(1)));
+    await pending;
+    expect(backend.calls, isNot(contains('play')));
+    expect(controller.state.active, isFalse);
+  });
 
   test('a load failure clears the active clip and keeps the error', () async {
     final backend = FakeVoiceBackend();

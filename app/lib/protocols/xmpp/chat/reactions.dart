@@ -22,8 +22,6 @@ import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 
-export 'package:resonchat/domain/messaging/reactions.dart';
-
 /// Reaction chips for [targetId], ready to hand to a bubble.
 Future<List<ReactionGroup>> reactionsFor(
   AppDatabase db,

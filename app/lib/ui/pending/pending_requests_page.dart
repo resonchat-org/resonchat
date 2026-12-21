@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/matrix/contacts.dart';
 import 'package:resonchat/state/matrix/pending.dart';
 import 'package:resonchat/state/pending.dart';
@@ -134,10 +135,13 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
                   IconButton(
                     tooltip: l10n.decline,
                     icon: const Icon(Icons.close),
-                    onPressed: () => row.session.db.resolveMessageRequest(
-                      row.chat.jid,
-                      accept: false,
-                    ),
+                    onPressed: () async {
+                      final paths = await row.session.db.resolveMessageRequest(
+                        row.chat.jid,
+                        accept: false,
+                      );
+                      await mediaStore.deletePaths(paths);
+                    },
                   ),
                   IconButton(
                     tooltip: l10n.accept,

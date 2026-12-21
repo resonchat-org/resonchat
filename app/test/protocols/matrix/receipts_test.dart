@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/account/session.dart';
-import 'package:resonchat/domain/account/status_sharing.dart';
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/visibility.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/database.dart';

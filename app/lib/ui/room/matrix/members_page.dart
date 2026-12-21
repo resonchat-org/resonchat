@@ -27,7 +27,14 @@ class _MatrixMembersState extends State<MatrixMembers> {
     if (widget.room.canInvite || widget.room.canKick) mx.Membership.knock,
     if (widget.room.canBan) mx.Membership.ban,
   ];
+  // requestParticipants loads stored users into room state before its
+  // network request completes. Show those users even if the request fails.
   late final _load = widget.room.requestParticipants(filter, true, true, true);
+  late final _states = widget.session.client.onRoomState.stream.where(
+    (event) =>
+        event.roomId == widget.room.id &&
+        event.state.type == mx.EventTypes.RoomMember,
+  );
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -36,41 +43,44 @@ class _MatrixMembersState extends State<MatrixMembers> {
       body: FutureBuilder(
         future: _load,
         builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Center(child: Text(l10n.matrixActionFailed));
-          }
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          return Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: SearchBar(
-                  leading: const Icon(Icons.search),
-                  onChanged: (text) =>
-                      setState(() => query = text.trim().toLowerCase()),
-                ),
-              ),
-              Expanded(
-                child: StreamBuilder(
-                  stream: widget.session.roomChanges,
-                  builder: (context, _) {
-                    final users = widget.room
-                        .getParticipants(filter)
-                        .where(
-                          (u) =>
-                              u.id.toLowerCase().contains(query) ||
-                              u.calcDisplayname().toLowerCase().contains(query),
-                        )
-                        .toList();
-                    return ListView.builder(
+          return StreamBuilder<void>(
+            stream: snapshot.connectionState == ConnectionState.done
+                ? widget.session.roomChanges
+                : _states,
+            builder: (context, _) {
+              final participants = widget.room.getParticipants(filter);
+              if (!snapshot.hasData && participants.isEmpty) {
+                return Center(
+                  child: snapshot.hasError
+                      ? Text(l10n.matrixActionFailed)
+                      : const CircularProgressIndicator(),
+                );
+              }
+              final users = participants
+                  .where(
+                    (u) =>
+                        u.id.toLowerCase().contains(query) ||
+                        u.calcDisplayname().toLowerCase().contains(query),
+                  )
+                  .toList();
+              return Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: SearchBar(
+                      leading: const Icon(Icons.search),
+                      onChanged: (text) =>
+                          setState(() => query = text.trim().toLowerCase()),
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView.builder(
                       itemCount: users.length,
                       itemBuilder: (context, index) {
                         final member = users[index];
                         return ListTile(
                           leading: MatrixAvatar(
-                            widget.session.client,
+                            widget.session,
                             member.avatarUrl,
                           ),
                           title: Text(member.calcDisplayname()),
@@ -98,11 +108,11 @@ class _MatrixMembersState extends State<MatrixMembers> {
                                 },
                         );
                       },
-                    );
-                  },
-                ),
-              ),
-            ],
+                    ),
+                  ),
+                ],
+              );
+            },
           );
         },
       ),

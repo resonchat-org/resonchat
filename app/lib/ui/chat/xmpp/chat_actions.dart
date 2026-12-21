@@ -17,6 +17,7 @@ import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/xmpp/chat/forwarding.dart';
 import 'package:resonchat/protocols/xmpp/chat/threads.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
@@ -275,7 +276,8 @@ class XmppChatActions {
   Future<bool> destroyRoom(String roomJid) async {
     final ok = await _xmpp.destroyRoom(roomJid);
     if (!ok) return false;
-    await _db.deleteChat(roomJid);
+    final result = await _db.deleteChat(roomJid);
+    await mediaStore.deletePaths(result.paths);
     return true;
   }
 

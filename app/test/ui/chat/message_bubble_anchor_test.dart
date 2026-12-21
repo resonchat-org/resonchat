@@ -56,6 +56,55 @@ Widget app() => MaterialApp(
 );
 
 void main() {
+  testWidgets(
+    'group avatar aligns with the nickname and merged rows keep the gutter',
+    (tester) async {
+      const avatar = ValueKey('avatar');
+      const text = 'First line\nSecond line\nThird line';
+      final time = DateTime(2026, 10, 24);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppThemeTokens.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Column(
+              children: [
+                MessageBubble(
+                  text: text,
+                  time: time,
+                  side: BubbleSide.incoming,
+                  mine: false,
+                  senderName: 'Alice',
+                  leadingAvatar: const SizedBox.square(
+                    key: avatar,
+                    dimension: 36,
+                  ),
+                  reserveAvatarGutter: true,
+                ),
+                MessageBubble(
+                  text: 'Next',
+                  time: time,
+                  side: BubbleSide.incoming,
+                  mine: false,
+                  reserveAvatarGutter: true,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester.getTopLeft(find.byKey(avatar)).dy,
+        tester.getTopLeft(find.text('Alice')).dy,
+      );
+      expect(
+        tester.getTopLeft(find.text(text)).dx,
+        tester.getTopLeft(find.text('Next')).dx,
+      );
+    },
+  );
+
   testWidgets('the menu opens beside the bubble, not mid-pane', (tester) async {
     tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1;

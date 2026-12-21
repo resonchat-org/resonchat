@@ -90,5 +90,7 @@ abstract interface class Timeline {
   Future<bool> olderHistoryExhausted();
   Future<void> setOlderHistoryExhausted(bool exhausted);
   Future<void> download(ChatMessage message, {int? maxBytes});
-  Future<bool> allowAutoDownload(ChatMessage message, int maxBytes);
+
+  /// Applies to both remote attachments and external map tiles.
+  Future<bool> allowsAutomaticPreviews(ChatMessage message);
 }

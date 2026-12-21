@@ -15,6 +15,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'package:resonchat/persistence/encrypted_stream.dart';
 import 'package:resonchat/platform/save_destination.dart';
 
 /// Disk-backed media cache for native platforms.
@@ -47,7 +48,88 @@ class MediaStore {
     }
   }
 
+  Future<SecretKey> _fileKey(String name, Uint8List salt) async => Hkdf(
+    hmac: Hmac.sha256(),
+    outputLength: 32,
+  ).deriveKey(secretKey: await _secret(), nonce: salt, info: utf8.encode(name));
+
+  Future<String> writeStream(
+    Stream<Uint8List> input,
+    String preferredName,
+  ) async {
+    final dir = await _mediaDir();
+    final salt = Uint8List.fromList(SecretKeyData.random(length: 16).bytes);
+    final name = 'rc2_${base64UrlEncode(salt)}_${_safeName(preferredName)}';
+    final file = File(p.join(dir.path, name));
+    final key = await _fileKey(name, salt);
+    final sink = await file.open(mode: FileMode.write);
+    try {
+      try {
+        await sink.writeFrom(salt);
+        final blocks = sealBlocks(splitBlocks(input), key, utf8.encode(name));
+        await for (final block in blocks) {
+          await sink.writeFrom(block);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      return file.path;
+    } catch (_) {
+      await deletePath(file.path);
+      rethrow;
+    }
+  }
+
+  Stream<Uint8List> openRead(String path) async* {
+    final root = await _mediaDir();
+    if (p.dirname(p.normalize(path)) != root.path ||
+        await FileSystemEntity.isLink(path)) {
+      throw const FormatException('Invalid cache path');
+    }
+    final name = p.basename(path);
+    final file = File(path);
+    final input = file.openRead().map(
+      (b) => b is Uint8List ? b : Uint8List.fromList(b),
+    );
+    if (name.startsWith('rc2_')) {
+      final reader = ByteReader(input);
+      try {
+        final salt = await reader.read(16);
+        yield* openBlocks(
+          reader,
+          await _fileKey(name, salt),
+          utf8.encode(name),
+        );
+      } finally {
+        await reader.cancel();
+      }
+    } else if (name.startsWith('rc1_')) {
+      // Legacy files have a single trailing tag. Only feed this stream into
+      // a destination that discards incomplete writes on authentication error.
+      final reader = ByteReader(input);
+      try {
+        final nonce = await reader.read(12);
+        yield* decryptGcmStream(
+          reader.remaining(),
+          await _secret(),
+          nonce,
+          utf8.encode(name),
+        );
+      } finally {
+        await reader.cancel();
+      }
+    } else if (RegExp(r'^\d+_').hasMatch(name)) {
+      yield* input;
+    } else {
+      throw const FormatException('Unknown cache file');
+    }
+  }
+
   Future<String> writeBytes(Uint8List bytes, String preferredName) async {
+    if (bytes.length > streamBlockSize) {
+      return writeStream(Stream.value(bytes), preferredName);
+    }
     final dir = await _mediaDir();
     final name =
         'rc1_${DateTime.now().microsecondsSinceEpoch}_${_safeName(preferredName)}';
@@ -62,8 +144,8 @@ class MediaStore {
   }
 
   Future<String> copyLocal(String sourcePath, {String? preferredName}) async =>
-      writeBytes(
-        await File(sourcePath).readAsBytes(),
+      writeStream(
+        File(sourcePath).openRead().map((b) => Uint8List.fromList(b)),
         preferredName ?? p.basename(sourcePath),
       );
 
@@ -76,6 +158,19 @@ class MediaStore {
       return null;
     }
     final name = p.basename(path);
+    if (name.startsWith('rc2_')) {
+      try {
+        final bytes = BytesBuilder(copy: false);
+        await for (final block in openRead(path)) {
+          bytes.add(block);
+        }
+        return bytes.takeBytes();
+      } on SecretBoxAuthenticationError {
+        return null;
+      } on FormatException {
+        return null;
+      }
+    }
     final data = await f.readAsBytes();
     // Existing cache entries used a numeric timestamp prefix.
     if (!name.startsWith('rc1_')) {

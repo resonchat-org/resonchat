@@ -163,9 +163,17 @@ class OutboxBanner extends StatelessWidget {
     return StreamBuilder<String?>(
       stream: local.db.watchMetaValue(Outbox.key(local.id)),
       builder: (ctx, snapshot) {
-        final entries = Outbox.decode(snapshot.data);
-        if (entries.isEmpty) return const SizedBox.shrink();
         final l = ctx.l10n;
+        final List<Map<String, dynamic>> entries;
+        try {
+          entries = Outbox.decode(snapshot.data);
+        } on FormatException {
+          return ListTile(
+            leading: const Icon(Icons.error_outline),
+            title: Text(l.outboxLabel),
+          );
+        }
+        if (entries.isEmpty) return const SizedBox.shrink();
         return ListTile(
           dense: true,
           leading: const Icon(Icons.outbox_outlined),
@@ -193,7 +201,7 @@ class OutboxBanner extends StatelessWidget {
                       maxLines: 4,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    subtitle: Text(e['track'] ?? 'Matrix'),
+                    subtitle: Text(e['track']?.toString() ?? 'Matrix'),
                   ),
               ],
             ),

@@ -8,11 +8,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/accounts/account_tile.dart';
 import 'package:resonchat/ui/expressive.dart';
-import 'package:resonchat/ui/settings/matrix/account_settings_page.dart';
+import 'package:resonchat/ui/home/shell_actions.dart';
 import 'package:resonchat/ui/theme.dart';
 
 class ManageAccountsPage extends ConsumerWidget {
@@ -40,7 +39,7 @@ class ManageAccountsPage extends ConsumerWidget {
               IconButton(
                 tooltip: l10n.settings,
                 icon: const Icon(Icons.settings_outlined),
-                onPressed: () => Navigator.of(context).pushNamed('/settings'),
+                onPressed: () => openSettings(Navigator.of(context)),
               ),
             ]
           : null,
@@ -82,10 +81,6 @@ class ManageAccountsPage extends ConsumerWidget {
               index: 1,
               child: ExpressiveGroup(
                 children: [
-                  for (final account in accounts)
-                    if (hub.session(account.id)
-                        case final MatrixSession session)
-                      MatrixSettingsTile(session, showAccount: true),
                   ListTile(
                     leading: Icon(Icons.settings, color: tg.accent),
                     title: Text(l10n.settings),
@@ -93,7 +88,7 @@ class ManageAccountsPage extends ConsumerWidget {
                       Icons.chevron_right,
                       color: tg.textSecondary,
                     ),
-                    onTap: () => Navigator.of(context).pushNamed('/settings'),
+                    onTap: () => openSettings(Navigator.of(context)),
                   ),
                 ],
               ),

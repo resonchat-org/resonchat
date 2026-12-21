@@ -22,8 +22,6 @@ class ThreadData implements StanzaHandlerExtension {
 
   /// Parent thread id when forking, else empty.
   final String parent;
-
-  bool get hasParent => parent.isNotEmpty;
 }
 
 /// Builds a RFC 6121 `<thread/>` element.

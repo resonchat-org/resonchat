@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
-import 'package:resonchat/domain/account/connection_status.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/protocols/matrix/session.dart';

@@ -46,6 +46,7 @@ class VoiceMessageTile extends ConsumerStatefulWidget {
 
 class _VoiceMessageTileState extends ConsumerState<VoiceMessageTile> {
   Duration? _localDuration;
+  int _generation = 0;
 
   ChatMessage get message => widget.message;
   String get chatKey => widget.chatKey;
@@ -60,23 +61,29 @@ class _VoiceMessageTileState extends ConsumerState<VoiceMessageTile> {
   @override
   void didUpdateWidget(covariant VoiceMessageTile oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.message.localPath != message.localPath) {
+    if (oldWidget.chatKey != chatKey ||
+        oldWidget.message.id != message.id ||
+        oldWidget.message.mediaMime != message.mediaMime ||
+        oldWidget.message.localPath != message.localPath) {
+      _generation++;
+      _localDuration = null;
       unawaited(_loadLocalDuration());
     }
   }
 
   Future<void> _loadLocalDuration() async {
+    final generation = _generation;
     final path = message.localPath;
     if (!mediaStore.existsSync(path)) return;
     final bytes = await mediaStore.readBytes(path);
-    if (bytes == null || !mounted) return;
+    if (bytes == null || !mounted || generation != _generation) return;
     final duration = parseAudioDuration(bytes, mime: message.mediaMime);
     if (duration != null && mounted) {
       setState(() => _localDuration = duration);
     }
   }
 
-  Future<VoiceSource> _defaultSource() async {
+  static Future<VoiceSource> _defaultSource(ChatMessage message) async {
     final bytes = await mediaStore.readBytes(message.localPath);
     if (bytes == null || bytes.isEmpty) {
       throw StateError('voice file unavailable');
@@ -95,7 +102,7 @@ class _VoiceMessageTileState extends ConsumerState<VoiceMessageTile> {
     return Consumer(
       builder: (context, ref, _) {
         final state = ref.watch(voicePlaybackControllerProvider).state;
-        final active = state.activeId == message.id;
+        final active = state.matches(chatKey, message.id);
         final playing = active && state.playing;
         final loading = active && state.loading;
         final duration = active ? state.duration : Duration.zero;
@@ -107,15 +114,20 @@ class _VoiceMessageTileState extends ConsumerState<VoiceMessageTile> {
         final error = active ? state.error : null;
 
         Future<void> toggle() async {
+          final clip = message;
+          final loader = sourceLoader;
+          final generation = _generation;
           await controller.toggle(
             id: message.id,
             chatKey: chatKey,
             title: l10n.voiceMessage,
             loadSource: () async {
-              final source = await (sourceLoader ?? _defaultSource)();
-              if (_localDuration == null && source.bytes != null) {
+              final source = await (loader?.call() ?? _defaultSource(clip));
+              if (mounted &&
+                  generation == _generation &&
+                  _localDuration == null) {
                 final parsed = parseAudioDuration(
-                  source.bytes!,
+                  source.bytes,
                   mime: source.mime,
                 );
                 if (parsed != null && mounted) {

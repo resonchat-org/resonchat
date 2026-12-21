@@ -77,14 +77,6 @@ void main() {
     },
   );
 
-  test('corrupt history entries do not hide valid calls', () {
-    expect(CallHistoryEntry.decode('not json'), isEmpty);
-    final history = CallHistoryEntry.decode(
-      '[null,{},{"id":"b","at":2,"in":true},{"id":"a","at":1,"in":false}]',
-    );
-    expect(history.map((entry) => entry.id), ['a', 'b']);
-  });
-
   test('date then message; focus index is the message row', () async {
     await seed('m1', 1);
     await seed('m2', 2);

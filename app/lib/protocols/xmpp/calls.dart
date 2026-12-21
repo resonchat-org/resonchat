@@ -8,7 +8,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:synchronized/synchronized.dart';
 
-import 'package:resonchat/domain/account/connection_status.dart' as status;
+import 'package:resonchat/domain/account/account.dart' as status;
 import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/webrtc/media.dart';

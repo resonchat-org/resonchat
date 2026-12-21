@@ -516,14 +516,8 @@ class StickerFormat {
 
 /// Identifies a sticker's bytes from their magic numbers.
 ///
-/// The same move as `sniffMimeType` in avatar.dart, and the same reason: the
-/// declared type is written by whoever published the pack, and believing it lets
-/// a peer choose which decoder gets handed these bytes. It is written out here
-/// rather than imported because avatar.dart reaches the storage layer through
-/// its imports, and a send button should not need a database to know what a PNG
-/// is — and because the answer this file needs is different by policy: a GIF is
-/// reported as `image/gif` *and* animated, so the refusal can name the format
-/// instead of saying we could not read it.
+/// Stickers distinguish animated containers (including APNG) so the UI
+/// can explain why a specific format was rejected.
 StickerFormat sniffStickerFormat(List<int> bytes) {
   if (_startsWith(bytes, const <int>[
     0x89,
@@ -905,7 +899,7 @@ class StickerVerdict {
 /// two can disagree — so the bytes decide. Trusting the declaration instead is
 /// how a peer chooses which decoder gets handed these bytes, and no amount of
 /// validation after the fact repairs that: the hand-off has already happened.
-/// See `sniffMimeType` in avatar.dart for the same rule applied to avatars.
+/// See `sniffImageType` in vcard.dart for the same rule applied to avatars.
 class StickerSafety {
   const StickerSafety._();
 

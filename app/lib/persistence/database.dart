@@ -5,13 +5,16 @@
 //   native → SQLCipher / SQLite file (`database_connection_io.dart`)
 //   web    → sqlite3.wasm over OPFS / IndexedDB (`database_connection_web.dart`)
 
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
+import 'package:resonchat/domain/messaging/sticker.dart';
+import 'package:resonchat/persistence/constants.dart';
 import 'package:resonchat/persistence/database_connection.dart';
-import 'package:resonchat/persistence/schema_version.dart';
 import 'package:resonchat/protocols/xmpp/chat/group_read.dart';
 import 'package:resonchat/protocols/xmpp/chat/peertrans.dart'
     show prefPeertransAdminsOnlyKey;
@@ -19,6 +22,8 @@ import 'package:resonchat/protocols/xmpp/chat/sticker_link.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
 part 'database.g.dart';
+
+typedef MessageDeletion = ({int count, List<String> paths});
 
 /// [Chats.lastActivity] when a conversation has no messages.
 ///
@@ -639,12 +644,27 @@ class Stickers extends Table {
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
+  // The account hub coalesces writes across sessions into a single sweep.
+  void Function()? onCacheWrite;
+
   @override
   int get schemaVersion => accountSchemaVersion;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     beforeOpen: (_) async {
+      await customStatement('''CREATE TABLE IF NOT EXISTS avatar_cache (
+        key TEXT PRIMARY KEY, revision TEXT NOT NULL, bytes BLOB NOT NULL
+      )''');
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS avatar_size ON avatar_cache(length(bytes))',
+      );
+      await customStatement('''CREATE INDEX IF NOT EXISTS matrix_profile_size
+        ON matrix_state(length(CAST(value AS BLOB)))
+        WHERE $matrixProfileFilter''');
+      await customStatement('''CREATE INDEX IF NOT EXISTS matrix_member_size
+        ON matrix_state(length(CAST(value AS BLOB)))
+        WHERE $matrixMemberFilter ''');
       await customStatement(
         'CREATE TABLE IF NOT EXISTS queued_files (conversation TEXT NOT NULL, token TEXT PRIMARY KEY, data BLOB NOT NULL)',
       );
@@ -703,12 +723,17 @@ class AppDatabase extends _$AppDatabase {
         'INSERT INTO queued_files(conversation,token,data) VALUES (?,?,?)',
         [id, token, bytes],
       );
-  Future<Uint8List?> queuedFile(String token) async => (await customSelect(
-    'SELECT data FROM queued_files WHERE token=?',
-    variables: [Variable.withString(token)],
-  ).getSingleOrNull())?.read<Uint8List>('data');
-  Future<void> removeQueuedFile(String token) =>
-      customStatement('DELETE FROM queued_files WHERE token=?', [token]);
+  Future<Uint8List?> queuedFile(String id, String token) async =>
+      (await customSelect(
+        'SELECT data FROM queued_files WHERE conversation=? AND token=?',
+        variables: [Variable.withString(id), Variable.withString(token)],
+      ).getSingleOrNull())?.read<Uint8List>('data');
+
+  Future<void> removeQueuedFile(String id, String token) => customStatement(
+    'DELETE FROM queued_files WHERE conversation=? AND token=?',
+    [id, token],
+  );
+
   Future<void> clearOutbox(String id) async {
     await deleteMetaValue('outbox:$id');
     await customStatement('DELETE FROM queued_files WHERE conversation=?', [
@@ -739,26 +764,14 @@ class AppDatabase extends _$AppDatabase {
   Future<int> updateMessageRow(int id, MessagesCompanion changes) =>
       (update(messages)..where((m) => m.id.equals(id))).write(changes);
 
-  /// True when [chatJid] holds a message addressed by [targetId].
-  Future<bool> messageAddressedBy(String chatJid, String targetId) async {
-    if (targetId.isEmpty) return false;
-    final row =
-        await (select(messages)
-              ..where(
-                (m) =>
-                    m.chatJid.equals(chatJid) &
-                    (m.stanzaId.equals(targetId) |
-                        m.roomStanzaId.equals(targetId)),
-              )
-              ..limit(1))
-            .getSingleOrNull();
-    return row != null;
-  }
+  // Sender-chosen ids alone cannot identify the author of an out-of-order edit.
+  String _pendingKey(String author, String id) => jsonEncode([author, id]);
 
   /// Holds a correction until the original message arrives.
   Future<void> upsertPendingCorrection({
     required String chatJid,
     required String targetId,
+    required String author,
     required String body,
     required String encMode,
     required DateTime correctedAt,
@@ -766,7 +779,7 @@ class AppDatabase extends _$AppDatabase {
     return into(pendingCorrections).insertOnConflictUpdate(
       PendingCorrectionsCompanion.insert(
         chatJid: chatJid,
-        targetId: targetId,
+        targetId: _pendingKey(author, targetId),
         body: body,
         encMode: Value(encMode),
         correctedAt: Value(correctedAt),
@@ -780,17 +793,26 @@ class AppDatabase extends _$AppDatabase {
   /// silently dropped, which leaves a permanently stale message on screen.
   Future<PendingCorrection?> pendingCorrection(
     String chatJid,
-    String targetId,
-  ) =>
+    String targetId, {
+    String author = 'me',
+  }) =>
       (select(pendingCorrections)..where(
-            (p) => p.chatJid.equals(chatJid) & p.targetId.equals(targetId),
+            (p) =>
+                p.chatJid.equals(chatJid) &
+                p.targetId.equals(_pendingKey(author, targetId)),
           ))
           .getSingleOrNull();
 
   /// Drops a held correction, once it has been applied.
-  Future<void> clearPendingCorrection(String chatJid, String targetId) async {
+  Future<void> clearPendingCorrection(
+    String chatJid,
+    String targetId,
+    String author,
+  ) async {
     await (delete(pendingCorrections)..where(
-          (p) => p.chatJid.equals(chatJid) & p.targetId.equals(targetId),
+          (p) =>
+              p.chatJid.equals(chatJid) &
+              p.targetId.equals(_pendingKey(author, targetId)),
         ))
         .go();
   }
@@ -937,13 +959,6 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
-  Stream<List<RosterEntry>> watchRoster() =>
-      (select(rosterEntries)..orderBy([
-            (r) => OrderingTerm.asc(r.name),
-            (r) => OrderingTerm.asc(r.jid),
-          ]))
-          .watch();
-
   /// Records that the server refused the message sent with [stanzaId].
   ///
   /// Returns true when a row was updated, so a caller can tell whether the
@@ -1016,14 +1031,51 @@ class AppDatabase extends _$AppDatabase {
     await (delete(meta)..where((m) => m.key.equals(key))).go();
   }
 
+  Future<({String revision, Uint8List bytes})?> cachedAvatar(String key) async {
+    final row = await customSelect(
+      'SELECT revision, bytes FROM avatar_cache WHERE key=?',
+      variables: [Variable.withString(key)],
+    ).getSingleOrNull();
+    if (row == null) return null;
+    return (
+      revision: row.read<String>('revision'),
+      bytes: row.read<Uint8List>('bytes'),
+    );
+  }
+
+  Future<void> forgetAvatar(String key) =>
+      customStatement('DELETE FROM avatar_cache WHERE key=?', [key]);
+
+  Future<void> storeThumbnail(
+    String key,
+    String revision,
+    Uint8List bytes,
+  ) async {
+    await customStatement(
+      'INSERT OR REPLACE INTO avatar_cache(key,revision,bytes) VALUES (?,?,?)',
+      [key, revision, bytes],
+    );
+    onCacheWrite?.call();
+  }
+
   /// Saved MUC display roster, keyed by lowercased bare room JID.
   static const roomMembersPrefix = 'room_members:';
 
   static String roomMembersKey(String roomJid) =>
       '$roomMembersPrefix${roomJid.trim().toLowerCase()}';
 
-  Future<void> saveRoomMembers(String roomJid, String json) {
-    return setMetaValue(roomMembersKey(roomJid), json);
+  Future<String?> roomDescription(String jid) =>
+      metaValue('room_description:$jid');
+
+  Future<void> saveRoomDescription(String jid, String description) async {
+    if (description.isEmpty) return deleteMetaValue('room_description:$jid');
+    await setMetaValue('room_description:$jid', description);
+    onCacheWrite?.call();
+  }
+
+  Future<void> saveRoomMembers(String roomJid, String json) async {
+    await setMetaValue(roomMembersKey(roomJid), json);
+    onCacheWrite?.call();
   }
 
   /// Lowercased bare room JID → encoded occupant list.
@@ -1057,6 +1109,7 @@ class AppDatabase extends _$AppDatabase {
       if (removed.isNotEmpty) {
         await (delete(rosterEntries)..where((r) => r.jid.isIn(removed))).go();
       }
+      if (upserts.isNotEmpty) onCacheWrite?.call();
       for (final row in upserts) {
         await into(rosterEntries).insertOnConflictUpdate(row);
       }
@@ -1092,16 +1145,19 @@ class AppDatabase extends _$AppDatabase {
     mode: InsertMode.insertOrIgnore,
   );
 
-  Future<void> resolveMessageRequest(String jid, {required bool accept}) =>
-      transaction(() async {
-        if (await metaValue('request:$jid') != jid) return;
-        await deleteMetaValue('request:$jid');
-        if (accept) {
-          await setMetaValue('trusted:$jid', '1');
-        } else if (!await knownPeer(jid)) {
-          await deleteChat(jid);
-        }
-      });
+  Future<List<String>> resolveMessageRequest(
+    String jid, {
+    required bool accept,
+  }) => transaction(() async {
+    if (await metaValue('request:$jid') != jid) return <String>[];
+    await deleteMetaValue('request:$jid');
+    if (accept) {
+      await setMetaValue('trusted:$jid', '1');
+    } else if (!await knownPeer(jid)) {
+      return (await deleteChat(jid)).paths;
+    }
+    return <String>[];
+  });
 
   Stream<List<Chat>> watchChats({
     bool requestsOnly = false,
@@ -1391,12 +1447,6 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
-  Future<void> deleteMessageTranslations(String chatJid) {
-    return (delete(
-      messageTranslations,
-    )..where((t) => t.chatJid.equals(chatJid))).go();
-  }
-
   /// Upserts one peertrans candidate and returns all candidates for that parent/lang.
   Future<List<PeerTransCandidate>> upsertPeerTransCandidate({
     required String chatJid,
@@ -1453,43 +1503,21 @@ class AppDatabase extends _$AppDatabase {
         .get();
   }
 
-  Future<void> deletePeerTransCandidate({
-    required String chatJid,
-    required String supplementId,
-  }) {
-    return (delete(peerTransCandidates)..where(
-          (t) =>
-              t.chatJid.equals(chatJid) & t.supplementId.equals(supplementId),
-        ))
-        .go();
-  }
-
-  Future<List<PeerTransCandidate>> peerTransCandidatesForParent({
-    required String chatJid,
-    required String parentId,
-    required String lang,
-  }) {
-    return (select(peerTransCandidates)..where(
-          (t) =>
-              t.chatJid.equals(chatJid) &
-              t.parentId.equals(parentId) &
-              t.lang.equals(lang),
-        ))
-        .get();
-  }
-
   Future<PeerTransCandidate?> peerTransBySupplementId(
     String chatJid,
     String supplementId,
+    String lang,
   ) {
     return (select(peerTransCandidates)..where(
           (t) =>
-              t.chatJid.equals(chatJid) & t.supplementId.equals(supplementId),
+              t.chatJid.equals(chatJid) &
+              t.supplementId.equals(supplementId) &
+              t.lang.equals(lang),
         ))
         .getSingleOrNull();
   }
 
-  Future<void> upsertPendingPeerTrans({
+  Future<void> storePendingPeerTrans({
     required String chatJid,
     required String parentId,
     required String lang,
@@ -1499,7 +1527,7 @@ class AppDatabase extends _$AppDatabase {
     required String supplementId,
     required DateTime timestamp,
   }) {
-    return into(pendingPeerTrans).insertOnConflictUpdate(
+    return into(pendingPeerTrans).insert(
       PendingPeerTransCompanion.insert(
         chatJid: chatJid,
         parentId: parentId,
@@ -1510,6 +1538,7 @@ class AppDatabase extends _$AppDatabase {
         supplementId: supplementId,
         timestamp: timestamp,
       ),
+      mode: InsertMode.insertOrIgnore,
     );
   }
 
@@ -1586,6 +1615,22 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// Translations are keyed by the stored origin id, even for room messages.
+  /// An edit or retraction invalidates both the displayed translation and
+  /// the candidates that could otherwise restore it during the next vote.
+  Future<void> invalidateMessageTranslations(Message row) async {
+    final ids = {row.stanzaId, row.roomStanzaId}..remove('');
+    if (ids.isEmpty) return;
+    await (delete(
+      messageTranslations,
+    )..where((t) => t.chatJid.equals(row.chatJid) & t.stanzaId.isIn(ids))).go();
+    await (delete(
+      peerTransCandidates,
+    )..where((t) => t.chatJid.equals(row.chatJid) & t.parentId.isIn(ids))).go();
+    await (delete(
+      pendingPeerTrans,
+    )..where((t) => t.chatJid.equals(row.chatJid) & t.parentId.isIn(ids))).go();
+  }
+
   Future<void> deleteTranslations(String chatJid, String eventId) async {
     if (eventId.isEmpty) return;
     await (delete(
@@ -1600,11 +1645,13 @@ class AppDatabase extends _$AppDatabase {
   /// dies with the page, and the whole point of a draft is that it survives
   /// leaving and coming back.
   Future<String?> draft(String chatJid) async {
+    if (chatJid.trim().isEmpty) return null;
     final value = await metaValue('draft:$chatJid');
     return value == null || value.isEmpty ? null : value;
   }
 
   Future<void> setDraft(String chatJid, String? text) {
+    if (chatJid.trim().isEmpty) return Future.value();
     final key = 'draft:$chatJid';
     return text == null || text.trim().isEmpty
         ? deleteMetaValue(key)
@@ -1634,20 +1681,17 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// Pins a message, or unpins it when already pinned.
-  Future<void> togglePinned(String chatJid, String stanzaId) async {
-    if (stanzaId.isEmpty) return;
-    final existing =
-        await (select(pinnedMessages)..where(
+  Future<void> togglePinned(
+    String chatJid,
+    String stanzaId,
+  ) => transaction(() async {
+    if (chatJid.trim().isEmpty || stanzaId.trim().isEmpty) return;
+    final removed =
+        await (delete(pinnedMessages)..where(
               (p) => p.chatJid.equals(chatJid) & p.stanzaId.equals(stanzaId),
             ))
-            .getSingleOrNull();
-    if (existing != null) {
-      await (delete(pinnedMessages)..where(
-            (p) => p.chatJid.equals(chatJid) & p.stanzaId.equals(stanzaId),
-          ))
-          .go();
-      return;
-    }
+            .go();
+    if (removed != 0) return;
     // A monotonic counter rather than the clock, for the reason on the column:
     // two pins inside one second must still have a defined order.
     // The expression is what gets read, not the column: with `max()` the result
@@ -1666,7 +1710,7 @@ class AppDatabase extends _$AppDatabase {
         sequence: Value(next),
       ),
     );
-  }
+  });
 
   Future<bool> isPinned(String chatJid, String stanzaId) async =>
       (await (select(pinnedMessages)..where(
@@ -2053,40 +2097,63 @@ class AppDatabase extends _$AppDatabase {
         .write(ChatsCompanion(lastActivity: Value(ts)));
   }
 
-  /// Non-empty [localPath] values for messages in [chatJid].
-  Future<List<String>> localPathsForChat(String chatJid) async {
-    final rows =
-        await (select(messages)..where(
-              (m) => m.chatJid.equals(chatJid) & m.localPath.equals('').not(),
-            ))
+  /// Run inside the caller's transaction. Only unlink the returned private
+  /// files after commit, and only when no surviving message uses the path.
+  Future<MessageDeletion> _removeMessages(Expression<bool> filter) async {
+    final path = messages.localPath;
+    final retained = selectOnly(messages)
+      ..addColumns([path])
+      ..where(filter.not() & path.equals('').not());
+    final paths =
+        await (selectOnly(messages, distinct: true)
+              ..addColumns([path])
+              ..where(
+                filter & path.equals('').not() & path.isNotInQuery(retained),
+              ))
+            .map((row) => row.read(path)!)
             .get();
-    return [for (final r in rows) r.localPath];
+    final count = await (delete(messages)..where((_) => filter)).go();
+    return (count: count, paths: paths);
   }
 
-  /// Non-empty [localPath] values for messages older than [cutoff].
-  Future<List<String>> localPathsOlderThan(DateTime cutoff) async {
-    final rows =
-        await (select(messages)..where(
-              (m) =>
-                  m.timestamp.isSmallerThanValue(cutoff) &
-                  m.localPath.equals('').not(),
-            ))
-            .get();
-    return [for (final r in rows) r.localPath];
+  Future<void> _deleteRelated(
+    Expression<bool> Function(Expression<String>, Expression<String>) matches,
+  ) async {
+    await (delete(
+      pinnedMessages,
+    )..where((r) => matches(r.chatJid, r.stanzaId))).go();
+    await (delete(
+      messageTranslations,
+    )..where((r) => matches(r.chatJid, r.stanzaId))).go();
+    await (delete(
+      reactions,
+    )..where((r) => matches(r.chatJid, r.targetId))).go();
+    await (delete(
+      peerTransCandidates,
+    )..where((r) => matches(r.chatJid, r.parentId))).go();
+    await (delete(
+      pendingPeerTrans,
+    )..where((r) => matches(r.chatJid, r.parentId))).go();
+  }
+
+  Future<MessageDeletion> _deleteHistory(String chatJid) async {
+    await deleteMetaValue('calls:$chatJid');
+    await deleteMetaValue(mamOlderExhaustedKey(chatJid));
+    await clearOutbox(chatJid);
+    await (delete(
+      pendingCorrections,
+    )..where((r) => r.chatJid.equals(chatJid))).go();
+    await _deleteRelated((jid, _) => jid.equals(chatJid));
+    return _removeMessages(messages.chatJid.equals(chatJid));
   }
 
   /// Drops a chat row and its messages/pins (after room destroy / leave wipe).
-  Future<void> deleteChat(String chatJid) {
+  Future<MessageDeletion> deleteChat(String chatJid) {
     return transaction(() async {
       await deleteMetaValue('request:$chatJid');
       await deleteMetaValue('trusted:$chatJid');
-      await deleteMetaValue('calls:$chatJid');
-      await clearOutbox(chatJid);
-      await (delete(
-        pinnedMessages,
-      )..where((p) => p.chatJid.equals(chatJid))).go();
-      await (delete(messages)..where((m) => m.chatJid.equals(chatJid))).go();
-      await deleteMessageTranslations(chatJid);
+      await deleteMetaValue('read_topic:$chatJid');
+      final result = await _deleteHistory(chatJid);
       await (delete(
         chatTranslateSettings,
       )..where((s) => s.chatJid.equals(chatJid))).go();
@@ -2094,6 +2161,9 @@ class AppDatabase extends _$AppDatabase {
       await deleteMetaValue('draft:$chatJid');
       await deleteMetaValue('plaintext_ack:$chatJid');
       await deleteMetaValue(roomMembersKey(chatJid));
+      await forgetAvatar(chatJid);
+      await saveRoomDescription(chatJid, '');
+      return result;
     });
   }
 
@@ -2102,56 +2172,46 @@ class AppDatabase extends _$AppDatabase {
   /// The server is untouched: the other side keeps its copy, and archived
   /// messages will come back on the next MAM fetch. That distinction is why
   /// the UI words this as "clear history on this device".
-  ///
-  /// Callers should delete [localPathsForChat] files before/after this.
-  Future<int> clearChatMessages(String chatJid) {
+  Future<MessageDeletion> clearChatMessages(String chatJid) {
     return transaction(() async {
-      await deleteMetaValue('calls:$chatJid');
-      await clearOutbox(chatJid);
-      await (delete(
-        pinnedMessages,
-      )..where((p) => p.chatJid.equals(chatJid))).go();
-      await deleteMessageTranslations(chatJid);
-      final n = await (delete(
-        messages,
-      )..where((m) => m.chatJid.equals(chatJid))).go();
+      final result = await _deleteHistory(chatJid);
       await (update(chats)..where((c) => c.jid.equals(chatJid))).write(
         ChatsCompanion(lastActivity: Value(chatActivityEpoch)),
       );
-      await deleteMetaValue(mamOlderExhaustedKey(chatJid));
-      return n;
+      return result;
     });
   }
 
   /// Deletes messages with `timestamp < cutoff` (Conversations expiry).
   ///
-  /// Also drops pins that pointed at those rows. Callers delete attachment
-  /// files via [localPathsOlderThan] around this call.
-  Future<int> expireMessagesOlderThan(DateTime cutoff) {
+  /// Use subqueries so large histories never exceed SQLite's parameter limit.
+  Future<MessageDeletion> expireMessagesOlderThan(DateTime cutoff) {
     return transaction(() async {
-      final doomed = await (select(
-        messages,
-      )..where((m) => m.timestamp.isSmallerThanValue(cutoff))).get();
-      if (doomed.isEmpty) return 0;
-      final byChat = <String, Set<String>>{};
-      for (final m in doomed) {
-        if (m.stanzaId.isEmpty) continue;
-        (byChat[m.chatJid] ??= <String>{}).add(m.stanzaId);
+      await (delete(
+        pendingCorrections,
+      )..where((r) => r.correctedAt.isSmallerThanValue(cutoff))).go();
+      final expired = messages.timestamp.isSmallerThanValue(cutoff);
+      final chats =
+          await (selectOnly(messages, distinct: true)
+                ..addColumns([messages.chatJid])
+                ..where(expired))
+              .get();
+      for (final row in chats) {
+        final chat = row.read(messages.chatJid)!;
+        final inChat = expired & messages.chatJid.equals(chat);
+        final ids = selectOnly(messages)
+          ..addColumns([messages.stanzaId])
+          ..where(inChat & messages.stanzaId.equals('').not());
+        final roomIds = selectOnly(messages)
+          ..addColumns([messages.roomStanzaId])
+          ..where(inChat & messages.roomStanzaId.equals('').not());
+        Expression<bool> matches(
+          Expression<String> jid,
+          Expression<String> id,
+        ) => jid.equals(chat) & (id.isInQuery(ids) | id.isInQuery(roomIds));
+        await _deleteRelated(matches);
       }
-      for (final entry in byChat.entries) {
-        final ids = entry.value.toList();
-        await (delete(
-              pinnedMessages,
-            )..where((p) => p.chatJid.equals(entry.key) & p.stanzaId.isIn(ids)))
-            .go();
-        await (delete(
-              messageTranslations,
-            )..where((t) => t.chatJid.equals(entry.key) & t.stanzaId.isIn(ids)))
-            .go();
-      }
-      return (delete(
-        messages,
-      )..where((m) => m.timestamp.isSmallerThanValue(cutoff))).go();
+      return _removeMessages(expired);
     });
   }
 
@@ -2298,15 +2358,14 @@ class AppDatabase extends _$AppDatabase {
             MessagesCompanion(body: Value(body), mediaUrl: Value(mediaUrl)),
           );
 
-  Future<int> discardFailed(int id, String chat) =>
-      (delete(messages)..where(
-            (m) =>
-                m.id.equals(id) &
-                m.chatJid.equals(chat) &
-                m.incoming.equals(false) &
-                m.sendStatus.equals(MessageSendStatus.sendFailed),
-          ))
-          .go();
+  Future<MessageDeletion> discardFailed(int id, String chat) => transaction(
+    () => _removeMessages(
+      messages.id.equals(id) &
+          messages.chatJid.equals(chat) &
+          messages.incoming.equals(false) &
+          messages.sendStatus.equals(MessageSendStatus.sendFailed),
+    ),
+  );
 
   /// Removes a queued outgoing row that was never sent.
   ///
@@ -2491,6 +2550,11 @@ class AppDatabase extends _$AppDatabase {
     if (id.isEmpty) return null;
     final byStanza = await messageWithStanzaId(chatJid, id);
     if (byStanza != null) return byStanza;
+    return messageWithRoomId(chatJid, id);
+  }
+
+  Future<Message?> messageWithRoomId(String chatJid, String id) async {
+    if (id.isEmpty) return null;
     return (select(messages)
           ..where((m) => m.chatJid.equals(chatJid) & m.roomStanzaId.equals(id)))
         .getSingleOrNull();
@@ -2510,13 +2574,17 @@ class AppDatabase extends _$AppDatabase {
   Future<void> setRoomStanzaId(
     String chatJid,
     String stanzaId,
-    String roomStanzaId,
-  ) async {
+    String roomStanzaId, {
+    String? sender,
+  }) async {
     if (stanzaId.isEmpty || roomStanzaId.isEmpty) return;
     await (update(messages)..where(
           (m) =>
               m.chatJid.equals(chatJid) &
               m.stanzaId.equals(stanzaId) &
+              (sender == null
+                  ? const Constant(true)
+                  : m.sender.equals(sender)) &
               m.roomStanzaId.equals(''),
         ))
         .write(MessagesCompanion(roomStanzaId: Value(roomStanzaId)));

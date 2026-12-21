@@ -15,20 +15,14 @@ Future<Uint8List?> takeRecordingBytes(String path) async {
   if (path.isEmpty) return null;
   try {
     final resp = await http.get(Uri.parse(path));
-    _revoke(path);
     if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
     return resp.bodyBytes.isEmpty ? null : resp.bodyBytes;
-  } catch (_) {
-    _revoke(path);
-    return null;
+  } finally {
+    await discardRecordingPath(path);
   }
 }
 
 Future<void> discardRecordingPath(String path) async {
-  _revoke(path);
-}
-
-void _revoke(String path) {
   if (!path.startsWith('blob:')) return;
   try {
     web.URL.revokeObjectURL(path);

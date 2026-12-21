@@ -12,6 +12,7 @@
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
+import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/chat/reactions.dart';
 import 'package:resonchat/protocols/xmpp/inbound/reaction_update.dart';

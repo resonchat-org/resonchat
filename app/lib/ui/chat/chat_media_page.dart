@@ -19,7 +19,6 @@ import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/ui/chat/linkified_text.dart';
 import 'package:resonchat/ui/chat/media_attachment.dart';
 import 'package:resonchat/ui/chat/media_viewer_page.dart';
-import 'package:resonchat/ui/motion.dart';
 import 'package:resonchat/ui/theme.dart';
 
 class ChatMediaPage extends ConsumerWidget {
@@ -199,7 +198,12 @@ class _ImageThumbState extends State<_ImageThumb> {
   @override
   void didUpdateWidget(covariant _ImageThumb oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.message.localPath != widget.message.localPath) {
+    if (oldWidget.chatKey != widget.chatKey ||
+        oldWidget.message.id != widget.message.id ||
+        oldWidget.message.localPath != widget.message.localPath) {
+      _bytes = null;
+      _error = null;
+      _busy = false;
       unawaited(_loadLocal());
     }
   }
@@ -211,39 +215,14 @@ class _ImageThumbState extends State<_ImageThumb> {
       return;
     }
     final bytes = await mediaStore.readBytes(path);
-    if (!mounted) return;
+    if (!mounted || path != widget.message.localPath) return;
     setState(() => _bytes = bytes);
   }
 
   Future<void> _open() async {
     final bytes = _bytes;
     if (bytes != null) {
-      final m = widget.message;
-      final reduceMotion =
-          MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-      await Navigator.of(context).push(
-        PageRouteBuilder<void>(
-          transitionDuration: reduceMotion ? Duration.zero : kMotionSlow,
-          reverseTransitionDuration: reduceMotion ? Duration.zero : kMotionBase,
-          pageBuilder: (_, _, _) => MediaViewerPage(
-            bytes: bytes,
-            title: m.mediaName,
-            onSave: () => mediaStore.copyToPublic(
-              m.localPath,
-              mime: m.mediaMime,
-              preferredName: m.mediaName.isNotEmpty ? m.mediaName : 'image',
-            ),
-          ),
-          transitionsBuilder: (_, animation, _, child) => FadeTransition(
-            opacity: CurvedAnimation(
-              parent: animation,
-              curve: kMotionEnter,
-              reverseCurve: kMotionExit,
-            ),
-            child: child,
-          ),
-        ),
-      );
+      await openChatImage(context, widget.message, bytes);
       return;
     }
     if (_busy) return;
@@ -253,7 +232,7 @@ class _ImageThumbState extends State<_ImageThumb> {
     });
     try {
       await timelineFor(widget.chatKey).download(widget.message);
-      await _loadLocal();
+      if (mounted) await _loadLocal();
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     } finally {

@@ -167,8 +167,11 @@ final class AppNotifications {
     }
   }
 
+  // Invalidate outstanding permission and preference reads on cancel or replacement.
+  final _pending = <int, Object>{};
   static const _callId = -3110;
   Future<void> cancelCall() async {
+    _pending.remove(_callId);
     if (_ready) {
       try {
         await _plugin.cancel(_callId);
@@ -184,50 +187,54 @@ final class AppNotifications {
     required String body,
     bool call = false,
   }) async {
-    if (await isQuietHoursActive()) return;
-    var shownBody = body;
-    try {
-      if (!await appPrefs.notificationPreviewEnabled()) shownBody = '';
-    } catch (_) {}
-    await ensureReady();
-    if (!_ready) return;
-    // A remote caller must never trigger a runtime permission dialog.
-    if (!call) await _ensurePermission();
-
     final chatKey = ChatRef(accountId: accountId, conversationId: chatJid).key;
     final id = call ? _callId : _idFor(chatKey);
-    const darwin = DarwinNotificationDetails(
-      presentAlert: true,
-      presentBanner: true,
-      presentList: true,
-      presentSound: true,
-      presentBadge: false,
-    );
-    final details = NotificationDetails(
-      android: AndroidNotificationDetails(
-        call ? 'incoming_calls' : _channelId,
-        call ? title : _channelName,
-        playSound: !call,
-        channelDescription: call ? null : _channelDescription,
-        importance: Importance.high,
-        priority: Priority.high,
-        category: call
-            ? AndroidNotificationCategory.call
-            : AndroidNotificationCategory.message,
-        styleInformation: BigTextStyleInformation(shownBody),
-      ),
-      linux: const LinuxNotificationDetails(suppressSound: false),
-      iOS: darwin,
-      macOS: darwin,
-      windows: const WindowsNotificationDetails(
-        duration: WindowsNotificationDuration.long,
-      ),
-    );
-
+    final request = Object();
+    _pending[id] = request;
     try {
+      if (await isQuietHoursActive() || _pending[id] != request) return;
+      await ensureReady();
+      if (!_ready || _pending[id] != request) return;
+      // A remote caller must never trigger a runtime permission dialog.
+      if (!call) await _ensurePermission();
+      var shownBody = '';
+      try {
+        if (await appPrefs.notificationPreviewEnabled()) shownBody = body;
+      } catch (_) {}
+      if (_pending[id] != request) return;
+      const darwin = DarwinNotificationDetails(
+        presentAlert: true,
+        presentBanner: true,
+        presentList: true,
+        presentSound: true,
+        presentBadge: false,
+      );
+      final details = NotificationDetails(
+        android: AndroidNotificationDetails(
+          call ? 'incoming_calls' : _channelId,
+          call ? title : _channelName,
+          playSound: !call,
+          channelDescription: call ? null : _channelDescription,
+          importance: Importance.high,
+          priority: Priority.high,
+          category: call
+              ? AndroidNotificationCategory.call
+              : AndroidNotificationCategory.message,
+          styleInformation: BigTextStyleInformation(shownBody),
+        ),
+        linux: const LinuxNotificationDetails(suppressSound: false),
+        iOS: darwin,
+        macOS: darwin,
+        windows: const WindowsNotificationDetails(
+          duration: WindowsNotificationDuration.long,
+        ),
+      );
+
       await _plugin.show(id, title, shownBody, details, payload: chatKey);
     } catch (e, st) {
       _log.fine('show failed: $e', e, st);
+    } finally {
+      if (_pending[id] == request) _pending.remove(id);
     }
   }
 
@@ -236,12 +243,12 @@ final class AppNotifications {
     required String accountId,
     required String chatJid,
   }) async {
-    if (!_ready && _init == null) return;
-    await ensureReady();
-    if (!_ready) return;
     final chatKey = ChatRef(accountId: accountId, conversationId: chatJid).key;
+    final id = _idFor(chatKey);
+    _pending.remove(id);
+    if (!_ready) return;
     try {
-      await _plugin.cancel(_idFor(chatKey));
+      await _plugin.cancel(id);
     } catch (e, st) {
       _log.fine('cancel failed: $e', e, st);
     }

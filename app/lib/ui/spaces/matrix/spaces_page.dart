@@ -351,11 +351,7 @@ class _SpacesState extends ConsumerState<_Spaces> {
                   ),
                   for (final room in model.spaces)
                     ListTile(
-                      leading: MatrixAvatar(
-                        session.client,
-                        room.avatar,
-                        group: true,
-                      ),
+                      leading: MatrixAvatar(session, room.avatar, group: true),
                       title: Text(session.rooms.displayName(room)),
                       subtitle: Text(room.id),
                       onTap: () => showMatrixSpaces(context, session, room.id),

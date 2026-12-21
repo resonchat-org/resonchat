@@ -351,12 +351,6 @@ class Bookmark {
     return at < 0 ? '' : jid.substring(at + 1);
   }
 
-  /// The address on its own, with no scheme and no parameters.
-  ///
-  /// Deliberately not a `BookmarkUri`: a bookmark has no query of its own, and
-  /// handing back one would invite a caller to store `?join` with it.
-  String get uriString => 'xmpp:$jid';
-
   bool get hasExtensionXml => extensionXml.trim().isNotEmpty;
 
   /// The same bookmark with some fields changed.

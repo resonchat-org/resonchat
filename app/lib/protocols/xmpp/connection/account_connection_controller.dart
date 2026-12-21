@@ -127,7 +127,6 @@ class AccountConnectionController {
   /// `hasInternetConnection()` gates reconnect attempts, so an offline device
   /// does not spin through the backoff.
   bool _networkAvailable = true;
-  bool get networkAvailable => _networkAvailable;
 
   final _log = Logger('AccountConnectionController');
   final Map<String, AccountConnectionRuntime> _runtimes = {};

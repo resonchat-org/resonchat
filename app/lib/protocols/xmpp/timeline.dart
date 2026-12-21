@@ -8,7 +8,6 @@ import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/chat/group_read.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
-import 'package:resonchat/protocols/xmpp/media/file_preview.dart';
 
 ChatMessage mapXmppMessage(Message row) => ChatMessage(
   id: row.id.toString(),
@@ -78,19 +77,30 @@ class XmppTimeline implements Timeline {
     beforeId: beforeId,
   );
   @override
-  Future<bool> allowAutoDownload(ChatMessage message, int maxBytes) async {
-    final isGroup = (await db.getChat(id))?.isGroup ?? false;
-    return shouldAutoDownload(
-      maxBytes: maxBytes,
-      incoming: message.incoming,
-      isGroup: isGroup,
-      membersOnly: isGroup && xmpp.isMembersOnly(id),
-    );
+  Future<bool> allowsAutomaticPreviews(ChatMessage message) async {
+    if (message.conversationId != id ||
+        message.retracted ||
+        xmpp.blockedJids.contains(id) ||
+        await db.isBlocked(id)) {
+      return false;
+    }
+    final chat = await db.getChat(id);
+    if (chat == null) return false;
+    if (chat.isGroup) return xmpp.allowsRoomPreviews(id);
+    if (message.incoming &&
+        JID.fromString(message.sender).toBare().toString() != id) {
+      return false;
+    }
+    return id == xmpp.myJid || await db.knownPeer(id);
   }
 
   @override
   Future<void> download(ChatMessage message, {int? maxBytes}) async {
     if (message.conversationId != id) throw ArgumentError('Wrong conversation');
+    if (maxBytes != null &&
+        (maxBytes <= 0 || !await allowsAutomaticPreviews(message))) {
+      return;
+    }
     final file = await xmpp.httpFiles.downloadToCache(
       message.mediaUrl,
       preferredName: message.mediaName.isNotEmpty

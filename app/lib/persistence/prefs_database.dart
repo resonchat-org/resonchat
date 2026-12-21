@@ -7,8 +7,9 @@
 
 import 'package:drift/drift.dart';
 
-import 'package:resonchat/domain/account/status_sharing.dart';
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/net/socks5_config.dart';
+import 'package:resonchat/persistence/constants.dart';
 import 'package:resonchat/persistence/database_connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
@@ -57,7 +58,19 @@ class PrefsDatabase extends _$PrefsDatabase {
   PrefsDatabase(super.e);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => prefsSchemaVersion;
+
+  Future<int> cacheLimitMb() async {
+    final limit = int.tryParse(await getString('cache_limit_mb') ?? '');
+    return limit != null && limit > 0 && limit <= maxCacheLimitMb
+        ? limit
+        : defaultCacheLimitMb;
+  }
+
+  Future<void> setCacheLimitMb(int limit) {
+    RangeError.checkValueInInterval(limit, 1, maxCacheLimitMb);
+    return setString('cache_limit_mb', '$limit');
+  }
 
   Future<String?> getString(String key) async {
     final row = await (select(
@@ -120,12 +133,6 @@ class PrefsDatabase extends _$PrefsDatabase {
 
   Future<void> setPinnedStatusMessageEnabled(bool enabled) =>
       setString('pref_pinned_status_message', enabled ? '1' : '0');
-
-  Future<bool> dailyBackupEnabled() async =>
-      (await getString('pref_daily_backup')) == '1';
-
-  Future<void> setDailyBackupEnabled(bool enabled) =>
-      setString('pref_daily_backup', enabled ? '1' : '0');
 
   Future<void> setSocks5Proxy(Socks5ProxyConfig value) => transaction(() async {
     await setString('pref_socks5_enabled', value.enabled ? '1' : '0');

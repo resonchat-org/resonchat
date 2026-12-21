@@ -18,6 +18,15 @@ class DriftRosterStateManager extends BaseRosterStateManager {
 
   @override
   Future<RosterCacheLoadResult> loadRosterCache() async {
+    // Ignore partial pushes received after eviction until a full roster
+    // has been requested on a fresh session.
+    if (await _db.metaValue('roster_evicted') != null) {
+      await _db.transaction(() async {
+        await _db.delete(_db.rosterEntries).go();
+        await _db.deleteMetaValue('roster_version');
+        await _db.deleteMetaValue('roster_evicted');
+      });
+    }
     final rows = await _db.allRosterEntries();
     return RosterCacheLoadResult(await _db.rosterVersion(), [
       for (final r in rows)

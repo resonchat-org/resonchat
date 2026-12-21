@@ -6,20 +6,42 @@ import 'dart:convert';
 import 'package:resonchat/persistence/prefs_database.dart';
 
 extension RecentSearches on PrefsDatabase {
-  Future<bool> rememberSearches() async =>
+  Future<bool> _rememberSearches() async =>
       await getString('remember_queries') == '1';
-  Future<List<String>> recentSearches() async {
-    if (!await rememberSearches()) return [];
+
+  Future<({bool enabled, List<String> queries})> searchHistory() =>
+      transaction(() async {
+        final enabled = await _rememberSearches();
+        return (
+          enabled: enabled,
+          queries: enabled ? await _queries() : <String>[],
+        );
+      });
+
+  Future<List<String>> _queries() async {
     final raw = await getString('recent_queries');
-    return raw == null ? [] : (jsonDecode(raw) as List).cast<String>();
+    if (raw == null) return [];
+    try {
+      final items = jsonDecode(raw);
+      if (items is! List) return [];
+      return items
+          .whereType<String>()
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty && s.length <= 256)
+          .toSet()
+          .take(10)
+          .toList();
+    } on FormatException {
+      return [];
+    }
   }
 
   Future<void> rememberQuery(String query) async {
     final text = query.trim();
     if (text.isEmpty || text.length > 256) return;
     await transaction(() async {
-      if (!await rememberSearches()) return;
-      final previous = await recentSearches();
+      if (!await _rememberSearches()) return;
+      final previous = await _queries();
       await setString(
         'recent_queries',
         jsonEncode({text, ...previous}.take(10).toList()),

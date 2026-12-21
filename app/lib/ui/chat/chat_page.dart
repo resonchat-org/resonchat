@@ -6,7 +6,6 @@
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -27,12 +26,10 @@ import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/app_notifications.dart';
-import 'package:resonchat/platform/save_destination.dart';
 import 'package:resonchat/platform/shared_files.dart';
 import 'package:resonchat/platform/voice_recorder.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
-import 'package:resonchat/state/contact_activity.dart';
-import 'package:resonchat/state/conversation_encryption.dart';
+import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
@@ -59,6 +56,7 @@ import 'package:resonchat/ui/chat/matrix/event_context.dart';
 import 'package:resonchat/ui/chat/matrix/message_actions.dart';
 import 'package:resonchat/ui/chat/matrix/polls_page.dart';
 import 'package:resonchat/ui/chat/media_attachment.dart';
+import 'package:resonchat/ui/chat/media_viewer_page.dart';
 import 'package:resonchat/ui/chat/message_actions.dart';
 import 'package:resonchat/ui/chat/message_details.dart';
 import 'package:resonchat/ui/chat/photo_editor.dart';
@@ -68,6 +66,7 @@ import 'package:resonchat/ui/chat/reaction_recents.dart';
 import 'package:resonchat/ui/chat/sticker_panel.dart';
 import 'package:resonchat/ui/chat/thread_identicon.dart';
 import 'package:resonchat/ui/chat/thread_prefs.dart';
+import 'package:resonchat/ui/chat/tracking_dialog.dart';
 import 'package:resonchat/ui/chat/transcript_rows.dart';
 import 'package:resonchat/ui/chat/voice_message.dart';
 import 'package:resonchat/ui/chat/voice_playback.dart';
@@ -85,10 +84,6 @@ import 'package:resonchat/ui/profile/chat_preferences.dart';
 import 'package:resonchat/ui/room/join_room_sheet.dart';
 import 'package:resonchat/ui/security/xmpp/track_dialogs.dart';
 import 'package:resonchat/ui/theme.dart';
-import 'package:resonchat/untracker/image_metadata.dart';
-import 'package:resonchat/untracker/media_metadata.dart';
-import 'package:resonchat/untracker/prefs.dart';
-import 'package:resonchat/untracker/untracker.dart';
 
 class ChatPage extends ConsumerStatefulWidget {
   ChatPage({
@@ -823,7 +818,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   // A filtered thread, covered route or background tab cannot acknowledge
   // the rest of the conversation.
-  void _markReadIfVisible() {
+  Future<void> _markReadIfVisible() async {
     if (!mounted ||
         _markingRead ||
         !_didInitialScroll ||
@@ -840,16 +835,20 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (latest == null) return;
     final newest = (latest.id, latest.serverId);
     if (_lastReadMessageId == newest) return;
-    _lastReadMessageId = newest;
     _markingRead = true;
-    unawaited(
-      _vm.markRead(latest).whenComplete(() {
-        _markingRead = false;
-        // A message can land while the marker is being written; the id check
-        // keeps this from repeating unless the newest row really changed.
-        if (mounted) _markReadIfVisible();
-      }),
-    );
+    try {
+      await _vm.markRead(latest);
+      _lastReadMessageId = newest;
+    } catch (_) {
+      // Leave this row eligible on the next visibility change. Retrying
+      // immediately here would spin while the connection is down.
+    } finally {
+      _markingRead = false;
+    }
+    final next = _renderedLatest;
+    if (mounted && next != null && (next.id, next.serverId) != newest) {
+      unawaited(_markReadIfVisible());
+    }
   }
 
   /// A finger on the transcript wins over an auto-follow animation, otherwise
@@ -1326,7 +1325,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       bytes = result.bytes;
       name = result.name;
     }
-    final cleaned = await _prepareMedia(bytes);
+    final cleaned = await prepareMediaForSend(context, bytes);
     if (mounted && owner == _vm && cleaned != null) {
       await _uploadAndSend(cleaned, fileName: name);
     }
@@ -1671,7 +1670,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (reply != null) setState(() => _replyingTo = null);
     _input.clear();
 
-    final body = await _prepareBodyForSend(raw);
+    final body = await prepareBodyForSend(context, raw);
     if (!mounted) return;
     if (body == null) {
       // Cancelled at the tracking prompt — put the draft back.
@@ -1706,171 +1705,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
       _restoreUnsentDraft(raw, reply);
       if (failure == null) _showUnsentNotice();
     }
-  }
-
-  /// Pre-send image metadata check (same preference / choices as URL untrack).
-  ///
-  /// Returns bytes to upload, or null if the user cancelled.
-  Future<Uint8List?> _prepareMedia(Uint8List raw) async {
-    if (!await loadRemoveTrackingEnabled() || !mounted) {
-      return mounted ? raw : null;
-    }
-    final image = imageHasRemovableMetadata(raw);
-    Uint8List? cleaned;
-    try {
-      cleaned = image ? stripImageMetadata(raw) : stripMediaTags(raw);
-      if (cleaned == null) return raw;
-      if (image && imageHasRemovableMetadata(cleaned)) cleaned = null;
-    } on FormatException {
-      cleaned = null;
-    }
-    final l10n = context.l10n;
-    if (cleaned == null) {
-      final sendOriginal = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(l10n.trackingWarning),
-          content: Text(
-            image ? l10n.trackingExifStripFailed : l10n.metadataFailed,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(l10n.cancel),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(l10n.trackingSendOriginal),
-            ),
-          ],
-        ),
-      );
-      return sendOriginal == true ? raw : null;
-    }
-
-    final choice = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.trackingWarning),
-        content: Text(image ? l10n.trackingExifDetected : l10n.metadataFound),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(l10n.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, 'original'),
-            child: Text(l10n.trackingSendOriginal),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, 'cleaned'),
-            child: Text(l10n.trackingSendSafely),
-          ),
-        ],
-      ),
-    );
-    return switch (choice) {
-      'original' => raw,
-      'cleaned' => cleaned,
-      _ => null,
-    };
-  }
-
-  /// Pre-send tracking check. Returns body to send, or null if cancelled.
-  Future<String?> _prepareBodyForSend(String raw) async {
-    final enabled = await loadRemoveTrackingEnabled();
-    if (!mounted) return null;
-    if (!enabled) return raw;
-
-    final untracker = Untracker(raw);
-    if (!untracker.inspect()) return raw;
-
-    final l10n = context.l10n;
-    var canceled = false;
-    BuildContext? checkingCtx;
-    unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) {
-          checkingCtx = ctx;
-          return AlertDialog(
-            content: Text(l10n.trackingChecking),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  canceled = true;
-                  Navigator.of(ctx).pop();
-                },
-                child: Text(l10n.cancel),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-
-    UntrackResult? cleaned;
-    Object? error;
-    try {
-      cleaned = await untracker.untrack();
-    } catch (e) {
-      error = e;
-    }
-    if (!mounted) return null;
-    final open = checkingCtx;
-    if (open != null && open.mounted) Navigator.of(open).pop();
-    if (canceled) return null;
-
-    if (error != null) {
-      // Tracking was detected (inspect) but network failed — still warn.
-      final sendOriginal = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(l10n.trackingWarning),
-          content: Text(l10n.trackingNetworkError),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(l10n.cancel),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(l10n.trackingSendOriginal),
-            ),
-          ],
-        ),
-      );
-      return sendOriginal == true ? raw : null;
-    }
-
-    final text = cleaned!.text;
-    final choice = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.trackingWarning),
-        content: Text(l10n.trackingWarningDetected(text)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(l10n.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, 'original'),
-            child: Text(l10n.trackingSendOriginal),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, 'cleaned'),
-            child: Text(l10n.trackingSendSafely),
-          ),
-        ],
-      ),
-    );
-    return switch (choice) {
-      'original' => raw,
-      'cleaned' => text,
-      _ => null,
-    };
   }
 
   /// Loads the saved front row. Ignored if the user already picked an emoji
@@ -1950,7 +1784,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       if (action == 'edit') {
         final text = await editFailedText(context, message.body);
         if (text == null || !mounted) return;
-        edited = await _prepareBodyForSend(text);
+        edited = await prepareBodyForSend(context, text);
         if (edited == null || !mounted) return;
       }
       try {
@@ -1994,13 +1828,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
           ? message.eventId.startsWith(r'$')
           : message.eventId.isNotEmpty,
       editable:
-          !_vm.isMatrix ||
-          (!message.isPoll &&
-              !isFileMessage &&
-              message.eventId.startsWith(r'$')),
+          !message.isPoll &&
+          !isFileMessage &&
+          (!_vm.isMatrix || message.eventId.startsWith(r'$')),
       pinned: pinned,
-      canSaveFile:
-          !kIsWeb && isFileMessage && mediaStore.existsSync(message.localPath),
+      canSaveFile: isFileMessage && mediaStore.existsSync(message.localPath),
       canSaveSticker: _canSaveSticker(message),
       canCopySelection: !isFileMessage && body.trim().isNotEmpty && decrypted,
       canTranslate: offerTranslate,
@@ -2098,7 +1930,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
           await _forwardMessage(message, body);
         }
       case MessageAction.saveFile:
-        await _saveMessageFile(message);
+        await saveMessageFile(context, message);
       case MessageAction.saveSticker:
         await _saveMessageSticker(message);
       case MessageAction.pin:
@@ -2170,31 +2002,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
         .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
   }
 
-  /// Copies a downloaded attachment out of the private media store.
-  Future<void> _saveMessageFile(ChatMessage message) async {
-    final l10n = context.l10n;
-    final name = message.mediaName.isNotEmpty
-        ? message.mediaName
-        : (message.mediaUrl.isNotEmpty ? l10n.fileAttachment : 'file');
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      final dest = await mediaStore.copyToPublic(
-        message.localPath,
-        mime: message.mediaMime,
-        preferredName: name,
-      );
-      if (!mounted) return;
-      messenger.showSnackBar(SnackBar(content: Text(l10n.savedToPath(dest))));
-    } on SaveCancelled {
-      return;
-    } catch (e) {
-      if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.couldNotSaveFile('$e'))),
-      );
-    }
-  }
-
   /// Retracts [message]; the view model applies it locally only after the
   /// send succeeded.
   Future<void> _doRetract(ChatMessage message) async {
@@ -2231,9 +2038,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final failure = await _vm.submitCorrection(
       targetId,
       body,
+      confirm: sendConfirmation(context),
       l10n: context.l10n,
     );
-    if (!mounted) return;
+    if (!mounted || _editingId != targetId) return;
     if (failure != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.l10n.notCorrected(failure))),

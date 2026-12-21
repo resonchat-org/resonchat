@@ -14,6 +14,8 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/xmpp/rooms.dart';
+import 'package:resonchat/ui/room/invitee_picker.dart';
+import 'package:resonchat/ui/room/room_setup_viewmodel.dart';
 import 'package:resonchat/ui/theme.dart';
 
 /// `true` when every invite was accepted by the server, `false` when any
@@ -40,8 +42,8 @@ class _InviteMemberSheet extends ConsumerStatefulWidget {
 
 class _InviteMemberSheetState extends ConsumerState<_InviteMemberSheet> {
   final _jid = TextEditingController();
-  final _selected = <String>{};
-  List<({String jid, String label})> _roster = const [];
+  var _selected = <String>{};
+  List<Invitee> _roster = const [];
   bool _busy = false;
   String? _error;
 
@@ -59,8 +61,9 @@ class _InviteMemberSheetState extends ConsumerState<_InviteMemberSheet> {
 
   Future<void> _loadRoster() async {
     final resolved = resolveChatKey(widget.chatJid);
-    final db = resolved.session.db;
-    final rows = await db.allRosterEntries();
+    final rows = await ref
+        .read(roomSetupProvider)
+        .invitees(resolved.session.account.id);
     if (!mounted) return;
     final mine = resolved.session.account.userId.toLowerCase();
     final room = resolved.jid.toLowerCase();
@@ -76,19 +79,14 @@ class _InviteMemberSheetState extends ConsumerState<_InviteMemberSheet> {
         for (final r in rows)
           if (r.jid.toLowerCase() != mine &&
               r.jid.toLowerCase() != room &&
-              !present.contains(r.jid.toLowerCase()) &&
-              (r.subscription == 'both' ||
-                  r.subscription == 'to' ||
-                  r.subscription == 'from'))
-            (
-              jid: r.jid,
-              label: r.name.trim().isNotEmpty ? r.name.trim() : r.jid,
-            ),
-      ]..sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
+              !present.contains(r.jid.toLowerCase()))
+            r,
+      ];
     });
   }
 
   Future<void> _send() async {
+    if (_busy) return;
     final l10n = context.l10n;
     final typed = _jid.text.trim();
     final targets = {..._selected};
@@ -105,11 +103,14 @@ class _InviteMemberSheetState extends ConsumerState<_InviteMemberSheet> {
       _busy = true;
       _error = null;
     });
-    final xmpp = resolveChatKey(widget.chatJid).session.xmpp;
-    final roomJid = resolveChatKey(widget.chatJid).jid;
+    final (:session, jid: roomJid) = resolveChatKey(widget.chatJid);
     var ok = true;
     for (final jid in targets) {
-      if (!await xmpp.inviteToRoom(roomJid, jid)) ok = false;
+      try {
+        if (!await session.xmpp.inviteToRoom(roomJid, jid)) ok = false;
+      } catch (_) {
+        ok = false;
+      }
     }
     if (!mounted) return;
     Navigator.of(context).pop(ok);
@@ -155,49 +156,13 @@ class _InviteMemberSheetState extends ConsumerState<_InviteMemberSheet> {
                   if (canSend) unawaited(_send());
                 },
               ),
-              if (_roster.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(l10n.chooseParticipants, style: context.appText.helper),
-                const SizedBox(height: 4),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 220),
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: _roster.length,
-                    itemBuilder: (context, i) {
-                      final c = _roster[i];
-                      final on = _selected.contains(c.jid);
-                      return CheckboxListTile(
-                        dense: true,
-                        value: on,
-                        title: Text(
-                          c.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: c.label == c.jid
-                            ? null
-                            : Text(
-                                c.jid,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                        onChanged: _busy
-                            ? null
-                            : (v) {
-                                setState(() {
-                                  if (v == true) {
-                                    _selected.add(c.jid);
-                                  } else {
-                                    _selected.remove(c.jid);
-                                  }
-                                });
-                              },
-                      );
-                    },
-                  ),
-                ),
-              ],
+              InviteePicker(
+                roster: _roster,
+                selected: _selected,
+                onChanged: _busy
+                    ? null
+                    : (value) => setState(() => _selected = value),
+              ),
               if (_error != null) ...[
                 const SizedBox(height: 8),
                 Text(_error!, style: TextStyle(color: tg.danger, fontSize: 13)),

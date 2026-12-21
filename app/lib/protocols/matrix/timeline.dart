@@ -3,10 +3,12 @@
 
 import 'dart:async';
 
+import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
+import 'package:resonchat/media/file_preview.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/matrix/encryption/megolm.dart';
 import 'package:resonchat/protocols/matrix/polls.dart';
@@ -123,7 +125,10 @@ class MatrixTimeline implements Timeline {
   final _ticks = StreamController<void>.broadcast();
   final _paths = <String, String>{};
   Future<mx.Timeline> _load() =>
-      _loading ??= room.getTimeline(onUpdate: refresh).then((value) {
+      _loading ??= room.getTimeline(onUpdate: refresh).then((value) async {
+        _paths.addAll(
+          await session.store.openBox<String>('media:$id').getAllValues(),
+        );
         if (_ticks.isClosed) value.cancelSubscriptions();
         return _timeline = value;
       });
@@ -300,17 +305,69 @@ class MatrixTimeline implements Timeline {
   @override
   Future<void> setOlderHistoryExhausted(bool exhausted) async {}
   @override
-  Future<bool> allowAutoDownload(ChatMessage message, int maxBytes) async =>
-      false;
+  Future<bool> allowsAutomaticPreviews(ChatMessage message) async {
+    if (message.conversationId != id ||
+        message.retracted ||
+        session.blocks.contains(message.sender)) {
+      return false;
+    }
+    final current = session.room(id);
+    if (current == null ||
+        current.membership != mx.Membership.join ||
+        current.isSpace ||
+        current.joinRules != mx.JoinRules.invite) {
+      return false;
+    }
+    final peer = current.directChatMatrixID;
+    return peer == null ||
+        (!session.blocks.contains(peer) &&
+            (message.sender == peer ||
+                message.sender == session.account.userId));
+  }
+
   @override
   Future<void> download(ChatMessage message, {int? maxBytes}) async {
     if (message.conversationId != id) throw ArgumentError('Wrong room');
-    final event = await room.getEventById(mx.EventId(message.eventId));
-    final file = await event!.downloadAndDecryptAttachment();
-    if (maxBytes != null && file.bytes.length > maxBytes) {
-      throw StateError('File too large');
+    if (maxBytes != null &&
+        (maxBytes <= 0 || !await allowsAutomaticPreviews(message))) {
+      return;
     }
-    _paths[event.eventId] = await mediaStore.writeBytes(file.bytes, file.name);
+    final event = await room.getEventById(mx.EventId(message.eventId));
+    if (event == null || event.redacted || event.senderId != message.sender) {
+      throw StateError('Attachment no longer available');
+    }
+    final client = session.client;
+    if (maxBytes != null) {
+      final info = event.content['info'];
+      final size = info is Map ? info['size'] : null;
+      if (size is int && size > maxBytes) throw DownloadTooLarge(size);
+      if (client.contentScannerConfig != null) return;
+    }
+    final file = await event.downloadAndDecryptAttachment(
+      // The SDK only caps thumbnail requests. Bound the original encrypted
+      // stream as well, leaving decryption and integrity checking to the SDK.
+      downloadCallback: maxBytes == null
+          ? null
+          : (uri) async {
+              if (!(uri.isScheme('https') || uri.isScheme('http')) ||
+                  uri.origin != client.homeserver?.origin ||
+                  !await allowsAutomaticPreviews(message)) {
+                throw StateError('Automatic download unavailable');
+              }
+              final request = http.Request('GET', uri)..followRedirects = false;
+              request.headers['authorization'] = 'Bearer ${client.accessToken}';
+              return readMediaResponse(
+                await client.httpClient.send(request),
+                maxBytes: maxBytes,
+              );
+            },
+    );
+    if (maxBytes != null && file.bytes.length > maxBytes) {
+      throw DownloadTooLarge(file.bytes.length);
+    }
+    final path = await mediaStore.writeBytes(file.bytes, file.name);
+    _paths[event.eventId] = path;
+    await session.store.openBox<String>('media:$id').put(event.eventId, path);
     refresh();
   }
 

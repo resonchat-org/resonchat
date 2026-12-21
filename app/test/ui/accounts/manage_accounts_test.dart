@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/domain/account/connection_status.dart';
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
@@ -66,28 +66,26 @@ Widget _app(Widget page) => ProviderScope(
 );
 
 void main() {
-  testWidgets('Me links each active Matrix account to its own settings', (
+  testWidgets('Me only exposes global settings beside the account list', (
     tester,
   ) async {
     await tester.pumpWidget(_app(const ManageAccountsPage.me()));
     await tester.pumpAndSettle();
-    final tiles = find.byType(MatrixSettingsTile);
-    expect(tiles, findsNWidgets(2));
-    await tester.tap(tiles.last);
+    expect(find.byType(MatrixSettingsTile), findsNothing);
+    expect(find.byIcon(Icons.settings), findsOneWidget);
+    expect(find.byType(Switch), findsNWidgets(3));
+  });
+  testWidgets('Matrix account settings stay bound to the selected session', (
+    tester,
+  ) async {
+    final session = _Hub().session('b')!;
+    await tester.pumpWidget(_app(Scaffold(body: MatrixSettingsTile(session))));
+    await tester.tap(find.byType(MatrixSettingsTile));
     await tester.pumpAndSettle();
+    final page = find.byType(MatrixSettingsPage);
+    expect(tester.widget<MatrixSettingsPage>(page).session, same(session));
     expect(
-      tester
-          .widget<MatrixSettingsPage>(find.byType(MatrixSettingsPage))
-          .session
-          .account
-          .id,
-      'b',
-    );
-    expect(
-      find.text(
-        AppLocalizations.of(tester.element(find.byType(MatrixSettingsPage)))
-            .matrixReconnect,
-      ),
+      find.text(AppLocalizations.of(tester.element(page)).matrixReconnect),
       findsOneWidget,
     );
   });

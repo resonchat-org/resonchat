@@ -40,7 +40,7 @@ class MatrixRoomPresentation implements RoomPresentation {
     final id = mx.UserId.tryParse(sender);
     if (id == null) return null;
     final url = room.unsafeGetUserFromMemoryOrFallback(id).avatarUrl;
-    return url == null ? null : MatrixAvatar(room.client, url);
+    return url == null ? null : MatrixAvatar(session, url);
   }
 
   late final _members = room

@@ -11,14 +11,18 @@ import 'package:hex/hex.dart';
 import 'package:moxxmpp/moxxmpp.dart' show PresenceShow;
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/domain/account/connection_status.dart';
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/own_fingerprints.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
-import 'package:resonchat/protocols/xmpp/roster/avatar.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/ui/avatar/xmpp/avatar_provider.dart';
+
+final peerTranslationProvider = FutureProvider.autoDispose
+    .family<bool, XmppSession>(
+      (ref, session) => session.db.peertransAdminsOnly(),
+    );
 
 class AccountProfileUiState {
   const AccountProfileUiState({
@@ -48,7 +52,7 @@ class AccountProfileUiState {
     Object? legacyFingerprint = _unset,
     Object? omemo2ClassicalFingerprint = _unset,
     List<PeerFingerprintRow>? otherDevices,
-    Uint8List? avatarPreview,
+    Object? avatarPreview = _unset,
   }) {
     return AccountProfileUiState(
       busy: busy ?? this.busy,
@@ -63,7 +67,9 @@ class AccountProfileUiState {
           ? this.omemo2ClassicalFingerprint
           : omemo2ClassicalFingerprint as String?,
       otherDevices: otherDevices ?? this.otherDevices,
-      avatarPreview: avatarPreview ?? this.avatarPreview,
+      avatarPreview: identical(avatarPreview, _unset)
+          ? this.avatarPreview
+          : avatarPreview as Uint8List?,
     );
   }
 }
@@ -162,23 +168,18 @@ class AccountProfileViewModel
   }
 
   Future<bool> publishAvatar(Uint8List bytes) async {
-    state = state.copyWith(busy: true, avatarPreview: bytes);
+    if (state.busy) return false;
     final session = _session;
-    final ok = session == null
-        ? false
-        : await session.xmpp.publishOwnAvatarBytes(bytes);
-    if (ok) {
-      final prepared = await prepareAvatarImage(bytes);
-      final jid = session.account.userId;
-      if (prepared != null && !_disposed) {
-        seedAvatarCache(session, jid, prepared.bytes);
-        await noteAvatarChanged(session.db, jid, await prepared.hash);
-        if (!_disposed) refreshAvatar(ref, session, jid);
-      }
+    if (session == null) return false;
+    final jid = session.account.userId;
+    state = state.copyWith(busy: true, avatarPreview: bytes);
+    try {
+      final ok = await publishXmppAvatar(session, bytes);
+      if (ok && !_disposed) refreshAvatar(ref, session, jid);
+      return ok;
+    } finally {
+      if (!_disposed) state = state.copyWith(busy: false, avatarPreview: null);
     }
-    if (_disposed) return ok;
-    state = state.copyWith(busy: false);
-    return ok;
   }
 
   /// [pq] selects the OMEMO2 identity. Classic regenerate reports success

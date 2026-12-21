@@ -3,48 +3,19 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/protocols/xmpp/chat/message_expiry.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
-import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
 
-/// Privacy preference toggles for Settings.
-class SettingsUiState {
-  const SettingsUiState({
-    this.peertransAdminsOnly = false,
-    this.automaticDeletion = AutomaticMessageDeletion.never,
-  });
-
-  final bool peertransAdminsOnly;
-  final AutomaticMessageDeletion automaticDeletion;
-
-  SettingsUiState copyWith({
-    bool? peertransAdminsOnly,
-    AutomaticMessageDeletion? automaticDeletion,
-  }) {
-    return SettingsUiState(
-      peertransAdminsOnly: peertransAdminsOnly ?? this.peertransAdminsOnly,
-      automaticDeletion: automaticDeletion ?? this.automaticDeletion,
-    );
-  }
-}
-
-class SettingsViewModel extends Notifier<SettingsUiState> {
+class SettingsViewModel extends Notifier<AutomaticMessageDeletion> {
   @override
-  SettingsUiState build() {
+  AutomaticMessageDeletion build() {
+    final prefs = ref.watch(prefsDatabaseProvider);
     Future.microtask(() async {
-      final db = ref.read(accountHubProvider).firstXmppSession?.db;
-      final prefs = ref.read(prefsDatabaseProvider);
-      final peertransAdmins = await db?.peertransAdminsOnly();
-      final deletion = await loadAutomaticMessageDeletion(prefs);
-      state = state.copyWith(
-        peertransAdminsOnly: peertransAdmins,
-        automaticDeletion: deletion,
-      );
+      state = await loadAutomaticMessageDeletion(prefs);
     });
-    return const SettingsUiState();
+    return AutomaticMessageDeletion.never;
   }
 
   Future<void> setGlobalEncryption(Track track) async {
@@ -52,18 +23,11 @@ class SettingsViewModel extends Notifier<SettingsUiState> {
     ref.invalidate(globalTrackProvider);
   }
 
-  Future<void> setPeertransAdminsOnly(bool value) async {
-    state = state.copyWith(peertransAdminsOnly: value);
-    for (final session in accountHub.xmppSessions) {
-      await session.db.setPeertransAdminsOnly(value);
-    }
-  }
-
   /// Conversations-style global retention; sweeps immediately on change.
   Future<void> setAutomaticMessageDeletion(
     AutomaticMessageDeletion value,
   ) async {
-    state = state.copyWith(automaticDeletion: value);
+    state = value;
     await saveAutomaticMessageDeletion(
       value,
       prefs: ref.read(prefsDatabaseProvider),
@@ -73,4 +37,6 @@ class SettingsViewModel extends Notifier<SettingsUiState> {
 }
 
 final settingsViewModelProvider =
-    NotifierProvider<SettingsViewModel, SettingsUiState>(SettingsViewModel.new);
+    NotifierProvider<SettingsViewModel, AutomaticMessageDeletion>(
+      SettingsViewModel.new,
+    );

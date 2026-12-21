@@ -46,19 +46,9 @@ class TrackUrl {
   static bool _fullMatch(String pattern, String input) =>
       RegExp('^(?:$pattern)\$', caseSensitive: false).hasMatch(input);
 
-  String get host => uri.host;
-
   String get encodedPath => uri.path.isEmpty ? '/' : uri.path;
 
-  String? get encodedQuery => uri.hasQuery ? uri.query : null;
-
   String? queryParameter(String key) => uri.queryParameters[key];
-
-  String? get encodedFragment => uri.hasFragment ? uri.fragment : null;
-
-  TrackUrl setHost(String host) {
-    return TrackUrl.fromUri(uri.replace(host: host));
-  }
 
   TrackUrl setEncodedPath(String encodedPath) {
     return TrackUrl.fromUri(uri.replace(path: encodedPath));
@@ -80,36 +70,6 @@ class TrackUrl {
     return TrackUrl.fromUri(uri.replace(query: encodedQuery));
   }
 
-  TrackUrl setEncodedFragment(String? encodedFragment) {
-    return TrackUrl.fromUri(uri.replace(fragment: encodedFragment));
-  }
-
-  bool containQueryParameters(String keyPattern, [String? valuePattern]) =>
-      _containQueryParameters(keyPattern, valuePattern, invertMatch: false);
-
-  bool containQueryParametersOutOf(String keyPattern, [String? valuePattern]) =>
-      _containQueryParameters(keyPattern, valuePattern, invertMatch: true);
-
-  bool _containQueryParameters(
-    String? keyPattern,
-    String? valuePattern, {
-    required bool invertMatch,
-  }) {
-    final keyRe = keyPattern == null
-        ? null
-        : RegExp('^(?:$keyPattern)\$', caseSensitive: false);
-    final valueRe = valuePattern == null
-        ? null
-        : RegExp('^(?:$valuePattern)\$', caseSensitive: false);
-    for (final e in _queryPairs) {
-      final matches =
-          (keyRe == null || keyRe.hasMatch(e.key)) &&
-          (valueRe == null || valueRe.hasMatch(e.value));
-      if (matches == !invertMatch) return true;
-    }
-    return false;
-  }
-
   TrackUrl removeQueryParameters(String keyPattern, [String? valuePattern]) =>
       _filterQuery(keyPattern, valuePattern, invertMatch: false);
 
@@ -117,42 +77,35 @@ class TrackUrl {
       _filterQuery(keyPattern, valuePattern, invertMatch: true);
 
   TrackUrl _filterQuery(
-    String? keyPattern,
+    String keyPattern,
     String? valuePattern, {
     required bool invertMatch,
   }) {
-    final keyRe = keyPattern == null
-        ? null
-        : RegExp('^(?:$keyPattern)\$', caseSensitive: false);
+    if (!uri.hasQuery) return this;
+    final keyRe = RegExp('^(?:$keyPattern)\$', caseSensitive: false);
     final valueRe = valuePattern == null
         ? null
         : RegExp('^(?:$valuePattern)\$', caseSensitive: false);
-    final kept = <String, String>{};
-    for (final e in _queryPairs) {
-      final matches =
-          (keyRe == null || keyRe.hasMatch(e.key)) &&
-          (valueRe == null || valueRe.hasMatch(e.value));
-      if (matches == !invertMatch) continue;
-      kept[e.key] = e.value;
-    }
-    if (kept.isEmpty) return setEncodedQuery(null);
-    return TrackUrl.fromUri(uri.replace(queryParameters: kept));
-  }
-
-  List<({String key, String value})> get _queryPairs {
-    if (!uri.hasQuery) return const [];
-    final out = <({String key, String value})>[];
-    for (final part in uri.query.split('&')) {
-      if (part.isEmpty) continue;
+    // Match decoded fields but keep the original order, duplicate keys,
+    // bare flags and escapes of the parameters that survive.
+    final parts = uri.query.split('&');
+    final kept = <String>[];
+    for (final part in parts) {
       final eq = part.indexOf('=');
-      final rawKey = eq < 0 ? part : part.substring(0, eq);
-      final rawVal = eq < 0 ? '' : part.substring(eq + 1);
-      out.add((
-        key: Uri.decodeQueryComponent(rawKey),
-        value: Uri.decodeQueryComponent(rawVal),
-      ));
+      final key = eq < 0 ? part : part.substring(0, eq);
+      final value = eq < 0 ? '' : part.substring(eq + 1);
+      try {
+        final matches =
+            keyRe.hasMatch(Uri.decodeQueryComponent(key)) &&
+            (valueRe == null ||
+                valueRe.hasMatch(Uri.decodeQueryComponent(value)));
+        if (matches != invertMatch) continue;
+      } on FormatException {
+        // Preserve opaque, non-UTF-8 fields without aborting the send.
+      }
+      kept.add(part);
     }
-    return out;
+    return kept.length == parts.length ? this : setEncodedQuery(kept.join('&'));
   }
 }
 
@@ -163,7 +116,7 @@ String normalizeUrlString(String url) {
   final uri = Uri.parse(url);
   if (!uri.hasScheme || uri.host.isEmpty) return url;
   final segments = <String>[];
-  for (final seg in uri.pathSegments) {
+  for (final seg in uri.path.split('/')) {
     if (seg.isEmpty || seg == '.') continue;
     if (seg == '..') {
       if (segments.isNotEmpty) segments.removeLast();
@@ -176,13 +129,5 @@ String normalizeUrlString(String url) {
       : (segments.isEmpty
             ? (uri.path.startsWith('/') ? '/' : '')
             : '/${segments.join('/')}');
-  return Uri(
-    scheme: uri.scheme,
-    userInfo: uri.userInfo.isEmpty ? null : uri.userInfo,
-    host: uri.host,
-    port: uri.hasPort ? uri.port : null,
-    path: path.isEmpty ? '/' : path,
-    query: uri.hasQuery ? uri.query : null,
-    fragment: uri.hasFragment ? uri.fragment : null,
-  ).toString();
+  return uri.replace(path: path.isEmpty ? '/' : path).toString();
 }

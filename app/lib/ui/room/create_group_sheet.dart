@@ -12,6 +12,7 @@ import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui/accounts/account_action_picker.dart';
+import 'package:resonchat/ui/room/invitee_picker.dart';
 import 'package:resonchat/ui/room/room_setup_viewmodel.dart';
 import 'package:resonchat/ui/theme.dart';
 
@@ -46,7 +47,7 @@ class _CreatePrivateGroupSheet extends ConsumerStatefulWidget {
 class _CreatePrivateGroupSheetState
     extends ConsumerState<_CreatePrivateGroupSheet> {
   final _name = TextEditingController();
-  final _selected = <String>{};
+  var _selected = <String>{};
   List<Invitee> _roster = const [];
   bool _busy = false;
   String? _error;
@@ -142,49 +143,13 @@ class _CreatePrivateGroupSheetState
             ),
             onSubmitted: (_) => unawaited(_create()),
           ),
-          if (_roster.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text(l10n.chooseParticipants, style: context.appText.helper),
-            const SizedBox(height: 4),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 220),
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: _roster.length,
-                itemBuilder: (context, i) {
-                  final c = _roster[i];
-                  final on = _selected.contains(c.jid);
-                  return CheckboxListTile(
-                    dense: true,
-                    value: on,
-                    title: Text(
-                      c.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: c.label == c.jid
-                        ? null
-                        : Text(
-                            c.jid,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                    onChanged: _busy
-                        ? null
-                        : (v) {
-                            setState(() {
-                              if (v == true) {
-                                _selected.add(c.jid);
-                              } else {
-                                _selected.remove(c.jid);
-                              }
-                            });
-                          },
-                  );
-                },
-              ),
-            ),
-          ],
+          InviteePicker(
+            roster: _roster,
+            selected: _selected,
+            onChanged: _busy
+                ? null
+                : (value) => setState(() => _selected = value),
+          ),
           if (_error != null) ...[
             const SizedBox(height: 8),
             Text(_error!, style: TextStyle(color: tg.danger, fontSize: 13)),

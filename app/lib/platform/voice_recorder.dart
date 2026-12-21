@@ -57,16 +57,11 @@ class VoiceRecorder {
   _Codec? _codec;
   var _active = false;
 
-  bool get isRecording => _active;
-
   Duration get elapsed {
     final start = _started;
     if (start == null) return Duration.zero;
     return DateTime.now().difference(start);
   }
-
-  /// Mic capture is available on mobile, desktop, and web browsers.
-  static bool get isSupported => true;
 
   Future<bool> ensurePermission() => _rec.hasPermission();
 
@@ -102,15 +97,20 @@ class VoiceRecorder {
     await ensureLinuxVoiceCaptureCli();
     final codec = await _pickCodec();
     final path = await prepareRecordingPath(codec.extension);
-    await _rec.start(
-      RecordConfig(
-        encoder: codec.encoder,
-        bitRate: 64000,
-        sampleRate: 44100,
-        numChannels: 1,
-      ),
-      path: path,
-    );
+    try {
+      await _rec.start(
+        RecordConfig(
+          encoder: codec.encoder,
+          bitRate: 64000,
+          sampleRate: 44100,
+          numChannels: 1,
+        ),
+        path: path,
+      );
+    } catch (_) {
+      await discardRecordingPath(path);
+      rethrow;
+    }
     _path = path;
     _codec = codec;
     _started = DateTime.now();
@@ -132,7 +132,8 @@ class VoiceRecorder {
     try {
       stoppedPath = await _rec.stop();
     } catch (_) {
-      stoppedPath = pathHint;
+      if (pathHint != null) await discardRecordingPath(pathHint);
+      rethrow;
     }
     // Web ignores the start path and returns a blob: URL from stop().
     final filePath = (stoppedPath != null && stoppedPath.isNotEmpty)
@@ -140,15 +141,10 @@ class VoiceRecorder {
         : pathHint;
     if (filePath == null || filePath.isEmpty) return null;
 
-    if (!send) {
-      await discardRecordingPath(filePath);
-      return null;
-    }
-
     final duration = started == null
         ? Duration.zero
         : DateTime.now().difference(started);
-    if (duration.inMilliseconds < kMinVoiceMs) {
+    if (!send || duration.inMilliseconds < kMinVoiceMs) {
       await discardRecordingPath(filePath);
       return null;
     }
@@ -167,9 +163,9 @@ class VoiceRecorder {
   }
 
   Future<void> dispose() async {
-    if (_active) {
+    try {
       await stop(send: false);
-    }
+    } catch (_) {}
     await _rec.dispose();
   }
 }

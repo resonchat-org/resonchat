@@ -9,15 +9,6 @@ import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
 
-/// Result of attempting to consume a peertrans stanza (no chat bubble).
-enum PeerTransApplyResult {
-  /// Handled as peertrans (merged, buffered, or rejected by policy).
-  consumed,
-
-  /// Not a peertrans stanza.
-  notPeerTrans,
-}
-
 /// Whether the parent message's encryption class allows this peertrans.
 bool peertransCryptoAllowsMerge({
   required String? parentEncMode,
@@ -40,58 +31,56 @@ bool peertransCryptoAllowsMerge({
   return false;
 }
 
-/// Applies [data] from [msg] into [db] for [chatJid].
-///
-/// Returns [PeerTransApplyResult.consumed] when the stanza was peertrans
-/// (caller must not insert a normal bubble).
-Future<PeerTransApplyResult> applyInboundPeerTrans({
+/// Supplements and edits share the same affiliation and encryption policy.
+Future<void> applyInboundPeerTrans({
   required AppDatabase db,
   required String chatJid,
   required InboundMessage msg,
   required PeerTransData data,
-  required bool adminsOnly,
   required String? senderAffiliation,
-  required Future<Message?> Function(String parentId) findParent,
-}) async {
-  final supplementId = (msg.originId ?? msg.stanzaId ?? '').trim();
-  if (supplementId.isEmpty) return PeerTransApplyResult.consumed;
-
-  if (adminsOnly && !peertransSenderIsAdmin(senderAffiliation)) {
-    return PeerTransApplyResult.consumed;
+}) => db.transaction(() async {
+  final editing = msg.corrects != null;
+  final supplementId = (msg.corrects ?? msg.storageId).trim();
+  if (supplementId.isEmpty ||
+      data.bodies.isEmpty ||
+      msg.encryptionError != null) {
+    return;
+  }
+  if (await db.peertransAdminsOnly() &&
+      !peertransSenderIsAdmin(senderAffiliation)) {
+    return;
   }
 
   final sender = msg.type == 'groupchat' && msg.from.resource.isNotEmpty
       ? msg.from.resource
       : msg.from.toBare().toString();
   final stamp = msg.archiveTimestamp ?? DateTime.now();
-
+  final parent = await db.messageAddressedInChat(chatJid, data.parentId);
+  if (parent == null) {
+    if (editing || (msg.track ?? Track.none) != Track.none) return;
+    for (final body in data.bodies) {
+      await db.storePendingPeerTrans(
+        chatJid: chatJid,
+        parentId: data.parentId,
+        lang: body.lang,
+        body: body.text,
+        priority: data.priority,
+        sender: sender,
+        supplementId: supplementId,
+        timestamp: stamp,
+      );
+    }
+    return;
+  }
+  if (parent.retracted ||
+      (parent.editedAt?.isAfter(stamp) ?? false) ||
+      !peertransCryptoAllowsMerge(
+        parentEncMode: parent.encMode,
+        peertransTrack: msg.track,
+      )) {
+    return;
+  }
   for (final body in data.bodies) {
-    final parent = await findParent(data.parentId);
-    if (parent == null) {
-      // Buffer only plaintext peertrans; encrypted early-arrivals need the
-      // parent present so the crypto class can be checked with EME/track.
-      if ((msg.track ?? Track.none) == Track.none) {
-        await db.upsertPendingPeerTrans(
-          chatJid: chatJid,
-          parentId: data.parentId,
-          lang: body.lang,
-          body: body.text,
-          priority: data.priority,
-          sender: sender,
-          supplementId: supplementId,
-          timestamp: stamp,
-        );
-      }
-      continue;
-    }
-
-    if (!peertransCryptoAllowsMerge(
-      parentEncMode: parent.encMode,
-      peertransTrack: msg.track,
-    )) {
-      continue;
-    }
-
     await _acceptCandidate(
       db: db,
       chatJid: chatJid,
@@ -104,46 +93,10 @@ Future<PeerTransApplyResult> applyInboundPeerTrans({
       sender: sender,
       supplementId: supplementId,
       timestamp: stamp,
+      editing: editing,
     );
   }
-
-  return PeerTransApplyResult.consumed;
-}
-
-/// XEP-0308 on a peertrans supplement: replace that sender's candidate.
-Future<bool> applyPeerTransCorrection({
-  required AppDatabase db,
-  required String chatJid,
-  required String supplementId,
-  required String newBody,
-  required int priority,
-  required String lang,
-  required DateTime timestamp,
-  String sourceLang = '',
-  String engine = 'peertrans',
-}) async {
-  final existing = await db.peerTransBySupplementId(chatJid, supplementId);
-  if (existing == null) return false;
-
-  await db.deletePeerTransCandidate(
-    chatJid: chatJid,
-    supplementId: supplementId,
-  );
-  await _acceptCandidate(
-    db: db,
-    chatJid: chatJid,
-    parentId: existing.parentId,
-    lang: lang.isNotEmpty ? lang : existing.lang,
-    body: newBody,
-    sourceLang: sourceLang,
-    engine: engine,
-    priority: priority,
-    sender: existing.sender,
-    supplementId: supplementId,
-    timestamp: timestamp,
-  );
-  return true;
-}
+});
 
 /// Flush buffered peertrans once [parentId] is stored.
 ///
@@ -152,17 +105,20 @@ Future<void> flushPendingPeerTrans({
   required AppDatabase db,
   required String chatJid,
   required String parentId,
-  required String parentEncMode,
 }) async {
   final pending = await db.takePendingPeerTransForParent(
     chatJid: chatJid,
     parentId: parentId,
   );
-  if (EncModeToken.parse(parentEncMode).track != Track.none) {
-    // Pending rows are plaintext-only; drop against encrypted parents.
+  if (pending.isEmpty) return;
+  final parent = await db.messageAddressedInChat(chatJid, parentId);
+  if (parent == null ||
+      parent.retracted ||
+      EncModeToken.parse(parent.encMode).track != Track.none) {
     return;
   }
   for (final row in pending) {
+    if (parent.editedAt?.isAfter(row.timestamp) ?? false) continue;
     await _acceptCandidate(
       db: db,
       chatJid: chatJid,
@@ -191,15 +147,31 @@ Future<void> _acceptCandidate({
   required String sender,
   required String supplementId,
   required DateTime timestamp,
+  bool editing = false,
 }) async {
+  if (lang.isEmpty || body.trim().isEmpty) return;
+  final existing = await db.peerTransBySupplementId(
+    chatJid,
+    supplementId,
+    lang,
+  );
+  if (editing) {
+    if (existing == null ||
+        existing.sender != sender ||
+        existing.parentId != parentId ||
+        existing.timestamp.isAfter(timestamp)) {
+      return;
+    }
+  } else if (existing != null) {
+    return;
+  }
   final prior = await db.peerTransCandidatesForSender(
     chatJid: chatJid,
     parentId: parentId,
     lang: lang,
     sender: sender,
   );
-  // Same sender without 0308: ignore later (first wins). Correction deletes
-  // then re-inserts the same supplementId.
+  // A correction updates only its own language within the supplement.
   final other = prior.where((c) => c.supplementId != supplementId).toList();
   if (other.isNotEmpty) {
     final earliest = other.reduce(

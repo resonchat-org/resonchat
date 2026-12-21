@@ -18,11 +18,12 @@ Future<String> prepareRecordingPath(String extension) async {
 Future<Uint8List?> takeRecordingBytes(String path) async {
   final file = File(path);
   if (!await file.exists()) return null;
-  final bytes = await file.readAsBytes();
   try {
-    await file.delete();
-  } catch (_) {}
-  return bytes.isEmpty ? null : bytes;
+    final bytes = await file.readAsBytes();
+    return bytes.isEmpty ? null : bytes;
+  } finally {
+    await discardRecordingPath(path);
+  }
 }
 
 Future<void> discardRecordingPath(String path) async {

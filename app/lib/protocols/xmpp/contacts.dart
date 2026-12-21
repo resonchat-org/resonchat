@@ -3,7 +3,7 @@
 
 import 'package:moxxmpp/moxxmpp.dart' show JID, RosterManager, rosterManager;
 
-import 'package:resonchat/domain/account/connection_status.dart';
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc_detect.dart';

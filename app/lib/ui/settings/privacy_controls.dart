@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/domain/account/status_sharing.dart';
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/security/app_lock.dart';

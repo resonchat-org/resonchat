@@ -18,15 +18,13 @@ import 'package:resonchat/ui/settings/matrix/account_settings_viewmodel.dart';
 import 'package:resonchat/ui/settings/matrix/security_panel.dart';
 
 class MatrixSettingsTile extends StatelessWidget {
-  const MatrixSettingsTile(this.session, {super.key, this.showAccount = false});
+  const MatrixSettingsTile(this.session, {super.key});
   final MatrixSession session;
-  final bool showAccount;
 
   @override
   Widget build(BuildContext context) => ListTile(
     leading: const Icon(Icons.admin_panel_settings_outlined),
     title: Text(context.l10n.matrixSettings),
-    subtitle: showAccount ? Text(session.account.userId) : null,
     trailing: const Icon(Icons.chevron_right),
     onTap: () => Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => MatrixSettingsPage(session)),

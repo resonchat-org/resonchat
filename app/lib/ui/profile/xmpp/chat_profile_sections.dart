@@ -242,8 +242,7 @@ Future<void> confirmClearChatHistory(
   final resolved = resolveChatKey(chatJid);
   final db = resolved.session.db;
   final bare = resolved.jid;
-  final paths = await db.localPathsForChat(bare);
-  await db.clearChatMessages(bare);
+  final paths = (await db.clearChatMessages(bare)).paths;
   await mediaStore.deletePaths(paths);
 }
 

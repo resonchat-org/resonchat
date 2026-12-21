@@ -8,7 +8,6 @@ import 'package:flutter/material.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
-import 'package:resonchat/domain/account/connection_status.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 

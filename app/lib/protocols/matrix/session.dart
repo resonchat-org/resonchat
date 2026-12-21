@@ -11,8 +11,6 @@ import 'package:synchronized/synchronized.dart';
 
 import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/account/account.dart';
-import 'package:resonchat/domain/account/connection_status.dart';
-import 'package:resonchat/domain/account/status_sharing.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/notify_policy.dart';
 import 'package:resonchat/domain/conversation/visibility.dart';
@@ -54,6 +52,16 @@ class MatrixProtocol implements Protocol {
     } catch (e, stack) {
       _crypto = null;
       throw MatrixLoginFailure.device.classify(e, stack);
+    }
+    // Start with initial sync after eviction, even if the previous session
+    // wrote another incremental token before shutdown.
+    if (await db.metaValue('matrix_members_evicted') != null) {
+      await db.transaction(() async {
+        await db.customStatement(
+          "DELETE FROM matrix_state WHERE bucket='box_client' AND key='prev_batch'",
+        );
+        await db.deleteMetaValue('matrix_members_evicted');
+      });
     }
     // The session owns this client. AppNetwork rotates the underlying pool
     // on proxy changes without discarding the SDK session or its sync token.

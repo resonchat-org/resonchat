@@ -10,7 +10,6 @@ import 'package:resonchat/untracker/rule.dart';
 import 'package:resonchat/untracker/rules.dart';
 import 'package:resonchat/untracker/url.dart';
 
-final _ignoredScheme = RegExp(r'^(rtsp|ftp)://', caseSensitive: false);
 final _hasScheme = RegExp(r'^https?://', caseSensitive: false);
 
 /// Loose Autolink-style finder (Untracker / LinkifyCompat).
@@ -24,16 +23,12 @@ class _UrlHit {
     required this.start,
     required this.end,
     required this.hasScheme,
-    required this.original,
     required this.normalized,
   });
 
   final int start;
   final int end;
   final bool hasScheme;
-
-  /// Exact substring from the message body.
-  final String original;
 
   /// Scheme-ensured + path-normalized form used for inspect/untrack.
   final String normalized;
@@ -85,11 +80,10 @@ class Untracker {
     }
 
     // Right-to-left like Copinc so indices stay valid while replacing.
-    final hits = _hits.toList()..sort((a, b) => b.start.compareTo(a.start));
     var out = text;
     var changed = false;
 
-    for (final hit in hits) {
+    for (final hit in _hits.reversed) {
       var current = hit.normalized;
       for (final rule in _rules) {
         final u = TrackUrl(current);
@@ -123,7 +117,6 @@ List<_UrlHit> _findUrls(String text) {
     match = match.replaceFirst(RegExp(r'[),.\]>]+$'), '');
     final start = m.start;
     final end = start + match.length;
-    if (_ignoredScheme.hasMatch(match)) continue;
     final hasScheme = _hasScheme.hasMatch(match);
     final withScheme = hasScheme ? match : 'http://$match';
     final uri = Uri.tryParse(withScheme);
@@ -134,7 +127,6 @@ List<_UrlHit> _findUrls(String text) {
         start: start,
         end: end,
         hasScheme: hasScheme,
-        original: match,
         normalized: normalizeUrlString(withScheme),
       ),
     );

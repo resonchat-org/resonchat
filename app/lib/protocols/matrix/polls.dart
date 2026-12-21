@@ -166,9 +166,10 @@ class MatrixPoll {
   static Future<void> create(
     mx.Room room,
     String question,
-    List<String> options,
+    List<String> labels,
     bool hidden,
   ) async {
+    final options = labels.map((label) => label.trim()).toList();
     if (question.trim().isEmpty ||
         options.length < 2 ||
         options.length > 20 ||

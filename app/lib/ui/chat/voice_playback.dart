@@ -11,16 +11,14 @@ import 'package:flutter/foundation.dart';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:synchronized/synchronized.dart';
 
 import 'package:resonchat/domain/calls/calls.dart';
 
-/// Audio bytes or URL handed to the playback backend.
 class VoiceSource {
-  const VoiceSource.bytes(Uint8List this.bytes, {this.mime = ''}) : url = '';
-  const VoiceSource.url(this.url, {this.mime = ''}) : bytes = null;
+  const VoiceSource.bytes(this.bytes, {this.mime = ''});
 
-  final Uint8List? bytes;
-  final String url;
+  final Uint8List bytes;
   final String mime;
 }
 
@@ -61,21 +59,11 @@ class AudioplayersVoiceBackend implements VoiceAudioBackend {
 
   @override
   Future<void> play(VoiceSource source, {required double speed}) async {
-    await _player.stop();
     await _player.setReleaseMode(ReleaseMode.stop);
-    final Source src;
-    final bytes = source.bytes;
-    if (bytes != null) {
-      src = BytesSource(
-        bytes,
-        mimeType: source.mime.isEmpty ? null : source.mime,
-      );
-    } else {
-      src = UrlSource(
-        source.url,
-        mimeType: source.mime.isEmpty ? null : source.mime,
-      );
-    }
+    final src = BytesSource(
+      source.bytes,
+      mimeType: source.mime.isEmpty ? null : source.mime,
+    );
     await _player.play(src);
     if (speed != 1.0) {
       try {
@@ -138,11 +126,9 @@ class VoicePlaybackState {
     return (position.inMilliseconds / ms).clamp(0.0, 1.0);
   }
 
+  bool matches(String key, String id) => chatKey == key && activeId == id;
+
   VoicePlaybackState copyWith({
-    String? activeId,
-    bool clearActive = false,
-    String? chatKey,
-    String? title,
     bool? playing,
     bool? loading,
     Duration? position,
@@ -152,9 +138,9 @@ class VoicePlaybackState {
     bool clearError = false,
   }) {
     return VoicePlaybackState(
-      activeId: clearActive ? null : (activeId ?? this.activeId),
-      chatKey: chatKey ?? this.chatKey,
-      title: title ?? this.title,
+      activeId: activeId,
+      chatKey: chatKey,
+      title: title,
       playing: playing ?? this.playing,
       loading: loading ?? this.loading,
       position: position ?? this.position,
@@ -198,6 +184,7 @@ class VoicePlaybackController extends ChangeNotifier {
   final VoiceAudioBackend _backend;
   final List<StreamSubscription<Object?>> _subs = [];
   VoicePlaybackState _state = const VoicePlaybackState();
+  final _transport = Lock();
   int _session = 0;
   bool _disposed = false;
 
@@ -214,34 +201,37 @@ class VoicePlaybackController extends ChangeNotifier {
     required String title,
     required Future<VoiceSource> Function() loadSource,
   }) async {
-    if (calls.current != null) return;
-    if (_state.activeId == id) {
-      if (_state.loading) return;
-      if (_state.playing) {
-        _state = _state.copyWith(playing: false);
+    if (_disposed || calls.current != null) return;
+    final same = _state.matches(chatKey, id);
+    if (same && _state.loading) return;
+    final session = ++_session;
+    bool current() =>
+        !_disposed && session == _session && calls.current == null;
+    if (same) {
+      final play = !_state.playing;
+      final restart =
+          play &&
+          _state.duration > Duration.zero &&
+          _state.position >= _state.duration;
+      _state = _state.copyWith(
+        playing: play,
+        clearError: true,
+        position: restart ? Duration.zero : null,
+      );
+      notifyListeners();
+      try {
+        await _transport.synchronized(() async {
+          if (restart) await _backend.seek(Duration.zero);
+          if (current()) await (play ? _backend.resume() : _backend.pause());
+        });
+      } catch (e) {
+        if (!current()) return;
+        _state = _state.copyWith(playing: !play, error: '$e');
         notifyListeners();
-        await _backend.pause();
-      } else {
-        if (_state.duration > Duration.zero &&
-            _state.position >= _state.duration) {
-          await _backend.seek(Duration.zero);
-          _state = _state.copyWith(position: Duration.zero);
-        }
-        _state = _state.copyWith(playing: true, clearError: true);
-        notifyListeners();
-        try {
-          await _backend.resume();
-        } catch (e) {
-          _state = _state.copyWith(playing: false, error: '$e');
-          notifyListeners();
-        }
       }
       return;
     }
 
-    final session = ++_session;
-    await _backend.stop();
-    if (_disposed || session != _session || calls.current != null) return;
     _state = VoicePlaybackState(
       activeId: id,
       chatKey: chatKey,
@@ -251,13 +241,17 @@ class VoicePlaybackController extends ChangeNotifier {
     );
     notifyListeners();
     try {
+      await _transport.synchronized(_backend.stop);
+      if (!current()) return;
       final source = await loadSource();
-      if (_disposed || session != _session || calls.current != null) return;
-      await _backend.play(source, speed: _state.speed);
-      if (_disposed || session != _session || calls.current != null) return;
+      if (!current()) return;
+      await _transport.synchronized(
+        () => _backend.play(source, speed: _state.speed),
+      );
+      if (!current()) return;
       _state = _state.copyWith(loading: false, playing: true, clearError: true);
     } catch (e) {
-      if (_disposed || session != _session || calls.current != null) return;
+      if (!current()) return;
       _state = VoicePlaybackState(speed: _state.speed, error: '$e');
     }
     notifyListeners();
@@ -272,7 +266,7 @@ class VoicePlaybackController extends ChangeNotifier {
     _state = _state.copyWith(position: target);
     notifyListeners();
     try {
-      await _backend.seek(target);
+      await _transport.synchronized(() => _backend.seek(target));
     } catch (_) {}
   }
 
@@ -285,7 +279,7 @@ class VoicePlaybackController extends ChangeNotifier {
     notifyListeners();
     if (_state.activeId != null) {
       try {
-        await _backend.setSpeed(next);
+        await _transport.synchronized(() => _backend.setSpeed(next));
       } catch (_) {}
     }
   }
@@ -295,7 +289,7 @@ class VoicePlaybackController extends ChangeNotifier {
     _state = VoicePlaybackState(speed: _state.speed);
     notifyListeners();
     try {
-      await _backend.stop();
+      await _transport.synchronized(_backend.stop);
     } catch (_) {}
   }
 
@@ -306,7 +300,7 @@ class VoicePlaybackController extends ChangeNotifier {
     for (final s in _subs) {
       unawaited(s.cancel());
     }
-    unawaited(_backend.dispose());
+    unawaited(_transport.synchronized(_backend.dispose));
     super.dispose();
   }
 }

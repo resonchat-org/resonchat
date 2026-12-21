@@ -14,7 +14,7 @@ import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
-import 'package:resonchat/state/contact_activity.dart';
+import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/accounts/account_color.dart';
 import 'package:resonchat/ui/accounts/account_list_chrome.dart';

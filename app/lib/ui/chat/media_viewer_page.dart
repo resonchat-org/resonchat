@@ -7,11 +7,85 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/save_destination.dart';
 import 'package:resonchat/ui/motion.dart';
+
+Future<void> openChatImage(
+  BuildContext context,
+  ChatMessage m,
+  Uint8List bytes, {
+  String heroTag = '',
+}) {
+  final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  return Navigator.of(context).push<void>(
+    PageRouteBuilder<void>(
+      transitionDuration: reduceMotion ? Duration.zero : kMotionSlow,
+      reverseTransitionDuration: reduceMotion ? Duration.zero : kMotionBase,
+      pageBuilder: (context, animation, secondaryAnimation) => MediaViewerPage(
+        bytes: bytes,
+        title: m.mediaName,
+        heroTag: heroTag,
+        onSave: () => mediaStore.copyToPublic(
+          m.localPath,
+          mime: m.mediaMime,
+          preferredName: m.mediaName.isNotEmpty ? m.mediaName : 'image',
+        ),
+      ),
+      transitionsBuilder: (context, animation, secondaryAnimation, child) {
+        return FadeTransition(
+          opacity: CurvedAnimation(
+            parent: animation,
+            curve: kMotionEnter,
+            reverseCurve: kMotionExit,
+          ),
+          child: child,
+        );
+      },
+    ),
+  );
+}
+
+Future<void> saveMessageFile(BuildContext context, ChatMessage message) {
+  final name = message.mediaName.isNotEmpty
+      ? message.mediaName
+      : context.l10n.fileAttachment;
+  return _saveWithFeedback(
+    context,
+    () => mediaStore.copyToPublic(
+      message.localPath,
+      mime: message.mediaMime,
+      preferredName: name,
+    ),
+  );
+}
+
+Future<void> _saveWithFeedback(
+  BuildContext context,
+  Future<String> Function() save,
+) async {
+  final l10n = context.l10n;
+  try {
+    final path = await save();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(kIsWeb ? l10n.downloadStarted : l10n.savedToPath(path)),
+      ),
+    );
+  } on SaveCancelled {
+    return;
+  } catch (e) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(l10n.couldNotSaveFile('$e'))));
+  }
+}
 
 class MediaViewerPage extends StatefulWidget {
   const MediaViewerPage({
@@ -110,18 +184,8 @@ class _MediaViewerPageState extends State<MediaViewerPage>
     final save = widget.onSave;
     if (save == null || _saving) return;
     setState(() => _saving = true);
-    final l10n = context.l10n;
     try {
-      final path = await save();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.savedToPath(path))));
-    } on SaveCancelled {
-      return;
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.couldNotSaveFile('$e'))));
+      await _saveWithFeedback(context, save);
     } finally {
       if (mounted) setState(() => _saving = false);
     }

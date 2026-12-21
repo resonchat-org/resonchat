@@ -7,7 +7,6 @@
 
 import 'dart:async';
 import 'dart:math' show min;
-import 'dart:typed_data';
 
 import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
@@ -15,7 +14,7 @@ import 'package:omemo_dart/omemo_dart.dart' as axolotl;
 import 'package:omemo_pq/omemo_pq.dart' as pqo;
 import 'package:xml/xml.dart' show XmlDocument, XmlElement;
 
-import 'package:resonchat/domain/account/connection_status.dart';
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/domain/profile/status_message.dart';
@@ -57,8 +56,6 @@ import 'package:resonchat/protocols/xmpp/roster/entity_time.dart';
 import 'package:resonchat/protocols/xmpp/roster/presence_privacy.dart';
 import 'package:resonchat/protocols/xmpp/roster/presence_store.dart';
 import 'package:resonchat/protocols/xmpp/roster/vcard.dart' as app_vcard;
-
-export 'package:resonchat/domain/messaging/typing.dart';
 
 /// The server rejected one of our outgoing messages.
 class DeliveryFailure {
@@ -372,6 +369,7 @@ class XmppService {
     String? oobUrl,
     String? threadId,
     String? threadParent,
+    String? correctionId,
 
     /// Pre-allocated origin-id from [allocateStanzaId]; generated when null.
     String? originId,
@@ -391,6 +389,7 @@ class XmppService {
         oobUrl: oobUrl,
         threadId: threadId,
         threadParent: threadParent,
+        correctionId: correctionId,
         originId: originId,
       );
     }
@@ -441,6 +440,7 @@ class XmppService {
           replyFallback: fallback,
           threadId: threadId,
           threadParent: threadParent,
+          correctionId: correctionId,
           originId: originId,
         );
       case Track.standard:
@@ -453,6 +453,7 @@ class XmppService {
           replyFallback: fallback,
           threadId: threadId,
           threadParent: threadParent,
+          correctionId: correctionId,
           originId: originId,
         );
       case Track.none:
@@ -466,6 +467,7 @@ class XmppService {
           oobUrl: wireOob,
           threadId: threadId,
           threadParent: threadParent,
+          correctionId: correctionId,
           originId: originId,
         );
     }
@@ -584,60 +586,6 @@ class XmppService {
       _log.warning('could not moderate $stanzaId in $room: $e');
       return false;
     }
-  }
-
-  /// Sends a correction of the message addressed by [targetId] (XEP-0308).
-  ///
-  /// Goes out through the normal encrypted path, because a correction *is*
-  /// content: the corrected text has exactly the same claim to privacy as the
-  /// original, and a correction that leaks to the server is worse than no
-  /// correction at all.
-  ///
-  /// Refuses rather than falling back to plaintext, for the same reason
-  /// [sendOnTrack] does.
-  Future<SendOutcome> correctMessage(
-    JID to, {
-    required String targetId,
-    required String body,
-  }) async {
-    if (targetId.isEmpty) {
-      return const SendOutcome(
-        stanzaId: null,
-        track: Track.none,
-        blocked: TrackBlocked.unreachableDevices,
-      );
-    }
-    final caps = await capabilitiesFor(to, requiredTrack: Track.standard);
-    final resolution = resolveTrack(
-      requested: Track.standard,
-      capabilities: caps,
-    );
-    if (!resolution.canSend) {
-      return SendOutcome(
-        stanzaId: null,
-        track: Track.standard,
-        blocked: resolution.blocked,
-      );
-    }
-    final mm = _connection?.getManagerById<MessageManager>(messageManager);
-    if (mm == null) throw StateError('not connected');
-    final id = _nextStanzaId();
-    await mm.sendMessage(
-      to,
-      TypedMap<StanzaHandlerExtension>.fromList([
-        MessageBodyData(body),
-        MessageIdData(id),
-        StableIdData(id, const []),
-        // XEP-0308. Without this the recipient receives an ordinary message
-        // with the corrected text and now has two bubbles instead of one
-        // corrected one — the correction is exactly the part that carries no
-        // information on its own.
-        LastMessageCorrectionData(targetId),
-      ]),
-      forceEncryption: true,
-      type: 'chat',
-    );
-    return SendOutcome(stanzaId: id, track: Track.standard);
   }
 
   /// Rejoins stored MODE_MULTI rooms after login (Conversations
@@ -889,25 +837,16 @@ class XmppService {
     return result.isType<bool>() && result.get<bool>();
   }
 
-  /// Publish own XEP-0084 avatar from raw image bytes.
-  Future<bool> publishOwnAvatarBytes(
-    Uint8List bytes, {
-    bool public = true,
-  }) async {
+  Future<bool> publishAccountAvatar(AvatarData photo) async {
     final manager = avatarManager;
-    if (manager == null) return false;
-    final prepared = await prepareAvatarImage(bytes);
-    if (prepared == null) return false;
-    return publishOwnAvatar(manager, prepared, public: public);
+    return manager != null && await publishOwnAvatar(manager, photo);
   }
 
   /// MUC room avatar via vCard PHOTO (Conversations `publishMucAvatar`).
   /// Owner-only on the server; callers must gate with [RoomSelfCapabilities.canConfigureRoom].
-  Future<bool> publishMucAvatar(String roomJid, Uint8List bytes) async {
+  Future<bool> publishMucAvatar(String roomJid, AvatarData prepared) async {
     final manager = vcard;
     if (manager == null) return false;
-    final prepared = await prepareAvatarImage(bytes);
-    if (prepared == null) return false;
     final result = await manager.publishPhoto(
       JID.fromString(roomJid).toBare(),
       prepared.mimeType,
@@ -931,12 +870,11 @@ class XmppService {
   /// is the natural-language blurb from room configuration / disco.
   Future<String?> queryRoomDescription(String roomJid) async {
     final info = await queryRoomInformation(roomJid);
-    final values = info?.roomInfo
+    if (info == null) return null;
+    final values = info.roomInfo
         ?.getFieldByVar('muc#roominfo_description')
         ?.values;
-    if (values == null || values.isEmpty) return null;
-    final v = values.first.trim();
-    return v.isEmpty ? null : v;
+    return values == null || values.isEmpty ? '' : values.first.trim();
   }
 
   /// Owner-only room description (`muc#roomconfig_roomdesc`, XEP-0045).
@@ -1392,6 +1330,11 @@ class XmppService {
     _roomMam[key] = info.features.contains(mamXmlns);
     _roomStableIds[key] = info.features.contains(stableIdXmlns);
     _membersOnly[bare] = info.features.contains('muc_membersonly');
+    if (privateRoomForPreviews(info.features)) {
+      _previewRooms.add(bare);
+    } else {
+      _previewRooms.remove(bare);
+    }
     _roomModeration[bare] = info.features.contains(messageModerateXmlns);
     final form = info.roomInfo;
     if (form == null) {
@@ -1630,6 +1573,7 @@ class XmppService {
     String? oobUrl,
     String? threadId,
     String? threadParent,
+    String? correctionId,
 
     /// Pre-allocated origin-id from [allocateStanzaId]; generated when null.
     String? originId,
@@ -1650,6 +1594,7 @@ class XmppService {
         oobUrl: oobUrl,
         threadId: threadId,
         threadParent: threadParent,
+        correctionId: correctionId,
         messageType: 'groupchat',
         originId: originId,
       );
@@ -1687,6 +1632,7 @@ class XmppService {
         replyFallback: fallback,
         threadId: threadId,
         threadParent: threadParent,
+        correctionId: correctionId,
         originId: originId,
       );
       if (stanzaId == null) {
@@ -1709,6 +1655,7 @@ class XmppService {
       replyFallback: fallback,
       threadId: threadId,
       threadParent: threadParent,
+      correctionId: correctionId,
       originId: originId,
     );
     if (stanzaId == null) {
@@ -1746,6 +1693,7 @@ class XmppService {
     ReplyFallback? replyFallback,
     String? threadId,
     String? threadParent,
+    String? correctionId,
     String? originId,
   }) async {
     final track = bTrack;
@@ -1764,6 +1712,7 @@ class XmppService {
         replyFallback: replyFallback,
         threadId: threadId,
         threadParent: threadParent,
+        correctionId: correctionId,
       ),
     );
     final encrypted = result.message;
@@ -1809,6 +1758,7 @@ class XmppService {
     ReplyFallback? replyFallback,
     String? threadId,
     String? threadParent,
+    String? correctionId,
     String? originId,
   }) async {
     final connection = _connection;
@@ -1818,6 +1768,7 @@ class XmppService {
     final children = <XMLNode>[
       MessageBodyData(body).toXML(),
       StableIdData(id, const []).toOriginIdElement(),
+      if (correctionId != null) LastMessageCorrectionData(correctionId).toXML(),
       if (replyTo != null && replyFallback != null)
         ...replyNodes(targetId: replyTo, fallback: replyFallback),
       if (threadId != null && threadId.isNotEmpty)
@@ -1943,6 +1894,7 @@ class XmppService {
     _allowInvites.remove(bare);
     _allowPmRaw.remove(bare);
     _membersOnly.remove(bare);
+    _previewRooms.remove(bare);
     _roomModeration.remove(bare);
   }
 
@@ -2047,6 +1999,7 @@ class XmppService {
     if (_state == next) return;
     _state = next;
     if (next != ConnectionStatus.connected) {
+      _previewRooms.clear();
       typing.clear();
       presence.clear();
       if (!_presenceChanges.isClosed) _presenceChanges.add(null);
@@ -3644,10 +3597,13 @@ class XmppService {
     ReplyFallback? replyFallback,
     String? threadId,
     String? threadParent,
+    String? correctionId,
   }) {
     XmlElement element(XMLNode node) =>
         XmlDocument.parse(node.toXml()).rootElement;
     return [
+      if (correctionId != null)
+        element(LastMessageCorrectionData(correctionId).toXML()),
       if (replyTo != null && replyFallback != null)
         for (final node in replyNodes(
           targetId: replyTo,
@@ -3696,6 +3652,7 @@ class XmppService {
     ReplyFallback? replyFallback,
     String? threadId,
     String? threadParent,
+    String? correctionId,
     String? originId,
   }) async {
     final track = bTrack;
@@ -3712,6 +3669,7 @@ class XmppService {
         replyFallback: replyFallback,
         threadId: threadId,
         threadParent: threadParent,
+        correctionId: correctionId,
       ),
       acceptEmpty: withSelf,
     );
@@ -3769,6 +3727,7 @@ class XmppService {
     ReplyFallback? replyFallback,
     String? threadId,
     String? threadParent,
+    String? correctionId,
     String? originId,
   }) async {
     final mm = _connection?.getManagerById<MessageManager>(messageManager);
@@ -3781,6 +3740,7 @@ class XmppService {
         MessageBodyData(body),
         MessageIdData(id),
         StableIdData(id, const []),
+        if (correctionId != null) LastMessageCorrectionData(correctionId),
         if (replyTo != null && replyFallback != null)
           ReplyData(
             replyTo,
@@ -3851,6 +3811,7 @@ class XmppService {
     String? oobUrl,
     String? threadId,
     String? threadParent,
+    String? correctionId,
 
     /// `chat` (1:1) or `groupchat` (XEP-0045 to bare room).
     String messageType = 'chat',
@@ -3872,6 +3833,7 @@ class XmppService {
     final children = <XMLNode>[
       MessageBodyData(body).toXML(),
       StableIdData(id, const []).toOriginIdElement(),
+      if (correctionId != null) LastMessageCorrectionData(correctionId).toXML(),
       if (replyTo != null && replyFallback != null)
         ...replyNodes(targetId: replyTo, fallback: replyFallback),
       if (threadId != null && threadId.isNotEmpty)
@@ -4071,6 +4033,8 @@ class XmppService {
   /// Conversations `allowInvites` / `membersOnly` / raw allowpm from disco.
   final _allowInvites = <String, bool>{};
   final _membersOnly = <String, bool>{};
+  final _previewRooms = <String>{};
+  bool allowsRoomPreviews(String roomJid) => _previewRooms.contains(roomJid);
   final _allowPmRaw = <String, String?>{};
 
   /// Room disco advertises XEP-0425 (`urn:xmpp:message-moderate:1`).

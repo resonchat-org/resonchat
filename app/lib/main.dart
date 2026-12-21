@@ -20,7 +20,6 @@ import 'package:resonchat/logging/dev_log.dart';
 import 'package:resonchat/logging/dev_log_prefs.dart';
 import 'package:resonchat/logging/log_line.dart';
 import 'package:resonchat/net/app_network.dart';
-import 'package:resonchat/persistence/backup_service.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/app_notifications.dart';
@@ -36,10 +35,8 @@ import 'package:resonchat/ui/chat/chat_page.dart';
 import 'package:resonchat/ui/chat/map_prefs.dart';
 import 'package:resonchat/ui/contacts/xmpp/contact_profile_page.dart';
 import 'package:resonchat/ui/disguise/disguise_2048_page.dart';
-import 'package:resonchat/ui/home/column_mode.dart';
-import 'package:resonchat/ui/home/column_mode_sync.dart';
+import 'package:resonchat/ui/home/adaptive_window.dart';
 import 'package:resonchat/ui/home/home_shell.dart';
-import 'package:resonchat/ui/home/landscape_rail.dart';
 import 'package:resonchat/ui/home/open_chat.dart';
 import 'package:resonchat/ui/home/shell_chrome.dart';
 import 'package:resonchat/ui/home/shell_overlay.dart';
@@ -48,8 +45,6 @@ import 'package:resonchat/ui/room/xmpp/room_profile_page.dart';
 import 'package:resonchat/ui/security/xmpp/security_page.dart';
 import 'package:resonchat/ui/settings/settings_page.dart';
 import 'package:resonchat/ui/text_scale.dart';
-
-DailyBackupScheduler? _dailyBackupScheduler;
 
 /// Root navigator — used to remap `/chat` ↔ column pane across resizes.
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
@@ -117,7 +112,7 @@ Future<StartupResult> bootApp() async {
 
   // Developer log mode, before the first session: the connect sequence and the
   // capability lookups are the part this file exists to capture.
-  if (await loadDevLogEnabled(prefs)) {
+  if (kDebugMode && devLog.supported && await loadDevLogEnabled(prefs)) {
     await devLog.start();
   }
 
@@ -127,14 +122,12 @@ Future<StartupResult> bootApp() async {
     (Object _) => (false, false),
   );
   calls.configure(policy.$1, policy.$2);
-  final hub = AccountHub(protocols: [XmppProtocol(), MatrixProtocol()]);
+  final hub = AccountHub(
+    protocols: [XmppProtocol(), MatrixProtocol()],
+    cacheLimitMb: await prefs.cacheLimitMb(),
+  );
   installAccountHub(hub);
   await hub.openSessions();
-
-  // Local daily backup (opt-in in Settings) + next-midnight scheduler.
-  unawaited(runDailyBackups(hub));
-  _dailyBackupScheduler?.dispose();
-  _dailyBackupScheduler = DailyBackupScheduler(hub)..start();
 
   AppNotifications.instance.onOpenChat = _openChatFromNotification;
   await AppNotifications.instance.ensureReady();
@@ -428,21 +421,10 @@ class _AppState extends ConsumerState<App> {
               child: ListenableBuilder(
                 listenable: AppLock.instance,
                 builder: (context, _) {
-                  final frame = ColumnModeSync(
+                  final frame = ShellFrame(
+                    chrome: shellChrome,
                     navigatorKey: appNavigatorKey,
-                    child: ValueListenableBuilder<bool>(
-                      valueListenable: shellChrome.visible,
-                      child: scaled,
-                      builder: (context, shellVisible, navigator) {
-                        final rail = usesNavigationRail(context);
-                        final page = navigator ?? const SizedBox.shrink();
-                        if (!rail || !shellVisible) return page;
-                        return LandscapeFrame(
-                          navigatorKey: appNavigatorKey,
-                          child: page,
-                        );
-                      },
-                    ),
+                    child: scaled,
                   );
                   final body = ShellOverlay(child: CallLayer(child: frame));
                   if (!AppLock.instance.needsDisguise) return body;
@@ -522,7 +504,7 @@ class _AppState extends ConsumerState<App> {
                       SecurityPage(chatJid: settings.arguments! as String),
                 );
               case '/settings':
-                return MaterialPageRoute<void>(
+                return AdaptiveWindowRoute<void>(
                   settings: settings,
                   builder: (_) => const SettingsPage(),
                 );

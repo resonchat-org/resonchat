@@ -84,16 +84,16 @@ class AutoReplyConfig {
   };
 }
 
-/// False for a blank pattern or one Dart cannot compile.
-bool isAutoReplyPatternValid(String pattern) {
-  if (pattern.isEmpty) return false;
+RegExp? _replyPattern(String pattern) {
+  if (pattern.trim().isEmpty) return null;
   try {
-    RegExp(pattern);
-    return true;
+    return RegExp(pattern);
   } on FormatException {
-    return false;
+    return null;
   }
 }
+
+bool isAutoReplyPatternValid(String pattern) => _replyPattern(pattern) != null;
 
 /// First rule whose pattern matches [body], or null.
 ///
@@ -103,12 +103,8 @@ AutoReplyRule? matchAutoReply(AutoReplyConfig config, String body) {
   if (!config.enabled || body.isEmpty) return null;
   for (final rule in config.rules) {
     final reply = rule.reply.trim();
-    if (reply.isEmpty ||
-        !autoReplyWithinLimit(reply) ||
-        !isAutoReplyPatternValid(rule.pattern)) {
-      continue;
-    }
-    if (RegExp(rule.pattern).hasMatch(body)) return rule;
+    if (reply.isEmpty || !autoReplyWithinLimit(reply)) continue;
+    if (_replyPattern(rule.pattern)?.hasMatch(body) ?? false) return rule;
   }
   return null;
 }

@@ -10,7 +10,7 @@ import 'package:logging/logging.dart';
 import 'package:synchronized/synchronized.dart';
 
 import 'package:resonchat/account/session.dart';
-import 'package:resonchat/domain/account/connection_status.dart';
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/database.dart';
@@ -29,19 +29,37 @@ class Outbox {
   final AppDatabase db;
   final _lock = Lock();
   bool _closed = false, _online = false;
-  bool get online => !_closed && session.status == ConnectionStatus.connected;
+  bool get online {
+    final s = session;
+    return !_closed &&
+        s.status == ConnectionStatus.connected &&
+        (s is! XmppSession || s.outboxReady);
+  }
+
   void close() => _closed = true;
   void update() {
-    final s = session;
-    final now = online && (s is! XmppSession || s.outboxReady);
+    final now = online;
     if (now && !_online) unawaited(drain());
     _online = now;
   }
 
   static String key(String id) => 'outbox:$id';
-  static List<Map<String, dynamic>> decode(String? data) => data == null
-      ? []
-      : (jsonDecode(data) as List).cast<Map<String, dynamic>>();
+  static List<Map<String, dynamic>> decode(String? data) {
+    if (data == null) return [];
+    final items = jsonDecode(data);
+    if (items is! List) throw const FormatException('Invalid outbox');
+    final ids = <String>{};
+    for (final item in items) {
+      if (item is! Map<String, dynamic> ||
+          item['id'] is! String ||
+          item['id'] == '' ||
+          !ids.add(item['id']) ||
+          item['text'] is! String) {
+        throw const FormatException('Invalid outbox entry');
+      }
+    }
+    return items.cast<Map<String, dynamic>>();
+  }
 
   Future<void> enqueue(
     String id,
@@ -54,6 +72,7 @@ class Outbox {
     List<int>? bytes,
     String? mime,
   }) async {
+    if (_closed) throw StateError('Outbox is closed');
     final s = session;
     final chat = await db.getChat(id);
     final group = chat?.isGroup == true;
@@ -85,13 +104,15 @@ class Outbox {
       final entries = decode(await db.metaValue(key(id)))..add(entry);
       await db.setMetaValue(key(id), jsonEncode(entries));
     });
-    if (online && (s is! XmppSession || s.outboxReady)) unawaited(drain());
+    if (online) unawaited(drain());
   }
 
   Future<void> remove(String id, String token) => db.transaction(() async {
-    final entries = decode(await db.metaValue(key(id)))
-      ..removeWhere((m) => m['id'] == token);
-    await db.removeQueuedFile(token);
+    final entries = decode(await db.metaValue(key(id)));
+    final index = entries.indexWhere((m) => m['id'] == token);
+    if (index == -1) return;
+    final removed = entries.removeAt(index);
+    if (removed['file'] == true) await db.removeQueuedFile(id, token);
     if (entries.isEmpty) {
       await db.deleteMetaValue(key(id));
     } else {
@@ -106,20 +127,21 @@ class Outbox {
           for (final record in await db.metaEntriesWithPrefix('outbox:')) {
             final id = record.key.substring('outbox:'.length);
             if (only != null && only != id) continue;
-            for (final item in decode(record.value)) {
-              if (!online) return;
-              final token = item['id'] as String;
-              if (!decode(await db.metaValue(record.key))
-                  .any((e) => e['id'] == token)) {
-                continue;
-              }
-              try {
+            try {
+              for (final item in decode(record.value)) {
+                if (!online) return;
+                final token = item['id'] as String;
+                if (!decode(await db.metaValue(record.key))
+                    .any((e) => e['id'] == token)) {
+                  continue;
+                }
                 if (!await _send(id, item, confirm)) break;
                 await remove(id, token);
-              } catch (e, st) {
+              }
+            } catch (e, st) {
+              if (!_closed) {
                 Logger('Outbox')
                     .warning('Deferred send needs attention', e, st);
-                break;
               }
             }
           }
@@ -199,7 +221,7 @@ class Outbox {
     final text = item['text'] as String;
     final r = item['reply'] as List?;
     if (item['file'] == true) {
-      final bytes = await db.queuedFile(token);
+      final bytes = await db.queuedFile(id, token);
       if (bytes == null || !online) return false;
       final result = await service.sendAttachmentBytes(
         bytes,

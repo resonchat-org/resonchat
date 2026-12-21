@@ -16,6 +16,7 @@ import 'package:mime/mime.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:resonchat/media/file_preview.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/xmpp/media/aesgcm_url.dart';
@@ -74,15 +75,6 @@ class _ChunkedPut extends http.BaseRequest {
 class CachedMedia {
   const CachedMedia(this.path);
   final String path;
-}
-
-/// Automatic preview stopped because the body is larger than the cap.
-class DownloadTooLarge implements Exception {
-  DownloadTooLarge(this.bytes);
-  final int bytes;
-
-  @override
-  String toString() => 'DownloadTooLarge($bytes)';
 }
 
 /// PUT/GET + aesgcm around moxxmpp [HttpFileUploadManager].
@@ -187,29 +179,7 @@ class HttpFileService {
     late Uint8List bytes;
     try {
       final resp = await client.send(http.Request('GET', https));
-      if (resp.statusCode != 200 && resp.statusCode != 206) {
-        await resp.stream.drain<void>();
-        throw http.ClientException(
-          'download failed with ${resp.statusCode}',
-          https,
-        );
-      }
-      final cap = maxBytes != null && maxBytes > 0 ? maxBytes : null;
-      final declared = resp.contentLength;
-      if (cap != null && declared != null && declared > cap) {
-        await resp.stream.drain<void>();
-        throw DownloadTooLarge(declared);
-      }
-      final builder = BytesBuilder(copy: false);
-      var total = 0;
-      await for (final chunk in resp.stream) {
-        total += chunk.length;
-        if (cap != null && total > cap) {
-          throw DownloadTooLarge(total);
-        }
-        builder.add(chunk);
-      }
-      bytes = builder.takeBytes();
+      bytes = await readMediaResponse(resp, maxBytes: maxBytes);
     } finally {
       client.close();
     }

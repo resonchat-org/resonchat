@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:test/test.dart';
 
 import 'package:resonchat/protocols/xmpp/roster/avatar.dart';
+import 'package:resonchat/protocols/xmpp/roster/vcard.dart' show sniffImageType;
 
 void main() {
   test(
@@ -28,11 +29,11 @@ void main() {
         ([0xFF, 0xD8, 0xFF, 0xE0], 'image/jpeg'),
         (ascii.encode('GIF89a'), 'image/gif'),
         (ascii.encode('RIFF0000WEBP'), 'image/webp'),
-        ([0x00, 0x01, 0x02], 'application/octet-stream'),
-        ([0x89, 0x50], 'application/octet-stream'),
-        (<int>[], 'application/octet-stream'),
+        ([0x00, 0x01, 0x02], null),
+        ([0x89, 0x50], null),
+        (<int>[], null),
       ]) {
-        expect(sniffMimeType(bytes), mime, reason: '$bytes');
+        expect(sniffImageType(bytes), mime, reason: '$bytes');
       }
     },
   );

@@ -9,10 +9,13 @@ import 'package:mime/mime.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/account/session.dart';
-import 'package:resonchat/domain/account/connection_status.dart';
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
+import 'package:resonchat/domain/messaging/reactions.dart';
+import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
+import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/generated/app_localizations.dart';
 import 'package:resonchat/l10n/track_label.dart';
 import 'package:resonchat/persistence/database.dart';
@@ -20,7 +23,6 @@ import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/reactions.dart';
 import 'package:resonchat/protocols/xmpp/chat/replies.dart';
-import 'package:resonchat/protocols/xmpp/chat/retraction.dart' as retraction;
 import 'package:resonchat/protocols/xmpp/chat/sticker_link.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
@@ -139,24 +141,16 @@ class XmppMessaging implements MessagingService {
 
     final confirm = options.confirm;
     if (confirm == null) return null;
+    if (isGroup && !mucEncryptable) chosen = Track.none;
     final TrackResolution resolution;
-    if (isGroup) {
-      if (!mucEncryptable) {
-        // Public / anonymous rooms: plaintext only.
-        resolution = const TrackResolution(track: Track.none, blocked: null);
-        chosen = Track.none;
-      } else {
-        resolution = await xmpp.resolveGroupchatTrack(
-          roomJid: peer.toString(),
-          requested: chosen,
-        );
-      }
-    } else if (chosen == Track.none) {
-      // Plaintext does not depend on what the peer publishes: there is no
-      // device list to read and nothing to encrypt. Asking the capability
-      // service here used to make a plaintext send wait on (and sometimes
-      // hang behind) a PEP lookup whenever the connection was down.
+    if (chosen == Track.none) {
+      // Plaintext never needs a device list, including private room messages.
       resolution = const TrackResolution(track: Track.none, blocked: null);
+    } else if (isGroup) {
+      resolution = await xmpp.resolveGroupchatTrack(
+        roomJid: peer.toString(),
+        requested: chosen,
+      );
     } else {
       final caps = await xmpp.capabilitiesFor(peer);
       resolution = resolveTrack(requested: chosen, capabilities: caps);
@@ -493,9 +487,8 @@ class XmppMessaging implements MessagingService {
     // other clients have. They show the notice and leave the message in place.
     if (group && row.roomStanzaId.isEmpty) return false;
     final wireId = group ? row.roomStanzaId : targetId;
-    final sent = await retraction.retractMessage(
-      xmpp,
-      chatJid: peerJid,
+    final sent = await xmpp.retractMessage(
+      JID.fromString(peerJid).toBare(),
       targetId: wireId,
       groupchat: group,
     );
@@ -504,33 +497,82 @@ class XmppMessaging implements MessagingService {
     return true;
   }
 
-  /// Sends a correction for [targetId] and stores it.
-  ///
-  /// Sent on the conversation's current track, like any other message: a
-  /// correction of an encrypted message must not travel in the clear, or the
-  /// server learns the corrected text. Returns null on success, otherwise the
-  /// reason it was not corrected.
+  /// Edits and retries must keep the original recipient and encryption track,
+  /// even if the user has switched tracks or selected a different occupant.
+  Future<({Track track, JID to, String type})?> _originalTarget(
+    Message row, {
+    bool retry = false,
+  }) async {
+    final chat = await _db.getChat(peerJid);
+    if (chat == null ||
+        chat.isGroup != isGroup ||
+        _xmpp.blockedJids.contains(peerJid)) {
+      return null;
+    }
+    final requested = Track.fromStored(row.encMode.split(':').first);
+    if (requested == null ||
+        isGroup && !mucEncryptable && requested != Track.none) {
+      return null;
+    }
+    final nick = await _db.metaValue('pm:${row.stanzaId}');
+    if (nick != null && (!isGroup || nick.isEmpty || requested != Track.none)) {
+      return null;
+    }
+    final track = retry || requested == Track.none
+        ? await resolveTrackForSend(requested)
+        : requested;
+    if (track == null || track != requested || _disposed) return null;
+    final to = JID.fromString(nick == null ? peerJid : '$peerJid/$nick');
+    return (
+      to: to,
+      type: isGroup && nick == null ? 'groupchat' : 'chat',
+      track: track,
+    );
+  }
+
   @override
   Future<String?> submitCorrection(
     String targetId,
     String body, {
     required AppLocalizations l10n,
   }) async {
-    final outcome = await session.xmpp.correctMessage(
-      JID.fromString(peerJid).toBare(),
-      targetId: targetId,
-      body: body,
-    );
-    if (!outcome.sent) {
-      return outcome.blocked?.localizedTitle(l10n) ?? l10n.unknownReason;
+    try {
+      final row = await _db.messageWithStanzaId(peerJid, targetId);
+      if (row == null ||
+          row.incoming ||
+          row.retracted ||
+          row.mediaUrl.isNotEmpty ||
+          row.localPath.isNotEmpty ||
+          body.trim().isEmpty ||
+          row.sendStatus == MessageSendStatus.sendFailed ||
+          row.sendStatus == MessageSendStatus.waiting) {
+        return l10n.unknownReason;
+      }
+      final target = await _originalTarget(row);
+      if (target == null) return l10n.unknownReason;
+      final outcome = await _xmpp.sendOnTrack(
+        target.to,
+        body,
+        track: target.track,
+        messageType: target.type,
+        correctionId: targetId,
+        requestReceipt: false,
+        threadId: row.threadId.isEmpty ? null : row.threadId,
+        threadParent: row.threadParent.isEmpty ? null : row.threadParent,
+      );
+      if (!outcome.sent) {
+        return outcome.blocked?.localizedTitle(l10n) ?? l10n.unknownReason;
+      }
+      await session.messages.applyCorrection(
+        chatJid: peerJid,
+        targetId: targetId,
+        body: body,
+        encMode: EncModeToken.forOutgoing(outcome.track).wire,
+      );
+      return null;
+    } catch (_) {
+      return l10n.notConnectedTryAgain;
     }
-    await session.messages.applyCorrection(
-      chatJid: peerJid,
-      targetId: targetId,
-      body: body,
-      encMode: EncModeToken.forOutgoing(outcome.track).wire,
-    );
-    return null;
   }
 
   @override
@@ -680,18 +722,9 @@ class XmppMessaging implements MessagingService {
         _xmpp.blockedJids.contains(peerJid)) {
       return false;
     }
-    final chat = await _db.getChat(peerJid);
-    if (chat == null || chat.isGroup != isGroup) return false;
-    final requested = EncModeToken.parse(row.encMode).track;
-    if (requested == null ||
-        isGroup && !mucEncryptable && requested != Track.none) {
-      return false;
-    }
-    final track = await resolveTrackForSend(requested);
-    if (track == null || track != requested || _disposed) return false;
-    final nick = await _db.metaValue('pm:$token');
-    final to = JID.fromString(nick == null ? peerJid : '$peerJid/$nick');
-    final type = isGroup && nick == null ? 'groupchat' : 'chat';
+    final target = await _originalTarget(row, retry: true);
+    if (target == null) return false;
+    final (:to, :type, :track) = target;
     final claimed = await _db.customUpdate(
       "UPDATE messages SET send_status=?, delivery_error='' WHERE id=? AND send_status=? AND retracted=0",
       variables: [

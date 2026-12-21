@@ -6,8 +6,6 @@
 
 import 'package:cryptography/cryptography.dart';
 
-export 'package:resonchat/domain/messaging/sticker.dart';
-
 /// Which send path a sticker link belongs to.
 ///
 /// Plaintext uploads are `https://`. OMEMO and PQ uploads are `aesgcm://`.

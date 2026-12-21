@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
+import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/messaging/location.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
@@ -363,7 +364,7 @@ class MessageBubble extends StatelessWidget {
     final geo = retracted ? null : GeoPoint.tryParse(text);
 
     // Telegram ChatMessageCell checkbox: left of the bubble for both sides.
-    // Bottom-aligned with the row (same as the avatar gutter). Do not wrap the
+    // Keep the checkbox bottom-aligned, independently of the avatar. Do not wrap the
     // row in IntrinsicHeight to "center" this — bodyColumn is a LayoutBuilder,
     // and IntrinsicHeight + LayoutBuilder yields zero-size rows (hit-test /
     // semantics / Tooltip ticker failures on every visible bubble).
@@ -466,7 +467,13 @@ class MessageBubble extends StatelessWidget {
                   if (geo != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 4),
-                      child: LocationPreview(point: geo),
+                      child: LocationPreview(
+                        key: ValueKey((chatKey, message?.id, message?.sender)),
+                        point: geo,
+                        allowTiles: () async =>
+                            await automaticPreviewTimeline(chatKey, message) !=
+                            null,
+                      ),
                     )
                   else if (!_shouldHideUrlBody(message, text) &&
                       (textSelecting || text.isNotEmpty))
@@ -661,7 +668,7 @@ class MessageBubble extends StatelessWidget {
             child: leadingAvatar == null
                 ? null
                 : Padding(
-                    padding: const EdgeInsets.only(right: 6, bottom: 2),
+                    padding: const EdgeInsets.only(right: 6),
                     child: GestureDetector(
                       onTap: onAvatarTap,
                       onLongPress: onAvatarLongPress,
@@ -671,12 +678,21 @@ class MessageBubble extends StatelessWidget {
                   ),
           )
         : null;
+    // Anchor the avatar to the sender name as the message grows below it.
+    final content = avatarGutter == null
+        ? bodyColumn
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              avatarGutter,
+              Expanded(child: bodyColumn),
+            ],
+          );
     final row = Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         ?checkbox,
-        ?avatarGutter,
-        Expanded(child: bodyColumn),
+        Expanded(child: content),
       ],
     );
 

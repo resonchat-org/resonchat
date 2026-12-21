@@ -16,6 +16,7 @@ dependencies:
   matrix:
     path: ../vendor/matrix-dart-sdk
   flutter_vodozemac: ^0.10.0
+  vodozemac: ^0.10.0
   moxxmpp:
     path: ../vendor/moxxmpp
   omemo_dart:
@@ -24,6 +25,8 @@ dependencies:
     path: ../vendor/pq-omemo-2/dart
 
   cryptography: ^2.9.0
+  pointycastle: ^4.0.0
+  archive: ^4.7.1
   synchronized: ^3.3.0
   xml: ^6.5.0
   hex: ^0.2.0
@@ -37,6 +40,7 @@ dependencies:
   sqlite3: ^3.9.2
   http: ^1.2.0
   file_picker: ^13.1.0
+  file_picker_web: ^4.1.0
   desktop_drop: ^0.8.4
   mime: ^2.0.0
   pasteboard: ^0.6.2

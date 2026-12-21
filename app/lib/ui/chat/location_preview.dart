@@ -25,9 +25,6 @@ const int _maxCachedTiles = 96;
 
 final Map<String, Uint8List> _tileCache = {};
 
-String tileUrl(int z, int x, int y) =>
-    'https://tile.openstreetmap.org/$z/$x/$y.png';
-
 Future<Uint8List?> _fetchTile(String url) async {
   final cached = _tileCache[url];
   if (cached != null) return cached;
@@ -50,11 +47,13 @@ class LocationPreview extends StatefulWidget {
   const LocationPreview({
     super.key,
     required this.point,
+    required this.allowTiles,
     this.tileLoader,
     this.onOpen,
   });
 
   final GeoPoint point;
+  final Future<bool> Function() allowTiles;
 
   /// Tests inject deterministic tile bytes; production uses [_fetchTile].
   final Future<Uint8List?> Function(String url)? tileLoader;
@@ -69,6 +68,7 @@ class LocationPreview extends StatefulWidget {
 class _LocationPreviewState extends State<LocationPreview> {
   final Map<(int, int), Uint8List> _tiles = {};
   bool _loading = true;
+  int _generation = 0;
 
   int get _zoom => widget.point.zoom ?? 15;
 
@@ -103,9 +103,12 @@ class _LocationPreviewState extends State<LocationPreview> {
   }
 
   Future<void> _load() async {
+    final generation = ++_generation;
     final settings = mapPreviewSettings.value;
-    if (!settings.enabled) {
-      if (mounted) setState(() => _loading = false);
+    final allowed = settings.enabled && await widget.allowTiles();
+    if (!mounted || generation != _generation) return;
+    if (!allowed) {
+      setState(() => _loading = false);
       return;
     }
     final z = _zoom;
@@ -128,7 +131,7 @@ class _LocationPreviewState extends State<LocationPreview> {
         if (_tiles.containsKey(key)) continue;
         futures.add(
           loader(settings.urlFor(z, tx, ty)).then((bytes) {
-            if (bytes != null && mounted) {
+            if (bytes != null && mounted && generation == _generation) {
               setState(() => _tiles[key] = bytes);
             }
           }),
@@ -136,7 +139,7 @@ class _LocationPreviewState extends State<LocationPreview> {
       }
     }
     await Future.wait(futures);
-    if (mounted) setState(() => _loading = false);
+    if (mounted && generation == _generation) setState(() => _loading = false);
   }
 
   Future<void> _open() async {

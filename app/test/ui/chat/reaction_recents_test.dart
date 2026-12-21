@@ -3,7 +3,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:resonchat/protocols/xmpp/chat/reactions.dart';
+import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/ui/chat/reaction_recents.dart';
 
 void main() {

@@ -18,11 +18,11 @@ XMPP 和 Matrix 都可以按会话开启发送前自动翻译，默认关闭。�
 
 ## 设备与数据恢复
 
-Matrix 设备验证和密钥备份恢复是两个操作。换机后分别检查设备信任状态和旧消息能否解密。应用的本地历史备份只导出允许列表中的数据，不包含 Matrix 事件表或设备密钥。详见[加密实现与存储](04-crypto-android.md)。
+Matrix 设备验证和密钥恢复是两个操作。换机后分别检查设备信任状态和旧消息能否解密。本地迁移默认带有缓存事件，勾选身份后还会迁移 Matrix 登录会话和密钥。详见[加密实现与存储](04-crypto-android.md)。
 
 ## 代码边界
 
-- `state/providers.dart` 提供跨协议的账号、会话和消息状态。协议专属状态放在 `state/xmpp/` 和 `state/matrix/`。`state/pending.dart` 汇总待处理事项，`state/conversation_encryption.dart` 解析当前会话的发送加密方式。只服务于单个组件的展示逻辑留在对应的 UI 目录。
+- `state/providers.dart` 提供跨协议的账号、会话和消息状态。协议专属状态放在 `state/xmpp/` 和 `state/matrix/`。`state/pending.dart` 汇总待处理事项，`state/conversation.dart` 提供联系人在线状态、输入状态与当前会话的发送加密方式。只服务于单个组件的展示逻辑留在对应的 UI 目录。
 
 - `AccountHub` 按本地账号 ID 持有 Drift 库和 `AccountSession`。禁用账号先取消订阅、释放会话，最后关闭数据库。账号身份由协议和用户 ID 共同确定。XMPP 规范化裸 JID，Matrix 保留完整 ID。
 - `ChatRef` 由本地账号 ID 与会话 ID 组成。Matrix 私聊也以房间 ID 定位。同一用户在多个账号中的消息、草稿、通知和搜索跳转都要携带所属账号。

@@ -67,27 +67,39 @@ abstract class SealedDeviceStore<T> {
 
   Future<T?> load() async {
     final packed = await _read();
-    final nonceLength = _cipher.nonceLength;
-    final macLength = _cipher.macAlgorithm.macLength;
-    if (packed == null || packed.length <= nonceLength + macLength) return null;
-
+    if (packed == null ||
+        packed.length <= _cipher.nonceLength + _cipher.macAlgorithm.macLength) {
+      return null;
+    }
     // A keystore outage does not imply a corrupt snapshot.
     final key = await _sealingKey();
     try {
-      final bytes = await _cipher.decrypt(
-        SecretBox.fromConcatenation(
-          packed,
-          nonceLength: nonceLength,
-          macLength: macLength,
-        ),
-        secretKey: key,
-      );
-      return await restoreSnapshot(
-        jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>,
-      );
+      return await restoreSnapshot(await _unseal(packed, key));
     } catch (_) {
       await clear();
       return null;
     }
+  }
+
+  // Migration must fail on a missing sealing key or damaged device. Never
+  // generate a replacement key or delete the original on an export failure.
+  Future<Map<String, dynamic>?> migrationSnapshot() async {
+    final packed = await _read();
+    if (packed == null) return null;
+    final key = await _secure.read(key: sealingKeyName);
+    if (key == null) throw StateError('Missing sealing key');
+    return _unseal(packed, SecretKey(base64Decode(key)));
+  }
+
+  Future<Map<String, dynamic>> _unseal(List<int> packed, SecretKey key) async {
+    final bytes = await _cipher.decrypt(
+      SecretBox.fromConcatenation(
+        packed,
+        nonceLength: _cipher.nonceLength,
+        macLength: _cipher.macAlgorithm.macLength,
+      ),
+      secretKey: key,
+    );
+    return jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
   }
 }

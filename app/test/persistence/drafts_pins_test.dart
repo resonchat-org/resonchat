@@ -22,27 +22,23 @@ void main() {
   tearDown(() => db.close());
 
   group('drafts', () {
-    test('round trip', () async {
-      expect(await db.draft('a@example.org'), isNull);
-      await db.setDraft('a@example.org', 'half a thought');
-      expect(await db.draft('a@example.org'), 'half a thought');
-    });
-
-    test('are per conversation', () async {
-      // A draft saved under the wrong key is a draft for every conversation,
-      // and the user finds someone else's half-sentence in their own box.
-      await db.setDraft('a@example.org', 'about you');
+    test('preserves multiline text exactly within one conversation', () async {
+      const text = '  first\nsecond  \n\nlast ';
+      await db.setDraft('a@example.org', text);
+      expect(await db.draft('a@example.org'), text);
       expect(await db.draft('b@example.org'), isNull);
     });
 
-    test('an empty draft is deleted, not stored as empty', () async {
-      // A row of empty strings is a list of conversations that once had a
-      // draft, which is not a thing.
-      await db.setDraft('a@example.org', 'something');
-      await db.setDraft('a@example.org', '');
-      expect(await db.draft('a@example.org'), isNull);
-      expect(await db.metaValue('draft:a@example.org'), isNull);
-    });
+    for (final value in [null, '', '  \n ']) {
+      test(
+        'clearing with ${value == null ? "null" : "${value.length} blank characters"} removes the row',
+        () async {
+          await db.setDraft('a@example.org', 'something');
+          await db.setDraft('a@example.org', value);
+          expect(await db.metaValue('draft:a@example.org'), isNull);
+        },
+      );
+    }
 
     test('send completion only clears the submitted draft', () async {
       const chat = '!room:example.org';
@@ -53,24 +49,10 @@ void main() {
       expect(await db.draft(chat), isNull);
     });
 
-    test('clearing with null works the same way', () async {
-      await db.setDraft('a@example.org', 'something');
-      await db.setDraft('a@example.org', null);
-      expect(await db.draft('a@example.org'), isNull);
-    });
-
-    test('whitespace alone is not a draft', () async {
-      await db.setDraft('a@example.org', '   \n  ');
-      expect(await db.draft('a@example.org'), isNull);
-    });
-
-    test('the text is preserved exactly, newlines and all', () async {
-      // Trimmed only to decide whether it counts; what comes back is what the
-      // user typed, because a draft that silently reformats their half-written
-      // sentence is a draft that lies.
-      const text = 'line one\nline two  \n\nline four';
-      await db.setDraft('a@example.org', text);
-      expect(await db.draft('a@example.org'), text);
+    test('a missing chat cannot acquire a shared draft', () async {
+      await db.setDraft('', 'wrong chat');
+      expect(await db.metaValue('draft:'), isNull);
+      expect(await db.draft(''), isNull);
     });
   });
 
@@ -87,6 +69,11 @@ void main() {
         ),
       );
     }
+
+    test('two concurrent toggles cancel each other', () async {
+      await Future.wait([db.togglePinned('a', 'm'), db.togglePinned('a', 'm')]);
+      expect(await db.isPinned('a', 'm'), isFalse);
+    });
 
     test('pinning and unpinning', () async {
       await seed('m1');
@@ -115,7 +102,6 @@ void main() {
     test('the most recently pinned comes first', () async {
       await db.upsertChat('a@example.org');
       await db.togglePinned('a@example.org', 'm1');
-      await Future<void>.delayed(const Duration(milliseconds: 5));
       await db.togglePinned('a@example.org', 'm2');
       // The one the user just pinned is the one they are looking for.
       expect(await db.watchPinned('a@example.org').first, ['m2', 'm1']);

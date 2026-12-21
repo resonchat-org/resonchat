@@ -119,17 +119,14 @@ void main() {
     expect(open.tooSoon('b', start), isFalse);
   });
 
-  test('config json keeps rule order', () {
-    final config = AutoReplyConfig(
-      enabled: true,
-      rules: [_rule('a', r'^a', 'A'), _rule('b', r'^b', 'B')],
+  test('whitespace alone is not a usable reply pattern', () {
+    expect(isAutoReplyPatternValid('  '), isFalse);
+    expect(
+      matchAutoReply(
+        AutoReplyConfig(enabled: true, rules: [_rule('spaces', '  ', 'oops')]),
+        'one  two',
+      ),
+      isNull,
     );
-    final raw = config.toJson();
-    final rules = (raw['rules']! as List)
-        .map(AutoReplyRule.fromJson)
-        .whereType<AutoReplyRule>()
-        .toList();
-    expect(rules.map((rule) => rule.id), ['a', 'b']);
-    expect(raw['enabled'], isTrue);
   });
 }

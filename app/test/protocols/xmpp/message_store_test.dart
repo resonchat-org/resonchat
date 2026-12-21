@@ -1,6 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
@@ -38,8 +39,8 @@ void main() {
     );
 
     test('an ordinary message is stored once', () async {
-      await XmppMessageStore(db).storeInbound(message(body: 'hello'));
-      await XmppMessageStore(db).storeInbound(message(body: 'hello'));
+      await service.storeInbound(message(body: 'hello'));
+      await service.storeInbound(message(body: 'hello'));
 
       final rows = await db.watchMessages('peer@example.org').first;
       expect(rows.length, 1);
@@ -48,8 +49,9 @@ void main() {
     });
 
     test('a carbon is not stored at all', () async {
-      await XmppMessageStore(db)
-          .storeInbound(message(body: 'mine', stanzaId: 'c1', carbon: true));
+      await service.storeInbound(
+        message(body: 'mine', stanzaId: 'c1', carbon: true),
+      );
       final rows = await db.watchMessages('peer@example.org').first;
       expect(rows, isEmpty);
       // The chat itself is still created, so the conversation appears.
@@ -58,7 +60,7 @@ void main() {
     });
 
     test('own archived outbound lands in the peer chat as outgoing', () async {
-      await XmppMessageStore(db).storeInbound(
+      await service.storeInbound(
         InboundMessage(
           from: JID.fromString('me@example.org/phone'),
           to: JID.fromString('peer@example.org'),
@@ -80,7 +82,7 @@ void main() {
     test(
       'an undecryptable message stores a placeholder, never ciphertext',
       () async {
-        await XmppMessageStore(db).storeInbound(
+        await service.storeInbound(
           InboundMessage(
             from: JID.fromString('peer@example.org/phone'),
             body: 'unreadable payload',
@@ -96,57 +98,24 @@ void main() {
       },
     );
 
-    // docs/10 §4.3. Before the track was recorded, every inbound message was
-    // stored as 'none' — so a message from Conversations arrived in the UI
-    // marked NO, telling the user their correspondent had sent in the clear.
-    group('the stored track is what the sender declared', () {
-      // Distinct stanza ids: these are separate conversations' worth of rows
-      // sharing one database, and storeInbound deduplicates by id.
-      Future<String?> storedTrack(String id, InboundMessage m) async {
-        await XmppMessageStore(db).storeInbound(m);
-        final rows = await db.watchMessages('peer@example.org').first;
-        return rows.firstWhere((r) => r.stanzaId == id).encMode;
-      }
-
-      test('a PQ message is stored as PQ', () async {
-        expect(
-          await storedTrack(
-            'pq1',
-            message(body: 'hi', stanzaId: 'pq1', track: Track.pq),
-          ),
-          EncModeToken.pq.wire,
-        );
-      });
-
+    for (final (track, expected) in [
+      (Track.pq, EncModeToken.pq),
+      (Track.standard, EncModeToken.standard),
+      (null, EncModeToken.none),
+    ]) {
       test(
-        'a standard OMEMO message is stored as OM, not as plaintext',
+        'inbound ${track?.name ?? "undeclared"} is stored as ${expected.wire}',
         () async {
-          expect(
-            await storedTrack(
-              'om1',
-              message(body: 'hi', stanzaId: 'om1', track: Track.standard),
-            ),
-            EncModeToken.standard.wire,
-          );
+          await service.storeInbound(message(body: 'hi', track: track));
+          final row = (await db.watchMessages('peer@example.org').first).single;
+          expect(row.encMode, expected.wire);
         },
       );
-
-      test('a message with no declaration is stored as plaintext', () async {
-        // No <encryption/> element means the sender made no claim. Calling
-        // that OM because we happen to be able to decrypt it would be
-        // inventing a fact about somebody else's client.
-        expect(
-          await storedTrack('plain1', message(body: 'hi', stanzaId: 'plain1')),
-          EncModeToken.none.wire,
-        );
-      });
-    });
+    }
 
     test('messages without ids cannot be deduplicated', () async {
-      await XmppMessageStore(db)
-          .storeInbound(message(body: 'x', stanzaId: null));
-      await XmppMessageStore(db)
-          .storeInbound(message(body: 'x', stanzaId: null));
+      await service.storeInbound(message(body: 'x', stanzaId: null));
+      await service.storeInbound(message(body: 'x', stanzaId: null));
       // Without an id we cannot deduplicate, so the second copy is kept —
       // but the first must not be lost, which is the part that matters.
       final rows = await db.watchMessages('peer@example.org').first;
@@ -155,7 +124,7 @@ void main() {
 
     test('the archived timestamp is preserved when present', () async {
       final when = DateTime(2026, 3, 4, 5, 6, 7);
-      await XmppMessageStore(db).storeInbound(
+      await service.storeInbound(
         InboundMessage(
           from: JID.fromString('peer@example.org/phone'),
           body: 'old',
@@ -194,6 +163,134 @@ void main() {
     );
 
     test(
+      'edits and retractions from another own device update the original',
+      () async {
+        const own = 'me@example.org';
+        await service.insertMessage(
+          MessagesCompanion.insert(
+            chatJid: peer,
+            sender: 'me',
+            incoming: false,
+            stanzaId: const Value('mine'),
+            body: 'draft',
+          ),
+        );
+        for (final edit in [true, false]) {
+          final result = await service.storeInbound(
+            InboundMessage(
+              from: JID.fromString('$own/desktop'),
+              to: JID.fromString(peer),
+              isCarbonCopy: true,
+              body: edit ? 'edited' : '',
+              stanzaId: 'action',
+              corrects: edit ? 'mine' : null,
+              retracts: edit ? null : 'mine',
+            ),
+            ownBare: own,
+          );
+          expect(result, InboundResult.silent);
+          final row = (await db.watchMessages(peer).first).single;
+          expect(row.body, 'edited');
+          expect(row.retracted, !edit);
+        }
+      },
+    );
+
+    test('direct peers cannot change our outgoing messages', () async {
+      await service.insertMessage(
+        MessagesCompanion.insert(
+          chatJid: peer,
+          sender: 'me',
+          incoming: false,
+          stanzaId: const Value('shared'),
+          body: 'mine',
+        ),
+      );
+      await service.storeInbound(event(peer, corrects: 'shared'));
+      await service.storeInbound(event(peer, retracts: 'shared'));
+      final row = (await db.watchMessages(peer).first).single;
+      expect(row.body, 'mine');
+      expect(row.retracted, isFalse);
+    });
+
+    test('room edits and retractions require the original occupant', () async {
+      await service.storeInbound(event(peer, roomId: 'server'));
+      for (final edit in [true, false]) {
+        await service.storeInbound(
+          InboundMessage(
+            from: JID.fromString('$peer/elsewhere'),
+            type: 'groupchat',
+            body: 'other',
+            stanzaId: 'action',
+            corrects: edit ? 'shared' : null,
+            retracts: edit ? null : 'server',
+          ),
+        );
+      }
+      final row = (await db.watchMessages(peer).first).single;
+      expect(row.body, 'before');
+      expect(row.retracted, isFalse);
+      await service.storeInbound(
+        event(peer, corrects: 'shared', roomId: 'updated'),
+      );
+      expect((await db.watchMessages(peer).first).single.body, 'after');
+      await service.storeInbound(event(peer));
+      expect(await db.watchMessageTranslations(peer).first, isEmpty);
+    });
+
+    test('pending room edits are scoped to their author', () async {
+      await service.storeInbound(
+        event(peer, corrects: 'shared', roomId: 'update'),
+      );
+      await service.storeInbound(
+        InboundMessage(
+          from: JID.fromString('$peer/someone'),
+          type: 'groupchat',
+          body: 'original',
+          stanzaId: 'shared',
+        ),
+      );
+      expect((await db.watchMessages(peer).first).single.body, 'original');
+    });
+
+    test('direct edits can switch devices but cannot downgrade an encrypted message', () async {
+      await service.storeInbound(
+        message(body: 'original', track: Track.standard),
+      );
+      for (final track in [Track.none, Track.standard]) {
+        await service.storeInbound(
+          InboundMessage(
+            from: JID.fromString('$peer/tablet'),
+            body: 'edited',
+            stanzaId: 'edit',
+            corrects: 's1',
+            track: track,
+          ),
+        );
+        final row = (await db.watchMessages(peer).first).single;
+        expect(row.body, track == Track.none ? 'original' : 'edited');
+        expect(EncModeToken.parse(row.encMode).track, Track.standard);
+      }
+    });
+
+    test('replayed edits do not overwrite newer text', () async {
+      await service.storeInbound(event(peer));
+      for (final day in [2, 1]) {
+        await service.storeInbound(
+          InboundMessage(
+            from: JID.fromString('$peer/tablet'),
+            body: 'edit $day',
+            stanzaId: 'edit-$day',
+            corrects: 'shared',
+            fromArchive: true,
+            archiveTimestamp: DateTime.utc(2026, 1, day),
+          ),
+        );
+      }
+      expect((await db.watchMessages(peer).first).single.body, 'edit 2');
+    });
+
+    test(
       'an edit invalidates translations only in the target conversation',
       () async {
         await service.storeInbound(event(peer));
@@ -218,6 +315,8 @@ void main() {
       await service.storeInbound(event(peer));
       expect((await db.watchMessages(other).first).single.body, 'before');
       expect((await db.watchMessages(peer).first).single.body, 'after');
+      await service.storeInbound(event(peer));
+      expect(await db.watchMessageTranslations(peer).first, isEmpty);
     });
 
     test(
@@ -320,7 +419,7 @@ void main() {
     });
 
     test('an incoming message stores every translation', () async {
-      await XmppMessageStore(db).storeInbound(
+      await service.storeInbound(
         InboundMessage(
           from: JID.fromString('peer@example.org/phone'),
           body: 'hello',
@@ -334,7 +433,6 @@ void main() {
     });
 
     test('a copy we already have still keeps the translations', () async {
-      final service = XmppMessageStore(db);
       await service.storeInbound(
         InboundMessage(
           from: JID.fromString('peer@example.org/phone'),
@@ -357,7 +455,7 @@ void main() {
     });
 
     test('our own archived message stores its translations too', () async {
-      await XmppMessageStore(db).storeInbound(
+      await service.storeInbound(
         InboundMessage(
           from: JID.fromString('me@example.org/phone'),
           to: JID.fromString('peer@example.org'),
@@ -375,7 +473,6 @@ void main() {
     test(
       'a carbon fills translations without storing another bubble',
       () async {
-        final service = XmppMessageStore(db);
         await service.storeInbound(
           InboundMessage(
             from: JID.fromString('me@example.org/phone'),
@@ -426,7 +523,6 @@ void main() {
     test('a room reflection of our message keeps the translations', () async {
       const room = 'room@conference.example.org';
       await db.upsertChat(room, isGroup: true, mucNick: 'me');
-      final service = XmppMessageStore(db);
       await service.storeInbound(
         InboundMessage(
           from: JID.fromString('$room/me'),

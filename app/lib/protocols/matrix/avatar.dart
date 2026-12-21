@@ -3,22 +3,30 @@
 
 import 'dart:typed_data';
 
-import 'package:matrix/matrix.dart' as mx;
+import 'package:resonchat/persistence/constants.dart';
+import 'package:resonchat/persistence/local_cache.dart';
+import 'package:resonchat/protocols/matrix/session.dart';
 
-Future<Uint8List?> matrixThumbnail(mx.Client client, Uri? uri) async {
+Future<Uint8List?> matrixThumbnail(MatrixSession session, Uri? uri) async {
   if (uri == null ||
       uri.scheme != 'mxc' ||
       uri.host.isEmpty ||
       uri.pathSegments.length != 1) {
     return null;
   }
+  // MXC content is immutable. Rooms, profiles and messages share one copy.
+  final db = session.store.db;
+  final key = uri.toString();
+  final cached = await db.cachedAvatar(key);
+  if (cached != null) return cached.bytes;
   try {
-    return (await client.getContentThumbnail(
+    final bytes = (await session.client.getContentThumbnail(
       uri.authority,
       uri.pathSegments.single,
-      128,
-      128,
+      avatarThumbnailSide,
+      avatarThumbnailSide,
     )).data;
+    return await cacheAvatar(db, key, key, bytes);
   } catch (_) {
     return null;
   }

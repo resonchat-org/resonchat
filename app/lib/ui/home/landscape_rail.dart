@@ -24,10 +24,12 @@ class LandscapeFrame extends ConsumerWidget {
     super.key,
     required this.navigatorKey,
     required this.child,
+    this.windowOpen = false,
   });
 
   final GlobalKey<NavigatorState> navigatorKey;
   final Widget child;
+  final bool windowOpen;
 
   void _selectTab(WidgetRef ref, int index) {
     navigatorKey.currentState?.popUntil(
@@ -49,9 +51,23 @@ class LandscapeFrame extends ConsumerWidget {
       color: tg.pageBackground,
       child: Row(
         children: [
-          LandscapeNavRail(
-            navigatorKey: navigatorKey,
-            onSelectTab: (index) => _selectTab(ref, index),
+          Stack(
+            children: [
+              ExcludeFocus(
+                excluding: windowOpen,
+                child: LandscapeNavRail(
+                  navigatorKey: navigatorKey,
+                  onSelectTab: (index) => _selectTab(ref, index),
+                ),
+              ),
+              if (windowOpen)
+                const Positioned.fill(
+                  child: ModalBarrier(
+                    dismissible: false,
+                    color: Colors.black45,
+                  ),
+                ),
+            ],
           ),
           Expanded(
             child: ClipRRect(borderRadius: contentRadius, child: child),

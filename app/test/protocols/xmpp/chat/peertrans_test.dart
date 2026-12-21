@@ -231,6 +231,56 @@ void main() {
       );
     }
 
+    test(
+      'only an authorized author can correct a single translation language',
+      () async {
+        await insertParent();
+        await db.setPeertransAdminsOnly(true);
+        Future<void> deliver(
+          String sender,
+          String affiliation,
+          String text, {
+          bool edit = true,
+        }) async {
+          await service.storeInbound(
+            InboundMessage(
+              from: JID.fromString('$chat/$sender'),
+              type: 'groupchat',
+              body: text,
+              stanzaId: edit ? 'edit' : 'multi',
+              corrects: edit ? 'multi' : null,
+              peerTrans: PeerTransData(
+                priority: 3,
+                parentId: 'S1',
+                bodies: [
+                  PeerTransLangBody(lang: 'zh', text: text),
+                  if (!edit)
+                    const PeerTransLangBody(lang: 'fr', text: 'bonjour'),
+                ],
+              ),
+            ),
+            senderAffiliation: affiliation,
+          );
+        }
+
+        Future<Map<String, String>> translations() async => {
+          for (final row in await db.select(db.messageTranslations).get())
+            row.lang: row.body,
+        };
+        await deliver('bot', 'admin', 'original', edit: false);
+        await deliver('other', 'admin', 'wrong author');
+        await deliver('bot', 'member', 'wrong affiliation');
+        await deliver('other', 'admin', 'duplicate', edit: false);
+        expect(await translations(), {'zh': 'original', 'fr': 'bonjour'});
+        await deliver('bot', 'admin', 'corrected');
+        expect(await translations(), {'zh': 'corrected', 'fr': 'bonjour'});
+        await service.markRetracted(chat, 'a1');
+        await deliver('bot', 'admin', 'late', edit: false);
+        expect(await translations(), isEmpty);
+        expect(await db.select(db.peerTransCandidates).get(), isEmpty);
+      },
+    );
+
     test('merges under parent and does not insert a bubble', () async {
       await insertParent();
       await service.storeInbound(

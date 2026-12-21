@@ -13,12 +13,13 @@
 
 import 'dart:convert';
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:cryptography/cryptography.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/media/image.dart';
+import 'package:resonchat/protocols/xmpp/roster/vcard.dart'
+    show sniffImageType, decodeVCardPhoto;
 
 /// The shared SHA-1 used for XEP-0084 item ids.
 ///
@@ -79,7 +80,10 @@ Future<AvatarData?> fetchAvatar(
   try {
     final bytes = Uint8List.fromList(data.data);
     if (bytes.isEmpty) return null;
-    return AvatarData(bytes: bytes, mimeType: sniffMimeType(bytes));
+    return AvatarData(
+      bytes: bytes,
+      mimeType: sniffImageType(bytes) ?? 'application/octet-stream',
+    );
   } catch (_) {
     // A malformed base64 payload from the other end. Showing the initial
     // letter is a fine outcome for a corrupt avatar.
@@ -87,12 +91,8 @@ Future<AvatarData?> fetchAvatar(
   }
 }
 
-/// The item id of [jid]'s current avatar, or null when they have none.
-///
-/// Two round trips, and the first one usually comes back empty: most contacts
-/// have not published an avatar, and asking for one item id per contact on the
-/// chat-list path is a query storm. So this is done once per contact and
-/// cached, and only the ones that answer are fetched again.
+/// The item id of [jid]'s current avatar, or null if the lookup failed.
+/// An empty id means the server explicitly returned an empty list.
 Future<String?> latestAvatarId(
   UserAvatarManager manager,
   JID jid, {
@@ -107,53 +107,11 @@ Future<String?> latestAvatarId(
       );
   if (!result.isType<List<UserAvatarMetadata>>()) return null;
   final items = result.get<List<UserAvatarMetadata>>();
-  if (items.isEmpty) return null;
+  if (items.isEmpty) return '';
   // Newest first. The metadata node keeps every avatar the user ever
   // published, so taking the first entry we are given without ordering is how a
   // client ends up permanently showing somebody's 2019 haircut.
   return items.first.id;
-}
-
-/// The image type, guessed from the magic bytes.
-///
-/// Not from the pubsub metadata: that field is supplied by whoever published
-/// the avatar, and trusting it means a peer can make this client hand a blob to
-/// the image decoder that claims to be something else. The bytes are what
-/// actually get decoded, so they are what decides.
-String sniffMimeType(List<int> bytes) {
-  if (bytes.length >= 3 &&
-      bytes[0] == 0x89 &&
-      bytes[1] == 0x50 &&
-      bytes[2] == 0x4E) {
-    return 'image/png';
-  }
-  if (bytes.length >= 3 &&
-      bytes[0] == 0xFF &&
-      bytes[1] == 0xD8 &&
-      bytes[2] == 0xFF) {
-    return 'image/jpeg';
-  }
-  if (bytes.length >= 6 &&
-      bytes[0] == 0x47 &&
-      bytes[1] == 0x49 &&
-      bytes[2] == 0x46 &&
-      bytes[3] == 0x38 &&
-      (bytes[4] == 0x37 || bytes[4] == 0x39) &&
-      bytes[5] == 0x61) {
-    return 'image/gif';
-  }
-  if (bytes.length >= 12 &&
-      bytes[0] == 0x52 &&
-      bytes[1] == 0x49 &&
-      bytes[2] == 0x46 &&
-      bytes[3] == 0x46 &&
-      bytes[8] == 0x57 &&
-      bytes[9] == 0x45 &&
-      bytes[10] == 0x42 &&
-      bytes[11] == 0x50) {
-    return 'image/webp';
-  }
-  return 'application/octet-stream';
 }
 
 /// Decode / downscale [raw] to a square PNG suitable for XEP-0084 / vCard.
@@ -163,23 +121,8 @@ Future<AvatarData?> prepareAvatarImage(
   Uint8List raw, {
   int maxSide = 192,
 }) async {
-  try {
-    final codec = await ui.instantiateImageCodec(
-      raw,
-      targetWidth: maxSide,
-      targetHeight: maxSide,
-    );
-    final frame = await codec.getNextFrame();
-    final image = frame.image;
-    final bd = await image.toByteData(format: ui.ImageByteFormat.png);
-    image.dispose();
-    if (bd == null) return null;
-    final bytes = bd.buffer.asUint8List();
-    if (bytes.isEmpty) return null;
-    return AvatarData(bytes: bytes, mimeType: 'image/png');
-  } catch (_) {
-    return null;
-  }
+  final bytes = await resizedPng(raw, maxSide: maxSide, square: true);
+  return bytes == null ? null : AvatarData(bytes: bytes, mimeType: 'image/png');
 }
 
 /// Publishes [avatar] as our own, visible to [public] contacts.
@@ -230,30 +173,20 @@ bool occupantAvatarAccepted({
 /// `room@server/nick` for an occupant — Gajim keys participant avatars that
 /// way; baring would fetch the room photo instead. Occupant bytes still have
 /// to pass [occupantAvatarAccepted] before they are shown.
-Future<AvatarData?> fetchVCardAvatar(VCardManager manager, JID jid) async {
+Future<AvatarData?> fetchVCardAvatar(
+  VCardManager manager,
+  JID jid, {
+  void Function()? onEmpty,
+}) async {
   final result = await manager.requestVCard(jid);
   if (!result.isType<VCard>()) return null;
   final binval = result.get<VCard>().photo?.binval;
-  if (binval == null || binval.isEmpty) return null;
-  try {
-    final compact = binval.replaceAll(RegExp(r'\s'), '');
-    final bytes = Uint8List.fromList(base64Decode(compact));
-    if (bytes.isEmpty) return null;
-    return AvatarData(bytes: bytes, mimeType: sniffMimeType(bytes));
-  } catch (_) {
+  if (binval == null || binval.isEmpty) {
+    onEmpty?.call();
     return null;
   }
+  final photo = decodeVCardPhoto(binval);
+  return photo == null
+      ? null
+      : AvatarData(bytes: photo.bytes, mimeType: photo.mimeType);
 }
-
-/// Records that [jid]'s avatar changed so the next view re-fetches it.
-///
-/// The hash is stored rather than the bytes: the point of the hash is that it
-/// changes exactly when the image does, so a re-fetch is only needed when the
-/// notification says so.
-Future<void> noteAvatarChanged(AppDatabase db, String jid, String hash) async {
-  await db.setMetaValue('avatar:$jid', hash);
-}
-
-/// The last known avatar hash for [jid], or null when never seen.
-Future<String?> lastAvatarHash(AppDatabase db, String jid) =>
-    db.metaValue('avatar:$jid');

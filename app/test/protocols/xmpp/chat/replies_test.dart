@@ -149,6 +149,7 @@ void main() {
         await XmppMessageStore(db).applyCorrection(
           chatJid: chat,
           targetId: 'target',
+          author: chat,
           body: 'the corrected text',
           encMode: 'OM',
         );

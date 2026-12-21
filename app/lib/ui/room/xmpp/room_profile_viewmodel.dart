@@ -10,7 +10,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
-import 'package:resonchat/protocols/xmpp/roster/avatar.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/avatar/xmpp/avatar_provider.dart';
 
@@ -85,6 +84,10 @@ class RoomProfileViewModel
 
   Future<void> load() async {
     final xmpp = resolveChatKey(arg).session.xmpp;
+    final db = resolveChatKey(arg).session.db;
+    final cached = await db.roomDescription(roomJid);
+    if (_disposed) return;
+    state = state.copyWith(description: cached);
     final caps = await xmpp.roomSelfCapabilities(roomJid);
     if (_disposed) return;
     state = state.copyWith(caps: caps, loadingCaps: false);
@@ -95,7 +98,9 @@ class RoomProfileViewModel
     }
     final desc = await xmpp.queryRoomDescription(roomJid);
     if (_disposed) return;
-    state = state.copyWith(description: desc);
+    if (desc == null || state.description != cached) return;
+    state = state.copyWith(description: desc.isEmpty ? null : desc);
+    await db.saveRoomDescription(roomJid, desc);
   }
 
   Future<bool> saveRoomName(String trimmed) async {
@@ -115,20 +120,18 @@ class RoomProfileViewModel
   }
 
   Future<bool> publishAvatar(Uint8List bytes) async {
+    if (state.avatarBusy) return false;
+    final (:session, :jid) = resolveChatKey(arg);
     state = state.copyWith(avatarBusy: true, avatarPreview: bytes);
-    final session = resolveChatKey(arg).session;
-    final jid = roomJid;
-    final ok = await session.xmpp.publishMucAvatar(jid, bytes);
-    if (ok) {
-      final prepared = await prepareAvatarImage(bytes);
-      if (prepared != null && !_disposed) {
-        seedAvatarCache(session, jid, prepared.bytes);
-        refreshAvatar(ref, session, jid);
+    try {
+      final ok = await publishXmppAvatar(session, bytes, roomJid: jid);
+      if (ok && !_disposed) refreshAvatar(ref, session, jid);
+      return ok;
+    } finally {
+      if (!_disposed) {
+        state = state.copyWith(avatarBusy: false, avatarPreview: null);
       }
     }
-    if (_disposed) return ok;
-    state = state.copyWith(avatarBusy: false);
-    return ok;
   }
 
   Future<bool> saveDescription(String trimmed) async {
@@ -137,6 +140,7 @@ class RoomProfileViewModel
     if (!ok) return false;
     if (_disposed) return true;
     state = state.copyWith(description: trimmed.isEmpty ? null : trimmed);
+    await resolveChatKey(arg).session.db.saveRoomDescription(roomJid, trimmed);
     return true;
   }
 

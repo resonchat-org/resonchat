@@ -169,7 +169,8 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
   var _starting = false;
 
   /// Finger still down — used to discard if permission/start outlasts press.
-  var _pointerHeld = false;
+  int? _micPointer;
+  bool _stopping = false;
   Offset? _pointerOrigin;
   Duration _elapsed = Duration.zero;
   Timer? _tick;
@@ -186,8 +187,14 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     _tick?.cancel();
     _dotBlink.dispose();
     final recorder = _recorder;
-    if (_recording) calls.recording = false;
-    if (recorder != null) unawaited(recorder.dispose());
+    if (!_starting && !_stopping && recorder != null) {
+      final wasRecording = _recording;
+      unawaited(
+        recorder.dispose().whenComplete(() {
+          if (wasRecording) calls.recording = false;
+        }),
+      );
+    }
     super.dispose();
   }
 
@@ -208,24 +215,19 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
           .showSnackBar(SnackBar(content: Text(l10n.httpUploadUnavailable)));
       return;
     }
-    if (!VoiceRecorder.isSupported) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.voiceNotSupported)));
-      return;
-    }
     _starting = true;
     calls.recording = true;
     final recorder = _recorder ??= VoiceRecorder();
     try {
       final ok = await recorder.ensurePermission();
-      if (!mounted || !_pointerHeld) return;
+      if (!mounted || _micPointer == null) return;
       if (!ok) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(l10n.voicePermissionDenied)));
         return;
       }
       final probe = await VoiceRecorder.probeSystemMicMute();
-      if (!mounted || !_pointerHeld) return;
+      if (!mounted || _micPointer == null) return;
       if (probe.missingCli.isNotEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -239,7 +241,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
         return;
       }
       await recorder.start();
-      if (!mounted || !_pointerHeld) {
+      if (!mounted || _micPointer == null) {
         await recorder.stop(send: false);
         return;
       }
@@ -263,22 +265,32 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
             .showSnackBar(SnackBar(content: Text(l10n.uploadFailed('$e'))));
       }
     } finally {
+      if (!mounted) await recorder.dispose();
       _starting = false;
       if (!_recording) calls.recording = false;
     }
   }
 
   Future<void> _endRecord({required bool send}) async {
-    _pointerHeld = false;
+    _micPointer = null;
     final recorder = _recorder;
-    if (recorder == null || (!_recording && !recorder.isRecording)) {
+    if (recorder == null || !_recording || _stopping) {
       _pointerOrigin = null;
       return;
     }
     _tick?.cancel();
-    final clip = await recorder
-        .stop(send: send)
-        .whenComplete(() => calls.recording = false);
+    _stopping = true;
+    VoiceClip? clip;
+    var failed = false;
+    try {
+      clip = await recorder.stop(send: send);
+    } catch (_) {
+      failed = true;
+    } finally {
+      _stopping = false;
+      calls.recording = false;
+      if (!mounted) await recorder.dispose();
+    }
     if (!mounted) return;
     _dotBlink
       ..stop()
@@ -291,8 +303,15 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     });
     if (!send) return;
     if (clip == null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.voiceTooShort)));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            failed
+                ? context.l10n.voiceRecordingFailed
+                : context.l10n.voiceTooShort,
+          ),
+        ),
+      );
       return;
     }
     HapticFeedback.selectionClick();
@@ -300,13 +319,16 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
   }
 
   void _onMicPointerDown(PointerDownEvent e) {
-    _pointerHeld = true;
+    if (_micPointer != null || _starting || _recording || _stopping) return;
+    _micPointer = e.pointer;
     _pointerOrigin = e.position;
     unawaited(_beginRecord());
   }
 
   void _onMicPointerMove(PointerMoveEvent e) {
-    if (!_recording || _pointerOrigin == null) return;
+    if (e.pointer != _micPointer || !_recording || _pointerOrigin == null) {
+      return;
+    }
     final dx = e.position.dx - _pointerOrigin!.dx;
     final armed = dx <= -_EnterView.cancelSlide;
     if (armed != _cancelArmed) {
@@ -316,10 +338,12 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
   }
 
   void _onMicPointerUp(PointerUpEvent e) {
+    if (e.pointer != _micPointer) return;
     unawaited(_endRecord(send: !_cancelArmed));
   }
 
   void _onMicPointerCancel(PointerCancelEvent e) {
+    if (e.pointer != _micPointer) return;
     unawaited(_endRecord(send: false));
   }
 

@@ -7,7 +7,6 @@
 // Desktop builds no-op — connection liveness is separate (IQ ping).
 
 import 'dart:async';
-import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -141,15 +140,5 @@ class AndroidKeepAlive {
       _log.warning('battery opt check failed: $e', e, st);
       return false;
     }
-  }
-}
-
-/// Convenience used by settings / tests that must not import `dart:io` on web.
-bool get androidKeepAlivePlatform {
-  if (kIsWeb) return false;
-  try {
-    return Platform.isAndroid;
-  } catch (_) {
-    return false;
   }
 }

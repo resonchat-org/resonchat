@@ -9,8 +9,11 @@ import 'package:flutter/foundation.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/wasm.dart';
 
+import 'package:resonchat/persistence/constants.dart';
+
 /// Shared preferences DB. Not an account store.
-Future<QueryExecutor> openPrefsDatabaseConnection() => _openWasm('resonchat');
+Future<QueryExecutor> openPrefsDatabaseConnection() =>
+    _openWasm(prefsDatabaseName);
 
 /// Per-account DB. [accountId] is required (hashed id in the name).
 Future<QueryExecutor> openAccountDatabaseConnection(String accountId) {
@@ -18,7 +21,7 @@ Future<QueryExecutor> openAccountDatabaseConnection(String accountId) {
   if (id.isEmpty) {
     throw ArgumentError.value(accountId, 'accountId', 'must be non-empty');
   }
-  return _openWasm('resonchat_$id');
+  return _openWasm('$accountDatabasePrefix$id');
 }
 
 Future<QueryExecutor> _openWasm(String name) async {

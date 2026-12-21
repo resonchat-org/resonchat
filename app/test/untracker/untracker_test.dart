@@ -54,6 +54,24 @@ void main() {
     });
   });
 
+  test(
+    'cleaning preserves repeated fields, flags and encoded separators',
+    () async {
+      final result = await Untracker(
+        'https://example.org/a%2Fb?tag=a%20b&utm_source=x&flag&tag=c%2Fd#part',
+      ).untrack();
+      expect(
+        result.text,
+        'https://example.org/a%2Fb?tag=a%20b&flag&tag=c%2Fd#part',
+      );
+      final opaque = TrackUrl('https://example.org/?%FF=x&utm_source=x');
+      expect(
+        opaque.removeQueryParameters('utm_.*').toString(),
+        'https://example.org/?%FF=x',
+      );
+    },
+  );
+
   group('builtin rules', () {
     test('youtube retains v and list', () {
       final rules = builtinUntrackRules();

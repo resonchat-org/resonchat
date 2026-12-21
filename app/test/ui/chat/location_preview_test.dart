@@ -55,6 +55,7 @@ void main() {
     await tester.pumpWidget(
       wrap(
         LocationPreview(
+          allowTiles: () async => true,
           point: const GeoPoint(latitude: 35.6762, longitude: 139.6503),
           tileLoader: (url) async {
             requested.add(url);
@@ -76,6 +77,30 @@ void main() {
     expect(opened, 1);
   });
 
+  testWidgets(
+    'untrusted locations remain tappable without contacting the tile server',
+    (tester) async {
+      var requests = 0, opened = 0;
+      await tester.pumpWidget(
+        wrap(
+          LocationPreview(
+            point: const GeoPoint(latitude: 1, longitude: 2),
+            allowTiles: () async => false,
+            tileLoader: (_) async {
+              requests++;
+              return _png;
+            },
+            onOpen: () => opened++,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(requests, 0);
+      await tester.tap(find.byType(LocationPreview));
+      expect(opened, 1);
+    },
+  );
+
   testWidgets('disabled map previews skip tile requests', (tester) async {
     mapPreviewSettings.value = const MapPreviewSettings(enabled: false);
     addTearDown(() => mapPreviewSettings.value = const MapPreviewSettings());
@@ -83,6 +108,7 @@ void main() {
     await tester.pumpWidget(
       wrap(
         LocationPreview(
+          allowTiles: () async => true,
           point: const GeoPoint(latitude: 1, longitude: 2),
           tileLoader: (_) async {
             requested++;
@@ -104,6 +130,7 @@ void main() {
     await tester.pumpWidget(
       wrap(
         LocationPreview(
+          allowTiles: () async => true,
           point: const GeoPoint(latitude: -33.86, longitude: 151.2),
           tileLoader: (_) async => null,
           onOpen: () {},

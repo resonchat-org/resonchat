@@ -95,4 +95,58 @@ void main() {
     expect(session.calls.canCall(room.id), false);
     await expectLater(session.calls.startCall(room.id), throwsStateError);
   });
+
+  test('only the advertised HTTPS focus can receive OpenID credentials', () {
+    const focus = 'https://calls.example.org/rtc';
+    expect(selectFocus(['http://bad', '$focus/'], focus), focus);
+    expect(selectFocus([focus], 'https://other.example.org'), isNull);
+    expect(
+      selectFocus([
+        'https://user:pass@host',
+        'file:///tmp',
+        'https://host?foo',
+      ], null),
+      isNull,
+    );
+    expect(selectFocus([], focus), isNull);
+  });
+  test('MatrixRTC voice membership uses a room-scoped LiveKit focus', () {
+    final member = MatrixRtcCallMember.fromJson({
+      'application': 'm.call',
+      'call_id': '',
+      'device_id': 'AB',
+      'scope': 'm.room',
+      'expires': 30000,
+      'm.call.intent': 'voice',
+      'focus_active': {
+        'type': 'livekit',
+        'focus_selection': 'oldest_membership',
+      },
+      'foci_preferred': [
+        {
+          'type': 'livekit',
+          'livekit_alias': '!a:host',
+          'livekit_service_url': 'https://rtc.example.org',
+        },
+      ],
+    }, senderId: '@a:host');
+    expect(member.callIntent, MatrixRtcCallIntent.voice);
+    expect(member.fociPreferred.single.livekitAlias, '!a:host');
+    expect(member.toJson()['m.call.intent'], 'voice');
+  });
+  test(
+    'only a decline referencing the current notification cancels ringing',
+    () {
+      expect(isRtcDecline('m.rtc.decline'), true);
+      expect(isRtcDecline('org.matrix.msc4310.rtc.decline'), true);
+      expect(isRtcDecline('m.room.message'), false);
+      final relation = {'rel_type': 'm.reference', 'event_id': 'invite'};
+      final content = {'m.relates_to': relation};
+      expect(declinesNotification(content, 'invite'), true);
+      expect(declinesNotification(content, 'different'), false);
+      expect(declinesNotification(content, null), false);
+      relation['rel_type'] = 'm.replace';
+      expect(declinesNotification(content, 'invite'), false);
+    },
+  );
 }

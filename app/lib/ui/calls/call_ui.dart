@@ -148,7 +148,6 @@ class _CallLayerState extends ConsumerState<CallLayer>
         body: call.peer,
         call: true,
       );
-      if (_ringing != call) await AppNotifications.instance.cancelCall();
     }
     if (_ringing != call || !mounted || AppLock.instance.needsDisguise) return;
     if (!androidCalls &&

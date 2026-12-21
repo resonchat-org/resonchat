@@ -79,7 +79,7 @@ mixin MatrixProfileActions<T extends ConsumerStatefulWidget>
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            MatrixAvatar(session.client, uri, radius: 48, group: group),
+            MatrixAvatar(session, uri, radius: 48, group: group),
             if (publish != null)
               AvatarCameraBadge(
                 avatarRadius: 48,

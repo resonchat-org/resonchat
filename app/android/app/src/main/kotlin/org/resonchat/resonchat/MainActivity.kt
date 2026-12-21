@@ -15,6 +15,7 @@ import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
     private val callAudio by lazy { CallAudio(this) { method, value ->
@@ -22,6 +23,34 @@ class MainActivity : FlutterActivity() {
     } }
     private var calls: MethodChannel? = null
     private var keepaliveChannel: MethodChannel? = null
+
+    private var pendingMigration: Pair<File, MethodChannel.Result>? = null
+
+    @Deprecated("Activity result from the system document picker")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != 0x5243) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val (file, result) = pendingMigration ?: return
+        pendingMigration = null
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) {
+            result.success(false)
+            return
+        }
+        Thread {
+            try {
+                require(uri.scheme == "content")
+                checkNotNull(contentResolver.openOutputStream(uri, "wt")).use { output ->
+                    file.inputStream().use { it.copyTo(output, 256 * 1024) }
+                }
+                runOnUiThread { result.success(true) }
+            } catch (e: Exception) {
+                runOnUiThread { result.error("save_failed", e.message, null) }
+            }
+        }.start()
+    }
 
     private var shares: ShareReceiver? = null
 
@@ -45,6 +74,29 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         instance = this
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.resonchat.resonchat/migration")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "save") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                try {
+                    check(pendingMigration == null)
+                    val file = File(call.arguments as String).canonicalFile
+                    require(file.parentFile?.parentFile == cacheDir.canonicalFile &&
+                        file.parentFile?.name?.startsWith("migration-") == true &&
+                        file.name.endsWith(".resonbackup"))
+                    pendingMigration = file to result
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/octet-stream"
+                        putExtra(Intent.EXTRA_TITLE, file.name)
+                    }, 0x5243)
+                } catch (e: Exception) {
+                    if (pendingMigration?.second === result) pendingMigration = null
+                    result.error("picker_failed", e.message, null)
+                }
+            }
         shares = ShareReceiver(this, flutterEngine.dartExecutor.binaryMessenger).also {
             it.offer(intent)
         }
@@ -187,6 +239,10 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        if (BuildConfig.DEBUG) registerDeveloperLogs(flutterEngine)
+    }
+
+    private fun registerDeveloperLogs(flutterEngine: FlutterEngine) {
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "org.resonchat.resonchat/logs",
@@ -280,6 +336,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        pendingMigration?.second?.success(false)
+        pendingMigration = null
         shares?.close()
         callAudio.stop()
         if (instance === this) {

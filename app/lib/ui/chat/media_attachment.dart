@@ -16,16 +16,14 @@ import 'package:open_filex/open_filex.dart';
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/media/file_preview.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/linux_cli_io.dart'
     if (dart.library.js_interop) 'package:resonchat/platform/linux_cli_stub.dart';
 import 'package:resonchat/platform/linux_cli_types.dart';
-import 'package:resonchat/protocols/xmpp/media/file_preview.dart';
-import 'package:resonchat/protocols/xmpp/media/http_files.dart';
 import 'package:resonchat/ui/chat/media_viewer_page.dart';
 import 'package:resonchat/ui/chat/upload_progress.dart';
 import 'package:resonchat/ui/chat/voice_message.dart';
-import 'package:resonchat/ui/motion.dart';
 import 'package:resonchat/ui/theme.dart';
 
 bool isImageMime(String mime, String pathOrName) {
@@ -51,7 +49,7 @@ class MediaAttachment extends ConsumerStatefulWidget {
 
   final ChatMessage message;
 
-  /// [ChatRef.key] when known; otherwise primary session is used.
+  /// Without an owning conversation key, no download is allowed.
   final String? chatKey;
 
   /// False in the media browser, where opening the page must not download
@@ -64,6 +62,7 @@ class MediaAttachment extends ConsumerStatefulWidget {
 
 class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
   bool _busy = false;
+  int _generation = 0;
   bool _tooBig = false;
   String? _error;
   Uint8List? _imageBytes;
@@ -82,7 +81,19 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
   @override
   void didUpdateWidget(covariant MediaAttachment oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.message.localPath != m.localPath) {
+    if (oldWidget.chatKey != widget.chatKey ||
+        oldWidget.message.id != m.id ||
+        oldWidget.message.mediaUrl != m.mediaUrl ||
+        oldWidget.message.sender != m.sender ||
+        oldWidget.autoDownload != widget.autoDownload) {
+      _generation++;
+      _busy = _tooBig = false;
+      _error = null;
+      _imageBytes = null;
+      unawaited(_loadImageBytes());
+      unawaited(_maybeAutoDownload());
+    } else if (oldWidget.message.localPath != m.localPath) {
+      _imageBytes = null;
       unawaited(_loadImageBytes());
     }
   }
@@ -93,24 +104,29 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
       return;
     }
     if (!isImageMime(m.mediaMime, m.localPath)) return;
-    final bytes = await mediaStore.readBytes(m.localPath);
-    if (!mounted) return;
+    final path = m.localPath;
+    final bytes = await mediaStore.readBytes(path);
+    if (!mounted || path != m.localPath) return;
     setState(() => _imageBytes = bytes);
   }
 
   Future<void> _maybeAutoDownload() async {
     if (!widget.autoDownload || _hasLocal || m.mediaUrl.isEmpty) return;
+    final generation = _generation;
     final maxBytes = await loadPreviewMaxFileSize();
-    if (!mounted) return;
-    final key = widget.chatKey;
-    if (key == null || key.isEmpty || maxBytes <= 0) return;
-    if (!await timelineFor(key).allowAutoDownload(m, maxBytes) || !mounted) {
+    if (!mounted || generation != _generation || maxBytes <= 0) return;
+    final timeline = await automaticPreviewTimeline(widget.chatKey, m);
+    if (!mounted ||
+        generation != _generation ||
+        timeline == null ||
+        m.retracted) {
       return;
     }
-    await _download(maxBytes: maxBytes);
+    await _download(maxBytes: maxBytes, authorized: timeline);
   }
 
-  Future<void> _download({int? maxBytes}) async {
+  Future<void> _download({int? maxBytes, Timeline? authorized}) async {
+    final generation = _generation;
     if (_busy || m.mediaUrl.isEmpty || _hasLocal) return;
     setState(() {
       _busy = true;
@@ -122,62 +138,30 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
       if (key == null || key.isEmpty) {
         throw StateError('No conversation for attachment');
       }
-      await timelineFor(key).download(m, maxBytes: maxBytes);
-      await _loadImageBytes();
+      await (authorized ?? timelineFor(key)).download(m, maxBytes: maxBytes);
+      if (mounted && generation == _generation) await _loadImageBytes();
     } on DownloadTooLarge {
-      if (mounted) setState(() => _tooBig = true);
+      if (mounted && generation == _generation) setState(() => _tooBig = true);
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted && generation == _generation) setState(() => _error = '$e');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && generation == _generation) setState(() => _busy = false);
     }
   }
 
-  String get _heroTag => 'media-image:${widget.chatKey ?? ''}:${m.id}';
+  String get _heroTag =>
+      'media-image:${widget.chatKey ?? m.conversationId}:${m.id}';
 
   void _openInApp(BuildContext context) {
     final bytes = _imageBytes;
     if (bytes == null) return;
-    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        transitionDuration: reduceMotion ? Duration.zero : kMotionSlow,
-        reverseTransitionDuration: reduceMotion ? Duration.zero : kMotionBase,
-        pageBuilder: (context, animation, secondaryAnimation) =>
-            MediaViewerPage(
-              bytes: bytes,
-              title: m.mediaName,
-              heroTag: _heroTag,
-              onSave: () => mediaStore.copyToPublic(
-                m.localPath,
-                mime: m.mediaMime,
-                preferredName: m.mediaName.isNotEmpty ? m.mediaName : 'image',
-              ),
-            ),
-        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          return FadeTransition(
-            opacity: CurvedAnimation(
-              parent: animation,
-              curve: kMotionEnter,
-              reverseCurve: kMotionExit,
-            ),
-            child: child,
-          );
-        },
-      ),
-    );
+    unawaited(openChatImage(context, m, bytes, heroTag: _heroTag));
   }
 
   Future<void> _openLocal() async {
     if (!_hasLocal) return;
-    // Web stores bytes under opaque mem:// keys — no OS path to hand off.
-    // Images already render inline; other types stay a no-op toast for now.
-    if (kIsWeb) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.tapToOpen)));
-      return;
-    }
+    final message = m;
+    if (kIsWeb) return saveMessageFile(context, message);
     try {
       await ensureLinuxXdgOpen();
     } on MissingLinuxCli catch (e) {
@@ -190,7 +174,7 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
     final OpenResult result;
     try {
       result = await OpenFilex.open(
-        await mediaStore.forViewer(m.localPath, m.mediaName),
+        await mediaStore.forViewer(message.localPath, message.mediaName),
       );
     } catch (_) {
       if (mounted) {
@@ -218,7 +202,10 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final progress = ref.watch(
-      fileUploadProgressProvider((widget.chatKey ?? '', m.eventId)),
+      fileUploadProgressProvider((
+        widget.chatKey ?? m.conversationId,
+        m.eventId,
+      )),
     );
     final pathOrName = m.localPath.isNotEmpty ? m.localPath : m.mediaName;
     final image = isImageMime(m.mediaMime, pathOrName);
@@ -232,7 +219,10 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
     if (_hasLocal && audio) {
       return _withUploadProgress(
         progress,
-        VoiceMessageTile(message: m, chatKey: widget.chatKey ?? ''),
+        VoiceMessageTile(
+          message: m,
+          chatKey: widget.chatKey ?? m.conversationId,
+        ),
       );
     }
 
@@ -256,7 +246,7 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
                   name: name,
                   busy: false,
                   error: _error ?? l10n.couldNotOpenFile,
-                  subtitle: l10n.tapToOpen,
+                  subtitle: kIsWeb ? l10n.saveFile : l10n.tapToOpen,
                   onTap: _openLocal,
                 ),
               ),
@@ -273,7 +263,7 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
           name: name,
           busy: false,
           error: _error,
-          subtitle: l10n.tapToOpen,
+          subtitle: kIsWeb ? l10n.saveFile : l10n.tapToOpen,
           onTap: _openLocal,
           audio: audio,
         ),

@@ -17,7 +17,9 @@ import 'package:resonchat/domain/conversation/visibility.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/persistence/constants.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/local_cache.dart';
 import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/protocols/protocol.dart';
 
@@ -56,6 +58,7 @@ class AccountHub extends ChangeNotifier {
   AccountHub({
     required List<Protocol> protocols,
     AccountStore? store,
+    this._cacheLimitMb = defaultCacheLimitMb,
     Future<AppDatabase> Function(String)? openDatabase,
   }) : _protocols = {for (final p in protocols) p.id: p},
        _store = store ?? AccountStore(),
@@ -100,6 +103,68 @@ class AccountHub extends ChangeNotifier {
   }
 
   final visibility = ConversationVisibility();
+
+  int _cacheLimitMb;
+  Timer? _cacheTimer;
+  final _usage = <String, CacheUsage>{};
+
+  void _scheduleCacheSweep() {
+    if (_disposed) return;
+    _cacheTimer ??= Timer(const Duration(seconds: 2), () {
+      _cacheTimer = null;
+      unawaited(
+        _storeLock.synchronized(_sweepCaches).catchError((
+          Object error,
+          StackTrace stack,
+        ) {
+          _log.warning('Cache cleanup failed', error, stack);
+        }),
+      );
+    });
+  }
+
+  Future<void> setCacheLimitMb(int limit) => _storeLock.synchronized(() async {
+    RangeError.checkValueInInterval(limit, 1, maxCacheLimitMb);
+    _cacheLimitMb = limit;
+    _usage.clear();
+    await _sweepCaches();
+  });
+
+  Future<void> _sweepCaches() async {
+    if (_disposed) return;
+    final ids = {for (final a in _accounts) a.id};
+    _usage.removeWhere((id, _) => !ids.contains(id));
+    Future<void> visit(String id, {CacheGroup? group, int bytes = 0}) async {
+      final active = _active[id];
+      final db = active?.db ?? await _openDatabase(id);
+      try {
+        if (group != null) await group.evict(db, bytes);
+        _usage[id] = await cacheUsage(db);
+      } finally {
+        if (active == null) await db.close();
+      }
+    }
+
+    // Disabled accounts consume space too. Reading their DB never starts a
+    // session. Their usage stays valid until the account is opened again.
+    for (final id in ids) {
+      if (_disposed) return;
+      if (!_active.containsKey(id) && _usage.containsKey(id)) continue;
+      try {
+        await visit(id);
+      } catch (error, stack) {
+        _usage.remove(id);
+        _log.warning('Cannot read cache usage for $id', error, stack);
+      }
+    }
+    if (_disposed) return;
+    await enforceCacheLimit(
+      _usage,
+      _cacheLimitMb * bytesPerMb,
+      (id, group, bytes) => visit(id, group: group, bytes: bytes),
+    );
+  }
+
   void setForeground(bool foreground) {
     visibility.foreground = foreground;
     for (final p in _protocols.values) {
@@ -111,6 +176,7 @@ class AccountHub extends ChangeNotifier {
     final loaded = await _store.loadAll();
     if (_store.lastLoadError != null && _accounts.isNotEmpty) return;
     _accounts = loaded;
+    _scheduleCacheSweep();
     final identities = <AccountIdentity>{};
     final ids = <String>{};
     for (final account in accounts.where((a) => a.enabled)) {
@@ -136,6 +202,8 @@ class AccountHub extends ChangeNotifier {
     }
     final factory = protocol(account.protocol);
     final db = await _openDatabase(account.id);
+    db.onCacheWrite = _scheduleCacheSweep;
+    _usage.remove(account.id);
     late final AccountSession opened;
     try {
       opened = await factory.openSession(account, db, visibility);
@@ -247,6 +315,7 @@ class AccountHub extends ChangeNotifier {
     final loaded = await _store.loadAll();
     if (_store.lastLoadError == null) {
       _accounts = loaded;
+      _scheduleCacheSweep();
     } else {
       _accounts = [..._accounts.where((a) => a.id != account.id), account];
     }
@@ -264,6 +333,46 @@ class AccountHub extends ChangeNotifier {
         await _persist(account);
         _changed();
       });
+
+  /// Close caches and writers while migrating. A disabled account can be
+  /// exported directly from disk without ever starting a session.
+  Future<T> migrateOffline<T>(
+    StoredAccount account,
+    Future<T> Function(AppDatabase) action, {
+    bool Function(T)? leaveDisabled,
+  }) => _storeLock.synchronized(() async {
+    final id = account.id;
+    final current = _accounts.where((a) => a.id == id).firstOrNull;
+    if (current == null ||
+        current.identity != account.identity ||
+        current.enabled != account.enabled) {
+      throw StateError('Account unavailable');
+    }
+    _usage.remove(id);
+    _scheduleCacheSweep();
+    var resume = current.enabled;
+    try {
+      await _active.remove(id)?.close();
+      _changed();
+      final db = await _openDatabase(id);
+      try {
+        final result = await action(db);
+        if (resume && leaveDisabled?.call(result) == true) {
+          await _persist(current.copyWith(enabled: false));
+          resume = false;
+        }
+        return result;
+      } finally {
+        await db.close();
+      }
+    } finally {
+      if (resume && !_disposed) {
+        (await _ensureSession(current)).requestConnect();
+      }
+      _syncAndroidKeepAlive();
+      _changed();
+    }
+  });
 
   Future<void> setEnabled(String id, bool enabled) =>
       _storeLock.synchronized(() async {
@@ -287,6 +396,9 @@ class AccountHub extends ChangeNotifier {
           } else {
             await _persist(updated);
             await _active.remove(id)?.close();
+            // The last write may still be waiting for the scheduled sweep.
+            _usage.remove(id);
+            _scheduleCacheSweep();
           }
         } finally {
           _syncAndroidKeepAlive();
@@ -363,6 +475,7 @@ class AccountHub extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _cacheTimer?.cancel();
     final closing = _active.values.toList();
     _active.clear();
     unawaited(_shutdown(closing));
@@ -432,6 +545,32 @@ AccountSession sessionForChat(String key) {
 
 Timeline timelineFor(String key) =>
     sessionForChat(key).timeline(ChatRef.tryParse(key)!.conversationId);
+
+/// A preview must stay on the session and conversation that authorized it.
+Future<Timeline?> automaticPreviewTimeline(
+  String? key,
+  ChatMessage? message,
+) async {
+  final ref = ChatRef.tryParse(key);
+  if (ref == null ||
+      message == null ||
+      message.retracted ||
+      message.conversationId != ref.conversationId) {
+    return null;
+  }
+  final session = accountHub.session(ref.accountId);
+  if (session == null) return null;
+  try {
+    final timeline = session.timeline(ref.conversationId);
+    if (await timeline.allowsAutomaticPreviews(message) &&
+        identical(session, accountHub.session(ref.accountId))) {
+      return timeline;
+    }
+  } catch (_) {
+    // Missing room state or an account closing must not start a request.
+  }
+  return null;
+}
 
 MessagingService messagingFor(String key, {SendOptions? options}) =>
     sessionForChat(key)

@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:matrix/matrix.dart' as mx;
 
+import 'package:resonchat/persistence/constants.dart';
 import 'package:resonchat/persistence/database.dart';
 
 /// All box operations inherit Drift's transaction zone, including nested sync
@@ -22,6 +23,7 @@ class DriftMatrixStore implements mx.MatrixStore {
   Future<void> clear() => transaction(() async {
     await db.customStatement('DELETE FROM matrix_state');
     await db.customStatement('DELETE FROM matrix_events');
+    await db.customStatement('DELETE FROM avatar_cache');
   });
 }
 
@@ -69,10 +71,16 @@ class _Box<T> implements mx.Box<T> {
   }
 
   @override
-  Future<void> put(String key, T value) => db.customStatement(
-    'INSERT OR REPLACE INTO $table (bucket,key,value) VALUES (?,?,?)',
-    [name, key, jsonEncode(value)],
-  );
+  Future<void> put(String key, T value) async {
+    await db.customStatement(
+      'INSERT OR REPLACE INTO $table (bucket,key,value) VALUES (?,?,?)',
+      [name, key, jsonEncode(value)],
+    );
+    if (matrixCacheBoxes.contains(name)) {
+      db.onCacheWrite?.call();
+    }
+  }
+
   @override
   Future<void> delete(String key) => db.customStatement(
     'DELETE FROM $table WHERE bucket=? AND key=?',

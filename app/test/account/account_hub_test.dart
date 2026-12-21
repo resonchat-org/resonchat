@@ -1,6 +1,9 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -11,8 +14,6 @@ import 'package:moxxmpp/moxxmpp.dart' show ConferenceBookmark;
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/account/account.dart';
-import 'package:resonchat/domain/account/connection_status.dart';
-import 'package:resonchat/domain/account/status_sharing.dart';
 import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
@@ -23,6 +24,7 @@ import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/protocols/matrix/store.dart';
 import 'package:resonchat/protocols/protocol.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/connection/account_connection_controller.dart';
@@ -145,6 +147,108 @@ void main() {
     await store.saveAll([alice, bob]);
   });
   tearDown(() => hub.dispose());
+
+  test(
+    'one budget across accounts evicts older thumbnails before room data',
+    () async {
+      await hub.openSessions();
+      final a = dbs['a']!, b = dbs['b']!;
+      await a.storeThumbnail('first', 'r', Uint8List(300000));
+      await a.storeThumbnail('second', 'r', Uint8List(300000));
+      await a.saveRoomMembers('room', 'members');
+      await b.saveRoomDescription('room', 'd' * 500000);
+      await b.setMetaValue('draft:room', 'keep');
+      await hub.setCacheLimitMb(1);
+      expect(await a.cachedAvatar('first'), isNull);
+      expect(await a.cachedAvatar('second'), isNotNull);
+      expect((await a.roomMemberBlobs())['room'], 'members');
+      expect((await b.roomDescription('room'))?.length, 500000);
+      await b.saveRoomMembers('room', 'x' * 600000);
+      await hub.setCacheLimitMb(1);
+      expect(await a.cachedAvatar('second'), isNull);
+      expect(await b.roomDescription('room'), isNull);
+      expect((await b.roomMemberBlobs())['room']?.length, 600000);
+      expect(await b.metaValue('draft:room'), 'keep');
+    },
+  );
+
+  test('disabled Matrix caches count without starting a session or evicting history', () async {
+    final dir = await Directory.systemTemp.createTemp();
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/disabled.db');
+    final disabled = StoredAccount(
+      id: 'm',
+      config: const MatrixConfig('@me:example.org'),
+      enabled: false,
+    );
+    await store.saveAll([alice, disabled]);
+    final db = AppDatabase(NativeDatabase(file));
+    final sdk = DriftMatrixStore(db);
+    await sdk.openBox<Map>('box_room_members').put('user', {
+      'displayname': 'x' * 600000,
+    });
+    await sdk.openBox<String>('box_events').put('event', 'history');
+    await sdk.openBox<String>('box_client').put('olm_account', 'device');
+    await db.close();
+    hub.dispose();
+    hub = AccountHub(
+      protocols: [_TestProtocol()],
+      store: store,
+      openDatabase: (id) async => AppDatabase(
+        id == 'm' ? NativeDatabase(file) : NativeDatabase.memory(),
+      ),
+    );
+    await hub.openSessions();
+    await hub.database('a').customStatement(
+      "INSERT INTO roster_entries(jid,name) VALUES ('peer',?)",
+      ['x' * 500000],
+    );
+    await hub.setCacheLimitMb(1);
+    expect(hub.session('m'), isNull);
+    final reopened = AppDatabase(NativeDatabase(file));
+    addTearDown(reopened.close);
+    final check = DriftMatrixStore(reopened);
+    expect(await check.openBox<Map>('box_room_members').get('user'), isNull);
+    expect(await reopened.metaValue('matrix_members_evicted'), '1');
+    expect(await check.openBox<String>('box_events').get('event'), 'history');
+    expect(
+      await check.openBox<String>('box_client').get('olm_account'),
+      'device',
+    );
+  });
+
+  test('migration only disables the exported identity after saving', () async {
+    await hub.openSessions();
+    final other = hub.session('b');
+    for (final saved in [false, true]) {
+      final old = hub.session('a') as _Session;
+      await hub.migrateOffline(alice, (db) async {
+        expect(old.closed, isTrue);
+        expect(hub.session('a'), isNull);
+        return saved;
+      }, leaveDisabled: (result) => result);
+      expect(hub.session('a') == null, saved);
+      expect(
+        (await store.loadAll()).firstWhere((a) => a.id == 'a').enabled,
+        !saved,
+      );
+      expect(hub.session('b'), same(other));
+    }
+  });
+
+  test('exporting a disabled account never starts a session', () async {
+    final disabled = bob.copyWith(enabled: false);
+    await store.saveAll([alice, disabled]);
+    await hub.openSessions();
+    final other = hub.session(alice.id);
+    await hub.migrateOffline(disabled, (db) async {
+      expect(hub.session(bob.id), isNull);
+      await db.customSelect('SELECT 1').getSingle();
+    });
+    expect(hub.session(bob.id), isNull);
+    expect(hub.session(alice.id), same(other));
+    expect(hub.accounts.singleWhere((a) => a.id == bob.id).enabled, isFalse);
+  });
 
   test('one conversation address in two accounts stays separate in inbox and archive', () async {
     await hub.openSessions();

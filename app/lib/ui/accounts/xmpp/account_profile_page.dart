@@ -14,12 +14,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:moxxmpp/moxxmpp.dart' show PresenceShow;
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/domain/account/connection_status.dart';
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/protocols/xmpp/account_share_uri.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/accounts/account_identity_editor.dart';
 import 'package:resonchat/ui/accounts/xmpp/account_profile_viewmodel.dart';
 import 'package:resonchat/ui/avatar/avatar_editor.dart';
@@ -216,6 +217,7 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final ui = ref.watch(accountProfileViewModelProvider(widget.accountId));
+    final session = ref.watch(accountSessionProvider(widget.accountId));
     return ListenableBuilder(
       listenable: accountHub,
       builder: (context, _) {
@@ -358,6 +360,7 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
                                 );
                               },
                       ),
+                      if (session is XmppSession) PeerTranslationTile(session),
                     ],
                   ),
                 ),
@@ -684,6 +687,35 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
         ),
         TextButton(onPressed: _submit, child: Text(l10n.changePassword)),
       ],
+    );
+  }
+}
+
+class PeerTranslationTile extends ConsumerWidget {
+  const PeerTranslationTile(this.session, {super.key});
+  final XmppSession session;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = peerTranslationProvider(session);
+    final current = ref.watch(provider);
+    final l = context.l10n;
+    return SwitchListTile(
+      secondary: const Icon(Icons.g_translate_outlined),
+      title: Text(l.peertransAdminsOnly),
+      subtitle: Text(l.peertransAdminsOnlySummary),
+      value: current.valueOrNull ?? false,
+      onChanged: current.hasValue && !current.isLoading
+          ? (value) async {
+              try {
+                await session.db.setPeertransAdminsOnly(value);
+                if (context.mounted) ref.invalidate(provider);
+              } catch (_) {
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(SnackBar(content: Text(l.operationFailed)));
+              }
+            }
+          : null,
     );
   }
 }
