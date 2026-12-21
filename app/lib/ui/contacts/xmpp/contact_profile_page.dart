@@ -343,7 +343,7 @@ Future<void> _copyJid(BuildContext context, String jid) async {
   await Clipboard.setData(ClipboardData(text: jid));
   if (!context.mounted) return;
   ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(context.l10n.jidCopied)));
+      .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
 }
 
 /// Conversations contact-details "Delete from roster". The transcript stays.
@@ -366,7 +366,7 @@ Future<void> confirmDeleteContact(
   if (!context.mounted) return;
   if (!ok) {
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(l10n.couldNotDeleteContact)));
+        .showSnackBar(SnackBar(content: Text(l10n.contactDeleteFailed)));
     return;
   }
   Navigator.of(context).pop();

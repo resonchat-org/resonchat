@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:resonchat/l10n/generated/app_localizations.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 
 /// Meta key for the user's language override.
@@ -12,28 +13,16 @@ import 'package:resonchat/persistence/prefs_database.dart';
 /// Empty / absent means follow the device locale (English unless Chinese).
 const prefLocaleKey = 'pref_locale';
 
-/// Supported app locales. English is the fallback / default.
-const supportedAppLocales = <Locale>[Locale('en'), Locale('zh')];
-
-/// Resolves a stored preference value to a [Locale], or null for system.
+/// A missing or unsupported preference follows the device language.
 Locale? localeFromPref(String? raw) {
-  switch (raw) {
-    case 'en':
-      return const Locale('en');
-    case 'zh':
-    case 'zh_CN':
-    case 'zh-CN':
-      return const Locale('zh');
-    default:
-      return null;
-  }
+  final language = raw?.split(RegExp('[-_]')).first.toLowerCase();
+  return AppLocalizations.supportedLocales
+      .where((locale) => locale.languageCode == language)
+      .firstOrNull;
 }
 
-String prefFromLocale(Locale? locale) {
-  if (locale == null) return '';
-  if (locale.languageCode == 'zh') return 'zh';
-  return 'en';
-}
+Locale resolveAppLocale(Locale? device) =>
+    localeFromPref(device?.languageCode) ?? const Locale('en');
 
 /// Explicit locale override, or null to follow the platform.
 final localeOverrideProvider =
@@ -52,8 +41,8 @@ class LocaleOverrideNotifier extends StateNotifier<Locale?> {
   }
 
   Future<void> setOverride(Locale? locale) async {
-    state = locale;
-    final value = prefFromLocale(locale);
+    state = localeFromPref(locale?.languageCode);
+    final value = state?.languageCode ?? '';
     if (value.isEmpty) {
       await appPrefs.remove(prefLocaleKey);
     } else {

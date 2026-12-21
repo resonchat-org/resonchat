@@ -1,0 +1,10 @@
+name: Build and verify Web
+description: Build the Flutter WASM app and verify the packaged web assets
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        ./scripts/build_web.sh --no-pub
+        ./scripts/check_web_build.sh

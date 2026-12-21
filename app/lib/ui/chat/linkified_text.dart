@@ -433,12 +433,12 @@ Future<void> activateMessageLink(BuildContext context, String raw) async {
     final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!ok && context.mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.couldNotOpenLink)));
+          .showSnackBar(SnackBar(content: Text(l10n.linkOpenFailed)));
     }
   } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.couldNotOpenLink)));
+          .showSnackBar(SnackBar(content: Text(l10n.linkOpenFailed)));
     }
   }
 }

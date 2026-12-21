@@ -81,7 +81,7 @@ Future<MigrationOptions?> migrationDialog(
                       labelText: l.confirmPassword,
                       errorText:
                           confirmation.isNotEmpty && password != confirmation
-                          ? l.registrationPasswordMismatch
+                          ? l.passwordMismatch
                           : null,
                     ),
                     onChanged: (v) => update(() => confirmation = v),

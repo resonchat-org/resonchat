@@ -43,6 +43,10 @@ $InstallerDir = Join-Path $App "build\windows\installer"
 $SetupExe = Join-Path $InstallerDir "resonchat-$Ver-x86_64-setup.exe"
 
 if (-not $SkipBuild) {
+  python tool/generate_emoji.py
+  if ($LASTEXITCODE -ne 0) {
+    throw "Emoji catalogue generation failed with exit $LASTEXITCODE"
+  }
   Write-Host "==> flutter build windows --release"
   flutter config --enable-windows-desktop | Out-Null
   flutter build windows --release

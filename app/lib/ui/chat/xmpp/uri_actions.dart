@@ -30,7 +30,7 @@ Future<String?> _selectAccount(BuildContext context, String? accountId) async {
   return showDialog<String>(
     context: context,
     builder: (context) => SimpleDialog(
-      title: Text(context.l10n.actionAccount),
+      title: Text(context.l10n.account),
       children: [
         for (final account in accounts)
           SimpleDialogOption(

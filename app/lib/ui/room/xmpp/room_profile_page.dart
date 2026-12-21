@@ -104,7 +104,7 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
     await Clipboard.setData(ClipboardData(text: _roomJid));
     if (!mounted) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.jidCopied)));
+        .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
   }
 
   Future<void> _confirmDestroy() async {
@@ -147,7 +147,7 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: InputDecoration(hintText: l10n.groupChatName),
+          decoration: InputDecoration(hintText: l10n.roomName),
         ),
         actions: [
           TextButton(
@@ -571,7 +571,7 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
                   if (caps?.canConfigureRoom ?? false)
                     ListTile(
                       leading: const Icon(Icons.tune),
-                      title: Text(l10n.roomConfiguration),
+                      title: Text(l10n.roomSettings),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () {
                         Navigator.of(context).push<void>(

@@ -51,7 +51,7 @@ Future<void> _confirmOpenHttp(BuildContext context, Uri uri) async {
   final open = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: Text(l10n.qrCodeContainsLink),
+      title: Text(l10n.openLinkConfirm),
       content: Text(uri.toString()),
       actions: [
         TextButton(
@@ -70,12 +70,12 @@ Future<void> _confirmOpenHttp(BuildContext context, Uri uri) async {
     final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!ok && context.mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.couldNotOpenLink)));
+          .showSnackBar(SnackBar(content: Text(l10n.linkOpenFailed)));
     }
   } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.couldNotOpenLink)));
+          .showSnackBar(SnackBar(content: Text(l10n.linkOpenFailed)));
     }
   }
 }

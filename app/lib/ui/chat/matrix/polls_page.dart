@@ -98,7 +98,7 @@ class _PollsPageState extends State<_PollsPage> {
           if (list == null) {
             return const Center(child: CircularProgressIndicator());
           }
-          if (list.isEmpty) return Center(child: Text(l.pollEmpty));
+          if (list.isEmpty) return Center(child: Text(l.noPolls));
           final sorted = [
             ...list.where((p) => p.event.eventId == widget.focus),
             ...list.where((p) => p.event.eventId != widget.focus),
@@ -163,7 +163,7 @@ class _NewPollState extends State<_NewPoll> {
                 enabled: !busy,
                 maxLength: 200,
                 decoration: InputDecoration(
-                  labelText: '${l.pollOption} ${i + 1}',
+                  labelText: l.pollOptionNumber(i + 1),
                   counterText: '',
                 ),
                 onChanged: (s) => setState(() => options[i] = s),
@@ -171,11 +171,11 @@ class _NewPollState extends State<_NewPoll> {
             if (options.length < 20)
               TextButton(
                 onPressed: busy ? null : () => setState(() => options.add('')),
-                child: Text(l.pollAdd),
+                child: Text(l.pollAddOption),
               ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(l.pollHidden),
+              title: Text(l.pollHideResults),
               value: hidden,
               onChanged: busy ? null : (v) => setState(() => hidden = v),
             ),
@@ -316,7 +316,7 @@ class _BallotState extends State<_Ballot> {
                     if (data.closed)
                       Text(l.pollClosed)
                     else ...[
-                      if (poll.hidden) Text(l.pollHidden),
+                      if (poll.hidden) Text(l.pollHideResults),
                       Wrap(
                         spacing: 12,
                         children: [

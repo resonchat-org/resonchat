@@ -2,254 +2,378 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Shared emoji palette for reactions and the composer.
-//
-// One catalogue, one filter (Gajim-aligned `isReactionEmoji`). Kaomoji and
-// stickers live beside this panel in the composer, not inside it.
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/recent_emoji.dart';
 import 'package:resonchat/ui/chat/emoji_data.dart';
 import 'package:resonchat/ui/theme.dart';
 
-/// Single-code-point ❤ without emoji presentation — Linux draws it black.
-const String kTextPresentationHeart = '❤';
-
-class _EmojiSection {
-  const _EmojiSection(this.categories, this.icon);
-
-  final List<EmojiCategory> categories;
-  final IconData icon;
-}
-
-/// Smileys+people share a tab (one "faces" intent).
-const List<_EmojiSection> _sections = <_EmojiSection>[
-  _EmojiSection([
-    EmojiCategory.smileys,
-    EmojiCategory.people,
-  ], Icons.emoji_emotions_outlined),
-  _EmojiSection([EmojiCategory.animals], Icons.pets),
-  _EmojiSection([EmojiCategory.food], Icons.restaurant),
-  _EmojiSection([EmojiCategory.activity], Icons.sports_soccer),
-  _EmojiSection([EmojiCategory.travel], Icons.flight),
-  _EmojiSection([EmojiCategory.objects], Icons.lightbulb_outline),
-  _EmojiSection([EmojiCategory.symbols], Icons.tag),
-  _EmojiSection([EmojiCategory.flags], Icons.flag_outlined),
+/// Kaomoji for the composer only — not offered as reactions.
+const List<String> _classic = [
+  '(＾▽＾)',
+  '(｡♥‿♥｡)',
+  '(╯°□°)╯︵ ┻━┻',
+  '(づ｡◕‿‿◕｡)づ',
+  '¯\\_(ツ)_/¯',
+  '(；′⌒`)',
+  '(ノಠ益ಠ)ノ',
+  '(✿◠‿◠)',
+  '(｡•́︿•̀｡)',
+  '(￣▽￣)',
+  '(*^▽^*)',
+  '(๑•̀ㅂ•́)و✧',
+  '(´･ω･`)',
+  '(≧▽≦)',
+  '(T_T)',
+  '(￣ω￣)',
+  '╮(╯▽╰)╭',
+  '(｡･ω･｡)',
+  '(ง •_•)ง',
+  '(￣ヘ￣)',
 ];
 
-List<String> _glyphsFor(_EmojiSection section) {
-  final seen = <String>{};
-  return <String>[
-    for (final category in section.categories)
-      for (final entry in emojiIn(category))
-        if (isReactionEmoji(entry.emoji) &&
-            entry.emoji != kTextPresentationHeart &&
-            seen.add(entry.emoji))
-          entry.emoji,
-  ];
-}
-
-String _sectionTitle(AppLocalizations l10n, _EmojiSection section) {
-  switch (section.categories.first) {
-    case EmojiCategory.smileys:
-    case EmojiCategory.people:
-      return l10n.emojiCategorySmileysPeople;
-    case EmojiCategory.animals:
-      return l10n.emojiCategoryAnimals;
-    case EmojiCategory.food:
-      return l10n.emojiCategoryFood;
-    case EmojiCategory.activity:
-      return l10n.emojiCategoryActivity;
-    case EmojiCategory.travel:
-      return l10n.emojiCategoryTravel;
-    case EmojiCategory.objects:
-      return l10n.emojiCategoryObjects;
-    case EmojiCategory.symbols:
-      return l10n.emojiCategorySymbols;
-    case EmojiCategory.flags:
-      return l10n.emojiCategoryFlags;
-    case EmojiCategory.recent:
-      return l10n.emojiCategorySmileysPeople;
-  }
-}
-
-/// Full emoji palette: header + swipeable grids + category tabs.
 class EmojiPickerPanel extends StatefulWidget {
-  const EmojiPickerPanel({super.key, required this.onPick, this.leading});
+  const EmojiPickerPanel({super.key, required this.onPick, this.leading})
+    : history = RecentEmoji.emoji;
+
+  const EmojiPickerPanel.kaomoji({super.key, required this.onPick})
+    : history = RecentEmoji.kaomoji,
+      leading = null;
 
   final ValueChanged<String> onPick;
-
-  /// Optional leading control in the title row (e.g. back out of reactions).
+  final RecentEmoji history;
   final Widget? leading;
 
   @override
   State<EmojiPickerPanel> createState() => _EmojiPickerPanelState();
 }
 
-class _EmojiPickerPanelState extends State<EmojiPickerPanel> {
-  static const int _columns = 7;
-  static const double _emojiSize = 30;
-  static const double _tabHeight = 44;
+typedef _Section = ({String title, IconData? icon, List<String> items});
 
-  late final List<ScrollController> _gridScrolls =
-      List<ScrollController>.generate(
-        _sections.length,
-        (_) => ScrollController(),
-      );
-  late final PageController _pager = PageController();
-  late final List<List<String>> _glyphs = [
-    for (final section in _sections) _glyphsFor(section),
+class _EmojiPickerPanelState extends State<EmojiPickerPanel>
+    with SingleTickerProviderStateMixin {
+  bool get _faces => widget.history == RecentEmoji.kaomoji;
+  final _recent = <String>[];
+  List<String>? _visibleRecent;
+  TabController? _tabs;
+  final _scrolls = <int, ScrollController>{};
+  String? _query;
+
+  static final _facesByGroup = [
+    _classic,
+    for (final group in KaomojiCategory.values)
+      kaomojiGroups[group]!.where((item) => !_classic.contains(item)).toList(),
+  ];
+  static final _emojiByGroup = [
+    for (final category in EmojiCategory.values)
+      if (category != EmojiCategory.people)
+        [
+          for (final entry in emojiIn(category)) entry.emoji,
+          if (category == EmojiCategory.smileys)
+            for (final entry in emojiIn(EmojiCategory.people)) entry.emoji,
+        ],
   ];
 
-  int _section = 0;
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
 
-  void _selectSection(int index) {
-    if (index == _section) return;
-    setState(() => _section = index);
-    if (_pager.hasClients) _pager.jumpToPage(index);
-    final controller = _gridScrolls[index];
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (controller.hasClients) controller.jumpTo(0);
+  Future<void> _load() async {
+    final saved = await widget.history.load();
+    if (!mounted) return;
+    final groups = _faces ? _facesByGroup : _emojiByGroup;
+    _recent.addAll(
+      saved.where(
+        (v) => _faces
+            ? groups.any((items) => items.contains(v))
+            : emojiByGlyph.containsKey(v),
+      ),
+    );
+    setState(() {
+      _tabs = TabController(
+        length: groups.length + 1,
+        initialIndex: _recent.isEmpty ? 1 : 0,
+        vsync: this,
+      )..addListener(_updateTab);
     });
   }
 
-  void _onPageChanged(int index) {
-    if (index == _section) return;
-    setState(() => _section = index);
-  }
+  void _updateTab() => setState(() {
+    if (_tabs!.index != 0) _visibleRecent = null;
+  });
 
   @override
   void dispose() {
-    for (final c in _gridScrolls) {
-      c.dispose();
+    for (final scroll in _scrolls.values) {
+      scroll.dispose();
     }
-    _pager.dispose();
+    _tabs?.dispose();
     super.dispose();
+  }
+
+  void _pick(String glyph) {
+    // Leave the visible recent grid in place for repeated taps.
+    setState(() {
+      if (_tabs!.index == 0 && _query == null) {
+        _visibleRecent ??= List.of(_recent);
+      }
+      _recent.remove(glyph);
+      _recent.insert(0, glyph);
+      if (_recent.length > widget.history.limit) _recent.removeLast();
+    });
+    unawaited(widget.history.remember(glyph));
+    widget.onPick(glyph);
+  }
+
+  List<_Section> _sections(AppLocalizations l) {
+    final recent = (
+      title: l.recentlyUsed,
+      icon: Icons.history,
+      items: _visibleRecent ?? _recent,
+    );
+    if (_faces) {
+      final labels = [
+        l.kaomojiClassic,
+        l.kaomojiHappy,
+        l.kaomojiCute,
+        l.kaomojiLove,
+        l.kaomojiAnimals,
+        l.kaomojiSurprise,
+        l.kaomojiCheer,
+        l.kaomojiSad,
+        l.kaomojiAngry,
+        l.kaomojiSleep,
+        l.kaomojiFood,
+        l.kaomojiOther,
+      ];
+      return [
+        recent,
+        for (final (i, title) in labels.indexed)
+          (title: title, icon: null, items: _facesByGroup[i]),
+      ];
+    }
+    final labels = [
+      (l.emojiCategorySmileysPeople, Icons.emoji_emotions_outlined),
+      (l.emojiCategoryAnimals, Icons.pets),
+      (l.emojiCategoryFood, Icons.restaurant),
+      (l.emojiCategoryActivity, Icons.sports_soccer),
+      (l.emojiCategoryTravel, Icons.flight),
+      (l.emojiCategoryObjects, Icons.lightbulb_outline),
+      (l.emojiCategorySymbols, Icons.tag),
+      (l.emojiCategoryFlags, Icons.flag_outlined),
+    ];
+    return [
+      recent,
+      for (final (i, pair) in labels.indexed)
+        (title: pair.$1, icon: pair.$2, items: _emojiByGroup[i]),
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final tg = context.appColors;
+    final tabs = _tabs;
+    if (tabs == null) return const SizedBox.shrink();
+    final l = context.l10n;
+    final sections = _sections(l);
+    final searching = _query != null;
+    final results = searching && _query!.trim().isNotEmpty
+        ? searchEmoji(
+            _query!,
+            locale: l.localeName,
+          ).map((e) => e.emoji).toList()
+        : null;
+    final bar = TabBar(
+      controller: tabs,
+      isScrollable: _faces,
+      tabAlignment: _faces ? TabAlignment.start : TabAlignment.fill,
+      labelPadding: EdgeInsets.symmetric(horizontal: _faces ? 12 : 0),
+      indicatorSize: TabBarIndicatorSize.tab,
+      tabs: [
+        for (final section in sections)
+          Tooltip(
+            message: section.title,
+            child: Tab(
+              height: 40,
+              child: _faces
+                  ? Text(section.title)
+                  : Icon(section.icon, size: 20, semanticLabel: section.title),
+            ),
+          ),
+      ],
+    );
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 4, 12, 2),
-          child: Row(
-            children: [
-              if (widget.leading != null) ...[
-                widget.leading!,
-                const SizedBox(width: 2),
-              ],
-              Expanded(
-                child: Text(
-                  _sectionTitle(l10n, _sections[_section]),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: tg.textPrimary,
-                  ),
+        if (_faces)
+          bar
+        else
+          SizedBox(
+            height: 44,
+            child: Row(
+              children: [
+                if (widget.leading != null) widget.leading!,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: searching
+                      ? TextField(
+                          autofocus: true,
+                          decoration: InputDecoration(
+                            isDense: true,
+                            hintText: l.emojiSearch,
+                          ),
+                          onChanged: (q) => setState(() => _query = q),
+                        )
+                      : Text(
+                          sections[tabs.index].title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
                 ),
-              ),
-            ],
+                IconButton(
+                  icon: Icon(searching ? Icons.close : Icons.search),
+                  tooltip: searching ? l.close : l.emojiSearch,
+                  onPressed: () =>
+                      setState(() => _query = searching ? null : ''),
+                ),
+              ],
+            ),
           ),
-        ),
         Expanded(
-          child: PageView.builder(
-            controller: _pager,
-            itemCount: _sections.length,
-            onPageChanged: _onPageChanged,
-            itemBuilder: (context, i) =>
-                _emojiGrid(context, _glyphs[i], _gridScrolls[i]),
-          ),
+          child: results != null
+              ? results.isEmpty
+                    ? Center(child: Text(l.emojiNoMatches))
+                    : _grid(results)
+              : TabBarView(
+                  controller: tabs,
+                  children: [
+                    for (final (index, section) in sections.indexed)
+                      section.items.isEmpty
+                          ? Center(child: Text(l.recentEmojiEmpty))
+                          : _grid(section.items, index),
+                  ],
+                ),
         ),
-        _tabs(context, l10n),
+        if (!_faces && results == null) bar,
       ],
     );
   }
 
-  Widget _emojiGrid(
-    BuildContext context,
-    List<String> emoji,
-    ScrollController controller,
-  ) {
-    return Scrollbar(
-      controller: controller,
-      thumbVisibility: true,
-      thickness: 3,
-      radius: const Radius.circular(2),
-      child: GridView.builder(
-        controller: controller,
-        padding: const EdgeInsets.fromLTRB(6, 2, 6, 4),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: _columns,
-          mainAxisExtent: 46,
-        ),
-        itemCount: emoji.length,
-        itemBuilder: (context, index) {
-          final value = emoji[index];
-          return InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: () => widget.onPick(value),
-            child: Center(
-              child: Text(value, style: emojiTextStyle(fontSize: _emojiSize)),
+  Widget _grid(List<String> items, [int page = -1]) {
+    final scroll = _scrolls.putIfAbsent(page, ScrollController.new);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = ((constraints.maxWidth - 12) / (_faces ? 176 : 48))
+            .round()
+            .clamp(1, 32);
+        return ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: Scrollbar(
+            controller: scroll,
+            thumbVisibility: true,
+            thickness: 3,
+            child: GridView.builder(
+              controller: scroll,
+              padding: const EdgeInsets.all(6),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                mainAxisExtent: 46,
+                crossAxisSpacing: _faces ? 6 : 0,
+                mainAxisSpacing: _faces ? 6 : 0,
+              ),
+              itemCount: items.length,
+              itemBuilder: (context, index) => _tile(context, items[index]),
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 
-  Widget _tabs(BuildContext context, AppLocalizations l10n) {
-    final theme = Theme.of(context);
-    final tg = context.appColors;
-    return Container(
-      height: _tabHeight,
-      decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(color: tg.separator.withValues(alpha: 0.6)),
+  Widget _tile(BuildContext context, String glyph) {
+    if (_faces) {
+      final colors = Theme.of(context).colorScheme;
+      return Material(
+        color: colors.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _pick(glyph),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                glyph,
+                maxLines: 1,
+                style: TextStyle(fontSize: 16, color: colors.onSurface),
+              ),
+            ),
+          ),
         ),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Row(
+      );
+    }
+    final entry = emojiByGlyph[glyph]!;
+    final options = entry.variants.isNotEmpty;
+    return InkWell(
+      onTap: () => _pick(glyph),
+      onLongPress: options ? () => _chooseVariant(entry) : null,
+      child: Stack(
+        alignment: Alignment.center,
         children: [
-          for (var i = 0; i < _sections.length; i++)
-            Expanded(
-              child: Tooltip(
-                message: _sectionTitle(l10n, _sections[i]),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: () => _selectSection(i),
-                  child: Center(
-                    child: Container(
-                      width: 30,
-                      height: 30,
-                      decoration: i == _section
-                          ? BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: theme.colorScheme.onSurface.withValues(
-                                alpha: 0.08,
-                              ),
-                            )
-                          : null,
-                      child: Center(
-                        child: Icon(
-                          _sections[i].icon,
-                          size: 18,
-                          color: i == _section
-                              ? theme.colorScheme.onSurface
-                              : theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              glyph,
+              style: emojiTextStyle(fontSize: 30),
+              semanticsLabel: glyph != entry.emoji
+                  ? glyph
+                  : entry.localizedName(context.l10n.localeName),
+            ),
+          ),
+          if (options)
+            Positioned(
+              right: 0,
+              bottom: 0,
+              child: Icon(
+                Icons.arrow_drop_down,
+                size: 14,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),
         ],
       ),
     );
+  }
+
+  Future<void> _chooseVariant(EmojiEntry entry) async {
+    final glyph = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ctx.l10n.emojiSkinTone),
+        content: SingleChildScrollView(
+          child: Wrap(
+            children: [
+              for (final variant in [entry.emoji, ...entry.variants])
+                InkWell(
+                  onTap: () => Navigator.pop(ctx, variant),
+                  child: SizedBox.square(
+                    dimension: 48,
+                    child: Center(
+                      child: Text(variant, style: emojiTextStyle(fontSize: 28)),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (mounted && glyph != null) _pick(glyph);
   }
 }

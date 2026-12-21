@@ -75,6 +75,7 @@ if [[ "$PREPARE_ONLY" -eq 1 ]]; then
   exit 0
 fi
 
+python3 tool/generate_emoji.py
 echo "==> flutter build macos --${MODE}"
 # ${arr[@]+...} keeps an empty array from tripping `set -u` on macOS bash 3.2.
 flutter build macos "--${MODE}" ${FLUTTER_ARGS[@]+"${FLUTTER_ARGS[@]}"}

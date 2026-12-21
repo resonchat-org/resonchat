@@ -100,7 +100,7 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(ok ? l10n.passwordChanged : l10n.couldNotChangePassword),
+        content: Text(ok ? l10n.passwordChanged : l10n.passwordChangeFailed),
       ),
     );
   }
@@ -113,7 +113,7 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.fingerprintCopied)));
+        .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
   }
 
   Future<void> _confirmRegenerate({required bool pq}) async {
@@ -123,10 +123,11 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
           .showSnackBar(SnackBar(content: Text(l10n.omemoConnectRequired)));
       return;
     }
-    final title = l10n.regenerateKey;
+    final schemeName = pq ? l10n.pqOmemoName : l10n.legacyOmemoName;
+    final title = l10n.regenerateKeys;
     final desc = pq
-        ? l10n.regenerateOmemo2KeyDesc
-        : l10n.regenerateOmemoKeyDesc;
+        ? l10n.regeneratePqOmemoKeyWarning
+        : l10n.regenerateLegacyOmemoKeyWarning;
     final ok = await showConfirmationDialog(
       context,
       title: title,
@@ -141,10 +142,8 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
       SnackBar(
         content: Text(
           saved
-              ? (pq ? l10n.omemo2KeyRegenerated : l10n.omemoKeyRegenerated)
-              : (pq
-                    ? l10n.omemo2KeyRegenerateFailed
-                    : l10n.omemoKeyRegenerateFailed),
+              ? l10n.omemoKeyRegenerated(schemeName)
+              : l10n.omemoKeyRegenerateFailed(schemeName),
         ),
       ),
     );
@@ -157,12 +156,11 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
           .showSnackBar(SnackBar(content: Text(l10n.omemoConnectRequired)));
       return;
     }
-    final title = pq
-        ? l10n.clearOtherOmemo2Devices
-        : l10n.clearOtherOmemoDevices;
+    final schemeName = pq ? l10n.pqOmemoName : l10n.legacyOmemoName;
+    final title = l10n.clearOtherOmemoDevices(schemeName);
     final desc = pq
-        ? l10n.clearOtherOmemo2DevicesDesc
-        : l10n.clearOtherOmemoDevicesDesc;
+        ? l10n.clearPqOmemoDevicesWarning
+        : l10n.clearLegacyOmemoDevicesWarning;
     final ok = await showConfirmationDialog(
       context,
       title: title,
@@ -177,10 +175,8 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
       SnackBar(
         content: Text(
           saved
-              ? (pq ? l10n.omemo2DevicesCleared : l10n.omemoDevicesCleared)
-              : (pq
-                    ? l10n.omemo2DevicesClearFailed
-                    : l10n.omemoDevicesClearFailed),
+              ? l10n.omemoDevicesCleared(schemeName)
+              : l10n.omemoDevicesClearFailed(schemeName),
         ),
       ),
     );
@@ -403,7 +399,7 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(24, 8, 24, 4),
                   child: Text(
-                    l10n.omemo2Fingerprint,
+                    l10n.omemoFingerprint(l10n.pqOmemoName),
                     style: context.appText.caption,
                   ),
                 ),
@@ -423,7 +419,7 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
                   children: [
                     ExpressiveTile(
                       icon: Icons.refresh,
-                      title: l10n.regenerateKey,
+                      title: l10n.regenerateKeys,
                       onTap: ui.busy
                           ? null
                           : () => unawaited(_confirmRegenerate(pq: true)),
@@ -433,7 +429,7 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(24, 10, 24, 4),
                   child: Text(
-                    l10n.omemoLegacyFingerprint,
+                    l10n.omemoFingerprint(l10n.legacyOmemoName),
                     style: context.appText.caption,
                   ),
                 ),
@@ -453,7 +449,7 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
                   children: [
                     ExpressiveTile(
                       icon: Icons.refresh,
-                      title: l10n.regenerateKey,
+                      title: l10n.regenerateKeys,
                       onTap: ui.busy
                           ? null
                           : () => unawaited(_confirmRegenerate(pq: false)),
@@ -498,22 +494,17 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
                 ExpressiveGroup(
                   dividers: true,
                   children: [
-                    ExpressiveTile(
-                      icon: Icons.devices_other,
-                      iconColor: scheme.primary,
-                      title: l10n.clearOtherOmemoDevices,
-                      onTap: ui.busy
-                          ? null
-                          : () => unawaited(_confirmClearDevices(pq: false)),
-                    ),
-                    ExpressiveTile(
-                      icon: Icons.devices_other,
-                      iconColor: scheme.primary,
-                      title: l10n.clearOtherOmemo2Devices,
-                      onTap: ui.busy
-                          ? null
-                          : () => unawaited(_confirmClearDevices(pq: true)),
-                    ),
+                    for (final pq in [false, true])
+                      ExpressiveTile(
+                        icon: Icons.devices_other,
+                        iconColor: scheme.primary,
+                        title: l10n.clearOtherOmemoDevices(
+                          pq ? l10n.pqOmemoName : l10n.legacyOmemoName,
+                        ),
+                        onTap: ui.busy
+                            ? null
+                            : () => unawaited(_confirmClearDevices(pq: pq)),
+                      ),
                   ],
                 ),
               ],
@@ -636,10 +627,10 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
     String? currentError;
     String? nextError;
     if (current != widget.currentPassword) {
-      currentError = l10n.currentPasswordWrong;
+      currentError = l10n.incorrectCurrentPassword;
     }
     if (next.trim().isEmpty) {
-      nextError = l10n.passwordShouldNotBeEmpty;
+      nextError = l10n.passwordRequired;
     }
     if (currentError != null || nextError != null) {
       setState(() {

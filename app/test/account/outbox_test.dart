@@ -1,6 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 
@@ -8,10 +9,13 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:resonchat/account/message_schedule.dart';
 import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/domain/messaging/auto_reply.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/auto_reply.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
@@ -71,6 +75,330 @@ void main() {
   tearDown(() async {
     await db.close();
     await prefs.close();
+  });
+
+  group('automated sends', () {
+    final l = lookupAppLocalizations(const Locale('en'));
+    late DateTime now;
+    late _Session session;
+    late Outbox box;
+    setUp(() async {
+      now = DateTime.utc(2026, 3, 5, 8);
+      session = _Session()
+        ..status = ConnectionStatus.connected
+        ..outboxReady = true;
+      box = Outbox(session, db, now: () => now);
+      addTearDown(() => box.close());
+      await db.setTrackOverride(id, Track.standard);
+    });
+
+    test(
+      'a live reply uses the same pinned send path without being replayed',
+      () async {
+        await saveAutoReply(
+          const AutoReplyConfig(
+            enabled: true,
+            rules: [AutoReplyRule(id: 'a', pattern: 'hello', reply: 'away')],
+          ),
+          prefs: prefs,
+        );
+        for (var i = 0; i < 2; i++) {
+          await box.onMessage(conversationId: id, eventId: '1', body: 'hello');
+        }
+        await box.drain();
+        expect(session.sent, [('away', 'id1', Track.standard)]);
+      },
+    );
+
+    test(
+      'missed days stay separate while the next occurrence sends on time',
+      () async {
+        now = DateTime(2026, 3, 5, 8);
+        await box.scheduleText(
+          id,
+          'daily',
+          DateTime(2026, 3, 5, 9),
+          l,
+          repeat: ScheduleRepeat.daily,
+        );
+        box.close();
+        box = Outbox(session, db, now: () => now);
+        final due = DateTime(2026, 3, 7, 9);
+        now = due.subtract(const Duration(milliseconds: 1));
+        await box.schedule.refresh();
+        now = due;
+        final rows = await box.schedule.watch().firstWhere(
+          (rows) => rows.length == 3 && rows.last.at == DateTime(2026, 3, 8, 9),
+        );
+        expect(rows.map((m) => m.at.day), [5, 6, 8]);
+        expect(rows.map((m) => m.needsConfirmation), [true, true, false]);
+        expect(rows.map((m) => m.repeat), [
+          ScheduleRepeat.once,
+          ScheduleRepeat.once,
+          ScheduleRepeat.daily,
+        ]);
+        expect(session.sent, [('daily', 'id3', Track.standard)]);
+        await box.schedule.refresh();
+        expect(await box.schedule.confirm(rows[1]), isTrue);
+        expect(await box.schedule.confirm(rows[1]), isFalse);
+        await box.schedule.delete(rows.first);
+        final next = (await box.schedule.watch().first).single;
+        expect(next.id, rows.last.id);
+        expect(next.at, DateTime(2026, 3, 8, 9));
+        expect(session.sent.last, ('daily', 'id2', Track.standard));
+        expect(session.sent, hasLength(2));
+      },
+    );
+
+    test('an unfinished confirmation does not hold the next timer', () async {
+      now = DateTime(2026, 3, 5, 8);
+      final started = Completer<void>();
+      final finish = Completer<bool>();
+      final sent = <String>[];
+      final schedule = MessageSchedule(
+        db,
+        (chat, entry, _) async {
+          if (entry['id'] == 'first') {
+            started.complete();
+            return finish.future;
+          }
+          sent.add(entry['id']);
+          return true;
+        },
+        session.xmpp.allocateStanzaId,
+        now: () => now,
+      );
+      addTearDown(schedule.close);
+      await schedule.save(
+        id,
+        {'id': 'first', 'text': 'daily'},
+        DateTime(2026, 3, 5, 9),
+        repeat: ScheduleRepeat.daily,
+      );
+      now = DateTime(2026, 3, 5, 10);
+      await schedule.refresh();
+      final old = (await schedule.watch().first).first;
+      final confirmation = schedule.confirm(old);
+      await started.future;
+      final due = DateTime(2026, 3, 6, 9);
+      now = due.subtract(const Duration(milliseconds: 1));
+      await schedule.refresh();
+      now = due;
+      await schedule.watch().firstWhere(
+        (rows) => rows.last.at == DateTime(2026, 3, 7, 9),
+      );
+      expect(sent, ['id1']);
+      finish.complete(true);
+      expect(await confirmation, isTrue);
+      expect((await schedule.watch().first).single.id, 'id2');
+    });
+
+    test(
+      'cancelling weekly recurrence leaves old confirmations intact',
+      () async {
+        now = DateTime(2026, 3, 5, 8);
+        await box.scheduleText(
+          id,
+          'weekly',
+          DateTime(2026, 3, 5, 9),
+          l,
+          repeat: ScheduleRepeat.weekly,
+        );
+        now = DateTime(2026, 3, 13);
+        await box.schedule.refresh();
+        final rows = await box.schedule.watch().first;
+        expect(rows.map((m) => m.at.day), [5, 12, 19]);
+        await box.schedule.delete(rows.last);
+        now = DateTime(2026, 4, 1);
+        await box.schedule.refresh();
+        final pending = await box.schedule.watch().first;
+        expect(pending.map((m) => m.id), ['id1', 'id2']);
+        expect(pending.every((m) => m.needsConfirmation), isTrue);
+        expect(session.sent, isEmpty);
+      },
+    );
+
+    test(
+      'monthly edits preserve the selected day across a short month',
+      () async {
+        now = DateTime(2028, 1, 1);
+        await box.scheduleText(
+          id,
+          'month',
+          DateTime(2028, 1, 31, 9),
+          l,
+          repeat: ScheduleRepeat.monthly,
+        );
+        now = DateTime(2028, 2, 1);
+        await box.schedule.refresh();
+        final feb = (await box.schedule.watch().first).last;
+        expect(feb.at, DateTime(2028, 2, 29, 9));
+        await box.scheduleText(
+          id,
+          'edited',
+          feb.at,
+          l,
+          repeat: feb.repeat,
+          replacing: feb,
+        );
+        now = DateTime(2028, 3, 1);
+        await box.schedule.refresh();
+        final rows = await box.schedule.watch().first;
+        expect(rows.map((m) => m.text), ['month', 'edited', 'edited']);
+        expect(rows.last.at, DateTime(2028, 3, 31, 9));
+      },
+    );
+
+    test(
+      'clearing a chat during delivery keeps other due sends armed',
+      () async {
+        final sent = <String>[];
+        final schedule = MessageSchedule(
+          db,
+          (chat, entry, _) async {
+            sent.add(chat);
+            await db.clearChatMessages(chat);
+            return true;
+          },
+          session.xmpp.allocateStanzaId,
+          now: () => now,
+        );
+        addTearDown(schedule.close);
+        final due = now.add(const Duration(milliseconds: 10));
+        for (final chat in [id, 'other@example.org']) {
+          await schedule.save(
+            chat,
+            {'id': chat, 'text': 'test'},
+            due,
+            repeat: ScheduleRepeat.daily,
+          );
+        }
+        now = due;
+        await schedule
+            .watch()
+            .firstWhere((rows) => rows.isEmpty)
+            .timeout(const Duration(seconds: 3));
+        expect(sent, unorderedEquals([id, 'other@example.org']));
+      },
+    );
+
+    test('only the live timer sends an on-time message, once', () async {
+      final due = now.add(const Duration(milliseconds: 1));
+      await box.scheduleText(id, 'on time', due, l);
+      now = due;
+      await box.schedule.watch().firstWhere((messages) => messages.isEmpty);
+      await box.schedule.refresh();
+      expect(session.sent, [('on time', 'id1', Track.standard)]);
+    });
+
+    test(
+      'a scheduled plaintext send cannot bypass a later encryption choice',
+      () async {
+        await db.setTrackOverride(id, Track.none);
+        final due = now.add(const Duration(hours: 1));
+        expect(await box.scheduleText(id, 'plaintext', due, l), isFalse);
+        expect(await box.schedule.watch().first, isEmpty);
+        await db.acknowledgePlaintext(id);
+        expect(await box.scheduleText(id, 'plaintext', due, l), isTrue);
+        await db.setTrackOverride(id, Track.pq);
+        now = due;
+        await box.schedule.refresh();
+        final task = (await box.schedule.watch().first).single;
+        expect(await box.schedule.confirm(task), isFalse);
+        expect(session.sent, isEmpty);
+      },
+    );
+
+    test('a delayed timer requests review, even if online', () async {
+      final due = now.add(const Duration(milliseconds: 1));
+      await box.scheduleText(id, 'late', due, l);
+      now = due.add(const Duration(hours: 1));
+      await box.schedule.watch().firstWhere(
+        (rows) => rows.single.needsConfirmation,
+      );
+      expect(session.sent, isEmpty);
+    });
+
+    test(
+      'restart after the deadline requires explicit confirmation exactly once',
+      () async {
+        final due = now.add(const Duration(hours: 2));
+        await box.scheduleText(id, 'late', due, l);
+        box.close();
+        now = due.add(const Duration(seconds: 1));
+        box = Outbox(session, db, now: () => now);
+        await box.schedule.refresh();
+        await box.drain();
+        final task = (await box.schedule.watch().first).single;
+        expect(task.needsConfirmation, isTrue);
+        expect(session.sent, isEmpty);
+        expect(
+          await Future.wait([
+            box.schedule.confirm(task),
+            box.schedule.confirm(task),
+          ]),
+          [true, false],
+        );
+        expect(session.sent, [('late', 'id1', Track.standard)]);
+        expect(await box.schedule.watch().first, isEmpty);
+      },
+    );
+
+    test(
+      'offline deadline, reconnect and clock rollback never bypass review',
+      () async {
+        session.status = ConnectionStatus.disconnected;
+        final due = now.add(const Duration(milliseconds: 1));
+        await box.scheduleText(id, 'missed', due, l);
+        now = due;
+        final task = (await box.schedule.watch().firstWhere(
+          (rows) => rows.single.needsConfirmation,
+        )).single;
+        expect(await box.schedule.confirm(task), isFalse);
+        now = now.subtract(const Duration(hours: 1));
+        session.status = ConnectionStatus.connected;
+        box.update();
+        await box.schedule.refresh();
+        await box.drain();
+        expect(session.sent, isEmpty);
+        expect(
+          (await box.schedule.watch().first).single.needsConfirmation,
+          isTrue,
+        );
+        session.xmpp.blockedJids.add(id);
+        expect(await box.schedule.confirm(task), isFalse);
+        await box.schedule.delete(task);
+        expect(await box.schedule.watch().first, isEmpty);
+      },
+    );
+
+    test(
+      'editing invalidates an open confirmation and does not block the queue',
+      () async {
+        final due = now.add(const Duration(minutes: 3));
+        await box.scheduleText(id, 'old', due, l);
+        now = due;
+        await box.schedule.refresh();
+        final old = (await box.schedule.watch().first).single;
+        await box.scheduleText(
+          id,
+          'new',
+          now.add(const Duration(hours: 1)),
+          l,
+          replacing: old,
+        );
+        expect(await box.schedule.confirm(old), isFalse);
+        session.status = ConnectionStatus.disconnected;
+        await box.enqueue(id, 'regular', l);
+        session.status = ConnectionStatus.connected;
+        await box.drain();
+        expect(session.sent, [('regular', 'id3', Track.standard)]);
+        expect((await box.schedule.watch().first).single.text, 'new');
+        await db.clearOutbox(id);
+        await box.schedule.refresh();
+        expect(await box.schedule.watch().first, isEmpty);
+      },
+    );
   });
 
   test('a damaged queue is preserved and does not block other chats', () async {

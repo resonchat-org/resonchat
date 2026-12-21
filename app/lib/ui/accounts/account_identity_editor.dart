@@ -52,7 +52,7 @@ class _AccountIdentityEditorState extends State<AccountIdentityEditor> {
     await Clipboard.setData(ClipboardData(text: widget.shareUri));
     if (mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.uriCopied)));
+          .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
     }
   }
 

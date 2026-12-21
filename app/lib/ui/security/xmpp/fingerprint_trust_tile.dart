@@ -35,9 +35,7 @@ class FingerprintTrustTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final tg = context.appColors;
     final l10n = context.l10n;
-    final stackLabel = row.omemo2
-        ? l10n.omemo2FingerprintShort
-        : l10n.omemoLegacyFingerprintShort;
+    final stackLabel = row.omemo2 ? l10n.pqOmemoName : l10n.legacyOmemoName;
     final title = row.active
         ? l10n.trustDeviceFingerprint(row.deviceId, stackLabel)
         : l10n.omemoFingerprintInactive(

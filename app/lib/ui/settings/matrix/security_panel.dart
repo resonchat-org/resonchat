@@ -118,7 +118,7 @@ class _MatrixSecurityPanelState extends ConsumerState<MatrixSecurityPanel>
           devices,
           () => devices = service.devices(),
           (list) => [
-            if (list.isEmpty) ListTile(title: Text(l10n.nothingWaiting)),
+            if (list.isEmpty) ListTile(title: Text(l10n.noPendingRequests)),
             for (final device in list)
               ListTile(
                 title: Text(device.displayName ?? device.deviceId),

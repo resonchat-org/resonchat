@@ -12,6 +12,7 @@ import 'package:drift/drift.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
+import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/persistence/constants.dart';
 import 'package:resonchat/persistence/database_connection.dart';
@@ -677,6 +678,10 @@ class AppDatabase extends _$AppDatabase {
       await customStatement('''CREATE TABLE IF NOT EXISTS message_history (
         id INTEGER PRIMARY KEY, message_id INTEGER NOT NULL,
         kind TEXT NOT NULL, value TEXT NOT NULL, stamp INTEGER NOT NULL)''');
+      // Repeated imports and read markers look up a single room message.
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS message_room_id ON messages(chat_jid, room_stanza_id)',
+      );
       await customStatement(
         'CREATE INDEX IF NOT EXISTS history_message ON message_history(message_id)',
       );
@@ -736,6 +741,7 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> clearOutbox(String id) async {
     await deleteMetaValue('outbox:$id');
+    await deleteMetaValue('scheduled:$id');
     await customStatement('DELETE FROM queued_files WHERE conversation=?', [
       id,
     ]);
@@ -1015,6 +1021,61 @@ class AppDatabase extends _$AppDatabase {
     return row?.value;
   }
 
+  // XMPP presence is ephemeral. Keep a bounded local log outside messages.
+  static const _activityPrefix = 'roomActivity:';
+
+  static final _activityKinds = RoomActivityKind.values.asNameMap();
+
+  List<RoomActivity> _activities(String? raw) {
+    if (raw == null) return [];
+    final result = <RoomActivity>[];
+    try {
+      final data = jsonDecode(raw);
+      if (data is! List) return result;
+      for (final row in data) {
+        if (row case [String kind, int time, String name, String value]) {
+          final type = _activityKinds[kind];
+          if (type == null || time.abs() > 8640000000000000) continue;
+          result.add(
+            RoomActivity(
+              type,
+              DateTime.fromMillisecondsSinceEpoch(time),
+              name: name,
+              value: value,
+            ),
+          );
+        }
+      }
+    } on FormatException {
+      return [];
+    }
+    return result;
+  }
+
+  Future<void> _saveActivities(String key, List<RoomActivity> entries) =>
+      entries.isEmpty
+      ? deleteMetaValue(key)
+      : setMetaValue(
+          key,
+          jsonEncode([
+            for (final e in entries)
+              [e.kind.name, e.at.millisecondsSinceEpoch, e.name, e.value],
+          ]),
+        );
+
+  Stream<List<RoomActivity>> watchRoomActivity(String room) =>
+      watchMetaValue('$_activityPrefix$room').map(_activities);
+
+  Future<void> recordRoomActivity(String room, RoomActivity entry) =>
+      transaction(() async {
+        final key = '$_activityPrefix$room';
+        final entries = _activities(await metaValue(key));
+        final index = entries.indexWhere((e) => e.at.isAfter(entry.at));
+        entries.insert(index < 0 ? entries.length : index, entry);
+        if (entries.length > 100) entries.removeRange(0, entries.length - 100);
+        await _saveActivities(key, entries);
+      });
+
   Stream<String?> watchMetaValue(String key) =>
       (select(meta)..where((m) => m.key.equals(key)))
           .watchSingleOrNull()
@@ -1087,9 +1148,14 @@ class AppDatabase extends _$AppDatabase {
     };
   }
 
-  /// Meta rows whose key starts with [prefix] (SQL `LIKE 'prefix%'`).
+  Stream<List<MetaData>> watchScheduledMessages() =>
+      (select(meta)..where((m) => m.key.like('scheduled:%'))).watch();
+
+  /// Compare literally, including underscores in keys such as room_members:.
   Future<List<MetaData>> metaEntriesWithPrefix(String prefix) {
-    return (select(meta)..where((m) => m.key.like('$prefix%'))).get();
+    return (select(
+      meta,
+    )..where((m) => m.key.substr(1, prefix.runes.length).equals(prefix))).get();
   }
 
   Future<String?> rosterVersion() async {
@@ -2138,6 +2204,7 @@ class AppDatabase extends _$AppDatabase {
 
   Future<MessageDeletion> _deleteHistory(String chatJid) async {
     await deleteMetaValue('calls:$chatJid');
+    await deleteMetaValue('$_activityPrefix$chatJid');
     await deleteMetaValue(mamOlderExhaustedKey(chatJid));
     await clearOutbox(chatJid);
     await (delete(
@@ -2190,6 +2257,13 @@ class AppDatabase extends _$AppDatabase {
       await (delete(
         pendingCorrections,
       )..where((r) => r.correctedAt.isSmallerThanValue(cutoff))).go();
+      for (final row in await metaEntriesWithPrefix(_activityPrefix)) {
+        final entries = _activities(row.value);
+        if (entries.isEmpty || entries.first.at.isBefore(cutoff)) {
+          entries.removeWhere((e) => e.at.isBefore(cutoff));
+          await _saveActivities(row.key, entries);
+        }
+      }
       final expired = messages.timestamp.isSmallerThanValue(cutoff);
       final chats =
           await (selectOnly(messages, distinct: true)
@@ -2222,30 +2296,16 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
-  /// Marks one of our outgoing messages as delivered (XEP-0184 / MUC reflection).
-  ///
-  /// Conversations `markMessage(..., STATUS_SEND_RECEIVED)`. Never downgrades
-  /// an already-read ([MessageSendStatus.sendDisplayed]) row. Returns rows
-  /// updated (0 when unknown / already displayed / failed).
-  Future<int> markDelivered(String chatJid, String stanzaId) {
-    return (update(messages)..where(
-          (m) =>
-              m.chatJid.equals(chatJid) &
-              m.stanzaId.equals(stanzaId) &
-              m.incoming.equals(false) &
-              m.sendStatus.isIn([
-                MessageSendStatus.waiting,
-                MessageSendStatus.unsend,
-                MessageSendStatus.send,
-                MessageSendStatus.sendReceived,
-              ]),
-        ))
-        .write(
-          const MessagesCompanion(
-            sendStatus: Value(MessageSendStatus.sendReceived),
-          ),
-        );
-  }
+  // Rows without a protocol ID must never match one another.
+  Expression<bool> _outgoingStanza(String chat, String id) => id.isEmpty
+      ? const Constant(false)
+      : messages.chatJid.equals(chat) &
+            messages.stanzaId.equals(id) &
+            messages.incoming.equals(false);
+
+  /// Delivery receipts and MUC reflections share the send status transition.
+  Future<int> markDelivered(String chatJid, String stanzaId) =>
+      updateSendStatus(chatJid, stanzaId, MessageSendStatus.sendReceived);
 
   /// Updates [sendStatus] for one outgoing stanza id.
   Future<int> updateSendStatus(
@@ -2254,20 +2314,18 @@ class AppDatabase extends _$AppDatabase {
     int status, {
     String deliveryError = '',
   }) {
-    if (stanzaId.isEmpty) return Future.value(0);
     final failed = status == MessageSendStatus.sendFailed;
+    final delivered = status == MessageSendStatus.sendReceived;
     return (update(messages)..where((m) {
-          final outgoing =
-              m.chatJid.equals(chatJid) &
-              m.stanzaId.equals(stanzaId) &
-              m.incoming.equals(false);
+          final outgoing = _outgoingStanza(chatJid, stanzaId);
           // Socket completion, error stanzas and receipts may arrive in any order.
-          if (status == MessageSendStatus.send || failed) {
+          if (status == MessageSendStatus.send || failed || delivered) {
             return outgoing &
                 m.sendStatus.isIn([
                   MessageSendStatus.unsend,
                   MessageSendStatus.waiting,
                   MessageSendStatus.send,
+                  if (delivered) MessageSendStatus.sendReceived,
                 ]);
           }
           return outgoing;
@@ -2314,12 +2372,7 @@ class AppDatabase extends _$AppDatabase {
   /// badge would keep showing the track the composer was set to rather than
   /// the one the message actually went out on.
   Future<int> updateEncMode(String chatJid, String stanzaId, String encMode) =>
-      (update(messages)..where(
-            (m) =>
-                m.chatJid.equals(chatJid) &
-                m.stanzaId.equals(stanzaId) &
-                m.incoming.equals(false),
-          ))
+      (update(messages)..where((m) => _outgoingStanza(chatJid, stanzaId)))
           .write(MessagesCompanion(encMode: Value(encMode)));
 
   /// Replaces the body of an outgoing row that has not left yet.
@@ -2331,14 +2384,8 @@ class AppDatabase extends _$AppDatabase {
     String chatJid,
     String stanzaId,
     String body,
-  ) =>
-      (update(messages)..where(
-            (m) =>
-                m.chatJid.equals(chatJid) &
-                m.stanzaId.equals(stanzaId) &
-                m.incoming.equals(false),
-          ))
-          .write(MessagesCompanion(body: Value(body)));
+  ) => (update(messages)..where((m) => _outgoingStanza(chatJid, stanzaId)))
+      .write(MessagesCompanion(body: Value(body)));
 
   /// Fills in the share URL once an HTTP upload that already has a bubble
   /// finishes. The row is inserted first so the file can show upload progress.
@@ -2347,16 +2394,8 @@ class AppDatabase extends _$AppDatabase {
     String stanzaId, {
     required String body,
     required String mediaUrl,
-  }) =>
-      (update(messages)..where(
-            (m) =>
-                m.chatJid.equals(chatJid) &
-                m.stanzaId.equals(stanzaId) &
-                m.incoming.equals(false),
-          ))
-          .write(
-            MessagesCompanion(body: Value(body), mediaUrl: Value(mediaUrl)),
-          );
+  }) => (update(messages)..where((m) => _outgoingStanza(chatJid, stanzaId)))
+      .write(MessagesCompanion(body: Value(body), mediaUrl: Value(mediaUrl)));
 
   Future<MessageDeletion> discardFailed(int id, String chat) => transaction(
     () => _removeMessages(
@@ -2373,13 +2412,7 @@ class AppDatabase extends _$AppDatabase {
   /// bubble could appear immediately, and a send the user chose not to make
   /// must leave no trace rather than a permanent "failed" mark.
   Future<int> deleteOutgoingByStanzaId(String chatJid, String stanzaId) =>
-      (delete(messages)..where(
-            (m) =>
-                m.chatJid.equals(chatJid) &
-                m.stanzaId.equals(stanzaId) &
-                m.incoming.equals(false),
-          ))
-          .go();
+      (delete(messages)..where((m) => _outgoingStanza(chatJid, stanzaId))).go();
 
   // SQLite stores these timestamps at second precision. Match the transcript's
   // row-id tie break so a later message in the same second remains unread.
@@ -2395,15 +2428,10 @@ class AppDatabase extends _$AppDatabase {
   /// are already on the wire / delivered / read are upgraded too; waiting /
   /// failed rows are left alone.
   Future<int> markDisplayed(String chatJid, String stanzaId) async {
-    if (stanzaId.isEmpty) return 0;
-    final target =
-        await (select(messages)..where(
-              (m) =>
-                  m.chatJid.equals(chatJid) &
-                  m.stanzaId.equals(stanzaId) &
-                  m.incoming.equals(false),
-            ))
-            .getSingleOrNull();
+    final target = await _uniqueMessage(
+      chatJid,
+      _outgoingStanza(chatJid, stanzaId),
+    );
     if (target == null) return 0;
     return (update(messages)..where(
           (m) =>
@@ -2437,16 +2465,10 @@ class AppDatabase extends _$AppDatabase {
   }) => transaction(() async {
     final reader = readerJid.trim().toLowerCase();
     if (markerId.isEmpty || reader.isEmpty) return;
+    // The room-assigned ID takes precedence over sender-chosen IDs.
     final target =
-        await (select(messages)
-              ..where(
-                (m) =>
-                    m.chatJid.equals(chatJid) &
-                    (m.roomStanzaId.equals(markerId) |
-                        m.stanzaId.equals(markerId)),
-              )
-              ..limit(1))
-            .getSingleOrNull();
+        await messageWithRoomId(chatJid, markerId) ??
+        await messageWithStanzaId(chatJid, markerId);
     if (target == null) return;
     final rows =
         await (select(messages)..where(
@@ -2539,10 +2561,7 @@ class AppDatabase extends _$AppDatabase {
   /// The stored row addressed by [stanzaId], or null.
   Future<Message?> messageWithStanzaId(String chatJid, String stanzaId) async {
     if (stanzaId.isEmpty) return null;
-    return (select(messages)..where(
-          (m) => m.chatJid.equals(chatJid) & m.stanzaId.equals(stanzaId),
-        ))
-        .getSingleOrNull();
+    return _uniqueMessage(chatJid, messages.stanzaId.equals(stanzaId));
   }
 
   /// Parent lookup for peertrans: origin-id / message id, then room stanza-id.
@@ -2555,9 +2574,18 @@ class AppDatabase extends _$AppDatabase {
 
   Future<Message?> messageWithRoomId(String chatJid, String id) async {
     if (id.isEmpty) return null;
-    return (select(messages)
-          ..where((m) => m.chatJid.equals(chatJid) & m.roomStanzaId.equals(id)))
-        .getSingleOrNull();
+    return _uniqueMessage(chatJid, messages.roomStanzaId.equals(id));
+  }
+
+  // Imported histories may reuse the same origin ID for different senders.
+  // An ambiguous reference cannot safely select a message to edit or retract.
+  Future<Message?> _uniqueMessage(String chat, Expression<bool> match) async {
+    final rows =
+        await (select(messages)
+              ..where((m) => m.chatJid.equals(chat) & match)
+              ..limit(2))
+            .get();
+    return rows.length == 1 ? rows.single : null;
   }
 
   /// When true, only MUC owner/admin peertrans is merged.

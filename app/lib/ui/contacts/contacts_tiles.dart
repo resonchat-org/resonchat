@@ -102,7 +102,7 @@ class IdleContactsList extends StatelessWidget {
       if (sessions.isNotEmpty)
         ContactActionTile(
           icon: Icons.login,
-          title: l10n.joinGroup,
+          title: l10n.joinRoom,
           onTap: () => showJoinRoomSheet(context, accountId: accountId),
         ),
       if (sessions.isNotEmpty)
@@ -123,8 +123,8 @@ class IdleContactsList extends StatelessWidget {
         ContactActionTile(
           icon: Icons.travel_explore_outlined,
           title: sessions.length == 1
-              ? l10n.publicRooms
-              : '${l10n.publicRooms} · ${session.account.label}',
+              ? l10n.publicDirectory
+              : '${l10n.publicDirectory} · ${session.account.label}',
           onTap: () => Navigator.push<void>(
             context,
             MaterialPageRoute(builder: (_) => MatrixDirectory(session)),
@@ -402,7 +402,7 @@ class AddGroupTile extends StatelessWidget {
     return DialogCell(
       onTap: onTap,
       leading: _actionAvatar(Icons.group_add_outlined, tg.accent),
-      title: l10n.joinGroup,
+      title: l10n.joinRoom,
       subtitle: Text(
         jid,
         maxLines: 1,
@@ -436,9 +436,9 @@ class GroupsBookmarkEntry extends StatelessWidget {
         ),
       ),
       leading: _actionAvatar(Icons.groups, tg.accent),
-      title: l10n.groups,
+      title: l10n.rooms,
       subtitle: Text(
-        count == 0 ? l10n.groupBookmarksEmpty : l10n.groupBookmarksCount(count),
+        count == 0 ? l10n.roomBookmarksEmpty : l10n.roomBookmarksCount(count),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: _detailStyle(tg.textSecondary),

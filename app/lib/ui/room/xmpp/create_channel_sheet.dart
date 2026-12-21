@@ -76,7 +76,7 @@ class _CreatePublicChannelSheetState
     final l10n = context.l10n;
     final address = completeJidCandidate(_jid.text);
     if (address == null) {
-      setState(() => _error = l10n.createGroupInvalidJid);
+      setState(() => _error = l10n.invalidRoomAddress);
       return;
     }
     if (_busy) return;
@@ -96,7 +96,7 @@ class _CreatePublicChannelSheetState
       }
       _error = describeCreateError(l10n, result.error);
     } catch (_) {
-      _error = l10n.createGroupFailed('');
+      _error = l10n.createRoomFailed;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -160,7 +160,7 @@ class _CreatePublicChannelSheetState
             onPressed: _busy || completeJidCandidate(_jid.text) == null
                 ? null
                 : () => unawaited(_create()),
-            child: Text(_busy ? l10n.creatingGroup : l10n.create),
+            child: Text(_busy ? l10n.creatingRoom : l10n.create),
           ),
         ],
       ),

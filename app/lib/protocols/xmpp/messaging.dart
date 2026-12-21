@@ -64,6 +64,7 @@ class XmppSendOptions implements SendOptions {
   const XmppSendOptions({
     this.originId,
     this.pinnedTrack,
+    this.autoReply = false,
     this.isGroup = false,
     this.mucEncryptable = false,
     this.mucPmNick,
@@ -72,6 +73,7 @@ class XmppSendOptions implements SendOptions {
   });
   final String? originId;
   final Track? pinnedTrack;
+  final bool autoReply;
   final bool isGroup;
   final bool mucEncryptable;
   final String? mucPmNick;
@@ -295,12 +297,14 @@ class XmppMessaging implements MessagingService {
         );
       }
 
-      final prepared = await translationService.prepareOutgoingText(
-        _db,
-        peerStr,
-        text,
-        l10n,
-      );
+      final prepared = options.autoReply
+          ? OutgoingText(text)
+          : await translationService.prepareOutgoingText(
+              _db,
+              peerStr,
+              text,
+              l10n,
+            );
       if (prepared.failure != null) {
         return await _failQueued(
           peerStr,

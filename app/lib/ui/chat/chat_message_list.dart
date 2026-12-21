@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
+import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/call_history.dart';
@@ -23,6 +24,7 @@ import 'package:resonchat/ui/chat/matrix/polls_page.dart';
 import 'package:resonchat/ui/chat/message_bubble.dart';
 import 'package:resonchat/ui/chat/message_merge.dart';
 import 'package:resonchat/ui/chat/reply_quote.dart';
+import 'package:resonchat/ui/chat/room_activity_tile.dart';
 import 'package:resonchat/ui/chat/room_presentation.dart';
 import 'package:resonchat/ui/chat/thread_identicon.dart';
 import 'package:resonchat/ui/chat/transcript_rows.dart';
@@ -36,6 +38,7 @@ class ChatMessageList extends StatefulWidget {
     super.key,
     required this.chatKey,
     this.history = const [],
+    this.activities = const [],
     required this.messages,
     this.quoteSources,
     required this.scroll,
@@ -75,6 +78,7 @@ class ChatMessageList extends StatefulWidget {
   });
 
   final List<CallHistoryEntry> history;
+  final List<RoomActivity> activities;
   final String chatKey;
   final List<ChatMessage> messages;
   final List<ChatMessage>? quoteSources;
@@ -300,13 +304,14 @@ class _ChatMessageListState extends State<ChatMessageList> {
   Widget build(BuildContext context) {
     final history = widget.history;
     final messages = widget.messages;
-    if (messages.isEmpty && history.isEmpty) {
+    if (messages.isEmpty && history.isEmpty && widget.activities.isEmpty) {
       return Center(child: Text(context.l10n.noMessagesYet));
     }
 
     final rows = buildTranscriptRows(
       messages,
       history: history,
+      activities: widget.activities,
       readAt: widget.readAt,
       unreadCount: widget.unreadCount,
       loadingOlder: widget.loadingOlder,
@@ -336,6 +341,8 @@ class _ChatMessageListState extends State<ChatMessageList> {
         final ascendingIndex = rows.length - 1 - index;
         final row = rows[ascendingIndex];
         switch (row.kind) {
+          case TranscriptRowKind.activity:
+            return RoomActivityTile(row.activity!);
           case TranscriptRowKind.call:
             return CallHistoryTile(
               row.call!,
@@ -698,7 +705,7 @@ class _ChatReactionBubble extends ConsumerWidget {
                   leading: const Icon(Icons.person_outline),
                   title: Text(
                     reactor.toLowerCase() == myJid.toLowerCase()
-                        ? l10n.reactionYou
+                        ? l10n.you
                         : reactor,
                   ),
                 ),

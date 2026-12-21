@@ -49,6 +49,7 @@ import 'package:resonchat/protocols/xmpp/media/http_files.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc_create.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc_iq.dart';
+import 'package:resonchat/protocols/xmpp/muc/room_activity.dart';
 import 'package:resonchat/protocols/xmpp/roster/avatar.dart';
 import 'package:resonchat/protocols/xmpp/roster/blocked_inbound.dart';
 import 'package:resonchat/protocols/xmpp/roster/blocking.dart';
@@ -2372,6 +2373,12 @@ class XmppService {
       VCardManager(),
       // XEP-0045 group chats. Mediated invites are consumed here.
       MUCManager(),
+      if (accountDb case final db?)
+        RoomActivityManager(
+          groupChatState,
+          db.recordRoomActivity,
+          (jid) => blockedJids.contains(jid),
+        ),
       // XEP-0249 direct invites. Same consumption as the mediated form:
       // the stanza is the invitation, not a chat message.
       DirectMucInvitationManager(),
@@ -4319,7 +4326,8 @@ class XmppService {
       _deliveryReceipts.add(
         DeliveryReceipt(from: event.from, stanzaId: event.id),
       );
-    } else if (event is MemberJoinedEvent ||
+    } else if (event is RoomSubjectChangedEvent ||
+        event is MemberJoinedEvent ||
         event is MemberChangedEvent ||
         event is MemberLeftEvent ||
         event is MemberChangedNickEvent ||

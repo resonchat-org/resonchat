@@ -10,8 +10,6 @@ import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/domain/conversation/notify_policy.dart';
-import 'package:resonchat/domain/messaging/auto_reply.dart';
-import 'package:resonchat/persistence/auto_reply.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/app_notifications.dart';
@@ -29,7 +27,6 @@ import 'package:resonchat/protocols/xmpp/session.dart';
 class XmppInbound {
   XmppInbound(this.session);
   final XmppSession session;
-  final _autoReply = AutoReplyEngine(loadAutoReply);
   final _lastCapabilities = <String, ChatCapabilities>{};
   final _advice = StreamController<TrackAdvice>.broadcast();
   Stream<TrackAdvice> get advice => _advice.stream;
@@ -307,7 +304,6 @@ class XmppInbound {
     if (stranger) return;
     unawaited(
       handleXmppAutoReply(
-        engine: _autoReply,
         session: session,
         msg: msg,
         chatJid: chatJid,

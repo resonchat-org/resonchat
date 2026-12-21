@@ -48,46 +48,24 @@ jobs:
         include:
           - name: arm64
             abi: arm
-            artifact: arm64
           - name: x86_64
             abi: x86
-            artifact: x86_64
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Install Android native build deps
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg protobuf-compiler
-
-      - name: Set up Rust
-        run: ./scripts/setup_rust.sh --android ${{ matrix.abi }}
-
-      - uses: Swatinem/rust-cache@v2
+      - name: Prepare Flutter app
+        uses: ./.github/actions/prepare-app
         with:
-          workspaces: vendor/pq-omemo-2/dart/rust -> target
-          key: android-${{ matrix.abi }}
-
-      - name: Resolve app dependencies
-        working-directory: app
-        run: flutter pub get
-
-      - name: Generate drift code
-        working-directory: app
-        run: dart run build_runner build
+          rust-cache-key: android-${{ matrix.abi }}
+          rust-args: --android ${{ matrix.abi }}
+          ubuntu-packages: ffmpeg
 
       - name: Build APK (${{ matrix.name }})
         # Release currently signs with the debug keystore (see
@@ -100,19 +78,11 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
           ./scripts/build_android.sh --release --abi "${{ matrix.abi }}"
 
-      - name: Stage APK
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          src=app/build/app/outputs/flutter-apk/app-release.apk
-          test -f "$src"
-          cp "$src" "dist/resonchat-${TAG}-${{ matrix.artifact }}.apk"
-
-      - uses: actions/upload-artifact@v4
+      - uses: ./.github/actions/upload-package
         with:
-          name: apk-${{ matrix.artifact }}
-          path: dist/resonchat-*-${{ matrix.artifact }}.apk
-          if-no-files-found: error
+          name: apk-${{ matrix.name }}
+          source: app/build/app/outputs/flutter-apk/app-release.apk
+          suffix: ${{ matrix.name }}.apk
 
   build-linux:
     name: Build Linux
@@ -142,33 +112,11 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: subosito/flutter-action@v2
+      - name: Prepare Flutter app
+        uses: ./.github/actions/prepare-app
         with:
-          channel: stable
-          cache: true
-
-      # The SDK restored from the runner's tool cache can have a different
-      # owner from the user running Flutter inside the build container.
-      - name: Trust the Flutter SDK in the Linux container
-        run: |
-          git config --global --add safe.directory "${FLUTTER_ROOT:?}"
-          git -C "$FLUTTER_ROOT" rev-parse --verify HEAD
-
-      - name: Set up Rust
-        run: ./scripts/setup_rust.sh
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: vendor/pq-omemo-2/dart/rust -> target
-          key: linux-jammy
-
-      - name: Resolve app dependencies
-        working-directory: app
-        run: flutter pub get
-
-      - name: Generate drift code
-        working-directory: app
-        run: dart run build_runner build
+          rust-cache-key: linux-jammy
+          linux-container: 'true'
 
       - name: Build and check shared Linux bundle
         id: bundle
@@ -228,50 +176,24 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup protoc --no-progress -y
 
-      - name: Set up Rust
-        shell: bash
-        run: ./scripts/setup_rust.sh
-
-      - uses: Swatinem/rust-cache@v2
+      - name: Prepare Flutter app
+        uses: ./.github/actions/prepare-app
         with:
-          workspaces: vendor/pq-omemo-2/dart/rust -> target
-          key: windows
-
-      - name: Resolve app dependencies
-        working-directory: app
-        run: flutter pub get
-
-      - name: Generate drift code
-        working-directory: app
-        run: dart run build_runner build
+          rust-cache-key: windows
 
       - name: Build Windows setup
         shell: pwsh
         run: .\scripts\build_windows.ps1
 
-      - name: Stage Windows artifact
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          setup=$(ls app/build/windows/installer/resonchat-*-x86_64-setup.exe | head -1)
-          test -f "$setup"
-          cp "$setup" "dist/resonchat-${TAG}-x86_64-setup.exe"
-
-      - uses: actions/upload-artifact@v4
+      - uses: ./.github/actions/upload-package
         with:
           name: windows-setup
-          path: dist/resonchat-*-x86_64-setup.exe
-          if-no-files-found: error
+          source: app/build/windows/installer/resonchat-*-x86_64-setup.exe
+          suffix: x86_64-setup.exe
 
   build-macos:
     name: Build macOS (${{ matrix.name }})
@@ -282,15 +204,13 @@ jobs:
         include:
           - name: arm64
             runner: macos-latest
-            artifact: arm64
           - name: x86_64
             runner: macos-15-intel
-            artifact: x86_64
     steps:
       # connectivity_plus references NWPath.isUltraConstrained, which the
       # Intel runner's default Xcode 16.4 SDK cannot compile.
       - name: Select Xcode 26 for Intel macOS
-        if: matrix.artifact == 'x86_64'
+        if: matrix.name == 'x86_64'
         run: |
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
           xcodebuild -version
@@ -299,11 +219,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
 
       # Avoid Homebrew source builds on Intel runners. The official archive
       # contains both host architectures and the standard protobuf includes.
@@ -319,40 +234,22 @@ jobs:
           echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
 
       # flutter build macos is universal: the hook runs for both arches.
-      - name: Set up Rust
-        run: ./scripts/setup_rust.sh aarch64-apple-darwin x86_64-apple-darwin
-
-      - uses: Swatinem/rust-cache@v2
+      - name: Prepare Flutter app
+        uses: ./.github/actions/prepare-app
         with:
-          workspaces: vendor/pq-omemo-2/dart/rust -> target
-          key: macos-${{ matrix.artifact }}
-
-      - name: Resolve app dependencies
-        working-directory: app
-        run: flutter pub get
-
-      - name: Generate drift code
-        working-directory: app
-        run: dart run build_runner build
+          rust-cache-key: macos-${{ matrix.name }}
+          rust-args: aarch64-apple-darwin x86_64-apple-darwin
 
       - name: Build macOS DMG
         # Unsigned. A Developer ID cert would be required to notarize.
         # The script packages whichever CPU this runner is.
         run: ./scripts/build_macos.sh --release
 
-      - name: Stage macOS DMG
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          src="app/build/resonchat-${{ matrix.artifact }}.dmg"
-          test -f "$src"
-          cp "$src" "dist/resonchat-${TAG}-${{ matrix.artifact }}.dmg"
-
-      - uses: actions/upload-artifact@v4
+      - uses: ./.github/actions/upload-package
         with:
-          name: macos-${{ matrix.artifact }}
-          path: dist/resonchat-*-${{ matrix.artifact }}.dmg
-          if-no-files-found: error
+          name: macos-${{ matrix.name }}
+          source: app/build/resonchat-${{ matrix.name }}.dmg
+          suffix: ${{ matrix.name }}.dmg
 
   build-web:
     name: Build Web
@@ -362,50 +259,23 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: subosito/flutter-action@v2
+      - name: Prepare Flutter app
+        uses: ./.github/actions/prepare-app
         with:
-          channel: stable
-          cache: true
+          rust-cache-key: wasm32
+          rust-args: --web
+          ubuntu-packages: unzip
 
-      - name: Install Web build dependencies
-        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler unzip
+      - uses: ./.github/actions/build-web
 
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-pack@0.15.0
+      - name: Create Web tarball
+        run: tar -C app/build/web -czf "$GITHUB_WORKSPACE/app/build/web.tar.gz" .
 
-      - name: Set up Rust
-        run: ./scripts/setup_rust.sh --web
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: vendor/pq-omemo-2/dart/rust -> target
-          key: wasm32
-
-      - name: Resolve app dependencies
-        working-directory: app
-        run: flutter pub get
-
-      - name: Generate drift code
-        working-directory: app
-        run: dart run build_runner build
-
-      - name: Build Web
-        run: ./scripts/build_web.sh --no-pub
-
-      - name: Stage Web tarball
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          ./scripts/check_web_build.sh
-          tar -C app/build/web -czf "dist/resonchat-${TAG}-wasm.tar.gz" .
-          ls -lh "dist/resonchat-${TAG}-wasm.tar.gz"
-
-      - uses: actions/upload-artifact@v4
+      - uses: ./.github/actions/upload-package
         with:
           name: wasm-tarball
-          path: dist/resonchat-*-wasm.tar.gz
-          if-no-files-found: error
+          source: app/build/web.tar.gz
+          suffix: wasm.tar.gz
 
   upload-release:
     name: Attach to GitHub Release

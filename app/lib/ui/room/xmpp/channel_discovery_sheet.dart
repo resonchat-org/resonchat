@@ -110,7 +110,7 @@ class _ChannelDiscoverySheetState extends ConsumerState<ChannelDiscoverySheet> {
     final nick = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(l10n.joinGroup),
+        title: Text(l10n.joinChannel),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -142,7 +142,7 @@ class _ChannelDiscoverySheetState extends ConsumerState<ChannelDiscoverySheet> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(nickCtrl.text.trim()),
-            child: Text(l10n.joinGroup),
+            child: Text(l10n.join),
           ),
         ],
       ),
@@ -170,7 +170,7 @@ class _ChannelDiscoverySheetState extends ConsumerState<ChannelDiscoverySheet> {
           content: Text(
             result.error == null
                 ? l10n.noAccountReady
-                : l10n.couldNotJoin(result.error.toString()),
+                : l10n.joinRoomFailed(result.error.toString()),
           ),
         ),
       );

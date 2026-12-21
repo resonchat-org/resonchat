@@ -16,26 +16,39 @@ void main() {
     }
   });
 
-  test('the immutable catalogue follows category order and covers recents', () {
+  test('the immutable catalogue follows category order', () {
     final characters = allEmoji.map((e) => e.emoji).toList();
     expect(characters, [
       for (final category in EmojiCategory.values)
-        if (category != EmojiCategory.recent)
-          ...emojiIn(category).map((e) => e.emoji),
+        ...emojiIn(category).map((e) => e.emoji),
     ]);
     expect(characters.toSet(), hasLength(characters.length));
-    expect(
-      characters,
-      containsAll(emojiIn(EmojiCategory.recent).map((e) => e.emoji)),
-    );
     expect(() => allEmoji.add(allEmoji.first), throwsUnsupportedError);
   });
+
+  test(
+    'Unicode variants are grouped under the right base and remain selectable',
+    () {
+      expect(allEmoji, hasLength(1914));
+      expect(emojiByGlyph, hasLength(3944));
+      expect(emojiByGlyph['👍🏽']?.emoji, '👍');
+      expect(emojiByGlyph['🫱🏼‍🫲🏿']?.emoji, '🤝');
+      expect(emojiByGlyph['👨🏻‍🐰‍👨🏼']?.emoji, '👯‍♂️');
+      expect(emojiByGlyph.keys.every(isReactionEmoji), isTrue);
+      expect(isReactionEmoji('😂😂'), isFalse);
+      expect(kaomojiGroups.keys, KaomojiCategory.values);
+      expect(
+        kaomojiGroups.values.expand((v) => v).toSet().length,
+        greaterThan(1500),
+      );
+    },
+  );
 
   test('every reaction has a unique searchable name', () {
     final names = <String>{};
     for (final entry in allEmoji) {
       expect(names.add(entry.name), isTrue, reason: entry.name);
-      expect(entry.name, matches(r'^[a-z]+( [a-z]+)*$'));
+      expect(entry.name.trim(), isNotEmpty);
       expect(isReactionEmoji(entry.emoji), isTrue, reason: entry.name);
     }
   });
@@ -65,11 +78,23 @@ void main() {
 
   test('search ranks exact matches before words and ignores case', () {
     expect(searchEmoji('Thumbs Up').single.emoji, '👍');
+    expect(searchEmoji('赞', locale: 'zh').map((e) => e.emoji), contains('👍'));
+    expect(searchEmoji('笑哭', locale: 'zh').map((e) => e.emoji), contains('😂'));
+    expect(searchEmoji('红心', locale: 'zh').first.emoji, '❤️');
     final hearts = searchEmoji('heart').map((e) => e.emoji).toList();
-    expect(hearts.first, '❤');
     expect(hearts, contains('❤️'));
-    expect(searchEmoji('tear').single.emoji, '😂');
+    expect(searchEmoji('red heart').first.emoji, '❤️');
+    expect(searchEmoji('tear').map((e) => e.emoji), contains('😂'));
     expect(searchEmoji('heart').map((e) => e.emoji), hearts);
+  });
+
+  test('locale variants use their language and fall back to Unicode names', () {
+    final heart = emojiByGlyph['❤️']!;
+    expect(heart.localizedName('zh-CN'), '红心');
+    expect(heart.localizedName('zh_Hans'), '红心');
+    expect(heart.localizedName('xx'), heart.name);
+    expect(searchEmoji('red heart', locale: 'zh').first, heart);
+    expect(searchEmoji('红心', locale: 'xx'), isEmpty);
   });
 
   test('empty and unmatched queries yield no results', () {

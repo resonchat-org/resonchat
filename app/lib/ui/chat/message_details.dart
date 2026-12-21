@@ -170,7 +170,7 @@ class OutboxBanner extends StatelessWidget {
         } on FormatException {
           return ListTile(
             leading: const Icon(Icons.error_outline),
-            title: Text(l.outboxLabel),
+            title: Text(l.outbox),
           );
         }
         if (entries.isEmpty) return const SizedBox.shrink();
@@ -178,7 +178,7 @@ class OutboxBanner extends StatelessWidget {
           dense: true,
           leading: const Icon(Icons.outbox_outlined),
           title: Text(
-            '${l.outboxLabel} (${entries.length}) · ${entries.first['text']}',
+            '${l.outbox} (${entries.length}) · ${entries.first['text']}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),

@@ -95,11 +95,13 @@ class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
         uiLanguageCode: lang,
       );
       if (!mounted) return;
-      messenger.showSnackBar(SnackBar(content: Text(l10n.translationTestOk)));
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.translationTestSucceeded)),
+      );
     } catch (e) {
       if (!mounted) return;
       messenger.showSnackBar(
-        SnackBar(content: Text(l10n.translationTestFailed('$e'))),
+        SnackBar(content: Text(l10n.translationFailed('$e'))),
       );
     } finally {
       if (mounted) setState(() => _testing = false);

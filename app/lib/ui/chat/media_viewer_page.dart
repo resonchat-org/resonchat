@@ -54,7 +54,7 @@ Future<void> openChatImage(
 Future<void> saveMessageFile(BuildContext context, ChatMessage message) {
   final name = message.mediaName.isNotEmpty
       ? message.mediaName
-      : context.l10n.fileAttachment;
+      : context.l10n.file;
   return _saveWithFeedback(
     context,
     () => mediaStore.copyToPublic(
@@ -83,7 +83,7 @@ Future<void> _saveWithFeedback(
   } catch (e) {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(l10n.couldNotSaveFile('$e'))));
+        .showSnackBar(SnackBar(content: Text(l10n.fileSaveFailed('$e'))));
   }
 }
 

@@ -96,7 +96,7 @@ class _CreatePrivateGroupSheetState
       _error = describeCreateError(l10n, result.error);
     } catch (_) {
       if (mounted) {
-        _error = _matrix ? l10n.matrixActionFailed : l10n.createGroupFailed('');
+        _error = _matrix ? l10n.matrixActionFailed : l10n.createRoomFailed;
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -139,7 +139,7 @@ class _CreatePrivateGroupSheetState
             textInputAction: TextInputAction.done,
             decoration: InputDecoration(
               labelText: l10n.groupChatName,
-              hintText: l10n.groupChatNameOptional,
+              hintText: l10n.optional,
             ),
             onSubmitted: (_) => unawaited(_create()),
           ),
@@ -157,7 +157,7 @@ class _CreatePrivateGroupSheetState
           const SizedBox(height: 16),
           FilledButton(
             onPressed: _busy ? null : () => unawaited(_create()),
-            child: Text(_busy ? l10n.creatingGroup : l10n.create),
+            child: Text(_busy ? l10n.creatingRoom : l10n.create),
           ),
         ],
       ),

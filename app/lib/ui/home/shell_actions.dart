@@ -78,7 +78,7 @@ void remindPendingRequests(BuildContext context, WidgetRef ref) {
         SnackBar(
           content: Text(l10n.pendingRequestsReminder(next)),
           action: SnackBarAction(
-            label: l10n.pendingRequestsView,
+            label: l10n.viewAction,
             onPressed: () => openPendingRequests(nav),
           ),
         ),

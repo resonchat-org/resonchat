@@ -25,7 +25,7 @@ Future<void> showGroupReadSheet(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              _heading(context.appText.sectionHeader, l10n.messageReaders),
+              _heading(context.appText.sectionHeader, l10n.deliveryRead),
               read,
               _heading(context.appText.sectionHeader, l10n.unread),
               unread,

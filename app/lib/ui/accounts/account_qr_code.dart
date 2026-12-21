@@ -20,7 +20,7 @@ class AccountQrCode extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      label: context.l10n.accountQrCode,
+      label: context.l10n.qrCode,
       child: CustomPaint(size: Size.square(size), painter: _QrPainter(data)),
     );
   }

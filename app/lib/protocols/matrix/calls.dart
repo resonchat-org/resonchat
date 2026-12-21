@@ -18,6 +18,7 @@ import 'package:synchronized/synchronized.dart';
 import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/platform/webrtc/conference.dart';
 import 'package:resonchat/platform/webrtc/media.dart';
+import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/rtc/call_keys_event_content.dart';
 import 'package:resonchat/protocols/matrix/rtc/matrix_live_kit_call.dart';
 import 'package:resonchat/protocols/matrix/rtc/matrix_live_kit_call_member.dart';
@@ -92,11 +93,9 @@ class MatrixCalls extends AccountCalls {
         !room.canChangeStateEvent(MatrixRtcCallMember.eventType)) {
       return false;
     }
-    if (!room.isDirectChat) return true;
-    return (room.summary.mJoinedMemberCount ?? room.getParticipants().length) ==
-            2 &&
-        (room.summary.mInvitedMemberCount ?? 0) == 0 &&
-        !session.blocks.contains(room.directChatMatrixID);
+    final peer = room.directChatMatrixID;
+    return peer == null ||
+        (!session.blocks.contains(peer) && isMatrixDirectPeer(room, peer));
   }
 
   void _timeline(mx.Event event) {

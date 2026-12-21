@@ -12,6 +12,7 @@ import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/unread_total.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
+import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/call_history.dart';
 import 'package:resonchat/persistence/database.dart';
@@ -160,6 +161,14 @@ final chatProvider = FutureProvider.autoDispose.family<Chat?, String>((
   if (session == null) return null;
   return accountHub.database(chat.accountId).getChat(chat.conversationId);
 });
+
+final roomActivityProvider = StreamProvider.autoDispose
+    .family<List<RoomActivity>, String>((ref, key) {
+      final chat = ChatRef.tryParse(key)!;
+      final session = ref.watch(accountSessionProvider(chat.accountId));
+      return session?.timeline(chat.conversationId).watchRoomActivity() ??
+          Stream.value(const []);
+    });
 
 final callHistoryProvider = StreamProvider.autoDispose
     .family<List<CallHistoryEntry>, String>((ref, key) {

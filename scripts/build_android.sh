@@ -101,6 +101,7 @@ scale 96  android/app/src/main/res/mipmap-xhdpi/ic_launcher.png
 scale 144 android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
 scale 192 android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
 
+python3 tool/generate_emoji.py
 echo "==> flutter build apk --${MODE} (abis=$ANDROID_ABIS)"
 export RESONCHAT_ANDROID_ABIS="$ANDROID_ABIS"
 BUILD_CMD=(flutter build apk "--${MODE}")

@@ -106,7 +106,7 @@ class _AutoTranslateSheetState extends ConsumerState<_AutoTranslateSheet> {
                 value: _enabled,
                 onChanged: (value) => setState(() => _enabled = value),
               ),
-              Text(l10n.autoTranslateLanguages),
+              Text(l10n.translationTargetLanguage),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,

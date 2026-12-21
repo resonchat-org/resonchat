@@ -292,7 +292,7 @@ class _CallLayerState extends ConsumerState<CallLayer>
               call.video ? l.callIncomingVideo : l.callIncoming,
             CallState.outgoing => l.callOutgoing,
             CallState.ringing => l.callRinging,
-            CallState.connecting => l.callConnecting,
+            CallState.connecting => l.connecting,
             CallState.connected => formatCallDuration(
               DateTime.now().difference(connected!).inSeconds,
             ),

@@ -15,14 +15,14 @@ import 'package:resonchat/ui/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui/settings/auto_reply_viewmodel.dart';
 import 'package:resonchat/ui/theme.dart';
 
-class AutoReplyPage extends ConsumerStatefulWidget {
-  const AutoReplyPage({super.key});
+class AutoReplyRules extends ConsumerStatefulWidget {
+  const AutoReplyRules({super.key});
 
   @override
-  ConsumerState<AutoReplyPage> createState() => _AutoReplyPageState();
+  ConsumerState<AutoReplyRules> createState() => _AutoReplyRulesState();
 }
 
-class _AutoReplyPageState extends ConsumerState<AutoReplyPage> {
+class _AutoReplyRulesState extends ConsumerState<AutoReplyRules> {
   AutoReplyViewModel get model => ref.read(autoReplyProvider.notifier);
   Future<void> _edit({AutoReplyRule? existing}) async {
     final result = await showModalBottomSheet<_RuleResult>(
@@ -42,7 +42,6 @@ class _AutoReplyPageState extends ConsumerState<AutoReplyPage> {
     final config = state.valueOrNull;
     final rules = config?.rules ?? const <AutoReplyRule>[];
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.autoReply)),
       floatingActionButton: FloatingActionButton(
         tooltip: l10n.autoReplyAdd,
         onPressed: config != null ? () => unawaited(_edit()) : null,
@@ -61,7 +60,11 @@ class _AutoReplyPageState extends ConsumerState<AutoReplyPage> {
               children: [
                 SwitchListTile(
                   secondary: const Icon(Icons.quickreply_outlined),
-                  title: Text(l10n.autoReplyEnabled),
+                  title: Text(
+                    config.enabled
+                        ? l10n.autoReplyRuleCount(rules.length)
+                        : l10n.autoReplyEnabled,
+                  ),
                   subtitle: Text(l10n.autoReplyEnabledSummary),
                   value: config.enabled,
                   onChanged: model.enable,
@@ -151,9 +154,9 @@ class _RuleSheetState extends State<_RuleSheet> {
   String? _replyError(AppLocalizations l10n) {
     if (!_invalid) return null;
     final reply = _reply.text.trim();
-    if (reply.isEmpty) return l10n.autoReplyReplyEmpty;
+    if (reply.isEmpty) return l10n.autoReplyTextRequired;
     if (!autoReplyWithinLimit(reply)) {
-      return l10n.autoReplyReplyTooLong(autoReplyMaxChars);
+      return l10n.autoReplyLengthLimit(autoReplyMaxChars);
     }
     return null;
   }
@@ -231,7 +234,7 @@ class _RuleSheetState extends State<_RuleSheet> {
             },
             decoration: InputDecoration(
               labelText: l10n.reply,
-              helperText: l10n.autoReplyReplyTooLong(autoReplyMaxChars),
+              helperText: l10n.autoReplyLengthLimit(autoReplyMaxChars),
               errorText: _replyError(l10n),
             ),
           ),

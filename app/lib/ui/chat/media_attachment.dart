@@ -178,9 +178,8 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
       );
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.l10n.couldNotOpenFile)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(context.l10n.fileOpenFailed)));
       }
       return;
     }
@@ -191,7 +190,7 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
           content: Text(
             result.message.isNotEmpty
                 ? result.message
-                : context.l10n.couldNotOpenFile,
+                : context.l10n.fileOpenFailed,
           ),
         ),
       );
@@ -214,7 +213,7 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
         ? l10n.voiceMessage
         : (m.mediaName.isNotEmpty
               ? m.mediaName
-              : (m.mediaUrl.isNotEmpty ? l10n.fileAttachment : ''));
+              : (m.mediaUrl.isNotEmpty ? l10n.file : ''));
 
     if (_hasLocal && audio) {
       return _withUploadProgress(
@@ -245,7 +244,7 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
                 errorBuilder: (context, error, stackTrace) => _FileRow(
                   name: name,
                   busy: false,
-                  error: _error ?? l10n.couldNotOpenFile,
+                  error: _error ?? l10n.fileOpenFailed,
                   subtitle: kIsWeb ? l10n.saveFile : l10n.tapToOpen,
                   onTap: _openLocal,
                 ),
@@ -273,10 +272,10 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
     return _withUploadProgress(
       progress,
       _FileRow(
-        name: name.isEmpty ? l10n.fileAttachment : name,
+        name: name.isEmpty ? l10n.file : name,
         busy: _busy,
         error: _error,
-        subtitle: _tooBig ? l10n.fileTooBigForPreview : l10n.tapToDownload,
+        subtitle: _tooBig ? l10n.autoDownloadSizeExceeded : l10n.tapToDownload,
         onTap: _busy ? null : () => _download(),
         audio: audio,
       ),

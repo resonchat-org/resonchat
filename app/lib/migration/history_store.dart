@@ -3,6 +3,7 @@
 
 import 'package:drift/drift.dart';
 
+import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/migration/history_format.dart';
 import 'package:resonchat/persistence/database.dart';
 
@@ -95,8 +96,49 @@ Object? _sqlValue(HistoryValue? value) => switch (value) {
   HistoryStamp(:final value) => value.toUtc().millisecondsSinceEpoch ~/ 1000,
 };
 
+// Only the original device owns the transport queue. Imported pending
+// messages must be explicitly retried instead of showing a permanent spinner.
+int importedSendStatus(int status) =>
+    MessageSendStatus.isPending(status) ? MessageSendStatus.sendFailed : status;
+
+/// Native and CEB imports share message identity. Two identical messages
+/// from the same second may have different room-assigned IDs. Only backfill
+/// an absent ID, never replace a different one.
+Future<Message?> matchImportedMessage(
+  AppDatabase db, {
+  required String chat,
+  required String sender,
+  required String stanzaId,
+  required String roomId,
+  required DateTime timestamp,
+  required String body,
+}) async {
+  if (roomId.isNotEmpty) {
+    final exact = await db.messageWithRoomId(chat, roomId);
+    if (exact != null && exact.sender == sender) return exact;
+  }
+  final query = db.select(db.messages)
+    ..where(
+      (m) =>
+          m.chatJid.equals(chat) &
+          m.sender.equals(sender) &
+          m.timestamp.equals(timestamp) &
+          m.stanzaId.equals(stanzaId),
+    )
+    ..limit(1);
+  if (roomId.isNotEmpty) query.where((m) => m.roomStanzaId.equals(''));
+  if (stanzaId.isEmpty) query.where((m) => m.body.equals(body));
+  final row = await query.getSingleOrNull();
+  if (row != null && roomId.isNotEmpty) {
+    await (db.update(db.messages)..where((m) => m.id.equals(row.id))).write(
+      MessagesCompanion(roomStanzaId: Value(roomId)),
+    );
+  }
+  return row;
+}
+
 /// Inserts the rows of [archive] into [db], skipping messages already present
-/// by (chat, stanza id, sender, timestamp). Returns the number of rows written.
+/// by chat, sender and message identifiers. Returns the number of rows written.
 Future<int> restoreHistoryInto(
   AppDatabase db,
   HistoryArchive archive, {
@@ -116,40 +158,20 @@ Future<int> restoreHistoryInto(
         index++;
         final args = [for (final c in cols) _sqlValue(row[c])];
         if (table == HistoryTable.messages) {
-          final stanza = row['stanza_id'];
-          final sid = stanza is HistoryText ? stanza.value : '';
-          final existing = await db
-              .customSelect(
-                'SELECT id,local_path FROM messages WHERE chat_jid = ? AND stanza_id = ? '
-                'AND sender = ? AND timestamp = ? AND (stanza_id != \'\' OR body = ?) LIMIT 1',
-                variables: [
-                  Variable<String>(
-                    row['chat_jid'] is HistoryText
-                        ? (row['chat_jid'] as HistoryText).value
-                        : '',
-                  ),
-                  Variable<String>(sid),
-                  Variable<String>(
-                    row['sender'] is HistoryText
-                        ? (row['sender'] as HistoryText).value
-                        : '',
-                  ),
-                  Variable<int>((_sqlValue(row['timestamp']) as int?) ?? 0),
-                  Variable<String>(_sqlValue(row['body']) as String),
-                ],
-              )
-              .get();
-          final local = await attachment?.call(
-            index,
-            existing.firstOrNull?.read<String>('local_path'),
+          final status = cols.indexOf('send_status');
+          args[status] = importedSendStatus(args[status] as int);
+          final existing = await matchImportedMessage(
+            db,
+            chat: (row['chat_jid'] as HistoryText).value,
+            sender: (row['sender'] as HistoryText).value,
+            stanzaId: (row['stanza_id'] as HistoryText).value,
+            roomId: (row['room_stanza_id'] as HistoryText).value,
+            timestamp: (row['timestamp'] as HistoryStamp).value,
+            body: (row['body'] as HistoryText).value,
           );
-          if (existing.isNotEmpty) {
-            if (local != null) {
-              await db.customStatement(
-                'UPDATE messages SET local_path=? WHERE id=?',
-                [local, existing.single.read<int>('id')],
-              );
-            }
+          final local = await attachment?.call(index, existing?.localPath);
+          if (existing != null) {
+            if (local != null) await db.setMessageLocalPath(existing.id, local);
             continue;
           }
           if (local != null) {

@@ -7,11 +7,13 @@ import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/messaging/message_send_status.dart';
+import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/media/file_preview.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/matrix/encryption/megolm.dart';
 import 'package:resonchat/protocols/matrix/polls.dart';
+import 'package:resonchat/protocols/matrix/room_activity.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 
 bool isVerificationEvent(mx.Event event) =>
@@ -231,35 +233,47 @@ class MatrixTimeline implements Timeline {
   }
 
   @override
-  Stream<List<ChatMessage>> watch() async* {
+  Stream<List<ChatMessage>> watch() => _watch((timeline) {
+    final readers = matrixReaders(
+      timeline.events,
+      room,
+      session.blocks.contains,
+    );
+    final roots = timeline.events
+        .map(matrixThreadRoot)
+        .whereType<String>()
+        .toSet();
+    return [
+      for (final e in timeline.events.reversed)
+        if (_visible(e) && !session.blocks.contains(e.senderId))
+          matrixMessage(
+            e,
+            e.getDisplayEvent(timeline),
+            _paths[e.eventId] ?? '',
+            roots: roots,
+            readers: readers[e.eventId] ?? const {},
+          ),
+    ];
+  });
+
+  @override
+  Stream<List<RoomActivity>> watchRoomActivity() =>
+      _watch<RoomActivity>((timeline) {
+        if (room.isDirectChat || room.isSpace) return [];
+        final seen = <String>{};
+        return [
+          for (final event in timeline.events.reversed)
+            if (event.stateKey != null && seen.add(event.eventId))
+              ...matrixRoomActivity(event, blocked: session.blocks.contains),
+        ]..sort((a, b) => a.at.compareTo(b.at));
+      });
+
+  Stream<List<T>> _watch<T>(List<T> Function(mx.Timeline) rows) async* {
     _watchers++;
     try {
       final timeline = await _load();
-      List<ChatMessage> rows() {
-        final readers = matrixReaders(
-          timeline.events,
-          room,
-          session.blocks.contains,
-        );
-        final roots = timeline.events
-            .map(matrixThreadRoot)
-            .whereType<String>()
-            .toSet();
-        return [
-          for (final e in timeline.events.reversed)
-            if (_visible(e) && !session.blocks.contains(e.senderId))
-              matrixMessage(
-                e,
-                e.getDisplayEvent(timeline),
-                _paths[e.eventId] ?? '',
-                roots: roots,
-                readers: readers[e.eventId] ?? const {},
-              ),
-        ];
-      }
-
-      yield rows();
-      yield* _ticks.stream.map((_) => rows());
+      yield rows(timeline);
+      yield* _ticks.stream.map((_) => rows(timeline));
     } finally {
       if (--_watchers == 0) {
         _timeline?.cancelSubscriptions();

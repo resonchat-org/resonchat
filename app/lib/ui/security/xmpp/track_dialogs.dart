@@ -83,7 +83,7 @@ class TrackAdviceBanner extends StatelessWidget {
             IconButton(
               onPressed: onDismiss,
               icon: const Icon(Icons.close, size: 18),
-              tooltip: l10n.dismiss,
+              tooltip: l10n.close,
               color: urgent
                   ? theme.colorScheme.onErrorContainer
                   : theme.colorScheme.onSurfaceVariant,
@@ -237,7 +237,9 @@ class _TrackPickerState extends ConsumerState<_TrackPicker> {
                 messenger.showSnackBar(
                   SnackBar(
                     content: Text(
-                      wasBlocked ? l10n.unblockedSnack : l10n.blockedSnack,
+                      wasBlocked
+                          ? l10n.contactUnblockedDetails
+                          : l10n.contactBlockedDetails,
                     ),
                   ),
                 );

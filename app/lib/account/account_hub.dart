@@ -25,7 +25,7 @@ import 'package:resonchat/protocols/protocol.dart';
 
 class _ActiveAccount {
   _ActiveAccount(this.session, this.db);
-  late final outbox = Outbox(session, db);
+  Outbox get outbox => session.outbox;
   final AccountSession session;
   final AppDatabase db;
   final subscriptions = <StreamSubscription<void>>[];
@@ -167,6 +167,11 @@ class AccountHub extends ChangeNotifier {
 
   void setForeground(bool foreground) {
     visibility.foreground = foreground;
+    if (foreground) {
+      for (final session in sessions) {
+        unawaited(session.outbox.schedule.refresh());
+      }
+    }
     for (final p in _protocols.values) {
       p.setForeground(foreground);
     }
@@ -248,6 +253,7 @@ class AccountHub extends ChangeNotifier {
       if (_disposed) throw StateError('Hub disposed');
       _active[account.id] = active;
       active.outbox.update();
+      if (!active.outbox.online) unawaited(active.outbox.schedule.refresh());
       return opened;
     } catch (_) {
       await active.close();

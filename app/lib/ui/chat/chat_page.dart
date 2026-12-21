@@ -83,6 +83,7 @@ import 'package:resonchat/ui/motion.dart';
 import 'package:resonchat/ui/profile/chat_preferences.dart';
 import 'package:resonchat/ui/room/join_room_sheet.dart';
 import 'package:resonchat/ui/security/xmpp/track_dialogs.dart';
+import 'package:resonchat/ui/settings/automation_page.dart';
 import 'package:resonchat/ui/theme.dart';
 
 class ChatPage extends ConsumerStatefulWidget {
@@ -210,12 +211,18 @@ class _ChatPageState extends ConsumerState<ChatPage>
   String? get _activeFocusAnchor =>
       _focusMessageAnchor ?? widget.focusMessageAnchor;
 
+  bool get _showRoomActivity => !_lockThread && _ui.isGroup;
+
   bool get _showCallHistory =>
       !_lockThread && (!_ui.isGroup || _vm.xmpp == null);
 
   List<TranscriptRow> _transcriptRows(List<ChatMessage> list) {
     return buildTranscriptRows(
       list,
+      activities: _showRoomActivity
+          ? ref.read(roomActivityProvider(widget.chatJid)).valueOrNull ??
+                const []
+          : const [],
       history: !_showCallHistory
           ? const []
           : ref.read(callHistoryProvider(widget.chatJid)).valueOrNull ??
@@ -683,12 +690,13 @@ class _ChatPageState extends ConsumerState<ChatPage>
         _vm.xmpp != null &&
         !(mutual?.isMutual ?? false) &&
         _isPolicyRefusal(reason);
-    final body = notMutual
-        ? l10n.messageNotDeliveredBodyNotMutual(
-            reason,
-            mutual?.summary(l10n) ?? l10n.subscriptionUnknown,
-          )
-        : l10n.messageNotDeliveredBody(reason);
+    final body = [
+      l10n.messageNotDeliveredBody(reason),
+      if (notMutual)
+        l10n.subscriptionDeliveryHint(
+          mutual?.summary(l10n) ?? l10n.subscriptionUnknown,
+        ),
+    ].join('\n\n');
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1230,17 +1238,17 @@ class _ChatPageState extends ConsumerState<ChatPage>
           children: [
             ListTile(
               leading: const Icon(Icons.photo_library_outlined),
-              title: Text(l10n.attachImages),
+              title: Text(l10n.images),
               onTap: () => Navigator.pop(ctx, 'image'),
             ),
             ListTile(
               leading: const Icon(Icons.attach_file),
-              title: Text(l10n.attachFiles),
+              title: Text(l10n.files),
               onTap: () => Navigator.pop(ctx, 'file'),
             ),
             ListTile(
               leading: const Icon(Icons.location_on_outlined),
-              title: Text(l10n.attachLocation),
+              title: Text(l10n.location),
               onTap: () => Navigator.pop(ctx, 'location'),
             ),
             ListTile(
@@ -1446,7 +1454,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(ctx.l10n.sendFiles),
+            child: Text(ctx.l10n.sendAction),
           ),
         ],
       ),
@@ -1656,6 +1664,27 @@ class _ChatPageState extends ConsumerState<ChatPage>
       _currentThreadParent = parent;
       _userSelectedThread = true;
     });
+  }
+
+  Future<void> _schedule() async {
+    final raw = _input.text;
+    final chat = _chatRef;
+    if (_ui.sending || raw.trim().isEmpty) return;
+    final session = accountHub.session(chat.accountId);
+    if (session == null) return;
+    final saved = await editScheduledMessage(
+      context,
+      session,
+      chat.conversationId,
+      initial: raw,
+    );
+    if (!saved || !mounted || chat.key != widget.chatJid) return;
+    if (_input.text == raw) {
+      _input.clear();
+      _vm.onInputChanged('');
+    }
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(context.l10n.messageScheduled)));
   }
 
   Future<void> _send() async {
@@ -2009,7 +2038,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (!mounted) return;
     if (!sent) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.couldNotRetractUnsent)),
+        SnackBar(content: Text(context.l10n.cannotRetractUnsentMessage)),
       );
       return;
     }
@@ -2202,7 +2231,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(controller.text),
-            child: Text(l10n.sendFiles),
+            child: Text(l10n.sendAction),
           ),
         ],
       ),
@@ -2389,7 +2418,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   }
 
   void _showUnsentNotice() {
-    _showNotice(context.l10n.messageNotSentSnack);
+    _showNotice(context.l10n.messageNotSent);
   }
 
   /// Puts a draft back after a send that never reached the DB.
@@ -2417,7 +2446,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       SnackBar(
         content: Text(
           count == null
-              ? l10n.couldNotLoadHistory
+              ? l10n.historyLoadFailed
               : l10n.loadedArchivedMessages(count),
         ),
       ),
@@ -2437,6 +2466,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
         ? null
         : ref.watch(contactPresenceProvider(widget.chatJid)).value;
     final messages = ref.watch(messagesProvider(widget.chatJid));
+    final activities = _showRoomActivity
+        ? ref.watch(roomActivityProvider(widget.chatJid)).valueOrNull
+        : null;
     final history = _showCallHistory
         ? ref.watch(callHistoryProvider(widget.chatJid)).valueOrNull
         : null;
@@ -2718,6 +2750,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                   data: (list) {
                                     final visible = _visibleMessages(list);
                                     if (visible.isEmpty &&
+                                        (activities == null ||
+                                            activities.isEmpty) &&
                                         (history == null || history.isEmpty)) {
                                       final focus = _activeFocusAnchor;
                                       if (!_didInitialScroll && focus != null) {
@@ -2748,6 +2782,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                       child: ChatMessageList(
                                         chatKey: widget.chatJid,
                                         history: history ?? const [],
+                                        activities: activities ?? const [],
                                         messages: visible,
                                         quickReaction: _quickReactions.first,
                                         onSwipeReply: _startReply,
@@ -3031,6 +3066,13 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                     focusNode: _focus,
                                     onChanged: _vm.onInputChanged,
                                     onSend: _send,
+                                    onSchedule:
+                                        _replyingTo == null &&
+                                            ui.mucPmNick == null &&
+                                            !(_threadsEnabled &&
+                                                _currentThreadId.isNotEmpty)
+                                        ? _schedule
+                                        : null,
                                     onAttach: () =>
                                         unawaited(_showAttachMenu()),
                                     onVoice: _sendVoice,
@@ -3160,7 +3202,7 @@ class _ChatNoticeBanner extends StatelessWidget {
             IconButton(
               onPressed: onDismiss,
               icon: const Icon(Icons.close, size: 18),
-              tooltip: l10n.dismiss,
+              tooltip: l10n.close,
               color: tg.textSecondary,
             ),
           ],
@@ -3257,7 +3299,7 @@ class _LocationInputDialogState extends State<_LocationInputDialog> {
           onPressed: () => Navigator.pop(context),
           child: Text(l10n.cancel),
         ),
-        FilledButton(onPressed: _submit, child: Text(l10n.sendFiles)),
+        FilledButton(onPressed: _submit, child: Text(l10n.sendAction)),
       ],
     );
   }

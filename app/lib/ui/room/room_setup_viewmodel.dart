@@ -82,9 +82,12 @@ class RoomSetupViewModel {
 String describeCreateError(AppLocalizations l10n, String? code) {
   return switch (code) {
     'no_account' => l10n.noAccountReady,
-    'no_muc_service' => l10n.createGroupNoMucService,
-    'invalid_jid' => l10n.createGroupInvalidJid,
+    'no_muc_service' => l10n.noMucService,
+    'invalid_jid' => l10n.invalidRoomAddress,
     'no_nick' => l10n.nicknameRequired,
-    _ => l10n.createGroupFailed(code ?? ''),
+    _ =>
+      code == null || code.isEmpty
+          ? l10n.createRoomFailed
+          : l10n.createRoomFailedWithError(code),
   };
 }

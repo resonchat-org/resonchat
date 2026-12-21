@@ -194,7 +194,7 @@ String protectionSentence(
   final l10n = context.l10n;
   final resolution = resolveTrack(requested: track, capabilities: caps);
   if (!resolution.canSend) {
-    return l10n.choseTrackBlocked(
+    return l10n.selectedTrackBlocked(
       track.localizedDescription(l10n),
       resolution.blocked!.localizedConsequence(l10n),
     );
@@ -219,7 +219,7 @@ Future<void> loadChatHistory(BuildContext context, String chatJid) async {
     SnackBar(
       content: Text(
         count == null
-            ? l10n.couldNotLoadHistory
+            ? l10n.historyLoadFailed
             : l10n.loadedArchivedMessages(count),
       ),
     ),

@@ -308,9 +308,7 @@ class _AppearancePickerState extends State<AppearancePicker> {
     if (!mounted) return;
     setState(() => _customBytes = null);
     _update(ChatAppearance(wallpaper: Wallpaper.none, bubble: _current.bubble));
-    messenger.showSnackBar(
-      SnackBar(content: Text(l10n.deleteBackgroundSuccess)),
-    );
+    messenger.showSnackBar(SnackBar(content: Text(l10n.backgroundRemoved)));
   }
 
   Future<void> _reset() async {

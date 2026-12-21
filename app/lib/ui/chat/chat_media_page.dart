@@ -46,9 +46,9 @@ class ChatMediaPage extends ConsumerWidget {
             unselectedLabelColor: onBar.withValues(alpha: 0.7),
             indicatorColor: onBar,
             tabs: [
-              Tab(text: l10n.mediaTab),
-              Tab(text: l10n.filesTab),
-              Tab(text: l10n.linksTab),
+              Tab(text: l10n.media),
+              Tab(text: l10n.files),
+              Tab(text: l10n.links),
             ],
           ),
         ),

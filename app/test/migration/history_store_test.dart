@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
+import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/migration/history_format.dart';
 import 'package:resonchat/migration/history_store.dart';
 import 'package:resonchat/persistence/database.dart';
@@ -34,11 +35,18 @@ void main() {
         chatJid: const Value('bob@example.org'),
         sender: const Value('me'),
         stanzaId: const Value('stanza-1'),
+        roomStanzaId: const Value('room-1'),
+        readBy: const Value('["alice"]'),
+        forwardFromJid: const Value('source@example.org'),
+        forwardAuthor: const Value('Alice'),
+        forwardBody: const Value('forwarded text'),
+        forwardOriginId: const Value('original'),
+        forwardStamp: Value(DateTime(2025, 12, 31)),
         body: const Value('hello encrypted world'),
         timestamp: Value(DateTime(2026, 1, 2, 10)),
         incoming: const Value(false),
         encMode: const Value('OM'),
-        sendStatus: const Value(3),
+        sendStatus: const Value(MessageSendStatus.unsend),
       ),
     );
     await db.insertMessageRow(
@@ -46,6 +54,9 @@ void main() {
         chatJid: const Value('bob@example.org'),
         sender: const Value('bob@example.org'),
         stanzaId: const Value('stanza-2'),
+        retracted: const Value(true),
+        retractedBy: const Value('moderator'),
+        retractedReason: const Value('duplicate'),
         body: const Value('reply'),
         timestamp: Value(DateTime(2026, 1, 2, 10, 1)),
         incoming: const Value(true),
@@ -102,6 +113,34 @@ void main() {
     expect(archive.manifest.newest, DateTime(2026, 1, 2, 10, 1).toUtc());
   });
 
+  test('same-second room messages keep distinct server IDs across repeated imports', () async {
+    const chat = 'room@example.org';
+    await source.upsertChat(chat, isGroup: true);
+    await (source.update(source.chats)..where((c) => c.jid.equals(chat))).write(
+      const ChatsCompanion(notifyExcept: Value('["alice"]')),
+    );
+    for (final roomId in ['one', 'two']) {
+      await source.insertMessageRow(
+        MessagesCompanion(
+          chatJid: const Value(chat),
+          sender: const Value('alice'),
+          body: const Value('ok'),
+          incoming: const Value(true),
+          timestamp: Value(DateTime(2026)),
+          roomStanzaId: Value(roomId),
+        ),
+      );
+    }
+    final archive = await fixture();
+    await restoreHistoryInto(target, archive);
+    await restoreHistoryInto(target, archive);
+    expect((await target.getChat(chat))!.notifyExcept, '["alice"]');
+    expect(
+      (await target.watchMessages(chat).first).map((m) => m.roomStanzaId),
+      ['one', 'two'],
+    );
+  });
+
   test('restore round-trips into a fresh database exactly once', () async {
     await seed(source);
     final archive = await fixture();
@@ -114,6 +153,16 @@ void main() {
     final messages = await target.watchMessages('bob@example.org').first;
     expect(messages, hasLength(2));
     expect(messages.first.body, 'hello encrypted world');
+    expect(messages.first.roomStanzaId, 'room-1');
+    expect(messages.first.sendStatus, MessageSendStatus.sendFailed);
+    expect(messages.first.readBy, '["alice"]');
+    expect(messages.first.forwardFromJid, 'source@example.org');
+    expect(messages.first.forwardAuthor, 'Alice');
+    expect(messages.first.forwardBody, 'forwarded text');
+    expect(messages.first.forwardOriginId, 'original');
+    expect(messages.first.forwardStamp, DateTime(2025, 12, 31));
+    expect(messages.last.retractedBy, 'moderator');
+    expect(messages.last.retractedReason, 'duplicate');
     expect(messages.first.timestamp, DateTime(2026, 1, 2, 10));
     expect(await target.metaValue('draft:bob@example.org'), 'unfinished draft');
     expect(await target.metaValue('omemo_sealed_key'), isNull);

@@ -22,7 +22,7 @@ Future<({Uint8List bytes, String name})?> pickAvatar(
   }
   if (context.mounted) {
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.couldNotOpenFile)));
+        .showSnackBar(SnackBar(content: Text(context.l10n.fileOpenFailed)));
   }
   return null;
 }

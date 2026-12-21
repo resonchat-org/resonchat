@@ -19,7 +19,7 @@ Future<void> openRegistrationLink(BuildContext context, Uri uri) async {
   } catch (_) {}
   if (context.mounted) {
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.couldNotOpenLink)));
+        .showSnackBar(SnackBar(content: Text(context.l10n.linkOpenFailed)));
   }
 }
 

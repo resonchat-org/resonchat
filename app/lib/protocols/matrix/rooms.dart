@@ -7,6 +7,26 @@ import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 
+/// m.direct is a local label. A lazy-loaded roster alone cannot prove
+/// that a room still contains just the original two participants.
+bool isMatrixDirectPeer(mx.Room room, String peer) {
+  if (room.membership != mx.Membership.join ||
+      room.isSpace ||
+      room.directChatMatrixID != peer ||
+      room.summary.mJoinedMemberCount != 2 ||
+      room.summary.mInvitedMemberCount != 0) {
+    return false;
+  }
+  final membership = room.getState(mx.EventTypes.RoomMember, peer);
+  if (membership != null && membership.content['membership'] != 'join') {
+    return false;
+  }
+  final self = room.client.userID;
+  return room
+      .getParticipants([mx.Membership.join, mx.Membership.invite])
+      .every((user) => user.id == self || user.id == peer);
+}
+
 /// SDK-generated room names need the same locale as the inbox.
 class _RoomLabels extends mx.MatrixDefaultLocalizations {
   const _RoomLabels(this.l10n);
@@ -17,10 +37,10 @@ class _RoomLabels extends mx.MatrixDefaultLocalizations {
   @override
   String get unknownUser => l10n.matrixUnknownUser;
   @override
-  String groupWith(String displayname) => l10n.matrixGroupWith(displayname);
+  String groupWith(String displayname) => l10n.matrixRoomWith(displayname);
   @override
   String invitedBy(String senderName) =>
-      l10n.groupInvitationSubtitle(senderName);
+      l10n.roomInvitationSubtitle(senderName);
   @override
   String wasDirectChatDisplayName(String oldDisplayName) =>
       l10n.matrixFormerChat(oldDisplayName);

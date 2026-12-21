@@ -1,0 +1,35 @@
+name: Stage and upload release package
+description: Give a single build output its release filename and upload it for the release job
+
+inputs:
+  name:
+    description: Artifact name
+    required: true
+  source:
+    description: File path or glob matching one build output
+    required: true
+  suffix:
+    description: Filename suffix after the release tag
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Stage package
+      shell: bash
+      env:
+        SOURCE: ${{ inputs.source }}
+        SUFFIX: ${{ inputs.suffix }}
+      run: |
+        mkdir -p dist
+        # Expand the source glob without splitting paths containing spaces.
+        IFS=''
+        files=( $SOURCE )
+        test "${#files[@]}" -eq 1
+        cp -- "${files[0]}" "dist/resonchat-${TAG:?}-$SUFFIX"
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.name }}
+        path: dist/resonchat-*-${{ inputs.suffix }}
+        if-no-files-found: error

@@ -35,7 +35,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.fingerprintCopied)));
+        .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
   }
 
   @override
@@ -79,7 +79,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 4, 24, 6),
               child: Text(
-                l10n.omemo2Fingerprint,
+                l10n.omemoFingerprint(l10n.pqOmemoName),
                 style: context.appText.caption,
               ),
             ),
@@ -97,7 +97,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 4, 24, 6),
               child: Text(
-                l10n.omemoLegacyFingerprint,
+                l10n.omemoFingerprint(l10n.legacyOmemoName),
                 style: context.appText.caption,
               ),
             ),
@@ -131,7 +131,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
               child: Text(
-                l10n.couldNotLoadPeerFingerprints,
+                l10n.peerFingerprintsLoadFailed,
                 style: TextStyle(color: tg.danger),
               ),
             )

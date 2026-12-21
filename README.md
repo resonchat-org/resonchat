@@ -90,6 +90,7 @@ cd resonchat
 ```bash
 cd app
 flutter pub get
+python3 tool/generate_emoji.py  # Python 3.9+ (use python on Windows)
 dart run build_runner build   # generates drift: database.g.dart, …
 flutter run                   # with a device or emulator attached
 ```

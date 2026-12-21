@@ -14,6 +14,7 @@ import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart' as mx;
 import 'package:vodozemac/vodozemac.dart' as crypto;
 
+import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/visibility.dart';
 import 'package:resonchat/domain/messaging/auto_reply.dart';
@@ -372,7 +373,7 @@ void main() {
       expect(jsonEncode(server.encrypted), isNot(contains(text)));
 
       // A live DM triggers an encrypted notice, independently of push rules.
-      const peer = '@peer:example.org';
+      const peer = '@alice:example.com';
       session.client.accountData['m.direct'] = mx.BasicEvent(
         type: 'm.direct',
         content: {
@@ -417,6 +418,40 @@ void main() {
       );
       expect(automatic.messageType, mx.MessageTypes.Notice);
       expect(automatic.text, 'away');
+
+      // Unlike live replies, scheduled text remains a regular Matrix message.
+      await db.setChatAutoTranslate(chatJid: room.id, lang: null);
+      var now = DateTime.utc(2026, 1, 2);
+      final box = Outbox(session, db, now: () => now);
+      try {
+        server.encrypted = null;
+        final due = now.add(const Duration(hours: 1));
+        await box.scheduleText(room.id, 'scheduled', due, english);
+        now = due.add(const Duration(minutes: 10));
+        await box.schedule.refresh();
+        final task = (await box.schedule.watch().first).single;
+        expect(task.needsConfirmation, isTrue);
+        expect(server.encrypted, isNull);
+        room.summary.mJoinedMemberCount = 3;
+        expect(await box.schedule.confirm(task), isFalse);
+        expect(server.encrypted, isNull);
+        room.summary.mJoinedMemberCount = 2;
+        expect(await box.schedule.confirm(task), isTrue);
+        final scheduled = await session.client.encryption!.decryptRoomEvent(
+          mx.Event(
+            content: server.encrypted!,
+            type: mx.EventTypes.Encrypted,
+            eventId: const mx.EventId(r'$scheduled'),
+            senderId: session.client.userID!,
+            originServerTs: DateTime.now(),
+            room: room,
+          ),
+        );
+        expect(scheduled.messageType, mx.MessageTypes.Text);
+        expect(scheduled.text, 'scheduled');
+      } finally {
+        box.close();
+      }
     } finally {
       await session.dispose();
     }

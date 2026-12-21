@@ -114,7 +114,7 @@ class _RegisterPageState extends State<RegisterPage> {
         ..addAll(names)
         ..shuffle();
     } catch (_) {
-      if (mounted) _error = context.l10n.fetchProvidersListFailed;
+      if (mounted) _error = context.l10n.refreshProvidersFailed;
     } finally {
       if (mounted) setState(() => _fetching = false);
     }
@@ -222,7 +222,7 @@ class _RegisterPageState extends State<RegisterPage> {
         busy: _busy,
         addAccountMode: widget.addAccountMode,
         label: _fetching
-            ? l10n.fetchingProvidersList
+            ? l10n.refreshingProviders
             : _registering
             ? l10n.registering
             : l10n.createAccount,
@@ -261,7 +261,7 @@ class _RegisterPageState extends State<RegisterPage> {
                   ? (_matrix ? l10n.matrixInvalidId : l10n.invalidJid)
                   : null,
               suffixIcon: PopupMenuButton<String>(
-                tooltip: l10n.chooseYourServer,
+                tooltip: l10n.serverProvider,
                 icon: const Icon(Icons.arrow_drop_down),
                 onSelected: (domain) {
                   if (domain.isEmpty) {
@@ -274,7 +274,7 @@ class _RegisterPageState extends State<RegisterPage> {
                   if (!_matrix)
                     PopupMenuItem(
                       value: '',
-                      child: Text(l10n.fetchProvidersList),
+                      child: Text(l10n.refreshProviders),
                     ),
                   for (final domain in _providers)
                     PopupMenuItem(value: domain, child: Text(domain)),
@@ -310,7 +310,7 @@ class _RegisterPageState extends State<RegisterPage> {
           AccountPasswordField(
             controller: _confirm,
             label: l10n.confirmPassword,
-            error: mismatch ? l10n.registrationPasswordMismatch : null,
+            error: mismatch ? l10n.passwordMismatch : null,
             onSubmitted: (_) {
               if (valid) _register();
             },

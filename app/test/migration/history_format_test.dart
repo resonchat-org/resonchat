@@ -336,7 +336,7 @@ void main() {
       expect(archive.createdAt, _createdAt);
       expect(archive.appVersion, '0.0.1+1');
       expect(archive.schemaVersion, 1);
-      expect(archive.formatVersion, 0);
+      expect(archive.formatVersion, kHistoryFormatVersion);
       expect(archive.rowsOf(HistoryTable.chats).length, 1);
 
       final chat = archive.cell(HistoryTable.chats, 0, 'jid');
@@ -619,6 +619,7 @@ HistoryRow _chatRow(String jid, {int unread = 0}) => {
   'pinned': false.cell,
   'muted': false.cell,
   'always_notify': false.cell,
+  'notify_except': '[]'.cell,
   'archived': false.cell,
   'unread_count': unread.cell,
   'unread_mentions': 0.cell,
@@ -641,21 +642,30 @@ HistoryRow _messageRow(
   'chat_jid': chatJid.cell,
   'sender': 'juliet@example.org'.cell,
   'stanza_id': stanzaId.cell,
+  'room_stanza_id': ''.cell,
   'body': body.cell,
   'timestamp': at.cell,
   'enc_mode': 'standard'.cell,
   'incoming': incoming.cell,
+  'read_by': '[]'.cell,
   'send_status': 7.cell,
   'markable': false.cell,
   'is_carbon': false.cell,
   'delivery_error': ''.cell,
   'retracted': (retractedAt != null).cell,
   'retracted_at': retractedAt.cellOrNull,
+  'retracted_by': ''.cell,
+  'retracted_reason': ''.cell,
   'reply_to': ''.cell,
   'reply_body': ''.cell,
   'reply_author': ''.cell,
   'thread_id': ''.cell,
   'thread_parent': ''.cell,
+  'forward_from_jid': ''.cell,
+  'forward_author': ''.cell,
+  'forward_body': ''.cell,
+  'forward_origin_id': ''.cell,
+  'forward_stamp': null,
   'edited_at': null,
   'media_url': ''.cell,
   'media_mime': ''.cell,
@@ -744,6 +754,7 @@ Map<String, Object?> _chatJson(String jid) => {
   'pinned': false,
   'muted': false,
   'always_notify': false,
+  'notify_except': '[]',
   'archived': false,
   'unread_count': 0,
   'unread_mentions': 0,

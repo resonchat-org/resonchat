@@ -99,7 +99,7 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
         );
       }
       if (!session.blocks.contains(id)) {
-        yield action(l10n.matrixVerifyIdentity, () async {
+        yield action(l10n.verifyIdentity, () async {
           final request = await model.verify(id);
           if (mounted) await showMatrixVerification(context, session, request);
         });
@@ -121,7 +121,7 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
       };
       if (room.canChangeJoinRules && rules.containsKey(room.joinRules)) {
         yield ListTile(
-          title: Text(l10n.roomConfAccess),
+          title: Text(l10n.roomSettingsAccess),
           trailing: DropdownButton<mx.JoinRules>(
             value: room.joinRules,
             items: [

@@ -19,7 +19,13 @@ import 'package:resonchat/translate/outgoing_text.dart';
 import 'package:resonchat/translate/translation_service.dart';
 
 class MatrixMessaging implements MessagingService {
-  MatrixMessaging(this.session, this.id, {this.transactionId});
+  MatrixMessaging(
+    this.session,
+    this.id, {
+    this.transactionId,
+    this.autoReply = false,
+  });
+  final bool autoReply;
   final String? transactionId;
 
   Future<bool> hasLocalEcho(String token) async {
@@ -94,12 +100,14 @@ class MatrixMessaging implements MessagingService {
       if (reply != null && target == null) {
         return ChatSendResult(failureReason: l10n.unknownReason);
       }
-      final prepared = await translationService.prepareOutgoingText(
-        session.store.db,
-        id,
-        text,
-        l10n,
-      );
+      final prepared = autoReply
+          ? OutgoingText(text)
+          : await translationService.prepareOutgoingText(
+              session.store.db,
+              id,
+              text,
+              l10n,
+            );
       if (prepared.failure case final reason?) {
         return ChatSendResult(failureReason: reason);
       }
@@ -110,10 +118,14 @@ class MatrixMessaging implements MessagingService {
       final sent = await room.sendTextEvent(
         prepared.text,
         txid: token,
+        // Notices are excluded from inbound reply matching to prevent loops.
+        msgtype: autoReply ? mx.MessageTypes.Notice : mx.MessageTypes.Text,
         inReplyTo: target,
         threadRootEventId: threadId.isEmpty ? null : mx.EventId(threadId),
         threadLastEventId: threadId.isEmpty
             ? null
+            : autoReply
+            ? mx.EventId(threadParent)
             : session.timeline(id).lastThreadEvent(threadId),
         parseCommands: false,
         parseMarkdown: false,

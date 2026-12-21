@@ -130,6 +130,7 @@ class ChatInputBar extends ConsumerStatefulWidget {
     required this.focusNode,
     required this.onChanged,
     required this.onSend,
+    this.onSchedule,
     required this.onAttach,
     this.onPaste,
     required this.onVoice,
@@ -142,6 +143,7 @@ class ChatInputBar extends ConsumerStatefulWidget {
   final FocusNode focusNode;
   final ValueChanged<String> onChanged;
   final VoidCallback onSend;
+  final VoidCallback? onSchedule;
   final VoidCallback onAttach;
   final VoidCallback? onPaste;
   final Future<void> Function(VoiceClip clip) onVoice;
@@ -678,6 +680,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
               label: semanticLabel,
               child: InkWell(
                 onTap: onTap,
+                onLongPress: widget.onSchedule,
                 customBorder: const CircleBorder(),
                 splashColor: Colors.white24,
                 highlightColor: Colors.white10,

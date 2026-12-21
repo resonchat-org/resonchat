@@ -276,7 +276,7 @@ class _PhotoEditorState extends State<PhotoEditor> {
         ),
         FilledButton(
           onPressed: busy ? null : () => apply(send: true),
-          child: Text(l.sendFiles),
+          child: Text(l.sendAction),
         ),
       ],
     );

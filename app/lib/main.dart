@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:dynamic_color/dynamic_color.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
@@ -32,6 +31,7 @@ import 'package:resonchat/ui/accent_theme.dart';
 import 'package:resonchat/ui/accounts/manage_accounts_page.dart';
 import 'package:resonchat/ui/calls/call_ui.dart';
 import 'package:resonchat/ui/chat/chat_page.dart';
+import 'package:resonchat/ui/chat/emoji_data.dart';
 import 'package:resonchat/ui/chat/map_prefs.dart';
 import 'package:resonchat/ui/contacts/xmpp/contact_profile_page.dart';
 import 'package:resonchat/ui/disguise/disguise_2048_page.dart';
@@ -43,6 +43,7 @@ import 'package:resonchat/ui/home/shell_overlay.dart';
 import 'package:resonchat/ui/login/login_page.dart';
 import 'package:resonchat/ui/room/xmpp/room_profile_page.dart';
 import 'package:resonchat/ui/security/xmpp/security_page.dart';
+import 'package:resonchat/ui/settings/automation_page.dart';
 import 'package:resonchat/ui/settings/settings_page.dart';
 import 'package:resonchat/ui/text_scale.dart';
 
@@ -53,6 +54,10 @@ final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 final shellChrome = ShellChrome();
 
 void main() {
+  LicenseRegistry.addLicense(() async* {
+    yield const LicenseEntryWithLineBreaks(['Unicode Emoji'], unicodeLicense);
+    yield const LicenseEntryWithLineBreaks(['Kaomojikan'], kaomojiLicense);
+  });
   WidgetsFlutterBinding.ensureInitialized();
   unawaited(mediaStore.cleanViewerFiles().catchError((Object _) {}));
 
@@ -259,13 +264,8 @@ class _StartupShell extends StatelessWidget {
       theme: ThemeData(),
       darkTheme: ThemeData(brightness: Brightness.dark),
       themeMode: ThemeMode.system,
-      supportedLocales: supportedAppLocales,
-      localizationsDelegates: const [
-        AppLocalizations.delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
       home: child,
     );
   }
@@ -389,23 +389,10 @@ class _AppState extends ConsumerState<App> {
           ),
           themeMode: themeMode,
           locale: localeOverride,
-          supportedLocales: supportedAppLocales,
-          localizationsDelegates: const [
-            AppLocalizations.delegate,
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          localeResolutionCallback: (device, supported) {
-            if (localeOverride != null) return localeOverride;
-            if (device == null) return const Locale('en');
-            for (final locale in supported) {
-              if (locale.languageCode == device.languageCode) {
-                return locale;
-              }
-            }
-            return const Locale('en');
-          },
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localeResolutionCallback: (device, _) =>
+              localeOverride ?? resolveAppLocale(device),
           navigatorObservers: [shellChrome],
           builder: (context, child) {
             final media = MediaQuery.maybeOf(context);
@@ -426,7 +413,14 @@ class _AppState extends ConsumerState<App> {
                     navigatorKey: appNavigatorKey,
                     child: scaled,
                   );
-                  final body = ShellOverlay(child: CallLayer(child: frame));
+                  final body = ShellOverlay(
+                    child: CallLayer(
+                      child: ScheduleReminder(
+                        navigatorKey: appNavigatorKey,
+                        child: frame,
+                      ),
+                    ),
+                  );
                   if (!AppLock.instance.needsDisguise) return body;
                   // Keep navigator mounted under the disguise so unlock
                   // restores the previous route tree.

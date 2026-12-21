@@ -88,6 +88,24 @@ void main() {
     expect(await db.findByStanzaId('bob@example.org', ''), isNull);
   });
 
+  test('an empty protocol ID cannot mutate unrelated outgoing rows', () async {
+    const chat = 'bob@example.org';
+    await db.upsertChat(chat);
+    await db.insertMessageRow(
+      const MessagesCompanion(
+        chatJid: Value(chat),
+        sender: Value('me'),
+        body: Value('local'),
+        incoming: Value(false),
+        sendStatus: Value(MessageSendStatus.send),
+      ),
+    );
+    expect(await db.markDelivered(chat, ''), 0);
+    expect(await db.updateOutgoingBody(chat, '', 'other'), 0);
+    expect(await db.deleteOutgoingByStanzaId(chat, ''), 0);
+    expect((await db.watchMessages(chat).first).single.body, 'local');
+  });
+
   test('markDelivered only touches our own outgoing messages', () async {
     await db.upsertChat('bob@example.org');
     await db.insertMessageRow(
@@ -221,7 +239,7 @@ void main() {
         );
       }
 
-      await outgoing('early', 10);
+      await outgoing('room-marked', 10); // Collides with the next room ID.
       await outgoing('marked', 20);
       await outgoing('later', 20);
       await Future.wait([

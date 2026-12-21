@@ -59,7 +59,7 @@ class _MatrixDirectoryState extends ConsumerState<MatrixDirectory> {
     final failed = state.hasError;
     final next = state.valueOrNull?.next;
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.publicRooms)),
+      appBar: AppBar(title: Text(l10n.publicDirectory)),
       body: Column(
         children: [
           Padding(

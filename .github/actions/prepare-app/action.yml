@@ -1,0 +1,84 @@
+name: Prepare Flutter app
+description: Install Flutter, optionally prepare native builds, and generate app sources
+
+inputs:
+  rust-cache-key:
+    description: Cache partition for the PQ OMEMO build. Leave empty for Flutter only.
+    default: ''
+  rust-args:
+    description: Space-separated target arguments for scripts/setup_rust.sh
+    default: ''
+  ubuntu-packages:
+    description: Extra packages to install alongside protoc on hosted Ubuntu runners
+    default: ''
+  linux-container:
+    description: Use the release container with preinstalled dependencies and a shared Flutter SDK
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - uses: subosito/flutter-action@v2
+      with:
+        channel: stable
+        cache: true
+
+    # The cached SDK can have a different owner inside the release container.
+    - name: Trust the Flutter SDK in the Linux container
+      if: inputs.linux-container == 'true'
+      shell: bash
+      run: |
+        git config --global --add safe.directory "${FLUTTER_ROOT:?}"
+        git -C "$FLUTTER_ROOT" rev-parse --verify HEAD
+
+    - name: Install protoc and Ubuntu build dependencies
+      if: runner.os == 'Linux' && inputs.linux-container != 'true' && inputs.rust-cache-key != ''
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.ubuntu-packages }}
+      run: |
+        read -r -a packages <<< "$PACKAGES"
+        sudo apt-get update
+        sudo apt-get install -y protobuf-compiler "${packages[@]}"
+
+    - uses: taiki-e/install-action@v2
+      if: contains(inputs.rust-args, '--web')
+      with:
+        tool: wasm-pack@0.15.0
+
+    - name: Set up Rust for PQ OMEMO
+      if: inputs.rust-cache-key != ''
+      shell: bash
+      env:
+        RUST_ARGS: ${{ inputs.rust-args }}
+      run: |
+        read -r -a args <<< "$RUST_ARGS"
+        ./scripts/setup_rust.sh "${args[@]}"
+
+    - uses: Swatinem/rust-cache@v2
+      if: inputs.rust-cache-key != ''
+      with:
+        workspaces: vendor/pq-omemo-2/dart/rust -> target
+        key: ${{ inputs.rust-cache-key }}
+
+    - name: Resolve app dependencies
+      shell: bash
+      working-directory: app
+      run: flutter pub get
+
+    - name: Cache verified emoji sources
+      uses: actions/cache@v4
+      with:
+        path: app/.dart_tool/emoji
+        key: emoji-${{ runner.os }}-${{ hashFiles('app/tool/generate_emoji.py') }}
+
+    - name: Generate emoji catalogue and Drift code
+      shell: bash
+      working-directory: app
+      run: |
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          python tool/generate_emoji.py
+        else
+          python3 tool/generate_emoji.py
+        fi
+        dart run build_runner build

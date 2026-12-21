@@ -90,7 +90,7 @@ class _ChatPinnedStatusBannerState
                 ),
                 const SizedBox(width: 4),
                 Tooltip(
-                  message: l10n.dismiss,
+                  message: l10n.close,
                   child: InkWell(
                     onTap: () => setState(() => _dismissal.dismiss(status)),
                     borderRadius: BorderRadius.circular(12),

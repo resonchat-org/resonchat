@@ -8,23 +8,95 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui/accounts/xmpp/account_profile_page.dart';
 import 'package:resonchat/ui/home/adaptive_window.dart';
 import 'package:resonchat/ui/home/shell_chrome.dart';
 import 'package:resonchat/ui/home/shell_overlay.dart';
+import 'package:resonchat/ui/settings/automation_page.dart';
 import 'package:resonchat/ui/settings/migration_section.dart';
 import 'package:resonchat/ui/settings/settings_page.dart';
 
 class _Xmpp extends Fake implements XmppSession {
   @override
   final db = AppDatabase(NativeDatabase.memory());
+  @override
+  final account = const StoredAccount(
+    id: 'test',
+    config: XmppConfig('a@example.org', '', null),
+  );
+  @override
+  late final outbox = Outbox(this, db);
 }
 
 void main() {
+  testWidgets(
+    'review opens the scheduled tab and cancelling keeps the reminder',
+    (tester) async {
+      final session = _Xmpp();
+      final prefs = PrefsDatabase(NativeDatabase.memory());
+      addTearDown(prefs.close);
+      addTearDown(session.db.close);
+      addTearDown(session.outbox.close);
+      await session.db.setMetaValue(
+        'scheduled:b@example.org',
+        '[{"id":"id1","text":"private text","at":1}]',
+      );
+      await session.outbox.schedule.refresh();
+      final nav = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            activeSessionsProvider.overrideWithValue([session]),
+            prefsDatabaseProvider.overrideWithValue(prefs),
+          ],
+          child: MaterialApp(
+            navigatorKey: nav,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            builder: (_, child) =>
+                ScheduleReminder(navigatorKey: nav, child: child!),
+            home: const Scaffold(body: Text('home')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final l = tester.element(find.text('home')).l10n;
+      expect(find.text('private text'), findsNothing);
+      await tester.tap(find.text(l.viewAction));
+      await tester.pumpAndSettle();
+      expect(find.text('private text'), findsOneWidget);
+      await tester.tap(find.text('private text'));
+      await tester.pumpAndSettle();
+      expect(find.text(l.scheduleOnce), findsOneWidget);
+      await tester.tap(find.text(l.scheduleOnce));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.scheduleMonthly).last);
+      await tester.pumpAndSettle();
+      expect(find.textContaining(l.scheduleIndependent), findsOneWidget);
+      await tester.tap(find.text(l.cancel));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.scheduleSendNow));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.cancel));
+      await tester.pumpAndSettle();
+      expect(find.text('private text'), findsOneWidget);
+      nav.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(find.text(l.scheduleReview(1)), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      // Drift releases the last watched query on the next timer turn.
+      await tester.pump(Duration.zero);
+    },
+  );
+
   testWidgets(
     'settings adapt in place and only show the selected section in the window',
     (tester) async {
@@ -76,6 +148,16 @@ void main() {
       await tester.tap(find.text(l.messages));
       await tester.pumpAndSettle();
       expect(find.text('1 GB'), findsOneWidget);
+      await tester.ensureVisible(find.text(l.automatedSending));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.automatedSending));
+      await tester.pumpAndSettle();
+      expect(find.text(l.autoReplyEnabled), findsOneWidget);
+      await tester.tap(find.text(l.scheduledMessages));
+      await tester.pumpAndSettle();
+      expect(find.text(l.noScheduledMessages), findsOneWidget);
+      nav.currentState!.pop();
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text(l.cacheLimit));
       await tester.pumpAndSettle();
       await tester.tap(find.text(l.cacheLimit));

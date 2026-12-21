@@ -233,6 +233,7 @@ const Map<HistoryTable, HistoryTableSpec> kHistoryTables = {
     HistoryColumn('pinned', HistoryColumnKind.flag),
     HistoryColumn('muted', HistoryColumnKind.flag),
     HistoryColumn('always_notify', HistoryColumnKind.flag),
+    HistoryColumn('notify_except', HistoryColumnKind.text),
     HistoryColumn('archived', HistoryColumnKind.flag),
     HistoryColumn('unread_count', HistoryColumnKind.integer),
     HistoryColumn('unread_mentions', HistoryColumnKind.integer),
@@ -252,21 +253,30 @@ const Map<HistoryTable, HistoryTableSpec> kHistoryTables = {
     HistoryColumn('chat_jid', HistoryColumnKind.text),
     HistoryColumn('sender', HistoryColumnKind.text),
     HistoryColumn('stanza_id', HistoryColumnKind.text),
+    HistoryColumn('room_stanza_id', HistoryColumnKind.text),
     HistoryColumn('body', HistoryColumnKind.text),
     HistoryColumn('timestamp', HistoryColumnKind.stamp),
     HistoryColumn('enc_mode', HistoryColumnKind.text),
     HistoryColumn('incoming', HistoryColumnKind.flag),
+    HistoryColumn('read_by', HistoryColumnKind.text),
     HistoryColumn('send_status', HistoryColumnKind.integer),
     HistoryColumn('markable', HistoryColumnKind.flag),
     HistoryColumn('is_carbon', HistoryColumnKind.flag),
     HistoryColumn('delivery_error', HistoryColumnKind.text),
     HistoryColumn('retracted', HistoryColumnKind.flag),
     HistoryColumn('retracted_at', HistoryColumnKind.stamp, nullable: true),
+    HistoryColumn('retracted_by', HistoryColumnKind.text),
+    HistoryColumn('retracted_reason', HistoryColumnKind.text),
     HistoryColumn('reply_to', HistoryColumnKind.text),
     HistoryColumn('reply_body', HistoryColumnKind.text),
     HistoryColumn('reply_author', HistoryColumnKind.text),
     HistoryColumn('thread_id', HistoryColumnKind.text),
     HistoryColumn('thread_parent', HistoryColumnKind.text),
+    HistoryColumn('forward_from_jid', HistoryColumnKind.text),
+    HistoryColumn('forward_author', HistoryColumnKind.text),
+    HistoryColumn('forward_body', HistoryColumnKind.text),
+    HistoryColumn('forward_origin_id', HistoryColumnKind.text),
+    HistoryColumn('forward_stamp', HistoryColumnKind.stamp, nullable: true),
     HistoryColumn('edited_at', HistoryColumnKind.stamp, nullable: true),
     HistoryColumn('media_url', HistoryColumnKind.text),
     HistoryColumn('media_mime', HistoryColumnKind.text),
@@ -779,7 +789,7 @@ final class HistoryArchive {
 const String kHistoryMagic = 'resonchat.backup';
 
 /// The format version this build writes and reads.
-const int kHistoryFormatVersion = 0;
+const int kHistoryFormatVersion = 1;
 
 // The version is checked before the contents and never guessed at: a file this
 // build reads as v1 when it was written as v2 restores with data missing, and

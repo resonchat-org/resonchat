@@ -50,6 +50,7 @@ for arg in "$@"; do
   esac
 done
 
+python3 tool/generate_emoji.py
 echo "==> Drift and vodozemac web assets"
 "$TOOL/prepare_web_assets.sh" "${PREPARE_ARGS[@]+"${PREPARE_ARGS[@]}"}"
 

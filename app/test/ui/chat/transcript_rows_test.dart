@@ -7,6 +7,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
+import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/call_history.dart';
 import 'package:resonchat/persistence/database.dart';
@@ -47,6 +48,53 @@ void main() {
       .watchMessages('peer@example.org')
       .first
       .then((rows) => rows.map(mapXmppMessage).toList());
+
+  test(
+    'room events share the transcript without changing unread anchors',
+    () async {
+      await seed('m', 3);
+      final entries = [
+        RoomActivity(RoomActivityKind.joined, at(1)),
+        RoomActivity(RoomActivityKind.left, at(1440)),
+      ];
+      final rows = buildTranscriptRows(
+        await messages(),
+        activities: entries,
+        history: [
+          CallHistoryEntry(id: 'c', date: at(2), incoming: true, video: false),
+        ],
+        readAt: at(0),
+        unreadCount: 1,
+      );
+      expect(rows[1].activity, entries.first);
+      expect(rows[2].call?.id, 'c');
+      expect(unreadDividerIndexIn(rows), 3);
+      expect(focusRowIndexIn(rows, 'm'), 4);
+      expect(rows[5].kind, TranscriptRowKind.date);
+      expect(rows.last.activity, entries.last);
+      expect(buildTranscriptRows([], activities: entries).length, 4);
+    },
+  );
+
+  test(
+    'room activity is bounded, expires and clears even without messages',
+    () async {
+      const room = 'room@example.org';
+      for (var i = 0; i < 101; i++) {
+        await db.recordRoomActivity(
+          room,
+          RoomActivity(RoomActivityKind.joined, at(i), name: 'nick$i'),
+        );
+      }
+      final events = await db.watchRoomActivity(room).first;
+      expect(events, hasLength(100));
+      expect(events.first.name, 'nick1');
+      await db.expireMessagesOlderThan(at(100));
+      expect((await db.watchRoomActivity(room).first).single.name, 'nick100');
+      await db.clearChatMessages(room);
+      expect(await db.watchRoomActivity(room).first, isEmpty);
+    },
+  );
 
   test(
     'call rows share dates and indices with focus and unread jumps',

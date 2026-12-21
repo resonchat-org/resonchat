@@ -109,8 +109,8 @@ AutoReplyRule? matchAutoReply(AutoReplyConfig config, String body) {
   return null;
 }
 
-/// One instance per account session. Adapters supply live direct messages and
-/// send through their own transport so encryption and delivery state are preserved.
+/// One instance per account outbox. Protocol adapters admit only live direct
+/// messages. Matching replies go through the same sender as scheduled text.
 class AutoReplyEngine {
   AutoReplyEngine(this._load);
 

@@ -251,12 +251,12 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     );
     final labels = [
       l10n.filterAny,
-      l10n.filterText,
-      l10n.filterPhoto,
-      l10n.filterAudio,
-      l10n.filterVideo,
-      l10n.filterFile,
-      l10n.filterLink,
+      l10n.text,
+      l10n.images,
+      l10n.audio,
+      l10n.videos,
+      l10n.files,
+      l10n.links,
     ];
     final datesLabel = MaterialLocalizations.of(context).formatCompactDate;
     return Scaffold(

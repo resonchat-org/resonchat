@@ -32,6 +32,7 @@ Flutter 工程在 `app/`。四个 Dart 路径依赖和品牌工具的来源见 [
 # 应用侧（在 app/ 下）
 cd app
 flutter pub get
+python3 tool/generate_emoji.py  # Python 3.9+，Windows 下可用 python
 dart run build_runner build          # 生成 drift 代码（database.g.dart）
 dart format --output=none --set-exit-if-changed lib test integration_test tool
 dart analyze lib test integration_test tool
@@ -123,6 +124,11 @@ done
 )
 ```
 
+CI 和 CD 共用 [prepare-app](.github/actions/prepare-app/action.yml) 安装 Flutter、生成源码。
+传入 `rust-cache-key` 后还会准备 Rust 工具链和缓存。Web 构建和校验共用
+[build-web](.github/actions/build-web/action.yml)。单文件发布包由
+[upload-package](.github/actions/upload-package/action.yml) 统一命名并上传，Linux 各格式独立校验后一起上传。
+
 ### 发布（CD）
 
 GitHub 上 **Publish a release**（或 `gh release create vX.Y.Z`）会触发
@@ -151,9 +157,9 @@ Web（`--wasm`）tar.gz，并挂到该 Release 的 Assets。iOS 不打：未签�
 
 ### opencode 自动化
 
-仓库接了三个 opencode 工作流（认证走 OpenCode GitHub App + OIDC，模型由
-runner 内本地 `commandcode-proxy` 经 `opencode.json` 的 `ccproxy` provider 提供；
-均要求触发者是组织成员）：
+三个入口共用 [run-opencode.yml](.github/workflows/run-opencode.yml)。
+工作流先校验触发者的组织成员身份，再检出代码，通过 OpenCode GitHub App 和 OIDC 认证。
+模型由 runner 内的 `commandcode-proxy` 经 `opencode.json` 的 `ccproxy` provider 提供。
 
 | 工作流 | 触发 | 作用 |
 |---|---|---|

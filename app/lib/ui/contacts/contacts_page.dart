@@ -570,7 +570,7 @@ class _SearchResults extends ConsumerWidget {
           ),
       ],
       if (groupHits.isNotEmpty) ...[
-        SearchSectionHeader(title: l10n.groups, count: groupHits.length),
+        SearchSectionHeader(title: l10n.rooms, count: groupHits.length),
         ...visibleSlice(
           groupHits,
           expanded: groupsExpanded,

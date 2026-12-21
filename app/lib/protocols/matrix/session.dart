@@ -9,6 +9,7 @@ import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart' as mx;
 import 'package:synchronized/synchronized.dart';
 
+import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
@@ -92,6 +93,9 @@ class MatrixProtocol implements Protocol {
 }
 
 class MatrixSession implements AccountSession {
+  @override
+  late final outbox = Outbox(this, store.db);
+
   @override
   late final MatrixCalls calls;
   MatrixSession(
@@ -435,6 +439,7 @@ class MatrixSession implements AccountSession {
 
   @override
   Future<void> dispose() async {
+    outbox.close();
     closed = true;
     await calls.dispose();
     for (final request in _requests) {

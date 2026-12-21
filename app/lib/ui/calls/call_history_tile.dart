@@ -50,7 +50,7 @@ class CallHistoryTile extends ConsumerWidget {
     final duration = entry.duration;
     final title = duration == null
         ? callOutcome(l, entry.reason, incoming)
-        : '${entry.video ? l.callVideo : l.callStart} · ${formatCallDuration(duration)}';
+        : '${entry.video ? l.callVideo : l.callVoice} · ${formatCallDuration(duration)}';
     final time =
         '${MaterialLocalizations.of(context).formatShortDate(date)} ${TimeOfDay.fromDateTime(date).format(context)}';
     final avatar = Icon(

@@ -82,7 +82,7 @@ class _GroupsBookmarksPageState extends ConsumerState<GroupsBookmarksPage>
     final bookmarks = ref.watch(bookmarksProvider);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.groups)),
+      appBar: AppBar(title: Text(l10n.rooms)),
       body: AccountFilterOverlay(
         controller: _accountPanel,
         slide: _accountSlide,
@@ -114,7 +114,7 @@ class _GroupsBookmarksPageState extends ConsumerState<GroupsBookmarksPage>
                   if (filtered.isEmpty) {
                     return Center(
                       child: Text(
-                        l10n.groupBookmarksEmpty,
+                        l10n.roomBookmarksEmpty,
                         style: TextStyle(color: tg.textSecondary),
                       ),
                     );

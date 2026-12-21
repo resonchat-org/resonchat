@@ -43,7 +43,7 @@ class CallEntry {
     if (group) return active ? l.callGroupJoin : l.callGroupStart;
     if (active) return l.callJoin;
     if (callback) return l.callBack;
-    return _service.supportsVideo ? l.callOptions : l.callStart;
+    return _service.supportsVideo ? l.callOptions : l.callVoice;
   }
 
   Future<void> dial(
@@ -70,7 +70,7 @@ class CallEntry {
                     ),
                   ListTile(
                     leading: const Icon(Icons.call),
-                    title: Text(active ? l.callJoinAudio : l.callStart),
+                    title: Text(active ? l.callJoinAudio : l.callVoice),
                     onTap: () => Navigator.pop(sheet, false),
                   ),
                   if (_service.supportsVideo)

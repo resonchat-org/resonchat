@@ -51,6 +51,7 @@ Matrix 设备验证和密钥恢复是两个操作。换机后分别检查设备�
 
 ```sh
 flutter pub get
+python3 tool/generate_emoji.py  # Python 3.9+，Windows 下可用 python
 dart run build_runner build
 dart analyze
 flutter test --no-pub

@@ -39,6 +39,8 @@ void main() {
         ),
       ]),
     );
+    await db.setMetaValue('roomXmembers:other', 'unrelated');
+    await db.setMetaValue('ROOM_MEMBERS:upper', 'unrelated');
     final blobs = await db.roomMemberBlobs();
     expect(blobs.keys, ['room@muc.example']);
     expect(decodeRoomMembers(blobs[room]!).single.realJid, 'alice@example.com');

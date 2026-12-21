@@ -48,7 +48,12 @@ void main() {
       addTearDown(() => temp.delete(recursive: true));
       final cache = MediaStore(supportDirectory: () async => temp);
       final db = database();
-      for (final expected in [1, 0]) {
+      for (final attempt in [0, 1, if (version == '2') 2]) {
+        if (attempt == 2) {
+          final previous = await db.select(db.messages).getSingle();
+          await cache.deletePath(previous.localPath);
+        }
+        final expected = attempt == 0 ? 1 : 0;
         final input = await MigrationInput.open(
           Stream.value(base64Decode(vectors[version])),
           version == '5' ? '03' * 32 : password,

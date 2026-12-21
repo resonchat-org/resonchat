@@ -65,7 +65,7 @@ class _RoomConfigPageState extends ConsumerState<RoomConfigPage> {
       if (form == null) {
         setState(() {
           _loading = false;
-          _error = context.l10n.roomConfigurationLoadFailed;
+          _error = context.l10n.roomSettingsLoadFailed;
         });
         return;
       }
@@ -85,7 +85,7 @@ class _RoomConfigPageState extends ConsumerState<RoomConfigPage> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = context.l10n.roomConfigurationLoadFailed;
+        _error = context.l10n.roomSettingsLoadFailed;
       });
     }
   }
@@ -112,7 +112,7 @@ class _RoomConfigPageState extends ConsumerState<RoomConfigPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          ok ? l10n.roomConfigurationSaved : l10n.roomConfigurationSaveFailed,
+          ok ? l10n.roomSettingsSaved : l10n.roomSettingsSaveFailed,
         ),
       ),
     );
@@ -132,7 +132,7 @@ class _RoomConfigPageState extends ConsumerState<RoomConfigPage> {
     final onBar =
         Theme.of(context).appBarTheme.foregroundColor ?? scheme.onPrimary;
     final title = _title == null || _title!.isEmpty
-        ? l10n.roomConfiguration
+        ? l10n.roomSettings
         : translateRoomConfigLabel(l10n, _title);
 
     return Scaffold(
@@ -315,7 +315,7 @@ class _FieldTile extends StatelessWidget {
               value: field.options.any((o) => o.value == current)
                   ? current
                   : null,
-              hint: Text(l10n.roomConfNone),
+              hint: Text(l10n.roomSettingsNone),
               items: [
                 for (final opt in field.options)
                   DropdownMenuItem(

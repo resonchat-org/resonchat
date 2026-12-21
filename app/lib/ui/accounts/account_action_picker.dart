@@ -75,8 +75,8 @@ class AccountActionPicker extends StatelessWidget {
         initialValue: value,
         isExpanded: true,
         decoration: InputDecoration(
-          labelText: l10n.actionAccount,
-          helperText: l10n.actionAccountHint,
+          labelText: l10n.account,
+          helperText: l10n.accountPickerHint,
         ),
         items: [
           for (final a in list)

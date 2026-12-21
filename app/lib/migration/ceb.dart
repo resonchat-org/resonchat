@@ -5,9 +5,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:drift/drift.dart' show Variable;
-
+import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/migration/codec.dart';
+import 'package:resonchat/migration/history_store.dart';
 import 'package:resonchat/persistence/database.dart';
 
 /// Only consume account-scoped history. Foreign key stores and passwords
@@ -18,6 +18,7 @@ Future<int> importCeb(
   StreamIterator<Object> rows,
   Future<String> Function(Stream<Uint8List>) save,
   Future<void> Function(String) discard,
+  bool Function(String?) hasFile,
 ) async {
   final chats = <String, String>{};
   final files = <String, String>{};
@@ -28,41 +29,33 @@ Future<int> importCeb(
     final jid = chats[v['conversationUuid']];
     if (jid == null) throw const FormatException();
     final status = int.parse('${v['status']}');
-    final incoming = status == 0;
+    final incoming = status == MessageSendStatus.received;
     final stamp = int.parse('${v['timeSent']}') ~/ 1000;
-    final id = v['remoteMsgId'] ?? v['uuid'] as String;
-    final body = v['body'] ?? '';
+    final id = (v['remoteMsgId'] ?? v['uuid']) as String;
+    final roomId = v['serverMsgId'] as String? ?? '';
+    final body = v['body'] as String? ?? '';
     final path = v['relativeFilePath'] as String?;
-    final sender = incoming ? v['counterpart'] ?? jid : 'me';
-    final values = [jid, id, sender, stamp];
-    final existing = await db
-        .customSelect(
-          'SELECT id,local_path FROM messages WHERE chat_jid=? AND stanza_id=? AND sender=? AND timestamp=? LIMIT 1',
-          variables: [
-            Variable(jid),
-            Variable(id as String),
-            Variable(sender as String),
-            Variable(stamp),
-          ],
-        )
-        .getSingleOrNull();
-    if (existing != null && existing.read<String>('local_path').isNotEmpty) {
-      return;
-    }
+    final sender = incoming ? v['counterpart'] as String? ?? jid : 'me';
+    final existing = await matchImportedMessage(
+      db,
+      chat: jid,
+      sender: sender,
+      stanzaId: id,
+      roomId: roomId,
+      timestamp: DateTime.fromMillisecondsSinceEpoch(stamp * 1000),
+      body: body,
+    );
+    if (hasFile(existing?.localPath)) return;
     var local = '';
     if (path != null && files.containsKey(path)) {
       local = files[path]!;
       used.add(path);
     }
-    if (path != null && local.isEmpty && existing != null) {
-      (pending[path] ??= []).add(existing.read<int>('id'));
-    }
     if (existing != null) {
       if (local.isNotEmpty) {
-        await db.customStatement(
-          'UPDATE messages SET local_path=? WHERE id=?',
-          [local, existing.read<int>('id')],
-        );
+        await db.setMessageLocalPath(existing.id, local);
+      } else if (path != null) {
+        (pending[path] ??= []).add(existing.id);
       }
       return;
     }
@@ -70,11 +63,14 @@ Future<int> importCeb(
       'INSERT INTO messages (chat_jid,stanza_id,sender,timestamp,room_stanza_id,body,incoming,send_status,enc_mode,local_path,media_name,media_url) '
       'VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
       [
-        ...values,
-        v['serverMsgId'] ?? '',
+        jid,
+        id,
+        sender,
+        stamp,
+        roomId,
         body,
         incoming ? 1 : 0,
-        const [1, 5].contains(status) ? 3 : status,
+        importedSendStatus(status),
         switch ('${v['encryption']}') {
           '5' => 'OM',
           '8' => 'O2',
@@ -82,7 +78,7 @@ Future<int> importCeb(
         },
         local,
         path?.split('/').last ?? '',
-        path != null && body is String && body.startsWith('https://')
+        path != null && body.startsWith('https://')
             ? body.split('|').first
             : '',
       ],
@@ -149,10 +145,7 @@ Future<int> importCeb(
       } else {
         files[path] = local;
         for (final id in pending.remove(path) ?? const <int>[]) {
-          await db.customStatement(
-            'UPDATE messages SET local_path=? WHERE id=?',
-            [local, id],
-          );
+          await db.setMessageLocalPath(id, local);
           used.add(path);
         }
       }

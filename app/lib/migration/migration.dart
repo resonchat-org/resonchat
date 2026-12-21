@@ -441,10 +441,11 @@ class MigrationInput {
     }
 
     // A path can outlive its file, particularly across browser sessions.
+    bool hasFile(String? path) =>
+        path != null && path.isNotEmpty && cache.existsSync(path);
+
     Future<String?> restoreFile(String? existing) async {
-      if (existing == null || existing.isEmpty || !cache.existsSync(existing)) {
-        return save();
-      }
+      if (!hasFile(existing)) return save();
       await _attachment().drain<void>();
       return null;
     }
@@ -457,7 +458,7 @@ class MigrationInput {
           return importCeb(db, header, _records, save, (path) async {
             await cache.deletePath(path);
             written.remove(path);
-          });
+          }, hasFile);
         }
         final store = DriftMatrixStore(db);
         if (identity && matrix) {

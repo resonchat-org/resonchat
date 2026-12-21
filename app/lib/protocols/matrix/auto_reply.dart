@@ -6,23 +6,13 @@ import 'dart:async';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/account/account.dart';
-import 'package:resonchat/domain/messaging/auto_reply.dart';
-import 'package:resonchat/persistence/auto_reply.dart';
-import 'package:resonchat/protocols/matrix/encryption/megolm.dart';
+import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
-
-bool _directPeer(mx.Room room, String sender) =>
-    room.membership == mx.Membership.join &&
-    !room.isSpace &&
-    room.directChatMatrixID == sender &&
-    (room.summary.mJoinedMemberCount ?? room.getParticipants().length) <= 2 &&
-    (room.summary.mInvitedMemberCount ?? 0) == 0;
 
 class MatrixAutoReply {
   MatrixAutoReply(this.session);
   final MatrixSession session;
-  final _engine = AutoReplyEngine(loadAutoReply);
   final _pending = <(String, String)>{};
 
   // The first sync after startup or reconnect precedes the connected status.
@@ -33,7 +23,7 @@ class MatrixAutoReply {
       !event.redacted &&
       event.senderId != session.account.userId &&
       !session.blocks.contains(event.senderId) &&
-      _directPeer(event.room, event.senderId);
+      isMatrixDirectPeer(event.room, event.senderId);
 
   void onTimeline(mx.Event event) {
     if (event.type != mx.EventTypes.Message &&
@@ -64,33 +54,15 @@ class MatrixAutoReply {
         event.text.isEmpty) {
       return;
     }
-    final sender = event.senderId;
     final id = event.room.id;
     unawaited(
-      _engine.handle(
+      session.outbox.onMessage(
         conversationId: id,
         eventId: event.eventId,
         body: matrixBody(event),
-        send: (reply) async {
-          if (session.closed ||
-              session.status != ConnectionStatus.connected ||
-              session.blocks.contains(sender)) {
-            return;
-          }
-          final room = session.room(id);
-          if (room == null || !_directPeer(room, sender)) return;
-          // A notice identifies automated replies and prevents bot-to-bot loops.
-          requireEncryptionIfNeeded(room);
-          final thread = matrixThreadRoot(event);
-          await room.sendTextEvent(
-            reply,
-            msgtype: mx.MessageTypes.Notice,
-            parseCommands: false,
-            parseMarkdown: false,
-            threadRootEventId: thread == null ? null : mx.EventId(thread),
-            threadLastEventId: thread == null ? null : event.eventId,
-          );
-        },
+        directPeer: event.senderId,
+        thread: matrixThreadRoot(event) ?? '',
+        parent: event.eventId,
       ),
     );
   }

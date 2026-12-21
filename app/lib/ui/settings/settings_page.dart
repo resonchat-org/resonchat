@@ -9,7 +9,6 @@ import 'package:flutter/material.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:resonchat/domain/messaging/auto_reply.dart';
 import 'package:resonchat/domain/notifications/quiet_hours.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/locale_controller.dart';
@@ -40,8 +39,7 @@ import 'package:resonchat/ui/chat/thread_prefs.dart';
 import 'package:resonchat/ui/expressive.dart';
 import 'package:resonchat/ui/security/xmpp/track_presentation.dart';
 import 'package:resonchat/ui/settings/app_lock_pin_sheet.dart';
-import 'package:resonchat/ui/settings/auto_reply_page.dart';
-import 'package:resonchat/ui/settings/auto_reply_viewmodel.dart';
+import 'package:resonchat/ui/settings/automation_page.dart';
 import 'package:resonchat/ui/settings/developer_section.dart';
 import 'package:resonchat/ui/settings/migration_section.dart';
 import 'package:resonchat/ui/settings/privacy_controls.dart';
@@ -214,7 +212,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 title: Text(switch (mode) {
                   ThemeMode.light => l10n.themeModeLight,
                   ThemeMode.dark => l10n.themeModeDark,
-                  ThemeMode.system => l10n.themeModeSystem,
+                  ThemeMode.system => l10n.systemDefault,
                 }),
                 trailing: current == mode
                     ? Icon(Icons.check, color: context.appColors.accent)
@@ -450,8 +448,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final tg = context.appColors;
     final l10n = context.l10n;
     final deletion = ref.watch(settingsViewModelProvider);
-    final autoReply =
-        ref.watch(autoReplyProvider).valueOrNull ?? AutoReplyConfig.empty;
     final hasXmpp = ref.watch(
       accountHubProvider.select((hub) => hub.xmppSessions.isNotEmpty),
     );
@@ -492,7 +488,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   final label = switch (mode) {
                     ThemeMode.light => l10n.themeModeLight,
                     ThemeMode.dark => l10n.themeModeDark,
-                    ThemeMode.system => l10n.themeModeSystem,
+                    ThemeMode.system => l10n.systemDefault,
                   };
                   return ListTile(
                     leading: const Icon(Icons.brightness_6_outlined),
@@ -704,8 +700,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 if (ref.watch(showThreadFeatureProvider))
                   SwitchListTile(
                     secondary: const Icon(Icons.alt_route),
-                    title: Text(l10n.followThreadInChannel),
-                    subtitle: Text(l10n.followThreadInChannelSummary),
+                    title: Text(l10n.followThreadInRoom),
+                    subtitle: Text(l10n.followThreadInRoomSummary),
                     value: ref.watch(followThreadInChannelProvider),
                     onChanged: (v) => unawaited(
                       ref
@@ -744,20 +740,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ),
               ListTile(
                 leading: const Icon(Icons.quickreply_outlined),
-                title: Text(l10n.autoReply),
-                subtitle: Text(
-                  autoReply.enabled
-                      ? l10n.autoReplyRuleCount(autoReply.rules.length)
-                      : l10n.off,
-                ),
+                title: Text(l10n.automatedSending),
+                subtitle: Text(l10n.automationSummary),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () async {
-                  await Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const AutoReplyPage(),
-                    ),
-                  );
-                },
+                onTap: () => openAutomation(Navigator.of(context)),
               ),
             ],
           ),
@@ -874,7 +860,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   String _languageLabel(AppLocalizations l10n, Locale? override) {
-    if (override == null) return l10n.languageSystem;
+    if (override == null) return l10n.systemDefault;
     if (override.languageCode == 'zh') return l10n.languageChineseSimplified;
     return l10n.languageEnglish;
   }
@@ -885,14 +871,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   ) => switch (value) {
     AutomaticMessageDeletion.untilClosed =>
       l10n.automaticMessageDeletionUntilClosed,
-    AutomaticMessageDeletion.oneDay => l10n.durationOneDay,
+    AutomaticMessageDeletion.oneDay => l10n.durationDays(1),
     AutomaticMessageDeletion.oneWeek => l10n.durationOneWeek,
-    AutomaticMessageDeletion.oneMonth => l10n.durationOneMonth,
-    AutomaticMessageDeletion.threeMonths =>
-      l10n.automaticMessageDeletionThreeMonths,
-    AutomaticMessageDeletion.sixMonths => l10n.durationSixMonths,
+    AutomaticMessageDeletion.oneMonth => l10n.durationMonths(1),
+    AutomaticMessageDeletion.threeMonths => l10n.durationMonths(3),
+    AutomaticMessageDeletion.sixMonths => l10n.durationMonths(6),
     AutomaticMessageDeletion.oneYear => l10n.durationOneYear,
-    AutomaticMessageDeletion.never => l10n.automaticMessageDeletionNever,
+    AutomaticMessageDeletion.never => l10n.never,
   };
 
   Future<void> _pickChannelDiscoveryMethod() async {
@@ -935,21 +920,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   String _historySyncLabel(AppLocalizations l10n, HistorySyncSetting setting) {
     return switch (setting.mode) {
       HistorySyncMode.off => l10n.historySyncOff,
-      HistorySyncMode.count => l10n.historySyncMessages(setting.count),
+      HistorySyncMode.count => l10n.messageCount(setting.count),
       HistorySyncMode.days => _historySyncDaysLabel(l10n, setting.days),
     };
   }
 
   String _historySyncDaysLabel(AppLocalizations l10n, int days) {
     return switch (days) {
-      1 => l10n.durationOneDay,
-      2 => l10n.historySyncTwoDays,
       7 => l10n.durationOneWeek,
-      30 => l10n.durationOneMonth,
-      90 => l10n.historySyncOneQuarter,
-      180 => l10n.durationSixMonths,
+      30 || 90 || 180 => l10n.durationMonths(days ~/ 30),
       365 => l10n.durationOneYear,
-      _ => l10n.durationOneWeek,
+      _ => l10n.durationDays(days),
     };
   }
 
@@ -1000,7 +981,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         context: ctx,
                         options: HistorySyncSetting.countOptions,
                         value: draft.count,
-                        labelOf: l10n.historySyncMessages,
+                        labelOf: l10n.messageCount,
                         onChanged: (count) => setSheet(
                           () => draft = draft.copyWith(
                             mode: HistorySyncMode.count,
@@ -1284,14 +1265,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   String _previewLimitLabel(AppLocalizations l10n, int bytes) {
     return switch (bytes) {
-      0 => l10n.noAutomaticPreview,
+      0 => l10n.autoDownloadDisabled,
       262144 => '256 KiB',
       524288 => '512 KiB',
       1048576 => '1 MiB',
       5242880 => '5 MiB',
       10485760 => '10 MiB',
       26214400 => '25 MiB',
-      _ => l10n.noAutomaticPreview,
+      _ => l10n.autoDownloadDisabled,
     };
   }
 
@@ -1354,7 +1335,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              title: Text(l10n.languageSystem),
+              title: Text(l10n.systemDefault),
               trailing: current == null ? const Icon(Icons.check) : null,
               onTap: () => Navigator.pop(ctx, ''),
             ),

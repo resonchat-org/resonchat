@@ -140,8 +140,8 @@ class _PrivacyControlsState extends State<PrivacyControls> {
                       child: Text(switch (n) {
                         -1 => l.lockOnLaunch,
                         0 => l.lockNow,
-                        30 => '30 ${l.durationSeconds}',
-                        _ => '${n ~/ 60} ${l.durationMinutes}',
+                        < 60 => l.durationSeconds(n),
+                        _ => l.durationMinutes(n ~/ 60),
                       }),
                     ),
                 ],
@@ -177,11 +177,7 @@ class _PrivacyControlsState extends State<PrivacyControls> {
                 DropdownMenuItem(
                   value: mode,
                   child: Text(
-                    [
-                      l.requestReview,
-                      l.requestAllow,
-                      l.requestDeny,
-                    ][mode.index],
+                    [l.reviewFirst, l.allowAction, l.ignoreAction][mode.index],
                   ),
                 ),
             ],

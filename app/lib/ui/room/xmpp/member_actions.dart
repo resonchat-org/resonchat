@@ -151,14 +151,14 @@ Future<OccupantSheetAction?> showOccupantActionsSheet({
           if (canGrantVoice)
             ListTile(
               leading: const Icon(Icons.record_voice_over_outlined),
-              title: Text(l10n.grantVoice),
+              title: Text(l10n.grantSpeakingPermission),
               onTap: () =>
                   Navigator.pop(sheetContext, OccupantSheetAction.grantVoice),
             ),
           if (canRevokeVoice)
             ListTile(
               leading: const Icon(Icons.voice_over_off_outlined),
-              title: Text(l10n.revokeVoice),
+              title: Text(l10n.revokeSpeakingPermission),
               onTap: () =>
                   Navigator.pop(sheetContext, OccupantSheetAction.revokeVoice),
             ),
@@ -300,7 +300,11 @@ Future<bool> applyOccupantSheetAction({
       if (!context.mounted) return false;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(ok ? l10n.voiceChanged : l10n.voiceChangeFailed),
+          content: Text(
+            ok
+                ? l10n.speakingPermissionChanged
+                : l10n.speakingPermissionChangeFailed,
+          ),
         ),
       );
       return ok;

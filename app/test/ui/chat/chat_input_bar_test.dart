@@ -33,6 +33,7 @@ Widget wrap(Widget child) => MaterialApp(
 ChatInputBar bar({
   TextEditingController? controller,
   VoidCallback? onSend,
+  VoidCallback? onSchedule,
   VoidCallback? onAttach,
   VoidCallback? onStickers,
   bool attachEnabled = true,
@@ -42,6 +43,7 @@ ChatInputBar bar({
   focusNode: FocusNode(),
   onChanged: (_) {},
   onSend: onSend ?? () {},
+  onSchedule: onSchedule,
   onAttach: onAttach ?? () {},
   onVoice: (_) async {},
   onStickers: onStickers ?? () {},
@@ -199,6 +201,28 @@ void main() {
     expect(field.style!.fontSize, 18);
     expect(field.maxLines, 6);
     expect(field.minLines, 1);
+  });
+
+  testWidgets('holding send opens scheduling without sending the draft', (
+    tester,
+  ) async {
+    final actions = <String>[];
+    final controller = TextEditingController(text: 'later');
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      wrap(
+        bar(
+          controller: controller,
+          onSend: () => actions.add('send'),
+          onSchedule: () => actions.add('schedule'),
+        ),
+      ),
+    );
+    await tester.longPress(find.byIcon(Icons.send));
+    expect(actions, ['schedule']);
+    expect(controller.text, 'later');
+    await tester.tap(find.byIcon(Icons.send));
+    expect(actions, ['schedule', 'send']);
   });
 
   testWidgets('taps reach send, attach, and the sticker panel', (tester) async {

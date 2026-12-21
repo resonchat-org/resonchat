@@ -90,6 +90,7 @@ for f in "$DESKTOP_SRC" "$METAINFO_SRC" "$ICON_SRC" "$WRAPPER_SRC"; do
 done
 
 if [ "$SKIP_BUILD" -eq 0 ]; then
+  python3 tool/generate_emoji.py
   echo "==> flutter build linux --release (${FLUTTER_ARCH})"
   flutter config --enable-linux-desktop >/dev/null 2>&1 || true
   flutter build linux --release --target-platform "linux-${FLUTTER_ARCH}"

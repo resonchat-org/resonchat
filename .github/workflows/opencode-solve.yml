@@ -3,15 +3,6 @@
 # Triggered when an issue carries the `opencode` label (added at creation or
 # later). OpenCode investigates, changes code, validates with `dart analyze` and
 # `flutter test`, and opens a pull request that references the issue.
-#
-# Same auth model as ../../opencode.yml: the OpenCode GitHub App
-# (https://github.com/apps/opencode-agent) via OIDC, plus a runner-local
-# `commandcode-proxy` reached via the `ccproxy` provider in ../../opencode.json
-# (see those files for the CC_PROXY_KEY / MEMBERSHIP_TOKEN secrets and the
-# org-membership gate). The app must be installed on this organization.
-#
-# Because the app identity opens the PR, it DOES trigger CI (unlike a PR opened
-# with the repository GITHUB_TOKEN).
 
 name: opencode solve
 
@@ -31,93 +22,22 @@ jobs:
     # adding another label (e.g. `bug`) to an `opencode` issue emits a second
     # `labeled` event and fired the job twice.
     if: github.event.label.name == 'opencode'
-    runs-on: ubuntu-latest
-    # GitHub caps a single job at 360 minutes (6 hours). Use the whole window
-    # instead of cutting the agent off at 30 minutes: the run keeps its live
-    # OpenCode session, so the task continues automatically with full context.
-    timeout-minutes: 360
-    # The OpenCode App installation token performs the repo writes; this
-    # workflow only needs to mint the OIDC token for the exchange.
     permissions:
       id-token: write
       contents: read
-    steps:
-      - name: Require an organization member
-        id: member
-        env:
-          MEMBERSHIP_TOKEN: ${{ secrets.MEMBERSHIP_TOKEN }}
-        run: |
-          set -euo pipefail
-          code=$(curl -s -o /dev/null -w '%{http_code}' \
-            -H "Authorization: Bearer $MEMBERSHIP_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/orgs/resonchat-org/members/${{ github.actor }}")
-          if [ "$code" = "204" ]; then
-            echo "allowed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "allowed=false (org members lookup returned HTTP $code)"
-            echo "allowed=false" >> "$GITHUB_OUTPUT"
-          fi
+    uses: ./.github/workflows/run-opencode.yml
+    secrets:
+      MEMBERSHIP_TOKEN: ${{ secrets.MEMBERSHIP_TOKEN }}
+      CC_PROXY_KEY: ${{ secrets.CC_PROXY_KEY }}
+    with:
+      prepare-app: true
+      prompt: |
+        Implement a fix for this issue.
 
-      - uses: actions/checkout@v6
-        if: steps.member.outputs.allowed == 'true'
-        with:
-          submodules: recursive
-          persist-credentials: false
-
-      - uses: subosito/flutter-action@v2
-        if: steps.member.outputs.allowed == 'true'
-        with:
-          channel: stable
-          cache: true
-
-      - name: Resolve app dependencies
-        if: steps.member.outputs.allowed == 'true'
-        working-directory: app
-        run: flutter pub get
-
-      - name: Generate drift code
-        if: steps.member.outputs.allowed == 'true'
-        working-directory: app
-        run: dart run build_runner build
-
-      - name: Start commandcode-proxy
-        if: steps.member.outputs.allowed == 'true'
-        env:
-          # Pinned for reproducibility; bump deliberately.
-          CC_PROXY_COMMIT: 972828aff37f07c9cb12959bc6a1f4d44aaa005a
-          # The upstream config.json defaults to 3050; override so the proxy
-          # listens where the ccproxy provider in opencode.json points.
-          PORT: "3000"
-        run: |
-          set -euo pipefail
-          git clone --quiet https://github.com/MAXeaglet/commandcode-proxy /tmp/cc-proxy
-          git -C /tmp/cc-proxy checkout --quiet "$CC_PROXY_COMMIT"
-          nohup node /tmp/cc-proxy/proxy.mjs > /tmp/cc-proxy.log 2>&1 &
-          for _ in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:3000/health >/dev/null; then
-              echo "commandcode-proxy is up"
-              exit 0
-            fi
-            sleep 1
-          done
-          echo "commandcode-proxy failed to start"; cat /tmp/cc-proxy.log; exit 1
-
-      - name: Run OpenCode
-        if: steps.member.outputs.allowed == 'true'
-        uses: anomalyco/opencode/github@latest
-        env:
-          CC_PROXY_KEY: ${{ secrets.CC_PROXY_KEY }}
-        with:
-          model: ccproxy/deepseek/deepseek-v4.1-flash
-          share: false
-          prompt: |
-            Implement a fix for this issue.
-
-            - Find the root cause and make the minimal correct change.
-            - The workspace is already prepared. Validate before opening the PR:
-                cd app && dart analyze lib test
-                cd app && flutter test --no-pub
-            - Open a pull request and reference this issue in its body.
-            - If the issue is not actionable (a question, or it needs more
-              information), reply in a comment instead of opening a PR.
+        - Find the root cause and make the minimal correct change.
+        - The workspace is already prepared. Validate before opening the PR:
+            cd app && dart analyze lib test
+            cd app && flutter test --no-pub
+        - Open a pull request and reference this issue in its body.
+        - If the issue is not actionable (a question, or it needs more
+          information), reply in a comment instead of opening a PR.

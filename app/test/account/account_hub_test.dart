@@ -12,6 +12,7 @@ import 'package:matrix/matrix.dart' as mx;
 import 'package:moxxmpp/moxxmpp.dart' show ConferenceBookmark;
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/calls/calls.dart';
@@ -68,6 +69,9 @@ class _MatrixProtocol extends _TestProtocol {
 }
 
 class _Session implements AccountSession {
+  @override
+  late final outbox = Outbox(this, db);
+
   @override
   Future<void> setSharing(StatusSharing setting, bool enabled) async {}
   @override

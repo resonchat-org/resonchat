@@ -28,7 +28,7 @@ Future<void> openMatrixLink(
     final selected = await showDialog<MatrixSession>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: Text(l.matrixLinkAction),
+        title: Text(l.matrixLinkAccountHint),
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),

@@ -8,6 +8,7 @@ import 'package:moxxmpp/moxxmpp.dart' show PresenceShow;
 import 'package:omemo_pq/omemo_pq.dart' show OmemoPq;
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/visibility.dart';
@@ -46,6 +47,9 @@ import 'package:resonchat/protocols/xmpp/timeline.dart';
 
 /// Live session for one account.
 class XmppSession implements AccountSession {
+  @override
+  late final outbox = Outbox(this, db);
+
   @override
   late final XmppCalls calls;
   XmppSession({
@@ -165,6 +169,7 @@ class XmppSession implements AccountSession {
 
   @override
   Future<void> dispose() async {
+    outbox.close();
     await calls.dispose();
     owner._detach(this);
     for (final sub in subs) {

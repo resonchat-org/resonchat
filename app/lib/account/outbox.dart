@@ -7,15 +7,21 @@ import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:logging/logging.dart';
+import 'package:matrix/matrix.dart' as mx;
 import 'package:synchronized/synchronized.dart';
 
+import 'package:resonchat/account/message_schedule.dart';
 import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/domain/messaging/auto_reply.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/l10n/locale_controller.dart';
+import 'package:resonchat/persistence/auto_reply.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/matrix/messaging.dart';
+import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
@@ -24,7 +30,9 @@ import 'package:resonchat/protocols/xmpp/session.dart';
 /// The account database owns queued sends until the protocol has a local echo.
 /// Stable transaction ids also cover a crash during that hand-off.
 class Outbox {
-  Outbox(this.session, this.db);
+  Outbox(this.session, this.db, {DateTime Function()? now}) {
+    schedule = MessageSchedule(db, _send, _newId, now: now);
+  }
   final AccountSession session;
   final AppDatabase db;
   final _lock = Lock();
@@ -36,10 +44,20 @@ class Outbox {
         (s is! XmppSession || s.outboxReady);
   }
 
-  void close() => _closed = true;
+  late final MessageSchedule schedule;
+  final _replies = AutoReplyEngine(loadAutoReply);
+
+  void close() {
+    _closed = true;
+    schedule.close();
+  }
+
   void update() {
     final now = online;
-    if (now && !_online) unawaited(drain());
+    if (now && !_online) {
+      unawaited(drain());
+      unawaited(schedule.refresh());
+    }
     _online = now;
   }
 
@@ -61,6 +79,67 @@ class Outbox {
     return items.cast<Map<String, dynamic>>();
   }
 
+  // Live replies and timed messages use the same transport as queued text.
+  // Only ordinary offline sends enter the reconnect queue.
+  Future<void> onMessage({
+    required String conversationId,
+    required String? eventId,
+    required String body,
+    String thread = '',
+    String parent = '',
+    String? directPeer,
+  }) => _replies.handle(
+    conversationId: conversationId,
+    eventId: eventId,
+    body: body,
+    send: (text) async {
+      if (!online) return;
+      final entry = await _entry(
+        conversationId,
+        text,
+        (localeFromPref(await appPrefs.getString(prefLocaleKey)) ??
+                resolveAppLocale(PlatformDispatcher.instance.locale))
+            .languageCode,
+        thread: thread,
+        parent: parent,
+      );
+      entry['notice'] = true;
+      if (directPeer != null) entry['peer'] = directPeer;
+      await _send(conversationId, entry, null);
+    },
+  );
+
+  Future<bool> scheduleText(
+    String id,
+    String text,
+    DateTime at,
+    AppLocalizations l, {
+    ScheduledMessage? replacing,
+    ScheduleRepeat repeat = ScheduleRepeat.once,
+    ChatTrackConfirm? confirm,
+  }) async {
+    final entry = await _entry(id, text, l.localeName);
+    if (session is XmppSession &&
+        entry['track'] == Track.none.stored &&
+        !await db.plaintextAcknowledged(id)) {
+      if (confirm == null ||
+          !await confirm.confirmPlaintext(
+            contact: id,
+            alternative: Track.standard,
+          )) {
+        return false;
+      }
+      await db.acknowledgePlaintext(id);
+    }
+    final account = session;
+    if (account is MatrixSession) {
+      final peer = account.room(id)?.directChatMatrixID;
+      if (peer != null) entry['peer'] = peer;
+    }
+    await schedule.save(id, entry, at, replacing: replacing, repeat: repeat);
+    return true;
+  }
+
   Future<void> enqueue(
     String id,
     String text,
@@ -72,6 +151,45 @@ class Outbox {
     List<int>? bytes,
     String? mime,
   }) async {
+    final entry = await _entry(
+      id,
+      text,
+      l.localeName,
+      reply: reply,
+      thread: thread,
+      parent: parent,
+      pm: pm,
+    );
+    if (bytes != null) {
+      entry['file'] = true;
+      entry['mime'] = mime;
+    }
+    await db.transaction(() async {
+      if (bytes != null) {
+        await db.storeQueuedFile(id, entry['id'], Uint8List.fromList(bytes));
+      }
+      final entries = decode(await db.metaValue(key(id)))..add(entry);
+      await db.setMetaValue(key(id), jsonEncode(entries));
+    });
+    if (online) unawaited(drain());
+  }
+
+  String _newId() {
+    final s = session;
+    return s is XmppSession
+        ? s.xmpp.allocateStanzaId()
+        : (s as MatrixSession).client.generateUniqueTransactionId();
+  }
+
+  Future<Map<String, dynamic>> _entry(
+    String id,
+    String text,
+    String language, {
+    ChatReplyTarget? reply,
+    String thread = '',
+    String parent = '',
+    String? pm,
+  }) async {
     if (_closed) throw StateError('Outbox is closed');
     final s = session;
     final chat = await db.getChat(id);
@@ -81,30 +199,18 @@ class Outbox {
               ? Track.none
               : await db.trackOverride(id) ?? await appPrefs.globalTrack())
         : null;
-    final entry = <String, dynamic>{
-      'id': s is XmppSession
-          ? s.xmpp.allocateStanzaId()
-          : (s as MatrixSession).client.generateUniqueTransactionId(),
+    return <String, dynamic>{
+      'id': _newId(),
       'text': text,
-      'lang': l.localeName,
+      'lang': language,
       'thread': thread,
       'parent': parent,
       if (reply != null) 'reply': [reply.id, reply.author, reply.body],
-      if (bytes != null) 'file': true,
-      'mime': ?mime,
       if (track != null) 'track': track.stored,
       'group': group,
       'pm': ?pm,
       if (s is MatrixSession) 'encrypted': s.room(id)?.encrypted != false,
     };
-    await db.transaction(() async {
-      if (bytes != null) {
-        await db.storeQueuedFile(id, entry['id'], Uint8List.fromList(bytes));
-      }
-      final entries = decode(await db.metaValue(key(id)))..add(entry);
-      await db.setMetaValue(key(id), jsonEncode(entries));
-    });
-    if (online) unawaited(drain());
   }
 
   Future<void> remove(String id, String token) => db.transaction(() async {
@@ -155,6 +261,8 @@ class Outbox {
     Map<String, dynamic> item,
     ChatTrackConfirm? confirm,
   ) async {
+    if (!online) return false;
+    final notice = item['notice'] == true;
     final token = item['id'] as String;
     final s = session;
     final MessagingService service;
@@ -167,12 +275,20 @@ class Outbox {
       if (chat == null ||
           track == null ||
           chat.isGroup != item['group'] ||
+          (notice && chat.isGroup) ||
           s.xmpp.blockedJids.contains(id)) {
         return false;
       }
       if (chat.isGroup &&
           (!chat.mucPrivateNonAnonymous && track != Track.none ||
               chat.mucNick.isEmpty)) {
+        return false;
+      }
+      if (item['at'] != null &&
+          track == Track.none &&
+          (!chat.isGroup || chat.mucPrivateNonAnonymous) &&
+          (await db.trackOverride(id) ?? await appPrefs.globalTrack()) !=
+              Track.none) {
         return false;
       }
       if (track == Track.none &&
@@ -184,6 +300,7 @@ class Outbox {
         id,
         options: XmppSendOptions(
           originId: token,
+          autoReply: notice,
           pinnedTrack: track,
           isGroup: chat.isGroup,
           mucEncryptable: chat.mucPrivateNonAnonymous,
@@ -206,18 +323,30 @@ class Outbox {
     } else if (s is MatrixSession) {
       final room = s.room(id);
       if (room == null ||
+          room.membership != mx.Membership.join ||
+          room.isSpace ||
+          (notice && item['peer'] is! String) ||
+          (item['peer'] != null && !isMatrixDirectPeer(room, item['peer'])) ||
           (item['encrypted'] == true && !room.encrypted) ||
           s.blocks.contains(room.directChatMatrixID)) {
         return false;
       }
-      final matrix = MatrixMessaging(s, id, transactionId: token);
+      final matrix = MatrixMessaging(
+        s,
+        id,
+        transactionId: token,
+        autoReply: notice,
+      );
       if (await matrix.hasLocalEcho(token)) return true;
       service = matrix;
     } else {
       return false;
     }
     if (!online) return false;
-    final l = lookupAppLocalizations(Locale(item['lang']));
+    final l = lookupAppLocalizations(
+      localeFromPref(item['lang']) ??
+          resolveAppLocale(PlatformDispatcher.instance.locale),
+    );
     final text = item['text'] as String;
     final r = item['reply'] as List?;
     if (item['file'] == true) {

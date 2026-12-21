@@ -1,6 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 
 /// Stable local [id] survives server echo. Remote ids are only unique within
@@ -84,6 +85,7 @@ typedef HistoryPage = ({int count, bool complete, String? first});
 
 abstract interface class Timeline {
   Stream<List<ChatMessage>> watch();
+  Stream<List<RoomActivity>> watchRoomActivity();
   Stream<String?> watchPreview();
   Future<int?> loadHistory();
   Future<HistoryPage?> loadOlder({required DateTime end, String? beforeId});

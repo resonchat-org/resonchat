@@ -117,7 +117,7 @@ class _AddBanJidDialogState extends State<_AddBanJidDialog> {
             autofocus: true,
             decoration: InputDecoration(
               labelText: l10n.jid,
-              hintText: 'user@example.org',
+              hintText: l10n.jidHint,
               errorText: _error ?? (showError ? l10n.invalidJid : null),
             ),
             keyboardType: TextInputType.emailAddress,

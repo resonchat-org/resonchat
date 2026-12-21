@@ -71,6 +71,6 @@ Future<void> confirmRemoveAccount(
   if (!context.mounted) return;
   if (!ok) {
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(l10n.couldNotUnregisterAccount)));
+        .showSnackBar(SnackBar(content: Text(l10n.accountUnregisterFailed)));
   }
 }

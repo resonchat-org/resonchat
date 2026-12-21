@@ -58,8 +58,9 @@ class _CallSettingsState extends State<CallSettings> {
       calls.configure(enabled, relay);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(context.l10n.callSaveFailed)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.callSettingsSaveFailed)),
+        );
       }
     } finally {
       if (mounted) setState(() => saving = false);
@@ -75,7 +76,7 @@ class _CallSettingsState extends State<CallSettings> {
         children: [
           SwitchListTile(
             secondary: const Icon(Icons.phone_in_talk_outlined),
-            title: Text(l.voiceCalls),
+            title: Text(l.allowCalls),
             subtitle: Text(l.callPrivacy),
             value: calls.enabled,
             onChanged: saving ? null : (v) => save(v, calls.relay),

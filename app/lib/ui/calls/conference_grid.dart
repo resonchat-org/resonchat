@@ -84,7 +84,7 @@ class ConferenceGrid extends StatelessWidget {
                         const SizedBox(width: 4),
                         Flexible(
                           child: Text(
-                            person.local ? context.l10n.callMe : person.name,
+                            person.local ? context.l10n.callSelf : person.name,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(color: Colors.white),
                           ),

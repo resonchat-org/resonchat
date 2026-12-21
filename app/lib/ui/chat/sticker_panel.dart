@@ -12,30 +12,6 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui/chat/emoji_picker_panel.dart';
 import 'package:resonchat/ui/theme.dart';
 
-/// Kaomoji for the composer only — not offered as reactions.
-const List<String> kKaomoji = [
-  '(＾▽＾)',
-  '(｡♥‿♥｡)',
-  '(╯°□°)╯︵ ┻━┻',
-  '(づ｡◕‿‿◕｡)づ',
-  '¯\\_(ツ)_/¯',
-  '(；′⌒`)',
-  '(ノಠ益ಠ)ノ',
-  '(✿◠‿◠)',
-  '(｡•́︿•̀｡)',
-  '(￣▽￣)',
-  '(*^▽^*)',
-  '(๑•̀ㅂ•́)و✧',
-  '(´･ω･`)',
-  '(≧▽≦)',
-  '(T_T)',
-  '(￣ω￣)',
-  '╮(╯▽╰)╭',
-  '(｡･ω･｡)',
-  '(ง •_•)ง',
-  '(￣ヘ￣)',
-];
-
 enum _ComposerPane { emoji, kaomoji, custom }
 
 /// Three parallel tabs under the composer.
@@ -116,42 +92,13 @@ class _StickerPanelState extends State<StickerPanel> {
           Expanded(
             child: switch (_pane) {
               _ComposerPane.emoji => EmojiPickerPanel(onPick: widget.onInsert),
-              _ComposerPane.kaomoji => _kaomojiMatrix(context),
+              _ComposerPane.kaomoji => EmojiPickerPanel.kaomoji(
+                key: const ValueKey(_ComposerPane.kaomoji),
+                onPick: widget.onInsert,
+              ),
               _ComposerPane.custom => _custom(context),
             },
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _kaomojiMatrix(BuildContext context) {
-    final tg = context.appColors;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (final value in kKaomoji)
-            Material(
-              color: tg.barBackground,
-              borderRadius: BorderRadius.circular(10),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: () => widget.onInsert(value),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                  child: Text(
-                    value,
-                    style: TextStyle(fontSize: 15, color: tg.textPrimary),
-                  ),
-                ),
-              ),
-            ),
         ],
       ),
     );

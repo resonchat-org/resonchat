@@ -3,6 +3,7 @@
 
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
+import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/chat/group_read.dart';
@@ -54,6 +55,9 @@ class XmppTimeline implements Timeline {
   Stream<List<ChatMessage>> watch() => db
       .watchMessages(id)
       .map((rows) => List.unmodifiable(rows.map(mapXmppMessage)));
+  @override
+  Stream<List<RoomActivity>> watchRoomActivity() => db.watchRoomActivity(id);
+
   @override
   Stream<String?> watchPreview() => db.watchLastMessage(id);
   @override

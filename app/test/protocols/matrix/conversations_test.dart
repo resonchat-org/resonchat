@@ -9,10 +9,59 @@ import 'package:resonchat/domain/conversation/visibility.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
+import 'package:resonchat/protocols/matrix/rooms.dart';
 
 import 'session_fixture.dart';
 
 void main() {
+  test(
+    'a direct label alone cannot authorize a private send or call',
+    () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final session = createMatrixSession(
+        const StoredAccount(
+          id: 'm',
+          config: MatrixConfig('@alice:example.org'),
+        ),
+        db,
+        ConversationVisibility(),
+      );
+      addTearDown(session.dispose);
+      final room = session.client.rooms.single;
+      const peer = '@bob:example.org';
+      session.client.accountData['m.direct'] = mx.BasicEvent(
+        type: 'm.direct',
+        content: {
+          peer: [room.id],
+        },
+      );
+      expect(isMatrixDirectPeer(room, peer), isFalse);
+      room.summary
+        ..mJoinedMemberCount = 2
+        ..mInvitedMemberCount = 0;
+      expect(isMatrixDirectPeer(room, peer), isTrue);
+      expect(isMatrixDirectPeer(room, '@other:example.org'), isFalse);
+      room.summary.mInvitedMemberCount = 1;
+      expect(isMatrixDirectPeer(room, peer), isFalse);
+      room.summary.mInvitedMemberCount = 0;
+      // Inject the membership update before the next summary, as in a sync.
+      // ignore: invalid_use_of_internal_member
+      room.setState(
+        mx.Event(
+          room: room,
+          type: mx.EventTypes.RoomMember,
+          stateKey: '@other:example.org',
+          senderId: const mx.UserId('@other:example.org'),
+          content: {'membership': 'join'},
+          eventId: const mx.EventId(r'$join'),
+          originServerTs: DateTime.utc(2026),
+        ),
+      );
+      expect(isMatrixDirectPeer(room, peer), isFalse);
+    },
+  );
+
   test(
     'Matrix search matches the displayed edit at the original anchor',
     () async {

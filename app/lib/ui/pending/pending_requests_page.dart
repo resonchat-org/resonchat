@@ -109,14 +109,14 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
         knocks.isEmpty) {
       return ExpressiveEmptyState(
         icon: Icons.mark_email_unread_outlined,
-        title: l10n.nothingWaiting,
+        title: l10n.noPendingRequests,
       );
     }
     return ListView(
       padding: const EdgeInsets.only(top: 4, bottom: 28),
       children: [
         if (messages.isNotEmpty || direct.isNotEmpty) ...[
-          ExpressiveSectionLabel(l10n.requestInbox),
+          ExpressiveSectionLabel(l10n.messageRequests),
           for (final inv in direct) _RoomInviteRow(invite: inv),
           for (final row in messages)
             ListTile(
@@ -124,7 +124,7 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
               subtitle: StreamBuilder<String?>(
                 stream: row.session.db.watchLastMessage(row.chat.jid),
                 builder: (_, snapshot) => Text(
-                  '${row.session.account.label} · ${snapshot.data ?? l10n.requestInfo}',
+                  '${row.session.account.label} · ${snapshot.data ?? l10n.messageRequestHint}',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -196,7 +196,7 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
             ),
         ],
         if (incoming.isNotEmpty) ...[
-          ExpressiveSectionLabel(l10n.wantToSeeYou),
+          ExpressiveSectionLabel(l10n.incomingContactRequests),
           ExpressiveEntrance(
             child: ExpressiveGroup(
               dividers: true,
@@ -207,7 +207,7 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
           ),
         ],
         if (outgoing.isNotEmpty) ...[
-          ExpressiveSectionLabel(l10n.waitingForThem),
+          ExpressiveSectionLabel(l10n.outgoingContactRequests),
           ExpressiveGroup(
             dividers: true,
             children: [
@@ -219,7 +219,7 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
                     title: r.userId,
                   ),
                   title: Text(r.userId),
-                  subtitle: Text(l10n.theyHaveNotAnswered),
+                  subtitle: Text(l10n.contactRequestPending),
                   trailing: TextButton(
                     onPressed: () => ref
                         .read(pendingRequestsViewModelProvider.notifier)
@@ -352,7 +352,7 @@ class _RoomInviteRowState extends ConsumerState<_RoomInviteRow> {
       final chosen = await showDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text(l10n.joinGroup),
+          title: Text(l10n.joinRoom),
           content: TextField(
             controller: nickController,
             autofocus: true,
@@ -391,7 +391,7 @@ class _RoomInviteRowState extends ConsumerState<_RoomInviteRow> {
     }
     final message = switch (result) {
       null => l10n.noAccountReady,
-      AcceptInviteResult(reason: final reason?) => l10n.couldNotJoin(reason),
+      AcceptInviteResult(reason: final reason?) => l10n.joinRoomFailed(reason),
       _ => l10n.matrixJoinFailed,
     };
     ScaffoldMessenger.of(context)
@@ -404,8 +404,8 @@ class _RoomInviteRowState extends ConsumerState<_RoomInviteRow> {
     final l10n = context.l10n;
     final inv = widget.invite;
     final subtitle = inv.sender.isEmpty
-        ? l10n.groupInvitationSubtitleUnknown
-        : l10n.groupInvitationSubtitle(inv.sender);
+        ? l10n.roomInvitationSubtitleUnknown
+        : l10n.roomInvitationSubtitle(inv.sender);
     return ListTile(
       leading: CircleAvatar(
         backgroundColor: tg.accent.withValues(alpha: 0.18),

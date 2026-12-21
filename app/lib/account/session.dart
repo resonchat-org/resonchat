@@ -1,6 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/domain/contacts.dart';
@@ -14,6 +15,7 @@ enum SessionUpdate { reactions, blockedContacts }
 
 abstract interface class AccountSession {
   Future<void> setSharing(StatusSharing setting, bool enabled);
+  Outbox get outbox;
   CallService get calls;
   Account get account;
   ContactService get contacts;

@@ -49,7 +49,7 @@ Future<bool> previewVoice(
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(ctx.l10n.sendFiles),
+            child: Text(ctx.l10n.sendAction),
           ),
         ],
       ),

@@ -29,15 +29,15 @@ class RoomPermissions extends StatelessWidget {
       mx.EventTypes.RoomName: l.editRoomName,
       mx.EventTypes.RoomTopic: l.editSubject,
       mx.EventTypes.RoomAvatar: l.changeAvatar,
-      mx.EventTypes.RoomJoinRules: l.roomConfAccess,
+      mx.EventTypes.RoomJoinRules: l.roomSettingsAccess,
       if (room.isSpace) mx.EventTypes.SpaceChild: l.manageChildren,
-      mx.EventTypes.RoomPowerLevels: l.roomConfPermissions,
+      mx.EventTypes.RoomPowerLevels: l.roomSettingsPermissions,
     };
     final content = room.getState(mx.EventTypes.RoomPowerLevels)?.content;
     if (content == null) return const SizedBox.shrink();
     final own = room.ownPowerLevel.level;
     return ExpansionTile(
-      title: Text(l.roomConfPermissions),
+      title: Text(l.roomSettingsPermissions),
       children: [
         ListTile(subtitle: Text(l.matrixLevelHint)),
         for (final entry in labels.entries)
@@ -92,8 +92,8 @@ class _DirectoryVisibilityState extends State<DirectoryVisibility> {
       final l = context.l10n;
       if (!snapshot.hasData) return const SizedBox.shrink();
       return SwitchListTile(
-        title: Text(l.roomConfPublic),
-        subtitle: Text(l.roomConfPublicDesc),
+        title: Text(l.roomSettingsPublic),
+        subtitle: Text(l.roomSettingsPublicSummary),
         value: snapshot.data == mx.Visibility.public,
         onChanged: saving
             ? null

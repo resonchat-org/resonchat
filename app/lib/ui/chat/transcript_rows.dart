@@ -7,16 +7,23 @@
 // ListView and maps `length - 1 - i`, so index 0 in the ListView is newest.
 // Scroll helpers take these ascending indices and map them to offsets.
 
+import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/call_history.dart';
 import 'package:resonchat/ui/chats/unread.dart';
 
 /// One slot in the chat transcript [ListView].
-enum TranscriptRowKind { loadingOlder, date, unread, call, message }
+enum TranscriptRowKind { loadingOlder, date, unread, call, activity, message }
 
 /// Lightweight row descriptor — no widgets, safe to rebuild every frame.
 class TranscriptRow {
-  const TranscriptRow._(this.kind, {this.message, this.date, this.call});
+  const TranscriptRow._(
+    this.kind, {
+    this.message,
+    this.date,
+    this.call,
+    this.activity,
+  });
 
   const TranscriptRow.loadingOlder() : this._(TranscriptRowKind.loadingOlder);
 
@@ -31,6 +38,10 @@ class TranscriptRow {
   const TranscriptRow.call(CallHistoryEntry entry)
     : this._(TranscriptRowKind.call, call: entry);
 
+  const TranscriptRow.activity(RoomActivity entry)
+    : this._(TranscriptRowKind.activity, activity: entry);
+
+  final RoomActivity? activity;
   final CallHistoryEntry? call;
   final TranscriptRowKind kind;
   final ChatMessage? message;
@@ -41,6 +52,7 @@ class TranscriptRow {
 List<TranscriptRow> buildTranscriptRows(
   List<ChatMessage> messages, {
   List<CallHistoryEntry> history = const [],
+  List<RoomActivity> activities = const [],
   DateTime? readAt,
   int unreadCount = 0,
   bool loadingOlder = false,
@@ -48,7 +60,7 @@ List<TranscriptRow> buildTranscriptRows(
   final rows = <TranscriptRow>[
     if (loadingOlder) const TranscriptRow.loadingOlder(),
   ];
-  if (messages.isEmpty && history.isEmpty) return rows;
+  if (messages.isEmpty && history.isEmpty && activities.isEmpty) return rows;
 
   final firstUnread = firstUnreadId(messages, readAt, unreadCount: unreadCount);
   var unreadMarked = firstUnread == null;
@@ -62,18 +74,28 @@ List<TranscriptRow> buildTranscriptRows(
     }
   }
 
-  var next = 0;
-  void appendCalls([DateTime? before]) {
-    while (next < history.length &&
-        (before == null || history[next].date.isBefore(before))) {
-      final call = history[next++];
-      markDay(call.date);
-      rows.add(TranscriptRow.call(call));
+  var callIndex = 0, activityIndex = 0;
+  void appendEvents([DateTime? before]) {
+    while (callIndex < history.length || activityIndex < activities.length) {
+      final isCall =
+          activityIndex >= activities.length ||
+          callIndex < history.length &&
+              history[callIndex].date.isBefore(activities[activityIndex].at);
+      final date = isCall
+          ? history[callIndex].date
+          : activities[activityIndex].at;
+      if (before != null && !date.isBefore(before)) return;
+      markDay(date);
+      rows.add(
+        isCall
+            ? TranscriptRow.call(history[callIndex++])
+            : TranscriptRow.activity(activities[activityIndex++]),
+      );
     }
   }
 
   for (final m in messages) {
-    appendCalls(m.timestamp);
+    appendEvents(m.timestamp);
     markDay(m.timestamp);
     if (!unreadMarked && matchesUnreadAnchor(m, firstUnread)) {
       rows.add(const TranscriptRow.unread());
@@ -81,7 +103,7 @@ List<TranscriptRow> buildTranscriptRows(
     }
     rows.add(TranscriptRow.message(m));
   }
-  appendCalls();
+  appendEvents();
   return rows;
 }
 

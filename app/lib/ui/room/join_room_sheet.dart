@@ -169,7 +169,7 @@ class _JoinRoomSheetState extends ConsumerState<JoinRoomSheet> {
     if (error is NoNicknameSpecified) return l10n.nicknameRequired;
     if (error is RoomNotFoundError) return l10n.roomNotFound;
     if (error is MucServiceUnresponsive) return l10n.mucUnresponsive;
-    return l10n.couldNotJoin('$error');
+    return l10n.joinRoomFailed('$error');
   }
 
   @override
@@ -187,7 +187,7 @@ class _JoinRoomSheetState extends ConsumerState<JoinRoomSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(l10n.joinGroup, style: Theme.of(context).textTheme.titleMedium),
+          Text(l10n.joinRoom, style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 12),
           AccountActionPicker(
             accounts: accountsReadyForActions(protocol: _prefillProtocol),
