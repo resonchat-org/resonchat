@@ -53,7 +53,7 @@ ResonChat 的标志是一个**聊天气泡 + 一个完整正弦周期**：气泡
 | `app/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml` | Android 自适应图标 |
 | `app/android/app/src/main/res/drawable/ic_launcher_foreground.xml` | M3 `onPrimaryContainer` 前景层（v31 / night-v31 取系统色调资源） |
 | `app/android/app/src/main/res/drawable/ic_launcher_monochrome.xml` | 单色层；Android 13+ 主题图标由此取系统色 |
-| `app/lib/ui/resonchat_logo.dart` | `ResonChatLogo` 组件（无额外依赖） |
+| `app/lib/ui_features/resonchat_logo.dart` | `ResonChatLogo` 组件（无额外依赖） |
 | `scripts/m3_theme.py` | M3 dynamic color 取色入口（HCT / tonal spot） |
 | `vendor/materialyoucolor/` | vendored M3 颜色引擎 submodule（MIT） |
 

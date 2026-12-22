@@ -10,11 +10,11 @@
 
 XMPP 和 Matrix 都可以按会话开启发送前自动翻译，默认关闭。使用在线引擎时，翻译服务会在消息加密前收到原文。翻译失败会中止本次发送。发送成功后，聊天气泡下方的原文从当前账号的本地库读取。
 
-## 联系人、房间与消息列
+## 联系人、房间与消息串
 
 - 在联系人页切换账号，群聊可从书签进入。待处理页集中展示邀请、订阅或验证请求。Matrix 私聊的会话标识是房间 ID，同一用户可能出现在多个房间中。
 - Matrix 支持浏览公开目录、加入或离开房间。房间设置中的成员管理、加入申请与权限等级由 Matrix 实现。Space 页面管理层级和房间顺序。XMPP 群聊使用 MUC 角色与隶属关系。
-- Matrix 的消息列包含根事件，普通回复不会自动成为列回复。XMPP 可以把非回复消息加入列，最早被回复的消息不会因此自动进入列。
+- Matrix 的消息串包含根事件，普通回复不会自动成为串内回复。XMPP 可以把非回复消息加入消息串，最早被回复的消息不会因此自动进入消息串。
 
 ## 设备与数据恢复
 
@@ -35,7 +35,7 @@ Matrix 设备验证和密钥恢复是两个操作。换机后分别检查设备�
 - `domain` 定义账号、会话、联系人、消息和服务契约。`account` 管理账号会话的生命周期。`persistence` 负责数据库结构和连接，协议专用的存储适配器跟随协议实现。
 - `protocols/{xmpp,matrix}` 以 `session.dart` 为入口。`contacts.dart` 管理联系人、书签和邀请，`conversations.dart` 管理会话列表与搜索，`timeline.dart` 读取历史和附件，`messaging.dart` 处理发送、回执和互动。Matrix 两个列表服务通过 `rooms.dart` 共享房间订阅和显示名规则。
 - `protocols/xmpp/encryption` 负责设备能力、加密方式选择、信任策略和设备快照封装。`omemo` 和 `pq_omemo` 分别处理各自的设备格式，按账号和加密方式隔离密钥。`protocols/matrix/encryption` 从 SDK 事件读取 Megolm 状态并在发送前检查加密是否可用。
-- 消息气泡读取 `domain/messaging/security.dart` 中的 `MessageSecurity`，图标和提示在 `ui/chat/message_security.dart` 中生成。会话当前的加密设置只用于会话标记和后续发送，不能用它推断历史消息的加密状态。
+- 消息气泡读取 `domain/messaging/security.dart` 中的 `MessageSecurity`，图标和提示在 `ui_features/chat/message_security.dart` 中生成。会话当前的加密设置只用于会话标记和后续发送，不能用它推断历史消息的加密状态。
 
 ## 网络与代理
 

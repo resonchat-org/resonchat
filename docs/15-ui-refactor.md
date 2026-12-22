@@ -1,6 +1,6 @@
 # 15 — 全界面 Expressive 重构长期目标
 
-这份清单记录界面改造目标。实现入口为 [expressive.dart](../app/lib/ui/expressive.dart)、[motion.dart](../app/lib/ui/motion.dart) 和 [theme.dart](../app/lib/ui/theme.dart)。页面职责与双协议验收见[界面规范](05-ui.md)。
+这份清单记录界面改造目标。实现入口为 [expressive.dart](../app/lib/ui_features/expressive.dart)、[motion.dart](../app/lib/ui_core/theme/motion.dart) 和 [theme.dart](../app/lib/ui_core/theme/theme.dart)。页面职责与双协议验收见[界面规范](05-ui.md)。
 
 ## 统一标准
 

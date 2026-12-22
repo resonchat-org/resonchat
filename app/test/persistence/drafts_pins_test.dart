@@ -75,6 +75,14 @@ void main() {
       expect(await db.isPinned('a', 'm'), isFalse);
     });
 
+    test('stale unpin actions cannot pin a message again', () async {
+      await db.togglePinned('a', 'm');
+      await db.togglePinned('b', 'm');
+      await Future.wait([db.unpin('a', 'm'), db.unpin('a', 'm')]);
+      expect(await db.isPinned('a', 'm'), isFalse);
+      expect(await db.isPinned('b', 'm'), isTrue);
+    });
+
     test('pinning and unpinning', () async {
       await seed('m1');
       expect(await db.isPinned('a@example.org', 'm1'), isFalse);

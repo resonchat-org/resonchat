@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/account/session.dart';
@@ -43,25 +44,10 @@ final accountSessionProvider = Provider.family<AccountSession?, String>(
 /// [main] opens it — does not require an account session.
 final prefsDatabaseProvider = Provider<PrefsDatabase>((ref) => appPrefs);
 
-/// Selected conversation in column (tablet/desktop) mode, or null.
-///
-/// Phone layout ignores this and uses stacked `/chat` routes instead.
-final selectedChatKeyProvider = StateProvider<String?>((ref) => null);
-
-/// Message to focus when opening a chat in column mode ([openChat]).
-///
-/// Portrait passes the same value via [OpenChatArgs] on the `/chat` route.
-/// Cleared by [ChatPage] after it is applied.
-final selectedChatFocusAnchorProvider = StateProvider<String?>((ref) => null);
-
-/// Thread to adopt / lock when opening a chat in column mode ([openChat]).
-final selectedChatThreadProvider =
-    StateProvider<({String? threadId, bool lock})?>((ref) => null);
-
-/// Home shell tab: 0 = Chats, 1 = Contacts, 2 = Me.
+/// Desktop workspace: 0 = Chats, 1 = Contacts, 2 = Matrix Spaces.
 ///
 /// Shared so [openChat] can switch back to Chats when opening from Contacts
-/// in column mode (the side pane only lives on the Chats tab).
+/// on desktop (the side pane only lives on the Chats tab).
 final homeTabIndexProvider = StateProvider<int>((ref) => 0);
 
 final uploadAvailableProvider = FutureProvider.autoDispose.family<bool, String>(
@@ -245,22 +231,12 @@ final messageTranslationsProvider = StreamProvider.autoDispose
 /// Invalidates local metadata after a profile or appearance change.
 final chatRowRevisionProvider = StateProvider<int>((ref) => 0);
 
-/// Stanza ids pinned in [chatKey], most recent first.
+/// Message IDs in pin order. Keep the stream alive while the sheet is open.
 final pinnedIdsProvider = StreamProvider.autoDispose
     .family<List<String>, String>((ref, chatKey) {
-      final r = localChat(chatKey);
-      return r.db.watchPinned(r.id);
+      final chat = localChat(chatKey);
+      return chat.db.watchPinned(chat.id);
     });
-
-/// Pins or unpins a message.
-Future<void> togglePinned(
-  WidgetRef ref,
-  String chatKey,
-  String stanzaId,
-) async {
-  final r = localChat(chatKey);
-  await r.db.togglePinned(r.id, stanzaId);
-}
 
 /// Reaction chips for one message in one chat.
 ///

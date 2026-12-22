@@ -4,11 +4,11 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/calls/calls.dart';
@@ -27,25 +27,19 @@ import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/app_wiring.dart';
-import 'package:resonchat/ui/accent_theme.dart';
-import 'package:resonchat/ui/accounts/manage_accounts_page.dart';
-import 'package:resonchat/ui/calls/call_ui.dart';
-import 'package:resonchat/ui/chat/chat_page.dart';
-import 'package:resonchat/ui/chat/emoji_data.dart';
-import 'package:resonchat/ui/chat/map_prefs.dart';
-import 'package:resonchat/ui/contacts/xmpp/contact_profile_page.dart';
-import 'package:resonchat/ui/disguise/disguise_2048_page.dart';
-import 'package:resonchat/ui/home/adaptive_window.dart';
-import 'package:resonchat/ui/home/home_shell.dart';
-import 'package:resonchat/ui/home/open_chat.dart';
-import 'package:resonchat/ui/home/shell_chrome.dart';
-import 'package:resonchat/ui/home/shell_overlay.dart';
-import 'package:resonchat/ui/login/login_page.dart';
-import 'package:resonchat/ui/room/xmpp/room_profile_page.dart';
-import 'package:resonchat/ui/security/xmpp/security_page.dart';
-import 'package:resonchat/ui/settings/automation_page.dart';
-import 'package:resonchat/ui/settings/settings_page.dart';
-import 'package:resonchat/ui/text_scale.dart';
+import 'package:resonchat/ui_core/layout/app_layout.dart';
+import 'package:resonchat/ui_core/layout/shell_chrome.dart';
+import 'package:resonchat/ui_core/layout/shell_overlay.dart';
+import 'package:resonchat/ui_core/navigation/open_chat.dart';
+import 'package:resonchat/ui_core/navigation/routes.dart';
+import 'package:resonchat/ui_core/theme/accent_theme.dart';
+import 'package:resonchat/ui_core/theme/text_scale.dart';
+import 'package:resonchat/ui_core/windows/settings_window.dart';
+import 'package:resonchat/ui_features/calls/call_ui.dart';
+import 'package:resonchat/ui_features/chat/emoji_data.dart';
+import 'package:resonchat/ui_features/chat/map_prefs.dart';
+import 'package:resonchat/ui_features/disguise/disguise_2048_page.dart';
+import 'package:resonchat/ui_features/settings/automation_page.dart';
 
 /// Root navigator — used to remap `/chat` ↔ column pane across resizes.
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
@@ -327,7 +321,7 @@ void _openChatFromNotification(String chatKey) {
   if (nav == null) return;
   final ref = ChatRef.tryParse(chatKey);
   if (ref == null) return;
-  nav.pushNamed('/chat', arguments: ref);
+  openChat(nav.context, ref.key);
 }
 
 class App extends ConsumerStatefulWidget {
@@ -368,7 +362,7 @@ class _AppState extends ConsumerState<App> {
     final accent = ref.watch(accentPreferenceProvider);
     final themeMode = ref.watch(themeModeProvider);
     final textScale = ref.watch(textScaleProvider);
-    final platformAccent = ref.watch(systemAccentColorProvider).valueOrNull;
+    final platformAccent = ref.watch(systemAccentColorProvider).value;
     return DynamicColorBuilder(
       builder: (lightDynamic, darkDynamic) {
         return MaterialApp(
@@ -395,23 +389,15 @@ class _AppState extends ConsumerState<App> {
               localeOverride ?? resolveAppLocale(device),
           navigatorObservers: [shellChrome],
           builder: (context, child) {
-            final media = MediaQuery.maybeOf(context);
-            final Widget scaled = media == null
-                ? (child ?? const SizedBox.shrink())
-                : MediaQuery(
-                    data: media.copyWith(
-                      textScaler: TextScaler.linear(textScale),
-                    ),
-                    child: child ?? const SizedBox.shrink(),
-                  );
-            return AppWiring(
+            final navigator = child ?? const SizedBox.shrink();
+            final wired = AppWiring(
               child: ListenableBuilder(
                 listenable: AppLock.instance,
                 builder: (context, _) {
                   final frame = ShellFrame(
                     chrome: shellChrome,
                     navigatorKey: appNavigatorKey,
-                    child: scaled,
+                    child: navigator,
                   );
                   final body = ShellOverlay(
                     child: CallLayer(
@@ -434,82 +420,20 @@ class _AppState extends ConsumerState<App> {
                 },
               ),
             );
+            return MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(textScale)),
+              child:
+                  nativeWindowsEnabled &&
+                      AppLayout.of(context) == AppLayout.desktop
+                  ? SettingsWindowHost(child: wired)
+                  : wired,
+            );
           },
           initialRoute: !widget.hasAccounts
               ? '/login'
               : (widget.hasEnabledAccounts ? '/chats' : '/accounts'),
-          onGenerateRoute: (settings) {
-            switch (settings.name) {
-              case '/login':
-                final addAccount = settings.arguments == true;
-                return MaterialPageRoute<void>(
-                  settings: settings,
-                  builder: (_) => LoginPage(addAccountMode: addAccount),
-                );
-              case '/chats':
-                return MaterialPageRoute<void>(
-                  settings: settings,
-                  builder: (_) => const HomeShell(),
-                );
-              case '/chat':
-                final arg = settings.arguments;
-                final String key;
-                String? focus;
-                String? threadId;
-                var lockThread = false;
-                if (arg is OpenChatArgs) {
-                  key = arg.chatKey;
-                  focus = arg.focusMessageAnchor;
-                  threadId = arg.threadId;
-                  lockThread = arg.lockThread;
-                } else if (arg is ChatRef) {
-                  key = arg.key;
-                } else if (arg is String) {
-                  key = arg;
-                } else {
-                  key = '';
-                }
-                return MaterialPageRoute<void>(
-                  settings: settings,
-                  builder: (_) => ChatPage(
-                    chatJid: key,
-                    focusMessageAnchor: focus,
-                    initialThreadId: threadId,
-                    initialLockThread: lockThread,
-                  ),
-                );
-              case '/profile':
-                return MaterialPageRoute<void>(
-                  settings: settings,
-                  builder: (_) => XmppContactProfilePage(
-                    chatJid: settings.arguments! as String,
-                  ),
-                );
-              case '/room-profile':
-                return MaterialPageRoute<RoomProfileResult>(
-                  settings: settings,
-                  builder: (_) =>
-                      RoomProfilePage(chatJid: settings.arguments! as String),
-                );
-              case '/encryption':
-                return MaterialPageRoute<void>(
-                  settings: settings,
-                  builder: (_) =>
-                      SecurityPage(chatJid: settings.arguments! as String),
-                );
-              case '/settings':
-                return AdaptiveWindowRoute<void>(
-                  settings: settings,
-                  builder: (_) => const SettingsPage(),
-                );
-              case '/accounts':
-                return MaterialPageRoute<void>(
-                  settings: settings,
-                  builder: (_) => const ManageAccountsPage(),
-                );
-            }
-            return null;
-          },
+          onGenerateRoute: buildAppRoute,
         );
       },
     );

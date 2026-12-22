@@ -23,7 +23,8 @@ Flutter 工程在 `app/`。四个 Dart 路径依赖和品牌工具的来源见 [
 - `account/` 管理账号启停、会话和数据库生命周期。`domain/` 定义跨协议数据与服务契约，`state/` 用 Riverpod 汇总账号、会话、未处理请求和消息流。
 - `protocols/xmpp/` 和 `protocols/matrix/` 从各自的 `session.dart` 接入。连接、联系人、历史、发送和协议专属加密在这里实现。协议特有的 Provider 放在 `state/xmpp/` 或 `state/matrix/`。
 - `persistence/` 管理全局偏好库和每账号的 Drift 库。Matrix SDK 通过 `protocols/matrix/store.dart` 写入同一账号库，消息只保留一份。`net/` 提供代理和连接工厂。
-- `ui/` 按功能组织。复杂页面由 ViewModel 协调状态和动作，简单组件直接消费 Provider。房间权限、设备验证等专属视图放在对应功能的协议子目录。文案在 `l10n/` 维护。
+- `ui_core/` 管理布局、导航、桌面窗口和主题。
+- `ui_features/` 按功能组织。复杂页面由 ViewModel 协调状态和动作，简单组件直接消费 Provider。房间权限、设备验证等专属视图放在对应功能的协议子目录。文案在 `l10n/` 维护。
 - 排查跨账号问题时从 `ChatRef` 开始，检查本地账号 ID 和会话 ID 是否一起传递。详见[账号与协议适配](docs/14-accounts.md)。
 
 ## 常用命令

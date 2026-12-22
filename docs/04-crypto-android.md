@@ -6,7 +6,7 @@
 - **XMPP PQ-OMEMO** 由 [pq_omemo](../app/lib/protocols/xmpp/encryption/pq_omemo/) 调用 `omemo_pq`，两种 OMEMO 独立维护身份、设备与会话。报文见 [02](02-protocol-pqomemo.md)，发送条件见 [10](10-track-selection.md)。
 - **Matrix** 由 Matrix SDK 和 vodozemac 处理设备与加密会话。房间加密使用 Megolm。[Matrix 加密适配器](../app/lib/protocols/matrix/encryption/)检查发送条件并从事件读取加密状态。
 
-历史消息的标记通过 [MessageSecurity](../app/lib/domain/messaging/security.dart) 映射，显示逻辑见 [message_security.dart](../app/lib/ui/chat/message_security.dart)。
+历史消息的标记通过 [MessageSecurity](../app/lib/domain/messaging/security.dart) 映射，显示逻辑见 [message_security.dart](../app/lib/ui_features/chat/message_security.dart)。
 
 ## 2. 平台构建
 

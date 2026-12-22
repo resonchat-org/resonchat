@@ -1,0 +1,191 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/local_cache.dart';
+import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
+import 'package:resonchat/ui_features/avatar/matrix/avatar_provider.dart';
+import 'package:resonchat/ui_features/avatar/xmpp/avatar.dart';
+import 'package:resonchat/ui_features/avatar/xmpp/avatar_provider.dart';
+
+class _Offline extends Fake implements XmppService {
+  @override
+  ConnectionStatus get state => ConnectionStatus.disconnected;
+  @override
+  Stream<ConnectionStatus> get stateChanges => const Stream.empty();
+  @override
+  Stream<String> get vcardAvatarUpdates => const Stream.empty();
+  @override
+  Null get vcard => null;
+}
+
+class _Xmpp extends Fake implements XmppSession {
+  @override
+  late AppDatabase db;
+  @override
+  final xmpp = _Offline();
+}
+
+class _Matrix extends Fake implements MatrixSession {}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'stored thumbnails preserve aspect, original revision and small images',
+    () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      for (final (width, height, w, h) in [
+        (640, 320, 128, 64),
+        (240, 480, 64, 128),
+        (32, 16, 32, 16),
+      ]) {
+        final recorder = ui.PictureRecorder();
+        ui.Canvas(recorder).drawColor(Colors.red, ui.BlendMode.src);
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(width, height);
+        final source = await image.toByteData(format: ui.ImageByteFormat.png);
+        picture.dispose();
+        image.dispose();
+        await cacheAvatar(db, 'peer', 'original', source!.buffer.asUint8List());
+        final stored = (await db.cachedAvatar('peer'))!;
+        expect(stored.revision, 'original');
+        final codec = await ui.instantiateImageCodec(stored.bytes);
+        final result = (await codec.getNextFrame()).image;
+        expect((result.width, result.height), (w, h));
+        result.dispose();
+        codec.dispose();
+      }
+    },
+  );
+  test(
+    'offline restart shows stored room photos and hides unverified occupants',
+    () async {
+      final dir = await Directory.systemTemp.createTemp();
+      addTearDown(() => dir.delete(recursive: true));
+      AppDatabase open() =>
+          AppDatabase(NativeDatabase(File('${dir.path}/account.db')));
+      final source = open();
+      const room = 'room@example.org';
+      final bytes = Uint8List.fromList([1, 2, 3]);
+      await source.storeThumbnail(room, 'old', Uint8List(1));
+      await source.storeThumbnail(room, 'new', bytes);
+      await source.storeThumbnail('$room/nick', 'stale', bytes);
+      await source.saveRoomDescription(room, 'description');
+      await source.saveRoomMembers(room, 'members');
+      await source.close();
+
+      final session = _Xmpp()..db = open();
+      addTearDown(session.db.close);
+      final container = ProviderContainer(
+        overrides: [accountSessionProvider.overrideWith((ref, id) => session)],
+      );
+      addTearDown(container.dispose);
+      Future<Uint8List?> read(String jid) async {
+        final avatar = xmppAvatarProvider((accountId: 'x', jid: jid));
+        final subscription = container.listen(avatar.future, (_, _) {});
+        try {
+          return await subscription.read();
+        } finally {
+          subscription.close();
+        }
+      }
+
+      expect(await read(room), bytes);
+      expect(await read('$room/nick'), isNull);
+      expect(await session.db.roomDescription(room), 'description');
+      expect((await session.db.roomMemberBlobs())[room], 'members');
+      await session.db.forgetAvatar(room);
+      expect(await session.db.cachedAvatar(room), isNull);
+    },
+  );
+  testWidgets(
+    'avatar requests retain the owning account and protocol address',
+    (tester) async {
+      const room = 'group@example.org';
+      const matrix = ChatRef(
+        accountId: 'm',
+        conversationId: '!room:example.org',
+      );
+      final occupants = <XmppAvatarKey>{};
+      final rooms = <ChatRef>{};
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            accountSessionProvider.overrideWith(
+              (ref, id) => id == 'm' ? _Matrix() : _Xmpp(),
+            ),
+            xmppAvatarProvider.overrideWith((ref, key) {
+              occupants.add(key);
+              return Stream.value(null);
+            }),
+            matrixRoomAvatarProvider.overrideWith((ref, key) {
+              rooms.add(key);
+              return Stream.value(null);
+            }),
+          ],
+          child: MaterialApp(
+            home: Row(
+              children: [
+                for (final id in ['a', 'b'])
+                  XmppOccupantAvatar(
+                    chatKey: ChatRef(accountId: id, conversationId: room).key,
+                    nick: 'Pat',
+                  ),
+                ContactAvatar(
+                  chatKey: matrix.key,
+                  jid: '@pat:example.org',
+                  title: 'Pat',
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(occupants, {
+        (accountId: 'a', jid: '$room/Pat'),
+        (accountId: 'b', jid: '$room/Pat'),
+      });
+      expect(rooms, {matrix});
+      expect(find.text('P'), findsNWidgets(3));
+    },
+  );
+  test('initials use the first letter across scripts before falling back to the JID', () {
+    for (final (name, expected) in [
+      ('Alex Chen', 'A'),
+      ('404 Not Found', 'N'),
+      ('张三', '张'),
+      ('こんにちは', 'こ'),
+      ('Привет', 'П'),
+      ('العربية', 'ا'),
+      ('', 'B'),
+    ]) {
+      expect(avatarInitial(name, 'bob@x.example'), expected, reason: name);
+    }
+    expect(avatarInitial('', ''), '?');
+  });
+
+  test('avatar tints are opaque and depend on the address', () {
+    final bob = tintFor('bob@x.example', Colors.blue);
+    expect(bob, tintFor('bob@x.example', Colors.red));
+    expect(bob, isNot(tintFor('carol@x.example', Colors.blue)));
+    expect(bob.a, 1);
+  });
+}

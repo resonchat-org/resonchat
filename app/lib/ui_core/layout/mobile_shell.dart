@@ -1,0 +1,128 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'package:flutter/widgets.dart';
+
+import 'package:resonchat/ui_core/layout/app_layout.dart';
+import 'package:resonchat/ui_core/layout/rail_frame.dart';
+import 'package:resonchat/ui_features/home/compact_home.dart';
+import 'package:resonchat/ui_features/home/empty_chat_pane.dart';
+
+/// The Navigator owns page history. Resizing only changes its surrounding chrome.
+class MobileShell extends StatelessWidget {
+  const MobileShell({
+    super.key,
+    required this.navigatorKey,
+    required this.child,
+    required this.page,
+    required this.modalOpen,
+  });
+
+  final GlobalKey<NavigatorState> navigatorKey;
+  final Widget child;
+  final String? page;
+  final bool modalOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final expanded = AppLayout.of(context).split;
+    final tab = switch (page) {
+      '/chats' => 0,
+      '/chat' when expanded => 0,
+      '/contacts' => 1,
+      '/me' => 2,
+      _ => null,
+    };
+    if (tab == null) return child;
+
+    void select(int index) {
+      final nav = navigatorKey.currentState;
+      if (nav == null || modalOpen || index == tab) return;
+      if (index == 0) {
+        nav.maybePop();
+        return;
+      }
+      final name = index == 1 ? '/contacts' : '/me';
+      if (tab == 0) {
+        nav.pushNamed(name);
+      } else {
+        nav.pushReplacementNamed(name);
+      }
+    }
+
+    if (expanded) {
+      return RailFrame(
+        navigatorKey: navigatorKey,
+        tab: tab,
+        onSelect: select,
+        blocked: modalOpen,
+        child: child,
+      );
+    }
+    return CompactHome(
+      tab: tab,
+      onSelect: select,
+      blocked: modalOpen,
+      child: child,
+    );
+  }
+}
+
+/// Keep the same list and detail elements while the viewport changes. Lazily
+/// mount the secondary pane on first expansion, then retain it offstage.
+class MobileColumns extends StatefulWidget {
+  const MobileColumns({super.key, required this.list, this.detail});
+  final Widget list;
+  final Widget? detail;
+
+  @override
+  State<MobileColumns> createState() => _MobileColumnsState();
+}
+
+class _MobileColumnsState extends State<MobileColumns> {
+  bool _expandedOnce = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = AppLayout.of(context).split;
+    _expandedOnce |= wide;
+    final showList = wide || widget.detail == null;
+    final showDetail = wide || widget.detail != null;
+    return LayoutBuilder(
+      builder: (_, constraints) {
+        final width = constraints.maxWidth;
+        final listWidth = wide ? (width * .4).clamp(300.0, 360.0) : width;
+        Widget pane(String key, bool visible, double size, Widget child) =>
+            Offstage(
+              key: ValueKey(key),
+              offstage: !visible,
+              child: TickerMode(
+                enabled: visible,
+                child: ExcludeFocus(
+                  excluding: !visible,
+                  child: SizedBox(width: size, child: child),
+                ),
+              ),
+            );
+        return Row(
+          children: [
+            if (showList || _expandedOnce)
+              pane(
+                'list',
+                showList,
+                listWidth,
+                HeroMode(enabled: widget.detail == null, child: widget.list),
+              ),
+            if (showDetail || _expandedOnce)
+              pane(
+                'detail',
+                showDetail,
+                wide ? width - listWidth : width,
+                widget.detail ?? const EmptyChatPane(),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}

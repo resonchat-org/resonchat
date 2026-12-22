@@ -54,9 +54,9 @@ Future<bool> saveMigrationFile(
       await dir.delete(recursive: true);
     }
   }
-  final dir = await FilePicker.getDirectoryPath(dialogTitle: title);
+  final dir = await FilePicker.pickDirectory(dialogTitle: title);
   if (dir == null) return false;
-  final dest = p.join(dir, name);
+  final dest = p.join(dir.toFilePath(), name);
   if (await File(dest).exists()) {
     throw const FileSystemException('Destination exists');
   }

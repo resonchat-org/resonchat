@@ -1,0 +1,274 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/navigation/routes.dart';
+import 'package:resonchat/ui_core/windows/settings_window.dart';
+
+enum DesktopTask {
+  accounts(Icons.manage_accounts_outlined, Size(680, 560)),
+  search(Icons.search, Size(760, 600)),
+  settings(Icons.settings_outlined, Size(820, 600)),
+  automation(Icons.schedule, Size(660, 510)),
+  pending(Icons.person_add_alt, Size(600, 510));
+
+  const DesktopTask(this.icon, this.size);
+  final IconData icon;
+  final Size size;
+
+  String title(AppLocalizations l) => switch (this) {
+    accounts => l.accounts,
+    search => l.searchMessages,
+    settings => l.settings,
+    automation => l.automatedSending,
+    pending => l.pendingRequests,
+  };
+}
+
+/// Both hosts put this scope above the task navigator. Pages never need to
+/// know whether the title bar belongs to Flutter or the operating system.
+class _TaskScope extends InheritedWidget {
+  const _TaskScope({required this.close, required super.child});
+  final VoidCallback close;
+
+  @override
+  bool updateShouldNotify(_TaskScope oldWidget) => oldWidget.close != close;
+}
+
+class _Window {
+  _Window(this.task, this.content);
+  final DesktopTask task;
+  final WidgetBuilder content;
+  final closed = Completer<void>();
+  final navigator = GlobalKey<NavigatorState>();
+}
+
+class DesktopWindows extends StatefulWidget {
+  const DesktopWindows({
+    super.key,
+    required this.child,
+    this.workspaceModal = false,
+    this.workspaceKey,
+  });
+  final bool workspaceModal;
+  final GlobalKey<NavigatorState>? workspaceKey;
+  final Widget child;
+
+  static DesktopWindowsState? maybeOf(BuildContext context) =>
+      context.findAncestorStateOfType<DesktopWindowsState>();
+
+  static bool containsTask(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_TaskScope>() != null;
+
+  static void close(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_TaskScope>()!.close();
+
+  @override
+  DesktopWindowsState createState() => DesktopWindowsState();
+}
+
+class DesktopWindowsState extends State<DesktopWindows> {
+  final _windows = <_Window>[];
+  FocusNode? _previousFocus;
+  NavigatorState? get workspaceNavigator => widget.workspaceKey?.currentState;
+
+  /// Reopening a task shares its state and its completion on either backend.
+  Future<void> showTask(DesktopTask task, WidgetBuilder content) {
+    final existing = _windows.where((w) => w.task == task).firstOrNull;
+    if (existing != null) return existing.closed.future;
+    if (task == DesktopTask.settings) {
+      final native = SettingsWindowHost.open(
+        context,
+        task.title,
+        content,
+        (child, close) => DesktopWindows(
+          child: _TaskScope(close: close, child: child),
+        ),
+      );
+      if (native != null) return native;
+    }
+    if (_windows.isEmpty) _previousFocus = FocusManager.instance.primaryFocus;
+    final window = _Window(task, content);
+    setState(() => _windows.add(window));
+    return window.closed.future;
+  }
+
+  bool revealWorkspace(NavigatorState source) {
+    if (!DesktopWindows.containsTask(source.context)) return false;
+    setState(_closeAll);
+    _restoreFocus();
+    return true;
+  }
+
+  void _close(_Window window) {
+    if (_windows.lastOrNull != window) return;
+    setState(() => _windows.removeLast());
+    window.closed.complete();
+    _restoreFocus();
+  }
+
+  @override
+  void didUpdateWidget(DesktopWindows oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.workspaceModal && !widget.workspaceModal) _restoreFocus();
+  }
+
+  // Offstage preserves page state, but ExcludeFocus releases keyboard focus.
+  // Wait until the parent is visible again before restoring keyboard navigation.
+  void _restoreFocus() {
+    final parent = _windows.lastOrNull;
+    if (parent == null && _previousFocus == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !widget.workspaceModal && _windows.lastOrNull == parent) {
+        if (parent != null) {
+          parent.navigator.currentState?.focusNode.requestFocus();
+        } else {
+          final focus = _previousFocus;
+          _previousFocus = null;
+          if (focus?.context?.mounted == true && focus!.canRequestFocus) {
+            focus.requestFocus();
+          }
+        }
+      }
+    });
+  }
+
+  void _closeAll() {
+    while (_windows.isNotEmpty) {
+      _windows.removeLast().closed.complete();
+    }
+  }
+
+  @override
+  void dispose() {
+    _closeAll();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = widget.workspaceModal ? null : _windows.lastOrNull;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Chat visibility and read receipts follow TickerMode as well as the
+        // active route. A task is outside the workspace Navigator.
+        TickerMode(
+          enabled: active == null,
+          child: ExcludeFocus(excluding: active != null, child: widget.child),
+        ),
+        for (final window in _windows)
+          Offstage(
+            key: ObjectKey(window),
+            offstage: active != window,
+            child: ExcludeFocus(
+              excluding: active != window,
+              child: TickerMode(
+                enabled: active == window,
+                child: _TaskDialog(window, () => _close(window)),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _TaskDialog extends StatelessWidget {
+  const _TaskDialog(this.window, this.close);
+  final _Window window;
+  final VoidCallback close;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ModalBarrier(
+          color: Colors.black45,
+          semanticsLabel: MaterialLocalizations.of(context)
+              .modalBarrierDismissLabel,
+          onDismiss: () async {
+            // Give local confirmations and subpages the first chance to pop.
+            final nav = window.navigator.currentState;
+            if (nav != null && await nav.maybePop()) return;
+            if (context.mounted) close();
+          },
+        ),
+        Dialog(
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(10)),
+          ),
+          insetPadding: const EdgeInsets.all(16),
+          clipBehavior: Clip.antiAlias,
+          constraints: BoxConstraints.tight(window.task.size),
+          child: _TaskScope(
+            close: close,
+            child: FocusScope(
+              autofocus: true,
+              child: Column(
+                children: [
+                  _titleBar(context),
+                  Expanded(child: LayoutBuilder(builder: _content)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _titleBar(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surfaceContainerHigh,
+      child: Padding(
+        // Keep the entire close button clear of the rounded corner.
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 10, 4),
+        child: Row(
+          children: [
+            Icon(window.task.icon, size: 18, color: theme.colorScheme.primary),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                window.task.title(context.l10n),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall,
+              ),
+            ),
+            IconButton(
+              tooltip: context.l10n.close,
+              icon: const Icon(Icons.close, size: 18),
+              onPressed: close,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _content(BuildContext context, BoxConstraints constraints) {
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(size: constraints.biggest),
+      child: ScaffoldMessenger(
+        child: HeroControllerScope.none(
+          child: Navigator(
+            key: window.navigator,
+            onGenerateRoute: (route) => route.name == Navigator.defaultRouteName
+                ? MaterialPageRoute<void>(
+                    settings: route,
+                    builder: window.content,
+                  )
+                : buildAppRoute(route),
+          ),
+        ),
+      ),
+    );
+  }
+}

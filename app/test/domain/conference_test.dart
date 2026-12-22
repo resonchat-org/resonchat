@@ -1,16 +1,15 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'package:flutter/material.dart';
-
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/platform/webrtc/conference.dart';
 import 'package:resonchat/platform/webrtc/media.dart';
 import 'package:resonchat/protocols/matrix/rtc/matrix_live_kit_call_member.dart';
 import 'package:resonchat/protocols/matrix/rtc/participants.dart';
-import 'package:resonchat/ui/calls/conference_grid.dart';
+import 'package:resonchat/ui_features/calls/conference_grid.dart';
 
 void main() {
   test('relay discovery accepts IPv6, TCP and TLS but not arbitrary URLs', () {

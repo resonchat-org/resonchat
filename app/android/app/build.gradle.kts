@@ -19,8 +19,8 @@ val devVersionCode: Int =
 
 android {
     namespace = "org.resonchat.resonchat"
-    // file_picker → flutter_plugin_android_lifecycle requires compileSdk ≥ 36.
-    compileSdk = maxOf(flutter.compileSdkVersion, 36)
+    // flutter_local_notifications 23 uses Android API 37.
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     buildFeatures {

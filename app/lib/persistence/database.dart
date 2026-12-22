@@ -1752,11 +1752,7 @@ class AppDatabase extends _$AppDatabase {
     String stanzaId,
   ) => transaction(() async {
     if (chatJid.trim().isEmpty || stanzaId.trim().isEmpty) return;
-    final removed =
-        await (delete(pinnedMessages)..where(
-              (p) => p.chatJid.equals(chatJid) & p.stanzaId.equals(stanzaId),
-            ))
-            .go();
+    final removed = await unpin(chatJid, stanzaId);
     if (removed != 0) return;
     // A monotonic counter rather than the clock, for the reason on the column:
     // two pins inside one second must still have a defined order.
@@ -1784,6 +1780,13 @@ class AppDatabase extends _$AppDatabase {
           ))
           .getSingleOrNull()) !=
       null;
+
+  /// Removing an already removed pin must never create it again.
+  Future<int> unpin(String chatJid, String stanzaId) =>
+      (delete(pinnedMessages)..where(
+            (p) => p.chatJid.equals(chatJid) & p.stanzaId.equals(stanzaId),
+          ))
+          .go();
 
   /// Pinned messages in [chatJid], most recently pinned first.
   Stream<List<String>> watchPinned(String chatJid) =>

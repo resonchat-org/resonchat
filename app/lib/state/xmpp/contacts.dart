@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';

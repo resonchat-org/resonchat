@@ -324,20 +324,16 @@ void main() {
       installAccountHub(hub);
       final container = ProviderContainer();
       addTearDown(container.dispose);
+      // Keep the subscription active across account changes, as the UI does.
+      final bookmarks = container.listen(bookmarksProvider.future, (_, _) {});
       final first = hub.session('m')! as MatrixSession;
-      expect(
-        (await container.read(bookmarksProvider.future)).single.account.id,
-        'm',
-      );
+      expect((await bookmarks.read()).single.account.id, 'm');
       await hub.setEnabled('m', false);
       expect(first.closed, isTrue);
-      expect(await container.read(bookmarksProvider.future), isEmpty);
+      expect(await bookmarks.read(), isEmpty);
       await hub.setEnabled('m', true);
       expect(hub.session('m'), isNot(same(first)));
-      expect(
-        (await container.read(bookmarksProvider.future)).single.roomId,
-        '!room:example.org',
-      );
+      expect((await bookmarks.read()).single.roomId, '!room:example.org');
     },
   );
 

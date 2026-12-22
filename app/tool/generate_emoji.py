@@ -141,7 +141,7 @@ for row in json.loads(source("kaomoji.json")):
     seen.add(text)
     faces[labels[tag]].append(text)
 
-out = APP / "lib/ui/chat/generated/emoji_catalogue.dart"
+out = APP / "lib/ui_features/chat/generated/emoji_catalogue.dart"
 with io.StringIO() as f:
     def emit(line):
         print(line, file=f)

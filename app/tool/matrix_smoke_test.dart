@@ -32,8 +32,8 @@ import 'package:resonchat/protocols/matrix/login_failure.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/matrix/store.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
-import 'package:resonchat/ui/login/login_viewmodel.dart';
-import 'package:resonchat/ui/settings/matrix/account_settings_viewmodel.dart';
+import 'package:resonchat/ui_features/login/login_viewmodel.dart';
+import 'package:resonchat/ui_features/settings/matrix/account_settings_viewmodel.dart';
 
 class _Server extends mx.FakeMatrixApi {
   Map<String, dynamic>? encrypted;

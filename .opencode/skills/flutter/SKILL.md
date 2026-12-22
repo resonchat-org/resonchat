@@ -25,7 +25,7 @@ Generated files: `database.g.dart`, `prefs_database.g.dart`, `l10n/generated/*` 
 
 ## Architecture rules
 
-- Feature-first MVVM: View `ui/<feature>/*_page.dart`, ViewModel `*_viewmodel.dart` (Riverpod `Notifier`), cross-feature read models in `state/providers.dart`.
+- Feature-first MVVM: View `ui_features/<feature>/*_page.dart`, ViewModel `*_viewmodel.dart` (Riverpod `Notifier`), cross-feature read models in `state/providers.dart`.
 - Views never touch protocol/DB directly; use `AccountHub`, providers, ViewModel callbacks.
 - Every source file starts with `// Copyright (C) 2026 ResonChat contributors.` and `// SPDX-License-Identifier: AGPL-3.0-or-later`.
 - Keep protocols (`protocols/xmpp`, `protocols/matrix`) free of Flutter imports so they remain unit-testable.
@@ -33,15 +33,15 @@ Generated files: `database.g.dart`, `prefs_database.g.dart`, `l10n/generated/*` 
 
 ## Theming / MD3E
 
-- Colours come from `Theme.of(context).colorScheme` (Material 3 dynamic/Monet via `dynamic_color` + `AppThemeTokens.fromMaterialYou(scheme.harmonized())`) and `AppColors`/`XColors` extensions in `ui/theme.dart` + `ui/design_tokens.dart`. No hard-coded hex in widgets; use `colorScheme.*` / `AppColors.of(context)`.
+- Colours come from `Theme.of(context).colorScheme` (Material 3 dynamic/Monet via `dynamic_color` + `AppThemeTokens.fromMaterialYou(scheme.harmonized())`) and `AppColors`/`XColors` extensions in `ui_core/theme/theme.dart`. No hard-coded hex in widgets; use `colorScheme.*` / `AppColors.of(context)`.
 - Typography via `Theme.of(context).textTheme`; shapes via `CardTheme`/`ShapeTheme` tokens. Follow MD3 Expressive: tonal surfaces, large rounded shapes, spring-ish easing.
-- Motion: use `ui/motion.dart` constants (`kMotionFast` 140ms, `kMotionBase` 220ms, `kMotionSlow` 320ms, standard curves) and respect `MediaQuery.disableAnimations`.
+- Motion: use `ui_core/theme/motion.dart` constants (`kMotionFast` 140ms, `kMotionBase` 220ms, `kMotionSlow` 320ms, standard curves) and respect `MediaQuery.disableAnimations`.
 
 ## UI/Animation workflow
 
 - Build with `CustomPainter`/implicit animations first; prefer `AnimatedContainer`, `AnimatedSwitcher`, `TweenAnimationBuilder`, `Hero`, `AnimatedSize`/`MotionCollapse`.
 - Profile jank: keep rebuild scopes narrow (`ConsumerWidget`, `select`), use `RepaintBoundary` around complex bubbles/avatars, `ListView.builder` + `itemExtent`/prototypeItem where possible.
-- Golden/widget tests for gestures and semantics; run `flutter test test/ui/...` for fast iteration.
+- Golden/widget tests for gestures and semantics; run `flutter test test/ui_core test/ui_features` for fast iteration.
 
 ## Pitfalls in this repo
 

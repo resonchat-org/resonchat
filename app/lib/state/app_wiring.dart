@@ -20,6 +20,7 @@ import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/chat/message_expiry.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/security/app_lock.dart';
+import 'package:resonchat/state/chat_selection.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
 
@@ -63,11 +64,11 @@ class _AppWiringState extends ConsumerState<AppWiring>
       }
     });
     _hubSub = accountHub.sessionChanges.listen((_) {
-      final selected = ChatRef.tryParse(ref.read(selectedChatKeyProvider));
+      final selected = ChatRef.tryParse(
+        ref.read(selectedChatArgsProvider)?.chatKey,
+      );
       if (selected != null && accountHub.session(selected.accountId) == null) {
-        ref.read(selectedChatFocusAnchorProvider.notifier).state = null;
-        ref.read(selectedChatThreadProvider.notifier).state = null;
-        ref.read(selectedChatKeyProvider.notifier).state = null;
+        ref.read(selectedChatArgsProvider.notifier).state = null;
       }
       _applyRoomLabels();
       _messageExpiry.runOnce();

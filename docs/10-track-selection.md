@@ -78,8 +78,8 @@ resolveTrack(requested, capabilities) -> TrackResolution {
 
 能力变化时刷新提示，保留用户选择。区分设备能力不足与实际加密失败，后者需要检查 bundle 获取、会话和信任状态。两种失败都不会自动重发明文。
 
-[XMPP 选择弹窗](../app/lib/ui/security/xmpp/track_dialogs.dart)处理发送偏好。[气泡标记](../app/lib/ui/chat/message_security.dart)使用历史消息的实际安全状态，切换偏好后旧消息的标记保持不变。
+[XMPP 选择弹窗](../app/lib/ui_features/security/xmpp/track_dialogs.dart)处理发送偏好。[气泡标记](../app/lib/ui_features/chat/message_security.dart)使用历史消息的实际安全状态，切换偏好后旧消息的标记保持不变。
 
 ## 8. 验证
 
-[协议测试](../app/test/protocols/xmpp/encryption/)覆盖偏好优先级、可行性、能力变化和明文发送。界面测试见 [track_presentation_test.dart](../app/test/ui/security/xmpp/track_presentation_test.dart) 与 [message_security_test.dart](../app/test/ui/chat/message_security_test.dart)。
+[协议测试](../app/test/protocols/xmpp/encryption/)覆盖偏好优先级、可行性、能力变化和明文发送。界面测试见 [track_presentation_test.dart](../app/test/ui_features/security/xmpp/track_presentation_test.dart) 与 [message_security_test.dart](../app/test/ui_features/chat/message_security_test.dart)。

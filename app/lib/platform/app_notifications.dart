@@ -73,7 +73,7 @@ final class AppNotifications {
 
     try {
       await _plugin.initialize(
-        settings,
+        settings: settings,
         onDidReceiveNotificationResponse: _onSelect,
       );
     } catch (e, st) {
@@ -174,7 +174,7 @@ final class AppNotifications {
     _pending.remove(_callId);
     if (_ready) {
       try {
-        await _plugin.cancel(_callId);
+        await _plugin.cancel(id: _callId);
       } catch (_) {}
     }
   }
@@ -230,7 +230,13 @@ final class AppNotifications {
         ),
       );
 
-      await _plugin.show(id, title, shownBody, details, payload: chatKey);
+      await _plugin.show(
+        id: id,
+        title: title,
+        body: shownBody,
+        notificationDetails: details,
+        payload: chatKey,
+      );
     } catch (e, st) {
       _log.fine('show failed: $e', e, st);
     } finally {
@@ -248,7 +254,7 @@ final class AppNotifications {
     _pending.remove(id);
     if (!_ready) return;
     try {
-      await _plugin.cancel(id);
+      await _plugin.cancel(id: id);
     } catch (e, st) {
       _log.fine('cancel failed: $e', e, st);
     }

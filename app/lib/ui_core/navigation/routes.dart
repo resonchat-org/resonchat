@@ -1,0 +1,121 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/layout/mobile_shell.dart';
+import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_features/accounts/manage_accounts_page.dart';
+import 'package:resonchat/ui_features/chat/chat_page.dart';
+import 'package:resonchat/ui_features/chats/chats_page.dart';
+import 'package:resonchat/ui_features/contacts/contacts_page.dart';
+import 'package:resonchat/ui_features/contacts/xmpp/contact_profile_page.dart';
+import 'package:resonchat/ui_features/home/home_shell.dart';
+import 'package:resonchat/ui_features/login/login_page.dart';
+import 'package:resonchat/ui_features/room/xmpp/room_profile_page.dart';
+import 'package:resonchat/ui_features/security/xmpp/security_page.dart';
+import 'package:resonchat/ui_features/settings/settings_page.dart';
+
+Route<dynamic>? buildAppRoute(RouteSettings settings) {
+  switch (settings.name) {
+    case '/login':
+      final addAccount = settings.arguments == true;
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => LoginPage(addAccountMode: addAccount),
+      );
+    case '/chats':
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => const HomeShell(),
+      );
+    case '/contacts':
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => const ContactsPage(),
+      );
+    case '/me':
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => const ManageAccountsPage.me(),
+      );
+    case '/chat':
+      final args = OpenChatArgs.parse(settings.arguments);
+      if (args == null) return null;
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => _MobileConversation(args),
+      );
+    case '/profile':
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) =>
+            XmppContactProfilePage(chatJid: settings.arguments! as String),
+      );
+    case '/room-profile':
+      return MaterialPageRoute<RoomProfileResult>(
+        settings: settings,
+        builder: (_) => RoomProfilePage(chatJid: settings.arguments! as String),
+      );
+    case '/encryption':
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => SecurityPage(chatJid: settings.arguments! as String),
+      );
+    case '/settings':
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => const SettingsPage(),
+      );
+    case '/accounts':
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => const ManageAccountsPage(),
+      );
+  }
+  return null;
+}
+
+/// A selection from the adjacent list changes only the detail pane. Back
+/// leaves this route once, regardless of how many rows were selected.
+class _MobileConversation extends ConsumerStatefulWidget {
+  const _MobileConversation(this.initial);
+  final OpenChatArgs initial;
+
+  @override
+  ConsumerState<_MobileConversation> createState() =>
+      _MobileConversationState();
+}
+
+class _MobileConversationState extends ConsumerState<_MobileConversation> {
+  late OpenChatArgs _current = widget.initial;
+
+  @override
+  Widget build(BuildContext context) {
+    final account = ChatRef.tryParse(_current.chatKey)?.accountId;
+    if (account == null || ref.watch(accountSessionProvider(account)) == null) {
+      // An account can be disabled while an account page covers this chat.
+      // Remove only this route, leaving the current page and dialogs intact.
+      final route = ModalRoute.of(context)!;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !route.isActive) return;
+        if (account != null &&
+            ref.read(accountSessionProvider(account)) != null) {
+          return;
+        }
+        route.navigator!.removeRoute(route);
+      });
+      return const SizedBox.shrink();
+    }
+    return MobileColumns(
+      list: ChatsPage(
+        activeChatKey: _current.chatKey,
+        onSelect: (args) => setState(() => _current = args),
+      ),
+      detail: ChatPage(_current),
+    );
+  }
+}

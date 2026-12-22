@@ -12,7 +12,8 @@
 | `migration/` | 迁移格式、流式加密、导入和导出 |
 | `platform/` | 平台接口、WebRTC 媒体采集和连接 |
 | `state/` | 应用状态和 Provider |
-| `ui/` | 按组件组织的视图、ViewModel 和展示逻辑。协议专用测试放在组件下的协议目录 |
+| `ui_core/` | 布局切换、导航、桌面窗口和主题 |
+| `ui_features/` | 按组件组织的视图、ViewModel 和展示逻辑。协议专用测试放在组件下的协议目录 |
 
 网络、平台、应用锁、日志、翻译等测试沿用对应的 `lib/` 目录名。应用启动测试放在根目录。共享测试数据和模拟对象放在使用它们的模块附近，采用 `*_fixture.dart` 命名。
 
@@ -24,7 +25,7 @@
 flutter test --no-pub
 flutter test --no-pub test/account test/protocols/matrix
 flutter test --no-pub test/protocols/xmpp/encryption
-flutter test --no-pub test/ui/chat
+flutter test --no-pub test/ui_features/chat
 flutter test --no-pub --test-randomize-ordering-seed=727 --coverage
 ```
 
