@@ -9,6 +9,7 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/polls.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 
 Future<void> openPolls(
@@ -81,7 +82,8 @@ class _PollsPageState extends State<_PollsPage> {
             tooltip: l.pollCreate,
             icon: const Icon(Icons.add),
             onPressed: () async {
-              await showDialog<void>(
+              await showAdaptiveForm<void>(
+                size: FormSize.large,
                 context: context,
                 builder: (_) => _NewPoll(widget.polls),
               );
@@ -143,8 +145,7 @@ class _NewPollState extends State<_NewPoll> {
         question.isNotEmpty &&
         answers.length >= 2 &&
         answers.toSet().length == answers.length;
-    return AlertDialog(
-      scrollable: true,
+    return AdaptiveDialog(
       title: Text(l.pollCreate),
       content: SizedBox(
         width: 420,

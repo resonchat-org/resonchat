@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
+import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
@@ -22,6 +23,7 @@ import 'package:resonchat/ui_core/layout/two_column_layout.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/chats/chat_row.dart';
+import 'package:resonchat/ui_features/chats/chats_filter_bar.dart';
 import 'package:resonchat/ui_features/chats/chats_page.dart';
 import 'package:resonchat/ui_features/chats/search.dart';
 import 'package:resonchat/ui_features/contacts/contacts_page.dart';
@@ -298,6 +300,101 @@ void main() {
     expect(opened, 1);
     expect(container.read(selectedChatArgsProvider)?.chatKey, group.ref.key);
   }, variant: desktop);
+
+  testWidgets(
+    'filter follows text size and pane width without stale measurements',
+    (tester) async {
+      var scope = ChatsListScope.messages;
+      var scale = 1.0;
+      var width = 360.0;
+      late StateSetter update;
+      await mount(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) {
+            update = setState;
+            return MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: SizedBox(
+                width: width,
+                child: ChatsFilterBar(
+                  scope: scope,
+                  onScopeChanged: (next) => setState(() => scope = next),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      final bar = find.byType(ChatsFilterBar);
+      final l = tester.element(bar).l10n;
+      final fill = find.descendant(
+        of: bar,
+        matching: find.byType(FractionallySizedBox),
+      );
+      await tester.tap(find.text(l.unread));
+      await tester.pumpAndSettle();
+      expect(scope, ChatsListScope.unread);
+      for (final value in [0.85, 1.0, 1.15, 1.3]) {
+        update(() {
+          scale = value;
+          width = value == 1.3 ? 268 : 360;
+        });
+        await tester.pumpAndSettle();
+        final button = find
+            .ancestor(of: find.text(l.unread), matching: find.byType(InkWell))
+            .first;
+        expect(
+          tester.getCenter(fill).dx,
+          closeTo(tester.getCenter(button).dx, 0.1),
+        );
+        expect(
+          tester.getSize(fill).width,
+          closeTo(tester.getSize(button).width, 0.1),
+        );
+        expect(tester.getRect(fill).right, lessThanOrEqualTo(width));
+      }
+    },
+    variant: desktop,
+  );
+
+  testWidgets(
+    'narrow chat rows leave room for a name with flags and unread mentions',
+    (tester) async {
+      await mount(
+        tester,
+        MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+          child: SizedBox(
+            width: 268,
+            child: ChatRow(
+              entry: AccountChat(
+                account: account,
+                chat: Conversation(
+                  id: 'bob@example.org',
+                  conversationName: 'Bob',
+                  lastActivity: DateTime(2025, 12, 31),
+                  pinned: true,
+                  notifyMode: ChatNotifyMode.never,
+                  unreadCount: 128,
+                  unreadMentions: 3,
+                ),
+              ),
+              onOpen: () {},
+            ),
+          ),
+        ),
+      );
+      expect(tester.getSize(find.text('Bob')).width, greaterThan(48));
+      expect(
+        tester.getCenter(find.text('99+')).dy,
+        greaterThan(tester.getCenter(find.text('Bob')).dy),
+      );
+      expect(find.text('@'), findsOneWidget);
+    },
+    variant: desktop,
+  );
 
   testWidgets('right click exposes chat actions without opening the chat', (
     tester,

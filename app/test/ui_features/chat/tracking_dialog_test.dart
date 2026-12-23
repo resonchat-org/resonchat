@@ -43,7 +43,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(await result, isNull);
     expect(find.text('chat'), findsOneWidget);
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(BottomSheet), findsNothing);
   });
   testWidgets('instant lookup replaces progress before the first frame', (
     tester,
@@ -51,11 +51,11 @@ void main() {
     final context = await openChat(tester);
     final result = checkTrackedText(context, 'raw', () async => cleaned);
     await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.byType(BottomSheet), findsOneWidget);
     await tester.tap(find.text(context.l10n.trackingSendSafely));
     await tester.pumpAndSettle();
     expect(await result, 'clean');
     expect(find.text('chat'), findsOneWidget);
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(BottomSheet), findsNothing);
   });
 }

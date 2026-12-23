@@ -350,20 +350,22 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
           ExpressiveGroup(
             children: [
               for (final item in knocks)
-                ListTile(
-                  leading: const Icon(Icons.group_add_outlined),
-                  title: Text(item.member.id),
-                  subtitle: Text(
-                    [
-                      item.session.rooms.displayName(item.member.room),
-                      item.session.account.label,
-                      if (item.member.content['reason']
-                          case final String reason)
-                        reason,
-                    ].join(' · '),
+                Builder(
+                  builder: (anchor) => ListTile(
+                    leading: const Icon(Icons.group_add_outlined),
+                    title: Text(item.member.id),
+                    subtitle: Text(
+                      [
+                        item.session.rooms.displayName(item.member.room),
+                        item.session.account.label,
+                        if (item.member.content['reason']
+                            case final String reason)
+                          reason,
+                      ].join(' · '),
+                    ),
+                    onTap: () =>
+                        matrixMemberActions(anchor, item.session, item.member),
                   ),
-                  onTap: () =>
-                      matrixMemberActions(context, item.session, item.member),
                 ),
             ],
           ),

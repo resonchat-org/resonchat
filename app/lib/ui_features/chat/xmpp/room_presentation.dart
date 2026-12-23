@@ -14,6 +14,7 @@ import 'package:resonchat/ui_features/avatar/xmpp/avatar.dart';
 import 'package:resonchat/ui_features/chat/chat_nicks.dart';
 import 'package:resonchat/ui_features/chat/group_read_sheet.dart';
 import 'package:resonchat/ui_features/chat/room_presentation.dart';
+import 'package:resonchat/ui_features/room/member_list.dart';
 import 'package:resonchat/ui_features/room/xmpp/member_actions.dart';
 import 'package:resonchat/ui_features/room/xmpp/occupant_grid.dart';
 
@@ -27,6 +28,12 @@ class XmppRoomPresentation implements RoomPresentation {
   String get id => room.roomJid;
   @override
   String? get subject => room.subject;
+  // A new presentation arrives with each roster snapshot. Defer sorting until
+  // the panel is visible and reuse the order while the conversation rebuilds.
+  late final _roster = groupOccupantsForRoster(room.occupants);
+
+  @override
+  Widget memberList(MemberSelection onSelected) => _Occupants(this, onSelected);
   @override
   Iterable<String> get memberNames =>
       room.occupants.map((member) => member.nick);
@@ -89,15 +96,14 @@ class XmppRoomPresentation implements RoomPresentation {
         occupantByNick(room, nick) ??
         Occupant(nick: nick, affiliation: 'none', role: 'none');
     final xmpp = resolveChatKey(chatKey).session.xmpp;
-    final caps = await xmpp.roomSelfCapabilities(room.roomJid);
-    if (!context.mounted) return null;
+
     final nav = await runOccupantActions(
       context: context,
       ref: ref,
       chatKey: chatKey,
       room: room,
       occupant: occupant,
-      caps: caps,
+
       xmpp: xmpp,
     );
 
@@ -117,4 +123,43 @@ String? occupantRealJid(GroupChat? room, String nick) {
     }
   }
   return null;
+}
+
+class _Occupants extends StatelessWidget {
+  const _Occupants(this.presentation, this.onSelected);
+  final XmppRoomPresentation presentation;
+  final MemberSelection onSelected;
+  @override
+  Widget build(BuildContext context) {
+    return MemberList<Occupant>(
+      groups: {
+        for (final entry in presentation._roster.entries)
+          mucGroupLabel(context.l10n, entry.key): entry.value,
+      },
+      matches: (member, query) => member.nick.toLowerCase().contains(query),
+      tile: (context, member) {
+        final self = member.nick == presentation.room.nick;
+
+        return ListTile(
+          dense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+          leading: XmppOccupantAvatar(
+            chatKey: presentation.chatKey,
+            nick: member.nick,
+            realJid: member.realJid,
+            radius: 16,
+            showPresence: true,
+            presence: member.presenceForDot,
+          ),
+          title: Text(
+            member.nick,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: self ? Text(context.l10n.you) : null,
+          onTap: self ? null : () => onSelected(context, member.nick),
+        );
+      },
+    );
+  }
 }

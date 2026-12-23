@@ -80,8 +80,11 @@ class _DialogCellState extends State<DialogCell> {
         child: AnimatedContainer(
           duration: motionDuration(context, kMotionFast),
           curve: kMotionFastCurve,
-          constraints: const BoxConstraints(
-            minHeight: AppDimens.chatsRowHeight,
+          constraints: BoxConstraints(
+            minHeight: AppDimens.twoLineHeight(
+              context,
+              AppDimens.chatsRowHeight,
+            ),
           ),
           color: background,
           padding: const EdgeInsets.symmetric(

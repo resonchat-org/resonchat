@@ -9,6 +9,7 @@ import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/accounts/account_filter_overlay.dart';
 import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
@@ -179,9 +180,10 @@ class GroupBookmarkTile extends ConsumerWidget {
 
   Future<void> _confirmRemove(BuildContext context, String title) async {
     final l10n = context.l10n;
-    final ok = await showDialog<bool>(
+    final ok = await showAdaptiveForm<bool>(
+      size: FormSize.confirmation,
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AdaptiveDialog(
         title: Text(l10n.removeBookmark),
         content: Text(l10n.removeBookmarkConfirm(title)),
         actions: [

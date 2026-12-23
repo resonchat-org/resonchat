@@ -12,6 +12,7 @@ import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/chat/appearance.dart';
 import 'package:resonchat/ui_features/chats/notify_mode.dart';
 import 'package:resonchat/ui_features/profile/chat_preferences.dart';
@@ -62,7 +63,7 @@ class ConversationDisplayNameTile extends ConsumerWidget {
       title: Text(l10n.conversationDisplayName),
       subtitle: Text(custom == null ? original : shown),
       onTap: () => unawaited(
-        showDialog<void>(
+        showAdaptiveForm<void>(
           context: context,
           builder: (context) => _DisplayNameDialog(
             initial: custom?.value ?? '',
@@ -140,7 +141,7 @@ class _DisplayNameDialogState extends State<_DisplayNameDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return AlertDialog(
+    return AdaptiveDialog(
       title: Text(l10n.conversationDisplayName),
       content: TextField(
         controller: _controller,
@@ -192,7 +193,7 @@ class ChatProfileSectionTitle extends StatelessWidget {
 class ChatNotifySection extends StatelessWidget {
   const ChatNotifySection({super.key, required this.mode, required this.onTap});
   final ChatNotifyMode mode;
-  final VoidCallback onTap;
+  final ValueChanged<BuildContext> onTap;
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -200,11 +201,13 @@ class ChatNotifySection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ChatProfileSectionTitle(l10n.notificationSettings),
-        ListTile(
-          leading: Icon(notifyModeIcon(mode)),
-          title: Text(l10n.notificationSettings),
-          subtitle: Text(notifyModeLabel(l10n, mode)),
-          onTap: onTap,
+        Builder(
+          builder: (anchor) => ListTile(
+            leading: Icon(notifyModeIcon(mode)),
+            title: Text(l10n.notificationSettings),
+            subtitle: Text(notifyModeLabel(l10n, mode)),
+            onTap: () => onTap(anchor),
+          ),
         ),
       ],
     );
@@ -245,9 +248,10 @@ void openChatAppearanceSheet(
       ref.read(chatAppearanceProvider(chatJid)).value ?? const ChatAppearance();
   final bare = ChatRef.tryParse(chatJid)!.conversationId;
   unawaited(
-    showModalBottomSheet<void>(
+    showAdaptivePanel<void>(
       context: context,
-      isScrollControlled: true,
+      size: FormSize.large,
+      title: context.l10n.appearance,
       builder: (_) => AppearancePicker(
         chatJid: bare,
         initial: appearance,

@@ -74,7 +74,7 @@ class ChatRow extends ConsumerWidget {
     // Fully muted only for this shortcut (never ↔ all). Highlights stays in
     // the room/contact profile.
     final fullyMuted = notifyMode == ChatNotifyMode.never;
-    final hasUnread = chat.unreadCount > 0 || chat.unreadMentions > 0;
+    final hasUnread = chat.hasUnread;
 
     final row = DialogCell(
       onTap: onOpen,
@@ -88,9 +88,7 @@ class ChatRow extends ConsumerWidget {
         showPresence: !chat.isGroup,
       ),
       title: title,
-      titleWeight: chat.unreadCount > 0 && !silenced
-          ? FontWeight.w700
-          : FontWeight.w500,
+      titleWeight: hasUnread && !silenced ? FontWeight.w700 : FontWeight.w500,
       titleLeading: [
         if (ongoing)
           Tooltip(
@@ -102,52 +100,12 @@ class ChatRow extends ConsumerWidget {
           _Flag(icon: notifyModeIcon(notifyMode), color: tg.textSecondary),
         if (locked) _Flag(icon: Icons.lock, color: tg.accent),
       ],
-      // Before the time, as Telegram draws it: the badge is what the user
-      // is acting on and the time is context. Mention `@` sits beside the
-      // count (DialogCell drawMention + drawCount).
-      titleTrailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AnimatedSwitcher(
-            duration: motionDuration(context, kMotionFast),
-            switchInCurve: kMotionEnter,
-            switchOutCurve: kMotionExit,
-            transitionBuilder: (child, animation) => FadeTransition(
-              opacity: animation,
-              child: ScaleTransition(
-                scale: Tween<double>(begin: 0.72, end: 1).animate(animation),
-                child: child,
-              ),
-            ),
-            child: chat.unreadMentions > 0 || chat.unreadCount > 0
-                ? Row(
-                    key: ValueKey(
-                      'unread-${chat.unreadMentions}-${chat.unreadCount}',
-                    ),
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (chat.unreadMentions > 0) ...[
-                        MentionBadge(muted: silenced),
-                        const SizedBox(width: 4),
-                      ],
-                      if (chat.unreadCount > 0) ...[
-                        UnreadBadge(count: chat.unreadCount, muted: silenced),
-                        const SizedBox(width: 6),
-                      ],
-                    ],
-                  )
-                : const SizedBox.shrink(),
-          ),
-          Text(
-            _timeOf(chat.lastActivity),
-            style: TextStyle(
-              fontSize: AppDimens.timeFontSize,
-              color: chat.unreadCount > 0 && !silenced
-                  ? tg.accent
-                  : tg.textSecondary,
-            ),
-          ),
-        ],
+      titleTrailing: Text(
+        _timeOf(chat.lastActivity),
+        style: TextStyle(
+          fontSize: AppDimens.timeFontSize,
+          color: hasUnread && !silenced ? tg.accent : tg.textSecondary,
+        ),
       ),
       subtitle: Column(
         mainAxisSize: MainAxisSize.min,
@@ -173,9 +131,8 @@ class ChatRow extends ConsumerWidget {
                   // starts, rather than superimposing two strings.
                   switchInCurve: kMotionSwapIn,
                   switchOutCurve: kMotionSwapOut,
-                  layoutBuilder: (current, previous) => Stack(
-                    alignment: Alignment.centerLeft,
-                    children: [...previous, ?current],
+                  layoutBuilder: switcherLayout(
+                    alignment: AlignmentDirectional.centerStart,
                   ),
                   child: Text(
                     typing ? l10n.typingIndicator : (preview.value ?? ''),
@@ -191,14 +148,20 @@ class ChatRow extends ConsumerWidget {
                 ),
               ),
               if (locked)
-                Text(
-                  track?.label ?? '',
-                  style: TextStyle(
-                    fontSize: AppDimens.timeFontSize,
-                    color: tg.accent,
-                    fontWeight: FontWeight.w600,
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 4),
+                  child: Text(
+                    track!.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: AppDimens.timeFontSize,
+                      color: tg.accent,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
+              _UnreadIndicators(chat: chat, muted: silenced),
             ],
           ),
         ],
@@ -428,64 +391,65 @@ class _Flag extends StatelessWidget {
   }
 }
 
-/// Muted counts and mentions use the same neutral surface.
-class UnreadBadge extends StatelessWidget {
-  const UnreadBadge({super.key, required this.count, required this.muted});
+/// Keep badges on the preview line so flags and time leave room for the name.
+class _UnreadIndicators extends StatelessWidget {
+  const _UnreadIndicators({required this.chat, required this.muted});
 
-  final int count;
+  final Conversation chat;
   final bool muted;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Container(
-      constraints: const BoxConstraints(minWidth: 20),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(
+    final count = chat.unreadCount;
+    final mentioned = chat.unreadMentions > 0;
+    Widget badge(String label) => Container(
+      constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+      decoration: ShapeDecoration(
         color: muted ? colors.surfaceContainerHighest : colors.primary,
-        borderRadius: BorderRadius.circular(10),
+        shape: const StadiumBorder(),
       ),
-      child: Text(
-        // Capped: a four-figure badge needs a much wider pill and the exact
-        // number is not what the user is looking at.
-        count > 99 ? '99+' : '$count',
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: AppDimens.timeFontSize,
-          fontWeight: FontWeight.w700,
-          color: muted ? colors.onSurfaceVariant : colors.onPrimary,
+      child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: AppDimens.timeFontSize,
+            fontWeight: FontWeight.w700,
+            height: 1,
+            color: muted ? colors.onSurfaceVariant : colors.onPrimary,
+          ),
         ),
       ),
     );
-  }
-}
 
-/// Telegram `DialogCell` mention pill: a filled `@` next to the unread count.
-class MentionBadge extends StatelessWidget {
-  const MentionBadge({super.key, required this.muted});
-
-  final bool muted;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      width: 20,
-      height: 20,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: muted ? colors.surfaceContainerHighest : colors.primary,
-        shape: BoxShape.circle,
-      ),
-      child: Text(
-        '@',
-        style: TextStyle(
-          fontSize: AppDimens.timeFontSize,
-          fontWeight: FontWeight.w800,
-          color: muted ? colors.onSurfaceVariant : colors.onPrimary,
-          height: 1,
+    return AnimatedSwitcher(
+      duration: motionDuration(context, kMotionFast),
+      switchInCurve: kMotionEnter,
+      switchOutCurve: kMotionExit,
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.72, end: 1).animate(animation),
+          child: child,
         ),
       ),
+      child: !chat.hasUnread
+          ? const SizedBox.shrink()
+          : Padding(
+              key: ValueKey((mentioned, count)),
+              padding: const EdgeInsetsDirectional.only(start: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  if (mentioned) badge('@'),
+                  if (count > 0) badge(count > 99 ? '99+' : '$count'),
+                ],
+              ),
+            ),
     );
   }
 }

@@ -67,6 +67,76 @@ Future<void> openPicker(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('removing the navigator resolves an open menu exactly once', (
+    tester,
+  ) async {
+    final results = <MessageMenuResult?>[];
+    await tester.pumpWidget(host(results.add));
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    expect(find.text('回复'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    expect(results, [null]);
+    dismissActiveMessageMenu();
+    expect(results, [null]);
+  });
+
+  testWidgets(
+    'back closes only the active message menu and clears its barrier',
+    (tester) async {
+      var closed = 0;
+      await tester.pumpWidget(
+        host((result) {
+          expect(result, isNull);
+          closed++;
+        }),
+      );
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(closed, 1);
+      expect(find.text('回复'), findsNothing);
+      expect(find.text('打开').hitTestable(), findsOneWidget);
+      expect(Navigator.of(tester.element(find.text('打开'))).canPop(), isFalse);
+    },
+  );
+
+  testWidgets(
+    'menu and emoji search stay above the keyboard at large text sizes',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 540);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(host((_) {}));
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      final card = tester.getRect(
+        find.byKey(const ValueKey('message-actions')),
+      );
+      expect(card.width, 208);
+      expect(card.bottom, lessThanOrEqualTo(232));
+      await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.search));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getBottomRight(find.byKey(const ValueKey('emoji-picker'))).dy,
+        lessThanOrEqualTo(232),
+      );
+      await tester.enterText(find.byType(TextField), 'cat');
+      await tester.pumpAndSettle();
+      expect(find.byType(GridView), findsOneWidget);
+      dismissActiveMessageMenu();
+      await tester.pumpAndSettle();
+    },
+  );
+
   testWidgets('quick reactions live in the menu and return the emoji', (
     tester,
   ) async {

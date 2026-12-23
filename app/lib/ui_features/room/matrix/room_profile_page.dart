@@ -6,9 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
-import 'package:resonchat/ui_features/chats/matrix/notify_mode_sheet.dart';
+import 'package:resonchat/ui_features/chats/notify_mode.dart';
 import 'package:resonchat/ui_features/contacts/matrix/block_dialog.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/profile/auto_translate_sheet.dart';
@@ -91,8 +92,11 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
     final key = chat.key;
     yield ChatNotifySection(
       mode: session.conversations.notifyMode(room),
-      onTap: () async {
-        final mode = await pickMatrixNotifyMode(context);
+      onTap: (anchor) async {
+        final mode = await pickNotifyMode(
+          anchor,
+          session.conversations.notifyMode(room),
+        );
         if (mode != null && mounted) {
           await run(() => session.conversations.setNotifyMode(room.id, mode));
         }
@@ -147,25 +151,20 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
         mx.JoinRules.public: l10n.publicJoin,
       };
       if (room.canChangeJoinRules && rules.containsKey(room.joinRules)) {
-        yield ListTile(
-          title: Text(l10n.roomSettingsAccess),
-          trailing: DropdownButton<mx.JoinRules>(
-            value: room.joinRules,
-            items: [
-              for (final rule in rules.entries)
-                DropdownMenuItem(value: rule.key, child: Text(rule.value)),
-            ],
-            onChanged: busy
-                ? null
-                : (rule) => run(() async {
-                    if (rule == null || rule == room.joinRules) return;
-                    if (rule == mx.JoinRules.public &&
-                        !await confirm(l10n.matrixOpenJoinConfirm)) {
-                      return;
-                    }
-                    await model.setJoinRule(rule);
-                  }),
-          ),
+        yield OptionField<mx.JoinRules>(
+          title: l10n.roomSettingsAccess,
+          value: room.joinRules,
+          options: rules.keys,
+          label: (rule) => rules[rule]!,
+          onChanged: busy
+              ? null
+              : (rule) => run(() async {
+                  if (rule == mx.JoinRules.public &&
+                      !await confirm(l10n.matrixOpenJoinConfirm)) {
+                    return;
+                  }
+                  await model.setJoinRule(rule);
+                }),
         );
       }
       if (room.canChangeJoinRules) yield DirectoryVisibility(room);

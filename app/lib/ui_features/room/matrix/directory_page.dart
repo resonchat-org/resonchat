@@ -7,10 +7,23 @@ import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/list_search_field.dart';
 import 'package:resonchat/ui_features/room/matrix/directory_viewmodel.dart';
 import 'package:resonchat/ui_features/room/matrix/join_request.dart';
+
+Future<void> showMatrixDirectory(
+  BuildContext context,
+  MatrixSession session,
+) async {
+  final key = await AppNavigator.of(context).openTaskForResult<String>(
+    DesktopTask.publicDirectory,
+    (_) => MatrixDirectory(session),
+  );
+  if (key != null && context.mounted) openChat(context, key);
+}
 
 class MatrixDirectory extends ConsumerStatefulWidget {
   const MatrixDirectory(this.session, {super.key});
@@ -38,7 +51,7 @@ class _MatrixDirectoryState extends ConsumerState<MatrixDirectory> {
         return;
       }
       final key = await model.join(room.roomId);
-      if (mounted && key != null) openChat(context, key);
+      if (mounted && key != null) DesktopWindows.finish(context, key);
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -59,7 +72,9 @@ class _MatrixDirectoryState extends ConsumerState<MatrixDirectory> {
     final failed = state.failed;
     final next = state.page?.next;
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.publicDirectory)),
+      appBar: DesktopWindows.isTaskRoot(context)
+          ? null
+          : AppBar(title: Text(l10n.publicDirectory)),
       body: Column(
         children: [
           Padding(
@@ -130,7 +145,7 @@ class _MatrixDirectoryState extends ConsumerState<MatrixDirectory> {
                     onTap: pending || joining != null
                         ? null
                         : joined
-                        ? () => openChat(
+                        ? () => DesktopWindows.finish(
                             context,
                             session.rooms.refFor(room.roomId).key,
                           )

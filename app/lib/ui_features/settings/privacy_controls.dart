@@ -11,6 +11,7 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/security/app_lock.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 
 class PrivacyControls extends StatefulWidget {
   const PrivacyControls({super.key});
@@ -129,25 +130,17 @@ class _PrivacyControlsState extends State<PrivacyControls> {
           builder: (_, _) {
             final lock = AppLock.instance;
             if (!lock.enabled) return const SizedBox.shrink();
-            return ListTile(
-              title: Text(l.lockDelay),
-              subtitle: DropdownButton<int>(
-                value: lock.seconds,
-                isExpanded: true,
-                items: [
-                  for (final n in AppLock.delays)
-                    DropdownMenuItem(
-                      value: n,
-                      child: Text(switch (n) {
-                        -1 => l.lockOnLaunch,
-                        0 => l.lockNow,
-                        < 60 => l.durationSeconds(n),
-                        _ => l.durationMinutes(n ~/ 60),
-                      }),
-                    ),
-                ],
-                onChanged: (v) => lock.setDelay(v!),
-              ),
+            return OptionField<int>(
+              title: l.lockDelay,
+              value: lock.seconds,
+              options: AppLock.delays,
+              label: (n) => switch (n) {
+                -1 => l.lockOnLaunch,
+                0 => l.lockNow,
+                < 60 => l.durationSeconds(n),
+                _ => l.durationMinutes(n ~/ 60),
+              },
+              onChanged: lock.setDelay,
             );
           },
         ),
@@ -168,26 +161,16 @@ class _PrivacyControlsState extends State<PrivacyControls> {
               if (mounted) setState(() => screenshots = applied);
             },
           ),
-        ListTile(
-          title: Text(l.strangerMessages),
-          subtitle: DropdownButton<StrangerMessages>(
-            isExpanded: true,
-            value: messages,
-            items: [
-              for (final mode in StrangerMessages.values)
-                DropdownMenuItem(
-                  value: mode,
-                  child: Text(
-                    [l.reviewFirst, l.allowAction, l.ignoreAction][mode.index],
-                  ),
-                ),
-            ],
-            onChanged: (v) async {
-              if (v == null) return;
-              await appPrefs.setString('stranger_messages', v.name);
-              if (mounted) setState(() => messages = v);
-            },
-          ),
+        OptionField<StrangerMessages>(
+          title: l.strangerMessages,
+          value: messages,
+          options: StrangerMessages.values,
+          label: (mode) =>
+              [l.reviewFirst, l.allowAction, l.ignoreAction][mode.index],
+          onChanged: (v) async {
+            await appPrefs.setString('stranger_messages', v.name);
+            if (mounted) setState(() => messages = v);
+          },
         ),
         setting('invites', l.strangerInvites, invites, (v) => invites = v),
         setting('calls', l.strangerCalls, calls, (v) => calls = v),

@@ -4,44 +4,81 @@
 // App-wide text scale preference (Conversations / monocles font size).
 // Applied through MediaQuery.textScaler so every page scales together.
 
-import 'package:flutter_riverpod/legacy.dart';
+import 'package:flutter/widgets.dart';
 
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:resonchat/state/providers.dart' show prefsDatabaseProvider;
 
 const String prefTextScaleKey = 'pref_text_scale';
 
-const List<double> kTextScaleChoices = <double>[0.85, 1.0, 1.15, 1.3];
+enum AppTextSize {
+  small(0.85),
+  normal(1.0),
+  large(1.15),
+  extraLarge(1.3);
 
-double textScaleFromStored(String? raw) {
-  final value = double.tryParse(raw ?? '');
-  if (value == null) return 1.0;
-  for (final choice in kTextScaleChoices) {
-    if ((choice - value).abs() < 0.001) return choice;
+  const AppTextSize(this.scale);
+  final double scale;
+
+  static AppTextSize fromStored(String? raw) {
+    final value = double.tryParse(raw ?? '');
+    if (value != null) {
+      for (final size in values) {
+        if ((size.scale - value).abs() < 0.001) return size;
+      }
+    }
+    return normal;
   }
-  return 1.0;
 }
 
-final textScaleProvider = StateNotifierProvider<TextScaleNotifier, double>((
-  ref,
-) {
-  return TextScaleNotifier();
-});
+final textSizeProvider = NotifierProvider<TextSizeNotifier, AppTextSize>(
+  TextSizeNotifier.new,
+);
 
-class TextScaleNotifier extends StateNotifier<double> {
-  TextScaleNotifier() : super(1.0) {
+class TextSizeNotifier extends Notifier<AppTextSize> {
+  bool _edited = false;
+
+  @override
+  AppTextSize build() {
     _load();
+    return AppTextSize.normal;
   }
 
   Future<void> _load() async {
     try {
-      final raw = await appPrefs.getString(prefTextScaleKey);
-      state = textScaleFromStored(raw);
-    } catch (_) {}
+      final raw = await ref
+          .read(prefsDatabaseProvider)
+          .getString(prefTextScaleKey);
+      // A drag before the initial read completes takes precedence.
+      if (ref.mounted && !_edited) state = AppTextSize.fromStored(raw);
+    } catch (_) {
+      // Keep the default when preferences are unavailable.
+    }
   }
 
-  Future<void> setScale(double scale) async {
-    final normalized = textScaleFromStored('$scale');
-    state = normalized;
-    await appPrefs.setString(prefTextScaleKey, '$normalized');
+  Future<void> setSize(AppTextSize size) async {
+    if (size == state) return;
+    _edited = true;
+    state = size;
+    await ref
+        .read(prefsDatabaseProvider)
+        .setString(prefTextScaleKey, size.scale.toString());
+  }
+}
+
+class AppTextScale extends ConsumerWidget {
+  const AppTextScale({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scale = ref.watch(textSizeProvider).scale;
+    return MediaQuery(
+      data: MediaQuery.of(context)
+          .copyWith(textScaler: TextScaler.linear(scale)),
+      child: child,
+    );
   }
 }

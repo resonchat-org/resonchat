@@ -189,6 +189,8 @@ class AppDimens {
   static const double controlRadius = 8;
   static const double cardRadius = 12;
   static const double dialogRadius = 16;
+  static const double actionMenuWidth = 208;
+  static const double actionMenuRowHeight = 36;
 
   static const double messageFontSize = 16;
   static const double chatTitleFontSize = 16;
@@ -202,6 +204,14 @@ class AppDimens {
   static const double avatarChat = 40;
 
   static const double chatsRowHeight = 56;
+
+  /// Scale the two text lines together, keeping padding and touch targets stable.
+  static double twoLineHeight(BuildContext context, double base) {
+    const lines = 40.0;
+    final delta = MediaQuery.textScalerOf(context).scale(lines) - lines;
+    return base + delta.clamp(-4.0, double.infinity);
+  }
+
   static const double chatsHorizontalPadding = 12;
   static const double chatsAvatarGap = 10;
   static const double chatsTitleGap = 2;

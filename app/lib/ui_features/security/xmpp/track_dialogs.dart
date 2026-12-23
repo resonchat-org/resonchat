@@ -22,6 +22,7 @@ import 'package:resonchat/protocols/xmpp/messaging.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/block_dialog.dart';
 import 'package:resonchat/ui_features/security/xmpp/track_presentation.dart';
 
@@ -122,9 +123,11 @@ Future<void> showTrackPicker(
   final global = ref.read(globalTrackProvider).value;
   final caps = ref.read(chatCapabilitiesProvider(chatJid)).value;
 
-  await showModalBottomSheet<void>(
+  await showAdaptivePanel<void>(
     context: context,
-    showDragHandle: true,
+    size: FormSize.large,
+    scrollable: false,
+    title: context.l10n.encryptionForThisChat,
     builder: (context) => _TrackPicker(
       chatJid: chatJid,
       current: current,
@@ -180,13 +183,6 @@ class _TrackPickerState extends ConsumerState<_TrackPicker> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(
-                l10n.encryptionForThisChat,
-                style: theme.textTheme.titleMedium,
-              ),
-            ),
             if (!resolution.canSend)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -296,9 +292,10 @@ Future<Track?> askTrackSubstitute(
   required Track alternative,
 }) {
   final l10n = context.l10n;
-  return showDialog<Track>(
+  return showAdaptiveForm<Track>(
+    size: FormSize.confirmation,
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => AdaptiveDialog(
       title: Text(blocked.localizedTitle(l10n)),
       content: Text(
         '${blocked.localizedConsequence(l10n)}\n\n'
@@ -330,9 +327,10 @@ Future<bool> confirmPlaintext(
   required Track alternative,
 }) async {
   final l10n = context.l10n;
-  final agreed = await showDialog<bool>(
+  final agreed = await showAdaptiveForm<bool>(
+    size: FormSize.confirmation,
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => AdaptiveDialog(
       title: Text(l10n.sendWithoutEncryption),
       content: Text(l10n.sendWithoutEncryptionBody(contact, alternative.label)),
       actions: [

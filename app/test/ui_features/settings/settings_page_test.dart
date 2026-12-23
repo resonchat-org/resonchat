@@ -17,6 +17,8 @@ import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/shell_chrome.dart';
 import 'package:resonchat/ui_core/layout/shell_overlay.dart';
+import 'package:resonchat/ui_core/theme/text_scale.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/accounts/xmpp/account_profile_page.dart';
 import 'package:resonchat/ui_features/settings/auto_reply_rules.dart';
 import 'package:resonchat/ui_features/settings/automation_page.dart';
@@ -37,6 +39,64 @@ class _Xmpp extends Fake implements XmppSession {
 }
 
 void main() {
+  for (final (platform, size) in [
+    (TargetPlatform.android, const Size(340, 640)),
+    (TargetPlatform.android, const Size(900, 640)),
+    (TargetPlatform.linux, const Size(760, 560)),
+  ]) {
+    testWidgets('four text sizes apply live and persist at $size', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      final prefs = PrefsDatabase(NativeDatabase.memory());
+      installAppPrefs(prefs);
+      await prefs.setString(prefTextScaleKey, '1.15');
+      addTearDown(prefs.close);
+      final hub = AccountHub(protocols: []);
+      installAccountHub(hub);
+      addTearDown(hub.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppThemeTokens.light(),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            builder: (_, child) => AppTextScale(child: child!),
+            home: const SettingsPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final slider = find.byType(Slider);
+      final l = tester.element(find.byType(SettingsPage)).l10n;
+      double scale() =>
+          MediaQuery.textScalerOf(tester.element(find.text(l.themeMode)))
+              .scale(100);
+      expect(tester.widget<Slider>(slider).divisions, 3);
+      expect(scale(), closeTo(115, 0.01));
+      for (final direction in [1, -1]) {
+        await tester.ensureVisible(slider);
+        await tester.pumpAndSettle();
+        await tester.drag(
+          slider,
+          Offset(direction * tester.getSize(slider).width, 0),
+        );
+        await tester.pumpAndSettle();
+        final expected = direction == 1 ? 130 : 85;
+        expect(scale(), closeTo(expected, 0.01));
+        expect(find.textContaining('$expected%'), findsOneWidget);
+        expect(await prefs.getString(prefTextScaleKey), '${expected / 100}');
+      }
+      await tester.ensureVisible(find.byTooltip(l.reset));
+      await tester.tap(find.byTooltip(l.reset));
+      await tester.pumpAndSettle();
+      expect(scale(), 100);
+      expect(await prefs.getString(prefTextScaleKey), '1.0');
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
   testWidgets('auto reply editor stays usable with the keyboard open', (
     tester,
   ) async {
@@ -251,7 +311,7 @@ void main() {
       expect(find.text(l.mapTileServerInvalid), findsOneWidget);
       await tester.tap(find.text(l.save));
       await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(BottomSheet), findsOneWidget);
       await tester.tap(find.text(l.cancel));
       await tester.pumpAndSettle();
       await tester.tap(find.text(l.mapTileServer));

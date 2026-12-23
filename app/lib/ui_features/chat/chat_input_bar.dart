@@ -126,6 +126,7 @@ class ChatInputBar extends ConsumerStatefulWidget {
   const ChatInputBar({
     super.key,
     this.desktop = false,
+    this.availableHeight,
     required this.controller,
     required this.focusNode,
     required this.onChanged,
@@ -140,12 +141,15 @@ class ChatInputBar extends ConsumerStatefulWidget {
   });
 
   final bool desktop;
+
+  /// Window height excluding the keyboard and open sticker panel.
+  final double? availableHeight;
   final TextEditingController controller;
   final FocusNode focusNode;
   final ValueChanged<String> onChanged;
   final VoidCallback onSend;
   final VoidCallback? onSchedule;
-  final VoidCallback onAttach;
+  final ValueChanged<BuildContext> onAttach;
   final VoidCallback? onPaste;
   final Future<void> Function(VoiceClip clip) onVoice;
 
@@ -410,33 +414,24 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
                           : _field(tg, l10n),
                     ),
                     if (!_recording)
-                      _glyphButton(
-                        tg,
-                        icon: Icons.attach_file,
-                        tooltip: widget.attachEnabled
-                            ? l10n.attachFile
-                            : l10n.httpUploadUnavailable,
-                        onTap: widget.attachEnabled ? widget.onAttach : null,
+                      Builder(
+                        builder: (anchor) => _glyphButton(
+                          tg,
+                          icon: Icons.attach_file,
+                          tooltip: widget.attachEnabled
+                              ? l10n.attachFile
+                              : l10n.httpUploadUnavailable,
+                          onTap: widget.attachEnabled
+                              ? () => widget.onAttach(anchor)
+                              : null,
+                        ),
                       ),
                     if (!_recording)
                       AnimatedSwitcher(
                         duration: motionDuration(context, kMotionFast),
                         switchInCurve: kMotionEnter,
                         switchOutCurve: kMotionExit,
-                        // The outgoing slot is still painted for a moment.
-                        // It must not keep receiving taps: the mic listener
-                        // covers the full 44dp slot and would start a voice
-                        // recording under the send circle.
-                        layoutBuilder: (current, previous) => Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            for (final child in previous)
-                              IgnorePointer(
-                                child: ExcludeSemantics(child: child),
-                              ),
-                            ?current,
-                          ],
-                        ),
+                        layoutBuilder: switcherLayout(),
                         transitionBuilder: (child, animation) => FadeTransition(
                           opacity: animation,
                           child: ScaleTransition(
@@ -503,13 +498,17 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
                     ),
                     onPressed: widget.onStickers,
                   ),
-                  IconButton(
-                    iconSize: 20,
-                    tooltip: widget.attachEnabled
-                        ? l.attachFile
-                        : l.httpUploadUnavailable,
-                    icon: const Icon(Icons.attach_file),
-                    onPressed: widget.attachEnabled ? widget.onAttach : null,
+                  Builder(
+                    builder: (anchor) => IconButton(
+                      iconSize: 20,
+                      tooltip: widget.attachEnabled
+                          ? l.attachFile
+                          : l.httpUploadUnavailable,
+                      icon: const Icon(Icons.attach_file),
+                      onPressed: widget.attachEnabled
+                          ? () => widget.onAttach(anchor)
+                          : null,
+                    ),
                   ),
                   if (widget.onSchedule != null)
                     IconButton(
@@ -615,23 +614,27 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
   }
 
   Widget _field(AppColors tg, AppLocalizations l10n) {
+    final fontSize = widget.desktop ? 15.0 : _EnterView.fontSize;
+    final height = widget.availableHeight ?? MediaQuery.sizeOf(context).height;
+    // Reserve most of a short viewport for the transcript. Longer drafts scroll.
+    final lineHeight = MediaQuery.textScalerOf(context).scale(fontSize) * 1.5;
+    final maxLines = (height / 3 / lineHeight).floor().clamp(
+      1,
+      _EnterView.maxLines,
+    );
+    final minLines = widget.desktop ? (height < 600 ? 2 : 4) : 1;
     final field = TextField(
       controller: widget.controller,
       focusNode: widget.focusNode,
-      minLines: widget.desktop
-          ? (MediaQuery.sizeOf(context).height < 600 ? 2 : 4)
-          : 1,
-      maxLines: _EnterView.maxLines,
+      minLines: minLines.clamp(1, maxLines),
+      maxLines: maxLines,
       keyboardType: TextInputType.multiline,
       textInputAction: TextInputAction.newline,
       onChanged: widget.onChanged,
       cursorColor: tg.accent,
       cursorWidth: 2,
       cursorRadius: const Radius.circular(1),
-      style: TextStyle(
-        fontSize: widget.desktop ? 15 : _EnterView.fontSize,
-        color: tg.textPrimary,
-      ),
+      style: TextStyle(fontSize: fontSize, color: tg.textPrimary),
       decoration: InputDecoration(
         isDense: true,
         // The enclosing desktop field and mobile glass panel own the fill.
@@ -640,10 +643,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
         enabledBorder: InputBorder.none,
         focusedBorder: InputBorder.none,
         hintText: l10n.messageComposerHint,
-        hintStyle: TextStyle(
-          fontSize: widget.desktop ? 15 : _EnterView.fontSize,
-          color: tg.textSecondary,
-        ),
+        hintStyle: TextStyle(fontSize: fontSize, color: tg.textSecondary),
         contentPadding: const EdgeInsets.fromLTRB(
           _EnterView.textPadLeft,
           _EnterView.textPadTop,
@@ -672,78 +672,63 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     );
   }
 
-  /// `recordPanel`: the timer on the left, the hint centred over it.
+  /// Lay the hint out in the space left by the scaled timer.
   Widget _recordStatus(AppColors tg, AppLocalizations l10n) {
-    final timer = TextStyle(
-      fontSize: _EnterView.recordFontSize,
-      fontWeight: FontWeight.w500,
-      fontFeatures: const [FontFeature.tabularFigures()],
-      color: tg.textSecondary,
-    );
-    return SizedBox(
-      height: _EnterView.height,
-      child: Stack(
+    final hintColor = _cancelArmed ? tg.accent : tg.textSecondary;
+    return Container(
+      constraints: const BoxConstraints(minHeight: _EnterView.height),
+      padding: const EdgeInsetsDirectional.only(
+        start: _EnterView.recordLeftPad,
+        end: 4,
+      ),
+      child: Row(
         children: [
-          Positioned.fill(
-            child: Padding(
-              padding: const EdgeInsets.only(left: _EnterView.recordLeftPad),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: _EnterView.recordDotSlot,
-                    height: _EnterView.recordDotSlot,
-                    child: Center(
-                      child: FadeTransition(
-                        opacity: _dotBlink,
-                        child: Container(
-                          width: _EnterView.recordDotSize,
-                          height: _EnterView.recordDotSize,
-                          decoration: BoxDecoration(
-                            color: tg.danger,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                    ),
+          SizedBox.square(
+            dimension: _EnterView.recordDotSlot,
+            child: Center(
+              child: FadeTransition(
+                opacity: _dotBlink,
+                child: Container(
+                  width: _EnterView.recordDotSize,
+                  height: _EnterView.recordDotSize,
+                  decoration: BoxDecoration(
+                    color: tg.danger,
+                    shape: BoxShape.circle,
                   ),
-                  const SizedBox(width: 6),
-                  Text(_formatElapsed(_elapsed), style: timer),
-                ],
+                ),
               ),
             ),
           ),
-          // `slideText` is centred from 45dp rightwards; sliding turns it into
-          // the blue "release to cancel".
-          Positioned.fill(
-            child: Padding(
-              padding: const EdgeInsets.only(
-                left: _EnterView.height + 1,
-                right: 4,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.chevron_left,
-                    size: 20,
-                    color: _cancelArmed ? tg.accent : tg.textSecondary,
-                  ),
-                  Flexible(
-                    child: Text(
-                      _cancelArmed ? l10n.releaseToCancel : l10n.slideToCancel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: _EnterView.recordFontSize,
-                        fontWeight: _cancelArmed
-                            ? FontWeight.w500
-                            : FontWeight.w400,
-                        color: _cancelArmed ? tg.accent : tg.textSecondary,
-                      ),
+          const SizedBox(width: 6),
+          Text(
+            _formatElapsed(_elapsed),
+            style: TextStyle(
+              fontSize: _EnterView.recordFontSize,
+              fontWeight: FontWeight.w500,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: tg.textSecondary,
+            ),
+          ),
+          Expanded(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.chevron_left, size: 20, color: hintColor),
+                Flexible(
+                  child: Text(
+                    _cancelArmed ? l10n.releaseToCancel : l10n.slideToCancel,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: _EnterView.recordFontSize,
+                      fontWeight: _cancelArmed
+                          ? FontWeight.w500
+                          : FontWeight.w400,
+                      color: hintColor,
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ],

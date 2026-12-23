@@ -3,7 +3,13 @@
 
 import 'package:flutter/services.dart';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/layout/two_column_layout.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
 
 /// Chat shortcuts apply only while focus is in the conversation.
 class DesktopChatFrame extends StatelessWidget {
@@ -29,6 +35,133 @@ class DesktopChatFrame extends StatelessWidget {
             onFocusInput,
       },
       child: Focus(autofocus: true, skipTraversal: true, child: child),
+    );
+  }
+}
+
+double desktopChatToolbarHeight(BuildContext context) =>
+    AppDimens.twoLineHeight(context, 52);
+
+// Keep each account's room layout for the lifetime of the app's ProviderScope.
+// Temporary folding at narrow widths never changes this state.
+typedef _PanelLayout = ({bool open, double? width});
+final _panels =
+    NotifierProvider.family<_PanelController, _PanelLayout, ChatRef>(
+      _PanelController.new,
+    );
+
+class _PanelController extends Notifier<_PanelLayout> {
+  _PanelController(ChatRef _);
+  @override
+  _PanelLayout build() => (open: true, width: null);
+
+  void toggle() => state = (open: !state.open, width: state.width);
+  void resize(double? width) => state = (open: state.open, width: width);
+}
+
+/// Measure the space left by the resizable conversation list. The first
+/// child stays mounted while the roster opens, closes or temporarily folds.
+class DesktopChatColumns extends ConsumerWidget {
+  const DesktopChatColumns({
+    super.key,
+    required this.chat,
+    required this.conversation,
+    this.members,
+  });
+  final ChatRef chat;
+  final Widget Function(Widget? toggle) conversation;
+  final Widget? members;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final panel = _panels(chat);
+    final layout = members == null ? null : ref.watch(panel);
+    void toggle() => ref.read(panel.notifier).toggle();
+    return LayoutBuilder(
+      builder: (context, box) {
+        const minConversation = 480.0;
+        const minPanel = 228.0;
+        final initial = (box.maxWidth * .28).clamp(minPanel, 292.0);
+        final availableWidth =
+            box.maxWidth - minConversation - WorkspaceDivider.width;
+        final maxPanel = availableWidth.clamp(minPanel, 420.0);
+        final width = (layout?.width ?? initial).clamp(minPanel, maxPanel);
+        final available = layout != null && availableWidth >= minPanel;
+        final visible = available && layout.open;
+        final colors = Theme.of(context).colorScheme;
+        final l = context.l10n;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: conversation(
+                available
+                    ? IconButton(
+                        tooltip: l.members,
+                        isSelected: visible,
+                        icon: const Icon(Icons.people_outline),
+                        selectedIcon: const Icon(Icons.people),
+                        onPressed: toggle,
+                      )
+                    : null,
+              ),
+            ),
+            if (visible) ...[
+              WorkspaceDivider(
+                key: const ValueKey('members-divider'),
+                onReset: () => ref.read(panel.notifier).resize(null),
+                onDrag: (delta) {
+                  final controller = ref.read(panel.notifier);
+                  final current = (ref.read(panel).width ?? initial).clamp(
+                    minPanel,
+                    maxPanel,
+                  );
+                  controller.resize(
+                    (current - delta).clamp(minPanel, maxPanel),
+                  );
+                },
+              ),
+              SizedBox(
+                width: width,
+                child: Material(
+                  color: colors.surfaceContainerLow,
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        height: desktopChatToolbarHeight(context),
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.only(
+                            start: 16,
+                            end: 6,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  l.members,
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: l.close,
+                                icon: const Icon(Icons.close, size: 18),
+                                onPressed: toggle,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Expanded(child: members!),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }

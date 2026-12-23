@@ -7,12 +7,12 @@ import 'package:resonchat/ui_core/theme/text_scale.dart';
 
 void main() {
   test('text scale accepts only known choices and defaults to 1.0', () {
-    expect(textScaleFromStored('0.85'), 0.85);
-    expect(textScaleFromStored('1'), 1.0);
-    expect(textScaleFromStored('1.15'), 1.15);
-    expect(textScaleFromStored('1.3'), 1.3);
-    expect(textScaleFromStored('2.0'), 1.0);
-    expect(textScaleFromStored('bogus'), 1.0);
-    expect(textScaleFromStored(null), 1.0);
+    expect(AppTextSize.fromStored('0.85'), AppTextSize.small);
+    expect(AppTextSize.fromStored('1'), AppTextSize.normal);
+    expect(AppTextSize.fromStored('1.15'), AppTextSize.large);
+    expect(AppTextSize.fromStored('1.3'), AppTextSize.extraLarge);
+    expect(AppTextSize.fromStored('2.0'), AppTextSize.normal);
+    expect(AppTextSize.fromStored('bogus'), AppTextSize.normal);
+    expect(AppTextSize.fromStored(null), AppTextSize.normal);
   });
 }

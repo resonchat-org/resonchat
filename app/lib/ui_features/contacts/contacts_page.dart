@@ -24,6 +24,8 @@ import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/matrix_link.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/contacts/contacts_match.dart';
 import 'package:resonchat/ui_features/contacts/contacts_tiles.dart';
@@ -88,9 +90,8 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
   }
 
   Future<void> _promptAddContact({String? matrixId}) async {
-    final submit = await showModalBottomSheet<_AddContactSubmit>(
+    final submit = await showAdaptiveForm<_AddContactSubmit>(
       context: context,
-      isScrollControlled: true,
       builder: (_) =>
           _AddContactSheet(initialAccountId: _accountId, matrixId: matrixId),
     );
@@ -332,49 +333,44 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
               s.account.protocol == ProtocolId.xmpp &&
               (filterId == null || filterId == s.account.id),
         ))
-          IconButton(
-            tooltip: l10n.noteToSelf,
-            icon: const Icon(Icons.note_alt_outlined),
-            onPressed: () async {
-              final accounts = accountsReadyForActions(
-                protocol: ProtocolId.xmpp,
-              ).where((a) => filterId == null || filterId == a.id).toList();
-              if (accounts.isEmpty) return;
-              final picked = accounts.length == 1
-                  ? accounts.first.id
-                  : await showModalBottomSheet<String>(
-                      context: context,
-                      builder: (ctx) => ListView(
-                        shrinkWrap: true,
-                        children: [
-                          for (final a in accounts)
-                            ListTile(
-                              title: Text(a.label),
-                              subtitle: Text(a.userId),
-                              onTap: () => Navigator.pop(ctx, a.id),
-                            ),
-                        ],
-                      ),
-                    );
-              if (picked == null || !context.mounted) return;
-              final a = hub.session(picked)?.account;
-              if (a == null) return;
-              final jid = a.userId.split('/').first;
-              final db = hub.database(picked);
-              await db.upsertChat(jid, isGroup: false);
-              if ((await db.getChat(jid))?.localNickname.isEmpty == true) {
-                await db.setLocalNickname(
-                  jid,
-                  LocalNickname.tryParse(l10n.noteToSelf),
-                );
-              }
-              if (context.mounted) {
-                openChat(
-                  context,
-                  ChatRef(accountId: picked, conversationId: jid).key,
-                );
-              }
-            },
+          Builder(
+            builder: (anchor) => IconButton(
+              tooltip: l10n.noteToSelf,
+              icon: const Icon(Icons.note_alt_outlined),
+              onPressed: () async {
+                final accounts = accountsReadyForActions(
+                  protocol: ProtocolId.xmpp,
+                ).where((a) => filterId == null || filterId == a.id).toList();
+                if (accounts.isEmpty) return;
+                final picked = accounts.length == 1
+                    ? accounts.first.id
+                    : (await pickOption(
+                        anchor,
+                        title: l10n.account,
+                        options: accounts,
+                        label: (a) => a.label,
+                        subtitle: (a) => a.userId,
+                      ))?.id;
+                if (picked == null || !context.mounted) return;
+                final a = hub.session(picked)?.account;
+                if (a == null) return;
+                final jid = a.userId.split('/').first;
+                final db = hub.database(picked);
+                await db.upsertChat(jid, isGroup: false);
+                if ((await db.getChat(jid))?.localNickname.isEmpty == true) {
+                  await db.setLocalNickname(
+                    jid,
+                    LocalNickname.tryParse(l10n.noteToSelf),
+                  );
+                }
+                if (context.mounted) {
+                  openChat(
+                    context,
+                    ChatRef(accountId: picked, conversationId: jid).key,
+                  );
+                }
+              },
+            ),
           ),
         if (supportsQrScan)
           IconButton(
@@ -571,7 +567,6 @@ class _AddContactSubmit {
   final String? accountId;
 }
 
-/// Same shape as the join-room sheet: a short form pulled up from the bottom.
 class _AddContactSheet extends StatefulWidget {
   const _AddContactSheet({this.initialAccountId, this.matrixId});
   final String? matrixId;
@@ -629,20 +624,17 @@ class _AddContactSheetState extends State<_AddContactSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
     final jid = _address;
     final typed = _jid.text.trim();
     final jidError = typed.isNotEmpty && jid == null
         ? (_matrix ? l10n.matrixInvalidAddress : l10n.invalidJid)
         : null;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 16, 20, bottom + 20),
-      child: Column(
+    return AdaptiveDialog(
+      title: Text(l10n.addContact),
+      content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(l10n.addContact, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 12),
           AccountActionPicker(
             accounts: widget.matrixId == null
                 ? null

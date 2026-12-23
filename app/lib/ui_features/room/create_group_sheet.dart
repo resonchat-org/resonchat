@@ -11,6 +11,7 @@ import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/room/invitee_picker.dart';
 import 'package:resonchat/ui_features/room/room_setup_viewmodel.dart';
@@ -20,9 +21,8 @@ Future<ChatRef?> showCreatePrivateGroupSheet(
   BuildContext context, {
   String? accountId,
   bool fixedAccount = false,
-}) => showModalBottomSheet<ChatRef>(
+}) => showAdaptiveForm<ChatRef>(
   context: context,
-  isScrollControlled: true,
   builder: (_) => _CreatePrivateGroupSheet(
     initialAccountId: accountId,
     fixedAccount: fixedAccount,
@@ -106,18 +106,12 @@ class _CreatePrivateGroupSheetState
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final tg = context.appColors;
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(20, 16, 20, bottom + 20),
-      child: Column(
+    return AdaptiveDialog(
+      title: Text(_matrix ? l10n.matrixCreateGroup : l10n.createPrivateGroup),
+      content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            _matrix ? l10n.matrixCreateGroup : l10n.createPrivateGroup,
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
           if (!widget.fixedAccount)
             AccountActionPicker(
               selectedId: _accountId,

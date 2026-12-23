@@ -7,6 +7,7 @@
 // 42×38 tile, the microphone of the empty right-hand slot, and the 38dp send
 // circle.
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -21,16 +22,19 @@ final _accent = const AppColors.light().accent;
 /// The island's glass fill: the message panel, just short of opaque.
 final _glass = const AppColors.light().pageBackground.withValues(alpha: 0.86);
 
-Widget wrap(Widget child) => MaterialApp(
-  debugShowCheckedModeBanner: false,
-  theme: AppThemeTokens.light(),
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: Scaffold(body: Column(children: [const Spacer(), child])),
+Widget wrap(Widget child) => ProviderScope(
+  child: MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: AppThemeTokens.light(),
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: Scaffold(body: Column(children: [const Spacer(), child])),
+  ),
 );
 
 ChatInputBar bar({
   bool desktop = false,
+  double? availableHeight,
   TextEditingController? controller,
   VoidCallback? onSend,
   VoidCallback? onSchedule,
@@ -40,12 +44,13 @@ ChatInputBar bar({
   bool stickersOpen = false,
 }) => ChatInputBar(
   desktop: desktop,
+  availableHeight: availableHeight,
   controller: controller ?? TextEditingController(),
   focusNode: FocusNode(),
   onChanged: (_) {},
   onSend: onSend ?? () {},
   onSchedule: onSchedule,
-  onAttach: onAttach ?? () {},
+  onAttach: (_) => onAttach?.call(),
   onVoice: (_) async {},
   onStickers: onStickers ?? () {},
   stickersOpen: stickersOpen,
@@ -102,6 +107,29 @@ void main() {
     expect(sent, 1);
   });
 
+  for (final desktop in [false, true]) {
+    testWidgets(
+      'large text keeps long drafts scrollable in short views (desktop: $desktop)',
+      (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final draft = TextEditingController(text: '1\n2\n3\n4\n5\n6');
+        addTearDown(draft.dispose);
+        for (final height in [220.0, 720.0]) {
+          await tester.pumpWidget(
+            wrap(
+              bar(desktop: desktop, availableHeight: height, controller: draft),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final field = tester.widget<TextField>(find.byType(TextField));
+          expect(field.maxLines, height == 220 ? lessThanOrEqualTo(2) : 6);
+          expect(field.minLines, lessThanOrEqualTo(field.maxLines!));
+          expect(field.controller!.text, '1\n2\n3\n4\n5\n6');
+        }
+      },
+    );
+  }
   testWidgets('desktop composer leaves space for messages in short windows', (
     tester,
   ) async {

@@ -11,6 +11,7 @@ import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/matrix/registration.dart';
 import 'package:resonchat/protocols/xmpp/connection/registration.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_features/login/account_form.dart';
 import 'package:resonchat/ui_features/login/auth_layout.dart';
 import 'package:resonchat/ui_features/login/matrix/registration_dialogs.dart';
@@ -257,9 +258,12 @@ class _RegisterPageState extends State<RegisterPage> {
                       address == null
                   ? (_matrix ? l10n.matrixInvalidId : l10n.invalidJid)
                   : null,
-              suffixIcon: PopupMenuButton<String>(
-                tooltip: l10n.serverProvider,
-                icon: const Icon(Icons.arrow_drop_down),
+              suffixIcon: OptionButton<String>(
+                title: l10n.serverProvider,
+                options: [if (!_matrix) '', ..._providers],
+                label: (domain) =>
+                    domain.isEmpty ? l10n.refreshProviders : domain,
+                current: _server.text,
                 onSelected: (domain) {
                   if (domain.isEmpty) {
                     _fetchProviders();
@@ -267,15 +271,6 @@ class _RegisterPageState extends State<RegisterPage> {
                     _server.text = domain;
                   }
                 },
-                itemBuilder: (_) => [
-                  if (!_matrix)
-                    PopupMenuItem(
-                      value: '',
-                      child: Text(l10n.refreshProviders),
-                    ),
-                  for (final domain in _providers)
-                    PopupMenuItem(value: domain, child: Text(domain)),
-                ],
               ),
             ),
           ),

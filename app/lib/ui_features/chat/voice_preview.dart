@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/platform/voice_recorder.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/chat/voice_playback.dart';
 
 Future<bool> previewVoice(
@@ -14,9 +15,9 @@ Future<bool> previewVoice(
 ) async {
   final player = VoicePlaybackController();
   try {
-    final send = await showDialog<bool>(
+    final send = await showAdaptiveForm<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AdaptiveDialog(
         title: Text(ctx.l10n.voicePreview),
         content: ListenableBuilder(
           listenable: player,

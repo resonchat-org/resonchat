@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/account_share_uri.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/chat/xmpp/uri_actions.dart';
 
 /// Handle a QR payload the way Conversations does after a scan.
@@ -47,9 +48,10 @@ Future<void> handleQrScanResult(
 /// Conversations `qr_code_contains_link` / `open_browser` dialog.
 Future<void> _confirmOpenHttp(BuildContext context, Uri uri) async {
   final l10n = context.l10n;
-  final open = await showDialog<bool>(
+  final open = await showAdaptiveForm<bool>(
+    size: FormSize.confirmation,
     context: context,
-    builder: (ctx) => AlertDialog(
+    builder: (ctx) => AdaptiveDialog(
       title: Text(l10n.openLinkConfirm),
       content: Text(uri.toString()),
       actions: [

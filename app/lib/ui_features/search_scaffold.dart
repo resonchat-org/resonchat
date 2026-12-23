@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 
 class SearchScaffold extends StatelessWidget {
@@ -101,11 +102,11 @@ Widget? searchAccountFilter(
   }
   final enabled = accounts.where((a) => a.enabled);
   if (enabled.length < 2) return null;
-  return PopupMenuButton<String>(
-    itemBuilder: (_) => [
-      for (final account in enabled)
-        PopupMenuItem(value: account.id, child: Text(account.label)),
-    ],
+  final labels = {for (final a in enabled) a.id: a.label};
+  return OptionButton<String>(
+    title: context.l10n.account,
+    options: labels.keys,
+    label: (id) => labels[id]!,
     onSelected: onChanged,
     child: Chip(label: Text(context.l10n.account)),
   );
@@ -116,12 +117,11 @@ Widget searchTypeFilter<T extends Enum>({
   required Map<T, String> labels,
   required ValueChanged<T> onChanged,
   String? hint,
-}) => PopupMenuButton<T>(
-  initialValue: value,
-  itemBuilder: (_) => [
-    for (final entry in labels.entries)
-      PopupMenuItem(value: entry.key, child: Text(entry.value)),
-  ],
+}) => OptionButton<T>(
+  title: hint ?? labels[value]!,
+  current: value,
+  options: labels.keys,
+  label: (option) => labels[option]!,
   onSelected: onChanged,
   child: Chip(label: Text(hint ?? labels[value]!)),
 );

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 
 /// The search stream is newest first. A day opens at its oldest visible hit.
 class HistoryCalendar extends StatefulWidget {
@@ -36,13 +37,22 @@ class _HistoryCalendarState extends State<HistoryCalendar> {
       children: [
         Text(context.l10n.calendarHint, textAlign: TextAlign.center),
         Center(
-          child: DropdownButton<DateTime>(
-            value: month,
-            items: [
-              for (final m in months.keys)
-                DropdownMenuItem(value: m, child: Text(l.formatMonthYear(m))),
-            ],
-            onChanged: (v) => setState(() => selected = v),
+          child: OptionButton<DateTime>(
+            title: context.l10n.calendarHint,
+            options: months.keys,
+            current: month,
+            label: l.formatMonthYear,
+            onSelected: (v) => setState(() => selected = v),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(l.formatMonthYear(month)),
+                  const Icon(Icons.arrow_drop_down),
+                ],
+              ),
+            ),
           ),
         ),
         Center(

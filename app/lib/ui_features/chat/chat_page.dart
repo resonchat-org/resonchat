@@ -42,6 +42,8 @@ import 'package:resonchat/ui_core/navigation/external_input.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/chat/appearance.dart';
@@ -488,6 +490,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
   /// whenever an emoji is picked from the full palette.
   List<String> _quickReactions = kQuickReactions;
 
+  int _menuRequest = 0;
+
   /// Database id of the text message showing a live selection, or null.
   String? _selectingMessageId;
 
@@ -675,9 +679,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
           mutual?.summary(l10n) ?? l10n.subscriptionUnknown,
         ),
     ].join('\n\n');
-    showDialog<void>(
+    showAdaptiveForm<void>(
+      size: FormSize.confirmation,
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AdaptiveDialog(
         title: Text(l10n.messageNotDeliveredTitle),
         content: Text(body),
         actions: [
@@ -1205,38 +1210,20 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (!result.queued && !result.sent) _followNewest = false;
   }
 
-  Future<void> _showAttachMenu() async {
+  Future<void> _showAttachMenu(BuildContext anchor) async {
     final l10n = context.l10n;
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: Text(l10n.images),
-              onTap: () => Navigator.pop(ctx, 'image'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.attach_file),
-              title: Text(l10n.files),
-              onTap: () => Navigator.pop(ctx, 'file'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.location_on_outlined),
-              title: Text(l10n.location),
-              onTap: () => Navigator.pop(ctx, 'location'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.paste),
-              title: Text(l10n.pasteAttachment),
-              onTap: () => Navigator.pop(ctx, 'paste'),
-            ),
-          ],
-        ),
-      ),
+    final entries = {
+      'image': (Icons.photo_library_outlined, l10n.images),
+      'file': (Icons.attach_file, l10n.files),
+      'location': (Icons.location_on_outlined, l10n.location),
+      'paste': (Icons.paste, l10n.pasteAttachment),
+    };
+    final choice = await pickOption(
+      anchor,
+      title: l10n.attachFile,
+      options: entries.keys,
+      leading: (key) => Icon(entries[key]!.$1),
+      label: (key) => entries[key]!.$2,
     );
     if (!mounted) return;
     if (choice == 'paste') {
@@ -1255,7 +1242,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   Future<void> _attachFile() => _pickAndSendAttachments();
 
   Future<void> _shareLocation() async {
-    final point = await showDialog<GeoPoint>(
+    final point = await showAdaptiveForm<GeoPoint>(
       context: context,
       builder: (_) => const _LocationInputDialog(),
     );
@@ -1303,7 +1290,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final owner = _vm;
     final mime = lookupMimeType(name, headerBytes: bytes);
     if (const {'image/jpeg', 'image/png', 'image/webp'}.contains(mime)) {
-      final result = await showDialog<PreparedPhoto>(
+      final result = await showAdaptiveForm<PreparedPhoto>(
+        size: FormSize.large,
         context: context,
         builder: (_) => PhotoEditor((bytes: bytes, name: name)),
       );
@@ -1403,9 +1391,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
       return;
     }
     if (!mounted) return;
-    final send = await showDialog<bool>(
+    final send = await showAdaptiveForm<bool>(
+      size: FormSize.large,
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AdaptiveDialog(
+        scrollable: false,
         title: Text(ctx.l10n.sendDroppedFiles),
         content: SizedBox(
           width: 360,
@@ -1495,16 +1485,16 @@ class _ChatPageState extends ConsumerState<ChatPage>
     _focus.requestFocus();
   }
 
-  /// Long-press on a group bubble avatar → same member sheet as room profile.
+  /// Shared by group avatar long-press and the desktop member list.
   ///
   /// Uses the *live* roster entry (Gajim). A historical message does not keep
   /// kick/voice available after the sender goes offline; affiliation actions
   /// still need a real JID on that live entry (or an offline affiliate stub).
-  Future<void> _onOccupantAvatarLongPress(String nick) async {
-    if (nick.trim().isEmpty || _selectionMode) return;
+  Future<void> _openMemberActions(BuildContext anchor, String nick) async {
+    if (nick.trim().isEmpty) return;
     final room = _ui.room;
     if (room == null) return;
-    final nav = await room.memberActions(context, ref, nick);
+    final nav = await room.memberActions(anchor, ref, nick);
     if (!mounted || nav == null) return;
     final jid = nav.directChatId;
     if (jid != null && jid.isNotEmpty) {
@@ -1733,9 +1723,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   Future<void> _showPinned() async {
     if (!mounted) return;
-    final id = await showModalBottomSheet<String>(
+    final id = await showAdaptiveForm<String>(
       context: context,
-      isScrollControlled: true,
+      size: FormSize.large,
       builder: (_) => PinnedSheet(chatJid: widget.chatJid, onUnpin: _vm.unpin),
     );
     if (mounted && id != null) _jumpToReply(id);
@@ -1768,12 +1758,12 @@ class _ChatPageState extends ConsumerState<ChatPage>
     Rect anchor,
   ) async {
     if (!mounted) return;
-    // Before the pinned await, so another long-press never leaves a stale menu.
+    final request = ++_menuRequest;
     dismissActiveMessageMenu();
     if (!message.incoming &&
         message.sendStatus == MessageSendStatus.sendFailed) {
       final l = context.l10n;
-      final action = await failedMessageActions(context, message);
+      final action = await failedMessageActions(context, message, anchor);
       if (!mounted || action == null) return;
       if (action == 'delete') {
         await _vm.discardFailed(message);
@@ -1804,7 +1794,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       return;
     }
     final pinned = await _vm.isPinned(message.eventId);
-    if (!mounted) return;
+    if (!mounted || request != _menuRequest) return;
 
     final isFileMessage =
         message.mediaUrl.isNotEmpty || message.localPath.isNotEmpty;
@@ -2111,7 +2101,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     _clearSelection();
   }
 
-  Future<void> _forwardSelection() async {
+  Future<void> _forwardSelection(BuildContext anchor) async {
     if (!mounted || _selection.isEmpty) return;
     final matrix = _vm.matrix;
     final selected = _selectedMessages(_selection.toList());
@@ -2133,7 +2123,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final canMerge =
         messages.length > 1 &&
         (matrix == null || messages.every((m) => m.mediaUrl.isEmpty));
-    final merge = canMerge ? await _pickForwardMode() : false;
+    final merge = canMerge ? await _pickForwardMode(anchor) : false;
     if (!mounted || merge == null) return;
     final transcript = merge
         ? formatQuotedTranscript(messages.map(_transcriptItemFor).toList())
@@ -2155,30 +2145,17 @@ class _ChatPageState extends ConsumerState<ChatPage>
   }
 
   /// `true` = merge, `false` = separate, `null` = cancelled.
-  Future<bool?> _pickForwardMode() {
+  Future<bool?> _pickForwardMode(BuildContext anchor) {
     final l10n = context.l10n;
-    return showModalBottomSheet<bool>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.merge_type),
-              title: Text(l10n.forwardMerged),
-              subtitle: Text(l10n.forwardMergedSummary),
-              onTap: () => Navigator.pop(ctx, true),
-            ),
-            ListTile(
-              leading: const Icon(Icons.view_agenda_outlined),
-              title: Text(l10n.forwardSeparately),
-              subtitle: Text(l10n.forwardSeparatelySummary),
-              onTap: () => Navigator.pop(ctx, false),
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+    return pickOption(
+      anchor,
+      title: l10n.forward,
+      options: const [true, false],
+      leading: (merge) =>
+          Icon(merge ? Icons.merge_type : Icons.view_agenda_outlined),
+      label: (merge) => merge ? l10n.forwardMerged : l10n.forwardSeparately,
+      subtitle: (merge) =>
+          merge ? l10n.forwardMergedSummary : l10n.forwardSeparatelySummary,
     );
   }
 
@@ -2186,9 +2163,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
   Future<String?> _askForwardComment() async {
     final l10n = context.l10n;
     final controller = TextEditingController();
-    final comment = await showDialog<String>(
+    final comment = await showAdaptiveForm<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AdaptiveDialog(
         title: Text(l10n.forward),
         content: TextField(
           controller: controller,
@@ -2220,9 +2197,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
     required int selectionCount,
   }) async {
     if (!mounted || items.isEmpty) return false;
-    final target = await showModalBottomSheet<String>(
+    final target = await showAdaptiveForm<String>(
       context: context,
-      isScrollControlled: true,
+      size: FormSize.large,
       builder: (_) => ForwardTargetSheet(
         selectionCount: selectionCount,
         subtitle: context.l10n.forwardSubtitle,
@@ -2268,9 +2245,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
     required int selectionCount,
   }) async {
     if (!mounted || items.isEmpty) return false;
-    final target = await showModalBottomSheet<String>(
+    final target = await showAdaptiveForm<String>(
       context: context,
-      isScrollControlled: true,
+      size: FormSize.large,
       builder: (_) => ForwardTargetSheet(
         selectionCount: selectionCount,
         subtitle: context.l10n.forwardStanzaSubtitle,
@@ -2346,9 +2323,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
   /// it is not a guaranteed removal.
   Future<bool> _confirmRetract() async {
     final l10n = context.l10n;
-    final ok = await showDialog<bool>(
+    final ok = await showAdaptiveForm<bool>(
+      size: FormSize.confirmation,
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AdaptiveDialog(
         title: Text(l10n.retractConfirmTitle),
         content: Text(l10n.retractConfirmBody),
         actions: [
@@ -2494,6 +2472,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final chatRow = ref.watch(conversationProvider(widget.chatJid));
     final title = chatRow?.conversationName ?? _peerJid;
     final desktop = widget.embedded;
+    // Read before the inner Scaffold consumes the keyboard insets.
+    final visibleHeight =
+        MediaQuery.sizeOf(context).height -
+        MediaQuery.viewInsetsOf(context).vertical;
+    final stickerHeight = (visibleHeight * .45).clamp(180.0, 280.0);
     final tools = [
       if (!desktop)
         (Icons.search, l10n.searchInChat, () => _openInChatSearch()),
@@ -2513,9 +2496,12 @@ class _ChatPageState extends ConsumerState<ChatPage>
     ];
     // Use the remaining pane width after resizing the list.
     final toolbarHeight = desktop
-        ? 52.0
-        : AppBarTheme.of(context).toolbarHeight ?? kToolbarHeight;
-    Widget header(bool compact) => AppBar(
+        ? desktopChatToolbarHeight(context)
+        : AppDimens.twoLineHeight(
+            context,
+            AppBarTheme.of(context).toolbarHeight ?? kToolbarHeight,
+          );
+    Widget header(bool compact, Widget? membersToggle) => AppBar(
       toolbarHeight: toolbarHeight,
       backgroundColor: desktop
           ? Theme.of(context).colorScheme.surfaceContainerLow
@@ -2598,10 +2584,12 @@ class _ChatPageState extends ConsumerState<ChatPage>
                 tooltip: l10n.copyText,
                 onPressed: _copySelection,
               ),
-              IconButton(
-                icon: const Icon(Icons.forward),
-                tooltip: l10n.forward,
-                onPressed: _forwardSelection,
+              Builder(
+                builder: (anchor) => IconButton(
+                  icon: const Icon(Icons.forward),
+                  tooltip: l10n.forward,
+                  onPressed: () => _forwardSelection(anchor),
+                ),
               ),
               IconButton(
                 icon: const Icon(Icons.undo),
@@ -2627,6 +2615,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                   icon: const Icon(Icons.search),
                   onPressed: _openInChatSearch,
                 ),
+              ?membersToggle,
               if (compact)
                 PopupMenuButton<VoidCallback>(
                   icon: const Icon(Icons.more_vert),
@@ -2656,7 +2645,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     );
     // Telegram ChatAction mode: back clears selection. Monocles: back also
     // leaves "only this thread" before leaving the chat.
-    final conversation = PopScope(
+    Widget conversation(Widget? membersToggle) => PopScope(
       canPop: !_selectionMode && !_lockThread,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
@@ -2672,7 +2661,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
             appBar: PreferredSize(
               preferredSize: Size.fromHeight(toolbarHeight),
               child: LayoutBuilder(
-                builder: (_, box) => header(box.maxWidth < 740),
+                builder: (_, box) => header(box.maxWidth < 740, membersToggle),
               ),
             ),
             body: DropTarget(
@@ -2782,10 +2771,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                           _selectedSlice = slice;
                                         },
                                         onMentionNick: _mentionOccupant,
-                                        onOccupantAvatarLongPress: (nick) =>
-                                            unawaited(
-                                              _onOccupantAvatarLongPress(nick),
-                                            ),
+                                        onOccupantAvatarLongPress:
+                                            _openMemberActions,
                                         selectionMode: _selectionMode,
                                         selectedIds: _selection,
                                         translations: _translations,
@@ -2857,18 +2844,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                     ),
                                     switchInCurve: kMotionEnter,
                                     switchOutCurve: kMotionExit,
-                                    layoutBuilder: (current, previous) => Stack(
-                                      alignment: Alignment.center,
-                                      children: [
-                                        for (final child in previous)
-                                          IgnorePointer(
-                                            child: ExcludeSemantics(
-                                              child: child,
-                                            ),
-                                          ),
-                                        ?current,
-                                      ],
-                                    ),
+                                    layoutBuilder: switcherLayout(),
                                     transitionBuilder: (child, animation) {
                                       return FadeTransition(
                                         opacity: animation,
@@ -2996,22 +2972,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
                             duration: motionDuration(context, kMotionBase),
                             switchInCurve: kMotionEnter,
                             switchOutCurve: kMotionExit,
-                            layoutBuilder: (current, previous) => Stack(
+                            layoutBuilder: switcherLayout(
                               alignment: Alignment.bottomCenter,
-                              children: [
-                                // While two composers overlap, only the incoming
-                                // one may take focus, taps, or semantics. The
-                                // outgoing field otherwise keeps the soft
-                                // keyboard up and lets a tap land on a control
-                                // that is visibly fading away.
-                                for (final child in previous)
-                                  IgnorePointer(
-                                    child: ExcludeFocus(
-                                      child: ExcludeSemantics(child: child),
-                                    ),
-                                  ),
-                                ?current,
-                              ],
                             ),
                             transitionBuilder: (child, animation) {
                               return FadeTransition(
@@ -3047,6 +3009,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                 : ChatInputBar(
                                     key: const ValueKey('message-composer'),
                                     desktop: desktop,
+                                    availableHeight:
+                                        visibleHeight -
+                                        (_stickersOpen ? stickerHeight : 0),
                                     controller: _input,
                                     focusNode: _focus,
                                     onChanged: _vm.onInputChanged,
@@ -3058,8 +3023,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                                 _currentThreadId.isNotEmpty)
                                         ? _schedule
                                         : null,
-                                    onAttach: () =>
-                                        unawaited(_showAttachMenu()),
+                                    onAttach: (anchor) =>
+                                        unawaited(_showAttachMenu(anchor)),
                                     onVoice: _sendVoice,
                                     onPaste: () => _paste(textFallback: true),
                                     onStickers: _toggleStickers,
@@ -3073,7 +3038,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                 !_selectionMode &&
                                 _editingId == null,
                             child: SizedBox(
-                              height: 280,
+                              height: stickerHeight,
                               child: StickerPanel(
                                 stickers: _stickers ?? const Stream.empty(),
                                 onInsert: _insertStickerText,
@@ -3116,11 +3081,15 @@ class _ChatPageState extends ConsumerState<ChatPage>
         ],
       ),
     );
-    if (!desktop) return conversation;
+    if (!desktop) return conversation(null);
     return DesktopChatFrame(
       onSearch: _openInChatSearch,
       onFocusInput: _focus.requestFocus,
-      child: conversation,
+      child: DesktopChatColumns(
+        chat: _chatRef,
+        conversation: conversation,
+        members: ui.isGroup ? ui.room?.memberList(_openMemberActions) : null,
+      ),
     );
   }
 
@@ -3242,7 +3211,7 @@ class _LocationInputDialogState extends State<_LocationInputDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return AlertDialog(
+    return AdaptiveDialog(
       title: Text(l10n.shareLocationTitle),
       content: Column(
         mainAxisSize: MainAxisSize.min,

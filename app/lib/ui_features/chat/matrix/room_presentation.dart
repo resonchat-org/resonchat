@@ -11,6 +11,7 @@ import 'package:resonchat/ui_features/avatar/matrix/avatar.dart';
 import 'package:resonchat/ui_features/chat/group_read_sheet.dart';
 import 'package:resonchat/ui_features/chat/room_presentation.dart';
 import 'package:resonchat/ui_features/room/matrix/member_actions.dart';
+import 'package:resonchat/ui_features/room/matrix/members_page.dart';
 
 class MatrixRoomPresentation implements RoomPresentation {
   MatrixRoomPresentation(this.session, this.room);
@@ -20,6 +21,9 @@ class MatrixRoomPresentation implements RoomPresentation {
   String get id => room.id;
   @override
   String get subject => room.topic;
+  @override
+  Widget memberList(MemberSelection onSelected) =>
+      MatrixMembers(session, room, compact: true);
   @override
   Iterable<String> get memberNames =>
       room.getParticipants().map((member) => member.id);

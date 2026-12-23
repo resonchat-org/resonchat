@@ -29,7 +29,7 @@ import 'package:resonchat/ui_features/home/workspace_list.dart';
 import 'package:resonchat/ui_features/room/create_group_sheet.dart';
 import 'package:resonchat/ui_features/room/join_room_sheet.dart';
 import 'package:resonchat/ui_features/room/matrix/directory_page.dart';
-import 'package:resonchat/ui_features/room/xmpp/channel_discovery_sheet.dart';
+import 'package:resonchat/ui_features/room/xmpp/channel_discovery_page.dart';
 import 'package:resonchat/ui_features/room/xmpp/create_channel_sheet.dart';
 import 'package:resonchat/ui_features/spaces/matrix/spaces_page.dart';
 
@@ -127,10 +127,7 @@ class IdleContactsList extends StatelessWidget {
           title: sessions.length == 1
               ? l10n.publicDirectory
               : '${l10n.publicDirectory} · ${session.account.label}',
-          onTap: () => Navigator.push<void>(
-            context,
-            MaterialPageRoute(builder: (_) => MatrixDirectory(session)),
-          ),
+          onTap: () => showMatrixDirectory(context, session),
         ),
 
         ContactActionTile(
@@ -145,7 +142,7 @@ class IdleContactsList extends StatelessWidget {
         ContactActionTile(
           icon: Icons.travel_explore_outlined,
           title: l10n.discoverChannels,
-          onTap: () => showChannelDiscoverySheet(context, accountId: accountId),
+          onTap: () => showChannelDiscoveryPage(context, accountId: accountId),
         ),
         ContactActionTile(
           icon: Icons.campaign_outlined,

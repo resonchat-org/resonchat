@@ -181,6 +181,22 @@ Curve motionCurve(BuildContext context, Curve curve) =>
     ? Curves.linear
     : curve;
 
+/// Outgoing children may still paint while fading, but only the incoming
+/// control should accept taps, keyboard focus and accessibility actions.
+AnimatedSwitcherLayoutBuilder switcherLayout({
+  AlignmentGeometry alignment = Alignment.center,
+}) =>
+    (current, previous) => Stack(
+      alignment: alignment,
+      children: [
+        for (final child in previous)
+          IgnorePointer(
+            child: ExcludeFocus(child: ExcludeSemantics(child: child)),
+          ),
+        ?current,
+      ],
+    );
+
 /// An inline surface that grows, shrinks, and fades as [visible] changes.
 class MotionCollapse extends StatelessWidget {
   const MotionCollapse({
@@ -202,6 +218,7 @@ class MotionCollapse extends StatelessWidget {
       duration: motionDuration(context, duration),
       switchInCurve: motionCurve(context, kMotionEnter),
       switchOutCurve: motionCurve(context, kMotionExit),
+      layoutBuilder: switcherLayout(),
       transitionBuilder: (child, animation) {
         return FadeTransition(
           opacity: animation,

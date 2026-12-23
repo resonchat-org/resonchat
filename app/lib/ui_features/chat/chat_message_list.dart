@@ -18,6 +18,7 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/calls/call_history_tile.dart';
 import 'package:resonchat/ui_features/chat/appearance.dart';
 import 'package:resonchat/ui_features/chat/chat_nicks.dart';
@@ -115,7 +116,7 @@ class ChatMessageList extends StatefulWidget {
   final void Function(String nick) onMentionNick;
 
   /// Long-press occupant avatar → member action sheet (not message menu).
-  final void Function(String nick) onOccupantAvatarLongPress;
+  final MemberSelection onOccupantAvatarLongPress;
 
   /// Whether the chat is in selection mode, so a tap selects rather than acts.
   final bool selectionMode;
@@ -666,39 +667,14 @@ class _ChatReactionBubble extends ConsumerWidget {
         return a.toLowerCase().compareTo(b.toLowerCase());
       });
     unawaited(
-      showModalBottomSheet<void>(
+      showAdaptivePanel<void>(
         context: context,
-        showDragHandle: true,
+        title: '${reaction.emoji}  ${l10n.reactionsTitle} (${reaction.count})',
         builder: (ctx) => SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                child: Row(
-                  children: [
-                    Text(reaction.emoji, style: emojiTextStyle(fontSize: 22)),
-                    const SizedBox(width: 8),
-                    Text(
-                      l10n.reactionsTitle,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: tg.textPrimary,
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      '${reaction.count}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: tg.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
               for (final reactor in reactors)
                 ListTile(
                   leading: const Icon(Icons.person_outline),
@@ -733,7 +709,7 @@ class _ChatReactionBubble extends ConsumerWidget {
   final ValueChanged<String>? onTextSelectionChanged;
   final void Function() onToggleSelected;
   final void Function(String nick) onMentionNick;
-  final void Function(String nick) onOccupantAvatarLongPress;
+  final MemberSelection onOccupantAvatarLongPress;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -823,7 +799,7 @@ class _ChatReactionBubble extends ConsumerWidget {
           : () => onMentionNick(chromeNick),
       onAvatarLongPress: chromeNick == null || selectionMode
           ? null
-          : () => onOccupantAvatarLongPress(chromeNick),
+          : (anchor) => onOccupantAvatarLongPress(anchor, chromeNick),
       onReact: onReact,
       quickReaction: quickReaction,
       onReactionLongPress: (group) => _showReactors(context, group),

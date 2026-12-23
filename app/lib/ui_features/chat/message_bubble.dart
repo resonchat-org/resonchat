@@ -21,12 +21,11 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/chat/appearance.dart';
 import 'package:resonchat/ui_features/chat/linkified_text.dart';
 import 'package:resonchat/ui_features/chat/location_preview.dart';
 import 'package:resonchat/ui_features/chat/media_attachment.dart';
-import 'package:resonchat/ui_features/chat/message_actions.dart'
-    show messageMenuTapRegionGroup;
 import 'package:resonchat/ui_features/chat/message_details.dart';
 import 'package:resonchat/ui_features/chat/message_security.dart';
 import 'package:resonchat/ui_features/chat/read_ring.dart';
@@ -339,7 +338,7 @@ class MessageBubble extends StatelessWidget {
 
   /// Occupant menu (same sheet as room profile). Must not fall through to the
   /// message long-press handler.
-  final VoidCallback? onAvatarLongPress;
+  final ValueChanged<BuildContext>? onAvatarLongPress;
 
   /// Keep the avatar column width even when [leadingAvatar] is null (merged
   /// consecutive messages still line up with the first bubble in the group).
@@ -670,11 +669,15 @@ class MessageBubble extends StatelessWidget {
                 ? null
                 : Padding(
                     padding: const EdgeInsets.only(right: 6),
-                    child: GestureDetector(
-                      onTap: onAvatarTap,
-                      onLongPress: onAvatarLongPress,
-                      behavior: HitTestBehavior.opaque,
-                      child: leadingAvatar,
+                    child: Builder(
+                      builder: (anchor) => GestureDetector(
+                        onTap: onAvatarTap,
+                        onLongPress: onAvatarLongPress == null
+                            ? null
+                            : () => onAvatarLongPress!(anchor),
+                        behavior: HitTestBehavior.opaque,
+                        child: leadingAvatar,
+                      ),
                     ),
                   ),
           )
@@ -766,8 +769,7 @@ class MessageBubble extends StatelessWidget {
 /// Body text with a live selection while the message menu is open.
 ///
 /// Starts with the whole body selected. The platform toolbar is suppressed
-/// because Copy selection lives on the menu. Same [messageMenuTapRegionGroup]
-/// as the action grid so selection taps do not dismiss the menu.
+/// because Copy selection lives on the menu.
 class _SelectingMessageText extends StatefulWidget {
   const _SelectingMessageText({
     required this.text,
@@ -817,18 +819,15 @@ class _SelectingMessageTextState extends State<_SelectingMessageText> {
 
   @override
   Widget build(BuildContext context) {
-    return TapRegion(
-      groupId: messageMenuTapRegionGroup,
-      child: SelectableText(
-        widget.text,
-        style: widget.style,
-        showCursor: false,
-        contextMenuBuilder: (context, editableTextState) =>
-            const SizedBox.shrink(),
-        onSelectionChanged: (selection, _) {
-          widget.onChanged?.call(selection.textInside(widget.text));
-        },
-      ),
+    return SelectableText(
+      widget.text,
+      style: widget.style,
+      showCursor: false,
+      contextMenuBuilder: (context, editableTextState) =>
+          const SizedBox.shrink(),
+      onSelectionChanged: (selection, _) {
+        widget.onChanged?.call(selection.textInside(widget.text));
+      },
     );
   }
 }
@@ -1240,9 +1239,9 @@ class RetractedNotice extends StatelessWidget {
     final body = message.body.trim();
     final hideUrl = _shouldHideUrlBody(message, message.body);
     final failed = message.security.decryptionFailed;
-    showDialog<void>(
+    showAdaptiveForm<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AdaptiveDialog(
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,

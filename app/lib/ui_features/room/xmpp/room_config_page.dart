@@ -14,6 +14,7 @@ import 'package:moxxmpp/moxxmpp.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/muc/room_config_translator.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_features/room/xmpp/room_config_viewmodel.dart';
 
 /// Full-screen room configuration editor (owners only).
@@ -300,43 +301,31 @@ class _FieldTile extends StatelessWidget {
 
     if (field.type == 'list-single' || field.options.isNotEmpty) {
       final current = field.values.isEmpty ? null : field.values.first;
+      final options = {
+        for (final opt in field.options)
+          opt.value: translateRoomConfigLabel(l10n, opt.label ?? opt.value),
+      };
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
-        child: InputDecorator(
+        child: OptionField<String>(
+          title: label,
+          value: options.containsKey(current) ? current : null,
+          hint: l10n.roomSettingsNone,
+          options: options.keys,
+          label: (v) => options[v]!,
           decoration: InputDecoration(
-            labelText: label,
             helperText: desc,
             border: const OutlineInputBorder(),
           ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              isExpanded: true,
-              value: field.options.any((o) => o.value == current)
-                  ? current
-                  : null,
-              hint: Text(l10n.roomSettingsNone),
-              items: [
-                for (final opt in field.options)
-                  DropdownMenuItem(
-                    value: opt.value,
-                    child: Text(
-                      translateRoomConfigLabel(l10n, opt.label ?? opt.value),
-                    ),
-                  ),
-              ],
-              onChanged: (v) {
-                if (v == null) return;
-                field.values
-                  ..clear()
-                  ..add(v);
-                onChanged();
-              },
-            ),
-          ),
+          onChanged: (v) {
+            field.values
+              ..clear()
+              ..add(v);
+            onChanged();
+          },
         ),
       );
     }
-
     final obscure = field.type == 'text-private';
     final multi = field.type == 'text-multi' || field.type == 'jid-multi';
     final keyboard = field.type == 'jid-single' || field.type == 'jid-multi'

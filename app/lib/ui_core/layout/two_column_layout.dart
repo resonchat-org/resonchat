@@ -60,31 +60,12 @@ class _TwoColumnLayoutState extends State<TwoColumnLayout> {
                 child: HeroMode(enabled: false, child: widget.list),
               ),
               if (widget.resizable)
-                MouseRegion(
-                  cursor: SystemMouseCursors.resizeColumn,
-                  child: GestureDetector(
-                    key: const ValueKey('workspace-divider'),
-                    behavior: HitTestBehavior.opaque,
-                    onDoubleTap: () =>
-                        setState(() => _width = widget.listWidth),
-                    onHorizontalDragUpdate: (event) {
-                      final delta =
-                          Directionality.of(context) == TextDirection.rtl
-                          ? -event.delta.dx
-                          : event.delta.dx;
-                      setState(
-                        () =>
-                            _width = (_width.clamp(minWidth, maxWidth) + delta)
-                                .clamp(minWidth, maxWidth),
-                      );
-                    },
-                    child: const SizedBox(
-                      width: 8,
-                      height: double.infinity,
-                      child: Center(
-                        child: Icon(Icons.drag_indicator, size: 12),
-                      ),
-                    ),
+                WorkspaceDivider(
+                  key: const ValueKey('workspace-divider'),
+                  onReset: () => setState(() => _width = widget.listWidth),
+                  onDrag: (delta) => setState(
+                    () => _width = (_width.clamp(minWidth, maxWidth) + delta)
+                        .clamp(minWidth, maxWidth),
                   ),
                 ),
               Expanded(child: DetailPane(child: widget.detail)),
@@ -94,6 +75,36 @@ class _TwoColumnLayoutState extends State<TwoColumnLayout> {
       ),
     );
   }
+}
+
+/// Deltas are positive toward the reading direction, including in RTL.
+class WorkspaceDivider extends StatelessWidget {
+  const WorkspaceDivider({
+    super.key,
+    required this.onDrag,
+    required this.onReset,
+  });
+  static const width = 8.0;
+  final ValueChanged<double> onDrag;
+  final VoidCallback onReset;
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    cursor: SystemMouseCursors.resizeColumn,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onDoubleTap: onReset,
+      onHorizontalDragUpdate: (event) => onDrag(
+        Directionality.of(context) == TextDirection.rtl
+            ? -event.delta.dx
+            : event.delta.dx,
+      ),
+      child: const SizedBox(
+        width: width,
+        height: double.infinity,
+        child: Center(child: Icon(Icons.drag_indicator, size: 12)),
+      ),
+    ),
+  );
 }
 
 class DetailPane extends StatelessWidget {

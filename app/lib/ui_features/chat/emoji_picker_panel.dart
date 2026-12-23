@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/recent_emoji.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_features/chat/emoji_data.dart';
 
 /// Kaomoji for the composer only — not offered as reactions.
@@ -322,7 +323,7 @@ class _EmojiPickerPanelState extends State<EmojiPickerPanel>
     final options = entry.variants.isNotEmpty;
     return InkWell(
       onTap: () => _pick(glyph),
-      onLongPress: options ? () => _chooseVariant(entry) : null,
+      onLongPress: options ? () => _chooseVariant(context, entry) : null,
       child: Stack(
         alignment: Alignment.center,
         children: [
@@ -351,27 +352,24 @@ class _EmojiPickerPanelState extends State<EmojiPickerPanel>
     );
   }
 
-  Future<void> _chooseVariant(EmojiEntry entry) async {
-    final glyph = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(ctx.l10n.emojiSkinTone),
-        content: SingleChildScrollView(
-          child: Wrap(
-            children: [
-              for (final variant in [entry.emoji, ...entry.variants])
-                InkWell(
-                  onTap: () => Navigator.pop(ctx, variant),
-                  child: SizedBox.square(
-                    dimension: 48,
-                    child: Center(
-                      child: Text(variant, style: emojiTextStyle(fontSize: 28)),
-                    ),
-                  ),
+  Future<void> _chooseVariant(BuildContext anchor, EmojiEntry entry) async {
+    final glyph = await pickGrid<String>(
+      context: anchor,
+      title: anchor.l10n.emojiSkinTone,
+      builder: (ctx) => Wrap(
+        alignment: WrapAlignment.center,
+        children: [
+          for (final variant in [entry.emoji, ...entry.variants])
+            InkWell(
+              onTap: () => Navigator.pop(ctx, variant),
+              child: SizedBox.square(
+                dimension: 48,
+                child: Center(
+                  child: Text(variant, style: emojiTextStyle(fontSize: 28)),
                 ),
-            ],
-          ),
-        ),
+              ),
+            ),
+        ],
       ),
     );
     if (mounted && glyph != null) _pick(glyph);

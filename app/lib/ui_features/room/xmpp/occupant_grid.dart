@@ -22,8 +22,7 @@ class OccupantGrid extends StatelessWidget {
     required this.chatKey,
     required this.occupants,
     this.selfNick,
-    this.onTap,
-    this.onLongPress,
+    this.onSelected,
   });
 
   final String chatKey;
@@ -32,8 +31,7 @@ class OccupantGrid extends StatelessWidget {
   /// Nick of this account. That cell is drawn bolder and is not tappable.
   final String? selfNick;
 
-  final void Function(Occupant occupant)? onTap;
-  final void Function(Occupant occupant)? onLongPress;
+  final void Function(BuildContext, Occupant)? onSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -46,10 +44,7 @@ class OccupantGrid extends StatelessWidget {
             chatKey: chatKey,
             occupant: occupant,
             self: occupant.nick == selfNick,
-            onTap: onTap == null ? null : () => onTap!(occupant),
-            onLongPress: onLongPress == null
-                ? null
-                : () => onLongPress!(occupant),
+            onSelected: onSelected,
           ),
       ],
     );
@@ -63,24 +58,25 @@ class OccupantCell extends StatelessWidget {
     required this.chatKey,
     required this.occupant,
     this.self = false,
-    this.onTap,
-    this.onLongPress,
+    this.onSelected,
   });
 
   final String chatKey;
   final Occupant occupant;
   final bool self;
-  final VoidCallback? onTap;
-  final VoidCallback? onLongPress;
+  final void Function(BuildContext, Occupant)? onSelected;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final select = self || onSelected == null
+        ? null
+        : () => onSelected!(context, occupant);
     return SizedBox(
       width: occupantCellWidth,
       child: InkWell(
-        onTap: self ? null : onTap,
-        onLongPress: self ? null : onLongPress,
+        onTap: select,
+        onLongPress: select,
         borderRadius: BorderRadius.circular(AppDimens.controlRadius),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
@@ -112,5 +108,23 @@ class OccupantCell extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Gajim roster section titles (`get_uf_affiliation` / `get_uf_role` plural).
+String mucGroupLabel(AppLocalizations l10n, String key) {
+  switch (key) {
+    case 'owner':
+      return l10n.roomOwners;
+    case 'admin':
+      return l10n.roomAdmins;
+    case 'moderator':
+      return l10n.roomModerators;
+    case 'participant':
+      return l10n.roomParticipants;
+    case 'visitor':
+      return l10n.roomVisitors;
+    default:
+      return key;
   }
 }

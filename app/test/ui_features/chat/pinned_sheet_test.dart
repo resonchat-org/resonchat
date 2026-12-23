@@ -11,6 +11,7 @@ import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/chat/pinned_sheet.dart';
 
 void main() {
@@ -47,9 +48,9 @@ void main() {
               body: Builder(
                 builder: (context) => TextButton(
                   onPressed: () async {
-                    selected = await showModalBottomSheet<String>(
+                    selected = await showAdaptiveForm<String>(
                       context: context,
-                      isScrollControlled: true,
+                      size: FormSize.large,
                       builder: (_) => PinnedSheet(
                         chatJid: 'chat',
                         onUnpin: (id) async {

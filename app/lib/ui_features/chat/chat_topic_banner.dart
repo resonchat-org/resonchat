@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
 /// Each account remembers the last group topic dismissed in this conversation.
 final _readTopicProvider = FutureProvider.autoDispose.family<String?, String>((
@@ -64,55 +65,21 @@ class _ChatTopicBannerState extends ConsumerState<ChatTopicBanner> {
     final l10n = context.l10n;
     final tg = context.appColors;
     final subject = _subject;
-    await showModalBottomSheet<void>(
+    await showAdaptiveForm<void>(
       context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  l10n.subjectHint,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: tg.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: MediaQuery.sizeOf(ctx).height * 0.5,
-                  ),
-                  child: SingleChildScrollView(
-                    child: SelectableText(
-                      subject,
-                      style: TextStyle(
-                        fontSize: 15,
-                        height: 1.4,
-                        color: tg.textPrimary,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: Text(l10n.close),
-                  ),
-                ),
-              ],
-            ),
+      builder: (ctx) => AdaptiveDialog(
+        title: Text(l10n.subjectHint),
+        content: SelectableText(
+          subject,
+          style: TextStyle(fontSize: 15, height: 1.4, color: tg.textPrimary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(l10n.close),
           ),
-        );
-      },
+        ],
+      ),
     );
     if (!mounted) return;
     setState(() => _viewedSubject = subject);

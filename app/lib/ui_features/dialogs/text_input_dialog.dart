@@ -4,6 +4,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
 Future<String?> showTextInputDialog(
   BuildContext context,
@@ -26,9 +27,9 @@ Future<String?> showTextInputDialog(
     Navigator.pop(ctx, secret ? value : value.trim());
   }
 
-  return showDialog<String>(
+  return showAdaptiveForm<String>(
     context: context,
-    builder: (ctx) => AlertDialog(
+    builder: (ctx) => AdaptiveDialog(
       title: Text(label),
       scrollable: true,
       content: Column(

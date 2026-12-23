@@ -10,6 +10,8 @@ import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/chat/tracking_dialog.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
@@ -147,7 +149,8 @@ class _Schedules extends ConsumerWidget {
   const _Schedules();
 
   Future<void> _add(BuildContext context, WidgetRef ref) async {
-    final target = await showDialog<AccountChat>(
+    final target = await showAdaptiveForm<AccountChat>(
+      size: FormSize.large,
       context: context,
       builder: (ctx) => Consumer(
         builder: (context, ref, _) {
@@ -158,7 +161,8 @@ class _Schedules extends ConsumerWidget {
               row.ref: row,
           }.values.toList();
           final l = context.l10n;
-          return AlertDialog(
+          return AdaptiveDialog(
+            scrollable: false,
             title: Text(l.selectConversation),
             content: SizedBox(
               width: 440,
@@ -360,7 +364,8 @@ Future<bool> editScheduledMessage(
   var repeat = existing?.repeat ?? ScheduleRepeat.once;
   var busy = false;
   String? error;
-  return await showDialog<bool>(
+  return await showAdaptiveForm<bool>(
+        size: FormSize.large,
         context: context,
         barrierDismissible: false,
         builder: (ctx) => StatefulBuilder(
@@ -422,7 +427,7 @@ Future<bool> editScheduledMessage(
 
             return PopScope(
               canPop: !busy,
-              child: AlertDialog(
+              child: AdaptiveDialog(
                 title: Text(l.scheduleMessage),
                 scrollable: true,
                 content: SizedBox(
@@ -439,11 +444,12 @@ Future<bool> editScheduledMessage(
                         subtitle: Text(_date(context, at)),
                         onTap: busy ? null : pick,
                       ),
-                      DropdownButtonFormField<ScheduleRepeat>(
-                        isExpanded: true,
-                        initialValue: repeat,
+                      OptionField<ScheduleRepeat>(
+                        title: l.scheduleRepeat,
+                        value: repeat,
+                        options: ScheduleRepeat.values,
+                        label: (option) => _repeatLabel(l, option),
                         decoration: InputDecoration(
-                          labelText: l.scheduleRepeat,
                           helperText: switch (repeat) {
                             ScheduleRepeat.once => null,
                             ScheduleRepeat.monthly =>
@@ -452,19 +458,9 @@ Future<bool> editScheduledMessage(
                           },
                           helperMaxLines: 3,
                         ),
-                        items: [
-                          for (final option in ScheduleRepeat.values)
-                            DropdownMenuItem(
-                              value: option,
-                              child: Text(
-                                _repeatLabel(l, option),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
                         onChanged: busy
                             ? null
-                            : (value) => update(() => repeat = value!),
+                            : (value) => update(() => repeat = value),
                       ),
                       const SizedBox(height: 12),
                       TextFormField(

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/registration.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
 Future<void> openRegistrationLink(BuildContext context, Uri uri) async {
   try {
@@ -29,7 +30,8 @@ Future<String?> registrationInput(
   bool email = false,
 }) {
   var value = '';
-  return showDialog<String>(
+  return showAdaptiveForm<String>(
+    size: FormSize.large,
     context: context,
     barrierDismissible: false,
     builder: (ctx) {
@@ -40,7 +42,7 @@ Future<String?> registrationInput(
         }
       }
 
-      return AlertDialog(
+      return AdaptiveDialog(
         title: Text(image == null ? label : ctx.l10n.registrationCaptchaTitle),
         content: SingleChildScrollView(
           child: Column(
@@ -140,10 +142,11 @@ class MatrixRegistrationDialogs implements RegistrationPrompts {
     List<(String, Uri)> links = const [],
     bool terms = false,
   }) async =>
-      await showDialog<bool>(
+      await showAdaptiveForm<bool>(
+        size: FormSize.large,
         context: context,
         barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => AdaptiveDialog(
           title: Text(title),
           content: SingleChildScrollView(
             child: Column(

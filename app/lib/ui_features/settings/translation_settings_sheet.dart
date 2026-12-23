@@ -14,17 +14,17 @@ import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/translate/translation_service.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 
-/// Bottom sheet: engine, base URL, API key, DeepL Pro host, test connection.
+/// Translation form with engine, base URL, API key, DeepL Pro host, test connection.
 Future<void> showTranslationSettingsSheet(BuildContext context) {
-  return showModalBottomSheet<void>(
+  return showAdaptivePanel<void>(
     context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: const _TranslationSettingsSheet(),
-    ),
+    size: FormSize.large,
+    scrollable: false,
+    title: context.l10n.translation,
+    builder: (_) => const _TranslationSettingsSheet(),
   );
 }
 
@@ -139,11 +139,13 @@ class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
                   style: context.appText.helper,
                 ),
               ),
-              ListTile(
-                leading: const Icon(Icons.translate),
-                title: Text(l10n.translationEngine),
-                subtitle: Text(_engineLabel(l10n, _engine)),
-                onTap: () => unawaited(_pickEngine()),
+              Builder(
+                builder: (anchor) => ListTile(
+                  leading: const Icon(Icons.translate),
+                  title: Text(l10n.translationEngine),
+                  subtitle: Text(_engineLabel(l10n, _engine)),
+                  onTap: () => unawaited(_pickEngine(anchor)),
+                ),
               ),
               if (_engine == TranslationEngineId.offlineTranslator)
                 Padding(
@@ -227,31 +229,18 @@ class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
     };
   }
 
-  Future<void> _pickEngine() async {
+  Future<void> _pickEngine(BuildContext anchor) async {
     final l10n = context.l10n;
-    final picked = await showModalBottomSheet<TranslationEngineId>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final id in TranslationEngineId.values)
-              if (id != TranslationEngineId.offlineTranslator ||
-                  offlineTranslatorSupported)
-                ListTile(
-                  title: Text(_engineLabel(l10n, id)),
-                  trailing: id == _engine
-                      ? Icon(
-                          Icons.check,
-                          color: Theme.of(ctx).colorScheme.primary,
-                        )
-                      : null,
-                  onTap: () => Navigator.of(ctx).pop(id),
-                ),
-          ],
-        ),
+    final picked = await pickOption(
+      anchor,
+      title: l10n.translationEngine,
+      current: _engine,
+      options: TranslationEngineId.values.where(
+        (id) =>
+            id != TranslationEngineId.offlineTranslator ||
+            offlineTranslatorSupported,
       ),
+      label: (id) => _engineLabel(l10n, id),
     );
     if (picked == null || !mounted) return;
     setState(() => _engine = picked);

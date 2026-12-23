@@ -240,9 +240,7 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
       rows = rows.where((c) => c.account.id == accountId);
     }
     if (_scope == ChatsListScope.unread) {
-      rows = rows.where(
-        (c) => c.chat.unreadCount > 0 || c.chat.unreadMentions > 0,
-      );
+      rows = rows.where((c) => c.chat.hasUnread);
     }
     return rows.toList(growable: false);
   }

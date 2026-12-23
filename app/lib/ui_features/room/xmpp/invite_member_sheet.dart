@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Invite into an existing room: pick roster contacts (same list as creating
-// a private group) and/or type a bare JID. Bottom sheet, not a dialog.
+// a private group) and/or type a bare JID.
 
 import 'dart:async';
 
@@ -14,6 +14,7 @@ import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/xmpp/rooms.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/room/invitee_picker.dart';
 import 'package:resonchat/ui_features/room/room_setup_viewmodel.dart';
 
@@ -23,9 +24,8 @@ Future<bool?> showInviteMemberSheet(
   BuildContext context, {
   required String chatJid,
 }) {
-  return showModalBottomSheet<bool>(
+  return showAdaptiveForm<bool>(
     context: context,
-    isScrollControlled: true,
     builder: (_) => _InviteMemberSheet(chatJid: chatJid),
   );
 }
@@ -119,61 +119,50 @@ class _InviteMemberSheetState extends ConsumerState<_InviteMemberSheet> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final tg = context.appColors;
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
     final typed = _jid.text.trim();
     final typedJid = typed.isEmpty ? null : completeJidCandidate(typed);
     final typedOk = typed.isEmpty || typedJid != null;
     final canSend =
         !_busy && typedOk && (_selected.isNotEmpty || typedJid != null);
-    return Padding(
-      padding: EdgeInsets.only(bottom: bottom),
-      child: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                l10n.inviteMember,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _jid,
-                enabled: !_busy,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.done,
-                decoration: InputDecoration(
-                  hintText: l10n.jidHint,
-                  errorText: typed.isNotEmpty && typedJid == null
-                      ? l10n.invalidJid
-                      : null,
-                ),
-                onChanged: (_) => setState(() => _error = null),
-                onSubmitted: (_) {
-                  if (canSend) unawaited(_send());
-                },
-              ),
-              InviteePicker(
-                roster: _roster,
-                selected: _selected,
-                onChanged: _busy
-                    ? null
-                    : (value) => setState(() => _selected = value),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 8),
-                Text(_error!, style: TextStyle(color: tg.danger, fontSize: 13)),
-              ],
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: canSend ? () => unawaited(_send()) : null,
-                child: Text(l10n.inviteMember),
-              ),
-            ],
+    return AdaptiveDialog(
+      title: Text(l10n.inviteMember),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _jid,
+            enabled: !_busy,
+            keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.done,
+            decoration: InputDecoration(
+              hintText: l10n.jidHint,
+              errorText: typed.isNotEmpty && typedJid == null
+                  ? l10n.invalidJid
+                  : null,
+            ),
+            onChanged: (_) => setState(() => _error = null),
+            onSubmitted: (_) {
+              if (canSend) unawaited(_send());
+            },
           ),
-        ),
+          InviteePicker(
+            roster: _roster,
+            selected: _selected,
+            onChanged: _busy
+                ? null
+                : (value) => setState(() => _selected = value),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(_error!, style: TextStyle(color: tg.danger, fontSize: 13)),
+          ],
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: canSend ? () => unawaited(_send()) : null,
+            child: Text(l10n.inviteMember),
+          ),
+        ],
       ),
     );
   }

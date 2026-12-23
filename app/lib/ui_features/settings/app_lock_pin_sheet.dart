@@ -7,12 +7,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/security/app_lock.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
 /// Returns the confirmed PIN, or null if cancelled.
 Future<String?> showAppLockPinSheet(BuildContext context) {
-  return showModalBottomSheet<String>(
+  return showAdaptiveForm<String>(
     context: context,
-    isScrollControlled: true,
     builder: (_) => const _AppLockPinSheet(),
   );
 }
@@ -80,86 +80,72 @@ class _AppLockPinSheetState extends State<_AppLockPinSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final bottom = MediaQuery.viewInsetsOf(context).bottom;
-    return Padding(
-      padding: EdgeInsets.only(bottom: bottom),
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                _confirming ? l10n.appLockPinConfirm : l10n.appLockPinSet,
-                style: Theme.of(context).textTheme.titleMedium,
+    return AdaptiveDialog(
+      title: Text(_confirming ? l10n.appLockPinConfirm : l10n.appLockPinSet),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            l10n.appLockPinHint,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _active.isEmpty ? '·' : _active,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 22,
+              letterSpacing: 4,
+              fontWeight: FontWeight.w600,
+              fontFamily: 'monospace',
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _error!,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
+                fontSize: 13,
               ),
-              const SizedBox(height: 4),
-              Text(
-                l10n.appLockPinHint,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                _active.isEmpty ? '·' : _active,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 22,
-                  letterSpacing: 4,
-                  fontWeight: FontWeight.w600,
-                  fontFamily: 'monospace',
-                ),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _error!,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.error,
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 12),
-              for (var row = 0; row < 4; row++)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Row(
-                    children: [
-                      for (var col = 0; col < 4; col++)
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 3),
-                            child: FilledButton.tonal(
-                              onPressed: () => _append(pinSymbolAt(row, col)),
-                              child: Text(pinSymbolAt(row, col)),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              Row(
+            ),
+          ],
+          const SizedBox(height: 12),
+          for (var row = 0; row < 4; row++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
                 children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: Text(l10n.cancel),
-                  ),
-                  TextButton(
-                    onPressed: _backspace,
-                    child: Text(l10n.deleteAction),
-                  ),
-                  const Spacer(),
-                  FilledButton(
-                    onPressed: _nextOrFinish,
-                    child: Text(_confirming ? l10n.save : l10n.nextAction),
-                  ),
+                  for (var col = 0; col < 4; col++)
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: FilledButton.tonal(
+                          onPressed: () => _append(pinSymbolAt(row, col)),
+                          child: Text(pinSymbolAt(row, col)),
+                        ),
+                      ),
+                    ),
                 ],
+              ),
+            ),
+          Row(
+            children: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: Text(l10n.cancel),
+              ),
+              TextButton(onPressed: _backspace, child: Text(l10n.deleteAction)),
+              const Spacer(),
+              FilledButton(
+                onPressed: _nextOrFinish,
+                child: Text(_confirming ? l10n.save : l10n.nextAction),
               ),
             ],
           ),
-        ),
+        ],
       ),
     );
   }

@@ -361,7 +361,6 @@ class _AppState extends ConsumerState<App> {
     final localeOverride = ref.watch(localeOverrideProvider);
     final accent = ref.watch(accentPreferenceProvider);
     final themeMode = ref.watch(themeModeProvider);
-    final textScale = ref.watch(textScaleProvider);
     final platformAccent = ref.watch(systemAccentColorProvider).value;
     return DynamicColorBuilder(
       builder: (lightDynamic, darkDynamic) {
@@ -420,9 +419,7 @@ class _AppState extends ConsumerState<App> {
                 },
               ),
             );
-            return MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(textScaler: TextScaler.linear(textScale)),
+            return AppTextScale(
               child:
                   nativeWindowsEnabled &&
                       AppLayout.of(context) == AppLayout.desktop

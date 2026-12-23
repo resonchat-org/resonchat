@@ -9,7 +9,7 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 
 /// Enabled accounts that currently have an open session.
@@ -65,51 +65,25 @@ class AccountActionPicker extends StatelessWidget {
     final list = accounts ?? accountsReadyForActions();
     if (list.length <= 1) return const SizedBox.shrink();
     final l10n = context.l10n;
-    final tg = context.appColors;
-    final value = selectedId != null && list.any((a) => a.id == selectedId)
-        ? selectedId
-        : list.first.id;
+
+    final byId = {for (final a in list) a.id: a};
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: DropdownButtonFormField<String>(
-        initialValue: value,
-        isExpanded: true,
-        decoration: InputDecoration(
-          labelText: l10n.account,
-          helperText: l10n.accountPickerHint,
+      child: OptionField<String>(
+        title: l10n.account,
+        value: byId.containsKey(selectedId) ? selectedId : list.first.id,
+        options: byId.keys,
+        decoration: InputDecoration(helperText: l10n.accountPickerHint),
+        leading: (id) => Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            color: accountAccent(byId[id]!.userId),
+            shape: BoxShape.circle,
+          ),
         ),
-        items: [
-          for (final a in list)
-            DropdownMenuItem(
-              value: a.id,
-              child: Row(
-                children: [
-                  Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: accountAccent(a.userId),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      '${a.label} · ${a.userId}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: tg.textPrimary, fontSize: 14),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-        onChanged: enabled
-            ? (id) {
-                if (id != null) onChanged(id);
-              }
-            : null,
+        label: (id) => '${byId[id]!.label} · ${byId[id]!.userId}',
+        onChanged: enabled ? onChanged : null,
       ),
     );
   }

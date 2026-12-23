@@ -6,9 +6,10 @@ import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_features/contacts/matrix/block_dialog.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
-import 'package:resonchat/ui_features/room/member_sheet.dart';
+import 'package:resonchat/ui_features/room/member_menu.dart';
 
 enum _Action { block, accept, chat, kick, ban, unban, power }
 
@@ -25,15 +26,16 @@ Future<String?> matrixMemberActions(
   final knocking = member.membership == mx.Membership.knock;
   final banned = member.membership == mx.Membership.ban;
 
-  final action = await showMemberSheet<_Action>(
+  int? level;
+  final action = await showMemberMenu<_Action>(
     context,
     name: member.calcDisplayname(),
     address: id,
-    actions: (sheet) {
+    actions: (menu) {
       Widget tile(_Action action, IconData icon, String title) => ListTile(
         leading: Icon(icon),
         title: Text(title),
-        onTap: () => Navigator.pop(sheet, action),
+        onTap: () => Navigator.pop(menu, action),
       );
       return [
         tile(
@@ -46,10 +48,34 @@ Future<String?> matrixMemberActions(
         if (!blocked && !knocking && !banned)
           tile(_Action.chat, Icons.chat_outlined, l10n.sendMessage),
         if (!knocking && !banned && member.canChangeUserPowerLevel)
-          tile(
-            _Action.power,
-            Icons.admin_panel_settings_outlined,
-            l10n.matrixPowerLevel,
+          Builder(
+            builder: (anchor) => ListTile(
+              leading: const Icon(Icons.admin_panel_settings_outlined),
+              title: Text(l10n.matrixPowerLevel),
+              onTap: () async {
+                final labels = {
+                  -1: l10n.customLevel,
+                  100: '100 · ${l10n.makeAdmin}',
+                  50: '50 · ${l10n.roomModerator}',
+                  0: '0 · ${l10n.makeMember}',
+                };
+                final selected = await pickOption(
+                  anchor,
+                  title: l10n.matrixPowerLevel,
+                  options: labels.keys.where(
+                    (n) =>
+                        n == -1 ||
+                        n <= room.ownPowerLevel.level &&
+                            n != member.powerLevel.level,
+                  ),
+                  label: (n) => labels[n]!,
+                );
+                if (selected != null && menu.mounted) {
+                  level = selected;
+                  Navigator.pop(menu, _Action.power);
+                }
+              },
+            ),
           ),
         if (member.canKick)
           tile(
@@ -101,30 +127,6 @@ Future<String?> matrixMemberActions(
         if (await confirm(l10n.unbanFromRoom, id)) await member.unban();
       case _Action.power:
         final limit = room.ownPowerLevel.level;
-        var level = await showDialog<int>(
-          context: context,
-          builder: (ctx) => SimpleDialog(
-            title: Text(l10n.matrixPowerLevel),
-            children: [
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(ctx, -1),
-                child: Text(l10n.customLevel),
-              ),
-              for (final n in [100, 50, 0])
-                if (n <= limit && n != member.powerLevel.level)
-                  SimpleDialogOption(
-                    onPressed: () => Navigator.pop(ctx, n),
-                    child: Text(
-                      '$n · ${n == 100
-                          ? l10n.makeAdmin
-                          : n == 50
-                          ? l10n.roomModerator
-                          : l10n.makeMember}',
-                    ),
-                  ),
-            ],
-          ),
-        );
         if (level == -1 && context.mounted) {
           final text = await showTextInputDialog(
             context,
@@ -133,13 +135,15 @@ Future<String?> matrixMemberActions(
             hint: '0 – $limit',
           );
           if (text == null) return null;
-          level = int.parse(text);
-          if (level < 0 || level > limit) throw const FormatException();
+          final parsed = int.parse(text);
+          if (parsed < 0 || parsed > limit) throw const FormatException();
+          level = parsed;
         }
-        if (level != null &&
+        final chosen = level;
+        if (chosen != null &&
             context.mounted &&
-            await confirm(l10n.matrixPowerLevel, '$id → $level')) {
-          await room.setPower(id, level);
+            await confirm(l10n.matrixPowerLevel, '$id → $chosen')) {
+          await room.setPower(id, chosen);
         }
     }
   } catch (_) {

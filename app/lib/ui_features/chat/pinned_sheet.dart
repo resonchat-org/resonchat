@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
 /// Returns the selected message ID to the existing conversation.
 class PinnedSheet extends ConsumerWidget {
@@ -26,22 +27,16 @@ class PinnedSheet extends ConsumerWidget {
         if (!message.retracted && pinned.contains(message.eventId))
           message.eventId: message,
     };
-    return DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.5,
-      builder: (context, controller) => pins.when(
+    return AdaptiveDialog(
+      scrollable: false,
+      padding: EdgeInsets.zero,
+      title: Text('${l.pinnedMessages} (${pinned.length})'),
+      content: pins.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (_, _) => Center(child: Text(l.pinnedMessagesLoadFailed)),
         data: (ids) => ListView(
-          controller: controller,
+          shrinkWrap: true,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-              child: Text(
-                '${l.pinnedMessages} (${ids.length})',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
             if (ids.isEmpty) ListTile(title: Text(l.noPinnedMessages)),
             for (final id in ids) _tile(context, id, byId[id]),
           ],

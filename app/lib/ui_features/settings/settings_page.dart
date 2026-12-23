@@ -35,6 +35,7 @@ import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/accent_theme.dart';
 import 'package:resonchat/ui_core/theme/text_scale.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_features/archive/archive_page.dart';
 import 'package:resonchat/ui_features/calls/call_settings.dart';
 import 'package:resonchat/ui_features/chat/map_prefs.dart';
@@ -172,16 +173,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ThemeMode.system => l10n.systemDefault,
       };
 
-  String _textSizeLabel(AppLocalizations l10n, double scale) => switch (scale) {
-    <= 0.9 => l10n.textSizeSmall,
-    >= 1.3 => l10n.textSizeExtraLarge,
-    >= 1.1 => l10n.textSizeLarge,
-    _ => l10n.textSizeDefault,
-  };
-
   Future<void> _pickThemeMode(BuildContext context, ThemeMode current) async {
     final l10n = context.l10n;
-    final chosen = await pickSettingOption<ThemeMode>(
+    final chosen = await pickOption<ThemeMode>(
       context,
       title: l10n.themeMode,
       current: current,
@@ -190,23 +184,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     );
     if (chosen == null || !context.mounted) return;
     await ref.read(themeModeProvider.notifier).setMode(chosen);
-  }
-
-  Future<void> _pickTextSize(BuildContext context, double current) async {
-    final l10n = context.l10n;
-    final chosen = await pickSettingOption<double>(
-      context,
-      title: l10n.textSize,
-      current: current,
-      options: kTextScaleChoices,
-      label: (scale) => _textSizeLabel(l10n, scale),
-      leading: (scale) => Text(
-        'Aa',
-        style: TextStyle(fontSize: 16 * scale, fontWeight: FontWeight.w600),
-      ),
-    );
-    if (chosen == null || !mounted) return;
-    await ref.read(textScaleProvider.notifier).setScale(chosen);
   }
 
   Future<void> _reloadPinnedStatus() async {
@@ -404,23 +381,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   );
                 },
               ),
-              Consumer(
-                builder: (context, ref, _) {
-                  final scale = ref.watch(textScaleProvider);
-                  final label = _textSizeLabel(l10n, scale);
-                  return ListTile(
-                    leading: const Icon(Icons.format_size),
-                    title: Text(l10n.textSize),
-                    subtitle: Text(label),
-                    onTap: () => unawaited(_pickTextSize(context, scale)),
-                  );
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.language),
-                title: Text(l10n.language),
-                subtitle: Text(_languageLabel(l10n, localeOverride)),
-                onTap: () => _pickLanguage(context, localeOverride),
+              const _TextSizeSetting(),
+              Builder(
+                builder: (anchor) => ListTile(
+                  leading: const Icon(Icons.language),
+                  title: Text(l10n.language),
+                  subtitle: Text(_languageLabel(l10n, localeOverride)),
+                  onTap: () => _pickLanguage(anchor, localeOverride),
+                ),
               ),
               SwitchListTile(
                 secondary: const Icon(Icons.info_outline),
@@ -709,11 +677,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 },
               ),
               if (hasXmpp)
-                ListTile(
-                  leading: const Icon(Icons.travel_explore_outlined),
-                  title: Text(l10n.channelDiscoveryMethod),
-                  subtitle: Text(_channelLabel(l10n, _channelMethod)),
-                  onTap: () => unawaited(_pickChannelDiscoveryMethod()),
+                Builder(
+                  builder: (anchor) => ListTile(
+                    leading: const Icon(Icons.travel_explore_outlined),
+                    title: Text(l10n.channelDiscoveryMethod),
+                    subtitle: Text(_channelLabel(l10n, _channelMethod)),
+                    onTap: () => unawaited(_pickChannelDiscoveryMethod(anchor)),
+                  ),
                 ),
             ],
           ),
@@ -782,9 +752,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       ? l10n.channelDiscoveryLocalServer
       : l10n.channelDiscoveryJabberNetwork;
 
-  Future<void> _pickChannelDiscoveryMethod() async {
+  Future<void> _pickChannelDiscoveryMethod(BuildContext context) async {
     final l10n = context.l10n;
-    final chosen = await pickSettingOption<ChannelDiscoveryMethod>(
+    final chosen = await pickOption<ChannelDiscoveryMethod>(
       context,
       title: l10n.channelDiscoveryMethod,
       current: _channelMethod,
@@ -885,7 +855,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   ) async {
     final l10n = context.l10n;
     final tg = context.appColors;
-    final chosen = await pickSettingOption<Track>(
+    final chosen = await pickOption<Track>(
       context,
       title: l10n.defaultEncryption,
       current: current,
@@ -906,8 +876,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final l10n = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
     final dynamicSwatch = Theme.of(context).colorScheme.primary;
-    final chosen = await showSettingPicker<AccentPreference>(
-      context,
+    final chosen = await pickGrid<AccentPreference>(
+      context: context,
       title: l10n.themeColor,
       builder: (ctx) {
         return Padding(
@@ -1017,7 +987,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Future<void> _pickLanguage(BuildContext context, Locale? current) async {
     final l10n = context.l10n;
-    final chosen = await pickSettingOption<String>(
+    final chosen = await pickOption<String>(
       context,
       title: l10n.language,
       current: current?.languageCode ?? '',
@@ -1028,6 +998,70 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     await ref
         .read(localeOverrideProvider.notifier)
         .setOverride(localeFromPref(chosen.isEmpty ? null : chosen));
+  }
+}
+
+class _TextSizeSetting extends ConsumerWidget {
+  const _TextSizeSetting();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final size = ref.watch(textSizeProvider);
+    String label(AppTextSize value) {
+      final name = switch (value) {
+        AppTextSize.small => l10n.textSizeSmall,
+        AppTextSize.large => l10n.textSizeLarge,
+        AppTextSize.extraLarge => l10n.textSizeExtraLarge,
+        AppTextSize.normal => l10n.textSizeDefault,
+      };
+      return '$name · ${(value.scale * 100).round()}%';
+    }
+
+    void update(AppTextSize value) =>
+        unawaited(ref.read(textSizeProvider.notifier).setSize(value));
+
+    return Column(
+      children: [
+        ListTile(
+          leading: const Icon(Icons.format_size),
+          title: Text(l10n.textSize),
+          subtitle: Text(label(size)),
+          trailing: IconButton(
+            tooltip: l10n.reset,
+            icon: const Icon(Icons.restore),
+            onPressed: size == AppTextSize.normal
+                ? null
+                : () => update(AppTextSize.normal),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              const ExcludeSemantics(
+                child: Text('A', style: TextStyle(fontSize: 12)),
+              ),
+              Expanded(
+                child: Semantics(
+                  label: l10n.textSize,
+                  child: SettingSlider<AppTextSize>(
+                    showLabels: false,
+                    options: AppTextSize.values,
+                    value: size,
+                    label: label,
+                    onChanged: update,
+                  ),
+                ),
+              ),
+              const ExcludeSemantics(
+                child: Text('A', style: TextStyle(fontSize: 22)),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 }
 

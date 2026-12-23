@@ -10,6 +10,8 @@ import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 
 String _status(AppLocalizations l, int value) => switch (value) {
   MessageSendStatus.send => l.deliverySent,
@@ -32,15 +34,15 @@ Future<void> showMessageDetails(
   final l = context.l10n;
   final date = DateFormat('yyyy-MM-dd HH:mm:ss');
   String stamp(DateTime at) => date.format(at.toLocal());
-  await showModalBottomSheet<void>(
+  await showAdaptivePanel<void>(
     context: context,
-    showDragHandle: true,
-    useSafeArea: true,
+    size: FormSize.large,
+    scrollable: false,
+    title: l.details,
     builder: (ctx) => ListView(
       shrinkWrap: true,
       padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
       children: [
-        Text(l.details, style: Theme.of(ctx).textTheme.titleLarge),
         ListTile(
           title: Text(m.incoming ? m.sender : l.you),
           subtitle: SelectableText(stamp(m.timestamp)),
@@ -87,48 +89,35 @@ Future<void> showMessageDetails(
   );
 }
 
-Future<String?> failedMessageActions(BuildContext context, ChatMessage m) {
+Future<String?> failedMessageActions(
+  BuildContext context,
+  ChatMessage m,
+  Rect anchor,
+) {
   final l = context.l10n;
-  return showModalBottomSheet<String>(
-    context: context,
-    showDragHandle: true,
-    builder: (ctx) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (m.deliveryError.isNotEmpty)
-            ListTile(
-              title: Text(
-                m.deliveryError,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          for (final entry in [
-            ('retry', Icons.refresh, l.retry),
-            if (m.mediaName.isEmpty &&
-                m.localPath.isEmpty &&
-                m.mediaUrl.isEmpty)
-              ('edit', Icons.edit_outlined, l.edit),
-            ('details', Icons.info_outline, l.details),
-            ('delete', Icons.delete_outline, l.deleteAction),
-          ])
-            ListTile(
-              leading: Icon(entry.$2),
-              title: Text(entry.$3),
-              onTap: () => Navigator.pop(ctx, entry.$1),
-            ),
-        ],
-      ),
-    ),
+  final actions = {
+    'retry': (Icons.refresh, l.retry),
+    if (m.mediaName.isEmpty && m.localPath.isEmpty && m.mediaUrl.isEmpty)
+      'edit': (Icons.edit_outlined, l.edit),
+    'details': (Icons.info_outline, l.details),
+    'delete': (Icons.delete_outline, l.deleteAction),
+  };
+  return pickOption(
+    context,
+    title: _status(l, m.sendStatus),
+    globalAnchor: anchor,
+    description: m.deliveryError.isEmpty ? null : m.deliveryError,
+    options: actions.keys,
+    label: (key) => actions[key]!.$2,
+    leading: (key) => Icon(actions[key]!.$1),
   );
 }
 
 Future<String?> editFailedText(BuildContext context, String initial) {
   var text = initial;
-  return showDialog<String>(
+  return showAdaptiveForm<String>(
     context: context,
-    builder: (ctx) => AlertDialog(
+    builder: (ctx) => AdaptiveDialog(
       title: Text(ctx.l10n.edit),
       content: TextFormField(
         autofocus: true,
@@ -187,9 +176,11 @@ class OutboxBanner extends StatelessWidget {
             onPressed: onRetry,
             icon: const Icon(Icons.refresh),
           ),
-          onTap: () => showModalBottomSheet<void>(
+          onTap: () => showAdaptivePanel<void>(
             context: ctx,
-            showDragHandle: true,
+            size: FormSize.large,
+            scrollable: false,
+            title: l.outbox,
             builder: (sheet) => ListView(
               shrinkWrap: true,
               children: [

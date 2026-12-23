@@ -149,7 +149,7 @@ class _LocalComposerState extends ConsumerState<_LocalComposer> {
                 _text.clear();
                 stdout.writeln('Local echo delivered');
               },
-              onAttach: () {},
+              onAttach: (_) {},
               onVoice: (_) async {},
               onStickers: () {},
               stickersOpen: false,

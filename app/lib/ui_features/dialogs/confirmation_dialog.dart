@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
 Future<bool> showConfirmationDialog(
   BuildContext context, {
@@ -15,10 +16,10 @@ Future<bool> showConfirmationDialog(
 }) async {
   final l10n = context.l10n;
   final label = actionLabel ?? l10n.confirmAction;
-  final confirmed = await showDialog<bool>(
+  final confirmed = await showAdaptiveForm<bool>(
+    size: FormSize.confirmation,
     context: context,
-    builder: (ctx) => AlertDialog(
-      scrollable: true,
+    builder: (ctx) => AdaptiveDialog(
       title: Text(title),
       content: body == null ? null : Text(body),
       actions: [

@@ -37,6 +37,7 @@ class Conversation {
   final DateTime? lastReadAt;
   final int unreadCount;
   final int unreadMentions;
+  bool get hasUnread => unreadCount > 0 || unreadMentions > 0;
   final bool canEncrypt;
   final ChatNotifyMode notifyMode;
 }

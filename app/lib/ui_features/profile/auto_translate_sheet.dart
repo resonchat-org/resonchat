@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/profile/chat_preferences.dart';
 import 'package:resonchat/ui_features/profile/chat_profile_sections.dart';
 
@@ -51,9 +52,11 @@ void openChatAutoTranslateSheet(
   ChatAutoTranslate initial,
 ) {
   unawaited(
-    showModalBottomSheet<void>(
+    showAdaptivePanel<void>(
       context: context,
-      isScrollControlled: true,
+      size: FormSize.large,
+      scrollable: false,
+      title: context.l10n.autoTranslate,
       builder: (ctx) => _AutoTranslateSheet(chatKey: chatKey, initial: initial),
     ),
   );
@@ -94,10 +97,6 @@ class _AutoTranslateSheetState extends ConsumerState<_AutoTranslateSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                l10n.autoTranslate,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(l10n.autoTranslateEnable),

@@ -10,6 +10,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 
 enum PhotoQuality { original, high, small }
 
@@ -171,7 +173,7 @@ class _PhotoEditorState extends State<PhotoEditor> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    return AlertDialog(
+    return AdaptiveDialog(
       title: Text(
         widget.source.name,
         maxLines: 1,
@@ -250,20 +252,13 @@ class _PhotoEditorState extends State<PhotoEditor> {
                   ),
                 ],
               ),
-              Text(l.photoQuality),
-              DropdownButton<PhotoQuality>(
-                isExpanded: true,
+              OptionField<PhotoQuality>(
+                title: l.photoQuality,
                 value: quality,
-                items: [
-                  for (final q in PhotoQuality.values)
-                    DropdownMenuItem(
-                      value: q,
-                      child: Text(
-                        [l.photoOriginal, l.photoHigh, l.photoSmall][q.index],
-                      ),
-                    ),
-                ],
-                onChanged: (q) => setState(() => quality = q!),
+                options: PhotoQuality.values,
+                label: (q) =>
+                    [l.photoOriginal, l.photoHigh, l.photoSmall][q.index],
+                onChanged: (q) => setState(() => quality = q),
               ),
             ],
           ),

@@ -22,6 +22,37 @@ Widget wrap(Widget child) => MaterialApp(
 );
 
 void main() {
+  for (final scale in [0.85, 1.15, 1.3]) {
+    testWidgets('contact rows stay aligned at $scale', (tester) async {
+      await tester.pumpWidget(
+        wrap(
+          MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: Column(
+              children: [
+                ContactActionTile(
+                  icon: Icons.person_add_outlined,
+                  title: '添加联系人',
+                  onTap: () {},
+                ),
+                const GroupsBookmarkEntry(count: 2),
+              ],
+            ),
+          ),
+        ),
+      );
+      final rows = find.byType(DialogCell);
+      final height = tester.getSize(rows.first).height;
+      expect(tester.getSize(rows.last).height, height);
+      expect(
+        height,
+        scale < 1
+            ? lessThan(AppDimens.chatsRowHeight)
+            : greaterThan(AppDimens.chatsRowHeight),
+      );
+    });
+  }
+
   testWidgets('two-line rows grow with large text', (tester) async {
     await tester.pumpWidget(
       wrap(

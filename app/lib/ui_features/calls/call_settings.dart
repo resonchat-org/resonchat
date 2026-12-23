@@ -7,6 +7,7 @@ import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
 Future<bool> confirmCallPolicy(
   BuildContext context, {
@@ -15,9 +16,10 @@ Future<bool> confirmCallPolicy(
 }) async {
   if (!proxy || !enabled) return true;
   final l = context.l10n;
-  return await showDialog<bool>(
+  return await showAdaptiveForm<bool>(
+        size: FormSize.confirmation,
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => AdaptiveDialog(
           title: Text(l.callWarning),
           content: Text(l.callPrivacy),
           actions: [

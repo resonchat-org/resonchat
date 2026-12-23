@@ -18,6 +18,7 @@ import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/matrix_link.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
 typedef SharedDraft = ({String key, String text, List<XFile> files});
 final sharedDraft = ValueNotifier<SharedDraft?>(null);
@@ -79,9 +80,11 @@ class ExternalInput {
       final text = data['text'] as String;
       final files = sharedFiles(data);
       pending = null;
-      final target = await showDialog<String>(
+      final target = await showAdaptiveForm<String>(
+        size: FormSize.large,
         context: context,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => AdaptiveDialog(
+          scrollable: false,
           title: Text(ctx.l10n.shareTarget),
           content: SizedBox(
             width: 420,

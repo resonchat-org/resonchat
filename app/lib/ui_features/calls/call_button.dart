@@ -8,6 +8,7 @@ import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 
 /// Share one availability check between the header, profile and history rows.
 /// Media updates (for instance the active speaker) do not rebuild chat lists.
@@ -54,33 +55,15 @@ class CallEntry {
     final l = context.l10n;
     final generation = calls.generation;
     final video = _service.supportsVideo || confirm
-        ? await showModalBottomSheet<bool>(
-            context: context,
-            showDragHandle: true,
-            useSafeArea: true,
-            builder: (sheet) => SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (group)
-                    ListTile(
-                      title: Text(label(l, group: true)),
-                      subtitle: Text(l.callGroupPrivacy),
-                    ),
-                  ListTile(
-                    leading: const Icon(Icons.call),
-                    title: Text(active ? l.callJoinAudio : l.callVoice),
-                    onTap: () => Navigator.pop(sheet, false),
-                  ),
-                  if (_service.supportsVideo)
-                    ListTile(
-                      leading: const Icon(Icons.videocam),
-                      title: Text(active ? l.callJoinVideo : l.callVideo),
-                      onTap: () => Navigator.pop(sheet, true),
-                    ),
-                ],
-              ),
-            ),
+        ? await pickOption<bool>(
+            context,
+            title: label(l, group: group),
+            description: group ? l.callGroupPrivacy : null,
+            options: [false, if (_service.supportsVideo) true],
+            leading: (video) => Icon(video ? Icons.videocam : Icons.call),
+            label: (video) => video
+                ? (active ? l.callJoinVideo : l.callVideo)
+                : (active ? l.callJoinAudio : l.callVoice),
           )
         : false;
     if (video == null ||

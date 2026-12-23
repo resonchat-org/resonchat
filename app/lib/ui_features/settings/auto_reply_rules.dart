@@ -11,9 +11,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/domain/messaging/auto_reply.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/settings/auto_reply_viewmodel.dart';
-import 'package:resonchat/ui_features/settings/setting_picker.dart';
 
 class AutoReplyRules extends ConsumerStatefulWidget {
   const AutoReplyRules({super.key});
@@ -26,8 +26,8 @@ class _AutoReplyRulesState extends ConsumerState<AutoReplyRules> {
   AutoReplyViewModel get model => ref.read(autoReplyProvider.notifier);
   Future<void> _edit({AutoReplyRule? existing}) async {
     final l = context.l10n;
-    final result = await showSettingPicker<_RuleResult>(
-      context,
+    final result = await showAdaptivePanel<_RuleResult>(
+      context: context,
       title: existing == null ? l.autoReplyAdd : l.autoReplyEdit,
       builder: (_) => _RuleEditor(existing: existing),
     );
@@ -199,7 +199,7 @@ class _RuleEditorState extends State<_RuleEditor> {
     final l10n = context.l10n;
     final existing = widget.existing != null;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

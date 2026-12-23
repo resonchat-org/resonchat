@@ -1,7 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Shared Gajim-style occupant action sheet (room profile + in-chat avatar).
+// Shared Gajim-style occupant action menu (room profile + in-chat avatar).
 //
 // Online vs offline follows Gajim `get_groupchat_*_menu`:
 // - Moderation (kick / voice) needs a live occupant (`is_available`).
@@ -19,9 +19,9 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/rooms.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chats/chats_viewmodel.dart';
-import 'package:resonchat/ui_features/room/member_sheet.dart';
+import 'package:resonchat/ui_features/room/member_menu.dart';
 
-enum OccupantSheetAction {
+enum OccupantAction {
   privateChat,
   mucPm,
   addContact,
@@ -37,22 +37,15 @@ enum OccupantSheetAction {
 
 /// Shows the member menu. Returns the chosen action, or null if dismissed /
 /// nothing was available. Callers run navigation for [privateChat] / [mucPm];
-/// use [applyOccupantSheetAction] for the rest.
-Future<OccupantSheetAction?> showOccupantActionsSheet({
+/// use [applyOccupantAction] for the rest.
+Future<OccupantAction?> showOccupantMenu({
   required BuildContext context,
-  required WidgetRef ref,
-  required String chatKey,
-  required GroupChat room,
-  required Occupant occupant,
+  required Occupant live,
   required RoomSelfCapabilities caps,
+  required bool onRoster,
 }) async {
-  if (occupant.nick == room.nick) return null;
   final l10n = context.l10n;
   final tg = context.appColors;
-
-  // Always re-resolve against the live roster so a chat-avatar long-press on an
-  // old message does not treat a now-offline member as still kickable.
-  final live = occupantByNick(room, occupant.nick) ?? occupant;
   final online = live.isOnline;
   final realJid = live.realJid;
   final hasJid = realJid != null && realJid.isNotEmpty;
@@ -61,11 +54,6 @@ Future<OccupantSheetAction?> showOccupantActionsSheet({
   final canPrivateChat = hasJid;
   final canMucPm = online && caps.allowPm && live.nick.isNotEmpty;
 
-  final accountId = resolveChatKey(chatKey).session.account.id;
-  final roster = ref.read(rosterProvider).value ?? const [];
-  final onRoster =
-      hasJid &&
-      roster.any((c) => c.account.id == accountId && c.userId == realJid);
   final canAddContact = hasJid && !onRoster;
 
   // Gajim `get_groupchat_mod_menu`: empty / "Not Available" when offline.
@@ -76,7 +64,6 @@ Future<OccupantSheetAction?> showOccupantActionsSheet({
   final canRevokeVoice =
       canModerate && (live.role == 'participant' || live.role == 'moderator');
   final hasModeration = canKick || canGrantVoice || canRevokeVoice;
-  final showModSection = selfIsModerator;
 
   // Gajim `get_groupchat_admin_menu`: needs real_jid (offline OK).
   final selfIsAdmin =
@@ -92,42 +79,43 @@ Future<OccupantSheetAction?> showOccupantActionsSheet({
       canMakeMember ||
       canRevokeMember ||
       canBan;
+  // Affiliation and live role are independent. Keep moderation discoverable
+  // for admins without granting role changes when they are not moderators.
+  final showModSection = selfIsModerator || selfIsAdmin;
   final showAdminSection = selfIsAdmin;
 
   final hasGeneral = canPrivateChat || canMucPm || canAddContact;
-  // Privileged users still open the sheet to see Gajim-style "Not available"
+  // Privileged users still open the menu to see Gajim-style "Not available"
   // under Moderation / Administration when the target is offline / has no JID.
   if (!hasGeneral && !showModSection && !showAdminSection) {
     return null;
   }
 
-  return showMemberSheet<OccupantSheetAction>(
+  return showMemberMenu<OccupantAction>(
     context,
     name: live.nick,
     address: hasJid ? realJid : null,
-    actions: (sheetContext) => [
+    actions: (menuContext) => [
       if (canPrivateChat)
         ListTile(
           leading: const Icon(Icons.chat_bubble_outline),
           title: Text(l10n.privateChat),
-          onTap: () =>
-              Navigator.pop(sheetContext, OccupantSheetAction.privateChat),
+          onTap: () => Navigator.pop(menuContext, OccupantAction.privateChat),
         ),
       if (canMucPm)
         ListTile(
           leading: const Icon(Icons.lock_outline),
           title: Text(l10n.privateMessageInRoom),
-          onTap: () => Navigator.pop(sheetContext, OccupantSheetAction.mucPm),
+          onTap: () => Navigator.pop(menuContext, OccupantAction.mucPm),
         ),
       if (canAddContact)
         ListTile(
           leading: const Icon(Icons.person_add_outlined),
           title: Text(l10n.addContact),
-          onTap: () =>
-              Navigator.pop(sheetContext, OccupantSheetAction.addContact),
+          onTap: () => Navigator.pop(menuContext, OccupantAction.addContact),
         ),
       if (showModSection) ...[
-        _sheetSection(sheetContext, l10n.roomModeration),
+        _menuSection(menuContext, l10n.roomModeration),
         if (!hasModeration)
           ListTile(
             enabled: false,
@@ -144,27 +132,26 @@ Future<OccupantSheetAction?> showOccupantActionsSheet({
                 l10n.removeMember,
                 style: TextStyle(color: tg.danger),
               ),
-              onTap: () =>
-                  Navigator.pop(sheetContext, OccupantSheetAction.kick),
+              onTap: () => Navigator.pop(menuContext, OccupantAction.kick),
             ),
           if (canGrantVoice)
             ListTile(
               leading: const Icon(Icons.record_voice_over_outlined),
               title: Text(l10n.grantSpeakingPermission),
               onTap: () =>
-                  Navigator.pop(sheetContext, OccupantSheetAction.grantVoice),
+                  Navigator.pop(menuContext, OccupantAction.grantVoice),
             ),
           if (canRevokeVoice)
             ListTile(
               leading: const Icon(Icons.voice_over_off_outlined),
               title: Text(l10n.revokeSpeakingPermission),
               onTap: () =>
-                  Navigator.pop(sheetContext, OccupantSheetAction.revokeVoice),
+                  Navigator.pop(menuContext, OccupantAction.revokeVoice),
             ),
         ],
       ],
       if (showAdminSection) ...[
-        _sheetSection(sheetContext, l10n.roomAdministration),
+        _menuSection(menuContext, l10n.roomAdministration),
         if (!hasAdmin)
           ListTile(
             enabled: false,
@@ -178,35 +165,33 @@ Future<OccupantSheetAction?> showOccupantActionsSheet({
             ListTile(
               leading: const Icon(Icons.workspace_premium_outlined),
               title: Text(l10n.makeOwner),
-              onTap: () =>
-                  Navigator.pop(sheetContext, OccupantSheetAction.makeOwner),
+              onTap: () => Navigator.pop(menuContext, OccupantAction.makeOwner),
             ),
           if (canMakeAdmin)
             ListTile(
               leading: const Icon(Icons.admin_panel_settings_outlined),
               title: Text(l10n.makeAdmin),
-              onTap: () =>
-                  Navigator.pop(sheetContext, OccupantSheetAction.makeAdmin),
+              onTap: () => Navigator.pop(menuContext, OccupantAction.makeAdmin),
             ),
           if (canMakeMember)
             ListTile(
               leading: const Icon(Icons.badge_outlined),
               title: Text(l10n.makeMember),
               onTap: () =>
-                  Navigator.pop(sheetContext, OccupantSheetAction.makeMember),
+                  Navigator.pop(menuContext, OccupantAction.makeMember),
             ),
           if (canRevokeMember)
             ListTile(
               leading: const Icon(Icons.badge_outlined),
               title: Text(l10n.revokeMember),
               onTap: () =>
-                  Navigator.pop(sheetContext, OccupantSheetAction.revokeMember),
+                  Navigator.pop(menuContext, OccupantAction.revokeMember),
             ),
           if (canBan)
             ListTile(
               leading: Icon(Icons.block, color: tg.danger),
               title: Text(l10n.banFromRoom, style: TextStyle(color: tg.danger)),
-              onTap: () => Navigator.pop(sheetContext, OccupantSheetAction.ban),
+              onTap: () => Navigator.pop(menuContext, OccupantAction.ban),
             ),
         ],
       ],
@@ -214,9 +199,9 @@ Future<OccupantSheetAction?> showOccupantActionsSheet({
   );
 }
 
-Widget _sheetSection(BuildContext context, String label) {
+Widget _menuSection(BuildContext context, String label) {
   return Padding(
-    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+    padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
     child: Align(
       alignment: Alignment.centerLeft,
       child: Text(label, style: context.appText.sectionHeader),
@@ -224,21 +209,21 @@ Widget _sheetSection(BuildContext context, String label) {
   );
 }
 
-/// Runs non-navigation actions from [showOccupantActionsSheet].
+/// Runs non-navigation actions from [showOccupantMenu].
 ///
 /// Returns `true` when the room roster should be refreshed. [privateChat] and
 /// [mucPm] are no-ops here — the caller handles those.
-Future<bool> applyOccupantSheetAction({
+Future<bool> applyOccupantAction({
   required BuildContext context,
   required WidgetRef ref,
   required String chatKey,
   required String roomJid,
   required Occupant occupant,
   required XmppService xmpp,
-  required OccupantSheetAction action,
+  required OccupantAction action,
 }) async {
   final l10n = context.l10n;
-  // Prefer live roster state at apply time (may have changed since the sheet).
+  // Prefer live roster state at apply time (may have changed since the menu).
   final room = ref.read(roomStateProvider(chatKey)).value;
   final live = room == null
       ? occupant
@@ -246,10 +231,10 @@ Future<bool> applyOccupantSheetAction({
   final realJid = live.realJid;
 
   switch (action) {
-    case OccupantSheetAction.privateChat:
-    case OccupantSheetAction.mucPm:
+    case OccupantAction.privateChat:
+    case OccupantAction.mucPm:
       return false;
-    case OccupantSheetAction.addContact:
+    case OccupantAction.addContact:
       if (realJid == null || realJid.isEmpty) return false;
       final accountId = resolveChatKey(chatKey).session.account.id;
       final result = await ref
@@ -261,7 +246,7 @@ Future<bool> applyOccupantSheetAction({
         SnackBar(content: Text(ok ? l10n.contactAdded : l10n.contactAddFailed)),
       );
       return false;
-    case OccupantSheetAction.kick:
+    case OccupantAction.kick:
       if (!live.isOnline) return false;
       final confirmed = await confirmMemberAction(
         context,
@@ -276,7 +261,7 @@ Future<bool> applyOccupantSheetAction({
         SnackBar(content: Text(ok ? l10n.kickSucceeded : l10n.kickFailed)),
       );
       return ok;
-    case OccupantSheetAction.ban:
+    case OccupantAction.ban:
       if (realJid == null || realJid.isEmpty) return false;
       final confirmed = await confirmMemberAction(
         context,
@@ -291,10 +276,10 @@ Future<bool> applyOccupantSheetAction({
         SnackBar(content: Text(ok ? l10n.banSucceeded : l10n.banFailed)),
       );
       return ok;
-    case OccupantSheetAction.grantVoice:
-    case OccupantSheetAction.revokeVoice:
+    case OccupantAction.grantVoice:
+    case OccupantAction.revokeVoice:
       if (!live.isOnline) return false;
-      final grant = action == OccupantSheetAction.grantVoice;
+      final grant = action == OccupantAction.grantVoice;
       final ok = await xmpp.setOccupantVoice(roomJid, live, grant: grant);
       if (!context.mounted) return false;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -307,15 +292,15 @@ Future<bool> applyOccupantSheetAction({
         ),
       );
       return ok;
-    case OccupantSheetAction.makeOwner:
-    case OccupantSheetAction.makeAdmin:
-    case OccupantSheetAction.makeMember:
-    case OccupantSheetAction.revokeMember:
+    case OccupantAction.makeOwner:
+    case OccupantAction.makeAdmin:
+    case OccupantAction.makeMember:
+    case OccupantAction.revokeMember:
       if (realJid == null || realJid.isEmpty) return false;
       final affiliation = switch (action) {
-        OccupantSheetAction.makeOwner => 'owner',
-        OccupantSheetAction.makeAdmin => 'admin',
-        OccupantSheetAction.makeMember => 'member',
+        OccupantAction.makeOwner => 'owner',
+        OccupantAction.makeAdmin => 'admin',
+        OccupantAction.makeMember => 'member',
         _ => 'none',
       };
       final ok = await xmpp.setOccupantAffiliation(roomJid, live, affiliation);
@@ -331,41 +316,45 @@ Future<bool> applyOccupantSheetAction({
   }
 }
 
-/// Full flow: sheet + apply. Returns nav intent for private chat / muc PM.
+/// Full flow: menu + apply. Returns nav intent for private chat / muc PM.
 Future<({String? privateChatJid, String? mucPmNick})?> runOccupantActions({
   required BuildContext context,
   required WidgetRef ref,
   required String chatKey,
   required GroupChat room,
   required Occupant occupant,
-  required RoomSelfCapabilities caps,
   required XmppService xmpp,
 }) async {
+  if (occupant.nick == room.nick) return null;
+  final caps = await xmpp.roomSelfCapabilities(room.roomJid);
+  if (!context.mounted) return null;
   final live = occupantByNick(room, occupant.nick) ?? occupant;
-  final action = await showOccupantActionsSheet(
+  final accountId = resolveChatKey(chatKey).session.account.id;
+  final roster = ref.read(rosterProvider).value ?? const [];
+  final action = await showOccupantMenu(
     context: context,
-    ref: ref,
-    chatKey: chatKey,
-    room: room,
-    occupant: live,
+    live: live,
     caps: caps,
+    onRoster: roster.any(
+      (c) => c.account.id == accountId && c.userId == live.realJid,
+    ),
   );
   if (action == null || !context.mounted) return null;
 
-  // Re-read after the sheet in case presence changed while it was open.
+  // Re-read after the menu in case presence changed while it was open.
   final latestRoom = ref.read(roomStateProvider(chatKey)).value ?? room;
   final latest = occupantByNick(latestRoom, live.nick) ?? live;
 
   switch (action) {
-    case OccupantSheetAction.privateChat:
+    case OccupantAction.privateChat:
       final jid = latest.realJid;
       if (jid == null || jid.isEmpty) return null;
       return (privateChatJid: jid, mucPmNick: null);
-    case OccupantSheetAction.mucPm:
+    case OccupantAction.mucPm:
       if (!latest.isOnline) return null;
       return (privateChatJid: null, mucPmNick: latest.nick);
     default:
-      final refreshed = await applyOccupantSheetAction(
+      final refreshed = await applyOccupantAction(
         context: context,
         ref: ref,
         chatKey: chatKey,

@@ -224,16 +224,18 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
     );
   }
 
-  Future<void> _onOccupantTap(GroupChat room, Occupant occupant) async {
-    final caps = ref.read(roomProfileViewModelProvider(widget.chatJid)).caps;
-    if (caps == null) return;
+  Future<void> _onOccupantTap(
+    BuildContext anchor,
+    GroupChat room,
+    Occupant occupant,
+  ) async {
     final nav = await runOccupantActions(
-      context: context,
+      context: anchor,
       ref: ref,
       chatKey: widget.chatJid,
       room: room,
       occupant: occupant,
-      caps: caps,
+
       xmpp: _xmpp,
     );
     if (!mounted || nav == null) return;
@@ -470,7 +472,7 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               child: Text(
-                _mucGroupLabel(l10n, entry.key),
+                mucGroupLabel(l10n, entry.key),
                 style: context.appText.sectionHeader,
               ),
             ),
@@ -480,12 +482,10 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
                 chatKey: widget.chatJid,
                 occupants: entry.value,
                 selfNick: room?.nick,
-                onTap: room == null
+                onSelected: room == null
                     ? null
-                    : (occupant) => unawaited(_onOccupantTap(room, occupant)),
-                onLongPress: room == null
-                    ? null
-                    : (occupant) => unawaited(_onOccupantTap(room, occupant)),
+                    : (anchor, occupant) =>
+                          _onOccupantTap(anchor, room, occupant),
               ),
             ),
           ],
@@ -544,22 +544,4 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
   }
 
   Widget _section(String label) => ExpressiveSectionLabel(label);
-
-  /// Gajim roster section titles (`get_uf_affiliation` / `get_uf_role` plural).
-  static String _mucGroupLabel(AppLocalizations l10n, String key) {
-    switch (key) {
-      case 'owner':
-        return l10n.roomOwners;
-      case 'admin':
-        return l10n.roomAdmins;
-      case 'moderator':
-        return l10n.roomModerators;
-      case 'participant':
-        return l10n.roomParticipants;
-      case 'visitor':
-        return l10n.roomVisitors;
-      default:
-        return key;
-    }
-  }
 }

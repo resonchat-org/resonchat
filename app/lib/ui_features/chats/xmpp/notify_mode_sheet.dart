@@ -10,6 +10,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/chats/notify_mode.dart';
 
 /// Conversations-style sheet: all / highlighted / never for groups.
@@ -18,11 +19,21 @@ Future<void> pickChatNotifyMode(
   required AppDatabase db,
   required Chat chat,
   required String chatKey,
-}) {
-  return showModalBottomSheet<void>(
+}) async {
+  if (!chat.isGroup) {
+    final mode = await pickNotifyMode(
+      context,
+      chatNotifyModeOf(muted: chat.muted, alwaysNotify: chat.alwaysNotify),
+      options: const [ChatNotifyMode.all, ChatNotifyMode.never],
+    );
+    if (mode != null) {
+      await db.setChatNotifySettings(chat.jid, mode: mode, except: const []);
+    }
+    return;
+  }
+  return showAdaptivePanel<void>(
     context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
+    title: context.l10n.notificationSettings,
     builder: (ctx) => _NotifyModeSheet(db: db, chat: chat, chatKey: chatKey),
   );
 }
@@ -64,7 +75,7 @@ class _NotifyModeSheetState extends State<_NotifyModeSheet> {
       alwaysNotify: widget.chat.alwaysNotify,
     );
     _selected = decodeNotifyExcept(widget.chat.notifyExcept).toSet();
-    if (widget.chat.isGroup) unawaited(_loadPeople());
+    unawaited(_loadPeople());
   }
 
   Future<void> _loadPeople() async {
@@ -96,7 +107,7 @@ class _NotifyModeSheetState extends State<_NotifyModeSheet> {
     await widget.db.setChatNotifySettings(
       widget.chat.jid,
       mode: _mode,
-      except: widget.chat.isGroup ? _selected.toList() : const [],
+      except: _selected.toList(),
     );
     if (!mounted) return;
     Navigator.of(context).pop();
@@ -106,109 +117,91 @@ class _NotifyModeSheetState extends State<_NotifyModeSheet> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final tg = context.appColors;
-    final modes = widget.chat.isGroup
-        ? ChatNotifyMode.values
-        : const [ChatNotifyMode.all, ChatNotifyMode.never];
     final exceptionsOn = _mode != ChatNotifyMode.all;
-    final bottom = MediaQuery.viewInsetsOf(context).bottom;
-    return Padding(
-      padding: EdgeInsets.only(bottom: bottom),
-      child: SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-              child: Text(
-                l10n.notificationSettings,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final mode in ChatNotifyMode.values)
+          ListTile(
+            leading: Icon(notifyModeIcon(mode)),
+            title: Text(notifyModeLabel(l10n, mode)),
+            trailing: mode == _mode ? const Icon(Icons.check) : null,
+            onTap: _saving ? null : () => setState(() => _mode = mode),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Text(
+            l10n.notifyStill,
+            style: context.appText.sectionHeader.copyWith(
+              color: exceptionsOn
+                  ? tg.textSecondary
+                  : tg.textSecondary.withValues(alpha: 0.38),
             ),
-            for (final mode in modes)
-              ListTile(
-                leading: Icon(notifyModeIcon(mode)),
-                title: Text(notifyModeLabel(l10n, mode)),
-                trailing: mode == _mode ? const Icon(Icons.check) : null,
-                onTap: _saving ? null : () => setState(() => _mode = mode),
-              ),
-            if (widget.chat.isGroup) ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: Text(
-                  l10n.notifyStill,
-                  style: context.appText.sectionHeader.copyWith(
-                    color: exceptionsOn
-                        ? tg.textSecondary
-                        : tg.textSecondary.withValues(alpha: 0.38),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
-                child: Text(
-                  l10n.notifyStillSummary,
-                  style: context.appText.helper.copyWith(
-                    color: exceptionsOn
-                        ? tg.textSecondary
-                        : tg.textSecondary.withValues(alpha: 0.38),
-                  ),
-                ),
-              ),
-              IgnorePointer(
-                ignoring: !exceptionsOn || _saving,
-                child: Opacity(
-                  opacity: exceptionsOn ? 1 : 0.38,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 220),
-                    child: ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: _people.length,
-                      itemBuilder: (context, i) {
-                        final person = _people[i];
-                        final on = _selected.contains(person.key);
-                        final jid = person.jid;
-                        return CheckboxListTile(
-                          dense: true,
-                          value: on,
-                          title: Text(
-                            person.nick,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+          child: Text(
+            l10n.notifyStillSummary,
+            style: context.appText.helper.copyWith(
+              color: exceptionsOn
+                  ? tg.textSecondary
+                  : tg.textSecondary.withValues(alpha: 0.38),
+            ),
+          ),
+        ),
+        IgnorePointer(
+          ignoring: !exceptionsOn || _saving,
+          child: Opacity(
+            opacity: exceptionsOn ? 1 : 0.38,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 220),
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: _people.length,
+                itemBuilder: (context, i) {
+                  final person = _people[i];
+                  final on = _selected.contains(person.key);
+                  final jid = person.jid;
+                  return CheckboxListTile(
+                    dense: true,
+                    value: on,
+                    title: Text(
+                      person.nick,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: jid == null || jid == person.nick
+                        ? null
+                        : Text(
+                            jid,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          subtitle: jid == null || jid == person.nick
-                              ? null
-                              : Text(
-                                  jid,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                          onChanged: (v) {
-                            setState(() {
-                              if (v == true) {
-                                _selected.add(person.key);
-                              } else {
-                                _selected.remove(person.key);
-                              }
-                            });
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ),
-            ],
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-              child: FilledButton(
-                onPressed: _saving ? null : () => unawaited(_save()),
-                child: Text(l10n.save),
+                    onChanged: (v) {
+                      setState(() {
+                        if (v == true) {
+                          _selected.add(person.key);
+                        } else {
+                          _selected.remove(person.key);
+                        }
+                      });
+                    },
+                  );
+                },
               ),
             ),
-          ],
+          ),
         ),
-      ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          child: FilledButton(
+            onPressed: _saving ? null : () => unawaited(_save()),
+            child: Text(l10n.save),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -19,6 +19,7 @@ import 'package:resonchat/platform/migration_file_io.dart'
     if (dart.library.js_interop) 'package:resonchat/platform/migration_file_web.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/settings/migration_dialog.dart';
 
@@ -98,9 +99,10 @@ class _MigrationSectionState extends ConsumerState<MigrationSection>
             bytes,
             () async {
               if (!mounted) return false;
-              return await showDialog<bool>(
+              return await showAdaptiveForm<bool>(
+                    size: FormSize.large,
                     context: context,
-                    builder: (ctx) => AlertDialog(
+                    builder: (ctx) => AdaptiveDialog(
                       title: Text(progress),
                       content: Text(l.migrationDownloadCheck),
                       actions: [
@@ -189,9 +191,10 @@ class _MigrationSectionState extends ConsumerState<MigrationSection>
         _message(l.migrationNoMatch);
         return;
       }
-      final target = await showDialog<StoredAccount>(
+      final target = await showAdaptiveForm<StoredAccount>(
+        size: FormSize.large,
         context: context,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => AdaptiveDialog(
           title: Text(l.migrationImportTitle),
           content: SingleChildScrollView(
             child: Column(

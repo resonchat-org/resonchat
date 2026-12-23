@@ -10,6 +10,7 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
 /// Confirms removal. The server checkbox is available only while connected.
 Future<void> confirmRemoveAccount(
@@ -22,10 +23,11 @@ Future<void> confirmRemoveAccount(
       accountHub.xmppSession(accountId)?.xmpp.state ==
       ConnectionStatus.connected;
   var unregister = false;
-  final choice = await showDialog<bool>(
+  final choice = await showAdaptiveForm<bool>(
+    size: FormSize.confirmation,
     context: context,
     builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setLocal) => AlertDialog(
+      builder: (ctx, setLocal) => AdaptiveDialog(
         title: Text(l10n.removeAccount),
         content: Column(
           mainAxisSize: MainAxisSize.min,

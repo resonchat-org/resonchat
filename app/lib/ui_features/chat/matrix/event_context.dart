@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
 Future<void> showEventContext(
   BuildContext context,
@@ -13,10 +14,11 @@ Future<void> showEventContext(
 ) async {
   final pending = timeline.contextFor(anchor);
   final target = GlobalKey();
-  await showModalBottomSheet<void>(
+  await showAdaptivePanel<void>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
+    size: FormSize.large,
+    title: context.l10n.messages,
+    scrollable: false,
     builder: (context) => FractionallySizedBox(
       heightFactor: .8,
       child: FutureBuilder(

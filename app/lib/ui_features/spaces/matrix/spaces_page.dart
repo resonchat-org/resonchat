@@ -11,6 +11,7 @@ import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/matrix/spaces.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/avatar/matrix/avatar.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
@@ -95,8 +96,11 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
           .showSnackBar(SnackBar(content: Text(l10n.roomActionUnavailable)));
       return null;
     }
-    return showModalBottomSheet<String>(
+    return showAdaptivePanel<String>(
       context: context,
+      size: FormSize.large,
+      title: context.l10n.selectConversation,
+      scrollable: false,
       builder: (ctx) => SafeArea(
         child: ListView.builder(
           itemCount: choices.length,
@@ -126,9 +130,11 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
           ? hierarchy[id]?.name ?? id
           : session.rooms.displayName(room);
     }
-    final save = await showDialog<bool>(
+    final save = await showAdaptiveForm<bool>(
+      size: FormSize.large,
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AdaptiveDialog(
+        scrollable: false,
         title: Text(l10n.spaceOrder),
         content: SizedBox(
           width: 380,

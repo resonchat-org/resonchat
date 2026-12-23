@@ -12,6 +12,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/encryption/fingerprint.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 
 class FingerprintTrustTile extends StatelessWidget {
   const FingerprintTrustTile({
@@ -73,24 +74,15 @@ class FingerprintTrustTile extends StatelessWidget {
                 style: context.appText.caption,
               ),
               trailing: enabled
-                  ? PopupMenuButton<FingerprintTrust>(
-                      tooltip: l10n.setFingerprintTrust,
-                      initialValue: row.trust == FingerprintTrust.undecided
-                          ? null
-                          : row.trust,
+                  ? OptionButton<FingerprintTrust>(
+                      title: l10n.setFingerprintTrust,
                       onSelected: onTrustChanged,
-                      itemBuilder: (ctx) => [
-                        for (final t in const [
-                          FingerprintTrust.verified,
-                          FingerprintTrust.blind,
-                          FingerprintTrust.untrusted,
-                        ])
-                          if (t != row.trust)
-                            PopupMenuItem(
-                              value: t,
-                              child: Text(trustLabel(l10n, t)),
-                            ),
-                      ],
+                      options: const [
+                        FingerprintTrust.verified,
+                        FingerprintTrust.blind,
+                        FingerprintTrust.untrusted,
+                      ].where((t) => t != row.trust),
+                      label: (t) => trustLabel(l10n, t),
                       child: trustChip,
                     )
                   : trustChip,

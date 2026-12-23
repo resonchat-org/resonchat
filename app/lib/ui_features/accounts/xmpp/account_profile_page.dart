@@ -22,6 +22,7 @@ import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_controls.dart';
 import 'package:resonchat/ui_features/accounts/account_identity_editor.dart';
@@ -89,7 +90,8 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
           .showSnackBar(SnackBar(content: Text(l10n.notConnectedTryAgain)));
       return;
     }
-    final submitted = await showDialog<({String current, String next})>(
+    final submitted = await showAdaptiveForm<({String current, String next})>(
+      size: FormSize.large,
       context: context,
       builder: (ctx) => _ChangePasswordDialog(
         currentPassword: (account.config as XmppConfig).password,
@@ -653,7 +655,7 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return AlertDialog(
+    return AdaptiveDialog(
       title: Text(l10n.changePassword),
       content: Column(
         mainAxisSize: MainAxisSize.min,

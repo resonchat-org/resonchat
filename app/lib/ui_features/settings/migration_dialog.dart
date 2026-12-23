@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
 typedef MigrationOptions = ({
   List<StoredAccount> accounts,
@@ -22,7 +23,8 @@ Future<MigrationOptions?> migrationDialog(
   var password = '', confirmation = '';
   var identity = false, attachments = false;
   final l = context.l10n;
-  return showDialog<MigrationOptions>(
+  return showAdaptiveForm<MigrationOptions>(
+    size: FormSize.large,
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, update) {
@@ -31,7 +33,7 @@ Future<MigrationOptions?> migrationDialog(
                   password.trim().length >= 12 &&
                   password == confirmation
             : password.isNotEmpty;
-        return AlertDialog(
+        return AdaptiveDialog(
           title: Text(exporting ? l.migrationExport : l.migrationImport),
           content: SingleChildScrollView(
             child: Column(

@@ -23,6 +23,7 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/chat/chat_media_page.dart';
 import 'package:resonchat/ui_features/chat/thread_identicon.dart';
 import 'package:resonchat/ui_features/chat/thread_prefs.dart';
@@ -257,8 +258,8 @@ class XmppNotifySection extends ConsumerWidget {
         muted: chat.muted,
         alwaysNotify: chat.alwaysNotify,
       ),
-      onTap: () => pickChatNotifyMode(
-        context,
+      onTap: (anchor) => pickChatNotifyMode(
+        anchor,
         db: resolveChatKey(chatJid).session.db,
         chat: chat,
         chatKey: chatJid,
@@ -272,9 +273,10 @@ class XmppNotifySection extends ConsumerWidget {
 Future<void> exportChatHistory(BuildContext context, String chatJid) async {
   final l10n = context.l10n;
   final messenger = ScaffoldMessenger.of(context);
-  final confirmed = await showDialog<bool>(
+  final confirmed = await showAdaptiveForm<bool>(
+    size: FormSize.confirmation,
     context: context,
-    builder: (ctx) => AlertDialog(
+    builder: (ctx) => AdaptiveDialog(
       title: Text(l10n.exportChatWarningTitle),
       content: Text(l10n.exportChatWarningBody),
       actions: [

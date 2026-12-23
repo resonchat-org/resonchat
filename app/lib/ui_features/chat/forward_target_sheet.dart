@@ -8,6 +8,7 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 
 /// Picks a conversation to forward into.
@@ -42,21 +43,15 @@ class ForwardTargetSheet extends ConsumerWidget {
               .toList(),
         );
     final count = selectionCount;
-    return DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.6,
-      builder: (context, controller) => SafeArea(
+    return AdaptiveDialog(
+      scrollable: false,
+      padding: EdgeInsets.zero,
+      title: Text(count <= 1 ? l10n.forward : l10n.selectedCount(count)),
+      content: FractionallySizedBox(
+        heightFactor: .7,
         child: Column(
-          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-              child: Text(
-                count <= 1 ? l10n.forward : l10n.selectedCount(count),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: Text(subtitle, style: context.appText.caption),
@@ -67,7 +62,6 @@ class ForwardTargetSheet extends ConsumerWidget {
                 data: (list) => list.isEmpty
                     ? Center(child: Text(l10n.noConversationsYet))
                     : ListView.builder(
-                        controller: controller,
                         itemCount: list.length,
                         itemBuilder: (context, i) {
                           final entry = list[i];

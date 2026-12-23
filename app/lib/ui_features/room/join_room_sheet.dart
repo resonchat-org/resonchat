@@ -17,6 +17,7 @@ import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/room/matrix/join_request.dart';
 import 'package:resonchat/ui_features/room/room_setup_viewmodel.dart';
@@ -28,9 +29,8 @@ Future<void> showJoinRoomSheet(
   String? initialRoomJid,
   String? accountId,
 }) async {
-  final key = await showModalBottomSheet<String>(
+  final key = await showAdaptiveForm<String>(
     context: context,
-    isScrollControlled: true,
     builder: (_) => JoinRoomSheet(
       initialRoomJid: initialRoomJid,
       initialAccountId: accountId,
@@ -175,19 +175,12 @@ class _JoinRoomSheetState extends ConsumerState<JoinRoomSheet> {
   Widget build(BuildContext context) {
     final tg = context.appColors;
     final l10n = context.l10n;
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        16,
-        20,
-        MediaQuery.of(context).viewInsets.bottom + 20,
-      ),
-      child: Column(
+    return AdaptiveDialog(
+      title: Text(l10n.joinRoom),
+      content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(l10n.joinRoom, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 12),
           AccountActionPicker(
             accounts: accountsReadyForActions(protocol: _prefillProtocol),
             selectedId: _accountId,

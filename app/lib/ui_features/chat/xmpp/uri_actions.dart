@@ -13,6 +13,7 @@ import 'package:resonchat/protocols/xmpp/account_share_uri.dart';
 import 'package:resonchat/protocols/xmpp/encryption/fingerprint.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/room/join_room_sheet.dart';
 
@@ -26,17 +27,21 @@ Future<String?> _selectAccount(BuildContext context, String? accountId) async {
   }
   if (accountId != null) return accountId;
   if (accounts.length == 1) return accounts.single.id;
-  return showDialog<String>(
+  return showAdaptiveForm<String>(
     context: context,
-    builder: (context) => SimpleDialog(
+    builder: (context) => AdaptiveDialog(
       title: Text(context.l10n.account),
-      children: [
-        for (final account in accounts)
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, account.id),
-            child: Text(account.userId),
-          ),
-      ],
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final account in accounts)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, account.id),
+              child: Text(account.userId),
+            ),
+        ],
+      ),
     ),
   );
 }
@@ -122,9 +127,9 @@ Future<bool?> _promptVerifyOmemoFingerprints(
     for (final f in pqFingerprints)
       formatFingerprint(f.hybrid ?? fingerprintForTrustStore(f.classical)),
   ].join('\n\n');
-  return showDialog<bool>(
+  return showAdaptiveForm<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
+    builder: (ctx) => AdaptiveDialog(
       title: Text(l10n.verifyOmemoKeysTitle),
       content: SingleChildScrollView(
         child: Column(

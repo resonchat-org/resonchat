@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/chat/emoji_picker_panel.dart';
 
 enum _ComposerPane { emoji, kaomoji, custom }
@@ -40,9 +41,10 @@ class _StickerPanelState extends State<StickerPanel> {
 
   Future<void> _confirmDelete(SavedSticker sticker) async {
     final l10n = context.l10n;
-    final ok = await showDialog<bool>(
+    final ok = await showAdaptiveForm<bool>(
+      size: FormSize.confirmation,
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AdaptiveDialog(
         content: Text(l10n.deleteStickerConfirm),
         actions: [
           TextButton(

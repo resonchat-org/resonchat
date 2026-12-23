@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/untracker/image_metadata.dart';
 import 'package:resonchat/untracker/media_metadata.dart';
 import 'package:resonchat/untracker/prefs.dart';
@@ -19,9 +20,10 @@ Future<T?> _chooseContent<T extends Object>(
   String message,
 ) {
   final l10n = context.l10n;
-  return showDialog<T>(
+  return showAdaptiveForm<T>(
+    size: FormSize.confirmation,
     context: context,
-    builder: (ctx) => AlertDialog(
+    builder: (ctx) => AdaptiveDialog(
       title: Text(l10n.trackingWarning),
       content: Text(message),
       actions: [
@@ -84,11 +86,12 @@ Future<String?> checkTrackedText(
   Future<UntrackResult> Function() check,
 ) async {
   final l10n = context.l10n;
-  final navigator = Navigator.of(context, rootNavigator: true);
-  final route = DialogRoute<void>(
+  final navigator = Navigator.of(context);
+  final route = adaptiveFormRoute<void>(
+    size: FormSize.confirmation,
     context: context,
     barrierDismissible: false,
-    builder: (ctx) => AlertDialog(
+    builder: (ctx) => AdaptiveDialog(
       content: Text(l10n.trackingChecking),
       actions: [
         TextButton(

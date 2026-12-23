@@ -14,6 +14,8 @@ const _profileSize = Size(760, 620);
 
 enum DesktopTask {
   addAccount(Icons.person_add_alt_1, Size(520, 620)),
+  publicDirectory(Icons.travel_explore_outlined, _searchSize),
+  channelDiscovery(Icons.travel_explore_outlined, _searchSize),
   contactSearch(Icons.person_search_outlined, _searchSize),
   accountProfile(Icons.manage_accounts_outlined, _profileSize),
   contactProfile(Icons.person_outline, _profileSize),
@@ -29,6 +31,8 @@ enum DesktopTask {
 
   String title(AppLocalizations l) => switch (this) {
     addAccount => l.addAccount,
+    publicDirectory => l.publicDirectory,
+    channelDiscovery => l.discoverChannels,
     contactSearch => l.searchContacts,
     accountProfile => l.editProfile,
     contactProfile => l.contactDetails,

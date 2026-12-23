@@ -216,9 +216,6 @@ class _MenuItem {
   final bool danger;
 }
 
-/// Action grid + selecting body share this so selection taps are not "outside".
-const Object messageMenuTapRegionGroup = Object();
-
 VoidCallback? _dismissActiveMessageMenu;
 
 /// Drops the open menu, if any (also used before opening another).
@@ -246,6 +243,7 @@ Future<MessageMenuResult?> showMessageMenu(
   // anchor, so its barrier cannot survive and swallow the next tap.
   dismissActiveMessageMenu();
 
+  final route = ModalRoute.of(context);
   final overlay = Overlay.of(context);
   final overlayBox = overlay.context.findRenderObject() as RenderBox?;
   final localAnchor = overlayBox == null
@@ -255,15 +253,18 @@ Future<MessageMenuResult?> showMessageMenu(
           overlayBox.globalToLocal(anchor.bottomRight),
         );
   final completer = Completer<MessageMenuResult?>();
-  late OverlayEntry entry;
+  late final OverlayEntry entry;
+  late final LocalHistoryEntry history;
   late final VoidCallback dismissThis;
   void finish(MessageMenuResult? result) {
     if (completer.isCompleted) return;
     if (identical(_dismissActiveMessageMenu, dismissThis)) {
       _dismissActiveMessageMenu = null;
     }
-    entry.remove();
     completer.complete(result);
+    if (route?.isActive == true) history.remove();
+    entry.remove();
+    entry.dispose();
   }
 
   dismissThis = () => finish(null);
@@ -278,6 +279,18 @@ Future<MessageMenuResult?> showMessageMenu(
       onPick: finish,
     ),
   );
+  history = LocalHistoryEntry(
+    onRemove: dismissThis,
+    impliesAppBarDismissal: false,
+  );
+  route?.addLocalHistoryEntry(history);
+  // A replaced route or a removed navigator can unmount the overlay without
+  // a back gesture. Release the pending result and the global callback too.
+  entry.addListener(() {
+    if (!entry.mounted && !completer.isCompleted) {
+      scheduleMicrotask(dismissThis);
+    }
+  });
   overlay.insert(entry);
   return completer.future;
 }
@@ -310,17 +323,6 @@ class _AnchoredMessageMenu extends StatefulWidget {
 
 class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     with SingleTickerProviderStateMixin {
-  static const double _menuWidth = 248;
-  static const double _rowHeight = 44;
-  static const double _emojiRowHeight = 40;
-  static const double _quickRowHeight = 48;
-  static const double _warningHeight = 24;
-  static const double _bottomPad = 4;
-
-  /// The full palette is a picker card, not a wider copy of the action card.
-  static const double _pickerWidth = 360;
-  static const double _pickerHeight = 440;
-
   late final AnimationController _entrance = AnimationController(
     vsync: this,
     duration: kMotionFast,
@@ -479,16 +481,18 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     return InkWell(
       borderRadius: BorderRadius.circular(10),
       onTap: () => _pick(MessageMenuReaction(emoji, fromMore: fromMore)),
-      child: Center(child: Text(emoji, style: emojiTextStyle(fontSize: 24))),
+      child: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(emoji, style: emojiTextStyle(fontSize: 24)),
+        ),
+      ),
     );
   }
 
   Widget _quickEmoji(String emoji) {
     return Expanded(
-      child: SizedBox(
-        height: _emojiRowHeight,
-        child: _emojiTap(emoji, fromMore: false),
-      ),
+      child: SizedBox(height: 40, child: _emojiTap(emoji, fromMore: false)),
     );
   }
 
@@ -525,19 +529,26 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
   }
 
   Widget _pickerCard(BuildContext context) {
-    final theme = Theme.of(context);
-    return Material(
-      elevation: 8,
-      color: theme.colorScheme.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(AppDimens.cardRadius),
-      clipBehavior: Clip.antiAlias,
-      child: EmojiPickerPanel(
-        onPick: (emoji) => _pick(MessageMenuReaction(emoji, fromMore: true)),
-        leading: IconButton(
-          onPressed: _closePalette,
-          iconSize: 20,
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          icon: const Icon(Icons.arrow_back),
+    return SizedBox(
+      key: const ValueKey('emoji-picker'),
+      width: 360,
+      height: 440,
+      child: LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          primary: false,
+          child: SizedBox(
+            height: math.max(160, constraints.maxHeight),
+            child: EmojiPickerPanel(
+              onPick: (emoji) =>
+                  _pick(MessageMenuReaction(emoji, fromMore: true)),
+              leading: IconButton(
+                onPressed: _closePalette,
+                iconSize: 20,
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                icon: const Icon(Icons.arrow_back),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -550,19 +561,19 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
         : theme.colorScheme.onSurface;
     return InkWell(
       onTap: () => _pick(MessageMenuAction(item.action)),
-      child: SizedBox(
-        height: _rowHeight,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: AppDimens.actionMenuRowHeight,
+        ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           child: Row(
             children: [
               Icon(item.icon, size: 20, color: color),
-              const SizedBox(width: 14),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   item.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 14, color: color),
                 ),
               ),
@@ -573,49 +584,74 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     );
   }
 
+  Widget _actionCard(BuildContext context) {
+    final l = context.l10n;
+    return SizedBox(
+      key: const ValueKey('message-actions'),
+      width: AppDimens.actionMenuWidth,
+      child: SingleChildScrollView(
+        primary: false,
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.actions.canReact) _reactionRow(context, l),
+            for (final item in _items(l)) _actionRow(context, item),
+            if (widget.actions.canRetract && widget.trackIsPlaintext)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: Text(
+                  l.retractUnencryptedWarning,
+                  style: TextStyle(
+                    fontSize: AppDimens.timeFontSize,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _menuSurface(BuildContext context) {
+    final duration = motionDuration(context, kMotionBase);
+    return Material(
+      elevation: 8,
+      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(AppDimens.cardRadius),
+      clipBehavior: Clip.antiAlias,
+      child: AnimatedSize(
+        duration: duration,
+        curve: kMotionBaseCurve,
+        alignment: Alignment.topLeft,
+        child: AnimatedSwitcher(
+          duration: duration,
+          switchInCurve: kMotionEnter,
+          switchOutCurve: kMotionExit,
+          layoutBuilder: switcherLayout(alignment: Alignment.topLeft),
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.02),
+                end: Offset.zero,
+              ).animate(animation),
+              child: child,
+            ),
+          ),
+          child: _moreReactions ? _pickerCard(context) : _actionCard(context),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final theme = Theme.of(context);
-    final items = _items(l10n);
-    final warn = widget.actions.canRetract && widget.trackIsPlaintext;
-    final showActions = !_moreReactions;
-
-    final baseHeight =
-        (widget.actions.canReact ? _quickRowHeight + 1 : 0.0) +
-        items.length * _rowHeight +
-        (warn ? _warningHeight : 0) +
-        _bottomPad;
-
-    final size = MediaQuery.sizeOf(context);
-    final pad = MediaQuery.paddingOf(context);
-    final availableHeight = size.height - pad.top - pad.bottom - 16;
-    final pickerHeight = math.min(
-      _pickerHeight,
-      math.max(220.0, availableHeight),
-    );
-    final pickerWidth = math.min(_pickerWidth, size.width - 16);
-    final cardWidth = _moreReactions ? pickerWidth : _menuWidth;
-    final cardHeight = _moreReactions ? pickerHeight : baseHeight;
-
-    // Keep the card inside the window and prefer the space above the bubble;
-    // the picker is taller than the action list, so it can flip below when the
-    // bubble is near the top. The bubble remains the anchor in both views.
-    var top = widget.anchor.top - cardHeight - 8;
-    if (top < pad.top + 8) top = widget.anchor.bottom + 8;
-    if (top + cardHeight > size.height - pad.bottom - 8) {
-      top = math.max(pad.top + 8, size.height - pad.bottom - cardHeight - 8);
-    }
-    final maxHeight = math.max(120.0, size.height - pad.bottom - 8 - top);
-    // Align the card's inner edge with the bubble's: an incoming bubble near
-    // the pane's left edge opens to the right, an outgoing one opens to the
-    // left. Centring a narrow bubble near an edge would hang the card over the
-    // neighbouring pane.
-    var left = widget.anchor.center.dx < size.width / 2
-        ? widget.anchor.left
-        : widget.anchor.right - cardWidth;
-    left = left.clamp(8.0, math.max(8.0, size.width - cardWidth - 8));
-
+    final insets =
+        MediaQuery.paddingOf(context) +
+        MediaQuery.viewInsetsOf(context) +
+        const EdgeInsets.all(8);
     return FadeTransition(
       opacity: _entranceFade,
       child: SlideTransition(
@@ -628,92 +664,14 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
                 onDismiss: () => _pick(null),
               ),
             ),
-            AnimatedPositioned(
-              duration: motionDuration(context, kMotionBase),
-              curve: kMotionBaseCurve,
-              left: left,
-              top: top,
-              width: cardWidth,
-              child: AnimatedSize(
-                duration: motionDuration(context, kMotionBase),
-                curve: kMotionBaseCurve,
-                alignment: Alignment.topLeft,
-                child: AnimatedSwitcher(
-                  duration: motionDuration(context, kMotionBase),
-                  switchInCurve: kMotionEnter,
-                  switchOutCurve: kMotionExit,
-                  layoutBuilder: (current, previous) => Stack(
-                    alignment: Alignment.topLeft,
-                    children: [
-                      // The outgoing card is only a fading image; taps belong
-                      // to the incoming one (or to the bubble through the
-                      // barrier hole), never to a button that is leaving.
-                      for (final child in previous)
-                        IgnorePointer(child: ExcludeSemantics(child: child)),
-                      ?current,
-                    ],
+            Positioned.fill(
+              child: Padding(
+                padding: insets,
+                child: CustomSingleChildLayout(
+                  delegate: _BubbleMenuLayout(
+                    widget.anchor.translate(-insets.left, -insets.top),
                   ),
-                  transitionBuilder: (child, animation) => FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, 0.02),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: child,
-                    ),
-                  ),
-                  child: _moreReactions
-                      ? SizedBox(
-                          key: const ValueKey('emoji-picker'),
-                          height: pickerHeight,
-                          child: _pickerCard(context),
-                        )
-                      : Material(
-                          key: const ValueKey('message-actions'),
-                          elevation: 8,
-                          color: theme.colorScheme.surfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(
-                            AppDimens.cardRadius,
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(maxHeight: maxHeight),
-                            child: SingleChildScrollView(
-                              padding: const EdgeInsets.only(
-                                bottom: _bottomPad,
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (widget.actions.canReact)
-                                    _reactionRow(context, l10n),
-                                  if (showActions)
-                                    for (final item in items)
-                                      _actionRow(context, item),
-                                  if (showActions && warn)
-                                    Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        14,
-                                        0,
-                                        14,
-                                        8,
-                                      ),
-                                      child: Text(
-                                        l10n.retractUnencryptedWarning,
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: theme
-                                              .colorScheme
-                                              .onSurfaceVariant,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
+                  child: _menuSurface(context),
                 ),
               ),
             ),
@@ -722,6 +680,34 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
       ),
     );
   }
+}
+
+/// Position the measured card, including wrapped labels and warnings, inside
+/// the safe area left by the keyboard. The anchor is local to this area.
+class _BubbleMenuLayout extends SingleChildLayoutDelegate {
+  const _BubbleMenuLayout(this.anchor);
+  final Rect anchor;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final left = anchor.center.dx < size.width / 2
+        ? anchor.left
+        : anchor.right - childSize.width;
+    final above = anchor.top - childSize.height - 8;
+    final top = above >= 0 ? above : anchor.bottom + 8;
+    return Offset(
+      left.clamp(0.0, size.width - childSize.width),
+      top.clamp(0.0, size.height - childSize.height),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_BubbleMenuLayout oldDelegate) =>
+      anchor != oldDelegate.anchor;
 }
 
 /// Full-screen tap target with a hole over the bubble.

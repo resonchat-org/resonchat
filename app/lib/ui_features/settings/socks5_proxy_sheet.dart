@@ -12,18 +12,17 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/net/socks5_config.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/calls/call_settings.dart';
 
-/// Bottom sheet: enable SOCKS5 + host + port.
+/// Configure SOCKS5, its host and its port.
 Future<void> showSocks5ProxySheet(BuildContext context) {
-  return showModalBottomSheet<void>(
+  return showAdaptivePanel<void>(
     context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: const _Socks5ProxySheet(),
-    ),
+    size: FormSize.large,
+
+    title: context.l10n.socks5Proxy,
+    builder: (_) => const _Socks5ProxySheet(),
   );
 }
 
@@ -94,8 +93,7 @@ class _Socks5ProxySheetState extends State<_Socks5ProxySheet> {
           children: [
             SwitchListTile(
               secondary: const Icon(Icons.vpn_key_outlined),
-              title: Text(l10n.socks5Proxy),
-              subtitle: Text(l10n.socks5ProxySummary),
+              title: Text(l10n.socks5ProxySummary),
               value: _enabled,
               onChanged: (v) => setState(() => _enabled = v),
             ),

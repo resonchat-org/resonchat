@@ -7,6 +7,7 @@ import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/protocols/matrix/account_security.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
 import 'package:resonchat/ui_features/profile/matrix/profile_actions.dart';
@@ -46,13 +47,13 @@ class _MatrixSecurityPanelState extends ConsumerState<MatrixSecurityPanel>
       password,
     );
     if (!mounted) return;
-    await showDialog<void>(
+    await showAdaptiveForm<void>(
+      size: FormSize.large,
       context: context,
       barrierDismissible: false,
       builder: (ctx) => PopScope(
         canPop: false,
-        child: AlertDialog(
-          scrollable: true,
+        child: AdaptiveDialog(
           title: Text(l10n.matrixRecovery),
           content: Column(
             mainAxisSize: MainAxisSize.min,

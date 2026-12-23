@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
 /// Two grids: who has read this message, and who has not.
 Future<void> showGroupReadSheet(
@@ -12,10 +13,11 @@ Future<void> showGroupReadSheet(
   required Widget read,
   required Widget unread,
 }) {
-  return showModalBottomSheet<void>(
+  return showAdaptivePanel<void>(
     context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
+    size: FormSize.large,
+    title: context.l10n.readReceipts,
+    scrollable: false,
     builder: (context) {
       final l10n = context.l10n;
       return SafeArea(

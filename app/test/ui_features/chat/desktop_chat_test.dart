@@ -17,10 +17,12 @@ import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/shell_overlay.dart';
+import 'package:resonchat/ui_core/layout/two_column_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/chat/desktop_chat.dart';
 import 'package:resonchat/ui_features/chats/search.dart';
+import 'package:resonchat/ui_features/room/member_list.dart';
 
 class _SearchHub extends AccountHub {
   _SearchHub() : super(protocols: []);
@@ -41,6 +43,170 @@ class _SearchHub extends AccountHub {
 }
 
 void main() {
+  testWidgets(
+    'member panel uses the remaining workspace and preserves the composer',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1160, 640);
+      addTearDown(tester.view.reset);
+      const draft = ValueKey('composer');
+      const panel = ValueKey('members');
+      Widget app({
+        bool group = true,
+        String chat = 'A',
+        String account = 'one',
+      }) => ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: TwoColumnLayout(
+              resizable: true,
+              list: const Text('chats'),
+              detail: DesktopChatColumns(
+                key: ValueKey((account, chat)),
+                chat: ChatRef(accountId: account, conversationId: chat),
+                conversation: (toggle) => Column(
+                  children: [
+                    SizedBox(height: 52, child: toggle),
+                    const TextField(key: draft),
+                  ],
+                ),
+                members: group ? const SizedBox.expand(key: panel) : null,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      expect(find.byKey(panel), findsOneWidget);
+      await tester.enterText(find.byKey(draft), 'draft');
+      expect(
+        tester.getSize(find.byKey(panel)).width,
+        inInclusiveRange(228, 292),
+      );
+      expect(
+        tester.getSize(find.byKey(draft)).width,
+        greaterThanOrEqualTo(480),
+      );
+      expect(find.text('draft'), findsOneWidget);
+      final right = find.byKey(const ValueKey('members-divider'));
+      final originalWidth = tester.getSize(find.byKey(panel)).width;
+      await tester.drag(right, const Offset(-60, 0));
+      await tester.pumpAndSettle();
+      final resized = tester.getSize(find.byKey(panel)).width;
+      expect(resized, greaterThan(originalWidth));
+      expect(
+        tester.getSize(find.byKey(draft)).width,
+        greaterThanOrEqualTo(480),
+      );
+      final divider = find.byKey(const ValueKey('workspace-divider'));
+      await tester.drag(divider, const Offset(180, 0));
+      await tester.pumpAndSettle();
+      expect(find.byKey(panel), findsNothing);
+      await tester.drag(divider, const Offset(-180, 0));
+      await tester.pumpAndSettle();
+      expect(find.byKey(panel), findsOneWidget);
+      tester.view.physicalSize = const Size(900, 600);
+      await tester.pumpAndSettle();
+      expect(find.byKey(panel), findsNothing);
+      tester.view.physicalSize = const Size(1160, 640);
+      await tester.pumpAndSettle();
+      expect(find.byKey(panel), findsOneWidget);
+      expect(find.text('draft'), findsOneWidget);
+      expect(tester.getSize(find.byKey(panel)).width, resized);
+      await tester.tap(right);
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.tap(right);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byKey(panel)).width, originalWidth);
+      await tester.pumpWidget(app(group: false));
+      await tester.pumpAndSettle();
+      expect(find.byKey(panel), findsNothing);
+      expect(find.byIcon(Icons.people_outline), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      expect(find.byKey(panel), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+      expect(find.byKey(panel), findsNothing);
+      tester.view.physicalSize = const Size(900, 600);
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(1160, 640);
+      await tester.pumpAndSettle();
+      expect(find.byKey(panel), findsNothing);
+      await tester.tap(find.byIcon(Icons.people_outline));
+      await tester.pumpAndSettle();
+      expect(find.byKey(panel), findsOneWidget);
+      await tester.drag(right, const Offset(-60, 0));
+      await tester.pumpAndSettle();
+      final customWidth = tester.getSize(find.byKey(panel)).width;
+      expect(customWidth, greaterThan(originalWidth));
+      await tester.tap(find.byIcon(Icons.people));
+      await tester.pumpAndSettle();
+      expect(find.byKey(panel), findsNothing);
+      await tester.pumpWidget(app(chat: 'B'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(panel), findsOneWidget);
+      expect(tester.getSize(find.byKey(panel)).width, originalWidth);
+      await tester.pumpWidget(app(account: 'two'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(panel), findsOneWidget);
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      expect(find.byKey(panel), findsNothing);
+      await tester.tap(find.byIcon(Icons.people_outline));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byKey(panel)).width, customWidth);
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+      // A new root scope represents an app restart.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      expect(find.byKey(panel), findsOneWidget);
+      expect(tester.getSize(find.byKey(panel)).width, originalWidth);
+    },
+  );
+
+  testWidgets('filter stays live as members join and leave', (tester) async {
+    String? selected;
+    Widget app(List<String> names) => MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Scaffold(
+        body: SizedBox(
+          width: 228,
+          child: MemberList<String>(
+            groups: {
+              'Admins': [names.first],
+              'Participants': names.skip(1).toList(),
+            },
+            matches: (member, query) => member.toLowerCase().contains(query),
+            tile: (context, member) =>
+                ListTile(title: Text(member), onTap: () => selected = member),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(app(['Alice', 'Bob']));
+    await tester.enterText(find.byType(TextField), ' AL ');
+    await tester.pump();
+    expect(find.text('Bob'), findsNothing);
+    expect(find.text('Admins (1)'), findsOneWidget);
+    expect(find.text('Participants (1)'), findsNothing);
+    await tester.pumpWidget(app(['Alex', 'Bob']));
+    expect(find.text('Alice'), findsNothing);
+    expect(find.text('Bob'), findsNothing);
+    await tester.tap(find.text('Alex'));
+    expect(selected, 'Alex');
+    await tester.tap(find.byIcon(Icons.clear));
+    await tester.pump();
+    expect(find.text('Bob'), findsOneWidget);
+  });
+
   testWidgets(
     'Ctrl+F opens scoped search without resizing the chat or losing the draft',
     (tester) async {

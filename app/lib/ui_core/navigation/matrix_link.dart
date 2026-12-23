@@ -10,6 +10,7 @@ import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
 Future<void> openMatrixLink(
   BuildContext context,
@@ -24,28 +25,32 @@ Future<void> openMatrixLink(
           listen: false,
         ).read(activeSessionsProvider).whereType<MatrixSession>().toList();
   if (link != null && sessions.isNotEmpty) {
-    final selected = await showDialog<MatrixSession>(
+    final selected = await showAdaptiveForm<MatrixSession>(
       context: context,
-      builder: (ctx) => SimpleDialog(
+      builder: (ctx) => AdaptiveDialog(
         title: Text(l.matrixLinkAccountHint),
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Text(
-              [link.address, ?link.event, ...link.via].join('\n'),
-              textDirection: TextDirection.ltr,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Text(
+                [link.address, ?link.event, ...link.via].join('\n'),
+                textDirection: TextDirection.ltr,
+              ),
             ),
-          ),
-          for (final s in sessions)
+            for (final s in sessions)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, s),
+                child: Text(s.account.userId),
+              ),
             SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, s),
-              child: Text(s.account.userId),
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(l.cancel),
             ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(l.cancel),
-          ),
-        ],
+          ],
+        ),
       ),
     );
     if (selected == null ||

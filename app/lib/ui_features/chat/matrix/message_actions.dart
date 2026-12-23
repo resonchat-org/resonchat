@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/chat/forward_target_sheet.dart';
 import 'package:resonchat/ui_features/chat/matrix/chat_actions.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
@@ -39,9 +40,9 @@ Future<bool> forwardMatrixMessages(
   String? transcript,
 }) async {
   final l10n = context.l10n;
-  final target = await showModalBottomSheet<String>(
+  final target = await showAdaptiveForm<String>(
     context: context,
-    isScrollControlled: true,
+    size: FormSize.large,
     builder: (_) => ForwardTargetSheet(
       selectionCount: messages.length,
       subtitle: l10n.matrixForwardHint,
@@ -60,9 +61,10 @@ Future<bool> forwardMatrixMessages(
     return false;
   }
   if (warn) {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAdaptiveForm<bool>(
+      size: FormSize.confirmation,
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AdaptiveDialog(
         title: Text(name),
         content: Text(l10n.matrixForwardPlain),
         actions: [

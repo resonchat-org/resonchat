@@ -11,6 +11,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/room/room_setup_viewmodel.dart';
 
@@ -19,9 +20,8 @@ Future<void> showCreatePublicChannelSheet(
   BuildContext context, {
   String? accountId,
 }) {
-  return showModalBottomSheet<void>(
+  return showAdaptiveForm<void>(
     context: context,
-    isScrollControlled: true,
     builder: (_) => _CreatePublicChannelSheet(initialAccountId: accountId),
   );
 }
@@ -105,18 +105,12 @@ class _CreatePublicChannelSheetState
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final tg = context.appColors;
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 16, 20, bottom + 20),
-      child: Column(
+    return AdaptiveDialog(
+      title: Text(l10n.createPublicChannel),
+      content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            l10n.createPublicChannel,
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
           AccountActionPicker(
             accounts: accountsReadyForActions(protocol: ProtocolId.xmpp),
             selectedId: _accountId,
