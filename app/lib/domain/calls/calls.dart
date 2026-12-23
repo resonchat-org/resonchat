@@ -35,14 +35,21 @@ enum CallEndReason {
   permission,
 }
 
+/// Checks calling availability and starts calls for an account.
 abstract interface class CallService {
+  /// Whether this account can offer a call in [conversationId].
   bool canCall(String conversationId);
   bool get supportsVideo;
   bool ongoing(String conversationId);
+
+  /// Starts signaling for [conversationId].
+  ///
+  /// Observe [CallSession.state] to distinguish ringing from connected media.
   Future<CallSession> startCall(String conversationId, {bool video = false});
   Future<void> dispose();
 }
 
+/// One incoming or outgoing call, including signaling and media teardown.
 abstract class CallSession {
   CallSession(this.account, this.room, this.peer, this.id, this.incoming)
     : state = incoming ? CallState.incoming : CallState.outgoing;
@@ -64,10 +71,13 @@ abstract class CallSession {
   };
   bool get live =>
       calls.enabled && calls.current == this && state != CallState.ended;
+
+  /// Throws [StateError] if an asynchronous step has outlived the active call.
   void check() {
     if (!live) throw StateError('Call ended');
   }
 
+  /// Moves a live call to [next] and updates its connection deadline.
   void update(CallState next) {
     if (!live) return;
     if (state != next) _deadline?.cancel();
@@ -101,6 +111,8 @@ abstract class CallSession {
   bool _interrupted = false;
   bool get interrupted => _interrupted;
   bool get microphoneMuted => muted || _interrupted;
+
+  /// Applies an audio interruption without changing the user’s mute choice.
   Future<void> interrupt(bool value) async {
     if (!live || _interrupted == value) return;
     _interrupted = value;
@@ -131,6 +143,10 @@ abstract class CallSession {
   DateTime? endedAt;
   final _released = Completer<void>();
 
+  /// Ends the call once and waits for media resources to be released.
+  ///
+  /// Set [signal] to false when teardown should skip remote signaling.
+  /// Concurrent callers wait for the same release.
   Future<void> end(CallEndReason why, {bool signal = true}) async {
     if (state == CallState.ended) return _released.future;
     _deadline?.cancel();
@@ -149,6 +165,7 @@ abstract class CallSession {
   }
 }
 
+/// Coordinates the active call and microphone availability across all accounts.
 class CallController extends ChangeNotifier {
   bool _enabled = false;
   bool get enabled => _enabled;
@@ -176,6 +193,8 @@ class CallController extends ChangeNotifier {
   final _history = StreamController<CallSession>.broadcast();
   Stream<CallSession> get ended => _history.stream;
 
+  /// Applies calling and relay policy, ending any call under the previous
+  /// policy.
   void configure(bool enable, bool relayOnly) {
     if (_enabled == enable && _relay == relayOnly) return;
     _enabled = enable;
@@ -188,6 +207,8 @@ class CallController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Reserves the single call slot unless calls are disabled, busy or
+  /// recording.
   bool claim(CallSession session) {
     if (!available) return false;
     current = session;
@@ -210,6 +231,7 @@ class CallController extends ChangeNotifier {
 
 final calls = CallController();
 
+/// Shares call ownership and teardown across protocol adapters.
 abstract class AccountCalls implements CallService {
   AccountCalls(this.account);
   final Account account;

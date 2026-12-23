@@ -1,0 +1,53 @@
+---
+title: Introduction
+description: Use XMPP and Matrix accounts together in ResonChat. Compare messaging, calls and encryption across both networks.
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+import Diagram from '../../components/Diagram.astro';
+
+ResonChat brings your XMPP and Matrix conversations together in one inbox.
+You can read a Matrix room, answer an XMPP contact and switch back without signing out.
+
+<CardGrid>
+  <LinkCard title="Quickstart" href="./getting-started/quickstart/" description="Install ResonChat, connect an account and send your first message." />
+  <LinkCard title="User guide" href="./getting-started/user-guide/" description="Manage accounts, verify devices, recover messages and make calls." />
+  <LinkCard title="Development" href="./development/" description="Build the app locally and follow a message through the client." />
+  <LinkCard title="Code reference" href="./reference/code/" description="Find shared services and their XMPP and Matrix implementations." />
+</CardGrid>
+
+## One inbox, two networks
+
+Each conversation belongs to one account. When you reply, ResonChat uses the account
+that received the message. It never bridges messages between networks.
+
+<Diagram
+  label="The inbox shows separate conversations from your XMPP account and your Matrix account."
+  chart={`flowchart TD
+    A[One inbox] --> B[XMPP account]
+    A --> C[Matrix account]
+    B --> D[Contacts and groups]
+    C --> E[Direct chats and rooms]`}
+/>
+
+| Feature | XMPP | Matrix |
+| --- | --- | --- |
+| People and groups | Roster and multi-user chats | Direct chats, rooms and Spaces |
+| Encryption | OMEMO and experimental [PQ-OMEMO2 by monocles](./reference/protocols/pq-omemo/) | Encrypted rooms with device verification |
+| History | Server archives where available | Room sync and key recovery |
+| Calls | One-to-one voice | Voice and video in direct chats and groups |
+
+## Platforms
+
+Release packages cover Android, Linux, Windows, macOS and self-hosted web deployments.
+For iOS, build from source with Xcode. See the [installation steps](./getting-started/quickstart/#install-resonchat)
+for package names and platform requirements.
+
+## Preview limitations
+
+ResonChat is in developer preview. Updates can change the local data format.
+Keep your recovery credentials available before upgrading or moving devices.
+
+- Some XMPP providers, including conversations.im, may flag preview traffic as spam and ban your account. Use a dedicated test account on a suitable server.
+- PQ-OMEMO has not been independently audited. Avoid using it for highly sensitive conversations.
+- Background delivery depends on the platform. If messages arrive only when you reopen the app, check whether the system restricts background activity.

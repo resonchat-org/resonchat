@@ -45,6 +45,7 @@ ChatMessage mapXmppMessage(Message row) => ChatMessage(
   mentionsMe: row.mentionsMe,
 );
 
+/// Combines stored messages with XMPP archive pages for one conversation.
 class XmppTimeline implements Timeline {
   XmppTimeline(this.db, this.xmpp, this.id);
   final AppDatabase db;

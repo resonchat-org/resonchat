@@ -1,0 +1,173 @@
+---
+title: User guide
+description: Manage multiple accounts, join rooms, verify devices, restore Matrix history and configure calls, automation and network settings.
+sidebar:
+  order: 20
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+If this is your first session, start with the [Quickstart](../quickstart/).
+Once you're connected, check which account owns a conversation before changing
+its settings. Calls, proxy settings and automatic reply rules apply across accounts.
+
+## Manage accounts
+
+Open the account list under **Me**. Choose **Add account**, select a protocol
+and [connect the account](../quickstart/#connect-an-account). Leave both accounts
+enabled to receive messages from both networks.
+
+- Use **All accounts** to see the combined inbox, or select one account to narrow the list.
+- Turn off **Enable account** to disconnect temporarily. Turn it back on to reconnect.
+- **Remove account** removes the account from this device. Local chat history
+  stays on disk. Removing an account does not erase that history.
+
+## Join a group
+
+In **Contacts**, select the account you want to use. Choose **Join a room** if
+you have an address. Open **Pending requests** to review invitations instead.
+
+<Tabs>
+  <TabItem label="XMPP">
+    Enter the group address, such as `garden@conference.example.org`, and a nickname.
+    Use your bookmarks to return to saved rooms. If you can't join a private
+    room, ask a member for an invitation.
+  </TabItem>
+  <TabItem label="Matrix">
+    Enter a room alias such as `#garden:example.org` or a room ID.
+    You can also browse public rooms. If you see **Request to join**, submit
+    the request and wait for approval. Use Spaces to organize related rooms.
+  </TabItem>
+</Tabs>
+
+Open room details to invite people or change room settings. The actions you can
+use depend on your role in that room.
+
+## Work with messages
+
+Open the message menu to reply or forward a message. When forwarding, check
+the destination account and conversation before sending. Use a thread to keep
+replies to one topic together where the room supports threads.
+
+Use the attachment control to share a photo or file. For a voice message,
+allow microphone access when prompted. If playback fails on Linux, check
+that your system has the GStreamer playback plugins installed.
+
+On a narrow screen, open the chat's **More** menu to find search, pinned
+messages and conversation details. Two Matrix direct chats with the same
+person can have different histories because each has its own room ID.
+
+## Check encryption
+
+<Tabs>
+  <TabItem label="XMPP">
+    Open **Encryption for this chat** and check the selected mode.
+
+    | Indicator | What it means |
+    | --- | --- |
+    | `OM` | Classic OMEMO, compatible with Conversations |
+    | `O2` | Experimental PQ-OMEMO, which requires compatible devices |
+    | `NO` | Messages are sent without end-to-end encryption |
+
+    Classic OMEMO and PQ-OMEMO use separate device lists. If encrypted sending stops, check that
+    your contact has a device supporting the selected mode. Review **Their fingerprints**
+    in the contact's encryption details. Compare fingerprints with your contact
+    over a trusted channel and turn off trust for devices you don't recognize.
+
+    If you see **Send without encryption?**, cancel to keep the message private.
+  </TabItem>
+  <TabItem label="Matrix">
+    Check encryption in room details. Everyone in the room shares the room's
+    encryption setting. Enabling encryption is permanent.
+
+    To verify a new device, open the Matrix account settings and start verification
+    with a device you trust. Accept the request on the other device and compare
+    the **entire** sequence of security codes. Select **They match** only if both
+    sequences agree. Otherwise select **They differ** and stop.
+  </TabItem>
+</Tabs>
+
+## Recover Matrix history
+
+A new device can sync rooms before it has the keys to read older messages.
+Open the Matrix account settings and find **Matrix key recovery**.
+
+- **Recovery locked** — choose **Recover encryption keys** and enter the recovery
+  key or passphrase for your existing backup.
+- **Recovery not configured** — on a device that can read your messages, choose
+  **Set up recovery**. Save the recovery key somewhere safe, then use **Check recovery key**
+  to confirm you recorded it correctly.
+- **Recovery connected** — open an older encrypted conversation to check what
+  you can read. A backup can only restore keys it contains.
+
+:::danger[Before resetting recovery]
+**Reset recovery** replaces secret storage, cross-signing and the server key
+backup. You may permanently lose access to unrecovered messages. Keep any device
+that still has your keys available while you try to recover them.
+:::
+
+## Move an account
+
+1. Open **Account migration → Export migration files** on the source device.
+   Choose the accounts and set a file password of at least 12 characters.
+   Each account gets a separate encrypted file with the same options and password.
+2. History is included by default. Select attachments if you need the files
+   still on this device. On the web, confirm the download has finished.
+3. On the target device, use the same app version and enable the matching
+   account. Choose **Import migration file**, select the file and enter its password.
+
+:::caution[Device identity]
+Including private keys disables the source account after its file is saved.
+Importing the identity replaces the target device state and, for Matrix, its
+session and cache. Only import a trusted file and keep the old identity offline.
+:::
+
+## Make a call
+
+Calls are off by default. Open **Settings → Privacy** and enable
+**Allow voice and video calls**. This setting applies to every account on this device.
+
+- In an XMPP direct chat, use the phone button for a voice call.
+- In a Matrix direct chat or group, choose voice or video. To join an existing call,
+  choose **Join with audio** or **Join with video**.
+
+Allow microphone access and, for video, camera access. On the web, use HTTPS
+or localhost. If you can't hear the other person, check the output under
+**Audio devices**.
+
+:::caution[Network privacy]
+WebRTC calls can bypass your proxy and expose your IP address.
+Keep calls disabled if you need all traffic to go through the proxy.
+:::
+
+## Translate outgoing messages
+
+1. Open **Settings → Message translation**. Choose an engine and supply its
+   connection details. Android can also use the installed Offline Translator app.
+2. Select **Test connection**, then save the settings.
+3. In the conversation, open **Auto-translate**, choose **Target language** and
+   enable **Translate outgoing messages**.
+
+Outgoing translation starts off disabled for each conversation. Online engines
+receive your original text **before encryption**. Only the translation goes to
+the chat. Your device keeps the original under the message bubble.
+If translation fails, the message stays unsent.
+
+## Set up automatic replies
+
+Open **Settings → Automated sending → Auto-reply**. Choose **Add rule**, enter
+a match pattern and a reply, then turn on **Enable auto-reply**. For example,
+match `^hours$` to reply to a direct message containing just `hours`.
+
+All XMPP and Matrix accounts share the rules. The first matching rule handles
+each new direct message. Check for broader rules that might match first.
+
+## Use a proxy
+
+On native platforms, open **Settings → SOCKS5 proxy**. Enter the host and
+port of a SOCKS5 proxy that accepts connections without authentication.
+Save to switch the active connections for all accounts.
+
+Switching can interrupt requests. Check whether a message or upload arrived
+before retrying. The web app and browser-based registration checks use the
+browser's network settings.

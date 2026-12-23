@@ -8,7 +8,7 @@
 // worst possible outcome: a bubble marked `O2` that was actually sent as
 // standard OMEMO, or worse, as plaintext.
 //
-// See docs/10-track-selection.md.
+// See docs/src/content/docs/development/encryption.mdx.
 
 import 'package:moxxmpp/moxxmpp.dart'
     show ExplicitEncryptionType, emeOmemo, emePomemo0;

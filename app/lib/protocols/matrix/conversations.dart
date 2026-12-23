@@ -10,6 +10,7 @@ import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
 
+/// Projects joined Matrix rooms into the inbox and search results.
 class MatrixConversations implements ConversationService {
   MatrixConversations(this.session);
   final MatrixSession session;

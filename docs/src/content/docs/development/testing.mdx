@@ -1,0 +1,176 @@
+---
+title: Testing and releases
+description: Run application and protocol tests, reproduce interoperability issues and verify platform release packages.
+sidebar:
+  order: 60
+---
+
+After [generating the application sources](../#generate-and-run), start in `app/`.
+
+```bash
+dart format --output=none --set-exit-if-changed lib test integration_test tool
+dart analyze lib test integration_test tool
+flutter test --no-pub
+```
+
+The default suite covers `test/`. Run tests in `tool/` and `integration_test/`
+explicitly. From the repository root, `./scripts/format.sh` rewrites imports
+and formatting. Pass a single submodule path to format that package separately.
+
+## Where to put a test
+
+Mirror the module in `app/lib/` that owns the behavior. For example, test
+auto-reply matching in `domain/` and rule order after saving in `persistence/`.
+Using an in-memory database or a mock client does not change where the test belongs.
+
+| Directory under `app/test/` | Coverage |
+| --- | --- |
+| `account/` | Session lifetime, account isolation, shared inbox and outbox |
+| `domain/` | Cross-protocol rules for messages, notifications and calls |
+| `protocols/matrix/` | Registration, room permissions, Spaces, polls, MatrixRTC and SDK storage |
+| `protocols/xmpp/` | Connections, roster, rooms, messages, media and encryption |
+| `persistence/` | Database queries, account records, media files and preferences |
+| `migration/` | File formats, encrypted streams, import and export |
+| `platform/` | Platform channels, WebRTC capture and connections |
+| `state/` | Providers and application state |
+| `ui_core/` | Layout, navigation, desktop windows and themes |
+| `ui_features/` | Views, view models and presentation logic grouped by feature |
+
+Keep startup tests at the root of `app/test/`. Put classic and PQ OMEMO
+tests under `protocols/xmpp/encryption/omemo/` and
+`protocols/xmpp/encryption/pq_omemo/` respectively. Keep protocol-specific
+UI tests under the feature's protocol directory.
+
+Name shared fixtures `*_fixture.dart` and keep them near their users.
+Each test should run independently. Tests using platform channels should
+initialize Flutter bindings and remove mock handlers during teardown.
+
+## Run selected tests
+
+From `app/`, pass one or more directories to focus on a change.
+
+```bash
+flutter test --no-pub test/account test/protocols/matrix
+flutter test --no-pub test/protocols/xmpp/encryption
+flutter test --no-pub test/ui_features/chat
+```
+
+To reproduce order-dependent failures, rerun the suite with the same seed.
+This example also collects coverage.
+
+```bash
+flutter test --no-pub --test-randomize-ordering-seed=727 --coverage
+```
+
+## Matrix smoke test
+
+Run from `app/` on Linux. The debug build supplies the native vodozemac library.
+
+```bash
+flutter build linux --debug --no-pub
+flutter test --no-pub tool/matrix_smoke_test.dart
+```
+
+The mock server exercises password login, sync, encrypted sending, echo
+decryption and recovery. Use two real test devices to compare verification
+codes, recover an existing backup and check file transfers and room permissions.
+
+## Protocol tests
+
+Keep XML framing, stream resumption and IQ handling in `vendor/moxxmpp`.
+Test classic device discovery and session behavior in `vendor/omemo_dart`.
+From the repository root run
+
+```bash
+for package in omemo_dart moxxmpp; do
+  (cd "vendor/$package" && dart pub get && dart test) || exit 1
+done
+```
+
+For standalone PQ binding tests on Linux, build the library for the host first.
+
+```bash
+(
+  set -e
+  cd vendor/pq-omemo-2/dart
+  dart pub get
+  host=$(rustc --print host-tuple)
+  cargo build --manifest-path rust/Cargo.toml --locked --release \
+    --target "$host" --target-dir rust/target
+  export OMEMO_PQ_LIBRARY="$PWD/rust/target/$host/release/libomemo_pq_frb.so"
+  test -s "$OMEMO_PQ_LIBRARY"
+  dart test
+  cargo test --manifest-path rust/Cargo.toml --locked --lib
+)
+```
+
+For XMPP interoperability use dedicated accounts and keep credentials out of
+logs. Match each observation to the layer that produced it.
+
+| Question | Tool or test under `app/` |
+| --- | --- |
+| What did the server publish? | `tool/peek_pep.dart` and `tool/interop_probe.dart` |
+| Can a third-party client decrypt the message? | `tool/m2_verify_conversations.sh` |
+| Can two accounts exchange encrypted messages? | `integration_test/a_track_interop_test.dart` and `b_track_interop_test.dart` |
+| Does discovery agree with a real client? | `integration_test/m2_interop_test.dart` |
+| Does group routing preserve the sender? | `integration_test/muc_interop_test.dart` |
+
+## Interface and account checks
+
+Record the platform, width, language, scale, theme and protocol. Repeat changes
+that affect shared surfaces on both networks.
+
+- Open the same room from two accounts. Confirm separate drafts, unread
+  markers, search targets and notifications. Disable one during initial load.
+- Resize through 840 dp with a draft. At 320 dp and 130% text size check
+  long names, keyboard overlap, search, dialog cancellation and focus return.
+- Resize and reset desktop dividers. Collapse one room's member panel and
+  check another room. Compare moderator and ordinary member actions.
+- Interrupt a queued send and reconnect. Verify a single bubble, retry and
+  discard behavior. Switch encryption preference and recheck historical badges.
+- Import a truncated backup into a test account. Verify rollback, attachment
+  cleanup and the original account's enabled state.
+
+## Calls and media
+
+Test XMPP voice in both directions and MatrixRTC with three devices. Join,
+leave and rejoin a group call. Check camera denial, backgrounding, microphone
+mute, headset changes and Android lock-screen controls.
+
+Disable calling while ringing and during setup. Check that capture, call
+notifications and media traffic stop. Verify that relay-only calls fail
+with TURN unavailable. Compare behavior on a shared LAN and across networks.
+
+## Packaging
+
+Run the wrapper for your host at the repository root.
+
+| Target | Command |
+| --- | --- |
+| Android | `./scripts/build_android.sh --release --abi arm` or use `--abi x86` |
+| Linux | `./scripts/build_appimage.sh` then `./scripts/build_deb_rpm.sh --skip-build` |
+| Windows | `.\\scripts\\build_windows.ps1` in PowerShell |
+| macOS | `./scripts/build_macos.sh` on each target architecture |
+| iOS | `./scripts/build_ios.sh` with local Xcode signing |
+| Web | `./scripts/build_web.sh` then `./scripts/check_web_build.sh` |
+
+Linux release jobs use an Ubuntu 22.04 baseline. Install `dpkg-dev` and `rpm`
+to package the same bundle locally. Run `scripts/test_linux_launcher.sh` against
+the target runtime to catch incompatible native libraries. A newer build host
+can raise the required glibc or libstdc++ version.
+
+For web releases, confirm the SQLite and encryption workers and Wasm binaries
+are present. On vodozemac upgrades verify the upstream archive against the
+matching checksums, then update the pinned assets and hashes in the preparation script.
+
+## Release process
+
+Publishing a GitHub Release triggers the [CD workflow](https://github.com/resonchat-org/resonchat/blob/main/.github/workflows/cd.yml).
+It attaches Android APKs, Linux packages, Windows setup, macOS DMGs and a web
+archive. iOS remains a local build. Verify Android signing and disclose unsigned
+macOS builds in the release notes.
+
+A failed job can leave a partial set of assets. Check each platform and the
+[release notices](../../reference/licensing/#release-checklist). A manual CD run
+builds the selected branch and attaches files to the specified existing release.
+Record the actual build commit if it differs from the tag.

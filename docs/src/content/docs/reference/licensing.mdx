@@ -1,0 +1,54 @@
+---
+title: Licensing
+description: Locate third-party notices, dependency versions and release checks for ResonChat distributions.
+sidebar:
+  order: 30
+---
+
+ResonChat's own code uses **AGPL-3.0-or-later**. See the
+[project license](https://github.com/resonchat-org/resonchat/blob/main/LICENSE).
+Third-party files retain their upstream terms and attribution.
+
+## Protocol credits
+
+[monocles](https://codeberg.org/monocles/monocles_chat) designed the
+[PQ-OMEMO2 profile](../protocols/pq-omemo/) and maintains the upstream
+[pq-omemo-2 fork of libsignal](https://codeberg.org/monocles/pq-omemo-2).
+ResonChat connects this work to its XMPP adapter through the Dart bindings.
+
+## Dependency notices
+
+Use this index to locate notices for the specific revision being distributed.
+The [Flutter lockfile](https://github.com/resonchat-org/resonchat/blob/main/app/pubspec.lock),
+Rust lockfiles and [submodule revisions](https://github.com/resonchat-org/resonchat/tree/main/vendor)
+identify the actual sources.
+
+| Component | License or notice location |
+| --- | --- |
+| [moxxmpp](https://codeberg.org/moxxy/moxxmpp) | GPL-3.0 for the fork. Retain the original MIT notice in `vendor/moxxmpp/LICENSE.upstream`. MAM support came from the upstream `feat/mam` branch. |
+| [moxlib](https://codeberg.org/moxxy/moxlib) | GPL-3.0. The `Result` implementation is in `vendor/moxxmpp/lib/src/util/result.dart`. |
+| [omemo_dart](https://github.com/PapaTutuWawa/omemo_dart) and `libsignal_protocol_dart` | MIT and GPL-3.0 respectively |
+| `omemo_pq` | AGPL-3.0-only, `vendor/pq-omemo-2/LICENSE` |
+| [matrix-dart-sdk](https://github.com/famedly/matrix-dart-sdk) | AGPL-3.0-or-later |
+| FluffyChat MatrixRTC adaptations | AGPL-3.0-or-later, attribution in `app/lib/protocols/matrix/rtc/` |
+| `flutter_webrtc`, `webrtc_interface` | MIT plus native WebRTC notices |
+| `livekit_client` | Apache-2.0, including the web encryption worker |
+| Telegram for Android adaptations | GPL-2.0-or-later, see individual source headers |
+| Dart `cryptography` | Apache-2.0 |
+| Drift, Riverpod and Flutter Riverpod | MIT |
+| SQLCipher | BSD-style license and bundled OpenSSL notices |
+| `flutter_secure_storage` | BSD-3-Clause |
+| [materialyoucolor](https://github.com/T-Dynamos/materialyoucolor-python) | MIT, used for brand assets |
+
+## Release checklist
+
+1. Record the build commit, submodule SHAs and lockfiles. Preserve authors,
+   copyright headers, upstream notices and modification notices.
+2. Inspect each package's native libraries and browser assets, including
+   SQLCipher, PQ bindings, vodozemac, WebRTC, Drift, SQLite Wasm and workers.
+   Check their exact versions against their license files.
+3. Make the corresponding source, submodule revisions and build scripts
+   available with the release. Record separately rebuilt artifacts.
+4. Review [packaging](../../development/testing/#packaging), signing status,
+   backup compatibility and [preview limitations](../../#preview-limitations)
+   before publishing release notes.

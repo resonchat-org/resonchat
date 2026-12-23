@@ -6,7 +6,7 @@
 // Colour: the theme accent (Material You / system accent when available,
 // otherwise the fixed blue accent), with brand blue as the last fallback.
 // The mark itself is a speech bubble plus one sine period — see
-// docs/13-branding.md.
+// docs/src/content/docs/development/ui.mdx.
 
 import 'package:material_ui/material_ui.dart';
 

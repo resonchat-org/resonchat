@@ -6,7 +6,7 @@
 // Wire shape = XEP-0171 Direct Translation (destination bodies + langtrans)
 // + XEP-0461 reply + <peertrans/>. Source body is omitted (lives on parent).
 // Receive-only: bots/peers publish; this client parses, ranks, and merges.
-// See docs/12-peertrans.md.
+// See docs/src/content/docs/reference/protocols/peertrans.mdx.
 
 import 'package:moxxmpp/moxxmpp.dart';
 

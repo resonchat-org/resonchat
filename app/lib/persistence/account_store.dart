@@ -15,6 +15,9 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 
+/// An account record with its local ID, login configuration and enabled state.
+///
+/// Use the public [Account] interface in views that do not need credentials.
 class StoredAccount implements Account {
   const StoredAccount({
     required this.id,
@@ -89,6 +92,9 @@ class AccountStore {
   /// recover FlutterSecureStorage).
   Object? lastLoadError;
 
+  /// Loads account records from secure storage, skipping malformed entries.
+  ///
+  /// Check [lastLoadError] before treating an empty result as a fresh install.
   Future<List<StoredAccount>> loadAll() => _lock.synchronized(_loadAll);
 
   Future<List<StoredAccount>> _loadAll() async {

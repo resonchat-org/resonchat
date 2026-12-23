@@ -74,14 +74,23 @@ class AcceptInviteResult {
   final String? reason;
 }
 
+/// Watches contacts, bookmarks, invitations and contact requests.
 abstract interface class ContactService {
   Stream<List<AccountContact>> watchContacts();
   Stream<List<AccountBookmark>> watchBookmarks();
   Stream<List<ContactRequest>> watchRequests();
   Stream<List<GroupInvitation>> watchInvitations();
+
+  /// Opens the conversation for [row] and returns its account-scoped route key.
   Future<String?> openContact(AccountContact row);
+
+  /// Resolves [raw] as a user or room address for the selected protocol.
+  ///
+  /// A room may require a separate join step before a chat key is available.
   Future<OpenChatResult> startChat(String raw);
   Future<void> declineInvite(GroupInvitation invite);
+
+  /// Attempts to join the invited room using [nick] where required.
   Future<AcceptInviteResult> acceptInvite(
     GroupInvitation invite, {
     required String nick,

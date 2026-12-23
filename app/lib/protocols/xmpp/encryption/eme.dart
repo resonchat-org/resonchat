@@ -7,9 +7,6 @@
 // or any other — must be able to say which track a message used without
 // decrypting it. EME is the only standard way to carry that.
 //
-// moxxmpp's EmeManager reads these elements but never writes them, so the
-// outgoing half lives here. It is a stanza extension rather than a raw XML
-// node because moxxmpp assembles messages from extensions.
 
 import 'package:moxxmpp/moxxmpp.dart';
 
@@ -36,15 +33,8 @@ class EmeData implements StanzaHandlerExtension {
   /// Human-readable name for clients that do not know the namespace.
   final String? name;
 
-  /// moxxmpp calls this by convention; the marker interface has no members.
-  XMLNode toXML() {
-    return XMLNode.xmlns(
-      tag: 'encryption',
-      xmlns: emeXmlns,
-      attributes: <String, String>{
-        'namespace': track.emeNamespace!,
-        if (name != null && name!.isNotEmpty) 'name': name!,
-      },
-    );
-  }
+  /// Encodes the selected track using the library's XEP-0380 serializer.
+  XMLNode toXML() =>
+      ExplicitEncryptionType.fromNamespace(track.emeNamespace!)
+          .toXML(name: name);
 }

@@ -359,14 +359,19 @@ Stream<Json> _fluffy(Stream<Uint8List> source) async* {
   }
 }
 
-/// The first record is available for account selection. The
-/// remaining records stay paused until the user accepts the migration.
+/// Streams a single account migration after the user selects a destination.
+///
+/// Only the header is read before the user accepts the migration.
 class MigrationInput {
   MigrationInput._(this.header, this._records, this._format);
   final MigrationFormat _format;
   final Json header;
   final StreamIterator<Object> _records;
 
+  /// Reads the first record from [source] and checks native format
+  /// compatibility.
+  ///
+  /// Call [close] if the user cancels before [restore].
   static Future<MigrationInput> open(
     Stream<Uint8List> source,
     String password, {
@@ -416,6 +421,11 @@ class MigrationInput {
     throw const FormatException('Missing attachment end');
   }
 
+  /// Consumes this input once and merges its records into [db] for [account].
+  ///
+  /// Throws [StateError] on reuse and [FormatException] for an account
+  /// mismatch. A failed transaction also removes attachments written during
+  /// this import.
   Future<int> restore(
     AppDatabase db,
     StoredAccount account, {
@@ -530,6 +540,9 @@ class MigrationInput {
   }
 }
 
+/// Validates the entire export before importing Matrix room keys.
+///
+/// The [keys] factory must return a fresh stream for each pass.
 Future<int> importMegolm(mx.Client client, Stream<Json> Function() keys) async {
   final manager = client.encryption?.keyManager;
   if (manager == null || !client.isLogged()) throw const FormatException();

@@ -1,0 +1,6 @@
+name: generate_reference
+publish_to: none
+environment:
+  sdk: ^3.14.0
+dependencies:
+  analyzer: ^14.8.0

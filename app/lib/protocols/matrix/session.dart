@@ -38,6 +38,7 @@ import 'package:resonchat/protocols/matrix/store.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
 import 'package:resonchat/protocols/protocol.dart';
 
+/// Creates Matrix clients with the account database and shared network route.
 class MatrixProtocol implements Protocol {
   static Future<void>? _crypto;
   @override
@@ -92,6 +93,7 @@ class MatrixProtocol implements Protocol {
   void dispose() {}
 }
 
+/// Owns one Matrix SDK client, its HTTP client and the account’s room services.
 class MatrixSession implements AccountSession {
   @override
   late final outbox = Outbox(this, store.db);

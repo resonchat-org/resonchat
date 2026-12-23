@@ -1,0 +1,48 @@
+---
+title: Code reference
+description: Find the Dart classes responsible for each part of ResonChat and compare XMPP and Matrix implementations.
+sidebar:
+  order: 10
+editUrl: false
+---
+
+Generated from Dart declarations and their documentation comments. Select a class to open its source on GitHub.
+
+## Module entry points
+
+| Module | Class | Responsibility |
+| --- | --- | --- |
+| `account` | [`AccountHub`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/account/account_hub.dart) | Opens and closes account sessions, their subscriptions and their databases. |
+| `account` | [`Outbox`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/account/outbox.dart) | Holds deferred sends until the protocol takes ownership of a local echo. |
+| `account` | [`MessageSchedule`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/account/message_schedule.dart) | Schedules outgoing messages and flags missed sends for confirmation. |
+| `domain` | [`ChatRef`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/domain/conversation/chat_ref.dart) | Identifies one conversation under one local account. |
+| `domain` | [`CallController`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/domain/calls/calls.dart) | Coordinates the active call and microphone availability across all accounts. |
+| `state` | [`AppWiring`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/state/app_wiring.dart) | Connects account events and app lifecycle changes to shared UI state. |
+| `persistence` | [`AppDatabase`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/persistence/database.dart) | Stores messages, room state and protocol records for one account. |
+| `migration` | [`MigrationInput`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/migration/migration.dart) | Streams a single account migration after the user selects a destination. |
+| `net/app_network_io.dart` | [`AppNetwork`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/net/app_network_io.dart) | XMPP, Matrix and auxiliary HTTP services share one outbound route. |
+| `net/app_network_web.dart` | [`AppNetwork`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/net/app_network_web.dart) | Browsers control routing for both HTTP and WebSocket. |
+| `protocols` | [`MatrixAccountSecurity`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/matrix/account_security.dart) | Manages other Matrix devices and recovery for the current SDK client. |
+| `protocols` | [`BTrackManager`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/xmpp/encryption/pq_omemo/b_track_manager.dart) | Coordinates PQ-OMEMO device discovery, session setup and trust for one XMPP account. |
+| `ui_core` | [`AppColors`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/ui_core/theme/theme.dart) | Supplies shared color roles to widgets through `ThemeExtension`. |
+| `ui_features` | [`ChatViewModel`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/ui_features/chat/chat_viewmodel.dart) | Coordinates chat actions and subscriptions for one conversation. |
+
+## Service contracts
+
+| Contract | XMPP | Matrix |
+| --- | --- | --- |
+| [`Protocol`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/protocol.dart) | [`XmppProtocol`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/xmpp/session.dart) | [`MatrixProtocol`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/matrix/session.dart) |
+| [`AccountSession`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/account/session.dart) | [`XmppSession`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/xmpp/session.dart) | [`MatrixSession`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/matrix/session.dart) |
+| [`ContactService`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/domain/contacts.dart) | [`XmppContacts`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/xmpp/contacts.dart) | [`MatrixContacts`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/matrix/contacts.dart) |
+| [`ConversationService`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/domain/conversation/conversation.dart) | [`XmppConversations`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/xmpp/conversations.dart) | [`MatrixConversations`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/matrix/conversations.dart) |
+| [`MessagingService`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/domain/messaging/messaging_service.dart) | [`XmppMessaging`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/xmpp/messaging.dart) | [`MatrixMessaging`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/matrix/messaging.dart) |
+| [`Timeline`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/domain/messaging/timeline.dart) | [`XmppTimeline`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/xmpp/timeline.dart) | [`MatrixTimeline`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/matrix/timeline.dart) |
+| [`CallService`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/domain/calls/calls.dart) | [`XmppCalls`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/xmpp/calls.dart) | [`MatrixCalls`](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/matrix/calls.dart) |
+
+- **Protocol** — Creates account sessions and coordinates connections for one protocol.
+- **AccountSession** — Connects one account and exposes its messaging, contacts and call services.
+- **ContactService** — Watches contacts, bookmarks, invitations and contact requests.
+- **ConversationService** — Lists and searches conversations and manages pinning, archiving and notifications.
+- **MessagingService** — Sends messages and updates reactions and receipts for one conversation.
+- **Timeline** — Reads messages, history pages and attachments for one conversation.
+- **CallService** — Checks calling availability and starts calls for an account.

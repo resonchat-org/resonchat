@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Composer bar, translated from Telegram for Android's
-// `ChatActivityEnterView` (GPL-2.0-or-later); see docs/05 §3.2.
+// `ChatActivityEnterView` (GPL-2.0-or-later).
 //
 // The mobile bar uses a floating card with the app’s card radius. It
 // sits 7dp in from the screen edges and 9dp above the system inset, filled
@@ -120,8 +120,7 @@ class _EnterView {
 }
 
 /// Bottom input bar: smiley, text, paperclip, and send-or-mic — or the
-/// recording row while the mic is held (Telegram `ChatActivityEnterView`,
-/// docs/05 §3.2).
+/// recording row while the mic is held (Telegram `ChatActivityEnterView`).
 class ChatInputBar extends ConsumerStatefulWidget {
   const ChatInputBar({
     super.key,

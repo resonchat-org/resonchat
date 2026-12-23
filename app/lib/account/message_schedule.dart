@@ -60,8 +60,10 @@ class ScheduledMessage {
   bool get needsConfirmation => _entry['review'] == true;
 }
 
+/// Schedules outgoing messages and flags missed sends for confirmation.
+///
 /// Only a timer armed before the selected minute may initiate a send.
-/// Startup, resume and reconnect can surface missed sends but never replay them.
+/// Startup, resume and reconnect never replay missed messages.
 class MessageSchedule {
   MessageSchedule(this.db, this._send, this._newId, {DateTime Function()? now})
     : _now = now ?? DateTime.now;

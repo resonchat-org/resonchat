@@ -11,6 +11,7 @@ import 'package:resonchat/protocols/matrix/session.dart';
 
 typedef MatrixJoinRequest = ({MatrixSession session, mx.User member});
 
+/// Resolves Matrix user IDs, room IDs and aliases for the selected account.
 class MatrixContacts implements ContactService {
   MatrixContacts(this.session);
   final MatrixSession session;

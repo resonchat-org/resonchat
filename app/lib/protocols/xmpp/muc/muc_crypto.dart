@@ -1,7 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Who a group-chat message is encrypted *to* (docs/10 §6).
+// Who a group-chat message is encrypted *to*.
 //
 // muc.dart answers "can a room message be delivered". This file answers "to
 // whom, and with what guarantee" — the question muc.dart's `resolveRoomTrack`

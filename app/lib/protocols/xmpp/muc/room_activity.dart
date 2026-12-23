@@ -65,7 +65,7 @@ RoomActivity? xmppRoomActivity(Stanza stanza, RoomState room, JID from) {
   // The first subject closes the join handshake, including the initial roster.
   if (!room.joined ||
       from.toBare() != room.roomJid ||
-      stanza.firstTag('delay', xmlns: 'urn:xmpp:delay') != null) {
+      stanza.firstTag('delay', xmlns: delayedDeliveryXmlns) != null) {
     return null;
   }
   final x = stanza.firstTag('x', xmlns: mucUserXmlns);

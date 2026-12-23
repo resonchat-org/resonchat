@@ -1,11 +1,11 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Dual-track negotiation state machine (docs/02 §6). Pure function so the
+// Dual-track negotiation state machine. Pure function so the
 // core invariant is unit-testable: never emit a message a recipient device
 // cannot decrypt.
 
-/// Per-chat encryption mode (docs/02 §6).
+/// Per-chat encryption mode.
 enum EncMode {
   /// Cannot encrypt to all devices (or no devices known).
   none,
@@ -35,7 +35,7 @@ EncMode decideEncMode({
 }) {
   if (allDevices.isEmpty) return EncMode.none;
 
-  // Invariant 1 (docs/01 §7): unreachable by both tracks blocks sending.
+  // Invariant 1: unreachable by both tracks blocks sending.
   // PQ-only devices (no usable classic bundle) are still reachable on B.
   if (!allDevices.every(
     (d) => omemoCapable.contains(d) || pqCapable.contains(d),

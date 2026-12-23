@@ -5,7 +5,7 @@
 # Regenerate every committed brand asset from the mark geometry below.
 #
 # The mark is a speech bubble plus one sine period, on a Lawnicons-style
-# 192 x 192 grid (12 px strokes, round caps, no fill). See docs/13-branding.md.
+# 192 x 192 grid (12 px strokes, round caps, no fill). See docs/src/content/docs/development/ui.mdx.
 #
 # Icon colours come from the Material 3 dynamic-colour engine in m3_theme.py,
 # using the M3 roles `primaryContainer` (background) and `onPrimaryContainer`

@@ -29,6 +29,7 @@ final contactStateProvider = FutureProvider.family<ContactState, String>((
     subscription: row?.subscription ?? 'none',
     asked: (row?.ask ?? '').isNotEmpty,
     inRoster: row != null,
+    groups: row?.groups ?? '',
   );
 });
 
@@ -38,6 +39,7 @@ class ContactState {
     required this.subscription,
     required this.asked,
     this.inRoster = false,
+    this.groups = '',
   });
 
   /// `none`, `to`, `from` or `both`.
@@ -48,6 +50,7 @@ class ContactState {
 
   /// A roster row exists. Subscription `none` can still be a contact.
   final bool inRoster;
+  final String groups;
 
   bool get isMutual => subscription == 'both';
 }

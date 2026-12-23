@@ -8,42 +8,7 @@
 
 import 'dart:math';
 
-import 'package:moxxmpp/moxxmpp.dart'
-    show StanzaHandlerExtension, XMLNode, stanzaXmlns;
-
 import 'package:resonchat/domain/messaging/timeline.dart';
-
-/// Parsed / outbound thread metadata carried on a message.
-class ThreadData implements StanzaHandlerExtension {
-  const ThreadData({required this.id, this.parent = ''});
-
-  /// Thread id (UUID string on the wire).
-  final String id;
-
-  /// Parent thread id when forking, else empty.
-  final String parent;
-}
-
-/// Builds a RFC 6121 `<thread/>` element.
-XMLNode threadNode({required String id, String parent = ''}) {
-  return XMLNode(
-    tag: 'thread',
-    attributes: {'xmlns': stanzaXmlns, if (parent.isNotEmpty) 'parent': parent},
-    text: id,
-  );
-}
-
-/// Reads `<thread/>` from a message stanza (or SCE-injected children).
-ThreadData? threadDataFromStanza(XMLNode stanza) {
-  final el =
-      stanza.firstTag('thread', xmlns: stanzaXmlns) ??
-      stanza.firstTag('thread');
-  if (el == null) return null;
-  final id = el.innerText().trim();
-  if (id.isEmpty) return null;
-  final parent = (el.attributes['parent'] ?? '').toString().trim();
-  return ThreadData(id: id, parent: parent);
-}
 
 /// New random thread id (UUID v4 style, no extra package).
 String newThreadId() {

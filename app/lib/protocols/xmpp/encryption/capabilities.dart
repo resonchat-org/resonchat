@@ -1,7 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Per-conversation capability resolution (docs/02 §6, docs/03 §6).
+// Per-conversation capability resolution.
 //
 // Classic OMEMO (A) and OMEMO2/PQ (B) are independent stacks — same model as
 // monocles `deviceIds` vs `omemo2DeviceIds`. Separate PEP nodes, separate

@@ -18,6 +18,8 @@ import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/translate/outgoing_text.dart';
 import 'package:resonchat/translate/translation_service.dart';
 
+/// Sends room events and associates local transactions with their server
+/// echoes.
 class MatrixMessaging implements MessagingService {
   MatrixMessaging(
     this.session,
@@ -28,6 +30,7 @@ class MatrixMessaging implements MessagingService {
   final bool autoReply;
   final String? transactionId;
 
+  /// Checks whether this account already owns an event for the queued [token].
   Future<bool> hasLocalEcho(String token) async {
     final event = await session.client.database.getEventById(
       mx.EventId(token),

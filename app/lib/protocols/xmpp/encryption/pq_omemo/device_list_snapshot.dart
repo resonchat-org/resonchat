@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // One peer's OMEMO2 / PQ device-list snapshot. The cache and its refresh
-// policy live in CapabilityService (docs/11 §4); this type only carries the
+// policy live in CapabilityService; this type only carries the
 // answer plus enough metadata to decide whether it may be reused.
 
 class PqDeviceListSnapshot {

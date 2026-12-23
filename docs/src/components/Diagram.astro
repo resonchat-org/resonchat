@@ -1,0 +1,31 @@
+---
+import { renderMermaidSVG } from 'beautiful-mermaid';
+
+interface Props {
+  label: string;
+  chart: string;
+}
+
+const { label, chart } = Astro.props;
+// Keep diagrams local by dropping the renderer’s Google Fonts import.
+const svg = renderMermaidSVG(chart, {
+  bg: 'var(--sl-color-bg)',
+  fg: 'var(--sl-color-white)',
+  accent: 'var(--sl-color-text-accent)',
+  border: 'var(--sl-color-text-accent)',
+  surface: 'var(--sl-color-accent-low)',
+  font: 'system-ui',
+  padding: 12,
+  transparent: true,
+}).replace(/@import url\([^)]+\);/g, '');
+---
+<div class="diagram" role="img" aria-label={label} set:html={svg} />
+
+<style>
+  .diagram :global(svg) {
+    display: block;
+    margin-inline: auto;
+    max-width: 100%;
+    height: auto;
+  }
+</style>

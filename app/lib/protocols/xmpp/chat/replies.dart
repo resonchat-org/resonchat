@@ -19,8 +19,7 @@
 // the thing most likely to disappear (a retraction is one tap away), and a
 // quote that empties out when its target is deleted is a broken quote.
 
-import 'package:moxxmpp/moxxmpp.dart'
-    show JID, ReplyData, XMLNode, fallbackIndicationXmlns, replyXmlns;
+import 'package:moxxmpp/moxxmpp.dart' show JID, ReplyData, XMLNode;
 
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
@@ -78,29 +77,7 @@ List<XMLNode> replyNodes({
   required String targetId,
   required ReplyFallback fallback,
 }) {
-  // Only `<reply>` + `<fallback>`. One `<body/>` (quote fallback + reply) is
-  // already on the stanza via [MessageBodyData] — same as Conversations.
-  return [
-    XMLNode.xmlns(
-      tag: 'reply',
-      xmlns: replyXmlns,
-      attributes: {'id': targetId},
-    ),
-    XMLNode.xmlns(
-      tag: 'fallback',
-      xmlns: fallbackIndicationXmlns,
-      attributes: {'for': replyXmlns},
-      children: [
-        XMLNode(
-          tag: 'body',
-          attributes: {
-            'start': fallback.start.toString(),
-            'end': fallback.end.toString(),
-          },
-        ),
-      ],
-    ),
-  ];
+  return ReplyData(targetId, start: fallback.start, end: fallback.end).toXML();
 }
 
 /// Sends [body] as a reply to the message addressed by [targetId].

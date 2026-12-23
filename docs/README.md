@@ -1,28 +1,91 @@
-# ResonChat 文档
+# ResonChat documentation
 
-[安装与首次登录](../README.zh.md) · [开发指南](../README.dev.md) · [测试目录](../app/test/README.md) · [子模块](../vendor/README.md)
+The English site starts with the [Introduction](src/content/docs/index.mdx),
+[Quickstart](src/content/docs/getting-started/quickstart.mdx) and
+[User guide](src/content/docs/getting-started/user-guide.mdx).
 
-## 应用与账号
+- [Development](src/content/docs/development/index.mdx) · [Architecture](src/content/docs/development/architecture.mdx) · [Messaging and protocols](src/content/docs/development/messaging.mdx) · [Encryption](src/content/docs/development/encryption.mdx) · [UI](src/content/docs/development/ui.mdx) · [Testing and releases](src/content/docs/development/testing.mdx)
+- [Code reference](src/content/docs/reference/code.mdx) · [PQ-OMEMO2 by monocles](src/content/docs/reference/protocols/pq-omemo.mdx) · [Peer Translation](src/content/docs/reference/protocols/peertrans.mdx) · [Licensing](src/content/docs/reference/licensing.mdx)
 
-- [01 架构总览](01-overview.md)介绍公共模型、协议适配边界和主要设计决策。
-- [14 账号与协议适配](14-accounts.md)说明双协议登录、Matrix 房间与设备、存储、代理和冒烟测试。
-- [04 加密实现与存储](04-crypto-android.md)区分 XMPP、Matrix、原生数据库和 Web 存储。
-- [08 已知限制](08-risks-open-questions.md)记录互通、恢复、隐私和部署风险。
+## Run locally
 
-## 界面与交互
+Use Node.js 24 and pnpm 12.4.2. From the repository root, run
 
-- [05 界面规范](05-ui.md)与 [15 界面验收清单](15-ui-refactor.md)
-- [09 Briar 设计笔记](09-briar-lessons.md)与 [13 品牌资源](13-branding.md)
+```sh
+cd docs
+pnpm install --frozen-lockfile
+pnpm dev
+```
 
-## XMPP 专题
+Open the local URL printed by Astro, including the `/resonchat/` path.
+Run `pnpm build` to generate the static site and Pagefind search index in
+`dist/`. Use `pnpm preview` to test the production build and search.
 
-以下文档中的 A 轨指经典 OMEMO，B 轨指 PQ-OMEMO。Matrix 房间加密由 Matrix SDK 处理。
+## Add a page
 
-- [03 XMPP 集成](03-xmpp-integration.md)与 [10 发送方式选择](10-track-selection.md)
-- [02 PQ-OMEMO 报文](02-protocol-pqomemo.md)与 [11 PQ 发送路径](11-pq-send-path.md)
-- [12 Peer Message Translation](12-peertrans.md) 是 XMPP 对端翻译扩展草案，正文为英文。
+Write English MDX under `src/content/docs/`. Use `getting-started/` for
+user tasks, `development/` for contributor guides and system design, and
+`reference/` for specifications and lookup material. Starlight discovers
+pages within each group. Use lowercase names with hyphens and set
+`sidebar.order` in increments of ten.
 
-## 验收与发布
+```yaml
+---
+title: Managing accounts
+description: Add an account and choose which accounts stay connected.
+sidebar:
+  order: 30
+---
+```
 
-- [06 Android 早期里程碑与双协议回归检查](06-android-milestones.md)
-- [07 许可证、来源与发布检查](07-licensing-compliance.md)
+Start the body with a short introduction. The title supplies the H1.
+Use H2 and H3 for the page outline. Link to other pages using relative
+URLs with a trailing slash so links work under the GitHub Pages base path.
+Use the built-in Starlight components for steps, tabs and warnings.
+For flowcharts, follow the `Diagram` example in the Introduction. Supply
+Mermaid text and an accessible label. The build renders an inline SVG.
+
+## Document Dart code
+
+Follow [Effective Dart](https://dart.dev/effective-dart/documentation).
+Start a `///` comment with a one-sentence summary. After a blank line, explain
+ownership, side effects, failure behavior or a return value when the signature
+alone leaves them unclear. Use square brackets for identifiers in scope.
+Keep shared behavior on the interface and implementation-specific details
+on the adapter.
+
+```dart
+/// Returns the database owned by the active session for [id].
+///
+/// The hub closes it on disable. Callers must not close it themselves.
+AppDatabase database(String id) => _active[id]!.db;
+```
+
+## Regenerate and check
+
+The generated reference is included in the checkout so readers and site
+authors can build without Flutter. To refresh it, use Dart 3.14 and Python 3.9+
+for the checks. From `docs/` run
+
+```sh
+(cd tools/generate_reference && dart pub get --enforce-lockfile)
+pnpm reference
+pnpm check
+```
+
+The generator reads Dart syntax trees under `app/lib/`. Its two lists select
+entry points and shared contracts. It extracts the first documentation paragraph
+and follows class names in `extends` and `implements` clauses through abstract
+bases. Keep contract names unique and one concrete implementation per adapter.
+When extending the selection, update the generator and source comments together.
+Never edit `reference/code.mdx` directly.
+
+`pnpm check` compares the generated page against source, builds the site and
+checks the sidebar, anchors, assets and repository source links offline.
+
+## GitHub Pages
+
+The [documentation workflow](../.github/workflows/docs.yml) builds and deploys
+the site from the release tag when a GitHub Release is published. A manual
+run deploys the selected branch or tag. Set the repository's Pages source
+to GitHub Actions. The project site uses the `/resonchat/` prefix.

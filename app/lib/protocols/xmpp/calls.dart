@@ -57,6 +57,7 @@ String jingleTermination(CallEndReason? reason, {required bool connected}) =>
       _ => 'failed-application',
     };
 
+/// Handles voice invitations and Jingle signaling for XMPP direct chats.
 class XmppCalls extends AccountCalls {
   XmppCalls(this.session) : super(session.account) {
     session.xmpp.callsEnabled = () => calls.enabled && !disposed;
@@ -131,12 +132,7 @@ class XmppCalls extends AccountCalls {
         );
         call.check();
         final index = features.indexWhere(
-          (set) => set.containsAll({
-            jingleNs,
-            iceNs,
-            dtlsNs,
-            'urn:xmpp:jingle:apps:rtp:audio',
-          }),
+          (set) => set.containsAll({jingleNs, iceNs, dtlsNs, rtpAudioNs}),
         );
         if (index >= 0 &&
             features.every((set) => set.isNotEmpty && !set.contains(jmiNs))) {
@@ -241,14 +237,7 @@ class XmppCalls extends AccountCalls {
       if (iq) {
         call.offer = node;
         unawaited(
-          call.guarded(
-            () => call.send('session-info', [
-              XMLNode.xmlns(
-                tag: 'ringing',
-                xmlns: 'urn:xmpp:jingle:apps:rtp:info:1',
-              ),
-            ]),
-          ),
+          call.guarded(() => call.send('session-info', [jingleRinging()])),
         );
       } else {
         unawaited(call.guarded(() => call.jingle.message(from, id, 'ringing')));
@@ -324,11 +313,7 @@ class XmppCalls extends AccountCalls {
         if (!current.incoming &&
             !current._ready &&
             current.state == CallState.connecting &&
-            node.firstTag(
-                  'ringing',
-                  xmlns: 'urn:xmpp:jingle:apps:rtp:info:1',
-                ) !=
-                null) {
+            node.firstTag('ringing', xmlns: rtpInfoNs) != null) {
           current.update(CallState.ringing);
         }
         break;
@@ -456,15 +441,7 @@ class _XmppCall extends WebRtcCall {
     // Conversations treats a candidate-free transport-info as a restart offer.
     // The answer travels with the first trickled candidate.
     if (offer) {
-      await send('transport-info', [
-        XMLNode(
-          tag: 'content',
-          attributes: content.attributes,
-          children: [
-            XMLNode(tag: 'transport', attributes: transport.attributes),
-          ],
-        ),
-      ]);
+      await send('transport-info', [jingleTransportInfo(content)]);
     }
     _content = content;
     for (final c in transport.findTags('candidate')) {
@@ -630,19 +607,8 @@ class _XmppCall extends WebRtcCall {
   }
 
   Future<void> _trickle(String line) async {
-    final t = _content!.firstTag('transport')!;
     await send('transport-info', [
-      XMLNode(
-        tag: 'content',
-        attributes: _content!.attributes,
-        children: [
-          XMLNode(
-            tag: 'transport',
-            attributes: t.attributes,
-            children: [JingleSdp.candidate(line)],
-          ),
-        ],
-      ),
+      jingleTransportInfo(_content!, candidates: [JingleSdp.candidate(line)]),
     ]);
   }
 
@@ -766,16 +732,8 @@ class _XmppCall extends WebRtcCall {
     if (signal && calls.enabled && service.session.xmpp.jingle != null) {
       final task = target != null && (offer != null || !incoming)
           ? jingle.send(target!, id, 'session-terminate', [
-              XMLNode(
-                tag: 'reason',
-                children: [
-                  XMLNode(
-                    tag: jingleTermination(
-                      reason,
-                      connected: connectedAt != null,
-                    ),
-                  ),
-                ],
+              jingleReason(
+                jingleTermination(reason, connected: connectedAt != null),
               ),
             ])
           : jingle.message(

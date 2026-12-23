@@ -7,15 +7,27 @@ import 'package:resonchat/domain/conversation/visibility.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/database.dart';
 
-/// One instance per protocol. Connection scheduling is protocol specific.
+/// Creates account sessions and coordinates connections for one protocol.
 abstract interface class Protocol {
   ProtocolId get id;
+
+  /// Creates a session for [account] backed by the caller-owned [db].
+  ///
+  /// Use [visibility] to decide whether incoming activity targets an open
+  /// conversation. The caller disposes the session before closing [db].
   Future<AccountSession> openSession(
     StoredAccount account,
     AppDatabase db,
     ConversationVisibility visibility,
   );
+
+  /// Starts protocol-wide services before sessions request connections.
   Future<void> start();
+
+  /// Updates the connection scheduler when the app enters or leaves the
+  /// foreground.
   void setForeground(bool foreground);
+
+  /// Releases shared protocol resources after the last session closes.
   void dispose();
 }

@@ -12,6 +12,7 @@ import 'package:resonchat/state/providers.dart' show prefsDatabaseProvider;
 
 const String prefTextScaleKey = 'pref_text_scale';
 
+/// Text scale presets shared by all accounts and workspaces.
 enum AppTextSize {
   small(0.85),
   normal(1.0),
@@ -21,6 +22,7 @@ enum AppTextSize {
   const AppTextSize(this.scale);
   final double scale;
 
+  /// Restores a saved scale, falling back to [normal] for unrecognized values.
   static AppTextSize fromStored(String? raw) {
     final value = double.tryParse(raw ?? '');
     if (value != null) {
@@ -36,6 +38,8 @@ final textSizeProvider = NotifierProvider<TextSizeNotifier, AppTextSize>(
   TextSizeNotifier.new,
 );
 
+/// Keeps an in-progress size change from being overwritten by a late preference
+/// read.
 class TextSizeNotifier extends Notifier<AppTextSize> {
   bool _edited = false;
 
@@ -57,6 +61,7 @@ class TextSizeNotifier extends Notifier<AppTextSize> {
     }
   }
 
+  /// Applies [size] immediately and then persists it for the next launch.
   Future<void> setSize(AppTextSize size) async {
     if (size == state) return;
     _edited = true;
@@ -67,6 +72,7 @@ class TextSizeNotifier extends Notifier<AppTextSize> {
   }
 }
 
+/// Applies the selected text size to the media query inherited by [child].
 class AppTextScale extends ConsumerWidget {
   const AppTextScale({super.key, required this.child});
 

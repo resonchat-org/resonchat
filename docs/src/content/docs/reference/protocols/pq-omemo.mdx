@@ -1,0 +1,109 @@
+---
+title: PQ-OMEMO2
+description: Look up the XMPP PEP nodes, bundle fields and encrypted stanza layout used by the experimental monocles profile.
+sidebar:
+  order: 10
+---
+
+[monocles](https://codeberg.org/monocles/monocles_chat) designed PQ-OMEMO2.
+The [monocles protocol draft](https://codeberg.org/monocles/monocles_chat/src/branch/master/docs/proto-xep-omemo-pqxdh.md)
+defines the wire format. This page documents how ResonChat implements that
+profile for interoperability with monocles chat.
+
+:::caution[Experimental]
+The extension has not been independently audited. It is distinct from the
+standard `urn:xmpp:omemo:2` namespace.
+:::
+
+## Discovery
+
+| Field | Classic OMEMO | PQ-OMEMO2 |
+| --- | --- | --- |
+| Message and EME namespace | `eu.siacs.conversations.axolotl` | `urn:monocles:omemo-pq:1` |
+| Device list | `eu.siacs.conversations.axolotl.devicelist` | `urn:monocles:omemo-pq:1:devices` |
+| Bundles | `eu.siacs.conversations.axolotl.bundles:<id>` | `urn:monocles:omemo-pq:1:bundles` |
+
+The PQ device list uses PEP item `current`. The bundle node uses the decimal
+device ID as the item ID. The same number can appear on the classic list
+with independent keys. Compare fingerprints for the same profile.
+
+```xml
+<devices xmlns="urn:monocles:omemo-pq:1">
+  <device id="4242"/>
+  <device id="4243"/>
+</devices>
+```
+
+## Bundle revision 4
+
+The following layout uses placeholders for base64 content. Device 4242 is
+identified by the enclosing PEP item.
+
+```xml
+<bundle xmlns="urn:monocles:omemo-pq:1" rev="4">
+  <spk id="1">...</spk>
+  <spks>...</spks>
+  <ik>...</ik>
+  <prekeys><pk id="10">...</pk></prekeys>
+  <kem-spk id="1">...</kem-spk>
+  <kem-spks>...</kem-spks>
+  <kem-prekeys><kem-pk id="20" sig="...">...</kem-pk></kem-prekeys>
+  <pq-ik type="ML-DSA-87">...</pq-ik>
+  <pq-sig>...</pq-sig>
+  <ik-sig>...</ik-sig>
+</bundle>
+```
+
+| Elements | Encoding or role |
+| --- | --- |
+| `ik`, `spk`, `pk` | 32-byte public keys without the classic serialization prefix |
+| `spks`, `kem-spks` | Signatures for the corresponding signed prekeys |
+| `kem-spk`, `kem-pk` | ML-KEM-1024 public keys with type byte `0x0A`. Each one-time key has its own `sig` attribute. |
+| `pq-ik` | 2,592-byte ML-DSA-87 public identity |
+| `pq-sig`, `ik-sig` | 4,627-byte and 64-byte signatures binding the identity material |
+
+The pinned library targets 100 classical and 32 KEM one-time keys.
+Check the server's PEP item size and retention limits when a device appears
+in discovery but its bundle cannot be fetched.
+
+## Encrypted content
+
+```xml
+<message xmlns="jabber:client" type="chat" to="bob@example.org">
+  <encrypted xmlns="urn:monocles:omemo-pq:1">
+    <header sid="4242">
+      <pq-auth>
+        <pq-ik type="ML-DSA-87">...</pq-ik>
+        <pq-sig>...</pq-sig>
+        <ik-sig>...</ik-sig>
+      </pq-auth>
+      <keys jid="bob@example.org">
+        <key rid="17" kex="true">...</key>
+        <key rid="18">...</key>
+      </keys>
+    </header>
+    <payload>...</payload>
+    <commit>...</commit>
+  </encrypted>
+  <encryption xmlns="urn:xmpp:eme:0" namespace="urn:monocles:omemo-pq:1" name="PQ-OMEMO2"/>
+  <body>This message is PQ OMEMO2 encrypted.</body>
+  <store xmlns="urn:xmpp:hints"/>
+</message>
+```
+
+- `sid` identifies the sender device. Each bare JID has a `keys` block with
+  a wrapped key per recipient device (`rid`).
+- `kex="true"` identifies a prekey message. `pq-auth` carries the identity
+  and signatures for key exchange. Treat the base64 session messages as
+  opaque library output.
+- The content envelope carries the protected stanza content, including
+  XEP-0420 elements. The outer fallback body is for incompatible clients.
+  A content message carries a payload and key commitment. No separate IV
+  element is serialized.
+- The application reads and writes stanza extensions in
+  [pq_stanza.dart](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/xmpp/encryption/pq_omemo/pq_stanza.dart).
+  The [pinned library](https://github.com/resonchat-org/resonchat/tree/main/vendor/pq-omemo-2)
+  owns session state and encoding. See `dart/lib/src/constants.dart`,
+  `bundle.dart` and `message.dart` there for the exact wire definitions.
+
+For policy and failures see [XMPP send decisions](../../../development/encryption/#xmpp-send-decisions).

@@ -1,0 +1,19 @@
+{
+  "name": "resonchat-docs",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.4.2",
+  "scripts": {
+    "dev": "astro dev",
+    "reference": "cd tools/generate_reference && dart run bin/generate_reference.dart",
+    "build": "astro build",
+    "check": "pnpm reference --check && pnpm build && python3 tools/check_site.py",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/markdown-remark": "^7.3.0",
+    "@astrojs/starlight": "^0.43.4",
+    "astro": "^7.2.10",
+    "beautiful-mermaid": "^1.1.0"
+  }
+}

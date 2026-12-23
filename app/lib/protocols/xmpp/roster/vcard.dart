@@ -28,6 +28,8 @@ import 'dart:typed_data';
 
 import 'package:xml/xml.dart';
 
+import 'package:resonchat/domain/profile/status_message.dart';
+
 /// The vCard-temp namespace.
 ///
 /// Spelled out here rather than imported from moxxmpp (which exports the same
@@ -205,6 +207,8 @@ class VCard {
     this.email,
     this.birthday,
     this.note,
+    this.status,
+    this.timeZone,
     this.photo,
   });
 
@@ -251,7 +255,11 @@ class VCard {
   /// visible.
   final String? birthday;
 
-  /// `DESC` — free text, newlines preserved.
+  /// A public vCard-temp NOTE used as the contact's status.
+  final String? status;
+  final String? timeZone;
+
+  /// Public description from vCard-temp DESC or vCard4 note.
   final String? note;
 
   /// `PHOTO`, inline only. See [VCardPhoto].
@@ -627,6 +635,7 @@ VCard? parseVCard(XmlElement element) {
       maxLength: maxVCardTextLength,
       keepNewlines: true,
     ),
+    status: _preferredText(card, 'NOTE', maxLength: kMaxStatusMessageLength),
     photo: _photo(_preferredElement(card, 'PHOTO')),
   );
 }

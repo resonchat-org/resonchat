@@ -23,8 +23,7 @@ class PqEncryptedData implements StanzaHandlerExtension {
 }
 
 /// XEP-0334 `<store/>`: monocles puts it on every OMEMO2 message.
-XMLNode pqStoreHint() =>
-    XMLNode.xmlns(tag: 'store', xmlns: messageProcessingHintsXmlns);
+XMLNode pqStoreHint() => MessageProcessingHint.store.toXML();
 
 /// Serialises the B track's ciphertext, its store hint and its EME
 /// declaration into the outgoing `<message />` (monocles

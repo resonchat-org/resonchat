@@ -23,8 +23,6 @@ import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/history_sync.dart';
 import 'package:resonchat/protocols/xmpp/chat/peertrans_manager.dart';
 import 'package:resonchat/protocols/xmpp/chat/replies.dart';
-import 'package:resonchat/protocols/xmpp/chat/thread_manager.dart';
-import 'package:resonchat/protocols/xmpp/chat/threads.dart';
 import 'package:resonchat/protocols/xmpp/connection/connect_failure.dart';
 import 'package:resonchat/protocols/xmpp/connection/reconnect_backoff.dart';
 import 'package:resonchat/protocols/xmpp/connection/reconnect_policy.dart';
@@ -57,6 +55,7 @@ import 'package:resonchat/protocols/xmpp/roster/entity_time.dart';
 import 'package:resonchat/protocols/xmpp/roster/presence_privacy.dart';
 import 'package:resonchat/protocols/xmpp/roster/presence_store.dart';
 import 'package:resonchat/protocols/xmpp/roster/vcard.dart' as app_vcard;
+import 'package:resonchat/protocols/xmpp/roster/vcard4.dart';
 
 /// The server rejected one of our outgoing messages.
 class DeliveryFailure {
@@ -299,10 +298,6 @@ class XmppService {
   Stream<String> get vcardAvatarUpdates => _vcardAvatarUpdates.stream;
 
   ConnectionStatus _state = ConnectionStatus.disconnected;
-
-  /// XEP-0199. XMPP's own ping, used only as a liveness probe by
-  /// [AccountConnectionController].
-  static const String pingXmlns = 'urn:xmpp:ping';
 
   /// A socket write/close that never completes must not hold the controller's
   /// connect mutex forever.
@@ -796,38 +791,35 @@ class XmppService {
     await manager.setSubject(JID.fromString(roomJid).toBare(), subject);
   }
 
-  /// Raw own/contact vCard node for NOTE (status message) reads/writes.
-  Future<XMLNode?> _requestVCardNode(JID jid) async {
-    final connection = _connection;
-    if (connection == null) return null;
-    final result = await connection.sendStanza(
-      StanzaDetails(
-        Stanza.iq(
-          to: jid.toBare().toString(),
-          type: 'get',
-          children: [XMLNode.xmlns(tag: 'vCard', xmlns: vCardTempXmlns)],
-        ),
-        shouldEncrypt: false,
-      ),
-    );
-    if (result == null || result.attributes['type'] != 'result') return null;
-    return result.firstTag('vCard', xmlns: vCardTempXmlns);
-  }
-
-  /// Full parsed contact vCard (public profile fields), or null.
+  /// Loads both public card formats independently. A missing PEP node or a
+  /// server without vCard-temp support must not hide the other card.
   Future<app_vcard.VCard?> fetchVCard(JID jid) async {
-    final node = await _requestVCardNode(jid);
-    if (node == null) return null;
-    return app_vcard.parseVCardResponse(node.toXml());
-  }
+    final bare = jid.toBare();
+    if (blockedJids.contains(bare.toString())) return null;
+    Future<app_vcard.VCard?> legacy() async {
+      try {
+        final node = await vcard
+            ?.requestVCardNode(bare)
+            .timeout(const Duration(seconds: 8));
+        return node == null ? null : app_vcard.parseVCardResponse(node.toXml());
+      } catch (_) {
+        return null;
+      }
+    }
 
-  /// Contact profile status message (vCard NOTE), or null when unset.
-  Future<String?> fetchVCardNote(JID jid) async {
-    final card = await _requestVCardNode(jid);
-    if (card == null) return null;
-    final note = card.firstTag('NOTE')?.innerText() ?? '';
-    final clean = sanitizeStatusMessage(note);
-    return clean.isEmpty ? null : clean;
+    final fallback = legacy();
+    final manager = pubsub;
+    if (manager != null) {
+      try {
+        final card = await manager
+            .fetchVCard4(bare)
+            .timeout(const Duration(seconds: 8));
+        if (card != null) return mergeVCard4(card, await fallback);
+      } catch (_) {
+        // Private or unsupported PEP nodes are common.
+      }
+    }
+    return fallback;
   }
 
   /// Publish XEP-0172 nick (Conversations `publishDisplayName`).
@@ -1047,16 +1039,7 @@ class XmppService {
     final bare = JID.fromString(roomJid).toBare().toString();
     try {
       final result = await connection
-          .sendStanza(
-            StanzaDetails(
-              Stanza.iq(
-                to: bare,
-                type: 'set',
-                children: [mucOwnerDestroyQuery()],
-              ),
-              shouldEncrypt: false,
-            ),
-          )
+          .sendStanza(mucRequest(bare, mucOwnerDestroyQuery()))
           .timeout(const Duration(seconds: 20));
       if (result == null || result.attributes['type'] != 'result') {
         return false;
@@ -1080,17 +1063,7 @@ class XmppService {
     try {
       final result = await connection
           .sendStanza(
-            StanzaDetails(
-              Stanza.iq(
-                to: bare,
-                type: 'get',
-                attributes: {
-                  if (lang != null && lang.isNotEmpty) 'xml:lang': lang,
-                },
-                children: [mucOwnerGetQuery()],
-              ),
-              shouldEncrypt: false,
-            ),
+            mucRequest(bare, mucOwnerGetQuery(), read: true, language: lang),
           )
           .timeout(const Duration(seconds: 20));
       if (result == null || result.attributes['type'] != 'result') return null;
@@ -1108,16 +1081,7 @@ class XmppService {
     final bare = JID.fromString(roomJid).toBare().toString();
     try {
       final result = await connection
-          .sendStanza(
-            StanzaDetails(
-              Stanza.iq(
-                to: bare,
-                type: 'set',
-                children: [mucOwnerSubmitQuery(form)],
-              ),
-              shouldEncrypt: false,
-            ),
-          )
+          .sendStanza(mucRequest(bare, mucOwnerSubmitQuery(form)))
           .timeout(const Duration(seconds: 20));
       return result != null && result.attributes['type'] == 'result';
     } catch (e) {
@@ -1132,12 +1096,7 @@ class XmppService {
     if (connection == null) return;
     final bare = JID.fromString(roomJid).toBare().toString();
     try {
-      await connection.sendStanza(
-        StanzaDetails(
-          Stanza.iq(to: bare, type: 'set', children: [mucOwnerCancelQuery()]),
-          shouldEncrypt: false,
-        ),
-      );
+      await connection.sendStanza(mucRequest(bare, mucOwnerCancelQuery()));
     } catch (e) {
       _log.warning('cancelRoomConfigForm $bare: $e');
     }
@@ -1253,19 +1212,13 @@ class XmppService {
     final user = JID.fromString(userBareJid).toBare().toString();
     try {
       final result = await connection.sendStanza(
-        StanzaDetails(
-          Stanza.iq(
-            to: bare,
-            type: 'set',
-            children: [
-              mucAdminSetAffiliationQuery(
-                userBareJid: user,
-                affiliation: affiliation,
-                reason: reason,
-              ),
-            ],
+        mucRequest(
+          bare,
+          mucAdminSetAffiliationQuery(
+            userBareJid: user,
+            affiliation: affiliation,
+            reason: reason,
           ),
-          shouldEncrypt: false,
         ),
       );
       return result != null && result.attributes['type'] == 'result';
@@ -1310,14 +1263,7 @@ class XmppService {
     final bare = JID.fromString(roomJid).toBare().toString();
     try {
       final result = await connection.sendStanza(
-        StanzaDetails(
-          Stanza.iq(
-            to: bare,
-            type: 'set',
-            children: [mucAdminSetRoleQuery(nick: nick, role: role)],
-          ),
-          shouldEncrypt: false,
-        ),
+        mucRequest(bare, mucAdminSetRoleQuery(nick: nick, role: role)),
       );
       return result != null && result.attributes['type'] == 'result';
     } catch (e) {
@@ -1513,14 +1459,10 @@ class XmppService {
     if (connection == null) return const [];
     try {
       final result = await connection.sendStanza(
-        StanzaDetails(
-          Stanza.iq(
-            to: roomJid,
-            type: 'get',
-            children: [mucAdminGetAffiliationQuery(affiliation)],
-          ),
-          // Admin IQ is not a chat message; do not OMEMO-wrap it.
-          shouldEncrypt: false,
+        mucRequest(
+          roomJid,
+          mucAdminGetAffiliationQuery(affiliation),
+          read: true,
         ),
       );
       if (result == null || result.attributes['type'] != 'result') {
@@ -2049,6 +1991,9 @@ class XmppService {
   NickManager? get nick =>
       _connection?.getManagerById<NickManager>(nickManager);
 
+  AnnotationsManager? get annotations =>
+      _connection?.getManagerById<AnnotationsManager>(annotationsManager);
+
   VCardManager? get vcard =>
       _connection?.getManagerById<VCardManager>(vcardManager);
 
@@ -2313,6 +2258,7 @@ class XmppService {
       PresenceManager(),
       // XEP-0319 idle timestamp on presence (parsed in moxxmpp).
       IdleManager(),
+      DelayedDeliveryManager(),
       PresencePrivacyManager(
         () => shareTimeZone,
         () => shareStatus,
@@ -2371,6 +2317,7 @@ class XmppService {
       NickManager(),
       // XEP-0054 vCard-temp (MUC room avatars via PHOTO).
       VCardManager(),
+      AnnotationsManager(),
       // XEP-0045 group chats. Mediated invites are consumed here.
       MUCManager(),
       if (accountDb case final db?)
@@ -3952,16 +3899,7 @@ class XmppService {
     try {
       final reply = await connection
           .sendStanza(
-            StanzaDetails(
-              Stanza.iq(
-                to: connection.connectionSettings.serverJid.toString(),
-                type: 'get',
-                children: [
-                  XMLNode(tag: 'ping', attributes: {'xmlns': pingXmlns}),
-                ],
-              ),
-              shouldEncrypt: false,
-            ),
+            pingRequest(connection.connectionSettings.serverJid.toString()),
           )
           .timeout(pingTimeout);
       return reply != null;
@@ -4247,7 +4185,7 @@ class XmppService {
         return;
       }
       // A carbon is our own message from another resource: it must not be
-      // stored as an inbound bubble (docs/03 §4).
+      // stored as an inbound bubble.
       final isCarbon = event.get<CarbonsData>()?.isCarbon ?? false;
       // An undecryptable carbon is not a lost message. It is one of our own
       // outgoing messages mirrored to this resource, encrypted for the

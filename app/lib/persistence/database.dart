@@ -105,7 +105,7 @@ class Chats extends Table {
   DateTimeColumn get lastReadAt => dateTime().withDefault(currentDateAndTime)();
 
   /// The track the user picked for this conversation, or empty for "use the
-  /// global default" (docs/10 §3).
+  /// global default".
   ///
   /// Deliberately not a foreign key to a settings table: the choice is about
   /// this conversation, and the default is a fallback the row simply does not
@@ -192,7 +192,7 @@ class MessageTranslations extends Table {
   Set<Column> get primaryKey => {chatJid, stanzaId, lang};
 }
 
-/// One peertrans candidate before display-winner selection (`docs/12-peertrans.md`).
+/// One peertrans candidate before display-winner selection (`docs/src/content/docs/reference/protocols/peertrans.mdx`).
 class PeerTransCandidates extends Table {
   TextColumn get chatJid => text()();
 
@@ -621,6 +621,7 @@ class Stickers extends Table {
   IntColumn get position => integer()();
 }
 
+/// Stores messages, room state and protocol records for one account.
 @DriftDatabase(
   tables: [
     Chats,

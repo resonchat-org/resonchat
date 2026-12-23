@@ -1,0 +1,122 @@
+---
+title: Getting started
+description: Set up Flutter, Rust and the platform toolchain, generate application sources and run ResonChat locally.
+sidebar:
+  order: 10
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Start with a debug build for one platform. The Flutter app lives in `app/`.
+The [documentation site](https://github.com/resonchat-org/resonchat/tree/main/docs) builds independently.
+
+## Prerequisites
+
+Use Flutter stable with Dart compatible with [app/pubspec.yaml](https://github.com/resonchat-org/resonchat/blob/main/app/pubspec.yaml),
+Python 3.9 or later, rustup, Git and the Protocol Buffers compiler (`protoc`).
+The Rust setup script reads the toolchain pinned in the PQ-OMEMO submodule.
+
+```bash
+git clone --recurse-submodules https://github.com/resonchat-org/resonchat
+cd resonchat
+flutter doctor -v
+./scripts/setup_rust.sh
+```
+
+For an existing checkout, run `git submodule update --init --recursive` after
+changing branches or updating dependencies. Missing path packages usually mean
+the submodules are absent or at the wrong revision.
+
+### Submodules
+
+[.gitmodules](https://github.com/resonchat-org/resonchat/blob/main/.gitmodules)
+lists the repositories Git checks out under `vendor/`. Flutter uses four local
+packages from this directory.
+
+| Path under `vendor/` | Role |
+| --- | --- |
+| `moxxmpp/` | XMPP transport, discovery, message archives, Jingle and classic OMEMO stanzas |
+| `omemo_dart/` | Classic OMEMO devices and sessions through `libsignal_protocol_dart` |
+| `pq-omemo-2/dart/` | The `omemo_pq` bindings and their Rust build hook |
+| `matrix-dart-sdk/` | Matrix sync, room events, device verification and encryption |
+
+The app coordinates [XMPP encryption selection](./encryption/#xmpp-send-decisions)
+above the two OMEMO implementations. The fifth submodule, `materialyoucolor/`,
+supplies colors to `scripts/m3_theme.py` for [brand assets](./ui/#branding).
+See [dependency notices](../reference/licensing/#dependency-notices) for upstream sources.
+
+## Prepare your target
+
+Run the commands for your target from the repository root.
+
+<Tabs>
+  <TabItem label="Linux">
+    Enable Flutter desktop support. On Debian or Ubuntu install the build tools,
+    GTK, secret storage and GStreamer packages.
+
+    ```bash
+    sudo apt install clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev \
+      libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+      gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+    ```
+
+    Voice playback uses system plugins. Check the runtime package list in
+    `scripts/linux_pkg_deps.sh` when media works on one machine only.
+  </TabItem>
+  <TabItem label="Android">
+    Install JDK 21, the Android SDK (API 36 or later) and NDK.
+    Prepare both supported targets with `./scripts/setup_rust.sh --android all`.
+    Replace `all` with `arm` or `x86` for a single architecture.
+  </TabItem>
+  <TabItem label="Web">
+    Run `./scripts/setup_rust.sh --web` for the Wasm target and wasm-pack.
+    Install curl or wget, unzip and sha256sum or shasum. Prepare browser
+    assets after resolving Flutter dependencies.
+  </TabItem>
+  <TabItem label="Windows">
+    Install Visual Studio with the Desktop development with C++ workload.
+    Use a Bash shell for the setup script. Packaging also needs Inno Setup 6.
+    Use `python` if your Python installation does not provide `python3`.
+  </TabItem>
+  <TabItem label="Apple">
+    Install Xcode on macOS and complete the checks for your target in
+    `flutter doctor -v`. For a physical iOS device configure signing in Xcode.
+  </TabItem>
+</Tabs>
+
+## Generate and run
+
+```bash
+cd app
+flutter pub get
+python3 tool/generate_emoji.py
+dart run build_runner build
+flutter devices
+```
+
+The generator creates Drift database bindings. Repeat it after schema changes.
+For a native build, run `flutter run` in `app/` and select your device.
+The build hook compiles `omemo_pq_frb` for the target. A first desktop build may
+also download the native WebRTC library.
+
+### Run in Chrome
+
+From `app/`, return to the root to prepare the web assets.
+
+```bash
+cd ..
+./scripts/build_web.sh --prepare-only
+cd app
+flutter run -d chrome
+```
+
+`tool/prepare_web_assets.sh` supplies SQLite Wasm, the Drift worker, vodozemac
+and the LiveKit encryption worker. The PQ bindings come from the Rust build hook.
+If browser startup fails, check the network log for missing workers or Wasm
+files and rerun preparation after changing the lockfile.
+
+## Choose a starting point
+
+- Follow an account from startup to disposal in [Architecture](./architecture/).
+- Find the owner of a behavior in the [code reference](../reference/code/).
+- Run [tests and release checks](./testing/) before submitting changes.

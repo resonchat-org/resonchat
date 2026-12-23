@@ -11,26 +11,47 @@ import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 
+/// Account events that invalidate views independently of connection status.
 enum SessionUpdate { reactions, blockedContacts }
 
+/// Connects one account and exposes its messaging, contacts and call services.
 abstract interface class AccountSession {
+  /// Applies a sharing preference to this session.
   Future<void> setSharing(StatusSharing setting, bool enabled);
   Outbox get outbox;
   CallService get calls;
   Account get account;
   ContactService get contacts;
+
+  /// Binds sending to conversation [id] using protocol-specific [options].
   MessagingService messaging(String id, {SendOptions? options});
+
+  /// Opens the history interface for conversation [id] within this account.
   Timeline timeline(String id);
   ConversationService get conversations;
+
+  /// Refreshes the stored configuration for the same local account.
   void updateAccount(StoredAccount account);
   ConnectionStatus get status;
+
+  /// Signals that observers should read the session state again.
   Stream<void> get changes;
+
+  /// Reports changes to reaction and block lists for interested views.
   Stream<SessionUpdate> get updates;
+
+  /// Attempts a connection and returns whether login succeeded.
   Future<bool> connect();
+
+  /// Schedules connection through the adapter without waiting for login.
   void requestConnect();
 
+  /// Stops account activity and releases services before the hub closes
+  /// storage.
   Future<void> dispose();
   Future<bool> publishDisplayName(String name);
+
+  /// Requests server-side account deletion and returns false if unsupported.
   Future<bool> unregister();
 }
 

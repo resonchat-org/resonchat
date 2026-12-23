@@ -5,8 +5,12 @@ enum ProtocolId { xmpp, matrix }
 
 enum ConnectionStatus { disconnected, connecting, connected }
 
+/// The protocol and remote user ID used to recognize a returning account.
 typedef AccountIdentity = (ProtocolId, String);
 
+/// Login settings for a single protocol.
+///
+/// Serialized values can include credentials.
 abstract interface class AccountConfig {
   ProtocolId get protocol;
   String get userId;
@@ -14,8 +18,9 @@ abstract interface class AccountConfig {
   Map<String, dynamic> toJson();
 }
 
-/// Public account data. Credentials are only needed when opening a session.
+/// Public account data available to views without exposing credentials.
 abstract interface class Account {
+  /// The local identifier used for storage and routing across sessions.
   String get id;
   ProtocolId get protocol;
   String get userId;

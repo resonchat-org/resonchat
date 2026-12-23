@@ -23,6 +23,7 @@ String? bareJidOf(String raw) {
   return bare;
 }
 
+/// Maps roster entries, subscriptions and room invitations to account contacts.
 class XmppContacts implements ContactService {
   XmppContacts(this.session);
   final XmppSession session;

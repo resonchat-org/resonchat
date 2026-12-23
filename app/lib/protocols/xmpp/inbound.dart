@@ -164,7 +164,7 @@ class XmppInbound {
   }
 
   /// Re-resolves one conversation after a PEP change and records any advice
-  /// worth showing (docs/10 §8).
+  /// worth showing.
   ///
   /// Deliberately does **not** touch the stored track. A message's protocol
   /// changing for the same contact without the user doing anything looks like a

@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 const mobileExpandedWidth = 840.0;
 
+/// Navigation and workspace layout for the current platform and viewport.
 enum AppLayout {
   desktop,
   mobileExpanded,
@@ -22,6 +23,10 @@ enum AppLayout {
         _ => false,
       };
 
+  /// Keeps native desktop navigation at any width.
+  ///
+  /// On mobile and web, [width] selects a single or split workspace at
+  /// [mobileExpandedWidth] logical pixels.
   static AppLayout resolve(
     TargetPlatform platform, {
     required bool web,

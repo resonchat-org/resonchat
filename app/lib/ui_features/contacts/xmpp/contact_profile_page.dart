@@ -15,14 +15,13 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:moxxmpp/moxxmpp.dart' show JID;
+import 'package:moxxmpp/moxxmpp.dart' show JID, formatOffset;
 
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
-import 'package:resonchat/protocols/xmpp/roster/entity_time.dart';
 import 'package:resonchat/protocols/xmpp/roster/vcard.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
@@ -31,6 +30,7 @@ import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/contacts/last_seen.dart';
+import 'package:resonchat/ui_features/contacts/xmpp/contact_note_tile.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/subscription.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/expressive.dart';
@@ -43,16 +43,10 @@ final contactVCardProvider = FutureProvider.autoDispose.family<VCard?, String>((
   ref,
   chatJid,
 ) async {
+  ref.watch(accountSessionProvider(ChatRef.tryParse(chatJid)!.accountId));
   final resolved = resolveChatKey(chatJid);
   return resolved.session.xmpp.fetchVCard(JID.fromString(resolved.jid));
 });
-
-final contactStatusMessageProvider = FutureProvider.autoDispose
-    .family<String?, String>((ref, chatJid) async {
-      final resolved = resolveChatKey(chatJid);
-      final xmpp = resolved.session.xmpp;
-      return xmpp.fetchVCardNote(JID.fromString(resolved.jid));
-    });
 
 class XmppContactProfilePage extends ConsumerWidget {
   const XmppContactProfilePage({super.key, required this.chatJid});
@@ -70,13 +64,29 @@ class XmppContactProfilePage extends ConsumerWidget {
     final chat = ref.watch(chatProvider(chatJid)).value;
     final contact = ref.watch(contactStateProvider(chatJid)).value;
     final presence = ref.watch(contactPresenceProvider(chatJid)).value;
-    final connected = xmpp.state == ConnectionStatus.connected;
+    final accountId = resolved.session.account.id;
+    final connected = ref.watch(
+      accountHubProvider.select(
+        (hub) => hub.session(accountId)?.status == ConnectionStatus.connected,
+      ),
+    );
     final seen = lastSeenLine(l10n, presence?.idleSince);
-    final vcard = ref.watch(contactVCardProvider(chatJid)).value;
+    final blocked = ref.watch(isBlockedProvider(chatJid));
+    final vcard = blocked || !connected
+        ? null
+        : ref.watch(contactVCardProvider(chatJid)).value;
+    final groups = sanitiseVCardLine(contact?.groups, maxLength: 400);
+    final resources = !connected || blocked
+        ? <String>[]
+        : xmpp.presence
+              .resources(peer)
+              .map((full) => sanitiseVCardLine(full.substring(peer.length + 1)))
+              .whereType<String>()
+              .toList();
     final liveStatus = presence?.status?.trim();
     final statusMessage = (liveStatus != null && liveStatus.isNotEmpty)
         ? liveStatus
-        : ref.watch(contactStatusMessageProvider(chatJid)).value;
+        : vcard?.status;
 
     final shown = conversationDisplayName(
       storedLocalNickname: chat?.localNickname,
@@ -208,6 +218,20 @@ class XmppContactProfilePage extends ConsumerWidget {
                   isRoom: false,
                 ),
 
+                if (connected && xmpp.annotations != null)
+                  ContactNoteTile(xmpp.annotations!, peer),
+                if (groups != null)
+                  ListTile(
+                    leading: const Icon(Icons.folder_outlined),
+                    title: Text(l10n.contactGroups),
+                    subtitle: SelectableText(groups),
+                  ),
+                if (resources.isNotEmpty)
+                  ListTile(
+                    leading: const Icon(Icons.devices_outlined),
+                    title: Text(l10n.contactResources),
+                    subtitle: SelectableText(resources.join('\n')),
+                  ),
                 ListTile(
                   leading: const Icon(Icons.circle_outlined),
                   title: Text(presenceLabel(l10n, presence?.show)),
@@ -282,7 +306,6 @@ class XmppContactProfilePage extends ConsumerWidget {
           if (chat?.isGroup != true) ...[
             Builder(
               builder: (context) {
-                final blocked = ref.watch(isBlockedProvider(chatJid));
                 return ListTile(
                   leading: Icon(
                     blocked ? Icons.lock_open : Icons.block,
@@ -377,31 +400,33 @@ class _VCardDetails extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final tg = context.appColors;
-    final rows = <({IconData icon, String value})>[];
+    final rows = <({IconData icon, String value, String? label})>[];
+    void add(IconData icon, String? value, [String? label]) {
+      if (value != null && value.isNotEmpty) {
+        rows.add((icon: icon, value: value, label: label));
+      }
+    }
+
+    final full = card.formattedName ?? card.structuredName?.formatted;
+    add(Icons.person_outline, full, l10n.contactFullName);
+    if (card.nickname != full) {
+      add(Icons.badge_outlined, card.nickname, l10n.contactNickname);
+    }
+    if (card.note != card.status) {
+      add(Icons.info_outline, card.note, l10n.contactBiography);
+    }
+    add(Icons.schedule, card.timeZone, l10n.contactZone);
     final org = [
       if (card.organisation != null) card.organisation!,
       if (card.jobTitle != null) card.jobTitle!,
       if (card.role != null) card.role!,
     ].join(' · ');
-    if (org.trim().isNotEmpty) {
-      rows.add((icon: Icons.business_outlined, value: org));
-    }
-    if (card.email != null) {
-      rows.add((icon: Icons.alternate_email, value: card.email!));
-    }
-    if (card.phone != null) {
-      rows.add((icon: Icons.phone_outlined, value: card.phone!));
-    }
-    if (card.url != null) {
-      rows.add((icon: Icons.link, value: card.url!));
-    }
-    final address = card.address?.oneLine;
-    if (address != null && address.isNotEmpty) {
-      rows.add((icon: Icons.place_outlined, value: address));
-    }
-    if (card.birthday != null) {
-      rows.add((icon: Icons.cake_outlined, value: card.birthday!));
-    }
+    add(Icons.business_outlined, org);
+    add(Icons.alternate_email, card.email);
+    add(Icons.phone_outlined, card.phone);
+    add(Icons.link, card.url);
+    add(Icons.place_outlined, card.address?.oneLine);
+    add(Icons.cake_outlined, card.birthday);
     if (rows.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -411,6 +436,7 @@ class _VCardDetails extends StatelessWidget {
           ListTile(
             leading: Icon(row.icon, color: tg.textSecondary),
             title: Text(row.value),
+            subtitle: row.label == null ? null : Text(row.label!),
             trailing: Icon(
               Icons.copy_outlined,
               size: 16,

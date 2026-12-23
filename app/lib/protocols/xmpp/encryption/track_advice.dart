@@ -1,8 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Noticing that a contact's capabilities changed, without acting on it
-// (docs/10 §8).
+// Noticing that a contact's capabilities changed, without acting on it.
 //
 // The rule: **never change the setting.** A client's messages silently
 // switching between PO and OM for the same person looks like a bug, and the

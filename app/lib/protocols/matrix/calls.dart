@@ -35,6 +35,7 @@ bool transientRtcError(Object error) {
       (code != null && code >= 500);
 }
 
+/// Coordinates MatrixRTC room membership and LiveKit media for one account.
 class MatrixCalls extends AccountCalls {
   MatrixCalls(this.session) : super(session.account) {
     _subs.add(

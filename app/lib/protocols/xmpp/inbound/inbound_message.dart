@@ -3,10 +3,9 @@
 //
 // Decrypted inbound chat message DTO (wire/event mapping → domain).
 
-import 'package:moxxmpp/moxxmpp.dart' show JID;
+import 'package:moxxmpp/moxxmpp.dart' show JID, ThreadData;
 
 import 'package:resonchat/protocols/xmpp/chat/peertrans.dart';
-import 'package:resonchat/protocols/xmpp/chat/threads.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/inbound/forward_info.dart';
 import 'package:resonchat/protocols/xmpp/inbound/reaction_update.dart';

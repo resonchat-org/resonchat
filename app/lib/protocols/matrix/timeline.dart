@@ -116,6 +116,7 @@ List<mx.Event> previousMatrixVersions(
   return [source, ...previous];
 }
 
+/// Presents SDK events and paginated room history as conversation messages.
 class MatrixTimeline implements Timeline {
   MatrixTimeline(this.session, this.id);
   final MatrixSession session;

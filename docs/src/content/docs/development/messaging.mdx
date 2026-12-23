@@ -1,0 +1,107 @@
+---
+title: Messaging and protocols
+description: Trace local echoes, server history, room operations and voice or video sessions across XMPP and Matrix.
+sidebar:
+  order: 30
+---
+
+import Diagram from '../../../components/Diagram.astro';
+
+For a missing or duplicated message, start with the account, conversation
+and transaction identifier. A local echo is the message the client shows while
+the server processes a send.
+
+## Message lifecycle
+
+<Diagram
+  label="A queued message reaches its protocol adapter. The timeline reconciles its local echo with server events and updates the conversation."
+  chart={`sequenceDiagram
+    participant Client
+    participant Adapter
+    participant Server
+    Client->>Adapter: Send in one conversation
+    Adapter-->>Client: Local echo
+    Adapter->>Server: Protocol message
+    Server-->>Adapter: Event or delivery update
+    Adapter-->>Client: Reconcile timeline`}
+/>
+
+`AccountSession.messaging(id)` binds the send service to a conversation.
+The account outbox holds queued sends until the protocol owns a local echo.
+Preserve the transaction ID across a restart during that handoff. A queued
+notification, server acknowledgement and read receipt mark distinct stages.
+
+`Timeline` reads messages and pages older history. Compare the original send
+with a subsequent sync or archive result before inserting another row.
+Use the [implementation table](../../reference/code/#service-contracts)
+to switch between adapters.
+
+## XMPP
+
+- **Connection.** The app selects the socket and schedules reconnects.
+  `moxxmpp` handles stream management, stanza dispatch and IQ replies.
+  On resume, distinguish a retransmission from a new user send.
+- **Addressing.** Direct chats use bare JIDs. A group has a room JID, occupant
+  nicknames and, when available, member JIDs. Encrypted delivery needs the
+  actual recipient devices. A nickname alone cannot identify them.
+- **History.** Archive pages (MAM) and message carbons can deliver copies
+  of traffic already seen live. Preserve the original sender, delay and
+  message IDs. Replayed calls must not ring and archived messages must not
+  trigger a fresh automatic reply.
+- **Extensions.** Parse [peer translations](../../reference/protocols/peertrans/)
+  after recovering the inner stanza. Keep candidates until the parent arrives
+  and re-evaluate the displayed language after a correction or retraction.
+
+When diagnosing a login stall, check that the encryption callback only runs
+capability discovery for messages. Running it for PubSub IQs can recursively
+issue more IQs. If a classic bundle lookup returns nothing, inspect the node's
+items. Some clients publish under `current`.
+
+## Matrix
+
+The SDK handles authentication, sync and room events. `rooms.dart` shares
+subscriptions and display names between contacts and conversations. Direct
+chats use room IDs, so two rooms with the same user remain separate.
+
+| Operation | Where to look |
+| --- | --- |
+| Login succeeds but no rooms appear | Session connection, first sync and `DriftMatrixStore` |
+| Echo appears twice | Transaction ID and event ID reconciliation in messaging and timeline |
+| A room action is missing | Current membership, power levels and `permissions.dart` |
+| An encrypted event is unreadable | Device verification and [room keys](../encryption/#matrix-room-keys) |
+| A room appears under the wrong Space | Parent and child relations in `spaces.dart` |
+
+Membership, directory visibility and permission to join are independent.
+A listed room can still require approval. Handle the server rejecting a state
+change even when the controls were available locally.
+
+## Calls
+
+The account call service implements signaling. A shared controller coordinates
+audio devices and prevents overlapping calls across accounts. Disabling calls
+ends active media and prevents call discovery and setup. Voice messages have
+a separate lifecycle.
+
+### XMPP voice
+
+Direct calls use Jingle Message Initiation and Jingle through `moxxmpp`.
+Check invitation freshness and sender eligibility before ringing. For an ICE
+restart, refresh relay configuration and exchange credentials in `transport-info`.
+An OMEMO device binding from the invitation identifies a device. Manual
+fingerprint verification remains a separate trust decision.
+
+### MatrixRTC
+
+The room needs permission to send `org.matrix.msc3401.call.member` state.
+Resolve LiveKit through MSC4143 transports or the homeserver's well-known
+configuration. Only send OpenID credentials to an HTTPS service declared by
+the local homeserver. Check discovery on both sides when a participant cannot join.
+
+LiveKit forwards media through an SFU. The client distributes frame encryption
+keys to eligible devices via encrypted Matrix device messages and rotates its
+sending key when a device leaves. Leaving a group call keeps the other
+participants connected. Legacy Matrix calling is unsupported.
+
+In relay-only mode a missing TURN service must fail the call. Check relay
+credentials and reachability separately from the application's HTTP proxy.
+See [call regression checks](../testing/#calls-and-media).

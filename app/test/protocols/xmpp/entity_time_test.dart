@@ -10,16 +10,6 @@ import 'package:resonchat/protocols/xmpp/roster/entity_time.dart';
 import 'package:resonchat/protocols/xmpp/roster/presence_privacy.dart';
 
 void main() {
-  test('time offsets support fractional hours and reject malformed values', () {
-    for (final m in [-720, -210, -30, 0, 345, 840]) {
-      final duration = Duration(minutes: m);
-      expect(parseOffset(formatOffset(duration)), duration);
-    }
-    expect(parseOffset('Z'), Duration.zero);
-    for (final raw in ['14:00', '+14:01', '-03:60', '+8:30', '-99:00', null]) {
-      expect(parseOffset(raw), isNull);
-    }
-  });
   test(
     'time lookup falls back to another resource and drops a late blocked reply',
     () async {

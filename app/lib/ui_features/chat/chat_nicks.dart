@@ -32,7 +32,7 @@ List<String> highlightNicksFor({
   return names.toList();
 }
 
-/// Stable tint for a nick in group transcripts (docs/05).
+/// Stable tint for a nick in group transcripts.
 Color nickColor(String nick) {
   final hue = (nick.hashCode & 0x7fffffff) % 360;
   return HSLColor.fromAHSL(1, hue.toDouble(), 0.55, 0.42).toColor();

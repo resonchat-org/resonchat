@@ -1,7 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Database-at-rest protection (docs/04 §4, docs/06 M5).
+// Database-at-rest protection.
 //
 // The acceptance criterion is concrete: a rooted device that copies the
 // database file away must not be able to read message bodies with `strings`
@@ -163,7 +163,7 @@ void main() {
     // The bug this pins down: the open path used to catch *any* probe failure
     // and fall back to opening the file unkeyed. A file that is not encrypted
     // would then keep working, silently, while the app went on telling the user
-    // (docs/04 §4, docs/08 Q5) that message history is encrypted at rest.
+    // that message history is encrypted at rest.
     // Refusing is the only honest outcome — the alternative is a database that
     // quietly is not the one we claim.
     final file = File('${dir.path}/downgrade.sqlite3');

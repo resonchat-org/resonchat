@@ -126,7 +126,13 @@ class _ChatPageState extends ConsumerState<ChatPage>
   Timer? _noticeTimer;
 
   final _input = TextEditingController();
-  final _scroll = ScrollController();
+  late final _scroll = TranscriptScrollController(
+    onManualScroll: () {
+      _didInitialScroll = true;
+      _followNewest = false;
+    },
+    onOlder: () => unawaited(_maybeLoadOlder()),
+  );
   final _focus = FocusNode();
   var _stickersOpen = false;
   Stream<List<SavedSticker>>? _stickers;
@@ -144,11 +150,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
   /// track resolves, so the old "scroll after the next frame" ran before the
   /// bubble existed and stopped at the previous bottom.
   bool _followNewest = false;
-
-  /// Invalidates an in-flight follow animation when the user takes over or a
-  /// newer follow starts. Each follow bumps this and its animation/retry loop
-  /// exits as soon as the number no longer matches.
-  int _followGeneration = 0;
 
   /// Newest row already marked read while this page is open. A scroll tick or
   /// a rebuild must not write the same marker again; the id changes only when
@@ -169,16 +170,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
   /// RSM `<first/>` from the last older-page, when that page added no row.
   String? _olderCursor;
 
-  /// Previous scroll offset, so a fling toward the latest messages does not
-  /// fetch history.
-  double _lastScrollOffset = 0;
-
-  /// Unread count for this conversation, or null while it is being read.
-  ///
-  /// Watched here rather than only in the chat list because the jump-to-unread
-  /// button has to know about it, and the chat page is not rebuilt by the list.
-  int? get _unreadCountHere =>
-      ref.watch(conversationProvider(widget.chatJid))?.unreadCount;
+  /// The same ordered rows used by the list, including thread filtering.
+  List<TranscriptRow> _rows = const [];
 
   /// Key on the unread divider, so the jump button can scroll to exactly it.
   ///
@@ -202,76 +195,19 @@ class _ChatPageState extends ConsumerState<ChatPage>
   bool get _showCallHistory =>
       !_lockThread && (!_ui.isGroup || _vm.xmpp == null);
 
-  List<TranscriptRow> _transcriptRows(List<ChatMessage> list) {
-    return buildTranscriptRows(
-      list,
-      activities: _showRoomActivity
-          ? ref.read(roomActivityProvider(widget.chatJid)).value ?? const []
-          : const [],
-      history: !_showCallHistory
-          ? const []
-          : ref.read(callHistoryProvider(widget.chatJid)).value ?? const [],
-      readAt: ref.read(conversationProvider(widget.chatJid))?.lastReadAt,
-      unreadCount: _unreadCountHere ?? 0,
-      loadingOlder: _loadingOlder,
-    );
-  }
-
-  /// Shared path for reply / search / unread / forward focus jumps.
-  void _scrollToKeyedRow({
-    required GlobalKey key,
-    required int? rowIndex,
-    required int rowCount,
-    bool animate = true,
-    VoidCallback? onDone,
-  }) {
-    if (rowIndex == null || rowCount <= 0) {
-      onDone?.call();
-      return;
-    }
+  /// A null focus targets the first unread divider.
+  void _jumpToRow({String? focus, bool animate = true}) {
     scrollToRow(
       controller: _scroll,
-      key: key,
-      rowIndex: rowIndex,
-      rowCount: rowCount,
-      isMounted: () => mounted,
+      key: focus == null ? _unreadDividerKey : _focusMessageKey,
+      locate: () => (
+        index: focus == null
+            ? unreadDividerIndexIn(_rows)
+            : focusRowIndexIn(_rows, focus),
+        count: _rows.length,
+      ),
       animate: animate,
-      onDone: onDone,
-    );
-  }
-
-  void _jumpToUnread({bool animate = true, VoidCallback? onDone}) {
-    final list =
-        ref.read(messagesProvider(widget.chatJid)).value ??
-        const <ChatMessage>[];
-    final rows = _transcriptRows(list);
-    _scrollToKeyedRow(
-      key: _unreadDividerKey,
-      rowIndex: unreadDividerIndexIn(rows),
-      rowCount: rows.length,
-      animate: animate,
-      onDone: onDone,
-    );
-  }
-
-  void _jumpToFocusMessage({bool animate = true, VoidCallback? onDone}) {
-    final focus = _focusMessageAnchor;
-    if (focus == null || focus.isEmpty) {
-      onDone?.call();
-      return;
-    }
-    final list = ref.read(messagesProvider(widget.chatJid)).value;
-    if (list == null || list.isEmpty) {
-      onDone?.call();
-      return;
-    }
-    final rows = _transcriptRows(_visibleMessages(list));
-    _scrollToKeyedRow(
-      key: _focusMessageKey,
-      rowIndex: focusRowIndexIn(rows, focus),
-      rowCount: rows.length,
-      animate: animate,
-      onDone: onDone,
+      onDone: _markReadIfVisible,
     );
   }
 
@@ -371,13 +307,13 @@ class _ChatPageState extends ConsumerState<ChatPage>
     }
     final anchor = unreadAnchorOf(found);
     setState(() {
+      _didInitialScroll = true;
       _focusMessageAnchor = anchor;
       _replyHighlightAnchor = anchor;
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _jumpToFocusMessage(animate: animate);
-    });
+    // scrollToRow already waits for layout. Register the jump now so a
+    // gesture before that frame can cancel it.
+    _jumpToRow(focus: anchor, animate: animate);
     Future<void>.delayed(const Duration(milliseconds: 700), () {
       if (!mounted) return;
       if (_replyHighlightAnchor == anchor) {
@@ -599,11 +535,13 @@ class _ChatPageState extends ConsumerState<ChatPage>
     }
     final anchor = selection.focusMessageAnchor;
     if (anchor == null) return;
+    final isCurrent = _scroll.beginJump();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !identical(selection, widget.selection)) return;
+      if (!mounted || !isCurrent() || !identical(selection, widget.selection)) {
+        return;
+      }
       final found = _messageForFocus(anchor);
       if (found != null) {
-        _didInitialScroll = true;
         _focusAndScrollTo(found);
         return;
       }
@@ -741,28 +679,17 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   Future<void> _loadOlderExhausted() async {
     final exhausted = await _vm.timeline.olderHistoryExhausted();
-    if (!mounted) return;
-    setState(() => _olderExhausted = exhausted);
+    if (mounted && exhausted) _olderExhausted = true;
   }
 
   void _onScroll() {
     if (!_scroll.hasClients) return;
-    final position = _scroll.position;
-    // Reverse list: newest sits at minScrollExtent (pixels ≈ 0).
-    final distance = position.pixels - position.minScrollExtent;
-    final atBottom = distance < 80;
+    final atBottom = _scroll.nearLatest;
     if (atBottom != _atBottom) setState(() => _atBottom = atBottom);
     // Reaching the newest row is what "read" means while the chat is open.
     // Without this the unread badge and divider survived until the page was
     // left, so a reply the user was looking at still counted as unread.
     if (atBottom) _markReadIfVisible();
-
-    // Toward older increases pixels (away from min / latest).
-    final towardOlder = position.pixels > _lastScrollOffset + 0.5;
-    _lastScrollOffset = position.pixels;
-    // Oldest edge is maxScrollExtent under reverse.
-    final atOldest = position.pixels >= position.maxScrollExtent - 48;
-    if (atOldest && towardOlder) unawaited(_maybeLoadOlder());
   }
 
   void _stopTyping() {
@@ -814,13 +741,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
         _markingRead ||
         !_didInitialScroll ||
         _lockThread ||
-        !_scroll.hasClients ||
+        !_scroll.nearLatest ||
         WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
         !_routeVisible) {
       return;
     }
-    final position = _scroll.position;
-    if (position.pixels - position.minScrollExtent >= 80) return;
     if (!_atBottom) setState(() => _atBottom = true);
     final latest = _renderedLatest;
     if (latest == null) return;
@@ -842,192 +767,69 @@ class _ChatPageState extends ConsumerState<ChatPage>
     }
   }
 
-  /// A finger on the transcript wins over an auto-follow animation, otherwise
-  /// the two fight and the list feels stuck. Older-page loading still gets the
-  /// same notification through [ScrollUpdateNotification].
-  bool _onScrollNotification(ScrollNotification notification) {
-    if (notification is ScrollStartNotification &&
-        notification.dragDetails != null) {
-      _cancelFollow();
-    }
-    return _onOlderPull(notification);
-  }
-
-  /// A downward drag while already on the oldest row (visual top). Clamped
-  /// scrolling does not move [ScrollPosition.pixels], so the offset listener
-  /// never sees it. Under reverse, oldest is near [maxScrollExtent].
-  bool _onOlderPull(ScrollNotification notification) {
-    if (notification is! ScrollUpdateNotification) return false;
-    final metrics = notification.metrics;
-    if (metrics.pixels < metrics.maxScrollExtent - 48) {
-      return false;
-    }
-    final dy = notification.dragDetails?.delta.dy ?? 0;
-    if (dy > 0) unawaited(_maybeLoadOlder());
-    return false;
-  }
-
-  /// One page of older messages (Conversations `PAGE_SIZE`) when the user
-  /// has reached the top and the server still has some.
+  /// Fetches one page at the oldest edge. Scrolling away cancels positioning
+  /// only. Let the timeline persist the page and keep its pagination cursor.
+  /// Older rows grow the reverse list at max extent without moving the viewport.
   Future<void> _maybeLoadOlder() async {
     if (_loadingOlder || _olderExhausted || !mounted) return;
     final list = ref.read(messagesProvider(widget.chatJid)).value;
     if (list == null || list.isEmpty) return;
     final oldest = list.first;
-    final beforeMax = _scroll.hasClients
-        ? _scroll.position.maxScrollExtent
-        : 0.0;
-    final beforeOffset = _scroll.hasClients ? _scroll.offset : 0.0;
-    _loadingOlder = true;
-    setState(() {});
-    final result = await _vm.timeline.loadOlder(
-      end: oldest.timestamp,
-      beforeId: _olderCursor,
-    );
+    setState(() => _loadingOlder = true);
+    HistoryPage? result;
+    try {
+      result = await _vm.timeline.loadOlder(
+        end: oldest.timestamp,
+        beforeId: _olderCursor,
+      );
+    } catch (_) {
+      // A failed request must leave the next pull eligible to retry.
+    }
     if (!mounted) return;
-    // Storage of the page is asynchronous, so "did the list grow?" is not a
-    // reliable signal. Trust the archive: complete, or an empty page, means
-    // there is nothing older. A cursor that moved still lets the next pull
-    // ask for the page before this one.
-    if (result != null && result.first != null && result.first!.isNotEmpty) {
-      _olderCursor = result.first;
+    // Matrix can advance its sync cursor without adding a visible row.
+    // Each protocol determines completion independently of the page size.
+    final first = result?.first;
+    if (first != null && first.isNotEmpty) _olderCursor = first;
+    setState(() => _loadingOlder = false);
+    if (result?.complete == true) {
+      _olderExhausted = true;
+      unawaited(_vm.timeline.setOlderHistoryExhausted(true));
     }
-    final exhausted = result != null && (result.complete || result.count == 0);
-    setState(() {
-      _loadingOlder = false;
-      if (exhausted) _olderExhausted = true;
-    });
-    if (exhausted) unawaited(_vm.timeline.setOlderHistoryExhausted(true));
-    _keepScrollAnchor(beforeMax, beforeOffset);
   }
 
-  /// Older rows grow the reverse list at max extent. Shift the offset by that
-  /// growth so the message the user was reading stays put.
-  void _keepScrollAnchor(double beforeMax, double beforeOffset) {
-    var tries = 0;
-    void adjust() {
-      if (!mounted || !_scroll.hasClients) return;
-      final delta = _scroll.position.maxScrollExtent - beforeMax;
-      if (delta > 8) {
-        // At the latest end (≈ min), growth above should not drag us away.
-        if (beforeOffset <= _scroll.position.minScrollExtent + 80) {
-          _lastScrollOffset = _scroll.offset;
-          return;
-        }
-        final target = beforeOffset + delta;
-        _scroll.jumpTo(
-          target.clamp(
-            _scroll.position.minScrollExtent,
-            _scroll.position.maxScrollExtent,
-          ),
-        );
-        _lastScrollOffset = _scroll.offset;
-        return;
-      }
-      if (tries++ < 4) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => adjust());
-      }
-    }
-
-    WidgetsBinding.instance.addPostFrameCallback((_) => adjust());
-  }
-
-  /// Newest end (reverse list: [ScrollPosition.minScrollExtent]).
-  void _scrollToLatest({bool animate = true, VoidCallback? onDone}) {
-    final generation = ++_followGeneration;
+  void _followToBottom({bool animate = true}) {
     scrollToLatest(
       controller: _scroll,
-      isMounted: () => mounted && generation == _followGeneration,
       animate: animate,
-      onDone: () {
-        if (!mounted || generation != _followGeneration) return;
-        if (!_atBottom) setState(() => _atBottom = true);
-        _markReadIfVisible();
-        onDone?.call();
-      },
+      onDone: _markReadIfVisible,
     );
   }
 
-  void _followToBottom() => _scrollToLatest(animate: true);
-
-  /// Stops a follow that is still animating: the user's finger wins.
-  void _cancelFollow() {
-    _followGeneration++;
-    _followNewest = false;
-  }
-
-  /// Open: focus message → unread divider → already at latest (reverse list).
-  ///
-  /// Call only once per open (not from every [build]).
+  /// Scheduled only when the transcript has data. If the list detaches
+  /// before layout, its next build can schedule placement again.
   void _ensureInitialScroll() {
-    if (_didInitialScroll || _initialScrollScheduled) return;
+    if (_initialScrollScheduled) return;
     _initialScrollScheduled = true;
-    void place({required int attempt}) {
-      if (!mounted || _didInitialScroll) return;
-      if (!_scroll.hasClients) {
-        if (attempt < 48) {
-          WidgetsBinding.instance.addPostFrameCallback(
-            (_) => place(attempt: attempt + 1),
-          );
-        } else {
-          _didInitialScroll = true;
-        }
-        return;
-      }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initialScrollScheduled = false;
+      if (!mounted || _didInitialScroll || !_scroll.hasClients) return;
+      _didInitialScroll = true;
       final focus = _focusMessageAnchor;
       if (focus != null) {
-        final list = ref.read(messagesProvider(widget.chatJid)).value;
-        if (list == null) {
-          if (attempt < 48) {
-            WidgetsBinding.instance.addPostFrameCallback(
-              (_) => place(attempt: attempt + 1),
-            );
-          } else {
-            _didInitialScroll = true;
-          }
-          return;
-        }
         final found = _messageForFocus(focus);
-        if (found != null) {
-          final resolved = unreadAnchorOf(found);
-          if (resolved != _focusMessageAnchor) {
-            setState(() {
-              _focusMessageAnchor = resolved;
-              _replyHighlightAnchor = resolved;
-            });
-            WidgetsBinding.instance.addPostFrameCallback(
-              (_) => place(attempt: attempt + 1),
-            );
-            return;
-          }
-          _didInitialScroll = true;
-          if (_atBottom) setState(() => _atBottom = false);
-          _jumpToFocusMessage(animate: false);
-          return;
+        if (found == null) {
+          unawaited(_missingFocus(focus));
+        } else {
+          _focusAndScrollTo(found, animate: false);
         }
-        _didInitialScroll = true;
-        unawaited(_missingFocus(focus));
-        return;
-      }
-      _didInitialScroll = true;
-      final list =
-          ref.read(messagesProvider(widget.chatJid)).value ??
-          const <ChatMessage>[];
-      final rows = _transcriptRows(list);
-      if (unreadDividerIndexIn(rows) != null) {
-        if (_atBottom) setState(() => _atBottom = false);
-        _jumpToUnread(animate: false, onDone: _markReadIfVisible);
-        return;
-      }
-      // Reverse list opens at latest; only correct a stale non-zero offset.
-      if (_scroll.position.pixels - _scroll.position.minScrollExtent > 1) {
-        _scrollToLatest(animate: false);
+      } else if (unreadDividerIndexIn(_rows) != null) {
+        _jumpToRow(animate: false);
+      } else if (_scroll.position.extentBefore > 1) {
+        _followToBottom(animate: false);
       } else {
         _markReadIfVisible();
       }
-    }
-
-    WidgetsBinding.instance.addPostFrameCallback((_) => place(attempt: 0));
+    });
   }
 
   /// A late disk read must never overwrite input or follow a chat switch.
@@ -2436,21 +2238,16 @@ class _ChatPageState extends ConsumerState<ChatPage>
         _updateThreadFromLastMessage();
       }
     });
-    // Follow a row that appears after a send. Doing this from the provider
-    // rather than a one-shot post-frame callback is what makes the glide start
-    // *after* the bubble is laid out: the row is written only once the track
-    // has resolved, which can be several frames after the send starts.
+    // Only the outgoing row can consume a pending send. A concurrent
+    // incoming message or receipt must not trigger a jump.
     ref.listen(messagesProvider(widget.chatJid), (previous, next) {
-      final before = previous?.value;
-      final after = next.value;
-      if (before == null ||
-          after == null ||
-          before.isEmpty ||
-          after.isEmpty ||
-          after.last.id == before.last.id) {
+      if (!_followNewest) return;
+      final latest = next.value?.lastOrNull;
+      if (latest == null ||
+          latest.incoming ||
+          latest.id == previous?.value?.lastOrNull?.id) {
         return;
       }
-      if (!_followNewest && !_atBottom) return;
       _followNewest = false;
       _followToBottom();
     });
@@ -2722,6 +2519,14 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                 messages.when(
                                   data: (list) {
                                     final visible = _visibleMessages(list);
+                                    _rows = buildTranscriptRows(
+                                      visible,
+                                      history: history ?? const [],
+                                      activities: activities ?? const [],
+                                      readAt: chatRow?.lastReadAt,
+                                      unreadCount: chatRow?.unreadCount ?? 0,
+                                      loadingOlder: _loadingOlder,
+                                    );
                                     if (visible.isEmpty &&
                                         (activities == null ||
                                             activities.isEmpty) &&
@@ -2740,22 +2545,19 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                         child: Text(context.l10n.noMessagesYet),
                                       );
                                     }
-                                    if (!_didInitialScroll &&
-                                        !_initialScrollScheduled) {
+                                    if (!_didInitialScroll) {
                                       _ensureInitialScroll();
-                                    } else if (_didInitialScroll &&
-                                        !_lockThread &&
-                                        _routeVisible) {
+                                    } else if (!_lockThread && _routeVisible) {
                                       _scheduleReadCheck();
                                     }
                                     return NotificationListener<
                                       ScrollNotification
                                     >(
-                                      onNotification: _onScrollNotification,
+                                      onNotification:
+                                          _scroll.handleNotification,
                                       child: ChatMessageList(
                                         chatKey: widget.chatJid,
-                                        history: history ?? const [],
-                                        activities: activities ?? const [],
+                                        rows: _rows,
                                         messages: visible,
                                         quickReaction: _quickReactions.first,
                                         onSwipeReply: _startReply,
@@ -2780,8 +2582,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                             _stanzaTranslations(context),
                                         outgoingOriginals: _outgoingOriginals(),
                                         translatingIds: _translating,
-                                        readAt: chatRow?.lastReadAt,
-                                        unreadCount: _unreadCountHere ?? 0,
                                         unreadDividerKey: _unreadDividerKey,
                                         focusMessageAnchor: _focusMessageAnchor,
                                         focusMessageKey: _focusMessageKey,
@@ -2807,7 +2607,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                         ),
                                         peerName: title,
                                         selfNick: ui.mucNick,
-                                        loadingOlder: _loadingOlder,
                                       ),
                                     );
                                   },
@@ -2858,7 +2657,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                       );
                                     },
                                     child: !_selectionMode && !_atBottom
-                                        ? _scrollButton(tg)
+                                        ? _scrollButton(
+                                            tg,
+                                            chatRow?.unreadCount ?? 0,
+                                          )
                                         : const SizedBox.shrink(
                                             key: ValueKey(
                                               'scroll-button-hidden',
@@ -3095,9 +2897,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   /// The scroll button, which is one of two things depending on whether there is
   /// anything unread.
-  Widget _scrollButton(AppColors tg) {
+  Widget _scrollButton(AppColors tg, int unread) {
     final l10n = context.l10n;
-    final unread = _unreadCountHere ?? 0;
     final hasUnreadDivider =
         unread > 0 && _unreadDividerKey.currentContext != null;
     return FloatingActionButton.small(
@@ -3112,7 +2913,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       // without reading the icon.
       foregroundColor: hasUnreadDivider ? Colors.white : tg.accent,
       tooltip: hasUnreadDivider ? l10n.jumpToFirstUnread : l10n.scrollToLatest,
-      onPressed: hasUnreadDivider ? () => _jumpToUnread() : _followToBottom,
+      onPressed: hasUnreadDivider ? () => _jumpToRow() : _followToBottom,
       child: Icon(
         hasUnreadDivider
             ? Icons.keyboard_double_arrow_up

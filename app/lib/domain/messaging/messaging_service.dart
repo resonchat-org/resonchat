@@ -10,7 +10,7 @@ import 'package:resonchat/l10n/generated/app_localizations.dart';
 /// The message being replied to: its id, its text, and who wrote it.
 typedef ChatReplyTarget = ({String id, String body, String author});
 
-/// What [ChatViewModel.sendText] did.
+/// The local queue and protocol outcomes of [MessagingService.sendText].
 class ChatSendResult {
   const ChatSendResult({
     this.sent = false,
@@ -27,11 +27,11 @@ class ChatSendResult {
   /// True once the row is in the local DB (Conversations insert-first).
   ///
   /// The page clears the composer on [queued], even when the socket write
-  /// later fails — the bubble stays with [MessageSendStatus.sendFailed].
+  /// later fails — the bubble stays with `MessageSendStatus.sendFailed`.
   final bool queued;
 }
 
-/// What [ChatViewModel.sendAttachmentBytes] did.
+/// The upload and send outcomes of [MessagingService.sendAttachmentBytes].
 class ChatAttachResult {
   const ChatAttachResult({
     this.sent = false,
@@ -56,13 +56,21 @@ class ChatAttachResult {
   final bool uploadUnavailable;
 }
 
+/// Reports the number of bytes sent for the attachment identified by [id].
 typedef UploadProgress = void Function(String id, int sent, int total);
 
+/// Adapter-specific options for a conversation, such as XMPP send confirmation.
 abstract interface class SendOptions {}
 
-/// Bound to one conversation. The protocol decides how to address replies,
-/// reconcile local sends and report server-side failures.
+/// Sends messages and updates reactions and receipts for one conversation.
+///
+/// Each adapter addresses replies, reconciles local sends and reports failures.
 abstract interface class MessagingService {
+  /// Sends [text] with optional reply and thread context.
+  ///
+  /// Use [onQueued] to release the composer while the send finishes. Check
+  /// [ChatSendResult.queued] before clearing a draft. Neither signal confirms
+  /// delivery to the recipient.
   Future<ChatSendResult> sendText(
     String text, {
     required AppLocalizations l10n,
@@ -72,7 +80,14 @@ abstract interface class MessagingService {
     String threadParent = '',
   });
 
+  /// Checks whether this conversation currently has a route for file uploads.
   Future<bool> isUploadAvailable();
+
+  /// Uploads [bytes] as [fileName] and sends the attachment to this
+  /// conversation.
+  ///
+  /// The [progress] callback tracks the transfer. The final result also covers
+  /// failures while sending the uploaded reference.
   Future<ChatAttachResult> sendAttachmentBytes(
     List<int> bytes, {
     String threadId = '',
@@ -82,6 +97,7 @@ abstract interface class MessagingService {
     String? mimeOverride,
   });
 
+  /// Sends a saved sticker, uploading its content when required by the adapter.
   Future<ChatAttachResult> sendSticker(
     SavedSticker sticker, {
     String threadId = '',
@@ -92,8 +108,16 @@ abstract interface class MessagingService {
   Duration? get typingRefresh;
   Future<void> type(TypingState state);
   Future<List<ReactionGroup>> reactions(String targetId);
+
+  /// Adds or removes the local user’s [emoji] reaction to [targetId].
   Future<bool> toggleReaction(String targetId, String emoji);
+
+  /// Requests removal of [targetId] through the conversation’s protocol.
   Future<bool> retractMessage(String targetId);
+
+  /// Submits [body] as an edit of [targetId].
+  ///
+  /// Returns null on success or a reason suitable for the failure notice.
   Future<String?> submitCorrection(
     String targetId,
     String body, {

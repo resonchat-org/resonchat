@@ -324,6 +324,8 @@ void _openChatFromNotification(String chatKey) {
   openChat(nav.context, ref.key);
 }
 
+/// Builds the application shell and routes the initial account or notification
+/// target.
 class App extends ConsumerStatefulWidget {
   const App({
     super.key,

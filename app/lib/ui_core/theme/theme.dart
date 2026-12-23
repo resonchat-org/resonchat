@@ -1,7 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Design tokens following the Telegram-Android look (docs/05 §2).
+// Design tokens following the Telegram-Android look.
 //
 // Layout and interaction conventions are translated from Telegram for
 // Android (GPL-2.0-or-later); the colour values below are our own
@@ -44,8 +44,7 @@ TextStyle emojiTextStyle({double fontSize = 22, Color? color}) {
   );
 }
 
-/// Telegram-like palette exposed through [ThemeExtension] so widgets read
-/// colours from the theme instead of hard-coding them.
+/// Supplies shared color roles to widgets through [ThemeExtension].
 @immutable
 class AppColors extends ThemeExtension<AppColors> {
   const AppColors({

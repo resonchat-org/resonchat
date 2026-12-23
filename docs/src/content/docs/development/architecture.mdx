@@ -1,0 +1,80 @@
+---
+title: Architecture
+description: Follow account sessions, Riverpod state, storage and network routing across native and web builds.
+sidebar:
+  order: 20
+---
+
+import Diagram from '../../../components/Diagram.astro';
+
+ResonChat merges conversations for display. Each account owns its connection,
+protocol session and database. A useful first question when tracing a bug is
+which account owns the operation.
+
+<Diagram
+  label="Feature views read Riverpod state. The account hub manages independent XMPP and Matrix sessions, each with a separate database."
+  chart={`flowchart TD
+    UI[Feature views] --> State[Riverpod providers]
+    State --> Hub[Account hub]
+    Hub --> X[XMPP session]
+    Hub --> M[Matrix session]
+    X --> XD[Account database A]
+    M --> MD[Account database B]`}
+/>
+
+## Account lifetime
+
+1. The app opens the shared preferences database and loads network settings.
+   `AccountHub` restores enabled accounts and opens their stores.
+2. The selected `Protocol` creates an `AccountSession` for each account. Apply
+   sharing preferences before the first presence update or sync.
+3. Riverpod providers in `state/providers.dart` watch active sessions and combine
+   conversation lists, invitations and unread counts. A connection status
+   change should leave the subscriptions of other accounts intact.
+4. When disabling an account, detach its streams, dispose the session and close
+   its database. A delayed read from the old session must never repopulate the inbox.
+
+A protocol and user ID identify an account. An XMPP account uses a bare JID,
+while Matrix retains the full user ID. A conversation uses a separate pair,
+`ChatRef(accountId: ..., conversationId: ...)`. Keep both fields in routes,
+provider keys, drafts and notification targets. Two accounts can both join the
+same room. A room ID alone cannot select the right local history.
+
+## Boundaries
+
+`domain/` defines shared models and service contracts. The adapters in
+`protocols/xmpp/` and `protocols/matrix/` implement them. Keep room-specific
+permissions and addressing inside the adapter. Use a protocol-specific provider
+when only one network has the feature.
+
+The [code reference](../../reference/code/) maps contracts to classes.
+[Messaging and protocols](../messaging/) follows one send through these layers.
+
+## Persistence
+
+| Store | Scope | Examples |
+| --- | --- | --- |
+| `PrefsDatabase` | Application | Account list, proxy, locale and defaults |
+| `AppDatabase` | Local account | Conversations, outbox, device state and history |
+| `DriftMatrixStore` | Matrix SDK adapter | SDK state and events in that account's database |
+
+The Matrix adapter reads SDK events from the account store. Copying them into
+a second message table would introduce two competing histories.
+`persistence/database_connection.dart` selects the platform backend.
+Native builds use SQLCipher files. Browser builds use Drift's Wasm database
+with OPFS or IndexedDB. See [storage and migration](../encryption/#local-storage-and-migration)
+for protection and recovery boundaries.
+
+## Network routing
+
+On native platforms, `AppNetwork` opens XMPP TCP connections and provides the
+HTTP clients for Matrix sync, transfers, translation and link expansion.
+Clients must close their own resources. Updating the shared SOCKS5 configuration
+closes old HTTP pools. Matrix uses the new route on its next sync and XMPP
+reconnects enabled accounts. Let the owning service decide whether an interrupted
+operation can be retried.
+
+The browser controls HTTP and WebSocket routing. XMPP discovers a WebSocket
+endpoint through host-meta or accepts an explicit `wss://` host. Matrix needs
+a homeserver that accepts requests from the web origin.
+[Calls](../messaging/#calls) have their own media transport.

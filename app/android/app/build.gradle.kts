@@ -46,7 +46,7 @@ android {
 
         // Default: arm64-v8a (devices) + x86_64 (emulator). CD sets
         // RESONCHAT_ANDROID_ABIS=arm64-v8a|x86_64 for split APKs.
-        // 32-bit ABIs are dropped (docs/04 §2.3).
+        // 32-bit ABIs are dropped.
         ndk {
             abiFilters.clear()
             val fromEnv = System.getenv("RESONCHAT_ANDROID_ABIS")

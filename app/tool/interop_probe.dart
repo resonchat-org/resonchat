@@ -1,7 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Headless interop probe (M2 acceptance, docs/06).
+// Headless interop probe.
 //
 // Verifies, against a real server, the things a unit test cannot:
 //   1. SASL + resource binding on the live server

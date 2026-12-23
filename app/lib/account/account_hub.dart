@@ -54,6 +54,7 @@ class _ActiveAccount {
   }
 }
 
+/// Opens and closes account sessions, their subscriptions and their databases.
 class AccountHub extends ChangeNotifier {
   AccountHub({
     required List<Protocol> protocols,
@@ -83,11 +84,19 @@ class AccountHub extends ChangeNotifier {
   bool _disposed = false;
   int _sessionRevision = 0;
   int get sessionRevision => _sessionRevision;
+
+  /// Signals changes that require consumers to rebind account subscriptions.
   Stream<void> get sessionChanges => _sessionChanges.stream;
   Outbox outbox(String id) => _active[id]!.outbox;
+
+  /// Returns the database owned by the active session for [id].
+  ///
+  /// The hub closes it on disable. Callers must not close it themselves.
   AppDatabase database(String id) => _active[id]!.db;
   List<StoredAccount> get accounts => List.unmodifiable(_accounts);
   Iterable<AccountSession> get sessions => _active.values.map((s) => s.session);
+
+  /// Returns the active session for local account [id], or null while inactive.
   AccountSession? session(String id) => _active[id]?.session;
   AccountSession? get primarySession => sessions.firstOrNull;
   bool get hasAccounts => _accounts.isNotEmpty;
@@ -123,6 +132,8 @@ class AccountHub extends ChangeNotifier {
     });
   }
 
+  /// Applies the shared cache budget in MiB across enabled and disabled
+  /// accounts.
   Future<void> setCacheLimitMb(int limit) => _storeLock.synchronized(() async {
     RangeError.checkValueInInterval(limit, 1, maxCacheLimitMb);
     _cacheLimitMb = limit;
@@ -177,6 +188,9 @@ class AccountHub extends ChangeNotifier {
     }
   }
 
+  /// Restores enabled accounts and opens their stores before network startup.
+  ///
+  /// Logs failures per account so an unavailable store cannot block the others.
   Future<void> openSessions() => _storeLock.synchronized(() async {
     final loaded = await _store.loadAll();
     if (_store.lastLoadError != null && _accounts.isNotEmpty) return;
@@ -261,6 +275,10 @@ class AccountHub extends ChangeNotifier {
     }
   }
 
+  /// Starts each protocol and requests connections for its open sessions.
+  ///
+  /// Completion signals that the requests were issued. Observe each session’s
+  /// [AccountSession.status] for the connection outcome.
   Future<void> connectAll() async {
     for (final p in _protocols.values) {
       try {
@@ -276,11 +294,18 @@ class AccountHub extends ChangeNotifier {
     _syncAndroidKeepAlive();
   }
 
+  /// Restores local sessions before scheduling their network connections.
   Future<void> start() async {
     await openSessions();
     await connectAll();
   }
 
+  /// Connects with [config] and saves the account only after a successful
+  /// login.
+  ///
+  /// Reuses the local ID for the same protocol and user. A rejected login
+  /// returns false and restores any previous session configuration. Throws
+  /// [StateError] if the stored account list cannot be read.
   Future<bool> addAndConnect(AccountConfig config) =>
       _storeLock.synchronized(() async {
         final stored = await _store.loadAll();
@@ -329,6 +354,10 @@ class AccountHub extends ChangeNotifier {
         ?.updateAccount(_accounts.firstWhere((a) => a.id == account.id));
   }
 
+  /// Persists profile changes without changing identity or enabled state.
+  ///
+  /// Use [setEnabled] when the change also requires opening or closing a
+  /// session.
   Future<void> updateAccount(StoredAccount account) =>
       _storeLock.synchronized(() async {
         final current = _accounts.firstWhere((a) => a.id == account.id);
@@ -340,8 +369,10 @@ class AccountHub extends ChangeNotifier {
         _changed();
       });
 
-  /// Close caches and writers while migrating. A disabled account can be
-  /// exported directly from disk without ever starting a session.
+  /// Runs [action] with exclusive access to the account database.
+  ///
+  /// A disabled account stays offline. An enabled account reconnects even
+  /// after a failure, unless [leaveDisabled] accepts the successful result.
   Future<T> migrateOffline<T>(
     StoredAccount account,
     Future<T> Function(AppDatabase) action, {
@@ -380,6 +411,10 @@ class AccountHub extends ChangeNotifier {
     }
   });
 
+  /// Opens or closes the session for [id] while retaining its local history.
+  ///
+  /// Enabling schedules a connection after the account is saved. An unknown
+  /// [id] has no effect.
   Future<void> setEnabled(String id, bool enabled) =>
       _storeLock.synchronized(() async {
         final account = _accounts.where((a) => a.id == id).firstOrNull;
@@ -412,6 +447,9 @@ class AccountHub extends ChangeNotifier {
         }
       });
 
+  /// Saves [name] locally before publishing it to an active session.
+  ///
+  /// A failed publication leaves the local change in place.
   Future<bool> setDisplayName(String id, String name) async {
     final account = _accounts.where((a) => a.id == id).firstOrNull;
     if (account == null) return false;
@@ -419,6 +457,10 @@ class AccountHub extends ChangeNotifier {
     return await session(id)?.publishDisplayName(name.trim()) ?? true;
   }
 
+  /// Removes local credentials and closes the session, leaving history on disk.
+  ///
+  /// If [unregisterOnServer] is requested, a missing session or rejected server
+  /// operation returns false and leaves the local account intact.
   Future<bool> removeAccount(String id, {bool unregisterOnServer = false}) =>
       _storeLock.synchronized(() async {
         if (unregisterOnServer && !(await session(id)?.unregister() ?? false)) {
@@ -443,6 +485,11 @@ class AccountHub extends ChangeNotifier {
     }
   }
 
+  /// Merges enabled accounts after their first inbox snapshots arrive.
+  ///
+  /// Excludes sessions replaced during the wait. Pinned chats come first,
+  /// followed by most recent activity with a stable account and chat
+  /// tie-breaker.
   Future<List<AccountChat>> snapshotChats({bool archivedOnly = false}) async {
     final rows = <AccountChat>[];
     final seen = <ChatRef>{};
@@ -472,6 +519,8 @@ class AccountHub extends ChangeNotifier {
     return rows;
   }
 
+  /// Publishes the latest merged inbox when sessions or their chat lists
+  /// change.
   Stream<List<AccountChat>> watchMergedChats({bool archivedOnly = false}) =>
       watchSnapshots(() => snapshotChats(archivedOnly: archivedOnly), [
         _chatsTick.stream,

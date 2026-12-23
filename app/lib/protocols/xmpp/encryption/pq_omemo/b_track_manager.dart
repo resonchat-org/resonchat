@@ -64,6 +64,8 @@ typedef PqKeyTransportSender = Future<void> Function(
   Omemo2EncryptedMessage message,
 );
 
+/// Coordinates PQ-OMEMO device discovery, session setup and trust for one XMPP
+/// account.
 class BTrackManager {
   BTrackManager({
     required this.tracks,

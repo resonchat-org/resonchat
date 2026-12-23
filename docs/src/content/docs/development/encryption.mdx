@@ -1,0 +1,101 @@
+---
+title: Encryption
+description: Trace encryption selection, device trust, Matrix room keys and the boundaries between storage, migration and recovery.
+sidebar:
+  order: 40
+---
+
+import Diagram from '../../../components/Diagram.astro';
+
+For one message, distinguish the requested protection, the devices available
+at send time and the protection recorded on the resulting event. The chat
+header describes future sends. `MessageSecurity` describes a specific message.
+
+## XMPP send decisions
+
+A conversation override takes precedence over the global preference.
+`resolveTrack` checks that choice against a capability snapshot and keeps
+the requested value even when sending is blocked.
+
+<Diagram
+  label="An encrypted send requires a reliable device list, compatible devices and trusted sessions. A failed check stops the send."
+  chart={`flowchart TD
+    A[Encrypted send] --> B{Reliable device list?}
+    B -->|No| C[Retry discovery]
+    B -->|Yes| D{Compatible devices?}
+    D -->|No| E[Report unavailable mode]
+    D -->|Yes| F[Check sessions and trust]
+    F -->|Pending| G[Ask for a decision]
+    F -->|Ready| H[Encrypt and send]`}
+/>
+
+| Resolver result | Interpretation |
+| --- | --- |
+| `unknownPeers` | Discovery is missing or the selected list could not be read. |
+| `unreachableDevices` | The classic device list has no reachable target. |
+| `standardUnavailable` | Classic OMEMO cannot cover the requested recipients. |
+| `pqUnavailable` | A reliable PQ device list is empty. |
+
+An alternative in a dialog requires a user decision. Plaintext bypasses device
+discovery and has its own acknowledgement. Capability changes can refresh a
+banner without changing any preference.
+
+### Devices and trust
+
+Classic OMEMO uses `moxxmpp` and `omemo_dart`. ResonChat integrates
+[PQ-OMEMO2 by monocles](https://codeberg.org/monocles/monocles_chat)
+through `BTrackManager` and the `omemo_pq` bindings.
+Device numbers can coincide across the two lists.
+Keep identity keys, fingerprints and sessions separate.
+
+1. `CapabilityService.pqSnapshotFor` caches reliable lists for five minutes.
+   A device update invalidates the cache. Late results from an older generation
+   cannot replace a newer snapshot.
+2. Resolve recipients to distinct bare JIDs. In a group, inspect each member's
+   device list separately from the room address. Handle the sender's other
+   devices separately.
+3. Register devices and fetch bundles with bounded concurrency for missing
+   sessions. An advertised device alone is insufficient to send.
+4. An undecided active device blocks sending. Exclude untrusted devices and
+   report `noTrustedDevice` if no trusted target remains.
+
+On receive, inspect the encrypted element and EME namespace. Unsupported
+encryption and plaintext have different display states. An archive replay
+that fails decryption must not initiate live session repair. See the
+[PQ-OMEMO2 wire profile](../../reference/protocols/pq-omemo/).
+
+## Matrix room keys
+
+Matrix room state controls encryption. The SDK and vodozemac manage device
+sessions and Megolm room keys. The adapter checks readiness before sending
+and reads each event's own security state. Preserve that state when displaying
+older messages after encryption is enabled.
+
+If sync succeeds but decryption fails, identify the affected room and device,
+check verification and look for the missing inbound session in the backup.
+[Device verification and key recovery](../../getting-started/user-guide/#recover-matrix-history)
+serve different purposes. Resetting recovery replaces existing backup state.
+
+## Local storage and migration
+
+Native databases use SQLCipher and passwords held by `FlutterSecureStorage`.
+Opening a database checks the cipher and reads the schema. A failed key read
+must stop the open operation. Browser storage has a different protection model.
+Clearing site data removes the local database.
+
+`AccountHub.migrateOffline` closes writers while `MigrationInput` processes
+one account. Native files include format, app and schema versions. Import
+checks the protocol and user ID before merging. The stream reader authenticates
+each chunk and requires a final empty chunk with no trailing bytes.
+A failed import rolls back database changes and removes newly written files.
+
+| Import | What to check |
+| --- | --- |
+| `.resonbackup` | Matching versions and account, file password and optional identity or attachments |
+| Conversations or monocles `.ceb` | Versions 2–5, matching embedded attachments and the v5 recovery key when applicable |
+| FluffyChat `.fluffybackup` | Same account and homeserver with a valid session token |
+| Megolm key export | Correct Matrix account and original file password |
+
+Identity exports contain private state and can replace the target session.
+After a successful identity export the source account stays disabled to avoid
+using the same identity on two devices. See [moving accounts](../../getting-started/user-guide/#move-an-account).

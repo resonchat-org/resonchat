@@ -17,6 +17,75 @@ import 'package:flutter/widgets.dart';
 
 import 'package:resonchat/ui_core/theme/motion.dart';
 
+/// Coordinates automatic jumps and user input on the reversed transcript.
+class TranscriptScrollController extends ScrollController {
+  TranscriptScrollController({
+    required this.onManualScroll,
+    required this.onOlder,
+  });
+
+  final VoidCallback onManualScroll;
+  final VoidCallback onOlder;
+  int _generation = 0;
+
+  bool get _hasLayout => hasClients && position.hasContentDimensions;
+
+  /// The read marker and the jump button use the same distance threshold.
+  bool get nearLatest => _hasLayout && position.extentBefore < 80;
+
+  /// A new target, user gesture or disposal invalidates all pending frames.
+  bool Function() beginJump() {
+    final generation = ++_generation;
+    return () => generation == _generation;
+  }
+
+  /// Only user-driven motion can request history. A jump to the unread
+  /// divider can hit the oldest edge while estimating a variable-height row.
+  bool handleNotification(ScrollNotification notification) {
+    if (notification.depth != 0 || !hasClients) return false;
+    if ((notification is ScrollStartNotification &&
+            notification.dragDetails != null) ||
+        (notification is UserScrollNotification &&
+            notification.direction != ScrollDirection.idle)) {
+      _generation++;
+      onManualScroll();
+    }
+    final metrics = notification.metrics;
+    if (metrics.pixels < metrics.maxScrollExtent - 48) return false;
+    final movingOlder =
+        notification is ScrollUpdateNotification &&
+        (notification.scrollDelta ?? 0) > 0 &&
+        position.userScrollDirection == ScrollDirection.reverse;
+    final pullingAtEdge =
+        notification is OverscrollNotification &&
+        notification.dragDetails != null &&
+        notification.overscroll > 0;
+    if (movingOlder || pullingAtEdge) onOlder();
+    return false;
+  }
+
+  @override
+  void detach(ScrollPosition position) {
+    // A replacement transcript must not inherit the old viewport's jumps.
+    _generation++;
+    super.detach(position);
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    super.dispose();
+  }
+}
+
+/// A request made from a post-frame callback needs a new frame even when
+/// no further timeline updates arrive.
+void _afterLayout(VoidCallback callback) {
+  final scheduler = SchedulerBinding.instance;
+  scheduler.addPostFrameCallback((_) => callback());
+  scheduler.ensureVisualUpdate();
+}
+
 /// Scrolls the least amount so [key] is fully visible.
 ///
 /// Uses leading/trailing [RenderAbstractViewport.getOffsetToReveal] rather
@@ -88,133 +157,68 @@ double _estimatedRowOffset({
   return (max - (max - min) * fraction).clamp(min, max);
 }
 
-/// Jumps toward [rowIndex], then brings [key] into view once it mounts.
-///
-/// [rowIndex] / [rowCount] are in ascending transcript space (same as
-/// [buildTranscriptRows]). Re-estimates each frame while the key is missing.
+/// Finds the target in the current layout on each pass. History, activity
+/// rows and unread markers can all change while a target is off screen.
 void scrollToRow({
-  required ScrollController controller,
+  required TranscriptScrollController controller,
   required GlobalKey key,
-  required int rowIndex,
-  required int rowCount,
-  required bool Function() isMounted,
+  required ({int? index, int count}) Function() locate,
   bool animate = true,
   int maxAttempts = 32,
   VoidCallback? onDone,
 }) {
-  void done() {
-    onDone?.call();
-  }
-
-  void refine({required int attempt, required bool allowAnimate}) {
-    if (!isMounted()) return;
-    if (bringKeyedIntoView(controller, key, animate: allowAnimate && animate)) {
-      done();
-      return;
-    }
-    if (attempt >= maxAttempts) {
-      done();
-      return;
-    }
-    if (controller.hasClients && rowCount > 0) {
-      final next = _estimatedRowOffset(
-        controller: controller,
-        rowIndex: rowIndex,
-        rowCount: rowCount,
-      );
-      if ((controller.position.pixels - next).abs() > 0.5) {
-        controller.jumpTo(next);
-      }
-    }
-    SchedulerBinding.instance.addPostFrameCallback(
-      (_) => refine(attempt: attempt + 1, allowAnimate: false),
-    );
-  }
-
-  void start({required int wait}) {
-    if (!isMounted()) return;
-    if (!controller.hasClients) {
-      if (wait >= maxAttempts) {
-        done();
-        return;
-      }
-      SchedulerBinding.instance.addPostFrameCallback(
-        (_) => start(wait: wait + 1),
-      );
-      return;
-    }
-    if (bringKeyedIntoView(controller, key, animate: animate)) {
-      done();
-      return;
-    }
-    controller.jumpTo(
-      _estimatedRowOffset(
-        controller: controller,
-        rowIndex: rowIndex,
-        rowCount: rowCount,
-      ),
-    );
-    SchedulerBinding.instance.addPostFrameCallback(
-      (_) => refine(attempt: 0, allowAnimate: animate),
-    );
-  }
-
-  SchedulerBinding.instance.addPostFrameCallback((_) => start(wait: 0));
-}
-
-/// Scrolls to the newest end ([ScrollPosition.minScrollExtent] for reverse).
-///
-/// Long distances snap; a short glide only when already near the latest end
-/// (send / FAB). A couple of settle frames cover a just-inserted bubble.
-void scrollToLatest({
-  required ScrollController controller,
-  required bool Function() isMounted,
-  bool animate = true,
-  int maxPasses = 8,
-  VoidCallback? onDone,
-}) {
-  var animated = false;
-
-  void settle(int pass) {
-    if (!isMounted() || !controller.hasClients) {
-      if (isMounted() && pass < maxPasses) {
-        SchedulerBinding.instance.addPostFrameCallback((_) => settle(pass + 1));
-      } else {
-        onDone?.call();
-      }
-      return;
-    }
-    final position = controller.position;
-    final target = position.minScrollExtent;
-    final remaining = position.pixels - target;
-
-    if (remaining <= 0.5 || pass >= maxPasses) {
-      if (remaining > 0.5) position.jumpTo(target);
+  final isCurrent = controller.beginJump();
+  void place(int attempt) {
+    if (!isCurrent() || !controller._hasLayout) return;
+    final (:index, :count) = locate();
+    if (index == null ||
+        count == 0 ||
+        bringKeyedIntoView(controller, key, animate: animate && attempt <= 1)) {
       onDone?.call();
       return;
     }
-
-    final canAnimate =
-        animate && !animated && remaining <= _shortAnimatePx(position);
-    if (canAnimate) {
-      animated = true;
-      final duration = Duration(
-        milliseconds: (160 + remaining * 0.2).clamp(160, 280).round(),
-      );
-      controller
-          .animateTo(target, duration: duration, curve: kMotionBaseCurve)
-          .then((_) {
-            if (!isMounted() || !controller.hasClients) return;
-            SchedulerBinding.instance.addPostFrameCallback(
-              (_) => settle(pass + 1),
-            );
-          });
+    final next = _estimatedRowOffset(
+      controller: controller,
+      rowIndex: index,
+      rowCount: count,
+    );
+    // Do not leave an unchanged estimate queued for an unrelated rebuild.
+    if (attempt >= maxAttempts || (controller.offset - next).abs() <= 0.5) {
+      onDone?.call();
       return;
     }
-
-    position.jumpTo(target);
-    SchedulerBinding.instance.addPostFrameCallback((_) => settle(pass + 1));
+    controller.jumpTo(next);
+    _afterLayout(() => place(attempt + 1));
   }
 
-  SchedulerBinding.instance.addPostFrameCallback((_) => settle(0));
+  _afterLayout(() => place(0));
+}
+
+/// The newest end of a reverse list stays at the minimum extent as rows
+/// arrive. A single move after layout is sufficient, including after sends.
+void scrollToLatest({
+  required TranscriptScrollController controller,
+  bool animate = true,
+  VoidCallback? onDone,
+}) {
+  final isCurrent = controller.beginJump();
+  _afterLayout(() async {
+    if (!isCurrent() || !controller._hasLayout) return;
+    final position = controller.position;
+    final distance = position.extentBefore;
+    if (distance > 0.5) {
+      if (animate && distance <= _shortAnimatePx(position)) {
+        await position.animateTo(
+          position.minScrollExtent,
+          duration: Duration(
+            milliseconds: (160 + distance * 0.2).clamp(160, 280).round(),
+          ),
+          curve: kMotionBaseCurve,
+        );
+      } else {
+        position.jumpTo(position.minScrollExtent);
+      }
+    }
+    if (isCurrent()) onDone?.call();
+  });
 }

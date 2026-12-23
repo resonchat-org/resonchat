@@ -1,0 +1,95 @@
+---
+title: User interface
+description: Build account-aware views with shared layout, navigation, theme, typography and localization conventions.
+sidebar:
+  order: 50
+---
+
+Shared application behavior lives in `app/lib/ui_core/`. Keep screens and
+widgets next to their feature in `ui_features/`. A settings control shared by
+both protocols belongs with the feature. A Matrix power-level editor belongs
+in its Matrix subdirectory.
+
+## State and navigation
+
+Use a view model for validation, async actions and subscriptions that share
+a lifetime. A small widget can consume a provider directly. `ChatViewModel`
+is scoped by `ChatRef.key`. Disposing the page releases chat-specific listeners.
+Keep selection, reply targets, draft text and typing updates scoped to that key.
+
+Use the shared navigation stack for notification links, back actions and room
+transitions. Keep protocol decisions in the [adapter](../messaging/). A message
+bubble reads its own security state even after the user changes sending mode.
+
+## Responsive layout
+
+`ui_core/layout/app_layout.dart` resolves layout before feature views render.
+
+| Target | Behavior |
+| --- | --- |
+| Native desktop | Desktop navigation and resizable workspace at every width |
+| Mobile or web below 840 dp | Single column and bottom navigation |
+| Mobile or web at 840 dp and above | Expanded layout with a rail and split view |
+
+The desktop list starts at 320 dp. Drag its divider to resize or double-click
+to reset. Narrow windows can temporarily constrain the list. Keep the user's
+chosen width for when space returns. The group member panel remembers explicit
+visibility and width per account and room until restart. Direct chats hide it.
+
+Align avatars, titles, secondary text and actions across the chat and contact
+lists. Reuse `ListSearchField` and `SearchScaffold`. A desktop context menu and
+its mobile equivalent should expose the same permitted actions. Return focus
+to the invoking control when a dialog closes.
+
+## Theme and text
+
+- Read color roles through `AppColors` and the active Material scheme.
+  `accent_theme.dart` handles platform colors and fixed accents. Check focus,
+  error and selected states on both dark and light surfaces.
+- Use `AppDimens` for shared geometry. Leave component-specific padding local.
+  Typical radii are 8 dp for controls, 12 dp for cards and menus, and 16 dp
+  for search fields, dialogs and bottom sheets.
+- `text_scale.dart` applies 85%, 100%, 115% or 130% through `MediaQuery`.
+  Allow list rows and chat headers to grow. Keep buttons reachable when text wraps.
+- Reuse the motion presets in `ui_core/theme/motion.dart`. Keep the currently
+  selected chat, draft and scroll anchor intact over layout transitions.
+
+## Composer and media
+
+Release the composer on a queued send and clear only the matching draft.
+A failed bubble must remain available for retry. Test the keyboard, emoji panel,
+reply preview and attachment picker together on a small screen.
+
+For voice recording, distinguish a confirmed muted input from an unknown
+probe result. Linux checks both the mute flag and zero volume. Missing probes
+must leave recording available. Check the recording backend and FFmpeg
+separately from GStreamer playback.
+
+## Localization
+
+Edit `app/lib/l10n/app_en.arb` and `app_zh.arb` together. Translate complete
+sentences and preserve placeholder names. Use sentence case in English.
+Use **Room** when the type is unknown, **Group chat** for a private group,
+**Channel** for a public channel and **Space** for Matrix hierarchy.
+Directory visibility, join policy and preview permissions are separate choices.
+
+```bash
+cd app
+flutter gen-l10n
+```
+
+## Branding
+
+The chat bubble contains a single sine wave. The source geometry in
+`scripts/generate_brand_assets.py` uses a 192-unit grid with a 12-unit
+stroke, rounded caps and no fill. The in-app mark follows the current accent.
+
+To regenerate the assets, initialize `vendor/materialyoucolor`, install
+`rsvg-convert` and Pillow, then run `python3 scripts/generate_brand_assets.py`
+at the repository root. Check the SVG, monochrome and maskable variants.
+Platform packaging uses `app/assets/icons/app_icon.png` for scaled icons
+and `app_icon.ico` for Windows. Keep the Apple asset catalogs under
+`app/assets/icons/`.
+
+Run the [layout regression checks](../testing/#interface-and-account-checks)
+when changing shared controls.

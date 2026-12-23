@@ -9,6 +9,7 @@ class ConversationVisibility {
 
   String? get openChatKey => _openChatKey;
 
+  /// Whether [key] is visible at its newest message while the app is in front.
   bool isReading(String key) => foreground && _atLatest && _openChatKey == key;
 
   void show(String key, {required bool atLatest}) {

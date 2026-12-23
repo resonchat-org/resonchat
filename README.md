@@ -13,7 +13,7 @@ English | [中文](README.zh.md)
 
 ResonChat is a Flutter chat client for **XMPP and Matrix**. Keep accounts on both networks online and follow direct and group conversations in one inbox. Each conversation uses its own account. ResonChat does not bridge the two networks.
 
-**Developer preview** builds may introduce incompatible changes to local data. The experimental PQ-OMEMO extension for XMPP has not been independently audited. Avoid using it for highly sensitive conversations.
+**Developer preview** builds may introduce incompatible changes to local data. The experimental [PQ-OMEMO2 extension by monocles](https://codeberg.org/monocles/monocles_chat) for XMPP has not been independently audited. Avoid using it for highly sensitive conversations.
 
 > [!CAUTION]
 > **Avoid signing in to XMPP servers with anti-spam filters such as conversations.im.** Some servers misclassify traffic from preview builds as spam and may ban your account.
@@ -69,11 +69,11 @@ Pre-send translation is off by default. If you choose an online engine, the tran
 
 ## Development
 
-Install the [platform prerequisites](README.dev.md#首次准备) and clone the repository with its submodules.
+Install the [platform prerequisites](docs/src/content/docs/development/index.mdx#prerequisites) and clone the repository with its submodules.
 
 ### Requirements
 
-- [Flutter](https://docs.flutter.dev/get-started/install) stable (Dart 3.13.4+, matching [`README.dev.md`](README.dev.md))
+- [Flutter](https://docs.flutter.dev/get-started/install) stable (Dart 3.13.4+, see [`app/pubspec.yaml`](app/pubspec.yaml))
 - Android: JDK 21 and the Android SDK (needed to run or package an APK)
 - Rust via rustup and `protoc`. For Android or Web, run `./scripts/setup_rust.sh --android all` or `./scripts/setup_rust.sh --web` respectively.
 
@@ -97,12 +97,10 @@ flutter run                   # with a device or emulator attached
 
 ## Further reading
 
-Most developer documentation is in Chinese.
-
-- [Development guide](README.dev.md) · Toolchains, testing, packaging and releases
-- [Architecture](docs/01-overview.md) · [Accounts, proxies and Matrix verification](docs/14-accounts.md) · [XMPP encryption choices](docs/10-track-selection.md)
-- [Design documents](docs/README.md) · [Known limitations](docs/08-risks-open-questions.md)
+- [Documentation](docs/README.md) · User guide, development and reference
+- [Architecture](docs/src/content/docs/development/architecture.mdx) · [Messaging](docs/src/content/docs/development/messaging.mdx) · [Encryption](docs/src/content/docs/development/encryption.mdx)
+- [Code reference](docs/src/content/docs/reference/code.mdx) · [Testing and releases](docs/src/content/docs/development/testing.mdx)
 
 ## License
 
-ResonChat’s own code is licensed under [AGPL-3.0-or-later](LICENSE). See the [submodule guide](vendor/README.md) and [third-party notices](docs/07-licensing-compliance.md) for dependency sources and licenses.
+ResonChat’s own code is licensed under [AGPL-3.0-or-later](LICENSE). See [dependency sources and third-party notices](docs/src/content/docs/reference/licensing.mdx#dependency-notices).

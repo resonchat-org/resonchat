@@ -13,7 +13,7 @@
 
 ResonChat 是用 Flutter 开发的多账号聊天客户端。你可以同时登录 **XMPP 和 Matrix**，在同一个聊天列表里处理私聊和群聊。每条消息都通过所属账号发送，两种网络之间没有自动转发。
 
-**开发者预览版**可能引入不兼容的本地数据变更。XMPP 的实验性 PQ-OMEMO 扩展尚未经过独立审计，请勿用于高度敏感的通信。
+**开发者预览版**可能引入不兼容的本地数据变更。[monocles](https://codeberg.org/monocles/monocles_chat) 设计的实验性 XMPP 扩展 PQ-OMEMO2 尚未经过独立审计，请勿用于高度敏感的通信。
 
 > [!CAUTION]
 > **请勿使用 conversations.im 等启用了反垃圾机制的 XMPP 服务器登录。** 部分服务器会将开发版的流量误判为垃圾消息，可能导致账号被封禁。
@@ -21,7 +21,7 @@ ResonChat 是用 Flutter 开发的多账号聊天客户端。你可以同时登�
 ## 特性
 
 - **聊天** · 搜索消息、保存草稿、回复、转发、查看消息串，发送图片、文件和语音。
-- **[语音和视频通话](docs/16-voice-calls.md)** · 支持 XMPP 私聊语音，以及 Matrix 私聊和群聊的语音、视频通话。在设置的隐私栏开启，默认关闭。WebRTC 可能绕过代理并暴露 IP。
+- **[语音和视频通话](docs/src/content/docs/getting-started/user-guide.mdx#make-a-call)** · 支持 XMPP 私聊语音，以及 Matrix 私聊和群聊的语音、视频通话。在设置的隐私栏开启，默认关闭。WebRTC 可能绕过代理并暴露 IP。
 - **联系人与群聊** · 在书签中查找群聊，集中处理邀请和验证请求，按协议管理成员与权限。
 - **XMPP** · 支持花名册、MUC 群聊、MAM 历史同步、兼容 Conversations 的经典 OMEMO，以及供兼容设备使用的 PQ-OMEMO。
 - **Matrix** · 支持加密房间、设备验证、密钥恢复、公开房间目录、加入申请和 Space 层级管理。
@@ -69,11 +69,11 @@ ResonChat 是用 Flutter 开发的多账号聊天客户端。你可以同时登�
 
 ## 开发
 
-首次构建请先安装[目标平台的依赖](README.dev.md#首次准备)，并在克隆时包含子模块。
+首次构建请先安装[目标平台的依赖](docs/src/content/docs/development/index.mdx#prerequisites)，并在克隆时包含子模块。
 
 ### 环境要求
 
-- [Flutter](https://docs.flutter.dev/get-started/install) stable（与 [`README.dev.md`](README.dev.md) 一致：Dart 3.13.4+）
+- [Flutter](https://docs.flutter.dev/get-started/install) stable（与 [`app/pubspec.yaml`](app/pubspec.yaml) 一致：Dart 3.13.4+）
 - Android 开发：JDK 21、Android SDK（运行/打包 APK 时需要）
 - Rust（rustup）和 `protoc`。Android 和 Web 构建前分别运行 `./scripts/setup_rust.sh --android all` 和 `./scripts/setup_rust.sh --web`。
 
@@ -98,9 +98,9 @@ flutter run                   # 连接设备或模拟器
 ## 进一步阅读
 
 - [开发指南](README.dev.md) · 工具链、测试、打包与发布
-- [架构总览](docs/01-overview.md) · [账号、代理与 Matrix 验证](docs/14-accounts.md) · [XMPP 加密选择](docs/10-track-selection.md)
-- [全部设计文档](docs/README.md) · [已知限制](docs/08-risks-open-questions.md)
+- [架构总览](docs/src/content/docs/development/architecture.mdx) · [账号、代理与 Matrix 验证](docs/src/content/docs/getting-started/user-guide.mdx) · [XMPP 加密选择](docs/src/content/docs/development/encryption.mdx)
+- [英文文档](docs/README.md) · [已知限制](docs/src/content/docs/index.mdx#preview-limitations)
 
 ## 许可证
 
-ResonChat 自有代码采用 [AGPL-3.0-or-later](LICENSE)。第三方来源与许可见[子模块说明](vendor/README.md)和[许可清单](docs/07-licensing-compliance.md)。
+ResonChat 自有代码采用 [AGPL-3.0-or-later](LICENSE)。第三方来源与许可见[依赖与许可清单](docs/src/content/docs/reference/licensing.mdx#dependency-notices)。

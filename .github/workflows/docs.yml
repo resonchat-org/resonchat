@@ -1,0 +1,55 @@
+name: Documentation
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.4'
+      - name: Install site dependencies
+        run: |
+          npm install --global pnpm@12.4.2
+          pnpm install --frozen-lockfile
+      - name: Check the reference generator
+        working-directory: docs/tools/generate_reference
+        run: |
+          dart pub get --enforce-lockfile
+          dart format --output=none --set-exit-if-changed bin
+          dart analyze
+      - name: Verify generated content and build the site
+        run: pnpm check
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

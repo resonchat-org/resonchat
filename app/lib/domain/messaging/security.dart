@@ -4,6 +4,7 @@
 /// Ordered from least to most trusted for multi-device messages.
 enum FingerprintTrust { untrusted, undecided, blind, verified }
 
+/// The protection recorded for a message, including unknown encrypted formats.
 enum EncryptionScheme {
   plaintext('NO'),
   omemo('OM'),

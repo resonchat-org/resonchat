@@ -11,6 +11,10 @@ class ChatRef {
   /// Opaque route / provider key.
   String get key => '$accountId\x1f$conversationId';
 
+  /// Accepts an existing reference or a [key] with two nonempty components.
+  ///
+  /// Returns null for malformed route arguments. This does not check whether
+  /// the account or conversation still exists.
   static ChatRef? tryParse(Object? raw) {
     if (raw is ChatRef) return raw;
     if (raw is! String || raw.isEmpty) return null;

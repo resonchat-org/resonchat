@@ -1,7 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Deciding which track a message goes out on (docs/10 §4).
+// Deciding which track a message goes out on.
 //
 // The rule this file exists to enforce: the *client* picks the track, and the
 // program's only job is to say whether that choice can be carried out. It
@@ -38,7 +38,7 @@ enum TrackBlocked {
 
   /// The peer publishes devices that answer to neither track.
   ///
-  /// Invariant 1 (docs/01 §7): a device we cannot reach blocks sending.
+  /// Invariant 1: a device we cannot reach blocks sending.
   unreachableDevices,
 
   /// Some recipient device has no usable standard OMEMO bundle.

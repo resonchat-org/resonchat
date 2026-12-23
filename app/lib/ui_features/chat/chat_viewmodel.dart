@@ -43,6 +43,7 @@ typedef ChatDeleteResult = ({int mine, int deleted});
 final chatViewModelProvider = NotifierProvider.autoDispose
     .family<ChatViewModel, ChatUiState, String>(ChatViewModel.new);
 
+/// Coordinates chat actions and subscriptions for one conversation.
 class ChatViewModel extends Notifier<ChatUiState> {
   ChatViewModel(this.chatKey);
   final String chatKey;
@@ -120,6 +121,9 @@ class ChatViewModel extends Notifier<ChatUiState> {
     state = f(state);
   }
 
+  /// Retries an outgoing failure in the current chat while online.
+  ///
+  /// Returns false for a stale selection or an ineligible message.
   Future<bool> retry(
     ChatMessage m,
     ChatTrackConfirm confirm,
@@ -138,6 +142,8 @@ class ChatViewModel extends Notifier<ChatUiState> {
     return (_messaging(confirm) as XmppMessaging).retry(m, l, edited: edited);
   }
 
+  /// Discards a failed outgoing message only if it belongs to this
+  /// conversation.
   Future<void> discardFailed(ChatMessage m) async {
     if (m.incoming ||
         m.sendStatus != MessageSendStatus.sendFailed ||
@@ -174,6 +180,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
     );
   }
 
+  /// Saves the draft and updates typing notifications as the composer changes.
   void onInputChanged(String value) {
     unawaited(_db.setDraft(conversationId, value));
     if (value.trim().isEmpty) {
@@ -286,6 +293,8 @@ class ChatViewModel extends Notifier<ChatUiState> {
       timeline is MatrixTimeline ? timeline as MatrixTimeline : null;
   bool get isMatrix => matrixTimeline != null;
 
+  /// Sends [bytes] or stores them in the account outbox for a deferred
+  /// transfer.
   Future<ChatAttachResult> sendAttachmentBytes(
     List<int> bytes, {
     String threadId = '',

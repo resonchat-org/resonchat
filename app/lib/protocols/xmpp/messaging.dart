@@ -81,6 +81,7 @@ class XmppSendOptions implements SendOptions {
   final ChatTrackConfirm? confirm;
 }
 
+/// Sends XMPP stanzas and reconciles queued messages with local delivery state.
 class XmppMessaging implements MessagingService {
   XmppMessaging(this.session, this.peerJid, this.options);
   final XmppSendOptions options;

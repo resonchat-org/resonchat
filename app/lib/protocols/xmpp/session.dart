@@ -45,7 +45,7 @@ import 'package:resonchat/protocols/xmpp/roster/roster_state.dart';
 import 'package:resonchat/protocols/xmpp/roster_store.dart';
 import 'package:resonchat/protocols/xmpp/timeline.dart';
 
-/// Live session for one account.
+/// Owns the XMPP connection and protocol services for one account.
 class XmppSession implements AccountSession {
   @override
   late final outbox = Outbox(this, db);
@@ -185,6 +185,8 @@ class XmppSession implements AccountSession {
   }
 }
 
+/// Schedules XMPP connections and associates each account with its live
+/// session.
 class XmppProtocol implements Protocol {
   static final _initializeCrypto = OmemoPq.init();
   @override

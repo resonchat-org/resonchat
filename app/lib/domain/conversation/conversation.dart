@@ -5,6 +5,7 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 
+/// An inbox row paired with the account needed to open it.
 class AccountChat {
   const AccountChat({required this.account, required this.chat});
   final Account account;
@@ -12,6 +13,7 @@ class AccountChat {
   ChatRef get ref => ChatRef(accountId: account.id, conversationId: chat.id);
 }
 
+/// The current list summary for one direct chat or room within an account.
 class Conversation {
   const Conversation({
     required this.id,
@@ -42,16 +44,24 @@ class Conversation {
   final ChatNotifyMode notifyMode;
 }
 
+/// Lists and searches conversations and manages pinning, archiving and notifications.
 abstract interface class ConversationService {
+  /// Searches message history across this account or just [conversationId].
   Stream<List<MessageMatch>> search(
     String needle, {
     String? conversationId,
     HistoryFilter filter = noFilter,
   });
+
+  /// Watches either archived or active conversations for this account.
   Stream<List<Conversation>> watch({required bool archived});
   Future<void> pin(String id, bool pinned);
   Future<void> setNotifyMode(String id, ChatNotifyMode mode);
+
+  /// Moves [id] out of the active inbox without deleting its history.
   Future<void> archive(String id);
+
+  /// Returns the archived conversation [id] to the active inbox.
   Future<void> restore(String id);
   Future<void> setUnread(String id, bool unread);
 }

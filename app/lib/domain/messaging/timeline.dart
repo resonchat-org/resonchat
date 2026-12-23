@@ -4,8 +4,10 @@
 import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 
-/// Stable local [id] survives server echo. Remote ids are only unique within
-/// this conversation. An unsent message may have no remote id yet.
+/// A timeline entry whose local [id] survives the server echo.
+///
+/// Remote IDs are scoped to the conversation. An unsent message may have no
+/// remote ID yet.
 class ChatMessage {
   const ChatMessage({
     required this.id,
@@ -81,16 +83,32 @@ class ChatMessage {
       target.isNotEmpty && (target == eventId || target == serverId);
 }
 
+/// A history fetch result with the item count, completion flag and optional
+/// cursor.
 typedef HistoryPage = ({int count, bool complete, String? first});
 
+/// Reads messages, history pages and attachments for one conversation.
 abstract interface class Timeline {
+  /// Emits conversation snapshots as local and remote messages change.
   Stream<List<ChatMessage>> watch();
+
+  /// Emits room events such as membership changes alongside the message stream.
   Stream<List<RoomActivity>> watchRoomActivity();
   Stream<String?> watchPreview();
+
+  /// Requests history and returns the count when the adapter supplies one.
   Future<int?> loadHistory();
+
+  /// Requests an older page using the adapter’s cursor or time boundary [end].
+  ///
+  /// A null result provides no page. Only a completed page establishes that the
+  /// beginning of the archive was reached.
   Future<HistoryPage?> loadOlder({required DateTime end, String? beforeId});
   Future<bool> olderHistoryExhausted();
   Future<void> setOlderHistoryExhausted(bool exhausted);
+
+  /// Fetches the attachment for [message] subject to an optional [maxBytes]
+  /// limit.
   Future<void> download(ChatMessage message, {int? maxBytes});
 
   /// Applies to both remote attachments and external map tiles.

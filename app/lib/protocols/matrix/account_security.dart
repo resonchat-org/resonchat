@@ -13,16 +13,21 @@ typedef RecoveryState = ({
   bool crossSigningEnabled,
 });
 
+/// Manages other Matrix devices and recovery for the current SDK client.
 class MatrixAccountSecurity {
   MatrixAccountSecurity(this.client);
   final mx.Client client;
 
+  /// Lists other devices in descending order of last activity.
   Future<List<mx.Device>> devices() async {
     final list = await client.getDevices() ?? [];
     return list.where((d) => d.deviceId != client.deviceID).toList()
       ..sort((a, b) => (b.lastSeenTs ?? 0).compareTo(a.lastSeenTs ?? 0));
   }
 
+  /// Revokes another device through interactive authentication.
+  ///
+  /// Throws [ArgumentError] for an empty ID or the current device.
   Future<void> revoke(String id) {
     if (id == client.deviceID || id.isEmpty) throw ArgumentError.value(id);
     return client.uiaRequestBackground<void>(
@@ -36,11 +41,16 @@ class MatrixAccountSecurity {
       state.keyBackupEnabled ||
       state.crossSigningEnabled ||
       client.encryption?.ssss.defaultKeyId != null;
+
+  /// Checks [secret] against secret storage without running post-unlock
+  /// recovery.
   Future<void> check(String secret) => client.encryption!.ssss.open().unlock(
     keyOrPassphrase: secret,
     postUnlock: false,
   );
 
+  /// Unlocks the existing identity and downloads room keys if backup is
+  /// enabled.
   Future<void> recover(String secret) async {
     final state = await status();
     if (state.initialized && !state.connected) {
@@ -53,6 +63,10 @@ class MatrixAccountSecurity {
     }
   }
 
+  /// Initializes recovery and returns the new recovery key.
+  ///
+  /// Throws [StateError] when recovery exists unless [reset] is explicit.
+  /// Resetting replaces secret storage, key backup and cross-signing.
   Future<String> setup({required bool reset}) async {
     final state = await status();
     if (!reset && exists(state)) {
@@ -68,6 +82,9 @@ class MatrixAccountSecurity {
     );
   }
 
+  /// Handles interactive authentication for the duration of [action].
+  ///
+  /// Cancels unsupported stages and password challenges dismissed by [prompt].
   Future<T> authenticated<T>(
     Future<T> Function() action,
     Future<String?> Function() prompt,

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// The two dialogs docs/10 §5 requires, and the wording rule they exist for.
+// Dialogs for choosing a sending mode and confirming plaintext.
 //
 // Both dialogs tell the user a true consequence and let them decide. Neither
 // one blocks them, and neither one decides for them. What they must not do is
@@ -26,7 +26,7 @@ import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/block_dialog.dart';
 import 'package:resonchat/ui_features/security/xmpp/track_presentation.dart';
 
-/// The banner shown when a contact's capabilities changed (docs/10 §8).
+/// The banner shown when a contact's capabilities changed.
 ///
 /// Two shapes, because the two directions are not equally urgent. An upgrade
 /// is a quiet offer the user can decline forever. A downgrade that breaks the
@@ -97,11 +97,8 @@ class TrackAdviceBanner extends StatelessWidget {
 
 /// The track picker: the user's protocol choice for one conversation.
 ///
-/// Every track is offered. That is the decision docs/10 makes: the client
-/// does not remove options the user may want, it tells them what each one
-/// costs and lets them pick. Hiding "no encryption" behind a disclaimer would
-/// be the same paternalism as refusing it outright, and would push anyone who
-/// genuinely wants it towards a client that does not ask at all.
+/// Shows every track with its consequences so the user can make an explicit
+/// choice, including when the current device list is incomplete.
 ///
 /// The banner at the top says whether the peer can read the current choice —
 /// and it says it without changing the selection. A contact's capabilities

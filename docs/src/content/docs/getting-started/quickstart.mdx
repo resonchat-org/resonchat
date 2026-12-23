@@ -1,0 +1,101 @@
+---
+title: Quickstart
+description: Choose a release, connect an XMPP or Matrix account and send your first direct message.
+sidebar:
+  order: 10
+---
+
+import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+
+You'll need an account on an XMPP or Matrix server and a contact on the same
+network. If you don't have an account yet, choose **Create account** on the
+sign-in screen. Registration depends on the server.
+
+## Install ResonChat
+
+Open [GitHub Releases](https://github.com/resonchat-org/resonchat/releases)
+and choose the asset for your platform.
+
+<Tabs>
+  <TabItem label="Android">
+    Install the APK that matches your device. Most recent phones use **arm64**.
+    Choose **x86_64** for an x86_64 device or emulator.
+
+    Preview APKs use debug signing keys. If Android rejects an update because
+    the signature changed, check your [recovery options](../user-guide/#recover-matrix-history)
+    before uninstalling. Uninstalling deletes local app data.
+  </TabItem>
+  <TabItem label="Linux">
+    On x86_64, install the `.deb` or `.rpm` for your distribution.
+    To run the AppImage instead, open a terminal in the download directory.
+
+    ```bash
+    chmod +x resonchat-*.AppImage
+    ./resonchat-*.AppImage
+    ```
+
+    The AppImage uses GTK 3, libsecret and GStreamer from your system.
+    If FUSE is unavailable, run `./resonchat-*.AppImage --appimage-extract-and-run`.
+  </TabItem>
+  <TabItem label="Windows">
+    Download the x86_64 installer ending in `-setup.exe` and run it.
+  </TabItem>
+  <TabItem label="macOS">
+    Choose the **arm64** DMG for Apple silicon or **x86_64** for Intel.
+    Open the disk image and copy ResonChat to Applications. Preview builds are unsigned.
+  </TabItem>
+  <TabItem label="Web">
+    Open the HTTPS site provided by your host. To host it yourself, extract
+    `*-wasm.tar.gz` to an HTTPS static site and preserve the directory structure.
+    XMPP requires a WebSocket endpoint. Matrix homeservers must allow requests
+    from your site's origin.
+  </TabItem>
+  <TabItem label="iOS">
+    Releases don't include an iOS package. Use Xcode on macOS to
+    [build the app from source](https://github.com/resonchat-org/resonchat#development).
+  </TabItem>
+</Tabs>
+
+## Connect an account
+
+Open ResonChat and select your protocol. If you already have a connected
+account, choose **Add account** in the account list first.
+
+<Tabs>
+  <TabItem label="XMPP">
+    :::caution[Choose a test account]
+    Avoid servers such as conversations.im whose spam filters may ban accounts
+    for traffic from preview builds.
+    :::
+
+    Enter your full XMPP address (JID), for example `alice@example.org`,
+    and your password. Leave the host blank unless your provider specifies one.
+  </TabItem>
+  <TabItem label="Matrix">
+    Enter your full user ID, for example `@alice:example.org`, and your password.
+    ResonChat discovers the homeserver from the ID. If discovery fails, enter
+    the HTTPS address your provider supplied.
+
+    Your homeserver must support password login. A server that only offers
+    delegated sign-in won't work with this flow.
+  </TabItem>
+</Tabs>
+
+Select **Connect**. Once the account comes online, open **Contacts**.
+If Matrix rooms appear but older messages are unreadable,
+[recover your room keys](../user-guide/#recover-matrix-history).
+
+## Send a first message
+
+<Steps>
+1. In **Contacts**, select the account you just connected.
+2. Choose a contact or enter their full XMPP address or Matrix user ID.
+3. Open the conversation details and check [encryption for this chat](../user-guide/#check-encryption).
+   If a device needs verification, complete it before sharing private information.
+4. Return to the chat, type a short greeting and select **Send**.
+   Ask your contact to reply so you can check both directions.
+</Steps>
+
+The conversation now appears in your inbox. You can
+[add a second account](../user-guide/#manage-accounts) or
+[join a group](../user-guide/#join-a-group).

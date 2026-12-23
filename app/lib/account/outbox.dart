@@ -27,8 +27,9 @@ import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 
-/// The account database owns queued sends until the protocol has a local echo.
-/// Stable transaction ids also cover a crash during that hand-off.
+/// Holds deferred sends until the protocol takes ownership of a local echo.
+///
+/// Stable transaction IDs let a retry reuse the same identifier after a crash.
 class Outbox {
   Outbox(this.session, this.db, {DateTime Function()? now}) {
     schedule = MessageSchedule(db, _send, _newId, now: now);
@@ -109,6 +110,10 @@ class Outbox {
     },
   );
 
+  /// Schedules [text] for [at] with the current conversation settings.
+  ///
+  /// Returns false if a required plaintext confirmation is unavailable or
+  /// declined.
   Future<bool> scheduleText(
     String id,
     String text,
@@ -140,6 +145,10 @@ class Outbox {
     return true;
   }
 
+  /// Stores a deferred send for conversation [id] in one transaction.
+  ///
+  /// For an attachment, [text] holds the file name and [bytes] are stored
+  /// separately under the same queue token.
   Future<void> enqueue(
     String id,
     String text,
@@ -213,6 +222,7 @@ class Outbox {
     };
   }
 
+  /// Deletes the queued item identified by [token] and its stored attachment.
   Future<void> remove(String id, String token) => db.transaction(() async {
     final entries = decode(await db.metaValue(key(id)));
     final index = entries.indexWhere((m) => m['id'] == token);
@@ -226,6 +236,11 @@ class Outbox {
     }
   });
 
+  /// Retries queued sends in order, optionally restricted to conversation
+  /// [only].
+  ///
+  /// Concurrent drains run serially. A refused send pauses its conversation
+  /// while other conversations can continue. Going offline stops the drain.
   Future<void> drain({ChatTrackConfirm? confirm, String? only}) =>
       _lock.synchronized(() async {
         if (!online) return;

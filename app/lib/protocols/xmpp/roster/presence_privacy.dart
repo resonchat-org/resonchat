@@ -3,19 +3,12 @@
 
 import 'package:moxxmpp/moxxmpp.dart';
 
-import 'package:resonchat/protocols/xmpp/roster/entity_time.dart';
-
 Stanza withoutPresenceDetails(Stanza stanza) => stanza.copyWith(
   children: [
     for (final node in stanza.children)
       if (!{'show', 'status', 'idle'}.contains(node.tag)) node,
   ],
 );
-
-/// XEP-0203 permits a missing sender. Only the delay marker matters for typing.
-class DelayedMessage implements StanzaHandlerExtension {
-  const DelayedMessage();
-}
 
 class PresencePrivacyManager extends XmppManagerBase {
   PresencePrivacyManager(this.shareTime, this.shareStatus, this.known)
@@ -65,13 +58,6 @@ class PresencePrivacyManager extends XmppManagerBase {
   @override
   List<StanzaHandler> getIncomingStanzaHandlers() => [
     StanzaHandler(
-      stanzaTag: 'message',
-      tagName: 'delay',
-      tagXmlns: delayedDeliveryXmlns,
-      callback: (_, state) async =>
-          state..extensions.set(const DelayedMessage()),
-    ),
-    StanzaHandler(
       stanzaTag: 'iq',
       tagName: 'time',
       tagXmlns: entityTimeNamespace,
@@ -88,17 +74,7 @@ class PresencePrivacyManager extends XmppManagerBase {
         buildErrorElement('cancel', 'service-unavailable'),
       ]);
     } else {
-      final now = DateTime.now();
-      await reply(state, 'result', [
-        XMLNode.xmlns(
-          tag: 'time',
-          xmlns: entityTimeNamespace,
-          children: [
-            XMLNode(tag: 'tzo', text: formatOffset(now.timeZoneOffset)),
-            XMLNode(tag: 'utc', text: now.toUtc().toIso8601String()),
-          ],
-        ),
-      ]);
+      await reply(state, 'result', [entityTimePayload(DateTime.now())]);
     }
     return state..done = true;
   }

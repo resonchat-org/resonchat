@@ -1,19 +1,16 @@
-# Peer Message Translation (`peertrans`)
-
-1. Normative proto-XEP  
-2. Non-normative ResonChat client notes  
-3. Non-normative bot appendix  
-
+---
+title: Peer Message Translation
+description: Draft XMPP extension for attaching a translation to an earlier message using XEP-0171 and XEP-0461.
+sidebar:
+  label: Peer Translation
+  badge: Draft
+  order: 20
 ---
 
-# Part 1 — Proto-XEP: Peer Message Translation
+This is ResonChat's draft XMPP specification for `urn:resonchat:peertrans:0`.
+Sections 1–10 describe the protocol. Client and bot notes are informative.
 
-**Title:** Peer Message Translation  
-**Short Name:** peertrans  
-**Namespace:** `urn:resonchat:peertrans:0`  
-**Status:** ProtoXEP (ResonChat)  
-**Type:** Standards Track  
-**Dependencies:** XMPP Core, XMPP IM, [XEP-0171](https://xmpp.org/extensions/xep-0171.html), [XEP-0461](https://xmpp.org/extensions/xep-0461.html), [monocles PQ OMEMO2](https://codeberg.org/monocles/monocles_chat/src/branch/master/docs/proto-xep-omemo-pqxdh.md) (`urn:monocles:omemo-pq:1`, when E2EE)  
+**Dependencies** · XMPP Core, XMPP IM, [XEP-0171](https://xmpp.org/extensions/xep-0171.html), [XEP-0461](https://xmpp.org/extensions/xep-0461.html), [monocles PQ OMEMO2](https://codeberg.org/monocles/monocles_chat/src/branch/master/docs/proto-xep-omemo-pqxdh.md) (`urn:monocles:omemo-pq:1`, when E2EE)
 
 ## 1. Abstract
 
@@ -240,9 +237,9 @@ Namespace / feature: `urn:resonchat:peertrans:0`
 
 ---
 
-# Part 2 — ResonChat client notes (non-normative)
+## ResonChat client notes (non-normative)
 
-This extension applies to XMPP. See [the parser](../app/lib/protocols/xmpp/chat/peertrans.dart) and [the merge logic](../app/lib/protocols/xmpp/chat/peertrans_apply.dart). The separate [pre-send translation setting](14-accounts.md) applies to both XMPP and Matrix.
+This extension applies to XMPP. See [the parser](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/xmpp/chat/peertrans.dart) and [the merge logic](https://github.com/resonchat-org/resonchat/blob/main/app/lib/protocols/xmpp/chat/peertrans_apply.dart). The separate [pre-send translation setting](../../../getting-started/user-guide/#translate-outgoing-messages) applies to both XMPP and Matrix.
 
 * Trust: everyone (default), or MUC owner/admin only.
 * Merge under the parent translation strip; no separate bubble.
@@ -252,7 +249,7 @@ This extension applies to XMPP. See [the parser](../app/lib/protocols/xmpp/chat/
 
 ---
 
-# Part 3 — Bot appendix (non-normative)
+## Bot appendix (non-normative)
 
 * Destination body only + `source_lang` on `<translation/>`; no source body.
 * `<reply/>` per XEP-0461; reply compatibility fallback as in §5.3.

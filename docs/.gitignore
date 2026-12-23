@@ -1,0 +1,6 @@
+node_modules/
+.astro/
+dist/
+
+# The repository ignores directories named reference by default.
+!src/content/docs/reference/

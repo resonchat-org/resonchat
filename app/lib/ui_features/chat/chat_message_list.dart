@@ -9,10 +9,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
-import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/call_history.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
@@ -37,8 +35,7 @@ class ChatMessageList extends StatefulWidget {
   const ChatMessageList({
     super.key,
     required this.chatKey,
-    this.history = const [],
-    this.activities = const [],
+    required this.rows,
     required this.messages,
     this.quoteSources,
     required this.scroll,
@@ -56,8 +53,6 @@ class ChatMessageList extends StatefulWidget {
     this.incomingTranslations = const {},
     this.outgoingOriginals = const {},
     required this.translatingIds,
-    required this.readAt,
-    required this.unreadCount,
     required this.unreadDividerKey,
     required this.focusMessageAnchor,
     required this.focusMessageKey,
@@ -71,14 +66,12 @@ class ChatMessageList extends StatefulWidget {
     required this.highlightNicks,
     required this.peerName,
     required this.selfNick,
-    this.loadingOlder = false,
     this.showThreadFeature = false,
     this.quickReaction = '👍',
     this.onSwipeReply,
   });
 
-  final List<CallHistoryEntry> history;
-  final List<RoomActivity> activities;
+  final List<TranscriptRow> rows;
   final String chatKey;
   final List<ChatMessage> messages;
   final List<ChatMessage>? quoteSources;
@@ -143,13 +136,6 @@ class ChatMessageList extends StatefulWidget {
   /// Stanza ids currently waiting on a Translate response.
   final Set<String> translatingIds;
 
-  /// When the user last read this conversation, which is where the unread
-  /// boundary goes.
-  final DateTime? readAt;
-
-  /// Badge count; used when the read marker alone cannot place a divider.
-  final int unreadCount;
-
   /// Key the unread divider is built with, so the page can scroll to it.
   final GlobalKey unreadDividerKey;
 
@@ -188,9 +174,6 @@ class ChatMessageList extends StatefulWidget {
 
   /// Our room nick, so a moderation we issued reads as "you".
   final String selfNick;
-
-  /// Spinner above the oldest row while an older MAM page is in flight.
-  final bool loadingOlder;
 
   @override
   State<ChatMessageList> createState() => _ChatMessageListState();
@@ -278,13 +261,13 @@ class _ChatMessageListState extends State<ChatMessageList> {
       return;
     }
     final fresh = <String>{};
-    for (final m in widget.messages) {
-      final id = _idOf(m);
-      if (!_known.add(id)) continue;
-      if (_latest == null || !m.timestamp.isBefore(_latest!)) fresh.add(id);
-    }
     var newest = _latest;
     for (final m in widget.messages) {
+      final id = _idOf(m);
+      if (_known.add(id) &&
+          (_latest == null || !m.timestamp.isBefore(_latest!))) {
+        fresh.add(id);
+      }
       if (newest == null || m.timestamp.isAfter(newest)) newest = m.timestamp;
     }
     _latest = newest;
@@ -302,20 +285,8 @@ class _ChatMessageListState extends State<ChatMessageList> {
 
   @override
   Widget build(BuildContext context) {
-    final history = widget.history;
     final messages = widget.messages;
-    if (messages.isEmpty && history.isEmpty && widget.activities.isEmpty) {
-      return Center(child: Text(context.l10n.noMessagesYet));
-    }
-
-    final rows = buildTranscriptRows(
-      messages,
-      history: history,
-      activities: widget.activities,
-      readAt: widget.readAt,
-      unreadCount: widget.unreadCount,
-      loadingOlder: widget.loadingOlder,
-    );
+    final rows = widget.rows;
 
     // Reply cards name the quoted message, so keep the rows we can resolve by
     // the id `replyTo` points at (origin-id or, for older rows, the room id).
@@ -394,15 +365,20 @@ class _ChatMessageListState extends State<ChatMessageList> {
     required Map<String, ChatMessage> quotedById,
     required String selfLabel,
   }) {
-    final focusMessageAnchor = widget.focusMessageAnchor;
-    final focusMessageKey = widget.focusMessageKey;
+    Widget wrap(Widget child) {
+      if (matchesFocusAnchor(m, widget.focusMessageAnchor)) {
+        child = KeyedSubtree(key: widget.focusMessageKey, child: child);
+      }
+      return _entrance(m, child);
+    }
+
     final isGroup = widget.isGroup;
     final peerName = widget.peerName;
     final selfNick = widget.selfNick;
     final chatKey = widget.chatKey;
 
     if (m.retracted) {
-      Widget line = RetractedNotice(
+      final line = RetractedNotice(
         message: m,
         chatKey: chatKey,
         label: _retractionLabel(
@@ -413,14 +389,11 @@ class _ChatMessageListState extends State<ChatMessageList> {
           selfNick: selfNick,
         ),
       );
-      if (matchesFocusAnchor(m, focusMessageAnchor)) {
-        line = KeyedSubtree(key: focusMessageKey, child: line);
-      }
-      return _entrance(m, line);
+      return wrap(line);
     }
 
     if (m.security.decryptionFailed) {
-      Widget errorRow = ListTile(
+      final errorRow = ListTile(
         dense: true,
         leading: Icon(
           Icons.lock_outline,
@@ -439,10 +412,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
           child: Text(context.l10n.retry),
         ),
       );
-      if (matchesFocusAnchor(m, focusMessageAnchor)) {
-        errorRow = KeyedSubtree(key: focusMessageKey, child: errorRow);
-      }
-      return _entrance(m, errorRow);
+      return wrap(errorRow);
     }
 
     final mergeChrome =
@@ -460,7 +430,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
             selfLabel: selfLabel,
           );
     final hasForward = m.forwardBody.trim().isNotEmpty;
-    Widget bubble = _ChatReactionBubble(
+    final bubble = _ChatReactionBubble(
       chatKey: chatKey,
       message: m,
       quickReaction: widget.quickReaction,
@@ -505,10 +475,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
       onMentionNick: widget.onMentionNick,
       onOccupantAvatarLongPress: widget.onOccupantAvatarLongPress,
     );
-    if (matchesFocusAnchor(m, focusMessageAnchor)) {
-      bubble = KeyedSubtree(key: focusMessageKey, child: bubble);
-    }
-    return _entrance(m, bubble);
+    return wrap(bubble);
   }
 }
 

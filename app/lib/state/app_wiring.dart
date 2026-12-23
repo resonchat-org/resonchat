@@ -24,6 +24,7 @@ import 'package:resonchat/state/chat_selection.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
 
+/// Connects account events and app lifecycle changes to shared UI state.
 class AppWiring extends ConsumerStatefulWidget {
   const AppWiring({super.key, required this.child});
 

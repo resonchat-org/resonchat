@@ -12,6 +12,7 @@ import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 
+/// Exposes stored direct and group chats through the shared inbox interface.
 class XmppConversations implements ConversationService {
   XmppConversations(Account account, this.db, this.xmpp)
     : accountId = account.id,
