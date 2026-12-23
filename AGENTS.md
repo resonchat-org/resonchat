@@ -1,0 +1,110 @@
+# AGENTS.md
+
+ResonChat is a Flutter chat client for XMPP and Matrix. This file is the entry
+point for coding agents. Keep changes surgical, follow the existing structure,
+and verify before reporting completion.
+
+## Read first
+
+- [Design system](docs/src/content/docs/development/design.mdx): Material 3
+  Expressive color, surfaces, typography, shape, icons, motion, interaction and
+  non-goals. Required for any theme or shared UI change.
+- [User interface](docs/src/content/docs/development/ui.mdx): layout,
+  responsive breakpoints, shared controls, localization and branding.
+- [Architecture](docs/src/content/docs/development/architecture.mdx): account
+  lifetimes, protocol boundaries, Riverpod state and persistence.
+- [Development guide](docs/src/content/docs/development/index.mdx): toolchain
+  setup, code generation and first build.
+- [Testing and releases](docs/src/content/docs/development/testing.mdx): test
+  layout, checks and platform packaging.
+
+## Safety and repository scope
+
+- **Never run `git push` or publish any repository without explicit user
+  confirmation for that push.** This applies to ResonChat and to every
+  reference checkout.
+- `reference/` and `others/` are local ignored references. Read them if asked,
+  but never commit them, push them or copy code from them without checking
+  license compatibility and attribution.
+- Do not overwrite or discard user changes. If local work conflicts with a
+  requested sync, confirm before destructive operations.
+- Keep secrets, account credentials and personal paths out of commits, logs and
+  documentation.
+
+## Toolchain and commands
+
+The project-local Flutter SDK is `.tooling/flutter/bin` (currently Flutter
+3.50.x / Dart 3.13.x). From the repository root:
+
+```bash
+export PATH="$PWD/.tooling/flutter/bin:$PATH"
+cd app
+flutter pub get
+python3 tool/generate_emoji.py
+dart run build_runner build        # after model/database schema changes
+dart format --output=none --set-exit-if-changed lib test integration_test tool
+dart analyze lib test integration_test tool
+flutter test --no-pub
+```
+
+- Never hand-edit generated files (`*.g.dart`, `*.freezed.dart`,
+  `lib/l10n/generated/*`, emoji catalogue).
+- `flutter build linux --debug` and other platform builds use the app's normal
+  Flutter commands. Local Linux builds may need a temporary `rustup` shim when
+  the host has `cargo`/`rustc` but no `rustup`; clean up shims after building.
+- Documentation lives under `docs/`. Build/check it with `cd docs && pnpm check`
+  when dependencies are available.
+
+## Code boundaries
+
+- Features live under `app/lib/ui_features/<feature>/`; shared layout,
+  navigation, theme and windows live under `app/lib/ui_core/`. Keep protocol
+  code (`protocols/xmpp/`, `protocols/matrix/`) free of Flutter imports.
+- Views do not touch protocol or database APIs directly. Go through view
+  models, providers, `AccountHub` and domain services.
+- Shared Material 3 Expressive primitives live in
+  `app/lib/ui_features/expressive.dart`; theme tokens live in
+  `app/lib/ui_core/theme/theme.dart` and `motion.dart`. Reuse them instead of
+  creating a second design system or one-off styling.
+- Every source file starts with:
+  `// Copyright (C) 2026 ResonChat contributors.`
+  `// SPDX-License-Identifier: AGPL-3.0-or-later`
+- Keep tests mirrored under `app/test/<area>/` and add regression coverage for
+  behavior you change.
+
+## Material 3 Expressive rules (short form)
+
+Read `docs/src/content/docs/development/design.mdx` for the full rules.
+
+- Use `package:material_ui/material_ui.dart` and Material widgets with the
+  ResonChat theme. Do not add Liquid Glass, glassmorphism, decorative blur,
+  gradients, iOS superellipse corners, UIKit detents or custom icon engines.
+- Read colors from `Theme.of(context).colorScheme` and semantic theme
+  extensions; no hard-coded hex values in feature widgets. Use tonal surfaces
+  and color roles to communicate hierarchy and state, never decoration.
+- Use Material typography roles / shared text styles, not raw `fontSize` or
+  `fontWeight` in screens. Support text scaling up to 130%.
+- Use shared shape tokens and Material rounded shapes; do not invent radii or
+  shadows per screen.
+- Icons use Material Icons / Material Symbols consistently, with tooltips or
+  semantic labels on icon buttons.
+- Motion uses `Md3Motion` springs: spatial springs for movement/size/shape,
+  critically damped effects springs for opacity/color. Honor
+  `MediaQuery.disableAnimations`, keep animations interruptible and never use a
+  spatial spring on opacity.
+- Dialogs are for short confirmations or single-value prompts; multi-field
+  forms use a page or bottom sheet. Keep scrims, keyboard insets, focus return
+  and 48 dp touch targets working.
+- Keep rebuild scopes narrow, use slivers/`ListView.builder` for long lists,
+  and avoid full-screen blur, `saveLayer` or heavy shadows in scrolling content.
+- Verify shared UI changes in light and dark themes, phone and desktop widths,
+  and the largest text scale. Test behavior and reduced-motion end states, not
+  animation intermediate frames.
+
+## Before reporting done
+
+- Run formatting, analysis and the tests that cover the change (or the full
+  `flutter test --no-pub` suite for shared/documentation-wide changes).
+- State exactly which commands passed and which were skipped because a
+  toolchain or dependency was unavailable.
+- Do not commit, push or open a pull request unless the user asks.

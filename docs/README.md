@@ -4,7 +4,7 @@ The English site starts with the [Introduction](src/content/docs/index.mdx),
 [Quickstart](src/content/docs/getting-started/quickstart.mdx) and
 [User guide](src/content/docs/getting-started/user-guide.mdx).
 
-- [Development](src/content/docs/development/index.mdx) · [Architecture](src/content/docs/development/architecture.mdx) · [Messaging and protocols](src/content/docs/development/messaging.mdx) · [Encryption](src/content/docs/development/encryption.mdx) · [UI](src/content/docs/development/ui.mdx) · [Testing and releases](src/content/docs/development/testing.mdx)
+- [Development](src/content/docs/development/index.mdx) · [Architecture](src/content/docs/development/architecture.mdx) · [Messaging and protocols](src/content/docs/development/messaging.mdx) · [Encryption](src/content/docs/development/encryption.mdx) · [Design system](src/content/docs/development/design.mdx) · [UI](src/content/docs/development/ui.mdx) · [Testing and releases](src/content/docs/development/testing.mdx)
 - [Code reference](src/content/docs/reference/code.mdx) · [PQ-OMEMO2 by monocles](src/content/docs/reference/protocols/pq-omemo.mdx) · [Peer Translation](src/content/docs/reference/protocols/peertrans.mdx) · [Licensing](src/content/docs/reference/licensing.mdx)
 
 ## Run locally
