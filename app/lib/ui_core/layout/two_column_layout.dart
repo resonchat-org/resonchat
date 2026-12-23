@@ -8,7 +8,7 @@ import 'package:resonchat/ui_core/theme/theme.dart';
 /// Inset of the conversation from the tray's top / end / bottom.
 const double kSplitPaneInset = 10;
 
-/// Left-edge radius of the split layout content (beside the rail).
+/// Shared corner radius for split workspace surfaces.
 const double kSplitContentRadius = 16;
 
 /// Slightly deepened page background for the list tray in column mode.
@@ -53,6 +53,7 @@ class _TwoColumnLayoutState extends State<TwoColumnLayout> {
           final minWidth = maxWidth.clamp(0.0, 268.0);
           final width = _width.clamp(minWidth, maxWidth);
           return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(
                 width: width,
@@ -96,28 +97,23 @@ class _TwoColumnLayoutState extends State<TwoColumnLayout> {
 }
 
 class DetailPane extends StatelessWidget {
-  const DetailPane({super.key, required this.child});
+  const DetailPane({super.key, required this.child, this.inset = true});
 
   final Widget child;
+  final bool inset;
 
   @override
-  Widget build(BuildContext context) {
-    final tg = context.appColors;
-    final radius = BorderRadius.circular(kSplitContentRadius);
-    return Padding(
-      padding: const EdgeInsets.only(
-        top: kSplitPaneInset,
-        right: kSplitPaneInset,
-        bottom: kSplitPaneInset,
-      ),
-      child: Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          border: Border.all(color: tg.separator),
-        ),
-        child: child,
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Padding(
+    padding: inset
+        ? const EdgeInsetsDirectional.only(
+            top: kSplitPaneInset,
+            end: kSplitPaneInset,
+            bottom: kSplitPaneInset,
+          )
+        : EdgeInsets.zero,
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(inset ? kSplitContentRadius : 0),
+      child: child,
+    ),
+  );
 }

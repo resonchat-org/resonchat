@@ -4,7 +4,7 @@
 // Composer bar, translated from Telegram for Android's
 // `ChatActivityEnterView` (GPL-2.0-or-later); see docs/05 §3.2.
 //
-// The bar is Telegram's floating "input island" — a 22dp rounded card that
+// The mobile bar uses a floating card with the app’s card radius. It
 // sits 7dp in from the screen edges and 9dp above the system inset, filled
 // with the message-panel colour over a blur of the transcript behind it. The
 // card itself is *not* drawn by `ChatActivityEnterView` (that only fills the
@@ -68,9 +68,8 @@ class _EnterView {
   /// `DEFAULT_HEIGHT` — the bar and every icon slot.
   static const double height = 44;
 
-  /// The floating card: 22dp corners, 7dp of side margin and 9dp under it
+  /// The floating card: 7dp of side margin and 9dp under it
   /// (`ChatInputViewsContainer.java:27`-`:30`, `ChatActivity.java:8431`).
-  static const double islandRadius = 22;
   static const double islandMargin = 7;
   static const double islandBottom = 9;
 
@@ -381,7 +380,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
             _EnterView.islandBottom,
           ),
           child: GlassPanel(
-            radius: _EnterView.islandRadius,
+            radius: AppDimens.cardRadius,
             // The message-panel colour, dropped just short of opaque so the
             // blurred transcript behind it still reads through.
             fill: tg.pageBackground.withValues(alpha: 0.86),
@@ -483,8 +482,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
   Widget _desktopComposer(AppColors tg, AppLocalizations l, bool hasText) {
     final colors = Theme.of(context).colorScheme;
     return Material(
-      color: colors.surface,
-      shape: Border(top: BorderSide(color: colors.outlineVariant)),
+      color: colors.surfaceContainerLow,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 3, 8, 6),
         child: Column(
@@ -529,15 +527,34 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
               ],
             ),
             if (!_recording)
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(child: _field(tg, l)),
-                  FilledButton(
-                    onPressed: hasText ? widget.onSend : null,
-                    child: Text(l.sendMessage),
+              ListenableBuilder(
+                listenable: widget.focusNode,
+                builder: (context, child) => InputDecorator(
+                  isFocused: widget.focusNode.hasFocus,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    contentPadding: EdgeInsets.zero,
                   ),
-                ],
+                  child: child,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(child: _field(tg, l)),
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        end: 4,
+                        bottom: 8,
+                      ),
+                      child: IconButton.filled(
+                        tooltip: l.sendMessage,
+                        iconSize: 18,
+                        onPressed: hasText ? widget.onSend : null,
+                        icon: const Icon(Icons.send),
+                      ),
+                    ),
+                  ],
+                ),
               ),
           ],
         ),
@@ -601,7 +618,9 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     final field = TextField(
       controller: widget.controller,
       focusNode: widget.focusNode,
-      minLines: widget.desktop ? 2 : 1,
+      minLines: widget.desktop
+          ? (MediaQuery.sizeOf(context).height < 600 ? 2 : 4)
+          : 1,
       maxLines: _EnterView.maxLines,
       keyboardType: TextInputType.multiline,
       textInputAction: TextInputAction.newline,
@@ -615,7 +634,11 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
       ),
       decoration: InputDecoration(
         isDense: true,
+        // The enclosing desktop field and mobile glass panel own the fill.
+        filled: false,
         border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
         hintText: l10n.messageComposerHint,
         hintStyle: TextStyle(
           fontSize: widget.desktop ? 15 : _EnterView.fontSize,

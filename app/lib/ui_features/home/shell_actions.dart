@@ -58,7 +58,7 @@ void remindPendingRequests(BuildContext context, WidgetRef ref) {
   ref.listen<int>(actionablePendingCountProvider, (prev, next) {
     if (next <= 0) return;
     if (prev != null && next <= prev) return;
-    if (pendingRequestsOpen.value) return;
+    if (pendingRequestsOpen) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     final nav = Navigator.maybeOf(context);
     if (messenger == null || nav == null) return;

@@ -8,6 +8,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/ui_core/theme/motion.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
 
 /// Flat expressive page surface. Earlier tonal gradients/blobs were too busy;
 /// keep the canvas quiet so cards and content carry the hierarchy.
@@ -67,14 +68,14 @@ class ExpressiveScaffold extends StatelessWidget {
   }
 }
 
-/// Elevated tonal card with generous rounded corners.
+/// Filled tonal card for related content.
 class ExpressiveCard extends StatelessWidget {
   const ExpressiveCard({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(16),
     this.margin = EdgeInsets.zero,
-    this.radius = 24,
+    this.radius = AppDimens.cardRadius,
     this.color,
   });
 
@@ -89,28 +90,11 @@ class ExpressiveCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: margin,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(radius),
-          boxShadow: [
-            BoxShadow(
-              color: scheme.shadow.withValues(alpha: 0.045),
-              blurRadius: 18,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Material(
-          color: color ?? scheme.surfaceContainerLow,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(radius),
-            side: BorderSide(
-              color: scheme.outlineVariant.withValues(alpha: 0.55),
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Padding(padding: padding, child: child),
-        ),
+      child: Material(
+        color: color ?? scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(radius),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(padding: padding, child: child),
       ),
     );
   }
@@ -123,36 +107,22 @@ class ExpressiveGroup extends StatelessWidget {
     required this.children,
     this.margin = const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
     this.padding = const EdgeInsets.symmetric(vertical: 4),
-    this.dividers = false,
   });
 
   final List<Widget> children;
   final EdgeInsetsGeometry margin;
   final EdgeInsetsGeometry padding;
-  final bool dividers;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final rows = <Widget>[];
-    for (var i = 0; i < children.length; i++) {
-      if (i > 0 && dividers) {
-        rows.add(
-          Divider(
-            height: 1,
-            indent: 16,
-            endIndent: 16,
-            color: scheme.outlineVariant.withValues(alpha: 0.45),
-          ),
-        );
-      }
-      rows.add(children[i]);
-    }
     return ExpressiveCard(
       margin: margin,
       padding: padding,
-      radius: 22,
-      child: Column(mainAxisSize: MainAxisSize.min, children: rows),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 2,
+        children: children,
+      ),
     );
   }
 }
@@ -174,7 +144,7 @@ class ExpressiveSectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 18, 24, 6),
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
       child: Row(
         children: [
           if (icon != null) ...[
@@ -382,7 +352,6 @@ class ExpressiveTile extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final color = danger ? scheme.error : (iconColor ?? scheme.primary);
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
       leading: ExpressiveIconBadge(icon: icon, color: color),
       title: Text(
         title,

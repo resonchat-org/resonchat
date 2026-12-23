@@ -1,8 +1,6 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,7 +8,6 @@ import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/accounts/account_filter_overlay.dart';
@@ -30,32 +27,8 @@ class GroupsBookmarksPage extends ConsumerStatefulWidget {
       _GroupsBookmarksPageState();
 }
 
-class _GroupsBookmarksPageState extends ConsumerState<GroupsBookmarksPage>
-    with SingleTickerProviderStateMixin {
-  late String? _accountId;
-  late final AnimationController _accountPanel;
-  late final Animation<Offset> _accountSlide;
-
-  @override
-  void initState() {
-    super.initState();
-    _accountId = widget.initialAccountId;
-    _accountPanel = AnimationController(vsync: this, duration: kMotionSlow);
-    _accountSlide = Tween<Offset>(
-      begin: const Offset(-1, 0),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(parent: _accountPanel, curve: kMotionSlowCurve));
-  }
-
-  @override
-  void dispose() {
-    _accountPanel.dispose();
-    super.dispose();
-  }
-
-  void _openAccountPanel() => unawaited(_accountPanel.forward());
-
-  void _closeAccountPanel() => unawaited(_accountPanel.reverse());
+class _GroupsBookmarksPageState extends ConsumerState<GroupsBookmarksPage> {
+  late String? _accountId = widget.initialAccountId;
 
   List<AccountBookmark> _filter(List<AccountBookmark> list) {
     final id = _accountId;
@@ -83,16 +56,10 @@ class _GroupsBookmarksPageState extends ConsumerState<GroupsBookmarksPage>
     return Scaffold(
       appBar: AppBar(title: Text(l10n.groupsAndChannels)),
       body: AccountFilterOverlay(
-        controller: _accountPanel,
-        slide: _accountSlide,
         accounts: hub.accounts,
         selectedAccountId: _accountId,
-        onDismiss: _closeAccountPanel,
-        onSelected: (id) {
-          setState(() => _accountId = id);
-          _closeAccountPanel();
-        },
-        child: Column(
+        onSelected: (id) => setState(() => _accountId = id),
+        builder: (menuButton) => Column(
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(
@@ -103,7 +70,7 @@ class _GroupsBookmarksPageState extends ConsumerState<GroupsBookmarksPage>
               ),
               child: Align(
                 alignment: AlignmentDirectional.centerStart,
-                child: AccountFilterMenuButton(onPressed: _openAccountPanel),
+                child: menuButton,
               ),
             ),
             Expanded(
@@ -118,12 +85,8 @@ class _GroupsBookmarksPageState extends ConsumerState<GroupsBookmarksPage>
                       ),
                     );
                   }
-                  return ListView.separated(
+                  return ListView.builder(
                     itemCount: filtered.length,
-                    separatorBuilder: (_, _) => Padding(
-                      padding: const EdgeInsets.only(left: 82),
-                      child: Divider(height: 0.5, color: tg.separator),
-                    ),
                     itemBuilder: (context, i) {
                       return GroupBookmarkTile(
                         row: filtered[i],

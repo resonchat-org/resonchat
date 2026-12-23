@@ -1,0 +1,68 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Shared layout for login and registration.
+
+import 'package:material_ui/material_ui.dart';
+
+import 'package:resonchat/ui_features/resonchat_logo.dart';
+
+class AuthPageScaffold extends StatelessWidget {
+  const AuthPageScaffold({super.key, required this.child, this.title});
+
+  final Widget child;
+  final String? title;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Theme.of(context).colorScheme.surface,
+    appBar: title == null
+        ? null
+        : AppBar(leading: const BackButton(), title: Text(title!)),
+    body: SafeArea(
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: child,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class AuthHeader extends StatelessWidget {
+  const AuthHeader({super.key, this.welcome, required this.subtitle});
+
+  final String? welcome;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      children: [
+        if (welcome case final title?) ...[
+          const ResonChatLogo(size: 64),
+          const SizedBox(height: 16),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.headlineSmall,
+          ),
+          const SizedBox(height: 6),
+        ],
+        Text(
+          subtitle,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 16),
+      ],
+    );
+  }
+}

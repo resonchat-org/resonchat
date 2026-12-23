@@ -9,8 +9,11 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/matrix/spaces.dart';
+import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/avatar/matrix/avatar.dart';
+import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
 import 'package:resonchat/ui_features/room/matrix/join_request.dart';
 import 'package:resonchat/ui_features/room/matrix/room_profile_page.dart';
@@ -69,7 +72,7 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
 
   Future<void> create([mx.Room? parent]) async {
     final name = await showTextInputDialog(context, l10n.matrixCreateSpace);
-    if (name == null || name.isEmpty) return;
+    if (!mounted || name == null || name.isEmpty) return;
     final id = await model.create(name, parent);
     if (mounted) showMatrixSpaces(context, session, id);
   }
@@ -83,7 +86,7 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
     final links = SpaceLinks(space);
     final choices = model.candidates(space);
     final id = await chooseRoom(choices);
-    if (id != null) await links.add(id);
+    if (mounted && id != null) await links.add(id);
   }
 
   Future<String?> chooseRoom(List<mx.Room> choices) async {
@@ -92,7 +95,7 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
           .showSnackBar(SnackBar(content: Text(l10n.roomActionUnavailable)));
       return null;
     }
-    final id = await showModalBottomSheet<String>(
+    return showModalBottomSheet<String>(
       context: context,
       builder: (ctx) => SafeArea(
         child: ListView.builder(
@@ -108,7 +111,6 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
         ),
       ),
     );
-    return id;
   }
 
   Future<void> reorder(mx.Room space) async {
@@ -116,6 +118,14 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
         .map((child) => child.roomId)
         .whereType<String>()
         .toList();
+    // Reordering uses a snapshot so room changes cannot move a drag target.
+    final names = <String, String>{};
+    for (final id in ids) {
+      final room = session.room(id);
+      names[id] = room == null
+          ? hierarchy[id]?.name ?? id
+          : session.rooms.displayName(room);
+    }
     final save = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -131,13 +141,12 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
                   refresh(() => ids.insert(newIndex, ids.removeAt(oldIndex))),
               itemBuilder: (_, i) {
                 final id = ids[i];
-                final room = session.room(id);
                 return ListTile(
                   key: ValueKey(id),
                   title: Text(
-                    room == null
-                        ? hierarchy[id]?.name ?? id
-                        : session.rooms.displayName(room),
+                    names[id]!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   trailing: ReorderableDragStartListener(
                     index: i,
@@ -160,28 +169,17 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
         ],
       ),
     );
-    if (save == true) await SpaceLinks(space).order(ids);
+    if (mounted && save == true) await SpaceLinks(space).order(ids);
   }
 
   Future<void> remove(mx.Room space, String id, String title) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.matrixRemoveRoom),
-        content: Text(title),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.confirmAction),
-          ),
-        ],
-      ),
+    final ok = await showConfirmationDialog(
+      context,
+      title: l10n.matrixRemoveRoom,
+      body: title,
+      destructive: true,
     );
-    if (ok == true) await SpaceLinks(space).remove(id);
+    if (mounted && ok) await SpaceLinks(space).remove(id);
   }
 
   Widget linkMenu(
@@ -231,7 +229,9 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
             await remove(space, id, title);
           case _LinkAction.move:
             final dest = await chooseRoom(model.destinations(space, id));
-            if (dest != null) await links.move(id, session.rooms.room(dest));
+            if (mounted && dest != null) {
+              await links.move(id, session.rooms.room(dest));
+            }
         }
       }),
     );
@@ -310,16 +310,23 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
                 IconButton(
                   icon: const Icon(Icons.settings_outlined),
                   tooltip: l10n.settings,
-                  onPressed: () async {
-                    final left = await Navigator.push<bool>(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) =>
-                            MatrixRoomProfilePage(session, roomId: space.id),
-                      ),
-                    );
-                    if (left == true && context.mounted) Navigator.pop(context);
-                  },
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final left = await AppNavigator.of(context)
+                              .openTaskForResult<bool>(
+                                DesktopTask.roomProfile,
+                                (_) => MatrixRoomProfilePage(
+                                  session,
+                                  roomId: space.id,
+                                ),
+                              );
+                          if (left == true &&
+                              context.mounted &&
+                              ModalRoute.isCurrentOf(context) == true) {
+                            Navigator.pop(context);
+                          }
+                        },
                 ),
             ],
           ),
@@ -343,7 +350,7 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
                         l10n.roomAddress,
                         hint: '#space:example.org',
                       );
-                      if (input != null && input.isNotEmpty) {
+                      if (mounted && input != null && input.isNotEmpty) {
                         await join(matrixScanAddress(input) ?? input);
                       }
                     }),

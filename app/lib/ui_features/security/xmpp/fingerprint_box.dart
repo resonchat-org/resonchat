@@ -37,7 +37,7 @@ class FingerprintBox extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 14, 8, 4),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: tg.separator),
+        color: Theme.of(context).colorScheme.surfaceContainer,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

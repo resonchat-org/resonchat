@@ -21,65 +21,54 @@ import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
+import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/matrix_link.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
-import 'package:resonchat/ui_core/theme/motion.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
-import 'package:resonchat/ui_features/accounts/account_filter_overlay.dart';
 import 'package:resonchat/ui_features/contacts/contacts_match.dart';
 import 'package:resonchat/ui_features/contacts/contacts_tiles.dart';
 import 'package:resonchat/ui_features/contacts/contacts_viewmodel.dart';
 import 'package:resonchat/ui_features/contacts/desktop_contacts.dart';
 import 'package:resonchat/ui_features/contacts/groups_bookmarks_page.dart';
 import 'package:resonchat/ui_features/expressive.dart';
-import 'package:resonchat/ui_features/home/shell_actions.dart';
+import 'package:resonchat/ui_features/home/workspace_list.dart';
 import 'package:resonchat/ui_features/qr/qr_scan_page.dart';
 import 'package:resonchat/ui_features/qr/qr_scan_result.dart';
 import 'package:resonchat/ui_features/room/join_room_sheet.dart';
+import 'package:resonchat/ui_features/search_scaffold.dart';
 
 class ContactsPage extends ConsumerStatefulWidget {
-  const ContactsPage({super.key});
+  const ContactsPage({super.key}) : searchOnly = false, initialAccountId = null;
+  const ContactsPage.search({super.key, String? accountId})
+    : searchOnly = true,
+      initialAccountId = accountId;
+
+  final bool searchOnly;
+  final String? initialAccountId;
 
   @override
   ConsumerState<ContactsPage> createState() => _ContactsPageState();
 }
 
-class _ContactsPageState extends ConsumerState<ContactsPage>
-    with SingleTickerProviderStateMixin {
+enum _ContactType { any, contacts, groups }
+
+class _ContactsPageState extends ConsumerState<ContactsPage> {
   static const _previewLimit = 3;
 
   final _query = TextEditingController();
   String _needle = '';
+  _ContactType _type = _ContactType.any;
   bool _contactsExpanded = false;
   bool _groupsExpanded = false;
 
   /// Display-only: null = every account (same as ChatsPage).
-  String? _accountId;
-
-  late final AnimationController _accountPanel;
-  late final Animation<Offset> _accountSlide;
-
-  @override
-  void initState() {
-    super.initState();
-    _accountPanel = AnimationController(vsync: this, duration: kMotionSlow);
-    _accountSlide = Tween<Offset>(
-      begin: const Offset(-1, 0),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(parent: _accountPanel, curve: kMotionSlowCurve));
-  }
+  late String? _accountId = widget.initialAccountId;
 
   @override
   void dispose() {
-    _accountPanel.dispose();
     _query.dispose();
     super.dispose();
   }
-
-  void _openAccountPanel() => unawaited(_accountPanel.forward());
-
-  void _closeAccountPanel() => unawaited(_accountPanel.reverse());
 
   void _onQueryChanged(String value) {
     setState(() {
@@ -217,7 +206,6 @@ class _ContactsPageState extends ConsumerState<ContactsPage>
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final tg = context.appColors;
     final hub = ref.watch(accountHubProvider);
     final filterId = _accountId;
     if (filterId != null &&
@@ -235,8 +223,8 @@ class _ContactsPageState extends ConsumerState<ContactsPage>
       bookmarks.asData?.value ?? const <AccountBookmark>[],
     );
     final bookmarkCount = bookmarkList.length;
-    final searching = _needle.trim().isNotEmpty;
     final value = _needle.trim();
+    final searching = value.isNotEmpty;
     final jid = completeJidCandidate(value);
     final matrixUser = jid == null && MatrixConfig.validUserId(value);
     final matrixRoom = jid == null && isMatrixRoomAddress(value);
@@ -247,10 +235,12 @@ class _ContactsPageState extends ConsumerState<ContactsPage>
                 hub.session(filterId)?.account.protocol == protocol)
         ? defaultActionAccountId(preferred: filterId, protocol: protocol)
         : null;
-    final contact = actionId == null
+    final contact = actionId == null || _type == _ContactType.groups
         ? null
         : jid ?? (matrixUser ? value : null);
-    final room = actionId == null ? null : jid ?? (matrixRoom ? value : null);
+    final room = actionId == null || _type == _ContactType.contacts
+        ? null
+        : jid ?? (matrixRoom ? value : null);
     void join(String address) => unawaited(
       showJoinRoomSheet(context, initialRoomJid: address, accountId: actionId),
     );
@@ -258,200 +248,150 @@ class _ContactsPageState extends ConsumerState<ContactsPage>
         unawaited(_addContact(address, accountId: actionId));
 
     final desktop = AppLayout.of(context) == AppLayout.desktop;
-    final listPane = Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: !desktop,
-        toolbarHeight: desktop ? 48 : null,
-        title: Text(l10n.contacts),
-        actions: [
-          if (hub.sessions.any(
-            (s) =>
-                s.account.protocol == ProtocolId.xmpp &&
-                (filterId == null || filterId == s.account.id),
-          ))
-            IconButton(
-              tooltip: l10n.noteToSelf,
-              icon: const Icon(Icons.note_alt_outlined),
-              onPressed: () async {
-                final accounts = accountsReadyForActions(
-                  protocol: ProtocolId.xmpp,
-                ).where((a) => filterId == null || filterId == a.id).toList();
-                if (accounts.isEmpty) return;
-                final picked = accounts.length == 1
-                    ? accounts.first.id
-                    : await showModalBottomSheet<String>(
-                        context: context,
-                        builder: (ctx) => ListView(
-                          shrinkWrap: true,
-                          children: [
-                            for (final a in accounts)
-                              ListTile(
-                                title: Text(a.label),
-                                subtitle: Text(a.userId),
-                                onTap: () => Navigator.pop(ctx, a.id),
-                              ),
-                          ],
-                        ),
-                      );
-                if (picked == null || !context.mounted) return;
-                final a = hub.session(picked)?.account;
-                if (a == null) return;
-                final jid = a.userId.split('/').first;
-                final db = hub.database(picked);
-                await db.upsertChat(jid, isGroup: false);
-                if ((await db.getChat(jid))?.localNickname.isEmpty == true) {
-                  await db.setLocalNickname(
-                    jid,
-                    LocalNickname.tryParse(l10n.noteToSelf),
-                  );
-                }
-                if (context.mounted) {
-                  openChat(
-                    context,
-                    ChatRef(accountId: picked, conversationId: jid).key,
-                  );
-                }
-              },
-            ),
-          if (supportsQrScan)
-            IconButton(
-              icon: const Icon(Icons.qr_code_scanner),
-              tooltip: l10n.scanQrCode,
-              onPressed: () => unawaited(_scanQr()),
-            ),
-          ...compactShellActions(context),
-        ],
-      ),
-      body: ExpressiveBackdrop(
-        child: AccountFilterOverlay(
-          controller: _accountPanel,
-          slide: _accountSlide,
-          accounts: hub.accounts,
-          selectedAccountId: _accountId,
-          onDismiss: _closeAccountPanel,
-          onSelected: (id) {
-            setState(() => _accountId = id);
-            _closeAccountPanel();
-          },
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppDimens.chatsHorizontalPadding,
-                  8,
-                  AppDimens.chatsHorizontalPadding,
-                  8,
-                ),
-                child: Row(
-                  children: [
-                    AccountFilterMenuButton(onPressed: _openAccountPanel),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: _query,
-                        onChanged: _onQueryChanged,
-                        textInputAction: TextInputAction.search,
-                        onSubmitted: (_) {
-                          if (contact != null) {
-                            add(contact);
-                          } else if (room != null) {
-                            join(room);
-                          }
-                        },
-                        style: TextStyle(
-                          fontSize: AppDimens.chatSubtitleFontSize,
-                        ),
-                        decoration: InputDecoration(
-                          isDense: true,
-                          hintText: l10n.searchContactsHint,
-                          hintStyle: TextStyle(color: tg.textSecondary),
-                          prefixIcon: Icon(
-                            Icons.search,
-                            size: 18,
-                            color: tg.textSecondary,
-                          ),
-                          suffixIcon: searching
-                              ? IconButton(
-                                  icon: Icon(
-                                    Icons.clear,
-                                    color: tg.textSecondary,
-                                    size: 20,
-                                  ),
-                                  tooltip: l10n.cancel,
-                                  onPressed: _clearQuery,
-                                )
-                              : null,
-                          filled: true,
-                          fillColor: Theme.of(context)
-                              .colorScheme
-                              .surfaceContainerHighest
-                              .withValues(alpha: 0.5),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(20),
-                            borderSide: BorderSide.none,
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(20),
-                            borderSide: BorderSide.none,
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(20),
-                            borderSide: BorderSide(
-                              color: Theme.of(context).colorScheme.primary,
-                              width: 1.4,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: roster.when(
-                  data: (list) {
-                    final contacts = _filterContacts(list);
-                    if (!searching) {
-                      return IdleContactsList(
-                        contacts: contacts,
-                        bookmarkCount: bookmarkCount,
-                        inlineGroups: desktop ? bookmarkList : null,
-                        filterAccountId: _accountId,
-                        onAddContact: () => unawaited(_promptAddContact()),
-                      );
-                    }
-                    return _SearchResults(
-                      contacts: contacts,
-                      bookmarks: bookmarkList,
-                      needle: _needle,
-                      contactsExpanded: _contactsExpanded,
-                      groupsExpanded: _groupsExpanded,
-                      previewLimit: _previewLimit,
-                      onToggleContacts: () => setState(
-                        () => _contactsExpanded = !_contactsExpanded,
-                      ),
-                      onToggleGroups: () =>
-                          setState(() => _groupsExpanded = !_groupsExpanded),
-                      contactAddress: contact,
-                      roomAddress: room,
-                      onAddJid: add,
-                      onAddGroup: join,
-                      showAccountColor: _accountId == null,
-                    );
-                  },
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
-                  error: (e, _) => Center(child: Text('$e')),
-                ),
-              ),
-            ],
+    void submit(String _) {
+      if (contact != null) {
+        add(contact);
+      } else if (room != null) {
+        join(room);
+      }
+    }
+
+    final body = widget.searchOnly && !searching
+        ? const SizedBox.shrink()
+        : roster.when(
+            data: (list) {
+              final contacts = _filterContacts(list);
+              if (!searching) {
+                return IdleContactsList(
+                  contacts: contacts,
+                  bookmarkCount: bookmarkCount,
+                  inlineGroups: desktop ? bookmarkList : null,
+                  filterAccountId: _accountId,
+                  onAddContact: () => unawaited(_promptAddContact()),
+                );
+              }
+              return _SearchResults(
+                contacts: _type == _ContactType.groups ? const [] : contacts,
+                bookmarks: _type == _ContactType.contacts
+                    ? const []
+                    : bookmarkList,
+                needle: _needle,
+                contactsExpanded: _contactsExpanded,
+                groupsExpanded: _groupsExpanded,
+                previewLimit: _type == _ContactType.any ? _previewLimit : null,
+                onToggleContacts: () =>
+                    setState(() => _contactsExpanded = !_contactsExpanded),
+                onToggleGroups: () =>
+                    setState(() => _groupsExpanded = !_groupsExpanded),
+                contactAddress: contact,
+                roomAddress: room,
+                onAddJid: add,
+                onAddGroup: join,
+                showAccountColor: _accountId == null,
+              );
+            },
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (e, _) => Center(child: Text('$e')),
+          );
+    if (widget.searchOnly) {
+      final labels = {
+        _ContactType.any: l10n.filterAny,
+        _ContactType.contacts: l10n.contacts,
+        _ContactType.groups: l10n.groupsAndChannels,
+      };
+      return SearchScaffold(
+        query: _query,
+        hint: l10n.searchContactsHint,
+        onChanged: _onQueryChanged,
+        onClear: _clearQuery,
+        onSubmitted: submit,
+        filters: [
+          ?searchAccountFilter(
+            ref,
+            filterId,
+            (id) => setState(() => _accountId = id),
           ),
-        ),
-      ),
+          searchTypeFilter(
+            value: _type,
+            labels: labels,
+            onChanged: (type) => setState(() => _type = type),
+          ),
+        ],
+        child: body,
+      );
+    }
+    final listPane = WorkspaceList(
+      title: l10n.contacts,
+      showBack: true,
+      onOpenSearch: desktop
+          ? () => AppNavigator.of(context).searchContacts(accountId: _accountId)
+          : null,
+      actions: [
+        if (hub.sessions.any(
+          (s) =>
+              s.account.protocol == ProtocolId.xmpp &&
+              (filterId == null || filterId == s.account.id),
+        ))
+          IconButton(
+            tooltip: l10n.noteToSelf,
+            icon: const Icon(Icons.note_alt_outlined),
+            onPressed: () async {
+              final accounts = accountsReadyForActions(
+                protocol: ProtocolId.xmpp,
+              ).where((a) => filterId == null || filterId == a.id).toList();
+              if (accounts.isEmpty) return;
+              final picked = accounts.length == 1
+                  ? accounts.first.id
+                  : await showModalBottomSheet<String>(
+                      context: context,
+                      builder: (ctx) => ListView(
+                        shrinkWrap: true,
+                        children: [
+                          for (final a in accounts)
+                            ListTile(
+                              title: Text(a.label),
+                              subtitle: Text(a.userId),
+                              onTap: () => Navigator.pop(ctx, a.id),
+                            ),
+                        ],
+                      ),
+                    );
+              if (picked == null || !context.mounted) return;
+              final a = hub.session(picked)?.account;
+              if (a == null) return;
+              final jid = a.userId.split('/').first;
+              final db = hub.database(picked);
+              await db.upsertChat(jid, isGroup: false);
+              if ((await db.getChat(jid))?.localNickname.isEmpty == true) {
+                await db.setLocalNickname(
+                  jid,
+                  LocalNickname.tryParse(l10n.noteToSelf),
+                );
+              }
+              if (context.mounted) {
+                openChat(
+                  context,
+                  ChatRef(accountId: picked, conversationId: jid).key,
+                );
+              }
+            },
+          ),
+        if (supportsQrScan)
+          IconButton(
+            icon: const Icon(Icons.qr_code_scanner),
+            tooltip: l10n.scanQrCode,
+            onPressed: () => unawaited(_scanQr()),
+          ),
+      ],
+      accounts: hub.accounts,
+      accountId: _accountId,
+      onAccountChanged: (id) => setState(() => _accountId = id),
+      query: _query,
+      hint: l10n.searchContactsHint,
+      onChanged: _onQueryChanged,
+      onClear: _clearQuery,
+      onSubmitted: submit,
+      child: body,
     );
     if (!desktop) return listPane;
     return DesktopContacts(
@@ -484,7 +424,7 @@ class _SearchResults extends ConsumerWidget {
   final String needle;
   final bool contactsExpanded;
   final bool groupsExpanded;
-  final int previewLimit;
+  final int? previewLimit;
   final VoidCallback onToggleContacts;
   final VoidCallback onToggleGroups;
   final String? contactAddress;
@@ -496,7 +436,6 @@ class _SearchResults extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final tg = context.appColors;
     final chats = ref.watch(chatsProvider).value ?? const <AccountChat>[];
 
     final contactHits = contacts
@@ -558,60 +497,50 @@ class _SearchResults extends ConsumerWidget {
       );
     }
 
+    Iterable<Widget> section<T>(
+      String title,
+      List<T> hits,
+      bool expanded,
+      VoidCallback toggle,
+      Widget Function(T) tile,
+    ) sync* {
+      if (hits.isEmpty) return;
+      yield SearchSectionHeader(title: title, count: hits.length);
+      final limit = previewLimit;
+      if (limit == null || hits.length <= limit) {
+        yield* hits.map(tile);
+        return;
+      }
+      yield* visibleSlice(hits, expanded: expanded, limit: limit).map(tile);
+      yield SearchExpandToggle(
+        expanded: expanded,
+        hiddenCount: hits.length - limit,
+        onTap: toggle,
+      );
+    }
+
     final rows = <Widget>[
       if (showAddContact)
         AddJidTile(jid: contact, onTap: () => onAddJid(contact)),
       if (showAddGroup) AddGroupTile(jid: room, onTap: () => onAddGroup(room)),
-      if (contactHits.isNotEmpty) ...[
-        SearchSectionHeader(title: l10n.contacts, count: contactHits.length),
-        ...visibleSlice(
-          contactHits,
-          expanded: contactsExpanded,
-          limit: previewLimit,
-        ).map(
-          (e) =>
-              ContactRosterTile(entry: e, showAccountColor: showAccountColor),
-        ),
-        if (contactHits.length > previewLimit)
-          SearchExpandToggle(
-            expanded: contactsExpanded,
-            hiddenCount: contactHits.length - previewLimit,
-            onTap: onToggleContacts,
-          ),
-      ],
-      if (groupHits.isNotEmpty) ...[
-        SearchSectionHeader(
-          title: l10n.groupsAndChannels,
-          count: groupHits.length,
-        ),
-        ...visibleSlice(
-          groupHits,
-          expanded: groupsExpanded,
-          limit: previewLimit,
-        ).map(
-          (g) => GroupBookmarkTile(row: g, showAccountColor: showAccountColor),
-        ),
-        if (groupHits.length > previewLimit)
-          SearchExpandToggle(
-            expanded: groupsExpanded,
-            hiddenCount: groupHits.length - previewLimit,
-            onTap: onToggleGroups,
-          ),
-      ],
+      ...section(
+        l10n.contacts,
+        contactHits,
+        contactsExpanded,
+        onToggleContacts,
+        (e) => ContactRosterTile(entry: e, showAccountColor: showAccountColor),
+      ),
+      ...section(
+        l10n.groupsAndChannels,
+        groupHits,
+        groupsExpanded,
+        onToggleGroups,
+        (g) => GroupBookmarkTile(row: g, showAccountColor: showAccountColor),
+      ),
     ];
 
-    return ListView.separated(
+    return ListView.builder(
       itemCount: rows.length,
-      separatorBuilder: (context, i) {
-        final cur = rows[i];
-        if (cur is SearchSectionHeader || cur is SearchExpandToggle) {
-          return const SizedBox.shrink();
-        }
-        return Padding(
-          padding: const EdgeInsets.only(left: 82),
-          child: Divider(height: 0.5, color: tg.separator),
-        );
-      },
       itemBuilder: (context, i) => rows[i],
     );
   }

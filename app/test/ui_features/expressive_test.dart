@@ -45,8 +45,12 @@ void main() {
           )
           .first,
     );
-    final shape = material.shape! as RoundedRectangleBorder;
-    expect(shape.borderRadius, BorderRadius.circular(22));
+    expect(material.borderRadius, BorderRadius.circular(AppDimens.cardRadius));
+    expect(
+      material.color,
+      AppThemeTokens.light().colorScheme.surfaceContainerLow,
+    );
+    expect(find.byType(Divider), findsNothing);
     await tester.tap(find.text('Settings'));
     expect(tapped, 1);
   });

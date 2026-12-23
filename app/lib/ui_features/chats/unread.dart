@@ -99,25 +99,27 @@ class UnreadDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tg = context.appColors;
-    final l10n = context.l10n;
+    final colors = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
       child: Row(
         children: [
-          Expanded(child: Divider(color: tg.accent.withValues(alpha: 0.7))),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Text(
-              l10n.unreadMessages,
-              style: TextStyle(
-                fontSize: AppDimens.timeFontSize,
-                fontWeight: FontWeight.w600,
-                color: tg.accent,
+          const Expanded(child: Divider()),
+          Flexible(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Text(
+                context.l10n.unreadMessages,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: AppDimens.timeFontSize,
+                  fontWeight: FontWeight.w600,
+                  color: colors.primary,
+                ),
               ),
             ),
           ),
-          Expanded(child: Divider(color: tg.accent.withValues(alpha: 0.7))),
+          const Expanded(child: Divider()),
         ],
       ),
     );

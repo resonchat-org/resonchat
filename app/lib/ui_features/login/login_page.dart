@@ -13,8 +13,9 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/login/account_form.dart';
-import 'package:resonchat/ui_features/login/auth_chrome.dart';
+import 'package:resonchat/ui_features/login/auth_layout.dart';
 import 'package:resonchat/ui_features/login/login_viewmodel.dart';
 import 'package:resonchat/ui_features/login/register_page.dart';
 
@@ -107,7 +108,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     });
     if (!result.success) return;
     if (widget.addAccountMode) {
-      Navigator.of(context).pop();
+      DesktopWindows.finish(context);
     } else {
       Navigator.of(context).pushReplacementNamed('/chats');
     }
@@ -139,9 +140,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final inWindow = DesktopWindows.isTaskRoot(context);
     return AuthPageScaffold(
-      title: widget.addAccountMode ? l10n.addAccount : null,
-      showBack: widget.addAccountMode,
+      title: widget.addAccountMode && !inWindow ? l10n.addAccount : null,
       child: AccountForm(
         protocol: _protocol,
         host: _host,
@@ -155,11 +156,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           child: Text(l10n.createAccount),
         ),
         fields: [
-          AuthHeader(
-            showLogo: !widget.addAccountMode,
-            title: widget.addAccountMode ? l10n.addAccount : l10n.loginWelcome,
-            subtitle: l10n.loginSubtitle,
-          ),
+          if (!inWindow)
+            AuthHeader(
+              welcome: widget.addAccountMode ? null : l10n.loginWelcome,
+              subtitle: l10n.loginSubtitle,
+            ),
           SegmentedButton<ProtocolId>(
             segments: [
               ButtonSegment(
@@ -187,7 +188,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             controller: _userId,
             enabled: !_busy,
             decoration: authInputDecoration(
-              context,
               icon: Icons.alternate_email,
               labelText: _matrix ? l10n.matrixUserId : l10n.jid,
               hintText: _matrix ? l10n.matrixIdHint : l10n.jidHint,

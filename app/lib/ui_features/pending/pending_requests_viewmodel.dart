@@ -11,8 +11,10 @@ import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/contacts.dart';
+import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/xmpp/roster/blocking.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/state/pending.dart';
 
 final pendingRequestsViewModelProvider =
     NotifierProvider<PendingRequestsViewModel, void>(
@@ -23,9 +25,23 @@ class PendingRequestsViewModel extends Notifier<void> {
   @override
   void build() {}
 
+  Future<void> answerMessage(
+    MessageRequest request, {
+    required bool accept,
+  }) async {
+    final paths = await request.session.db.resolveMessageRequest(
+      request.chat.jid,
+      accept: accept,
+    );
+    if (paths.isNotEmpty) await mediaStore.deletePaths(paths);
+  }
+
+  XmppSession _owner(ContactRequest request) =>
+      accountHub.xmppSession(request.account.id) ??
+      (throw StateError('Contact request account unavailable'));
+
   Future<void> cancelOutgoing(ContactRequest request) async {
-    final owner = accountHub.xmppSession(request.account.id);
-    if (owner == null) return;
+    final owner = _owner(request);
     owner.xmpp.resolveOutgoingRequest(JID.fromString(request.userId));
     await owner.db.resolveRequest(request.userId, outgoing: true);
   }
@@ -35,8 +51,7 @@ class PendingRequestsViewModel extends Notifier<void> {
     required bool accept,
   }) async {
     final jid = JID.fromString(request.userId);
-    final owner = accountHub.xmppSession(request.account.id);
-    if (owner == null) return;
+    final owner = _owner(request);
     final xmpp = owner.xmpp;
     if (accept) {
       await xmpp.acceptSubscription(jid);
@@ -49,14 +64,15 @@ class PendingRequestsViewModel extends Notifier<void> {
 
   /// Decline and block (Gajim subscription menu "Block").
   Future<void> blockSubscription(ContactRequest request) async {
-    final owner = accountHub.xmppSession(request.account.id);
-    if (owner == null) return;
+    final owner = _owner(request);
     await blockContact(owner.xmpp, owner.db, request.userId);
     await owner.refreshBlockedContacts();
   }
 
   Future<void> declineInvite(GroupInvitation invite) async {
-    await accountHub.session(invite.account.id)?.contacts.declineInvite(invite);
+    final owner = accountHub.session(invite.account.id);
+    if (owner == null) throw StateError('Invitation account unavailable');
+    await owner.contacts.declineInvite(invite);
   }
 
   Future<AcceptInviteResult?> acceptInvite(

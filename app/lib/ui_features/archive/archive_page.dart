@@ -29,30 +29,26 @@ class ArchivePage extends ConsumerWidget {
             );
           }
           return ListView.builder(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 24),
+            padding: const EdgeInsets.only(bottom: 24),
             itemCount: list.length,
             itemBuilder: (context, i) {
               final entry = list[i];
-              return ExpressiveEntrance(
-                index: i,
-                child: ExpressiveCard(
-                  margin: const EdgeInsets.symmetric(vertical: 4),
-                  padding: EdgeInsets.zero,
-                  radius: 22,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(22),
-                    child: ChatRow(
-                      entry: entry,
-                      onOpen: () => openChat(context, entry.ref.key),
-                    ),
-                  ),
-                ),
+              return ChatRow(
+                key: ValueKey(entry.ref.key),
+                entry: entry,
+                onOpen: () => openChat(context, entry.ref.key),
               );
             },
           );
         },
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('$e')),
+        error: (_, _) => Center(
+          child: TextButton.icon(
+            icon: const Icon(Icons.refresh),
+            label: Text(l10n.retry),
+            onPressed: () => ref.invalidate(archivedChatsProvider),
+          ),
+        ),
       ),
     );
   }

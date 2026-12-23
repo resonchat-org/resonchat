@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Split layout: conversation nested inset in the list tray (left-edge
-// radius + border), not dual cards and not stretched flush.
+// radius without a border), not dual cards and not stretched flush.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/layout/mobile_shell.dart';
 import 'package:resonchat/ui_core/layout/rail_frame.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
@@ -81,34 +82,42 @@ void main() {
     expect(find.byType(VerticalDivider), findsNothing);
     expect(find.byType(DetailPane), findsOneWidget);
 
-    final radius = BorderRadius.circular(kSplitContentRadius);
+    final pane = find.byType(DetailPane);
+    final clip = find.descendant(of: pane, matching: find.byType(ClipRRect));
     expect(
-      tester
-          .widgetList<Container>(find.byType(Container))
-          .where(
-            (c) =>
-                c.clipBehavior == Clip.antiAlias &&
-                c.decoration is BoxDecoration &&
-                (c.decoration! as BoxDecoration).borderRadius == radius,
-          ),
-      isNotEmpty,
+      tester.widget<ClipRRect>(clip).borderRadius,
+      BorderRadius.circular(kSplitContentRadius),
     );
-
     expect(
-      tester
-          .widgetList<Padding>(find.byType(Padding))
-          .where(
-            (p) =>
-                p.padding ==
-                const EdgeInsets.only(
-                  top: kSplitPaneInset,
-                  right: kSplitPaneInset,
-                  bottom: kSplitPaneInset,
-                ),
-          ),
-      isNotEmpty,
+      find.descendant(of: pane, matching: find.byType(DecoratedBox)),
+      findsNothing,
     );
+    expect(tester.getRect(clip), const Rect.fromLTRB(320, 10, 1190, 790));
   });
+
+  testWidgets(
+    'mobile details share the inset on wide screens and fill compact screens',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(960, 700);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        wrap(
+          const MobileColumns(
+            list: SizedBox(),
+            detail: SizedBox(key: ValueKey('detail-content')),
+          ),
+        ),
+      );
+      final detail = find.byKey(const ValueKey('detail-content'));
+      final element = tester.element(detail);
+      expect(tester.getRect(detail), const Rect.fromLTRB(370, 10, 950, 690));
+      tester.view.physicalSize = const Size(390, 700);
+      await tester.pumpAndSettle();
+      expect(tester.element(detail), same(element));
+      expect(tester.getRect(detail), const Rect.fromLTRB(0, 0, 390, 700));
+    },
+  );
 
   testWidgets('the main content keeps a left-edge radius beside the rail', (
     tester,

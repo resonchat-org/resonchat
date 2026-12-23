@@ -22,6 +22,8 @@ import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/accounts/account_controls.dart';
 import 'package:resonchat/ui_features/accounts/account_identity_editor.dart';
 import 'package:resonchat/ui_features/accounts/xmpp/account_profile_viewmodel.dart';
 import 'package:resonchat/ui_features/avatar/avatar_editor.dart';
@@ -30,6 +32,7 @@ import 'package:resonchat/ui_features/avatar/presence_status_dot.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/blocked_contacts_page.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/expressive.dart';
+import 'package:resonchat/ui_features/profile/profile_scaffold.dart';
 import 'package:resonchat/ui_features/security/xmpp/fingerprint_box.dart';
 import 'package:resonchat/ui_features/security/xmpp/fingerprint_trust_tile.dart';
 
@@ -235,281 +238,286 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
           hybridFingerprint: ui.hybridFingerprint,
         );
         final scheme = Theme.of(context).colorScheme;
-        return Scaffold(
-          backgroundColor: scheme.surface,
-          appBar: AppBar(title: Text(l10n.editProfile)),
-          body: ExpressiveBackdrop(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(0, 8, 0, 40),
-              children: [
-                ExpressiveEntrance(
-                  child: ExpressiveCard(
-                    margin: const EdgeInsets.symmetric(horizontal: 12),
-                    padding: const EdgeInsets.fromLTRB(20, 24, 20, 18),
-                    radius: 28,
-                    child: Column(
-                      children: [
-                        Padding(
-                          padding: avatarCameraBadgePadding(48),
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              if (ui.avatarPreview != null)
-                                ClipOval(
-                                  child: Image.memory(
-                                    ui.avatarPreview!,
-                                    width: 96,
-                                    height: 96,
-                                    fit: BoxFit.cover,
-                                  ),
-                                )
-                              else
-                                ContactAvatar(
-                                  accountId: account.id,
-                                  jid: account.userId,
-                                  title: account.label,
-                                  radius: 48,
-                                ),
-                              AvatarCameraBadge(
-                                avatarRadius: 48,
-                                tooltip: l10n.changeAvatar,
-                                onPressed: ui.busy
-                                    ? null
-                                    : () => unawaited(_pickAvatar()),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          account.label,
-                          style: const TextStyle(
-                            fontSize: 21,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        AccountIdentityEditor(
-                          account: account,
-                          shareUri: shareUri,
-                          enabled: !ui.busy,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                ExpressiveSectionLabel(l10n.editProfile),
-                ExpressiveEntrance(
-                  index: 1,
-                  child: ExpressiveCard(
-                    margin: const EdgeInsets.symmetric(horizontal: 12),
-                    padding: const EdgeInsets.all(16),
-                    child: TextField(
-                      controller: _status,
-                      enabled: !ui.busy,
-                      maxLength: 140,
-                      decoration: InputDecoration(
-                        labelText: l10n.statusMessage,
-                        hintText: l10n.statusMessageHint,
-                        prefixIcon: const Icon(Icons.mood_outlined),
-                        suffixIcon: IconButton(
-                          tooltip: l10n.save,
-                          onPressed: ui.busy
-                              ? null
-                              : () => unawaited(_saveStatus()),
-                          icon: const Icon(Icons.check),
-                        ),
-                      ),
-                      textInputAction: TextInputAction.done,
-                      onChanged: (_) => _statusEdited = true,
-                      onSubmitted: (_) => unawaited(_saveStatus()),
-                    ),
-                  ),
-                ),
-                ExpressiveSectionLabel(l10n.actions),
-                ExpressiveEntrance(
-                  index: 2,
-                  child: ExpressiveGroup(
-                    dividers: true,
+        final desktop = DesktopWindows.isTaskRoot(context);
+        return ProfileScaffold(
+          title: l10n.editProfile,
+          sections: [
+            PageSection.list(l10n.account, Icons.person_outline, [
+              ExpressiveEntrance(
+                child: ExpressiveCard(
+                  margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+                  child: Column(
                     children: [
-                      ExpressiveTile(
-                        icon: Icons.key_outlined,
-                        title: l10n.changePassword,
-                        subtitle: l10n.changePasswordSummary,
-                        onTap: ui.busy
-                            ? null
-                            : () => unawaited(_changePassword()),
+                      Padding(
+                        padding: avatarCameraBadgePadding(48),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            if (ui.avatarPreview != null)
+                              ClipOval(
+                                child: Image.memory(
+                                  ui.avatarPreview!,
+                                  width: 96,
+                                  height: 96,
+                                  fit: BoxFit.cover,
+                                ),
+                              )
+                            else
+                              ContactAvatar(
+                                accountId: account.id,
+                                jid: account.userId,
+                                title: account.label,
+                                radius: 48,
+                              ),
+                            AvatarCameraBadge(
+                              avatarRadius: 48,
+                              tooltip: l10n.changeAvatar,
+                              onPressed: ui.busy
+                                  ? null
+                                  : () => unawaited(_pickAvatar()),
+                            ),
+                          ],
+                        ),
                       ),
-                      ExpressiveTile(
-                        icon: Icons.block_outlined,
-                        title: l10n.blockedContacts,
-                        subtitle: l10n.blockedContactsSummary,
-                        onTap: ui.busy
-                            ? null
-                            : () {
-                                Navigator.of(context).push<void>(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => BlockedContactsPage(
-                                      accountId: widget.accountId,
-                                    ),
-                                  ),
-                                );
-                              },
+                      const SizedBox(height: 10),
+                      Text(
+                        account.label,
+                        style: const TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                      if (session is XmppSession) PeerTranslationTile(session),
+                      const SizedBox(height: 6),
+                      AccountIdentityEditor(
+                        account: account,
+                        shareUri: shareUri,
+                        enabled: !ui.busy,
+                      ),
                     ],
                   ),
                 ),
+              ),
+              if (!desktop) ExpressiveSectionLabel(l10n.editProfile),
+              ExpressiveEntrance(
+                index: 1,
+                child: ExpressiveCard(
+                  margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                  padding: const EdgeInsets.all(12),
+                  child: TextField(
+                    controller: _status,
+                    enabled: !ui.busy,
+                    maxLength: 140,
+                    decoration: InputDecoration(
+                      labelText: l10n.statusMessage,
+                      hintText: l10n.statusMessageHint,
+                      prefixIcon: const Icon(Icons.mood_outlined),
+                      suffixIcon: IconButton(
+                        tooltip: l10n.save,
+                        onPressed: ui.busy
+                            ? null
+                            : () => unawaited(_saveStatus()),
+                        icon: const Icon(Icons.check),
+                      ),
+                    ),
+                    textInputAction: TextInputAction.done,
+                    onChanged: (_) => _statusEdited = true,
+                    onSubmitted: (_) => unawaited(_saveStatus()),
+                  ),
+                ),
+              ),
+            ], keepAlive: true),
+            PageSection.list(l10n.actions, Icons.more_horiz, [
+              if (!desktop) ExpressiveSectionLabel(l10n.actions),
+              ExpressiveEntrance(
+                index: 2,
+                child: ExpressiveGroup(
+                  children: [
+                    ExpressiveTile(
+                      icon: Icons.key_outlined,
+                      title: l10n.changePassword,
+                      subtitle: l10n.changePasswordSummary,
+                      onTap: ui.busy
+                          ? null
+                          : () => unawaited(_changePassword()),
+                    ),
+                    ExpressiveTile(
+                      icon: Icons.block_outlined,
+                      title: l10n.blockedContacts,
+                      subtitle: l10n.blockedContactsSummary,
+                      onTap: ui.busy
+                          ? null
+                          : () {
+                              Navigator.of(context).push<void>(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => BlockedContactsPage(
+                                    accountId: widget.accountId,
+                                  ),
+                                ),
+                              );
+                            },
+                    ),
+                    if (session is XmppSession) PeerTranslationTile(session),
+                  ],
+                ),
+              ),
+              if (desktop) DesktopAccountControls(account),
+            ]),
+            PageSection.list(l10n.presenceStatus, Icons.circle_outlined, [
+              if (!desktop)
                 ExpressiveSectionLabel(
                   l10n.presenceStatus,
                   icon: Icons.circle_outlined,
                 ),
-                ExpressiveEntrance(
-                  index: 3,
-                  child: ExpressiveGroup(
-                    children: [
-                      _PresencePicker(
-                        accountId: widget.accountId,
-                        enabled: !ui.busy,
-                        onSelected: _model.setPresence,
-                      ),
-                    ],
-                  ),
+              ExpressiveEntrance(
+                index: 3,
+                child: ExpressiveGroup(
+                  children: [
+                    _PresencePicker(
+                      accountId: widget.accountId,
+                      enabled: !ui.busy,
+                      onSelected: _model.setPresence,
+                    ),
+                  ],
                 ),
+              ),
+            ]),
+            PageSection.list(l10n.encryption, Icons.lock_outline, [
+              if (!desktop)
                 ExpressiveSectionLabel(
                   l10n.omemoEncryption,
                   icon: Icons.lock_outline,
                 ),
-                ExpressiveEntrance(
-                  index: 4,
-                  child: ExpressiveGroup(
-                    dividers: true,
-                    children: [
-                      ListTile(
-                        leading: const ExpressiveIconBadge(
-                          icon: Icons.smartphone_outlined,
-                        ),
-                        title: Text(l10n.thisDeviceId('${ui.deviceId ?? '—'}')),
+              ExpressiveEntrance(
+                index: 4,
+                child: ExpressiveGroup(
+                  children: [
+                    ListTile(
+                      leading: const ExpressiveIconBadge(
+                        icon: Icons.smartphone_outlined,
                       ),
-                    ],
-                  ),
-                ),
-                // monocles EditAccount: both stacks shown separately, never merged.
-                // Regenerate sits under the fingerprint it replaces.
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 4),
-                  child: Text(
-                    l10n.omemoFingerprint(l10n.pqOmemoName),
-                    style: context.appText.caption,
-                  ),
-                ),
-                if (ui.hybridFingerprint != null)
-                  ExpressiveCard(
-                    margin: const EdgeInsets.symmetric(horizontal: 12),
-                    padding: const EdgeInsets.all(12),
-                    child: FingerprintBox(
-                      fingerprint: ui.hybridFingerprint!,
-                      margin: EdgeInsets.zero,
-                      enabled: !ui.busy,
-                      onCopy: () =>
-                          unawaited(_copyFingerprint(ui.hybridFingerprint)),
-                    ),
-                  ),
-                ExpressiveGroup(
-                  children: [
-                    ExpressiveTile(
-                      icon: Icons.refresh,
-                      title: l10n.regenerateKeys,
-                      onTap: ui.busy
-                          ? null
-                          : () => unawaited(_confirmRegenerate(pq: true)),
+                      title: Text(l10n.thisDeviceId('${ui.deviceId ?? '—'}')),
                     ),
                   ],
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 10, 24, 4),
-                  child: Text(
-                    l10n.omemoFingerprint(l10n.legacyOmemoName),
-                    style: context.appText.caption,
+              ),
+              // monocles EditAccount: both stacks shown separately, never merged.
+              // Regenerate sits under the fingerprint it replaces.
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 4),
+                child: Text(
+                  l10n.omemoFingerprint(l10n.pqOmemoName),
+                  style: context.appText.caption,
+                ),
+              ),
+              if (ui.hybridFingerprint != null)
+                ExpressiveCard(
+                  margin: const EdgeInsets.symmetric(horizontal: 12),
+                  padding: const EdgeInsets.all(12),
+                  child: FingerprintBox(
+                    fingerprint: ui.hybridFingerprint!,
+                    margin: EdgeInsets.zero,
+                    enabled: !ui.busy,
+                    onCopy: () =>
+                        unawaited(_copyFingerprint(ui.hybridFingerprint)),
                   ),
                 ),
-                if (ui.legacyFingerprint != null)
-                  ExpressiveCard(
-                    margin: const EdgeInsets.symmetric(horizontal: 12),
-                    padding: const EdgeInsets.all(12),
-                    child: FingerprintBox(
-                      fingerprint: ui.legacyFingerprint!,
-                      margin: EdgeInsets.zero,
-                      enabled: !ui.busy,
-                      onCopy: () =>
-                          unawaited(_copyFingerprint(ui.legacyFingerprint)),
-                    ),
+              ExpressiveGroup(
+                children: [
+                  ExpressiveTile(
+                    icon: Icons.refresh,
+                    title: l10n.regenerateKeys,
+                    onTap: ui.busy
+                        ? null
+                        : () => unawaited(_confirmRegenerate(pq: true)),
                   ),
-                ExpressiveGroup(
-                  children: [
-                    ExpressiveTile(
-                      icon: Icons.refresh,
-                      title: l10n.regenerateKeys,
-                      onTap: ui.busy
-                          ? null
-                          : () => unawaited(_confirmRegenerate(pq: false)),
-                    ),
-                  ],
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 10, 24, 4),
+                child: Text(
+                  l10n.omemoFingerprint(l10n.legacyOmemoName),
+                  style: context.appText.caption,
                 ),
+              ),
+              if (ui.legacyFingerprint != null)
+                ExpressiveCard(
+                  margin: const EdgeInsets.symmetric(horizontal: 12),
+                  padding: const EdgeInsets.all(12),
+                  child: FingerprintBox(
+                    fingerprint: ui.legacyFingerprint!,
+                    margin: EdgeInsets.zero,
+                    enabled: !ui.busy,
+                    onCopy: () =>
+                        unawaited(_copyFingerprint(ui.legacyFingerprint)),
+                  ),
+                ),
+              ExpressiveGroup(
+                children: [
+                  ExpressiveTile(
+                    icon: Icons.refresh,
+                    title: l10n.regenerateKeys,
+                    onTap: ui.busy
+                        ? null
+                        : () => unawaited(_confirmRegenerate(pq: false)),
+                  ),
+                ],
+              ),
+            ]),
+            PageSection.list(l10n.devices, Icons.devices_other, [
+              if (desktop) const SizedBox(height: 10),
+              if (!desktop)
                 ExpressiveSectionLabel(
                   l10n.otherOwnDevices,
                   icon: Icons.devices_other,
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 6),
-                  child: Text(
-                    l10n.otherOwnDevicesIntro,
-                    style: context.appText.caption,
-                  ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 6),
+                child: Text(
+                  l10n.otherOwnDevicesIntro,
+                  style: context.appText.caption,
                 ),
-                if (ui.otherDevices.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 6, 24, 6),
-                    child: Text(
-                      l10n.noOtherOwnDevices,
-                      style: context.appText.helper,
-                    ),
-                  )
-                else
-                  ExpressiveGroup(
-                    dividers: true,
-                    children: [
-                      for (final row in ui.otherDevices)
-                        FingerprintTrustTile(
-                          row: row,
-                          margin: EdgeInsets.zero,
-                          enabled: !ui.busy,
-                          onCopy: () =>
-                              unawaited(_copyFingerprint(row.shownFingerprint)),
-                          onTrustChanged: (v) =>
-                              unawaited(_model.setOtherDeviceTrust(row, v)),
-                        ),
-                    ],
+              ),
+              if (ui.otherDevices.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 6, 24, 6),
+                  child: Text(
+                    l10n.noOtherOwnDevices,
+                    style: context.appText.helper,
                   ),
+                )
+              else
                 ExpressiveGroup(
-                  dividers: true,
                   children: [
-                    for (final pq in [false, true])
-                      ExpressiveTile(
-                        icon: Icons.devices_other,
-                        iconColor: scheme.primary,
-                        title: l10n.clearOtherOmemoDevices(
-                          pq ? l10n.pqOmemoName : l10n.legacyOmemoName,
-                        ),
-                        onTap: ui.busy
-                            ? null
-                            : () => unawaited(_confirmClearDevices(pq: pq)),
+                    for (final row in ui.otherDevices)
+                      FingerprintTrustTile(
+                        row: row,
+                        margin: EdgeInsets.zero,
+                        enabled: !ui.busy,
+                        onCopy: () =>
+                            unawaited(_copyFingerprint(row.shownFingerprint)),
+                        onTrustChanged: (v) =>
+                            unawaited(_model.setOtherDeviceTrust(row, v)),
                       ),
                   ],
                 ),
-              ],
-            ),
-          ),
+              ExpressiveGroup(
+                children: [
+                  for (final pq in [false, true])
+                    ExpressiveTile(
+                      icon: Icons.devices_other,
+                      iconColor: scheme.primary,
+                      title: l10n.clearOtherOmemoDevices(
+                        pq ? l10n.pqOmemoName : l10n.legacyOmemoName,
+                      ),
+                      onTap: ui.busy
+                          ? null
+                          : () => unawaited(_confirmClearDevices(pq: pq)),
+                    ),
+                ],
+              ),
+            ]),
+          ],
         );
       },
     );

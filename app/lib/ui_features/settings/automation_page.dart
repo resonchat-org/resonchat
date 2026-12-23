@@ -113,8 +113,11 @@ class _ScheduleReminderState extends ConsumerState<ScheduleReminder> {
                         final nav = widget.navigatorKey.currentState;
                         if (nav == null) return;
                         setState(() => _reviewing = true);
-                        await AppNavigator(nav).openAutomation(review: true);
-                        if (mounted) setState(() => _reviewing = false);
+                        try {
+                          await AppNavigator(nav).openAutomation(review: true);
+                        } finally {
+                          if (mounted) setState(() => _reviewing = false);
+                        }
                       },
                       child: Text(l.viewAction),
                     ),
@@ -150,7 +153,10 @@ class _Schedules extends ConsumerWidget {
         builder: (context, ref, _) {
           final active = ref.watch(chatsProvider);
           final archived = ref.watch(archivedChatsProvider);
-          final chats = [...?active.value, ...?archived.value];
+          final chats = {
+            for (final row in [...?active.value, ...?archived.value])
+              row.ref: row,
+          }.values.toList();
           final l = context.l10n;
           return AlertDialog(
             title: Text(l.selectConversation),
@@ -161,6 +167,18 @@ class _Schedules extends ConsumerWidget {
                   ? Center(
                       child: active.isLoading || archived.isLoading
                           ? const CircularProgressIndicator()
+                          : active.hasError || archived.hasError
+                          ? TextButton(
+                              onPressed: () {
+                                if (active.hasError) {
+                                  ref.invalidate(chatsProvider);
+                                }
+                                if (archived.hasError) {
+                                  ref.invalidate(archivedChatsProvider);
+                                }
+                              },
+                              child: Text(l.retry),
+                            )
                           : Text(l.noConversationsYet),
                     )
                   : ListView.builder(
@@ -168,9 +186,15 @@ class _Schedules extends ConsumerWidget {
                       itemBuilder: (context, index) {
                         final row = chats[index];
                         return ListTile(
-                          title: Text(row.chat.conversationName),
+                          title: Text(
+                            row.chat.conversationName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                           subtitle: Text(
                             '${row.account.userId} · ${row.chat.id}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                           ),
                           onTap: () => Navigator.pop(ctx, row),
                         );
@@ -183,9 +207,12 @@ class _Schedules extends ConsumerWidget {
     );
     if (target == null || !context.mounted) return;
     final session = ref.read(accountSessionProvider(target.account.id));
-    if (session != null) {
-      await editScheduledMessage(context, session, target.chat.id);
+    if (session == null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(context.l10n.noAccountReady)));
+      return;
     }
+    await editScheduledMessage(context, session, target.chat.id);
   }
 
   Future<void> _review(BuildContext context, _Task task) async {
@@ -365,6 +392,7 @@ Future<bool> editScheduledMessage(
             }
 
             Future<void> save() async {
+              if (busy || text.trim().isEmpty) return;
               if (!at.isAfter(DateTime.now())) {
                 update(() => error = l.scheduleFuture);
                 return;
@@ -412,6 +440,7 @@ Future<bool> editScheduledMessage(
                         onTap: busy ? null : pick,
                       ),
                       DropdownButtonFormField<ScheduleRepeat>(
+                        isExpanded: true,
                         initialValue: repeat,
                         decoration: InputDecoration(
                           labelText: l.scheduleRepeat,
@@ -427,7 +456,10 @@ Future<bool> editScheduledMessage(
                           for (final option in ScheduleRepeat.values)
                             DropdownMenuItem(
                               value: option,
-                              child: Text(_repeatLabel(l, option)),
+                              child: Text(
+                                _repeatLabel(l, option),
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                         ],
                         onChanged: busy
@@ -440,7 +472,10 @@ Future<bool> editScheduledMessage(
                         enabled: !busy,
                         minLines: 2,
                         maxLines: 6,
-                        onChanged: (value) => update(() => text = value),
+                        onChanged: (value) => update(() {
+                          text = value;
+                          error = null;
+                        }),
                         decoration: InputDecoration(
                           hintText: l.messageComposerHint,
                           errorText: error,

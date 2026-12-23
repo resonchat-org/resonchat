@@ -76,8 +76,6 @@ class ChatRow extends ConsumerWidget {
     final fullyMuted = notifyMode == ChatNotifyMode.never;
     final hasUnread = chat.unreadCount > 0 || chat.unreadMentions > 0;
 
-    // Open restores from archive (Conversations findOrCreate), so archived
-    // rows are not slidable. Main list: reveal pin / mute / archive.
     final row = DialogCell(
       onTap: onOpen,
       selected: selected,
@@ -222,14 +220,15 @@ class ChatRow extends ConsumerWidget {
               label: l10n.unarchive,
               icon: Icons.unarchive_outlined,
               color: tg.accent,
-              run: (ctx) => _restore(ctx, chat),
+              run: (ctx) => _apply(ctx, (service) => service.restore(chat.id)),
             )
           else ...[
             (
               label: chat.pinned ? l10n.unpin : l10n.pin,
               icon: chat.pinned ? Icons.push_pin_outlined : Icons.push_pin,
               color: tg.accent,
-              run: (ctx) => _togglePinned(ctx, chatKey, chat),
+              run: (ctx) =>
+                  _apply(ctx, (service) => service.pin(chat.id, !chat.pinned)),
             ),
             (
               label: fullyMuted ? l10n.unmute : l10n.mute,
@@ -237,7 +236,13 @@ class ChatRow extends ConsumerWidget {
                   ? Icons.notifications_none
                   : Icons.notifications_off,
               color: tg.textSecondary,
-              run: (ctx) => _toggleMute(ctx, chatKey, chat, fullyMuted),
+              run: (ctx) => _apply(
+                ctx,
+                (service) => service.setNotifyMode(
+                  chat.id,
+                  fullyMuted ? ChatNotifyMode.all : ChatNotifyMode.never,
+                ),
+              ),
             ),
             (
               label: hasUnread ? l10n.markRead : l10n.markUnread,
@@ -245,13 +250,20 @@ class ChatRow extends ConsumerWidget {
                   ? Icons.mark_chat_read_outlined
                   : Icons.mark_chat_unread_outlined,
               color: tg.barBackground,
-              run: (ctx) => _toggleUnread(ctx, chatKey, hasUnread),
+              run: (ctx) => _apply(
+                ctx,
+                (service) => service.setUnread(chat.id, !hasUnread),
+              ),
             ),
             (
               label: l10n.archive,
               icon: Icons.archive_outlined,
               color: tg.danger,
-              run: (ctx) => _archive(ctx, chatKey, chat),
+              run: (ctx) => _apply(
+                ctx,
+                (service) => service.archive(chat.id),
+                undoArchive: true,
+              ),
             ),
           ],
         ];
@@ -307,68 +319,43 @@ class ChatRow extends ConsumerWidget {
     );
   }
 
-  Future<void> _togglePinned(
+  Future<void> _apply(
     BuildContext context,
-    String chatKey,
-    Conversation chat,
-  ) async {
-    await accountHub
-        .session(entry.account.id)
-        ?.conversations
-        .pin(chat.id, !chat.pinned);
-    if (context.mounted) await Slidable.of(context)?.close();
-  }
+    Future<void> Function(ConversationService) action, {
+    bool undoArchive = false,
+  }) async {
+    // Archiving removes the row. The owning messenger can still show Undo.
+    final messenger = ScaffoldMessenger.of(context);
+    final l = context.l10n;
+    Future<bool> run(Future<void> Function(ConversationService) change) async {
+      final service = accountHub.session(entry.account.id)?.conversations;
+      try {
+        if (service != null) {
+          await change(service);
+          return true;
+        }
+      } catch (_) {
+        // The session may have closed while a menu was open.
+      }
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              service == null ? l.noAccountReady : l.operationFailed,
+            ),
+          ),
+        );
+      }
+      return false;
+    }
 
-  Future<void> _toggleMute(
-    BuildContext context,
-    String chatKey,
-    Conversation chat,
-    bool fullyMuted,
-  ) async {
-    final next = fullyMuted ? ChatNotifyMode.all : ChatNotifyMode.never;
-    await accountHub
-        .session(entry.account.id)
-        ?.conversations
-        .setNotifyMode(chat.id, next);
-    if (context.mounted) await Slidable.of(context)?.close();
-  }
-
-  Future<void> _toggleUnread(
-    BuildContext context,
-    String chatKey,
-    bool currentlyUnread,
-  ) async {
-    await accountHub
-        .session(entry.account.id)
-        ?.conversations
-        .setUnread(entry.chat.id, !currentlyUnread);
-    if (context.mounted) await Slidable.of(context)?.close();
-  }
-
-  /// Conversations overview / menu archive.
-  Future<void> _restore(BuildContext context, Conversation chat) async {
-    await accountHub.session(entry.account.id)?.conversations.restore(chat.id);
-    if (context.mounted) await Slidable.of(context)?.close();
-  }
-
-  Future<void> _archive(
-    BuildContext context,
-    String chatKey,
-    Conversation chat,
-  ) async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final l10n = context.l10n;
-    await accountHub.session(entry.account.id)?.conversations.archive(chat.id);
-    if (context.mounted) await Slidable.of(context)?.close();
-    messenger?.showSnackBar(
+    if (!await run(action) || !undoArchive || !messenger.mounted) return;
+    messenger.showSnackBar(
       SnackBar(
-        content: Text(l10n.chatArchived),
+        content: Text(l.chatArchived),
         action: SnackBarAction(
-          label: l10n.undo,
-          onPressed: () => accountHub
-              .session(entry.account.id)
-              ?.conversations
-              .restore(chat.id),
+          label: l.undo,
+          onPressed: () => run((service) => service.restore(entry.chat.id)),
         ),
       ),
     );
@@ -441,12 +428,7 @@ class _Flag extends StatelessWidget {
   }
 }
 
-/// The unread count badge.
-///
-/// Muted conversations draw it hollow rather than filled. The count is still
-/// true — there really are unread messages — but a solid badge is a promise to
-/// interrupt, and muting is the user declining that promise. Hiding the number
-/// altogether would be worse: the user could not tell "read" from "ignored".
+/// Muted counts and mentions use the same neutral surface.
 class UnreadBadge extends StatelessWidget {
   const UnreadBadge({super.key, required this.count, required this.muted});
 
@@ -455,14 +437,13 @@ class UnreadBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = context.appColors.accent;
+    final colors = Theme.of(context).colorScheme;
     return Container(
       constraints: const BoxConstraints(minWidth: 20),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       decoration: BoxDecoration(
-        color: muted ? Colors.transparent : accent,
+        color: muted ? colors.surfaceContainerHighest : colors.primary,
         borderRadius: BorderRadius.circular(10),
-        border: muted ? Border.all(color: accent) : null,
       ),
       child: Text(
         // Capped: a four-figure badge needs a much wider pill and the exact
@@ -472,7 +453,7 @@ class UnreadBadge extends StatelessWidget {
         style: TextStyle(
           fontSize: AppDimens.timeFontSize,
           fontWeight: FontWeight.w700,
-          color: muted ? accent : Colors.white,
+          color: muted ? colors.onSurfaceVariant : colors.onPrimary,
         ),
       ),
     );
@@ -487,22 +468,21 @@ class MentionBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = context.appColors.accent;
+    final colors = Theme.of(context).colorScheme;
     return Container(
       width: 20,
       height: 20,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: muted ? Colors.transparent : accent,
+        color: muted ? colors.surfaceContainerHighest : colors.primary,
         shape: BoxShape.circle,
-        border: muted ? Border.all(color: accent) : null,
       ),
       child: Text(
         '@',
         style: TextStyle(
           fontSize: AppDimens.timeFontSize,
           fontWeight: FontWeight.w800,
-          color: muted ? accent : Colors.white,
+          color: muted ? colors.onSurfaceVariant : colors.onPrimary,
           height: 1,
         ),
       ),

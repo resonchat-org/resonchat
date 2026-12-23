@@ -18,8 +18,10 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/shell_chrome.dart';
 import 'package:resonchat/ui_core/layout/shell_overlay.dart';
 import 'package:resonchat/ui_features/accounts/xmpp/account_profile_page.dart';
+import 'package:resonchat/ui_features/settings/auto_reply_rules.dart';
 import 'package:resonchat/ui_features/settings/automation_page.dart';
 import 'package:resonchat/ui_features/settings/migration_section.dart';
+import 'package:resonchat/ui_features/settings/setting_picker.dart';
 import 'package:resonchat/ui_features/settings/settings_page.dart';
 
 class _Xmpp extends Fake implements XmppSession {
@@ -35,6 +37,102 @@ class _Xmpp extends Fake implements XmppSession {
 }
 
 void main() {
+  testWidgets('auto reply editor stays usable with the keyboard open', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(340, 560);
+    addTearDown(tester.view.reset);
+    final prefs = PrefsDatabase(NativeDatabase.memory());
+    addTearDown(prefs.close);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [prefsDatabaseProvider.overrideWithValue(prefs)],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: AutoReplyRules(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final l = tester.element(find.byType(AutoReplyRules)).l10n;
+    await tester.tap(find.byTooltip(l.autoReplyAdd));
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'hello');
+    await tester.enterText(find.byType(TextField).last, 'world');
+    await tester.ensureVisible(find.text(l.save));
+    await tester.pumpAndSettle();
+    expect(tester.getBottomRight(find.text(l.save)).dy, lessThan(300));
+    await tester.tap(find.text(l.save));
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('world'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  for (final desktop in [true, false]) {
+    testWidgets(
+      'setting editor scrolls and saves only on confirmation',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(430, 280);
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(body: Text('open')),
+          ),
+        );
+        final context = tester.element(find.text('open'));
+        final l = context.l10n;
+        Future<int?> open() => editSetting<int>(
+          context,
+          title: l.previewMaxFileSize,
+          current: 1,
+          editor: (value, change) => Column(
+            children: [
+              SettingSlider<int>(
+                options: const [1, 2, 3],
+                label: (n) => '$n MB',
+                value: value,
+                onChanged: change,
+              ),
+              const SizedBox(height: 180),
+            ],
+          ),
+        );
+        for (final save in [false, true]) {
+          final result = open();
+          await tester.pumpAndSettle();
+          expect(find.byType(desktop ? Dialog : BottomSheet), findsOneWidget);
+          final slider = tester.widget<Slider>(find.byType(Slider));
+          expect(slider.value, 0);
+          slider.onChanged!(1);
+          await tester.pumpAndSettle();
+          expect(find.text('2 MB'), findsOneWidget);
+          if (save) {
+            await tester.ensureVisible(find.text(l.save));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text(l.save));
+          } else if (desktop) {
+            await tester.tap(find.byTooltip(l.close));
+          } else {
+            Navigator.pop(context);
+          }
+          await tester.pumpAndSettle();
+          expect(await result, save ? 2 : null);
+        }
+      },
+      variant: TargetPlatformVariant.only(
+        desktop ? TargetPlatform.linux : TargetPlatform.android,
+      ),
+    );
+  }
+
   testWidgets(
     'review opens the scheduled tab and cancelling keeps the reminder',
     (tester) async {
@@ -143,6 +241,24 @@ void main() {
       expect(find.byType(Dialog), findsNothing);
       expect(find.text(l.themeColor), findsOneWidget);
       expect(find.text(l.aboutBody), findsNothing);
+      await tester.tap(find.text(l.privacy));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(l.mapTileServer));
+      await tester.tap(find.text(l.mapTileServer));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), 'invalid');
+      await tester.pumpAndSettle();
+      expect(find.text(l.mapTileServerInvalid), findsOneWidget);
+      await tester.tap(find.text(l.save));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(find.text(l.cancel));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.mapTileServer));
+      await tester.pumpAndSettle();
+      expect(find.text(l.mapTileServerInvalid), findsNothing);
+      await tester.tap(find.text(l.cancel));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(l.messages));
       await tester.pumpAndSettle();
       expect(find.text('1 GB'), findsOneWidget);

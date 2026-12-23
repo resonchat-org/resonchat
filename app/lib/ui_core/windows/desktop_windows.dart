@@ -9,9 +9,16 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/navigation/routes.dart';
 import 'package:resonchat/ui_core/windows/settings_window.dart';
 
+const _searchSize = Size(760, 600);
+const _profileSize = Size(760, 620);
+
 enum DesktopTask {
-  accounts(Icons.manage_accounts_outlined, Size(680, 560)),
-  search(Icons.search, Size(760, 600)),
+  addAccount(Icons.person_add_alt_1, Size(520, 620)),
+  contactSearch(Icons.person_search_outlined, _searchSize),
+  accountProfile(Icons.manage_accounts_outlined, _profileSize),
+  contactProfile(Icons.person_outline, _profileSize),
+  roomProfile(Icons.groups_outlined, _profileSize),
+  search(Icons.search, _searchSize),
   settings(Icons.settings_outlined, Size(820, 600)),
   automation(Icons.schedule, Size(660, 510)),
   pending(Icons.person_add_alt, Size(600, 510));
@@ -21,7 +28,11 @@ enum DesktopTask {
   final Size size;
 
   String title(AppLocalizations l) => switch (this) {
-    accounts => l.accounts,
+    addAccount => l.addAccount,
+    contactSearch => l.searchContacts,
+    accountProfile => l.editProfile,
+    contactProfile => l.contactDetails,
+    roomProfile => l.roomSettingsInfo,
     search => l.searchMessages,
     settings => l.settings,
     automation => l.automatedSending,
@@ -33,7 +44,7 @@ enum DesktopTask {
 /// know whether the title bar belongs to Flutter or the operating system.
 class _TaskScope extends InheritedWidget {
   const _TaskScope({required this.close, required super.child});
-  final VoidCallback close;
+  final ValueChanged<Object?> close;
 
   @override
   bool updateShouldNotify(_TaskScope oldWidget) => oldWidget.close != close;
@@ -44,6 +55,7 @@ class _Window {
   final DesktopTask task;
   final WidgetBuilder content;
   final closed = Completer<void>();
+  Object? result;
   final navigator = GlobalKey<NavigatorState>();
 }
 
@@ -64,8 +76,20 @@ class DesktopWindows extends StatefulWidget {
   static bool containsTask(BuildContext context) =>
       context.getInheritedWidgetOfExactType<_TaskScope>() != null;
 
-  static void close(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<_TaskScope>()!.close();
+  static bool isTaskRoot(BuildContext context) =>
+      containsTask(context) && ModalRoute.of(context)?.isFirst == true;
+
+  /// A task can be a mobile route or the first page of a desktop task.
+  static void finish<T>(BuildContext context, [T? result]) {
+    if (!isTaskRoot(context)) {
+      Navigator.of(context).pop<T>(result);
+      return;
+    }
+    close(context, result);
+  }
+
+  static void close(BuildContext context, [Object? result]) =>
+      context.getInheritedWidgetOfExactType<_TaskScope>()!.close(result);
 
   @override
   DesktopWindowsState createState() => DesktopWindowsState();
@@ -86,13 +110,26 @@ class DesktopWindowsState extends State<DesktopWindows> {
         task.title,
         content,
         (child, close) => DesktopWindows(
-          child: _TaskScope(close: close, child: child),
+          child: _TaskScope(close: (_) => close(), child: child),
         ),
       );
       if (native != null) return native;
     }
-    if (_windows.isEmpty) _previousFocus = FocusManager.instance.primaryFocus;
+    return _present(_Window(task, content));
+  }
+
+  Future<T?> showTaskForResult<T>(
+    DesktopTask task,
+    WidgetBuilder content,
+  ) async {
+    if (_windows.any((w) => w.task == task)) return null;
     final window = _Window(task, content);
+    await _present(window);
+    return window.result as T?;
+  }
+
+  Future<void> _present(_Window window) {
+    if (_windows.isEmpty) _previousFocus = FocusManager.instance.primaryFocus;
     setState(() => _windows.add(window));
     return window.closed.future;
   }
@@ -207,7 +244,10 @@ class _TaskDialog extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           constraints: BoxConstraints.tight(window.task.size),
           child: _TaskScope(
-            close: close,
+            close: (result) {
+              window.result = result;
+              close();
+            },
             child: FocusScope(
               autofocus: true,
               child: Column(

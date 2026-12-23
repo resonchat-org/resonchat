@@ -975,18 +975,8 @@ class ReactionChip extends StatelessWidget {
           curve: kMotionFastCurve,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           decoration: BoxDecoration(
-            // Tinted rather than filled: our own reaction has to be readable
-            // at a glance across a list, without competing with the message.
-            color: mine
-                ? scheme.primaryContainer
-                : scheme.surfaceContainerHighest,
+            color: mine ? scheme.primaryContainer : scheme.surfaceContainer,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: mine
-                  ? scheme.primary.withValues(alpha: 0.35)
-                  : Colors.transparent,
-              width: 1,
-            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

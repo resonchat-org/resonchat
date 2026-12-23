@@ -97,7 +97,7 @@ class ExternalInput {
                   maxLines: 4,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const Divider(),
+                const SizedBox(height: 12),
                 Flexible(
                   child: Consumer(
                     builder: (_, ref, _) => ref

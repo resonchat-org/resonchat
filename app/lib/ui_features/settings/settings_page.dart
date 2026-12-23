@@ -30,6 +30,7 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
 import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
+import 'package:resonchat/ui_core/layout/section_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/accent_theme.dart';
 import 'package:resonchat/ui_core/theme/text_scale.dart';
@@ -39,12 +40,15 @@ import 'package:resonchat/ui_features/calls/call_settings.dart';
 import 'package:resonchat/ui_features/chat/map_prefs.dart';
 import 'package:resonchat/ui_features/chat/send_shortcut_prefs.dart';
 import 'package:resonchat/ui_features/chat/thread_prefs.dart';
+import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
+import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/security/xmpp/track_presentation.dart';
 import 'package:resonchat/ui_features/settings/app_lock_pin_sheet.dart';
 import 'package:resonchat/ui_features/settings/developer_section.dart';
 import 'package:resonchat/ui_features/settings/migration_section.dart';
 import 'package:resonchat/ui_features/settings/privacy_controls.dart';
+import 'package:resonchat/ui_features/settings/setting_picker.dart';
 import 'package:resonchat/ui_features/settings/settings_layout.dart';
 import 'package:resonchat/ui_features/settings/settings_viewmodel.dart';
 import 'package:resonchat/ui_features/settings/socks5_proxy_sheet.dart';
@@ -73,7 +77,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _pinnedStatus = true;
   bool _awayWhenScreenOff = false;
   MapPreviewSettings _mapSettings = const MapPreviewSettings();
-  String? _mapTemplateError;
   bool _notificationPreview = true;
 
   @override
@@ -128,47 +131,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Future<void> _editMapTileServer(BuildContext context) async {
     final l10n = context.l10n;
-    final controller = TextEditingController(text: _mapSettings.tileTemplate);
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.mapTileServer),
-        content: TextField(
-          controller: controller,
-          keyboardType: TextInputType.url,
-          decoration: InputDecoration(
-            hintText: l10n.mapTileServerHint,
-            errorText: _mapTemplateError,
-          ),
-          onChanged: (v) {
-            if (!mounted) return;
-            setState(() {
-              _mapTemplateError = MapPreviewSettings.isValidTemplate(v)
-                  ? null
-                  : l10n.mapTileServerInvalid;
-            });
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () {
-              final raw = controller.text.trim();
-              if (!MapPreviewSettings.isValidTemplate(raw)) {
-                setState(() => _mapTemplateError = l10n.mapTileServerInvalid);
-                return;
-              }
-              Navigator.pop(ctx, raw);
-            },
-            child: Text(l10n.save),
-          ),
-        ],
-      ),
+    final result = await showTextInputDialog(
+      context,
+      l10n.mapTileServer,
+      initialValue: _mapSettings.tileTemplate,
+      hint: l10n.mapTileServerHint,
+      keyboardType: TextInputType.url,
+      submit: l10n.save,
+      validator: (value) =>
+          MapPreviewSettings.isValidTemplate(value?.trim() ?? '')
+          ? null
+          : l10n.mapTileServerInvalid,
     );
-    controller.dispose();
     if (result == null || !mounted) return;
     final next = MapPreviewSettings(
       enabled: _mapSettings.enabled,
@@ -176,10 +150,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     );
     await saveMapPreviewSettings(next);
     if (!mounted) return;
-    setState(() {
-      _mapSettings = next;
-      _mapTemplateError = null;
-    });
+    setState(() => _mapSettings = next);
   }
 
   Future<void> _reloadAwayWhenScreenOff() async {
@@ -194,34 +165,28 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     setState(() => _awayWhenScreenOff = enabled);
   }
 
+  String _themeModeLabel(AppLocalizations l10n, ThemeMode mode) =>
+      switch (mode) {
+        ThemeMode.light => l10n.themeModeLight,
+        ThemeMode.dark => l10n.themeModeDark,
+        ThemeMode.system => l10n.systemDefault,
+      };
+
+  String _textSizeLabel(AppLocalizations l10n, double scale) => switch (scale) {
+    <= 0.9 => l10n.textSizeSmall,
+    >= 1.3 => l10n.textSizeExtraLarge,
+    >= 1.1 => l10n.textSizeLarge,
+    _ => l10n.textSizeDefault,
+  };
+
   Future<void> _pickThemeMode(BuildContext context, ThemeMode current) async {
     final l10n = context.l10n;
-    final chosen = await showModalBottomSheet<ThemeMode>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final mode in const [
-              ThemeMode.system,
-              ThemeMode.light,
-              ThemeMode.dark,
-            ])
-              ListTile(
-                title: Text(switch (mode) {
-                  ThemeMode.light => l10n.themeModeLight,
-                  ThemeMode.dark => l10n.themeModeDark,
-                  ThemeMode.system => l10n.systemDefault,
-                }),
-                trailing: current == mode
-                    ? Icon(Icons.check, color: context.appColors.accent)
-                    : null,
-                onTap: () => Navigator.pop(ctx, mode),
-              ),
-          ],
-        ),
-      ),
+    final chosen = await pickSettingOption<ThemeMode>(
+      context,
+      title: l10n.themeMode,
+      current: current,
+      options: ThemeMode.values,
+      label: (mode) => _themeModeLabel(l10n, mode),
     );
     if (chosen == null || !context.mounted) return;
     await ref.read(themeModeProvider.notifier).setMode(chosen);
@@ -229,39 +194,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Future<void> _pickTextSize(BuildContext context, double current) async {
     final l10n = context.l10n;
-    String label(double v) => switch (v) {
-      <= 0.9 => l10n.textSizeSmall,
-      >= 1.3 => l10n.textSizeExtraLarge,
-      >= 1.1 => l10n.textSizeLarge,
-      _ => l10n.textSizeDefault,
-    };
-    final chosen = await showModalBottomSheet<double>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final scale in kTextScaleChoices)
-              ListTile(
-                leading: Text(
-                  'Aa',
-                  style: TextStyle(
-                    fontSize: 16 * scale,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                title: Text(label(scale)),
-                trailing: (current - scale).abs() < 0.001
-                    ? Icon(Icons.check, color: context.appColors.accent)
-                    : null,
-                onTap: () => Navigator.pop(ctx, scale),
-              ),
-          ],
-        ),
+    final chosen = await pickSettingOption<double>(
+      context,
+      title: l10n.textSize,
+      current: current,
+      options: kTextScaleChoices,
+      label: (scale) => _textSizeLabel(l10n, scale),
+      leading: (scale) => Text(
+        'Aa',
+        style: TextStyle(fontSize: 16 * scale, fontWeight: FontWeight.w600),
       ),
     );
-    if (chosen == null) return;
+    if (chosen == null || !mounted) return;
     await ref.read(textScaleProvider.notifier).setScale(chosen);
   }
 
@@ -345,46 +289,23 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Future<void> _editCacheLimit() async {
     final l10n = context.l10n;
-    final form = GlobalKey<FormState>();
-    var value = _cacheLimitMb;
-    final limit = await showDialog<int>(
-      context: context,
-      builder: (dialog) {
-        void save() {
-          if (form.currentState!.validate()) Navigator.pop(dialog, value);
-        }
-
-        return AlertDialog(
-          title: Text(l10n.cacheLimit),
-          content: Form(
-            key: form,
-            child: TextFormField(
-              initialValue: '$_cacheLimitMb',
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(suffixText: 'MB'),
-              onFieldSubmitted: (_) => save(),
-              validator: (text) {
-                final parsed = int.tryParse(text?.trim() ?? '', radix: 10);
-                if (parsed == null || parsed <= 0 || parsed > maxCacheLimitMb) {
-                  return l10n.cacheLimitInvalid;
-                }
-                value = parsed;
-                return null;
-              },
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialog),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(onPressed: save, child: Text(l10n.save)),
-          ],
-        );
+    final result = await showTextInputDialog(
+      context,
+      l10n.cacheLimit,
+      initialValue: '$_cacheLimitMb',
+      keyboardType: TextInputType.number,
+      suffixText: 'MB',
+      submit: l10n.save,
+      validator: (value) {
+        final parsed = int.tryParse(value?.trim() ?? '', radix: 10);
+        return parsed == null || parsed <= 0 || parsed > maxCacheLimitMb
+            ? l10n.cacheLimitInvalid
+            : null;
       },
     );
-    if (!mounted || limit == null || limit == _cacheLimitMb) return;
+    if (!mounted || result == null) return;
+    final limit = int.parse(result, radix: 10);
+    if (limit == _cacheLimitMb) return;
     final hub = ref.read(accountHubProvider);
     await ref.read(prefsDatabaseProvider).setCacheLimitMb(limit);
     if (mounted) setState(() => _cacheLimitMb = limit);
@@ -416,24 +337,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       );
       return;
     }
-    final go = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.ignoreBatteryOptimizationsDialogTitle),
-        content: Text(l10n.ignoreBatteryOptimizationsDialogBody),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.nextAction),
-          ),
-        ],
-      ),
+    final go = await showConfirmationDialog(
+      context,
+      title: l10n.ignoreBatteryOptimizationsDialogTitle,
+      body: l10n.ignoreBatteryOptimizationsDialogBody,
+      actionLabel: l10n.nextAction,
     );
-    if (go != true || !context.mounted) return;
+    if (!go || !context.mounted) return;
     await AndroidKeepAlive.requestIgnoreBatteryOptimizations();
   }
 
@@ -456,7 +366,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
     return SettingsLayout(
       sections: [
-        SettingsSection(
+        PageSection(
           l10n.interface,
           Icons.palette_outlined,
           ExpressiveGroup(
@@ -485,11 +395,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               Consumer(
                 builder: (context, ref, _) {
                   final mode = ref.watch(themeModeProvider);
-                  final label = switch (mode) {
-                    ThemeMode.light => l10n.themeModeLight,
-                    ThemeMode.dark => l10n.themeModeDark,
-                    ThemeMode.system => l10n.systemDefault,
-                  };
+                  final label = _themeModeLabel(l10n, mode);
                   return ListTile(
                     leading: const Icon(Icons.brightness_6_outlined),
                     title: Text(l10n.themeMode),
@@ -501,12 +407,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               Consumer(
                 builder: (context, ref, _) {
                   final scale = ref.watch(textScaleProvider);
-                  final label = switch (scale) {
-                    <= 0.9 => l10n.textSizeSmall,
-                    >= 1.3 => l10n.textSizeExtraLarge,
-                    >= 1.1 => l10n.textSizeLarge,
-                    _ => l10n.textSizeDefault,
-                  };
+                  final label = _textSizeLabel(l10n, scale);
                   return ListTile(
                     leading: const Icon(Icons.format_size),
                     title: Text(l10n.textSize),
@@ -531,7 +432,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ],
           ),
         ),
-        SettingsSection(
+        PageSection(
           l10n.privacy,
           Icons.shield_outlined,
           ExpressiveGroup(
@@ -613,13 +514,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ],
           ),
         ),
-        SettingsSection(
+        PageSection(
           l10n.migrationTitle,
           Icons.swap_horiz,
           MigrationSection(key: _migrationKey),
           keepAlive: true,
         ),
-        SettingsSection(
+        PageSection(
           l10n.messages,
           Icons.chat_bubble_outline,
           ExpressiveGroup(
@@ -748,7 +649,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ],
           ),
         ),
-        SettingsSection(
+        PageSection(
           l10n.connection,
           Icons.wifi,
           ExpressiveGroup(
@@ -811,19 +712,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ListTile(
                   leading: const Icon(Icons.travel_explore_outlined),
                   title: Text(l10n.channelDiscoveryMethod),
-                  subtitle: Text(
-                    _channelMethod == ChannelDiscoveryMethod.localServer
-                        ? l10n.channelDiscoveryLocalServer
-                        : l10n.channelDiscoveryJabberNetwork,
-                  ),
+                  subtitle: Text(_channelLabel(l10n, _channelMethod)),
                   onTap: () => unawaited(_pickChannelDiscoveryMethod()),
                 ),
             ],
           ),
         ),
         if (kDebugMode && devLog.supported)
-          SettingsSection(l10n.developer, Icons.code, const DeveloperSection()),
-        SettingsSection(
+          PageSection(l10n.developer, Icons.code, const DeveloperSection()),
+        PageSection(
           l10n.about,
           Icons.info_outline,
           ExpressiveGroup(
@@ -880,40 +777,24 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     AutomaticMessageDeletion.never => l10n.never,
   };
 
+  String _channelLabel(AppLocalizations l10n, ChannelDiscoveryMethod method) =>
+      method == ChannelDiscoveryMethod.localServer
+      ? l10n.channelDiscoveryLocalServer
+      : l10n.channelDiscoveryJabberNetwork;
+
   Future<void> _pickChannelDiscoveryMethod() async {
     final l10n = context.l10n;
-    final chosen = await showModalBottomSheet<ChannelDiscoveryMethod>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text(
-                l10n.channelDiscoverySummary,
-                style: ctx.appText.helper,
-              ),
-            ),
-            for (final method in ChannelDiscoveryMethod.values)
-              ListTile(
-                title: Text(
-                  method == ChannelDiscoveryMethod.localServer
-                      ? l10n.channelDiscoveryLocalServer
-                      : l10n.channelDiscoveryJabberNetwork,
-                ),
-                trailing: method == _channelMethod
-                    ? const Icon(Icons.check)
-                    : null,
-                onTap: () => Navigator.pop(ctx, method),
-              ),
-          ],
-        ),
-      ),
+    final chosen = await pickSettingOption<ChannelDiscoveryMethod>(
+      context,
+      title: l10n.channelDiscoveryMethod,
+      current: _channelMethod,
+      options: ChannelDiscoveryMethod.values,
+      description: l10n.channelDiscoverySummary,
+      label: (method) => _channelLabel(l10n, method),
     );
     if (chosen == null || !mounted) return;
     await saveChannelDiscoveryMethod(chosen);
+    if (!mounted) return;
     setState(() => _channelMethod = chosen);
   }
 
@@ -936,157 +817,44 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Future<void> _pickHistorySync(BuildContext context) async {
     final l10n = context.l10n;
-    var draft = _historySync;
-    final chosen = await showModalBottomSheet<HistorySyncSetting>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheet) {
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(0, 8, 0, 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                      child: Text(
-                        l10n.historySyncTitle,
-                        style: Theme.of(ctx).textTheme.titleMedium,
-                      ),
-                    ),
-                    ListTile(
-                      title: Text(l10n.historySyncOff),
-                      trailing: draft.mode == HistorySyncMode.off
-                          ? const Icon(Icons.check)
-                          : null,
-                      onTap: () => setSheet(
-                        () => draft = draft.copyWith(mode: HistorySyncMode.off),
-                      ),
-                    ),
-                    ListTile(
-                      title: Text(l10n.historySyncByCount),
-                      trailing: draft.mode == HistorySyncMode.count
-                          ? const Icon(Icons.check)
-                          : null,
-                      onTap: () => setSheet(
-                        () =>
-                            draft = draft.copyWith(mode: HistorySyncMode.count),
-                      ),
-                    ),
-                    if (draft.mode == HistorySyncMode.count)
-                      _discreteOptionSlider(
-                        context: ctx,
-                        options: HistorySyncSetting.countOptions,
-                        value: draft.count,
-                        labelOf: l10n.messageCount,
-                        onChanged: (count) => setSheet(
-                          () => draft = draft.copyWith(
-                            mode: HistorySyncMode.count,
-                            count: count,
-                          ),
-                        ),
-                      ),
-                    ListTile(
-                      title: Text(l10n.historySyncByDays),
-                      trailing: draft.mode == HistorySyncMode.days
-                          ? const Icon(Icons.check)
-                          : null,
-                      onTap: () => setSheet(
-                        () =>
-                            draft = draft.copyWith(mode: HistorySyncMode.days),
-                      ),
-                    ),
-                    if (draft.mode == HistorySyncMode.days)
-                      _discreteOptionSlider(
-                        context: ctx,
-                        options: HistorySyncSetting.dayOptions,
-                        value: draft.days,
-                        labelOf: (days) => _historySyncDaysLabel(l10n, days),
-                        onChanged: (days) => setSheet(
-                          () => draft = draft.copyWith(
-                            mode: HistorySyncMode.days,
-                            days: days,
-                          ),
-                        ),
-                      ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                      child: FilledButton(
-                        onPressed: () => Navigator.pop(ctx, draft),
-                        child: Text(l10n.save),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-    if (chosen == null || !mounted) return;
-    await saveHistorySyncSetting(ref.read(prefsDatabaseProvider), chosen);
-    setState(() => _historySync = chosen);
-  }
-
-  /// A track with tick marks for each discrete option and a draggable thumb.
-  Widget _discreteOptionSlider<T>({
-    required BuildContext context,
-    required List<T> options,
-    required T value,
-    required String Function(T) labelOf,
-    required ValueChanged<T> onChanged,
-  }) {
-    final index = options.indexOf(value).clamp(0, options.length - 1);
-    final scheme = Theme.of(context).colorScheme;
-    final tickStyle = Theme.of(context).textTheme.labelSmall
-        ?.copyWith(color: scheme.onSurfaceVariant, fontSize: 10);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    final chosen = await editSetting<HistorySyncSetting>(
+      context,
+      title: l10n.historySyncTitle,
+      current: _historySync,
+      editor: (draft, update) => Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              labelOf(options[index]),
-              style: Theme.of(context).textTheme.bodyMedium,
+          for (final mode in HistorySyncMode.values) ...[
+            ListTile(
+              title: Text(switch (mode) {
+                HistorySyncMode.off => l10n.historySyncOff,
+                HistorySyncMode.count => l10n.historySyncByCount,
+                HistorySyncMode.days => l10n.historySyncByDays,
+              }),
+              trailing: draft.mode == mode ? const Icon(Icons.check) : null,
+              onTap: () => update(draft.copyWith(mode: mode)),
             ),
-          ),
-          Slider(
-            value: index.toDouble(),
-            min: 0,
-            max: (options.length - 1).toDouble(),
-            divisions: options.length - 1,
-            label: labelOf(options[index]),
-            onChanged: (raw) {
-              final next = raw.round().clamp(0, options.length - 1);
-              onChanged(options[next]);
-            },
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              children: [
-                for (final option in options)
-                  Expanded(
-                    child: Text(
-                      labelOf(option),
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: tickStyle,
-                    ),
-                  ),
-              ],
-            ),
-          ),
+            if (draft.mode == mode && mode == HistorySyncMode.count)
+              SettingSlider(
+                options: HistorySyncSetting.countOptions,
+                value: draft.count,
+                label: l10n.messageCount,
+                onChanged: (count) => update(draft.copyWith(count: count)),
+              ),
+            if (draft.mode == mode && mode == HistorySyncMode.days)
+              SettingSlider(
+                options: HistorySyncSetting.dayOptions,
+                value: draft.days,
+                label: (days) => _historySyncDaysLabel(l10n, days),
+                onChanged: (days) => update(draft.copyWith(days: days)),
+              ),
+          ],
         ],
       ),
     );
+    if (chosen == null || !mounted) return;
+    await saveHistorySyncSetting(ref.read(prefsDatabaseProvider), chosen);
+    if (!mounted) return;
+    setState(() => _historySync = chosen);
   }
 
   Future<void> _pickAutomaticDeletion(
@@ -1095,48 +863,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     SettingsViewModel vm,
   ) async {
     final l10n = context.l10n;
-    var draft = current;
-    final chosen = await showModalBottomSheet<AutomaticMessageDeletion>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheet) {
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(0, 8, 0, 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                      child: Text(
-                        l10n.automaticMessageDeletion,
-                        style: Theme.of(ctx).textTheme.titleMedium,
-                      ),
-                    ),
-                    _discreteOptionSlider(
-                      context: ctx,
-                      options: AutomaticMessageDeletion.values,
-                      value: draft,
-                      labelOf: (option) => _deletionLabel(l10n, option),
-                      onChanged: (option) => setSheet(() => draft = option),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                      child: FilledButton(
-                        onPressed: () => Navigator.pop(ctx, draft),
-                        child: Text(l10n.save),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
+    final chosen = await editSetting<AutomaticMessageDeletion>(
+      context,
+      title: l10n.automaticMessageDeletion,
+      current: current,
+      editor: (draft, update) => SettingSlider(
+        options: AutomaticMessageDeletion.values,
+        value: draft,
+        label: (option) => _deletionLabel(l10n, option),
+        onChanged: update,
+      ),
     );
     if (chosen == null || !mounted) return;
     await vm.setAutomaticMessageDeletion(chosen);
@@ -1149,26 +885,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   ) async {
     final l10n = context.l10n;
     final tg = context.appColors;
-    final chosen = await showModalBottomSheet<Track>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final track in Track.values)
-              ListTile(
-                leading: Icon(
-                  track.icon,
-                  color: track == Track.none ? tg.danger : tg.accent,
-                ),
-                title: Text(track.localizedShortLabel(l10n)),
-                subtitle: Text(track.localizedDescription(l10n)),
-                trailing: track == current ? const Icon(Icons.check) : null,
-                onTap: () => Navigator.pop(ctx, track),
-              ),
-          ],
-        ),
-      ),
+    final chosen = await pickSettingOption<Track>(
+      context,
+      title: l10n.defaultEncryption,
+      current: current,
+      options: Track.values,
+      leading: (track) =>
+          Icon(track.icon, color: track == Track.none ? tg.danger : tg.accent),
+      label: (track) => track.localizedShortLabel(l10n),
+      subtitle: (track) => track.localizedDescription(l10n),
     );
     if (chosen == null || !mounted) return;
     await vm.setGlobalEncryption(chosen);
@@ -1181,70 +906,65 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final l10n = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
     final dynamicSwatch = Theme.of(context).colorScheme.primary;
-    final chosen = await showModalBottomSheet<AccentPreference>(
-      context: context,
+    final chosen = await showSettingPicker<AccentPreference>(
+      context,
+      title: l10n.themeColor,
       builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: _DynamicAccentDot(color: dynamicSwatch),
-                  title: Text(l10n.themeColorDynamic),
-                  subtitle: Text(l10n.themeColorSummary),
-                  trailing: current.useDynamic ? const Icon(Icons.check) : null,
-                  onTap: () =>
-                      Navigator.pop(ctx, const AccentPreference.dynamic()),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  l10n.themeColorFixed,
-                  style: Theme.of(ctx).textTheme.labelLarge,
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    for (final option in AccentColor.values)
-                      InkWell(
-                        onTap: () =>
-                            Navigator.pop(ctx, AccentPreference.fixed(option)),
-                        customBorder: const CircleBorder(),
-                        child: Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: option.swatch,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color:
-                                  !current.useDynamic && current.fixed == option
-                                  ? Theme.of(ctx).colorScheme.onSurface
-                                  : Colors.black26,
-                              width:
-                                  !current.useDynamic && current.fixed == option
-                                  ? 3
-                                  : 1,
-                            ),
-                          ),
-                          child: !current.useDynamic && current.fixed == option
-                              ? const Icon(
-                                  Icons.check,
-                                  color: Colors.white,
-                                  size: 22,
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: _DynamicAccentDot(color: dynamicSwatch),
+                title: Text(l10n.themeColorDynamic),
+                subtitle: Text(l10n.themeColorSummary),
+                trailing: current.useDynamic ? const Icon(Icons.check) : null,
+                onTap: () =>
+                    Navigator.pop(ctx, const AccentPreference.dynamic()),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                l10n.themeColorFixed,
+                style: Theme.of(ctx).textTheme.labelLarge,
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  for (final option in AccentColor.values)
+                    InkWell(
+                      onTap: () =>
+                          Navigator.pop(ctx, AccentPreference.fixed(option)),
+                      customBorder: const CircleBorder(),
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: option.swatch,
+                          shape: BoxShape.circle,
+                          border: !current.useDynamic && current.fixed == option
+                              ? Border.all(
+                                  color: Theme.of(ctx).colorScheme.onSurface,
+                                  width: 3,
                                 )
                               : null,
                         ),
+                        child: !current.useDynamic && current.fixed == option
+                            ? const Icon(
+                                Icons.check,
+                                color: Colors.white,
+                                size: 22,
+                              )
+                            : null,
                       ),
-                  ],
-                ),
-              ],
-            ),
+                    ),
+                ],
+              ),
+            ],
           ),
         );
       },
@@ -1278,84 +998,31 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Future<void> _pickPreviewMax(BuildContext context) async {
     final l10n = context.l10n;
-    var draft = _previewMaxBytes;
-    final chosen = await showModalBottomSheet<int>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheet) {
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(0, 8, 0, 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                      child: Text(
-                        l10n.previewMaxFileSize,
-                        style: Theme.of(ctx).textTheme.titleMedium,
-                      ),
-                    ),
-                    _discreteOptionSlider(
-                      context: ctx,
-                      options: previewMaxFileSizeChoices,
-                      value: draft,
-                      labelOf: (bytes) => _previewLimitLabel(l10n, bytes),
-                      onChanged: (bytes) => setSheet(() => draft = bytes),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                      child: FilledButton(
-                        onPressed: () => Navigator.pop(ctx, draft),
-                        child: Text(l10n.save),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
+    final chosen = await editSetting<int>(
+      context,
+      title: l10n.previewMaxFileSize,
+      current: _previewMaxBytes,
+      editor: (draft, update) => SettingSlider(
+        options: previewMaxFileSizeChoices,
+        value: draft,
+        label: (option) => _previewLimitLabel(l10n, option),
+        onChanged: update,
+      ),
     );
     if (chosen == null || !mounted) return;
     await savePreviewMaxFileSize(chosen);
+    if (!mounted) return;
     setState(() => _previewMaxBytes = chosen);
   }
 
   Future<void> _pickLanguage(BuildContext context, Locale? current) async {
     final l10n = context.l10n;
-    final chosen = await showModalBottomSheet<String>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: Text(l10n.systemDefault),
-              trailing: current == null ? const Icon(Icons.check) : null,
-              onTap: () => Navigator.pop(ctx, ''),
-            ),
-            ListTile(
-              title: Text(l10n.languageEnglish),
-              trailing: current?.languageCode == 'en'
-                  ? const Icon(Icons.check)
-                  : null,
-              onTap: () => Navigator.pop(ctx, 'en'),
-            ),
-            ListTile(
-              title: Text(l10n.languageChineseSimplified),
-              trailing: current?.languageCode == 'zh'
-                  ? const Icon(Icons.check)
-                  : null,
-              onTap: () => Navigator.pop(ctx, 'zh'),
-            ),
-          ],
-        ),
-      ),
+    final chosen = await pickSettingOption<String>(
+      context,
+      title: l10n.language,
+      current: current?.languageCode ?? '',
+      options: const ['', 'en', 'zh'],
+      label: (code) => _languageLabel(l10n, code.isEmpty ? null : Locale(code)),
     );
     if (chosen == null || !mounted) return;
     await ref
@@ -1374,11 +1041,7 @@ class _AccentDot extends StatelessWidget {
     return Container(
       width: 22,
       height: 22,
-      decoration: BoxDecoration(
-        color: color,
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.black26),
-      ),
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
     );
   }
 }
@@ -1411,7 +1074,6 @@ class _DynamicAccentDot extends StatelessWidget {
                 end: Alignment.bottomRight,
               ),
               shape: BoxShape.circle,
-              border: Border.all(color: Colors.black26),
             ),
           ),
           const Icon(Icons.auto_awesome, size: 12, color: Colors.white),

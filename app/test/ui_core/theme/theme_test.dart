@@ -30,11 +30,47 @@ void main() {
       expect(colors.ownBubble, scheme.primaryContainer);
       expect(colors.textPrimary, scheme.onSurface);
       expect(colors.textSecondary, scheme.onSurfaceVariant);
-      expect(colors.separator, scheme.outlineVariant);
+      expect(theme.expansionTileTheme.backgroundColor, scheme.surfaceContainer);
+      expect(theme.expansionTileTheme.backgroundColor, isNot(scheme.surface));
+      for (final shape in [
+        theme.expansionTileTheme.shape,
+        theme.expansionTileTheme.collapsedShape,
+      ]) {
+        expect((shape! as RoundedRectangleBorder).side, BorderSide.none);
+      }
+      expect(theme.tabBarTheme.dividerHeight, 0);
+      expect(theme.dividerTheme.color, scheme.surfaceContainerHigh);
       expect(colors.unreadBadge, scheme.primary);
       expect(colors.danger, scheme.error);
       expect(theme.colorScheme, scheme);
     }
+  });
+
+  testWidgets('expanded groups use a tonal surface without a stroke', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      wrap(
+        const ExpansionTile(title: Text('Groups'), children: [Text('Room')]),
+      ),
+    );
+    Material group() => tester.widget<Material>(
+      find
+          .descendant(
+            of: find.byType(ExpansionTile),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    expect(group().color?.a, 0);
+    await tester.tap(find.text('Groups'));
+    await tester.pumpAndSettle();
+    expect(find.text('Room'), findsOneWidget);
+    expect(group().color, AppThemeTokens.light().colorScheme.surfaceContainer);
+    expect((group().shape! as RoundedRectangleBorder).side, BorderSide.none);
+    await tester.tap(find.text('Groups'));
+    await tester.pumpAndSettle();
+    expect(group().color?.a, 0);
   });
 
   test('fixed accents seed a Material 3 tonal-spot scheme', () {
@@ -54,14 +90,25 @@ void main() {
 
   test('MD3E component shapes and motion are wired up', () {
     final theme = AppThemeTokens.light();
+    for (final border in [
+      theme.inputDecorationTheme.enabledBorder,
+      theme.inputDecorationTheme.focusedBorder,
+      theme.inputDecorationTheme.errorBorder,
+      theme.inputDecorationTheme.focusedErrorBorder,
+    ]) {
+      expect(
+        (border! as OutlineInputBorder).borderRadius,
+        BorderRadius.circular(8),
+      );
+    }
     final card = theme.cardTheme.shape! as RoundedRectangleBorder;
-    expect(card.borderRadius, BorderRadius.circular(24));
+    expect(card.borderRadius, BorderRadius.circular(12));
     final dialog = theme.dialogTheme.shape! as RoundedRectangleBorder;
-    expect(dialog.borderRadius, BorderRadius.circular(28));
+    expect(dialog.borderRadius, BorderRadius.circular(16));
     final sheet = theme.bottomSheetTheme.shape! as RoundedRectangleBorder;
     expect(
       sheet.borderRadius,
-      const BorderRadius.vertical(top: Radius.circular(28)),
+      const BorderRadius.vertical(top: Radius.circular(16)),
     );
     expect(
       theme.floatingActionButtonTheme.shape,

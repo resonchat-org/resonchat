@@ -12,7 +12,7 @@ import 'package:resonchat/protocols/matrix/registration.dart';
 import 'package:resonchat/protocols/xmpp/connection/registration.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/ui_features/login/account_form.dart';
-import 'package:resonchat/ui_features/login/auth_chrome.dart';
+import 'package:resonchat/ui_features/login/auth_layout.dart';
 import 'package:resonchat/ui_features/login/matrix/registration_dialogs.dart';
 
 typedef RegisteredAccount = ({String userId, String password, String host});
@@ -216,7 +216,6 @@ class _RegisterPageState extends State<RegisterPage> {
         _password.text == _confirm.text;
     return AuthPageScaffold(
       title: l10n.createAccount,
-      showBack: true,
       child: AccountForm(
         protocol: widget.protocol,
         host: _host,
@@ -238,8 +237,6 @@ class _RegisterPageState extends State<RegisterPage> {
               ),
         fields: [
           AuthHeader(
-            icon: Icons.person_add_alt_1_outlined,
-            title: l10n.createAccount,
             subtitle: _matrix ? l10n.protocolMatrix : l10n.registerSubtitle,
           ),
           TextField(
@@ -250,7 +247,6 @@ class _RegisterPageState extends State<RegisterPage> {
             textInputAction: TextInputAction.next,
             keyboardType: TextInputType.url,
             decoration: authInputDecoration(
-              context,
               icon: Icons.public,
               labelText: l10n.serverDomain,
               hintText: 'example.org',
@@ -291,7 +287,6 @@ class _RegisterPageState extends State<RegisterPage> {
             enableSuggestions: false,
             textInputAction: TextInputAction.next,
             decoration: authInputDecoration(
-              context,
               icon: Icons.alternate_email,
               labelText: l10n.username,
               hintText: 'alice',

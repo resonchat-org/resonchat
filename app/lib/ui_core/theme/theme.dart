@@ -57,7 +57,6 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.textPrimary,
     required this.textSecondary,
     required this.accent,
-    required this.separator,
     required this.unreadBadge,
     required this.online,
     required this.dateSeparator,
@@ -79,7 +78,6 @@ class AppColors extends ThemeExtension<AppColors> {
       textPrimary = const Color(0xFF000000),
       textSecondary = const Color(0xFFA1AAB3),
       accent = const Color(0xFF3D9BD4),
-      separator = const Color(0xFFE5E5E5),
       unreadBadge = const Color(0xFF4FAE4E),
       online = const Color(0xFF4FAE4E),
       dateSeparator = const Color(0x19000000),
@@ -100,7 +98,6 @@ class AppColors extends ThemeExtension<AppColors> {
       textPrimary = const Color(0xFFFFFFFF),
       textSecondary = const Color(0xFF6D7F8F),
       accent = const Color(0xFF5EB5F7),
-      separator = const Color(0xFF101921),
       unreadBadge = const Color(0xFF4FAE4E),
       online = const Color(0xFF4FAE4E),
       dateSeparator = const Color(0x66000000),
@@ -115,7 +112,6 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color textPrimary;
   final Color textSecondary;
   final Color accent;
-  final Color separator;
   final Color unreadBadge;
   final Color online;
   final Color dateSeparator;
@@ -132,7 +128,6 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? textPrimary,
     Color? textSecondary,
     Color? accent,
-    Color? separator,
     Color? unreadBadge,
     Color? online,
     Color? dateSeparator,
@@ -148,7 +143,6 @@ class AppColors extends ThemeExtension<AppColors> {
       textPrimary: textPrimary ?? this.textPrimary,
       textSecondary: textSecondary ?? this.textSecondary,
       accent: accent ?? this.accent,
-      separator: separator ?? this.separator,
       unreadBadge: unreadBadge ?? this.unreadBadge,
       online: online ?? this.online,
       dateSeparator: dateSeparator ?? this.dateSeparator,
@@ -169,7 +163,6 @@ class AppColors extends ThemeExtension<AppColors> {
       textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
       textSecondary: Color.lerp(textSecondary, other.textSecondary, t)!,
       accent: Color.lerp(accent, other.accent, t)!,
-      separator: Color.lerp(separator, other.separator, t)!,
       unreadBadge: Color.lerp(unreadBadge, other.unreadBadge, t)!,
       online: Color.lerp(online, other.online, t)!,
       dateSeparator: Color.lerp(dateSeparator, other.dateSeparator, t)!,
@@ -194,6 +187,8 @@ class AppDimens {
 
   /// Shared radius for form controls (inputs, small chips, ink wells).
   static const double controlRadius = 8;
+  static const double cardRadius = 12;
+  static const double dialogRadius = 16;
 
   static const double messageFontSize = 16;
   static const double chatTitleFontSize = 16;
@@ -203,15 +198,19 @@ class AppDimens {
   static const double helperFontSize = 13;
   static const double captionFontSize = 12;
 
-  static const double avatarChats = 54;
+  static const double avatarChats = 44;
   static const double avatarChat = 40;
-  static const double avatarContacts = 46;
 
-  static const double chatsRowHeight = 64;
+  static const double chatsRowHeight = 56;
   static const double chatsHorizontalPadding = 12;
+  static const double chatsAvatarGap = 10;
   static const double chatsTitleGap = 2;
 
-  static const EdgeInsets inputContentPadding = EdgeInsets.all(12);
+  static const double searchRadius = 16;
+  static const EdgeInsets listTilePadding = EdgeInsets.symmetric(
+    horizontal: 14,
+    vertical: 2,
+  );
 }
 
 /// Repeated text roles. Prefer these over one-off `TextStyle(fontSize: …)`.
@@ -358,7 +357,6 @@ class AppThemeTokens {
       ownBubbleFrom: Color.lerp(scheme.primaryContainer, scheme.primary, 0.12)!,
       textPrimary: scheme.onSurface,
       textSecondary: scheme.onSurfaceVariant,
-      separator: scheme.outlineVariant,
       unreadBadge: scheme.primary,
       online: scheme.tertiary,
       danger: scheme.error,
@@ -381,16 +379,22 @@ class AppThemeTokens {
   }) {
     final text = AppTextStyles.fromColors(tg);
     final controlShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(AppDimens.controlRadius),
+    );
+    final cardShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(AppDimens.cardRadius),
     );
     final dialogShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(28),
+      borderRadius: BorderRadius.circular(AppDimens.dialogRadius),
     );
-    final sheetShape = RoundedRectangleBorder(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+    const sheetShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(AppDimens.dialogRadius),
+      ),
     );
-    final menuShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
+    final inputBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppDimens.controlRadius),
+      borderSide: BorderSide.none,
     );
     return ThemeData(
       useMaterial3: true,
@@ -429,7 +433,7 @@ class AppThemeTokens {
         color: scheme.surfaceContainerLow,
         elevation: 0,
         margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        shape: cardShape,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
@@ -440,24 +444,15 @@ class AppThemeTokens {
           horizontal: 16,
           vertical: 16,
         ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide.none,
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
+        border: inputBorder,
+        enabledBorder: inputBorder,
+        focusedBorder: inputBorder.copyWith(
           borderSide: BorderSide(color: scheme.primary, width: 1.6),
         ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
+        errorBorder: inputBorder.copyWith(
           borderSide: BorderSide(color: scheme.error, width: 1.2),
         ),
-        focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
+        focusedErrorBorder: inputBorder.copyWith(
           borderSide: BorderSide(color: scheme.error, width: 1.6),
         ),
       ),
@@ -474,8 +469,8 @@ class AppThemeTokens {
           fontSize: 12.5,
           height: 1.3,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+        shape: controlShape,
+        contentPadding: AppDimens.listTilePadding,
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: scheme.surfaceContainerHigh,
@@ -507,14 +502,14 @@ class AppThemeTokens {
       popupMenuTheme: PopupMenuThemeData(
         color: scheme.surfaceContainerHigh,
         elevation: 3,
-        shape: menuShape,
+        shape: cardShape,
         textStyle: TextStyle(color: scheme.onSurface, fontSize: 15),
       ),
       menuTheme: MenuThemeData(
         style: MenuStyle(
           backgroundColor: WidgetStatePropertyAll(scheme.surfaceContainerHigh),
           elevation: const WidgetStatePropertyAll(3),
-          shape: WidgetStatePropertyAll(menuShape),
+          shape: WidgetStatePropertyAll(cardShape),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
@@ -564,20 +559,18 @@ class AppThemeTokens {
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
-          shape: const WidgetStatePropertyAll(StadiumBorder()),
+          shape: WidgetStatePropertyAll(controlShape),
           backgroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.selected)
                 ? scheme.secondaryContainer
-                : Colors.transparent,
+                : scheme.surfaceContainer,
           ),
           foregroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.selected)
                 ? scheme.onSecondaryContainer
                 : scheme.onSurfaceVariant,
           ),
-          side: WidgetStatePropertyAll(
-            BorderSide(color: scheme.outlineVariant),
-          ),
+          side: const WidgetStatePropertyAll(BorderSide.none),
         ),
       ),
       switchTheme: SwitchThemeData(
@@ -638,7 +631,23 @@ class AppThemeTokens {
           scheme.onSurfaceVariant.withValues(alpha: 0.45),
         ),
       ),
-      dividerTheme: DividerThemeData(color: tg.separator, space: 0.5),
+      dividerTheme: DividerThemeData(
+        color: scheme.surfaceContainerHigh,
+        thickness: 1,
+      ),
+      // ExpansionTile otherwise paints a line above and below the open tile.
+      expansionTileTheme: ExpansionTileThemeData(
+        shape: controlShape,
+        collapsedShape: controlShape,
+        backgroundColor: scheme.surfaceContainer,
+        collapsedBackgroundColor: Colors.transparent,
+        iconColor: scheme.primary,
+        textColor: scheme.onSurface,
+      ),
+      tabBarTheme: const TabBarThemeData(
+        dividerColor: Colors.transparent,
+        dividerHeight: 0,
+      ),
       chipTheme: ChipThemeData(
         showCheckmark: false,
         backgroundColor: scheme.surfaceContainer,
@@ -654,7 +663,7 @@ class AppThemeTokens {
         ),
         elevation: 2,
         insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: controlShape,
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -673,7 +682,7 @@ class AppThemeTokens {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           shape: controlShape,
-          side: BorderSide(color: scheme.primary),
+          side: BorderSide(color: scheme.surfaceContainerHighest),
         ),
       ),
       textButtonTheme: TextButtonThemeData(

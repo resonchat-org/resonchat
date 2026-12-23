@@ -49,11 +49,8 @@ class FingerprintTrustTile extends StatelessWidget {
     return Card(
       margin: margin,
       elevation: 0,
-      color: tg.pageBackground,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: tg.separator),
-      ),
+      color: Theme.of(context).colorScheme.surfaceContainer,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 4, 12),
         child: Column(

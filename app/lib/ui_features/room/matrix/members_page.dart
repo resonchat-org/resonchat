@@ -8,10 +8,17 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_features/avatar/matrix/avatar.dart';
+import 'package:resonchat/ui_features/list_search_field.dart';
 import 'package:resonchat/ui_features/room/matrix/member_actions.dart';
 
 class MatrixMembers extends StatefulWidget {
-  const MatrixMembers(this.session, this.room, {super.key});
+  const MatrixMembers(
+    this.session,
+    this.room, {
+    super.key,
+    this.embedded = false,
+  });
+  final bool embedded;
   final MatrixSession session;
   final mx.Room room;
   @override
@@ -38,7 +45,7 @@ class _MatrixMembersState extends State<MatrixMembers> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.members)),
+      appBar: widget.embedded ? null : AppBar(title: Text(l10n.members)),
       body: FutureBuilder(
         future: _load,
         builder: (context, snapshot) {
@@ -65,9 +72,13 @@ class _MatrixMembersState extends State<MatrixMembers> {
               return Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: SearchBar(
-                      leading: const Icon(Icons.search),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: ListSearchField(
+                      hint: MaterialLocalizations.of(context).searchFieldLabel,
+
                       onChanged: (text) =>
                           setState(() => query = text.trim().toLowerCase()),
                     ),

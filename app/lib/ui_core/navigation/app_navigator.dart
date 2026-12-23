@@ -8,8 +8,9 @@ import 'package:resonchat/state/chat_selection.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
-import 'package:resonchat/ui_features/accounts/manage_accounts_page.dart';
 import 'package:resonchat/ui_features/chats/search.dart';
+import 'package:resonchat/ui_features/contacts/contacts_page.dart';
+import 'package:resonchat/ui_features/login/login_page.dart';
 import 'package:resonchat/ui_features/pending/pending_requests_page.dart';
 import 'package:resonchat/ui_features/settings/automation_page.dart';
 import 'package:resonchat/ui_features/settings/settings_page.dart';
@@ -50,18 +51,40 @@ class AppNavigator {
     container.read(homeTabIndexProvider.notifier).state = 0;
   }
 
-  Future<void> openAccounts() =>
-      _windows?.showTask(
-        DesktopTask.accounts,
-        (_) => const ManageAccountsPage(),
-      ) ??
-      navigator.pushNamed<void>('/accounts');
-
-  Future<void> openSearch({String? accountId, String initial = ''}) =>
-      _openTask(
-        DesktopTask.search,
-        (_) => SearchPage(accountId: accountId, initial: initial),
+  Future<T?> openTaskForResult<T>(
+    DesktopTask task,
+    WidgetBuilder builder, {
+    RouteSettings? settings,
+  }) =>
+      _windows?.showTaskForResult<T>(task, builder) ??
+      navigator.push<T>(
+        MaterialPageRoute<T>(builder: builder, settings: settings),
       );
+
+  Future<void> addAccount() => _openTask(
+    DesktopTask.addAccount,
+    (_) => const LoginPage(addAccountMode: true),
+  );
+
+  Future<void> searchContacts({String? accountId}) => _openTask(
+    DesktopTask.contactSearch,
+    (_) => ContactsPage.search(accountId: accountId),
+  );
+
+  Future<SearchHit?> openSearch({
+    String? accountId,
+    String? chatJid,
+    String initial = '',
+    bool calendar = false,
+  }) => openTaskForResult<SearchHit>(
+    DesktopTask.search,
+    (_) => SearchPage(
+      accountId: accountId,
+      chatJid: chatJid,
+      initial: initial,
+      calendar: calendar,
+    ),
+  );
 
   Future<void> openPendingRequests() =>
       _openTask(DesktopTask.pending, (_) => const PendingRequestsPage());

@@ -384,19 +384,14 @@ class _ChatPageState extends ConsumerState<ChatPage>
     });
   }
 
-  bool? _panelCalendar;
-
   Future<void> _openInChatSearch({bool calendar = false}) async {
-    if (widget.embedded) {
-      setState(() => _panelCalendar = calendar);
+    final hit = await AppNavigator.of(context)
+        .openSearch(chatJid: widget.chatJid, calendar: calendar);
+    if (!mounted || hit == null) return;
+    if (hit.chatKey != widget.chatJid) {
+      openChat(context, hit.chatKey, focusMessageAnchor: hit.messageAnchor);
       return;
     }
-    final hit = await Navigator.of(context).push<SearchHit>(
-      MaterialPageRoute(
-        builder: (_) => SearchPage(chatJid: widget.chatJid, calendar: calendar),
-      ),
-    );
-    if (!mounted || hit == null) return;
     await _jumpToHit(hit);
   }
 
@@ -1763,8 +1758,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     chatJid: widget.chatJid,
     embedded: widget.embedded,
     focus: _focus,
-    ui: _ui,
-    xmpp: _vm.xmpp,
+    group: _ui.isGroup,
   );
 
   /// Long-press on a message: the context menu, then whatever it leads to.
@@ -2517,7 +2511,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       (Icons.push_pin_outlined, l10n.pinnedMessages, _showPinned),
       (Icons.more_vert, l10n.details, _openChatProfile),
     ];
-    // Use the remaining pane width after resizing the list or docking search.
+    // Use the remaining pane width after resizing the list.
     final toolbarHeight = desktop
         ? 52.0
         : AppBarTheme.of(context).toolbarHeight ?? kToolbarHeight;
@@ -2630,18 +2624,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
               if (desktop)
                 IconButton(
                   tooltip: l10n.searchInChat,
-                  icon: Icon(
-                    _panelCalendar == null
-                        ? Icons.search
-                        : Icons.view_sidebar_outlined,
-                  ),
-                  onPressed: () {
-                    if (_panelCalendar == null) {
-                      _openInChatSearch();
-                    } else {
-                      setState(() => _panelCalendar = null);
-                    }
-                  },
+                  icon: const Icon(Icons.search),
+                  onPressed: _openInChatSearch,
                 ),
               if (compact)
                 PopupMenuButton<VoidCallback>(
@@ -3136,18 +3120,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
     return DesktopChatFrame(
       onSearch: _openInChatSearch,
       onFocusInput: _focus.requestFocus,
-      onClosePanel: () => setState(() => _panelCalendar = null),
-      panel: _panelCalendar == null
-          ? null
-          : SearchPage(
-              key: ValueKey(_panelCalendar),
-              chatJid: widget.chatJid,
-              calendar: _panelCalendar!,
-              onResult: (hit) {
-                setState(() => _panelCalendar = null);
-                _jumpToHit(hit);
-              },
-            ),
       child: conversation,
     );
   }

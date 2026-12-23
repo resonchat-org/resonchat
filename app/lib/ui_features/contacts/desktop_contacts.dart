@@ -1,17 +1,25 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:flutter/services.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
+import 'package:resonchat/ui_features/chat/conversation_profile.dart';
 import 'package:resonchat/ui_features/contacts/contacts_viewmodel.dart';
+import 'package:resonchat/ui_features/contacts/last_seen.dart';
+import 'package:resonchat/ui_features/home/workspace_placeholder.dart';
 
 Future<void> openRosterContact(
   BuildContext context,
@@ -77,14 +85,7 @@ class _DesktopContactsState extends ConsumerState<DesktopContacts> {
         ? widget.groups.where((g) => g.ref.key == selected!.key).firstOrNull
         : null;
     final l = context.l10n;
-    Widget detail = Center(
-      child: Icon(
-        Icons.people_outline,
-        size: 60,
-        semanticLabel: l.contacts,
-        color: Theme.of(context).colorScheme.outlineVariant,
-      ),
-    );
+    Widget? detail;
     if (group != null || contact != null) {
       final account = group?.account ?? contact!.account;
       final id = group?.roomId ?? contact!.userId;
@@ -96,6 +97,40 @@ class _DesktopContactsState extends ConsumerState<DesktopContacts> {
         jid: id,
         isRoom: group != null,
       );
+      final session = ref.watch(accountSessionProvider(account.id));
+      final presence = contact == null
+          ? null
+          : ref.watch(contactPresenceProvider(key)).value;
+      final summary = switch (session) {
+        MatrixSession() when group != null => session.room(id)?.topic,
+        XmppSession() when group != null =>
+          session.xmpp.localRoomChat(id, nick: chat?.mucNick ?? '')?.subject,
+        _ => presence?.status,
+      }?.trim();
+      final theme = Theme.of(context);
+      final address = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: SelectableText(
+              id,
+              textAlign: TextAlign.center,
+              style: title == id ? theme.textTheme.titleLarge : null,
+            ),
+          ),
+          IconButton(
+            tooltip: l.copyJid,
+            icon: const Icon(Icons.copy_outlined, size: 18),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: id));
+              if (context.mounted) {
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(SnackBar(content: Text(l.copied)));
+              }
+            },
+          ),
+        ],
+      );
       detail = Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
@@ -104,25 +139,61 @@ class _DesktopContactsState extends ConsumerState<DesktopContacts> {
             children: [
               ContactAvatar(jid: id, chatKey: key, title: title, radius: 42),
               const SizedBox(height: 18),
-              SelectableText(
-                title,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              if (title != id) SelectableText(id, textAlign: TextAlign.center),
+              if (title == id)
+                address
+              else
+                SelectableText(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleLarge,
+                ),
+              if (presence != null)
+                Text(
+                  contactStatus(l, presence),
+                  style: theme.textTheme.bodySmall,
+                ),
+              if (summary != null && summary.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    summary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                  ),
+                ),
               const SizedBox(height: 12),
+              if (title != id) address,
               Text(
-                account.userId,
-                style: Theme.of(context).textTheme.bodySmall,
+                '${l.account} · ${account.userId}',
+                style: theme.textTheme.bodySmall,
+                textAlign: TextAlign.center,
               ),
               if (group?.autoJoin == true) Text(l.bookmarkAutoJoin),
               const SizedBox(height: 24),
-              FilledButton.icon(
-                onPressed: () => group != null
-                    ? openBookmark(context, group)
-                    : openRosterContact(context, ref, contact!),
-                icon: const Icon(Icons.chat_bubble_outline),
-                label: Text(l.sendMessage),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    onPressed: () => group != null
+                        ? openBookmark(context, group)
+                        : openRosterContact(context, ref, contact!),
+                    icon: const Icon(Icons.chat_bubble_outline),
+                    label: Text(l.sendMessage),
+                  ),
+                  if (session is XmppSession || session is MatrixSession)
+                    OutlinedButton(
+                      onPressed: () => openConversationProfile(
+                        context,
+                        chatJid: key,
+                        group: group != null,
+                        embedded: true,
+                      ),
+                      child: Text(l.details),
+                    ),
+                ],
               ),
             ],
           ),
@@ -136,7 +207,9 @@ class _DesktopContactsState extends ConsumerState<DesktopContacts> {
         select: (value) => setState(() => _selection = value),
         child: widget.list,
       ),
-      detail: Material(child: detail),
+      detail: detail == null
+          ? const WorkspacePlaceholder.contacts()
+          : Material(child: detail),
     );
   }
 }

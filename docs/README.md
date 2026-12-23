@@ -11,7 +11,7 @@
 
 ## 界面与交互
 
-- [05 界面规范](05-ui.md)与 [15 Expressive 重构清单](15-ui-refactor.md)
+- [05 界面规范](05-ui.md)与 [15 界面验收清单](15-ui-refactor.md)
 - [09 Briar 设计笔记](09-briar-lessons.md)与 [13 品牌资源](13-branding.md)
 
 ## XMPP 专题

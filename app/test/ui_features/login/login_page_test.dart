@@ -59,6 +59,7 @@ void main() {
       isNull,
     );
     await show('en');
+    expect(find.text('Add account'), findsOneWidget);
     expect(find.text('Matrix user ID'), findsOneWidget);
     expect(find.text('Host (optional)'), findsOneWidget);
     await tester.enterText(fields.last, '');

@@ -3,7 +3,7 @@
 //
 // The list row shared by Chats and Contacts.
 //
-// Telegram draws this as DialogCell: a fixed-height row, the chat-list
+// Telegram draws this as DialogCell: a two-line row, the chat-list
 // avatar, a title, and an optional second line. ChatRow adds unread, time,
 // and swipe on top of it. Contacts fill the same row with last seen and JID.
 
@@ -80,15 +80,18 @@ class _DialogCellState extends State<DialogCell> {
         child: AnimatedContainer(
           duration: motionDuration(context, kMotionFast),
           curve: kMotionFastCurve,
-          height: AppDimens.chatsRowHeight,
+          constraints: const BoxConstraints(
+            minHeight: AppDimens.chatsRowHeight,
+          ),
           color: background,
           padding: const EdgeInsets.symmetric(
             horizontal: AppDimens.chatsHorizontalPadding,
+            vertical: 4,
           ),
           child: Row(
             children: [
               widget.leading,
-              const SizedBox(width: 12),
+              const SizedBox(width: AppDimens.chatsAvatarGap),
               Expanded(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,

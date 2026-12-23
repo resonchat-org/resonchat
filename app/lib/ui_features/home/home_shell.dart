@@ -15,8 +15,8 @@ import 'package:resonchat/ui_core/navigation/external_input.dart';
 import 'package:resonchat/ui_features/chat/chat_page.dart';
 import 'package:resonchat/ui_features/chats/chats_page.dart';
 import 'package:resonchat/ui_features/contacts/contacts_page.dart';
-import 'package:resonchat/ui_features/home/empty_chat_pane.dart';
 import 'package:resonchat/ui_features/home/shell_actions.dart';
+import 'package:resonchat/ui_features/home/workspace_placeholder.dart';
 import 'package:resonchat/ui_features/spaces/matrix/spaces_page.dart';
 
 /// Route `/chats`.
@@ -66,7 +66,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             resizable: true,
             list: ChatsPage(activeChatKey: chat?.chatKey),
             detail: chat == null
-                ? const EmptyChatPane()
+                ? const WorkspacePlaceholder.chat()
                 : ChatPage(chat, embedded: true),
           ),
         ),

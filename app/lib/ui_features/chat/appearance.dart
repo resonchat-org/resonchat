@@ -495,12 +495,9 @@ class _Swatch extends StatelessWidget {
       height: 52,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: selected
-              ? Theme.of(context).colorScheme.primary
-              : Theme.of(context).colorScheme.outlineVariant,
-          width: selected ? 3 : 1,
-        ),
+        border: selected
+            ? Border.all(color: Theme.of(context).colorScheme.primary, width: 3)
+            : null,
       ),
       clipBehavior: Clip.antiAlias,
       child: child,

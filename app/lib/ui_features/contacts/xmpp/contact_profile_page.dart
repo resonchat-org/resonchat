@@ -28,6 +28,7 @@ import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/contacts/last_seen.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/subscription.dart';
@@ -35,6 +36,7 @@ import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/profile/auto_translate_sheet.dart';
 import 'package:resonchat/ui_features/profile/chat_profile_sections.dart';
+import 'package:resonchat/ui_features/profile/profile_scaffold.dart';
 import 'package:resonchat/ui_features/profile/xmpp/chat_profile_sections.dart';
 
 final contactVCardProvider = FutureProvider.autoDispose.family<VCard?, String>((
@@ -92,249 +94,243 @@ class XmppContactProfilePage extends ConsumerWidget {
       ),
     );
 
-    return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      appBar: AppBar(title: Text(shown)),
-      body: ExpressiveBackdrop(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: 32),
-          children: [
-            ExpressiveEntrance(
-              child: ExpressiveCard(
-                margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-                padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
-                radius: 28,
-                child: Column(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: tg.accent.withValues(alpha: 0.12),
-                      ),
-                      child: CircleAvatar(
-                        radius: 44,
-                        backgroundColor: Theme.of(context)
-                            .colorScheme
-                            .primaryContainer,
-                        child: Text(
-                          firstInitial(shown, peer),
-                          style: TextStyle(
-                            fontSize: 34,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onPrimaryContainer,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
+    final desktop = DesktopWindows.isTaskRoot(context);
+    return ProfileScaffold(
+      title: shown,
+      sections: [
+        PageSection.list(l10n.details, Icons.person_outline, [
+          ExpressiveEntrance(
+            child: ExpressiveCard(
+              margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+              child: Column(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: tg.accent.withValues(alpha: 0.12),
                     ),
-                    const SizedBox(height: 14),
-                    Text(
-                      heading,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                    if (statusMessage != null && statusMessage.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
+                    child: CircleAvatar(
+                      radius: 44,
+                      backgroundColor: Theme.of(context)
+                          .colorScheme
+                          .primaryContainer,
+                      child: Text(
+                        firstInitial(shown, peer),
+                        style: TextStyle(
+                          fontSize: 34,
                           color: Theme.of(context)
                               .colorScheme
-                              .surfaceContainerHighest
-                              .withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(14),
+                              .onPrimaryContainer,
+                          fontWeight: FontWeight.w600,
                         ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    heading,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  if (statusMessage != null && statusMessage.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerHighest
+                            .withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(
+                          AppDimens.controlRadius,
+                        ),
+                      ),
+                      child: Text(
+                        statusMessage,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
                         child: Text(
-                          statusMessage,
+                          peer,
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: 13.5,
                             color: Theme.of(context)
                                 .colorScheme
                                 .onSurfaceVariant,
                           ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: l10n.copyJid,
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => unawaited(_copyJid(context, peer)),
+                        icon: Icon(
+                          Icons.copy_outlined,
+                          size: 18,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ],
-                    const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            peer,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: l10n.copyJid,
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => unawaited(_copyJid(context, peer)),
-                          icon: Icon(
-                            Icons.copy_outlined,
-                            size: 18,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            ExpressiveEntrance(
-              index: 1,
-              child: ExpressiveGroup(
-                dividers: true,
-                children: [
-                  ConversationDisplayNameTile(
-                    chatKey: chatJid,
-                    jid: peer,
-                    isRoom: false,
-                  ),
-
-                  ListTile(
-                    leading: const Icon(Icons.circle_outlined),
-                    title: Text(presenceLabel(l10n, presence?.show)),
-                    subtitle: seen == null
-                        ? null
-                        : Text(seen, style: context.appText.caption),
-                  ),
-
-                  ListTile(
-                    leading: const Icon(Icons.public),
-                    title: Text(l10n.contactTime),
-                    trailing: const Icon(Icons.refresh),
-                    onTap: !connected
-                        ? null
-                        : () async {
-                            Duration? offset;
-                            try {
-                              offset = await xmpp.contactOffset(peer);
-                            } catch (_) {
-                              offset = null;
-                            }
-                            if (!context.mounted) return;
-                            final message = offset == null
-                                ? l10n.timeUnavailable
-                                : '${DateTime.now().toUtc().add(offset).toIso8601String().substring(0, 16).replaceFirst('T', ' ')} UTC${formatOffset(offset)}';
-                            ScaffoldMessenger.of(context)
-                                .showSnackBar(SnackBar(content: Text(message)));
-                          },
-                  ),
-                  ChatProfileSectionTitle(l10n.relationship),
-                  ListTile(
-                    leading: Icon(
-                      contact?.isMutual ?? false
-                          ? Icons.how_to_reg
-                          : Icons.person_add,
-                      color: tg.unreadBadge,
-                    ),
-                    title: Text(
-                      contact?.summary(l10n) ?? l10n.subscriptionUnknown,
-                    ),
-                    subtitle: Text(
-                      contact?.isMutual ?? false
-                          ? l10n.subscriptionMutualSummary
-                          : l10n.subscriptionNotMutualSummary,
-                      style: context.appText.caption,
-                    ),
-                    trailing: (contact?.isMutual ?? true) || !connected
-                        ? null
-                        : TextButton(
-                            onPressed: () =>
-                                xmpp.requestSubscription(JID.fromString(peer)),
-                            child: Text(l10n.askAgain),
-                          ),
                   ),
                 ],
               ),
             ),
+          ),
 
-            if (vcard != null) _VCardDetails(card: vcard),
-            ChatEncryptionSection(chatJid: chatJid),
-            XmppNotifySection(chatJid: chatJid),
-            ChatRecentThreadsSection(chatJid: chatJid),
-            ChatAutoTranslateSection(chatKey: chatJid),
-            ChatAppearanceSection(chatJid: chatJid),
+          ExpressiveEntrance(
+            index: 1,
+            child: ExpressiveGroup(
+              children: [
+                ConversationDisplayNameTile(
+                  chatKey: chatJid,
+                  jid: peer,
+                  isRoom: false,
+                ),
 
-            if (chat?.isGroup != true)
-              CallButton.profile(ChatRef.tryParse(chatJid)!),
-            ChatProfileSectionTitle(l10n.actions),
-            if (chat?.isGroup != true) ...[
-              Builder(
-                builder: (context) {
-                  final blocked = ref.watch(isBlockedProvider(chatJid));
-                  return ListTile(
-                    leading: Icon(
-                      blocked ? Icons.lock_open : Icons.block,
-                      color: blocked ? null : tg.danger,
-                    ),
-                    title: Text(
-                      blocked
-                          ? l10n.unblockContact(peer)
-                          : l10n.blockContact(peer),
-                      style: blocked ? null : TextStyle(color: tg.danger),
-                    ),
-                    subtitle: Text(
-                      blocked
-                          ? l10n.unblockContactSubtitle
-                          : l10n.blockContactSubtitle,
-                    ),
-                    onTap: () async {
-                      await toggleBlocked(chatJid, currentlyBlocked: blocked);
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            blocked
-                                ? l10n.contactUnblocked
-                                : l10n.contactBlocked,
-                          ),
-                        ),
-                      );
-                    },
-                  );
-                },
-              ),
-              if (contact?.inRoster == true)
                 ListTile(
-                  leading: Icon(Icons.person_remove, color: tg.danger),
-                  title: Text(
-                    l10n.deleteContact,
-                    style: TextStyle(color: tg.danger),
+                  leading: const Icon(Icons.circle_outlined),
+                  title: Text(presenceLabel(l10n, presence?.show)),
+                  subtitle: seen == null
+                      ? null
+                      : Text(seen, style: context.appText.caption),
+                ),
+
+                ListTile(
+                  leading: const Icon(Icons.public),
+                  title: Text(l10n.contactTime),
+                  trailing: const Icon(Icons.refresh),
+                  onTap: !connected
+                      ? null
+                      : () async {
+                          Duration? offset;
+                          try {
+                            offset = await xmpp.contactOffset(peer);
+                          } catch (_) {
+                            offset = null;
+                          }
+                          if (!context.mounted) return;
+                          final message = offset == null
+                              ? l10n.timeUnavailable
+                              : '${DateTime.now().toUtc().add(offset).toIso8601String().substring(0, 16).replaceFirst('T', ' ')} UTC${formatOffset(offset)}';
+                          ScaffoldMessenger.of(context)
+                              .showSnackBar(SnackBar(content: Text(message)));
+                        },
+                ),
+                ChatProfileSectionTitle(l10n.relationship),
+                ListTile(
+                  leading: Icon(
+                    contact?.isMutual ?? false
+                        ? Icons.how_to_reg
+                        : Icons.person_add,
+                    color: tg.unreadBadge,
                   ),
-                  subtitle: Text(l10n.deleteContactSummary),
-                  onTap: connected
-                      ? () => confirmDeleteContact(context, chatJid, peer)
-                      : () => ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(l10n.notConnectedTryAgain)),
+                  title: Text(
+                    contact?.summary(l10n) ?? l10n.subscriptionUnknown,
+                  ),
+                  subtitle: Text(
+                    contact?.isMutual ?? false
+                        ? l10n.subscriptionMutualSummary
+                        : l10n.subscriptionNotMutualSummary,
+                    style: context.appText.caption,
+                  ),
+                  trailing: (contact?.isMutual ?? true) || !connected
+                      ? null
+                      : TextButton(
+                          onPressed: () =>
+                              xmpp.requestSubscription(JID.fromString(peer)),
+                          child: Text(l10n.askAgain),
                         ),
                 ),
-            ],
-            ChatHistoryActions(chatJid: chatJid),
+              ],
+            ),
+          ),
+
+          if (vcard != null) _VCardDetails(card: vcard),
+        ]),
+        PageSection.list(l10n.messages, Icons.chat_bubble_outline, [
+          ChatEncryptionSection(chatJid: chatJid),
+          XmppNotifySection(chatJid: chatJid),
+          ChatRecentThreadsSection(chatJid: chatJid),
+          ChatAutoTranslateSection(chatKey: chatJid),
+          ChatAppearanceSection(chatJid: chatJid),
+        ]),
+        PageSection.list(l10n.actions, Icons.more_horiz, [
+          if (chat?.isGroup != true)
+            CallButton.profile(ChatRef.tryParse(chatJid)!),
+          if (!desktop) ChatProfileSectionTitle(l10n.actions),
+          if (chat?.isGroup != true) ...[
+            Builder(
+              builder: (context) {
+                final blocked = ref.watch(isBlockedProvider(chatJid));
+                return ListTile(
+                  leading: Icon(
+                    blocked ? Icons.lock_open : Icons.block,
+                    color: blocked ? null : tg.danger,
+                  ),
+                  title: Text(
+                    blocked
+                        ? l10n.unblockContact(peer)
+                        : l10n.blockContact(peer),
+                    style: blocked ? null : TextStyle(color: tg.danger),
+                  ),
+                  subtitle: Text(
+                    blocked
+                        ? l10n.unblockContactSubtitle
+                        : l10n.blockContactSubtitle,
+                  ),
+                  onTap: () async {
+                    await toggleBlocked(chatJid, currentlyBlocked: blocked);
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          blocked ? l10n.contactUnblocked : l10n.contactBlocked,
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+            if (contact?.inRoster == true)
+              ListTile(
+                leading: Icon(Icons.person_remove, color: tg.danger),
+                title: Text(
+                  l10n.deleteContact,
+                  style: TextStyle(color: tg.danger),
+                ),
+                subtitle: Text(l10n.deleteContactSummary),
+                onTap: connected
+                    ? () => confirmDeleteContact(context, chatJid, peer)
+                    : () => ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(l10n.notConnectedTryAgain)),
+                      ),
+              ),
           ],
-        ),
-      ),
+          ChatHistoryActions(chatJid: chatJid),
+        ]),
+      ],
     );
   }
 }
@@ -369,7 +365,7 @@ Future<void> confirmDeleteContact(
         .showSnackBar(SnackBar(content: Text(l10n.contactDeleteFailed)));
     return;
   }
-  Navigator.of(context).pop();
+  DesktopWindows.finish(context);
 }
 
 class _VCardDetails extends StatelessWidget {

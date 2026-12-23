@@ -3,7 +3,7 @@
 //
 // The composer mirrors Telegram's `ChatActivityEnterView` inside its floating
 // "input island" (docs/05 §3.2), so these lock the geometry both layers use:
-// the 7dp/9dp card with 22dp corners, the 44dp slots, the 29dp smiley on its
+// the 7dp/9dp card with 12dp corners, the 44dp slots, the 29dp smiley on its
 // 42×38 tile, the microphone of the empty right-hand slot, and the 38dp send
 // circle.
 
@@ -68,20 +68,51 @@ void main() {
       ),
     );
     final field = find.byType(TextField);
-    expect(tester.widget<TextField>(field).minLines, 2);
-    expect(
-      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-      isNull,
+    expect(tester.widget<TextField>(field).minLines, 4);
+    final send = find.widgetWithIcon(IconButton, Icons.send);
+    expect(tester.widget<IconButton>(send).onPressed, isNull);
+    final panel = find.ancestor(
+      of: send,
+      matching: find.byType(InputDecorator),
     );
-    await tester.enterText(field, 'hello');
+    expect(find.descendant(of: panel, matching: field), findsOneWidget);
+    expect(tester.widget<TextField>(field).decoration!.filled, isFalse);
+    final before = tester.getRect(panel);
+    for (final icon in [
+      Icons.emoji_emotions_outlined,
+      Icons.attach_file,
+      Icons.schedule,
+      Icons.mic,
+    ]) {
+      expect(tester.getRect(find.byIcon(icon)).bottom, lessThan(before.top));
+    }
+    expect(before.right - tester.getRect(send).right, 8);
+    final inset = before.bottom - tester.getRect(send).bottom;
+    expect(inset, 8);
+    await tester.enterText(field, 'hello\nsecond\nthird\nfourth\nfifth');
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.schedule));
-    await tester.tap(find.byType(FilledButton));
+    final after = tester.getRect(panel);
+    expect(after.height, greaterThan(before.height));
+    expect(after.right - tester.getRect(send).right, inset);
+    expect(after.bottom - tester.getRect(send).bottom, inset);
+    expect(after.intersect(tester.getRect(send)), tester.getRect(send));
+    await tester.tap(send);
     expect(scheduled, 1);
     expect(sent, 1);
   });
 
-  testWidgets('is a 22dp island: 7dp in from the sides, 9dp under it', (
+  testWidgets('desktop composer leaves space for messages in short windows', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 480);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(wrap(bar(desktop: true)));
+    expect(tester.widget<TextField>(find.byType(TextField)).minLines, 2);
+  });
+
+  testWidgets('is a 12dp island: 7dp in from the sides, 9dp under it', (
     tester,
   ) async {
     await tester.pumpWidget(wrap(bar()));
@@ -98,10 +129,10 @@ void main() {
     );
     expect(outer.padding, const EdgeInsets.fromLTRB(7, 0, 7, 9));
 
-    // `INPUT_BUBBLE_RADIUS` = 22, glass-filled, over a blur of the transcript
+    // The mobile card keeps the glass fill over a blur of the transcript
     // (`ChatInputViewsContainer.java:27`, `:79`-`:88`).
     final card = tester.widget<GlassPanel>(find.byType(GlassPanel));
-    expect(card.radius, 22);
+    expect(card.radius, AppDimens.cardRadius);
     expect(card.fill, _glass);
     expect(
       find.descendant(

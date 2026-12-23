@@ -221,7 +221,7 @@ class _TrackPickerState extends ConsumerState<_TrackPicker> {
                 },
                 child: Text(l10n.useGlobalDefault(global.label)),
               ),
-            const Divider(),
+            const SizedBox(height: 12),
             BlockContactTile(
               contact: resolveChatKey(widget.chatJid).jid,
               blocked: ref.watch(isBlockedProvider(widget.chatJid)),

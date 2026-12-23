@@ -435,7 +435,7 @@ class VoiceMiniPlayer extends ConsumerWidget {
             child: Material(
               color: scheme.surfaceContainerHigh,
               elevation: 1,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(AppDimens.cardRadius),
               clipBehavior: Clip.antiAlias,
               child: Column(
                 mainAxisSize: MainAxisSize.min,

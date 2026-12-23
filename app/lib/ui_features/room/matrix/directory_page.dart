@@ -8,6 +8,7 @@ import 'package:matrix/matrix.dart' as mx;
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
+import 'package:resonchat/ui_features/list_search_field.dart';
 import 'package:resonchat/ui_features/room/matrix/directory_viewmodel.dart';
 import 'package:resonchat/ui_features/room/matrix/join_request.dart';
 
@@ -62,10 +63,10 @@ class _MatrixDirectoryState extends ConsumerState<MatrixDirectory> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.all(12),
-            child: SearchBar(
-              hintText: l10n.searchChannels,
-              leading: const Icon(Icons.search),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: ListSearchField(
+              hint: l10n.searchChannels,
+
               enabled: !loading,
               onSubmitted: (q) => model.load(search: q),
             ),

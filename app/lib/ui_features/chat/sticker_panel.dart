@@ -61,13 +61,9 @@ class _StickerPanelState extends State<StickerPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final tg = context.appColors;
     final l10n = context.l10n;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tg.pageBackground,
-        border: Border(top: BorderSide(color: tg.separator)),
-      ),
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainer,
       child: Column(
         children: [
           Row(

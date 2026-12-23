@@ -61,7 +61,7 @@ class ForwardTargetSheet extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: Text(subtitle, style: context.appText.caption),
             ),
-            const Divider(height: 1),
+            const SizedBox(height: 4),
             Expanded(
               child: chats.when(
                 data: (list) => list.isEmpty

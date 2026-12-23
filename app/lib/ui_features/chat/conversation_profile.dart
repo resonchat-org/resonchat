@@ -1,59 +1,70 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'dart:async';
-
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
-import 'package:resonchat/ui_features/chat/chat_ui_state.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/chat/chat_viewmodel.dart';
 import 'package:resonchat/ui_features/chat/xmpp/chat_actions.dart';
+import 'package:resonchat/ui_features/contacts/xmpp/contact_profile_page.dart';
 import 'package:resonchat/ui_features/room/matrix/room_profile_page.dart';
 import 'package:resonchat/ui_features/room/xmpp/room_profile_page.dart';
 
 Future<void> openConversationProfile(
   BuildContext context, {
   required String chatJid,
-  required ChatUiState ui,
-  required XmppChatActions? xmpp,
+  required bool group,
   required bool embedded,
-  required FocusNode focus,
+  FocusNode? focus,
 }) async {
-  final peer = ChatRef.tryParse(chatJid)!.conversationId;
-  final owner = sessionForChat(chatJid);
-  if (owner is MatrixSession) {
-    final left = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => MatrixRoomProfilePage(owner, roomId: peer),
-      ),
-    );
-    if (left == true && context.mounted) {
-      if (embedded) {
-        clearSelectedChat(context);
-      } else {
-        Navigator.pop(context);
-      }
+  final chat = ChatRef.tryParse(chatJid)!;
+  final peer = chat.conversationId;
+  final owner = accountHub.session(chat.accountId);
+  final navigator = AppNavigator.of(context);
+  final task = group ? DesktopTask.roomProfile : DesktopTask.contactProfile;
+  final container = ProviderScope.containerOf(context, listen: false);
+
+  void leave() {
+    if (!embedded) {
+      Navigator.of(context).maybePop();
+    } else if (container.read(selectedChatArgsProvider)?.chatKey == chatJid) {
+      clearSelectedChat(context);
     }
-    return;
   }
 
-  if (!ui.isGroup) {
-    await Navigator.of(context).pushNamed('/profile', arguments: chatJid);
+  if (owner is MatrixSession) {
+    final left = await navigator.openTaskForResult<bool>(
+      task,
+      (_) => MatrixRoomProfilePage(owner, roomId: peer),
+    );
+    if (left == true && context.mounted) leave();
     return;
   }
-  final chat = ui.room;
-  if (chat == null) return;
-  // About/subject lives on the room profile; AppBar subtitle stays member count.
-  final result = await Navigator.of(context)
-      .pushNamed<RoomProfileResult>('/room-profile', arguments: chatJid);
+  if (owner is! XmppSession) return;
+  if (!group) {
+    await navigator.openTaskForResult<void>(
+      task,
+      (_) => XmppContactProfilePage(chatJid: chatJid),
+      settings: RouteSettings(name: '/profile', arguments: chatJid),
+    );
+    return;
+  }
+  final result = await navigator.openTaskForResult<RoomProfileResult>(
+    task,
+    (_) => RoomProfilePage(chatJid: chatJid),
+    settings: RouteSettings(name: '/room-profile', arguments: chatJid),
+  );
   if (!context.mounted || result == null) return;
-  final effect = await xmpp!.applyMemberResult(
-    roomJid: chat.id,
+  final effect = await XmppRoomActions(owner).applyMemberResult(
+    roomJid: peer,
     leaving: result.leaving,
     destroyed: result.destroyed,
     jid: result.jid,
@@ -67,25 +78,23 @@ Future<void> openConversationProfile(
           SnackBar(content: Text(context.l10n.destroyRoomSucceeded)),
         );
       }
-      if (embedded) {
-        clearSelectedChat(context);
-      } else {
-        unawaited(Navigator.of(context).maybePop());
-      }
+      leave();
     case ChatMemberEffectKind.destroyFailed:
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(context.l10n.destroyRoomFailed)));
     case ChatMemberEffectKind.openChat:
-      final accountId = ChatRef.tryParse(chatJid)!.accountId;
       openChat(
         context,
-        ChatRef(accountId: accountId, conversationId: effect.jid!).key,
+        ChatRef(accountId: chat.accountId, conversationId: effect.jid!).key,
       );
     case ChatMemberEffectKind.privateMessage:
-      // Conversations privateMessageWith / nextCounterpart: stay in room UI.
+      if (focus == null) openChat(context, chatJid);
+      container
+          .read(chatViewModelProvider(chatJid).notifier)
+          .setMucPmNick(result.mucPmNick);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (context.mounted) focus.requestFocus();
+        if (context.mounted) focus?.requestFocus();
       });
     case ChatMemberEffectKind.none:
       break;

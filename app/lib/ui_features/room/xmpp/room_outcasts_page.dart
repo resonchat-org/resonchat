@@ -143,7 +143,6 @@ class _RoomOutcastsPageState extends ConsumerState<RoomOutcastsPage> {
               children: [
                 ExpressiveEntrance(
                   child: ExpressiveGroup(
-                    dividers: true,
                     children: [
                       for (final o in _outcasts)
                         BanListTile(

@@ -10,7 +10,6 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_tile.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 
@@ -26,11 +25,8 @@ class ManageAccountsPage extends ConsumerWidget {
     final tg = context.appColors;
     final hub = ref.watch(accountHubProvider);
     final accounts = hub.accounts;
-    final inWindow = DesktopWindows.containsTask(context);
     void enterChatsIfReady() {
-      if (!inWindow &&
-          ModalRoute.of(context)?.isFirst == true &&
-          hub.hasEnabledAccounts) {
+      if (ModalRoute.of(context)?.isFirst == true && hub.hasEnabledAccounts) {
         Navigator.of(context).pushReplacementNamed('/chats');
       }
     }
@@ -55,7 +51,6 @@ class ManageAccountsPage extends ConsumerWidget {
           ExpressiveSectionLabel(l10n.accounts),
           ExpressiveEntrance(
             child: ExpressiveGroup(
-              dividers: true,
               children: [
                 for (final account in accounts)
                   AccountTile(
@@ -85,9 +80,6 @@ class ManageAccountsPage extends ConsumerWidget {
         ],
       ],
     );
-    if (inWindow) {
-      return Scaffold(body: body, floatingActionButton: addAccount);
-    }
     return ExpressiveScaffold(
       title: _isMe ? l10n.tabMe : l10n.accounts,
       actions: _isMe

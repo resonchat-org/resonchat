@@ -134,7 +134,6 @@ class _BlockedContactsPageState extends ConsumerState<BlockedContactsPage> {
               if (account != null) ExpressiveSectionLabel(account.userId),
               ExpressiveEntrance(
                 child: ExpressiveGroup(
-                  dividers: true,
                   children: [
                     for (final jid in list)
                       BanListTile(

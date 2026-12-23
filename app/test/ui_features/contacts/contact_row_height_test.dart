@@ -22,6 +22,21 @@ Widget wrap(Widget child) => MaterialApp(
 );
 
 void main() {
+  testWidgets('two-line rows grow with large text', (tester) async {
+    await tester.pumpWidget(
+      wrap(
+        const MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(2.5)),
+          child: Column(children: [GroupsBookmarkEntry(count: 2)]),
+        ),
+      ),
+    );
+    expect(
+      tester.getSize(find.byType(DialogCell)).height,
+      greaterThan(AppDimens.chatsRowHeight),
+    );
+  });
+
   testWidgets('one-line and two-line contact rows are the same height', (
     tester,
   ) async {

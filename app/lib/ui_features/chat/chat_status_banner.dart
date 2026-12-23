@@ -58,18 +58,11 @@ class _ChatPinnedStatusBannerState
         elevation: 2,
         shadowColor: Colors.black26,
         borderRadius: BorderRadius.circular(12),
-        color: Color.alphaBlend(
-          tg.textPrimary.withValues(alpha: 0.06),
-          tg.pageBackground,
-        ),
+        color: Theme.of(context).colorScheme.surfaceContainerHigh,
         child: InkWell(
           onTap: widget.onTap,
           borderRadius: BorderRadius.circular(12),
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: tg.separator),
-            ),
+          child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             child: Row(
               children: [

@@ -17,6 +17,7 @@ import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
+import 'package:resonchat/ui_features/list_search_field.dart';
 import 'package:resonchat/ui_features/room/room_setup_viewmodel.dart';
 import 'package:resonchat/ui_features/room/xmpp/directory_viewmodel.dart';
 
@@ -263,20 +264,9 @@ class _ChannelDiscoverySheetState extends ConsumerState<ChannelDiscoverySheet> {
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: TextField(
+                child: ListSearchField(
                   controller: _query,
-                  textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(
-                    hintText: l10n.searchChannels,
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: IconButton(
-                      icon: const Icon(Icons.clear),
-                      onPressed: () {
-                        _query.clear();
-                        _search();
-                      },
-                    ),
-                  ),
+                  hint: l10n.searchChannels,
                   onSubmitted: (_) => _search(),
                 ),
               ),
@@ -291,13 +281,8 @@ class _ChannelDiscoverySheetState extends ConsumerState<ChannelDiscoverySheet> {
                           style: TextStyle(color: tg.textSecondary),
                         ),
                       )
-                    : ListView.separated(
+                    : ListView.builder(
                         itemCount: results.length,
-                        separatorBuilder: (_, _) => Divider(
-                          height: 0.5,
-                          color: tg.separator,
-                          indent: 72,
-                        ),
                         itemBuilder: (context, i) {
                           final room = results[i];
                           final lang = room.language?.trim();

@@ -9,18 +9,20 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qr/qr.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 
 class AccountQrCode extends StatelessWidget {
-  const AccountQrCode({super.key, required this.data, this.size = 220});
+  const AccountQrCode({super.key, required this.data, this.size});
 
   final String data;
-  final double size;
+  final double? size;
 
   @override
   Widget build(BuildContext context) {
+    final side = size ?? (DesktopWindows.isTaskRoot(context) ? 160.0 : 220.0);
     return Semantics(
       label: context.l10n.qrCode,
-      child: CustomPaint(size: Size.square(size), painter: _QrPainter(data)),
+      child: CustomPaint(size: Size.square(side), painter: _QrPainter(data)),
     );
   }
 }

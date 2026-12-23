@@ -71,6 +71,67 @@ class ChatMemberEffect {
   final String? jid;
 }
 
+/// Profile actions also run from Contacts, where starting a chat view model
+/// just to inspect a room would restore archived chats and join rooms.
+class XmppRoomActions {
+  const XmppRoomActions(this.session);
+  final XmppSession session;
+
+  /// Leaves [roomJid] and clears the nick so connect does not auto-rejoin
+  /// until the user joins again. Navigation stays in the page.
+  Future<void> leaveRoom(String roomJid) async {
+    await session.xmpp.leaveGroupChat(roomJid);
+    // Keep isGroup; clear nick. Retract the PEP bookmark so other devices
+    // (and the next login) do not auto-rejoin a room we just left.
+    await session.db.upsertChat(roomJid, isGroup: true, mucNick: '');
+    await session.xmpp.retractConferenceBookmark(roomJid);
+  }
+
+  /// Conversations `destroyRoom`: tear down on the server, then drop local chat.
+  ///
+  /// Returns false when the IQ failed (room stays).
+  Future<bool> destroyRoom(String roomJid) async {
+    final ok = await session.xmpp.destroyRoom(roomJid);
+    if (!ok) return false;
+    final result = await session.db.deleteChat(roomJid);
+    await mediaStore.deletePaths(result.paths);
+    return true;
+  }
+
+  /// Applies the side effects of a [RoomProfilePage] result and says what the
+  /// page should do next. Mirrors Conversations startConversation /
+  /// privateMessageWith / nextCounterpart.
+  Future<ChatMemberEffect> applyMemberResult({
+    required String roomJid,
+    required bool leaving,
+    bool destroyed = false,
+    String? jid,
+    String? mucPmNick,
+  }) async {
+    if (destroyed) {
+      final ok = await destroyRoom(roomJid);
+      if (!ok) {
+        return const ChatMemberEffect(ChatMemberEffectKind.destroyFailed);
+      }
+      return const ChatMemberEffect(ChatMemberEffectKind.left);
+    }
+    if (leaving) {
+      await leaveRoom(roomJid);
+      return const ChatMemberEffect(ChatMemberEffectKind.left);
+    }
+    // Non-anonymous → bare JID 1:1.
+    if (jid != null && jid.isNotEmpty) {
+      await session.db.upsertChat(jid, isGroup: false);
+      return ChatMemberEffect(ChatMemberEffectKind.openChat, jid: jid);
+    }
+    // Stay in room UI, but address the next message privately.
+    if (mucPmNick != null && mucPmNick.isNotEmpty) {
+      return const ChatMemberEffect(ChatMemberEffectKind.privateMessage);
+    }
+    return const ChatMemberEffect(ChatMemberEffectKind.none);
+  }
+}
+
 /// Owns the XMPP subscriptions for one visible conversation.
 class XmppChatActions {
   String newThread() => newThreadId();
@@ -260,62 +321,6 @@ class XmppChatActions {
     state = state.copyWith(room: XmppRoomPresentation(chatKey, chat));
   }
 
-  /// Leaves [roomJid] and clears the nick so connect does not auto-rejoin
-  /// until the user joins again. Navigation stays in the page.
-  Future<void> leaveRoom(String roomJid) async {
-    await _xmpp.leaveGroupChat(roomJid);
-    // Keep isGroup; clear nick. Retract the PEP bookmark so other devices
-    // (and the next login) do not auto-rejoin a room we just left.
-    await _db.upsertChat(roomJid, isGroup: true, mucNick: '');
-    await _xmpp.retractConferenceBookmark(roomJid);
-  }
-
-  /// Conversations `destroyRoom`: tear down on the server, then drop local chat.
-  ///
-  /// Returns false when the IQ failed (room stays).
-  Future<bool> destroyRoom(String roomJid) async {
-    final ok = await _xmpp.destroyRoom(roomJid);
-    if (!ok) return false;
-    final result = await _db.deleteChat(roomJid);
-    await mediaStore.deletePaths(result.paths);
-    return true;
-  }
-
-  /// Applies the side effects of a [RoomProfilePage] result and says what the
-  /// page should do next. Mirrors Conversations startConversation /
-  /// privateMessageWith / nextCounterpart.
-  Future<ChatMemberEffect> applyMemberResult({
-    required String roomJid,
-    required bool leaving,
-    bool destroyed = false,
-    String? jid,
-    String? mucPmNick,
-  }) async {
-    if (destroyed) {
-      final ok = await destroyRoom(roomJid);
-      if (!ok) {
-        return const ChatMemberEffect(ChatMemberEffectKind.destroyFailed);
-      }
-      return const ChatMemberEffect(ChatMemberEffectKind.left);
-    }
-    if (leaving) {
-      await leaveRoom(roomJid);
-      return const ChatMemberEffect(ChatMemberEffectKind.left);
-    }
-    // Non-anonymous → bare JID 1:1.
-    if (jid != null && jid.isNotEmpty) {
-      await _db.upsertChat(jid, isGroup: false);
-      return ChatMemberEffect(ChatMemberEffectKind.openChat, jid: jid);
-    }
-    // Stay in room UI, but address the next message privately.
-    if (mucPmNick != null && mucPmNick.isNotEmpty) {
-      setMucPmNick(mucPmNick);
-      return const ChatMemberEffect(ChatMemberEffectKind.privateMessage);
-    }
-    return const ChatMemberEffect(ChatMemberEffectKind.none);
-  }
-
-  void setMucPmNick(String? nick) => state = state.copyWith(mucPmNick: nick);
   SendOptions options(ChatTrackConfirm? confirm) => XmppSendOptions(
     isGroup: state.isGroup,
     mucEncryptable: state.mucEncryptable,

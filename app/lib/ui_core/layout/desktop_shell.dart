@@ -6,10 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_features/accounts/account_tile.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/home/count_badge.dart';
 import 'package:resonchat/ui_features/home/shell_actions.dart';
@@ -36,11 +38,6 @@ class DesktopShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final colors = Theme.of(context).colorScheme;
-    final account = ref
-        .watch(accountHubProvider)
-        .accounts
-        .where((a) => a.enabled)
-        .firstOrNull;
     final spaces = ref.watch(spaceSessionsProvider).isNotEmpty;
     final tab = ref.watch(homeTabIndexProvider);
     final selected = tab == 2 && !spaces ? 0 : tab;
@@ -91,18 +88,7 @@ class DesktopShell extends ConsumerWidget {
                   Column(
                     children: [
                       const SizedBox(height: 8),
-                      IconButton(
-                        tooltip: l.accounts,
-                        onPressed: () => actions()?.openAccounts(),
-                        icon: account == null
-                            ? const Icon(Icons.account_circle_outlined)
-                            : ContactAvatar(
-                                accountId: account.id,
-                                jid: account.userId,
-                                title: account.label,
-                                radius: 16,
-                              ),
-                      ),
+                      _AccountMenu(actions),
                       const SizedBox(height: 12),
                       destination(
                         0,
@@ -113,11 +99,6 @@ class DesktopShell extends ConsumerWidget {
                       destination(1, Icons.people_outline, l.contacts),
                       if (spaces)
                         destination(2, Icons.hub_outlined, l.matrixSpaces),
-                      IconButton(
-                        tooltip: l.searchMessages,
-                        onPressed: () => actions()?.openSearch(),
-                        icon: const Icon(Icons.search),
-                      ),
                     ],
                   ),
                   Column(
@@ -171,6 +152,89 @@ class DesktopShell extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The rail sits outside the workspace Navigator. Anchor the menu here and
+/// open the selected task through the workspace once the menu has closed.
+class _AccountMenu extends ConsumerWidget {
+  const _AccountMenu(this.actions);
+  final AppNavigator? Function() actions;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hub = ref.watch(accountHubProvider);
+    final accounts = hub.accounts;
+    final first =
+        accounts.where((a) => a.enabled).firstOrNull ?? accounts.firstOrNull;
+    final l = context.l10n;
+    Widget avatar(Account a, {double radius = 16}) => ContactAvatar(
+      accountId: a.id,
+      jid: a.userId,
+      title: a.label,
+      radius: radius,
+    );
+    return MenuAnchor(
+      consumeOutsideTap: true,
+      style: const MenuStyle(
+        alignment: AlignmentDirectional.topEnd,
+        minimumSize: WidgetStatePropertyAll(Size(272, 0)),
+      ),
+      alignmentOffset: const Offset(8, 0),
+      menuChildren: [
+        for (final account in accounts)
+          MenuItemButton(
+            leadingIcon: avatar(account, radius: 19),
+            onPressed: () {
+              final nav = actions();
+              if (nav != null) openAccountProfile(nav, hub, account);
+            },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 250),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      account.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (!account.enabled || account.label != account.userId)
+                      Text(
+                        account.enabled
+                            ? account.userId
+                            : '${l.accountDisabled} · ${account.userId}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        MenuItemButton(
+          leadingIcon: const SizedBox(
+            width: 38,
+            child: Icon(Icons.person_add_alt_1),
+          ),
+          onPressed: () => actions()?.addAccount(),
+          child: Text(l.addAccount),
+        ),
+      ],
+      builder: (context, controller, _) => IconButton(
+        tooltip: l.accounts,
+        onPressed: controller.isOpen
+            ? controller.close
+            : () => controller.open(),
+        icon: first == null
+            ? const Icon(Icons.account_circle_outlined)
+            : avatar(first),
       ),
     );
   }

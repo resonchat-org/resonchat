@@ -27,20 +27,19 @@ Widget accountAvatarRing({
   required bool show,
 }) {
   if (!show) return child;
-  final outer = AppDimens.avatarChats + accountHaloBleed * 2;
-  return SizedBox(
-    width: outer,
-    height: outer,
-    child: Stack(
-      alignment: Alignment.center,
-      children: [
-        CustomPaint(
-          size: Size.square(outer),
-          painter: _AccountHaloPainter(color: accent),
-        ),
-        child,
-      ],
-    ),
+  // Paint into the row padding without shifting the title or avatar.
+  return Stack(
+    clipBehavior: Clip.none,
+    children: [
+      Positioned.fill(
+        left: -accountHaloBleed,
+        top: -accountHaloBleed,
+        right: -accountHaloBleed,
+        bottom: -accountHaloBleed,
+        child: CustomPaint(painter: _AccountHaloPainter(color: accent)),
+      ),
+      child,
+    ],
   );
 }
 

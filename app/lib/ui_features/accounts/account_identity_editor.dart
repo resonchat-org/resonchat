@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_qr_code.dart';
 
 class AccountIdentityEditor extends StatefulWidget {
@@ -80,19 +81,25 @@ class _AccountIdentityEditorState extends State<AccountIdentityEditor> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final enabled = widget.enabled && !_saving;
+    final desktop = DesktopWindows.isTaskRoot(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SelectableText(widget.account.userId, textAlign: TextAlign.center),
-        const SizedBox(height: 16),
+        SizedBox(height: desktop ? 8 : 16),
         Center(
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                // Balance the trailing copy action around the QR centre.
+                if (desktop) const SizedBox(width: 40),
                 AccountQrCode(data: widget.shareUri),
                 IconButton(
+                  constraints: desktop
+                      ? const BoxConstraints.tightFor(width: 40, height: 40)
+                      : null,
                   tooltip: l10n.copyUri,
                   onPressed: _copy,
                   icon: const Icon(Icons.copy_outlined),
@@ -101,7 +108,7 @@ class _AccountIdentityEditorState extends State<AccountIdentityEditor> {
             ),
           ),
         ),
-        const SizedBox(height: 24),
+        SizedBox(height: desktop ? 12 : 24),
         TextField(
           controller: _name,
           enabled: enabled,
@@ -109,7 +116,7 @@ class _AccountIdentityEditorState extends State<AccountIdentityEditor> {
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => _save(),
         ),
-        const SizedBox(height: 16),
+        SizedBox(height: desktop ? 8 : 16),
         FilledButton(
           onPressed: enabled ? _save : null,
           child: _saving

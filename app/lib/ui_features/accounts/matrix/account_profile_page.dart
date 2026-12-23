@@ -6,9 +6,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/accounts/account_controls.dart';
 import 'package:resonchat/ui_features/accounts/account_identity_editor.dart';
 import 'package:resonchat/ui_features/accounts/matrix/account_profile_viewmodel.dart';
 import 'package:resonchat/ui_features/profile/matrix/profile_actions.dart';
+import 'package:resonchat/ui_features/profile/profile_scaffold.dart';
 import 'package:resonchat/ui_features/room/create_group_sheet.dart';
 import 'package:resonchat/ui_features/settings/matrix/account_settings_page.dart';
 
@@ -35,7 +38,7 @@ class _MatrixAccountProfilePageState
       ref.read(matrixAccountProfileProvider(session).notifier);
   void open(String key) {
     if (!mounted) return;
-    Navigator.pop(context);
+    DesktopWindows.finish(context);
     widget.openChat(key);
   }
 
@@ -45,15 +48,17 @@ class _MatrixAccountProfilePageState
     final identity = online
         ? ref.watch(matrixAccountProfileProvider(session)).value
         : null;
-    return Scaffold(
-      appBar: AppBar(title: Text(session.account.label)),
-      body: ListView(
-        children: [
-          if (busy) const LinearProgressIndicator(),
+    final desktop = DesktopWindows.isTaskRoot(context);
+    return ProfileScaffold(
+      title: session.account.label,
+      busy: busy,
+      sections: [
+        PageSection.list(l10n.account, Icons.person_outline, [
+          if (desktop) const SizedBox(height: 12),
           if (online)
             profileAvatar(identity?.avatar, publish: model.publishAvatar),
           Padding(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(12),
             child: AccountIdentityEditor(
               serverName: identity?.name,
               account: session.account,
@@ -61,9 +66,23 @@ class _MatrixAccountProfilePageState
               enabled: !busy && online,
             ),
           ),
-          if (online) ..._account() else Text(l10n.matrixReconnect),
-        ],
-      ),
+          if (!online) Text(l10n.matrixReconnect, textAlign: TextAlign.center),
+        ], keepAlive: true),
+        if (online || desktop)
+          PageSection.list(l10n.actions, Icons.more_horiz, [
+            if (online) ..._account(),
+            if (desktop)
+              DesktopAccountControls(session.account)
+            else
+              MatrixSettingsTile(session),
+          ]),
+        if (desktop)
+          PageSection.pane(
+            l10n.matrixSettings,
+            Icons.settings_outlined,
+            MatrixSettingsPage(session, embedded: true),
+          ),
+      ],
     );
   }
 
@@ -79,6 +98,5 @@ class _MatrixAccountProfilePageState
       );
       if (room != null) open(room.key);
     });
-    yield MatrixSettingsTile(session);
   }
 }

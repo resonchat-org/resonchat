@@ -10,16 +10,48 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/protocols/matrix/config.dart';
+import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/desktop_shell.dart';
 import 'package:resonchat/ui_core/layout/mobile_shell.dart';
+import 'package:resonchat/ui_core/layout/section_layout.dart';
 import 'package:resonchat/ui_core/layout/shell_chrome.dart';
 import 'package:resonchat/ui_core/layout/shell_overlay.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/routes.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/accounts/account_qr_code.dart';
+import 'package:resonchat/ui_features/accounts/xmpp/account_profile_page.dart';
+import 'package:resonchat/ui_features/login/login_page.dart';
 import 'package:resonchat/ui_features/settings/settings_page.dart';
+
+class _OfflineHub extends AccountHub {
+  _OfflineHub() : super(protocols: []);
+
+  String? enabledId;
+  @override
+  Future<void> setEnabled(String id, bool enabled) async {
+    enabledId = enabled ? id : null;
+  }
+
+  @override
+  List<StoredAccount> get accounts => const [
+    StoredAccount(
+      id: 'a',
+      config: XmppConfig('alice@example.org', '', null),
+      displayName: 'Alice',
+    ),
+    StoredAccount(
+      id: 'b',
+      config: MatrixConfig('@bob:example.org'),
+      displayName: 'Bob',
+      enabled: false,
+    ),
+  ];
+}
 
 void main() {
   const chat = OpenChatArgs(
@@ -72,15 +104,157 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> mountDesktop(WidgetTester tester) async {
+  Future<void> mountDesktop(WidgetTester tester, {AccountHub? accounts}) async {
     final prefs = PrefsDatabase(NativeDatabase.memory());
     installAppPrefs(prefs);
     addTearDown(prefs.close);
-    final hub = AccountHub(protocols: []);
+    final hub = accounts ?? AccountHub(protocols: []);
     installAccountHub(hub);
     addTearDown(hub.dispose);
     await mount(tester);
   }
+
+  testWidgets(
+    'disabled Matrix account can be enabled directly from the avatar menu',
+    (tester) async {
+      final hub = _OfflineHub();
+      await mountDesktop(tester, accounts: hub);
+      final l = key.currentContext!.l10n;
+      await tester.tap(find.byTooltip(l.accounts));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(l.accountDisabled), findsOneWidget);
+      await tester.tap(find.text('Bob'));
+      await tester.pumpAndSettle();
+      expect(find.text(l.removeAccount), findsOneWidget);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(hub.enabledId, 'b');
+      expect(find.byType(Dialog), findsNothing);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
+  testWidgets('avatar menu opens account details and login in separate tasks', (
+    tester,
+  ) async {
+    await mountDesktop(tester, accounts: _OfflineHub());
+    final l = key.currentContext!.l10n;
+    final page = find.byType(AccountProfilePage);
+    await tester.tap(find.byTooltip(l.accounts));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(
+      tester.getSize(find.widgetWithText(MenuItemButton, l.addAccount)).width,
+      greaterThanOrEqualTo(260),
+    );
+    await tester.tap(find.text(l.addAccount));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<LoginPage>(find.byType(LoginPage)).addAccountMode,
+      isTrue,
+    );
+    expect(find.text(l.addAccount), findsOneWidget);
+    expect(key.currentState!.canPop(), isFalse);
+    await tester.tap(find.byTooltip(l.close));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    await tester.tap(find.byTooltip(l.accounts));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Alice'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<AccountProfilePage>(page).accountId, 'a');
+    expect(find.text(l.editProfile), findsOneWidget);
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(key.currentState!.canPop(), isFalse);
+    await tester.tap(find.byTooltip(l.close));
+    await tester.pumpAndSettle();
+    expect(page, findsNothing);
+    expect(find.byType(Dialog), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets(
+    'desktop account categories preserve edits and share a compact sidebar',
+    (tester) async {
+      await mountDesktop(tester, accounts: _OfflineHub());
+      tester.view.physicalSize = const Size(1120, 760);
+      await tester.pumpAndSettle();
+      final l = key.currentContext!.l10n;
+      await tester.tap(find.byTooltip(l.accounts));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Alice'));
+      await tester.pumpAndSettle();
+      final layout = find.byType(SectionLayout);
+      final sidebar = find
+          .descendant(of: layout, matching: find.byType(ListView))
+          .first;
+      Finder category(String name) =>
+          find.descendant(of: sidebar, matching: find.text(name));
+      final nameField = find
+          .descendant(of: layout, matching: find.byType(TextField))
+          .first;
+      expect(
+        tester.getRect(sidebar).right,
+        lessThan(tester.getRect(nameField).left),
+      );
+      expect(
+        tester.getSize(find.widgetWithText(ListTile, l.actions)).height,
+        lessThanOrEqualTo(44),
+      );
+      expect(
+        tester.getCenter(find.byType(AccountQrCode)).dx,
+        closeTo(tester.getCenter(nameField).dx, 0.5),
+      );
+      await tester.enterText(nameField, 'unsaved name');
+      await tester.tap(category(l.actions));
+      await tester.pumpAndSettle();
+      expect(find.text(l.changePassword), findsOneWidget);
+      expect(find.text(l.removeAccount), findsOneWidget);
+      expect(find.text(l.enableAccount), findsOneWidget);
+      expect(find.text('unsaved name'), findsNothing);
+      await tester.tap(category(l.devices));
+      await tester.pumpAndSettle();
+      expect(find.text(l.otherOwnDevicesIntro), findsOneWidget);
+      tester.view.physicalSize = const Size(520, 600);
+      await tester.pumpAndSettle();
+      expect(find.text(l.otherOwnDevicesIntro), findsOneWidget);
+      await tester.tap(category(l.account));
+      await tester.pumpAndSettle();
+      expect(find.text('unsaved name'), findsOneWidget);
+      expect(key.currentState!.canPop(), isFalse);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
+  testWidgets(
+    'profile result returns to its caller on desktop and mobile',
+    (tester) async {
+      await mountDesktop(tester);
+      final desktop = find.byType(DesktopWindows).evaluate().isNotEmpty;
+      final nav = key.currentState!;
+      final result = AppNavigator(nav).openTaskForResult<bool>(
+        DesktopTask.roomProfile,
+        (context) => Scaffold(
+          body: TextButton(
+            onPressed: () => DesktopWindows.finish(context, true),
+            child: const Text('leave room'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(nav.canPop(), !desktop);
+      expect(find.byType(Dialog), desktop ? findsOneWidget : findsNothing);
+      await tester.tap(find.text('leave room'));
+      await tester.pumpAndSettle();
+      expect(await result, true);
+      expect(nav.canPop(), isFalse);
+      expect(find.text('workspace'), findsOneWidget);
+    },
+    variant: TargetPlatformVariant(<TargetPlatform>{
+      TargetPlatform.linux,
+      TargetPlatform.android,
+    }),
+  );
 
   testWidgets('a search result dismisses the task and the underlying profile', (
     tester,
@@ -167,6 +341,9 @@ void main() {
     expect(workspaceActive(), isTrue);
     expect(key.currentState!.canPop(), isFalse);
     await tester.tap(find.byTooltip(l.accounts));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip(l.close), findsNothing);
+    await tester.tap(find.text(l.addAccount));
     await tester.pumpAndSettle();
     expect(find.byTooltip(l.close), findsOneWidget);
     await tester.tapAt(const Offset(18, 300));

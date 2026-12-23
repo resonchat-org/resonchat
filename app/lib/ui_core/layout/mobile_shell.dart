@@ -5,8 +5,9 @@ import 'package:flutter/widgets.dart';
 
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/layout/rail_frame.dart';
+import 'package:resonchat/ui_core/layout/two_column_layout.dart';
 import 'package:resonchat/ui_features/home/compact_home.dart';
-import 'package:resonchat/ui_features/home/empty_chat_pane.dart';
+import 'package:resonchat/ui_features/home/workspace_placeholder.dart';
 
 /// The Navigator owns page history. Resizing only changes its surrounding chrome.
 class MobileShell extends StatelessWidget {
@@ -104,23 +105,31 @@ class _MobileColumnsState extends State<MobileColumns> {
                 ),
               ),
             );
-        return Row(
-          children: [
-            if (showList || _expandedOnce)
-              pane(
-                'list',
-                showList,
-                listWidth,
-                HeroMode(enabled: widget.detail == null, child: widget.list),
-              ),
-            if (showDetail || _expandedOnce)
-              pane(
-                'detail',
-                showDetail,
-                wide ? width - listWidth : width,
-                widget.detail ?? const EmptyChatPane(),
-              ),
-          ],
+        return ColoredBox(
+          color: listTrayColorOf(context),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (showList || _expandedOnce)
+                pane(
+                  'list',
+                  showList,
+                  listWidth,
+                  HeroMode(enabled: widget.detail == null, child: widget.list),
+                ),
+              if (wide) const SizedBox(width: kSplitPaneInset),
+              if (showDetail || _expandedOnce)
+                pane(
+                  'detail',
+                  showDetail,
+                  wide ? width - listWidth - kSplitPaneInset : width,
+                  DetailPane(
+                    inset: wide,
+                    child: widget.detail ?? const WorkspacePlaceholder.chat(),
+                  ),
+                ),
+            ],
+          ),
         );
       },
     );

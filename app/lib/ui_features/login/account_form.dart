@@ -9,7 +9,8 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
-import 'package:resonchat/ui_features/login/auth_chrome.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/settings/socks5_proxy_sheet.dart';
 
 bool invalidHost(ProtocolId protocol, String host) =>
@@ -52,7 +53,8 @@ class _AccountFormState extends State<AccountForm> {
     final l10n = context.l10n;
     final proxy = appNetwork.config;
     final submit = widget.busy ? null : widget.submit;
-    return AuthCard(
+    return ExpressiveCard(
+      padding: const EdgeInsets.all(20),
       child: AbsorbPointer(
         absorbing: widget.busy,
         child: Column(
@@ -69,7 +71,6 @@ class _AccountFormState extends State<AccountForm> {
               textInputAction: TextInputAction.done,
               onSubmitted: (_) => submit?.call(),
               decoration: authInputDecoration(
-                context,
                 icon: Icons.dns_outlined,
                 labelText: l10n.hostOptional,
                 errorText: invalidHost(widget.protocol, widget.host.text)
@@ -82,12 +83,25 @@ class _AccountFormState extends State<AccountForm> {
             ),
             if (!widget.addAccountMode && !kIsWeb) ...[
               const SizedBox(height: 8),
-              AuthProxyTile(
-                enabled: proxy.enabled,
-                title: l10n.socks5Proxy,
-                subtitle: proxy.enabled
-                    ? '${proxy.host}:${proxy.port}'
-                    : l10n.socks5ProxySummary,
+              ListTile(
+                leading: Icon(
+                  Icons.vpn_key_outlined,
+                  size: 20,
+                  color: proxy.enabled
+                      ? Theme.of(context).colorScheme.primary
+                      : null,
+                ),
+                minLeadingWidth: 20,
+                horizontalTitleGap: 12,
+                title: Text(l10n.socks5Proxy),
+                subtitle: Text(
+                  proxy.enabled
+                      ? '${proxy.host}:${proxy.port}'
+                      : l10n.socks5ProxySummary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.chevron_right),
                 onTap: () async {
                   await showSocks5ProxySheet(context);
                   if (mounted) setState(() {});
@@ -98,11 +112,11 @@ class _AccountFormState extends State<AccountForm> {
             if (widget.error case final error?)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: AuthErrorBanner(message: error),
+                child: _AuthErrorBanner(message: error),
               ),
             ElevatedButton(
               onPressed: submit,
-              style: authPrimaryButtonStyle(context),
+              style: _primaryButtonStyle(context),
               child: Text(widget.label),
             ),
             if (widget.footer case final footer?) ...[
@@ -149,7 +163,6 @@ class _AccountPasswordFieldState extends State<AccountPasswordField> {
           : TextInputAction.done,
       onSubmitted: widget.onSubmitted,
       decoration: authInputDecoration(
-        context,
         labelText: widget.label,
         errorText: widget.error,
         icon: Icons.lock_outline,
@@ -160,6 +173,77 @@ class _AccountPasswordFieldState extends State<AccountPasswordField> {
           ),
           onPressed: () => setState(() => _hidden = !_hidden),
         ),
+      ),
+    );
+  }
+}
+
+InputDecoration authInputDecoration({
+  required String labelText,
+  String? hintText,
+  IconData? icon,
+  Widget? suffixIcon,
+  String? errorText,
+  String? helperText,
+}) {
+  return InputDecoration(
+    labelText: labelText,
+    hintText: hintText,
+    errorText: errorText,
+    helperText: helperText,
+    helperMaxLines: 3,
+    errorMaxLines: 2,
+    prefixIcon: icon == null ? null : Icon(icon, size: 20),
+    suffixIcon: suffixIcon,
+  );
+}
+
+ButtonStyle _primaryButtonStyle(BuildContext context) {
+  final scheme = Theme.of(context).colorScheme;
+  return ElevatedButton.styleFrom(
+    backgroundColor: scheme.primary,
+    foregroundColor: scheme.onPrimary,
+    disabledBackgroundColor: scheme.onSurface.withValues(alpha: 0.12),
+    disabledForegroundColor: scheme.onSurface.withValues(alpha: 0.38),
+    elevation: 0,
+    minimumSize: const Size.fromHeight(52),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(AppDimens.controlRadius),
+    ),
+    textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+  );
+}
+
+class _AuthErrorBanner extends StatelessWidget {
+  const _AuthErrorBanner({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: scheme.errorContainer,
+        borderRadius: BorderRadius.circular(AppDimens.controlRadius),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.error_outline, size: 18, color: scheme.onErrorContainer),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                fontSize: AppDimens.helperFontSize,
+                height: 1.3,
+                color: scheme.onErrorContainer,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

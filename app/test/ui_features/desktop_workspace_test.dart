@@ -16,9 +16,20 @@ import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/state/chat_selection.dart';
+import 'package:resonchat/state/providers.dart' show bookmarksProvider;
+import 'package:resonchat/ui_core/layout/shell_overlay.dart';
+import 'package:resonchat/ui_core/layout/two_column_layout.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/chats/chat_row.dart';
+import 'package:resonchat/ui_features/chats/chats_page.dart';
+import 'package:resonchat/ui_features/chats/search.dart';
+import 'package:resonchat/ui_features/contacts/contacts_page.dart';
+import 'package:resonchat/ui_features/contacts/contacts_tiles.dart';
 import 'package:resonchat/ui_features/contacts/desktop_contacts.dart';
 import 'package:resonchat/ui_features/contacts/groups_bookmarks_page.dart';
+import 'package:resonchat/ui_features/dialog_cell.dart';
+import 'package:resonchat/ui_features/list_search_field.dart';
 
 void main() {
   const account = StoredAccount(
@@ -26,14 +37,23 @@ void main() {
     config: XmppConfig('alice@example.org', '', null),
   );
   final desktop = TargetPlatformVariant.only(TargetPlatform.linux);
-  Future<ProviderContainer> mount(WidgetTester tester, Widget child) async {
+  Future<ProviderContainer> mount(
+    WidgetTester tester,
+    Widget child, {
+    List<AccountBookmark>? bookmarks,
+  }) async {
     final hub = AccountHub(protocols: []);
     installAccountHub(hub);
     addTearDown(hub.dispose);
     final prefs = PrefsDatabase(NativeDatabase.memory());
     installAppPrefs(prefs);
     addTearDown(prefs.close);
-    final container = ProviderContainer();
+    final container = ProviderContainer(
+      overrides: [
+        if (bookmarks != null)
+          bookmarksProvider.overrideWith((_) => Stream.value(bookmarks)),
+      ],
+    );
     addTearDown(container.dispose);
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -41,6 +61,10 @@ void main() {
         child: MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) =>
+              Theme.of(context).platform == TargetPlatform.linux
+              ? ShellOverlay(child: DesktopWindows(child: child!))
+              : child!,
           home: Scaffold(body: child),
         ),
       ),
@@ -48,6 +72,170 @@ void main() {
     await tester.pumpAndSettle();
     return container;
   }
+
+  testWidgets(
+    'directory search clears the query and refreshes without changing height',
+    (tester) async {
+      final submitted = <String>[];
+      await mount(tester, ListSearchField(onSubmitted: submitted.add));
+      final field = find.byType(TextField);
+      final height = tester.getSize(field).height;
+      await tester.enterText(field, 'team');
+      await tester.pumpAndSettle();
+      expect(tester.getSize(field).height, height);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.tap(find.byTooltip(tester.element(field).l10n.clear));
+      await tester.pumpAndSettle();
+      expect(submitted, ['team', '']);
+      expect(tester.getSize(field).height, height);
+      expect(find.byIcon(Icons.clear), findsNothing);
+    },
+  );
+
+  for (final platform in [TargetPlatform.linux, TargetPlatform.android]) {
+    testWidgets(
+      'chats and contacts align their search fields and account menus',
+      (tester) async {
+        final desktopLayout = platform == TargetPlatform.linux;
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(desktopLayout ? 1100 : 390, 740);
+        addTearDown(tester.view.reset);
+        final contacts = ValueNotifier(false);
+        addTearDown(contacts.dispose);
+        await mount(
+          tester,
+          ValueListenableBuilder(
+            valueListenable: contacts,
+            builder: (_, showContacts, _) {
+              if (showContacts) return const ContactsPage();
+              if (!desktopLayout) return const ChatsPage();
+              return const TwoColumnLayout(
+                list: ChatsPage(),
+                detail: SizedBox(),
+              );
+            },
+          ),
+        );
+        final search = find.byType(TextField);
+        final menu = find.byIcon(Icons.menu);
+        final searchRect = tester.getRect(search);
+        final menuRect = tester.getRect(menu);
+        expect(
+          find.byIcon(Icons.tune),
+          desktopLayout ? findsNothing : findsOneWidget,
+        );
+        late Rect messageField;
+        late Size messageWindow;
+        if (desktopLayout) {
+          await tester.tap(search);
+          await tester.pumpAndSettle();
+          expect(find.byType(Dialog), findsOneWidget);
+          final field = find.descendant(
+            of: find.byType(SearchPage),
+            matching: search,
+          );
+          messageField = tester.getRect(field);
+          messageWindow = tester.getSize(find.byType(Dialog));
+          tester.testTextInput.enterText('early');
+          await tester.pumpAndSettle();
+          expect(tester.widget<TextField>(field).controller!.text, 'early');
+          await tester.tap(find.byTooltip(tester.element(field).l10n.close));
+        } else {
+          await tester.enterText(search, 'early');
+          await tester.pump();
+          await tester.tap(find.byIcon(Icons.clear));
+        }
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(search).controller!.text, isEmpty);
+        for (final showContacts in [false, true]) {
+          contacts.value = showContacts;
+          await tester.pumpAndSettle();
+          expect(tester.widget<TextField>(search).readOnly, desktopLayout);
+          expect(tester.getRect(menu), menuRect);
+          expect(tester.getRect(search), searchRect);
+          await tester.tap(menu);
+          await tester.pumpAndSettle();
+          final all = find.text(tester.element(search).l10n.filterAllAccounts);
+          expect(all, findsOneWidget);
+          await tester.tap(all);
+          await tester.pumpAndSettle();
+          expect(all, findsNothing);
+        }
+        if (desktopLayout) {
+          final l = tester.element(search).l10n;
+          await tester.tap(search);
+          await tester.pumpAndSettle();
+          expect(find.text(l.searchContacts), findsOneWidget);
+          expect(find.byType(SearchPage), findsNothing);
+          final field = find.descendant(
+            of: find.byType(Dialog),
+            matching: search,
+          );
+          expect(tester.getRect(field), messageField);
+          expect(tester.getSize(find.byType(Dialog)), messageWindow);
+          tester.testTextInput.enterText('Alice');
+          await tester.pumpAndSettle();
+          expect(tester.widget<TextField>(field).controller!.text, 'Alice');
+          expect(find.text(l.noContactsMatch), findsOneWidget);
+          await tester.tap(find.byTooltip(l.close));
+          await tester.pumpAndSettle();
+          expect(tester.widget<TextField>(search).controller!.text, isEmpty);
+        }
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+  }
+
+  testWidgets('contact search hides matches until typing and respects type', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      const ContactsPage(),
+      bookmarks: [
+        for (var i = 1; i <= 4; i++)
+          AccountBookmark(
+            account: account,
+            roomId: 'team$i@example.org',
+            displayName: 'Team $i',
+            open: () async {},
+          ),
+      ],
+    );
+    final l = tester.element(find.byType(TextField)).l10n;
+    await tester.tap(find.byType(TextField));
+    await tester.pumpAndSettle();
+    Finder inside(Finder finder) =>
+        find.descendant(of: find.byType(Dialog), matching: finder);
+    final group = inside(find.byType(GroupBookmarkTile));
+    final field = inside(find.byType(TextField));
+    expect(group, findsNothing);
+    await tester.enterText(field, '   ');
+    await tester.pumpAndSettle();
+    expect(group, findsNothing);
+    expect(find.text(l.noContactsMatch), findsNothing);
+    await tester.enterText(field, 'Team');
+    await tester.pumpAndSettle();
+    final toggle = inside(find.byType(SearchExpandToggle));
+    expect(group, findsNWidgets(3));
+    expect(toggle, findsOneWidget);
+    await tester.tap(inside(find.text(l.filterAny)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l.groupsAndChannels).last);
+    await tester.pumpAndSettle();
+    expect(group, findsNWidgets(4));
+    expect(toggle, findsNothing);
+    await tester.tap(inside(find.widgetWithText(Chip, l.groupsAndChannels)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l.contacts).last);
+    await tester.pumpAndSettle();
+    expect(group, findsNothing);
+    expect(find.text(l.noContactsMatch), findsOneWidget);
+    await tester.tap(inside(find.byTooltip(l.clear)));
+    await tester.pumpAndSettle();
+    expect(find.text(l.noContactsMatch), findsNothing);
+    expect(group, findsNothing);
+  }, variant: desktop);
 
   testWidgets('desktop group click previews, double click opens one chat', (
     tester,
@@ -66,17 +254,43 @@ void main() {
       DesktopContacts(
         contacts: const [],
         groups: [group],
-        list: ListView(
-          children: [GroupBookmarkTile(row: group, showAccountColor: false)],
+        list: IdleContactsList(
+          contacts: const [],
+          bookmarkCount: 1,
+          inlineGroups: [group],
+          onAddContact: () {},
         ),
       ),
     );
     final row = find.byType(GroupBookmarkTile);
+    final header = find.byType(GroupsBookmarkEntry);
+    final list = find.byType(IdleContactsList);
+    final cells = find.descendant(of: list, matching: find.byType(DialogCell));
+    expect(cells, findsNWidgets(3));
+    for (final cell in tester.renderObjectList<RenderBox>(cells)) {
+      expect(
+        cell.size,
+        Size(tester.getSize(list).width, AppDimens.chatsRowHeight),
+      );
+    }
+    expect(tester.widget<DialogCell>(cells.at(1)).selected, isTrue);
+    final arrow = find.descendant(
+      of: header,
+      matching: find.byIcon(Icons.expand_more),
+    );
+    await tester.tap(arrow);
+    await tester.pumpAndSettle();
+    expect(row, findsNothing);
+    expect(tester.widget<DialogCell>(cells.at(1)).selected, isFalse);
+    await tester.tap(arrow);
+    await tester.pumpAndSettle();
     await tester.tap(row);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
     expect(find.byType(SelectableText), findsWidgets);
     expect(opened, 0);
+    expect(tester.widget<DialogCell>(cells.at(1)).selected, isFalse);
+    expect(tester.widget<DialogCell>(cells.at(2)).selected, isTrue);
     await tester.tap(row);
     await tester.pump(const Duration(milliseconds: 80));
     await tester.tap(row);

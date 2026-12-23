@@ -8,13 +8,60 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/accounts/account_controls.dart';
 import 'package:resonchat/ui_features/accounts/matrix/account_profile_page.dart';
 import 'package:resonchat/ui_features/accounts/remove_account_dialog.dart';
 import 'package:resonchat/ui_features/accounts/xmpp/account_profile_page.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
+import 'package:resonchat/ui_features/profile/profile_scaffold.dart';
 
-class AccountTile extends StatefulWidget {
+Future<void> openAccountProfile(
+  AppNavigator navigator,
+  AccountHub hub,
+  StoredAccount account,
+) async {
+  final session = hub.session(account.id);
+  if (account.protocol == ProtocolId.matrix && session is! MatrixSession) {
+    await navigator.openTaskForResult<void>(
+      DesktopTask.accountProfile,
+      (context) => ProfileScaffold(
+        title: account.label,
+        sections: [
+          PageSection.list(context.l10n.actions, Icons.more_horiz, [
+            ListTile(
+              title: Text(account.label),
+              leading: ContactAvatar(
+                accountId: account.id,
+                jid: account.userId,
+                title: account.label,
+              ),
+            ),
+            DesktopAccountControls(account),
+          ]),
+        ],
+      ),
+    );
+    return;
+  }
+  await navigator.openTaskForResult<void>(
+    DesktopTask.accountProfile,
+    (_) => session is MatrixSession
+        ? MatrixAccountProfilePage(
+            session,
+            openChat: (key) {
+              if (navigator.navigator.mounted) {
+                openChat(navigator.navigator.context, key);
+              }
+            },
+          )
+        : AccountProfilePage(accountId: account.id),
+  );
+}
+
+class AccountTile extends StatelessWidget {
   AccountTile({required this.account, required this.hub, this.onEnabled})
     : super(key: ValueKey(account.id));
 
@@ -24,33 +71,7 @@ class AccountTile extends StatefulWidget {
   final AccountHub hub;
 
   @override
-  State<AccountTile> createState() => _AccountTileState();
-}
-
-class _AccountTileState extends State<AccountTile> {
-  bool _saving = false;
-
-  Future<void> _toggle(bool enabled) async {
-    if (_saving) return;
-    setState(() => _saving = true);
-    try {
-      await widget.hub.setEnabled(widget.account.id, enabled);
-      if (mounted && enabled) widget.onEnabled?.call();
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.accountSwitchFailed)),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final account = widget.account;
-    final hub = widget.hub;
     final l10n = context.l10n;
     final session = hub.session(account.id);
     final state = session?.status ?? ConnectionStatus.disconnected;
@@ -63,21 +84,9 @@ class _AccountTileState extends State<AccountTile> {
               : l10n.matrixReconnect)
         : _statusLabel(l10n, state, account.enabled);
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
       onTap: account.protocol == ProtocolId.matrix && session == null
           ? null
-          : () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => session is MatrixSession
-                    ? MatrixAccountProfilePage(
-                        session,
-                        openChat: (key) {
-                          if (context.mounted) openChat(context, key);
-                        },
-                      )
-                    : AccountProfilePage(accountId: account.id),
-              ),
-            ),
+          : () => openAccountProfile(AppNavigator.of(context), hub, account),
       onLongPress: () => confirmRemoveAccount(
         context,
         accountId: account.id,
@@ -101,9 +110,12 @@ class _AccountTileState extends State<AccountTile> {
         ),
       ),
       isThreeLine: true,
-      trailing: Switch(
-        value: account.enabled,
-        onChanged: _saving ? null : _toggle,
+      trailing: AccountSwitch(
+        account: account,
+        hub: hub,
+        onChanged: (enabled) {
+          if (enabled) onEnabled?.call();
+        },
       ),
     );
   }

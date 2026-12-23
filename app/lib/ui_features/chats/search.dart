@@ -21,8 +21,10 @@ import 'package:resonchat/persistence/recent_searches.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/chats/history_calendar.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
+import 'package:resonchat/ui_features/search_scaffold.dart';
 
 /// One hit in a search result list.
 class SearchHit {
@@ -83,9 +85,8 @@ class SearchResults extends StatelessWidget {
         ),
       );
     }
-    return ListView.separated(
+    return ListView.builder(
       itemCount: hits.length,
-      separatorBuilder: (_, _) => Divider(height: 0.5, color: tg.separator),
       itemBuilder: (context, i) {
         final hit = hits[i];
         return ListTile(
@@ -162,9 +163,7 @@ class SearchPage extends ConsumerStatefulWidget {
     this.accountId,
     this.initial = '',
     this.calendar = false,
-    this.onResult,
   });
-  final ValueChanged<SearchHit>? onResult;
   final String? accountId;
   final String initial;
   final bool calendar;
@@ -180,6 +179,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   late final _query = TextEditingController(text: widget.initial);
   late String _needle = widget.initial;
   late bool calendar = widget.calendar;
+  late String? _chatKey = widget.chatJid;
+  late String? _accountId = widget.accountId;
   String sender = '';
   DateTimeRange? dates;
   HistoryType type = HistoryType.any;
@@ -222,13 +223,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   Future<void> _openHit(SearchHit hit) async {
     unawaited(_save());
-    if (widget.onResult case final onResult?) {
-      onResult(hit);
-      return;
-    }
-    // In-chat search: return the hit so the existing page can scroll to it.
+    // The caller owns the transcript, even after the scope chip was cleared.
     if (widget.chatJid != null) {
-      Navigator.of(context).pop(hit);
+      DesktopWindows.finish(context, hit);
       return;
     }
     final key = hit.chatKey;
@@ -239,6 +236,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   Widget build(BuildContext context) {
     final tg = context.appColors;
     final l10n = context.l10n;
+    final inWindow = DesktopWindows.isTaskRoot(context);
+    final chatKey = _chatKey;
+    final accountId = _accountId;
     final filter = (
       sender: sender,
       start: dates?.start,
@@ -249,190 +249,157 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final results = ref.watch(
       historySearchProvider((
         needle: _needle,
-        key: widget.chatJid,
-        account: widget.accountId,
+        key: chatKey,
+        account: accountId,
         filter: filter,
       )),
     );
-    final labels = [
-      l10n.filterAny,
-      l10n.text,
-      l10n.images,
-      l10n.audio,
-      l10n.videos,
-      l10n.files,
-      l10n.links,
-    ];
+    final labels = {
+      HistoryType.any: l10n.filterAny,
+      HistoryType.text: l10n.text,
+      HistoryType.image: l10n.images,
+      HistoryType.audio: l10n.audio,
+      HistoryType.video: l10n.videos,
+      HistoryType.file: l10n.files,
+      HistoryType.link: l10n.links,
+    };
     final datesLabel = MaterialLocalizations.of(context).formatCompactDate;
-    return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: widget.onResult == null,
-        title: TextField(
-          controller: _query,
-          autofocus: !widget.calendar,
-          textInputAction: TextInputAction.search,
-          onSubmitted: (v) {
-            _setQuery(v);
-            unawaited(_save());
-          },
-          onChanged: (value) {
-            debounce?.cancel();
-            debounce = Timer(
-              const Duration(milliseconds: 250),
-              () => setState(() => _needle = value.trim()),
+    return SearchScaffold(
+      query: _query,
+      hint: chatKey == null ? l10n.searchMessages : l10n.searchInChat,
+      autofocus: !widget.calendar,
+      onClear: () => _setQuery(''),
+      onSubmitted: (v) {
+        _setQuery(v);
+        unawaited(_save());
+      },
+      onChanged: (value) {
+        debounce?.cancel();
+        debounce = Timer(
+          const Duration(milliseconds: 250),
+          () => setState(() => _needle = value.trim()),
+        );
+      },
+      actions: [
+        if (chatKey != null)
+          IconButton(
+            icon: Icon(calendar ? Icons.list : Icons.calendar_month),
+            tooltip: l10n.searchCalendar,
+            onPressed: () => setState(() => calendar = !calendar),
+          ),
+      ],
+      filters: [
+        if (inWindow && chatKey != null)
+          searchScopeChip(
+            Icons.chat_bubble_outline,
+            ref.watch(conversationProvider(chatKey))?.conversationName ??
+                l10n.searchInChat,
+            () => setState(() {
+              _chatKey = null;
+              calendar = false;
+            }),
+          ),
+        if (inWindow && (chatKey == null || accountId != null))
+          ?searchAccountFilter(
+            ref,
+            accountId,
+            (id) => setState(() => _accountId = id),
+          ),
+        InputChip(
+          label: Text(sender.isEmpty ? l10n.filterSender : sender),
+          onDeleted: sender.isEmpty ? null : () => setState(() => sender = ''),
+          onPressed: () async {
+            final value = await showTextInputDialog(
+              context,
+              l10n.filterSender,
+              initialValue: sender,
             );
+            if (value != null && mounted) {
+              setState(() => sender = value);
+            }
           },
-          decoration: InputDecoration(
-            hintText: widget.chatJid == null
-                ? l10n.searchMessages
-                : l10n.searchInChat,
-            border: InputBorder.none,
-            hintStyle: TextStyle(color: tg.textSecondary),
-          ),
         ),
-        actions: [
-          if (widget.chatJid != null)
-            IconButton(
-              icon: Icon(calendar ? Icons.list : Icons.calendar_month),
-              tooltip: l10n.searchCalendar,
-              onPressed: () => setState(() => calendar = !calendar),
-            ),
-          if (_needle.isNotEmpty)
-            IconButton(
-              icon: const Icon(Icons.close),
-              tooltip: l10n.clear,
-              onPressed: () {
-                _setQuery('');
-              },
-            ),
-        ],
-      ),
-      body: Column(
-        children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              spacing: 8,
+        InputChip(
+          label: Text(
+            dates == null
+                ? l10n.filterDate
+                : '${datesLabel(dates!.start)} – ${datesLabel(dates!.end)}',
+          ),
+          onDeleted: dates == null ? null : () => setState(() => dates = null),
+          onPressed: () async {
+            final value = await showDateRangePicker(
+              context: context,
+              initialDateRange: dates,
+              firstDate: DateTime(1970),
+              lastDate: DateTime.now(),
+            );
+            if (value != null && mounted) setState(() => dates = value);
+          },
+        ),
+        searchTypeFilter(
+          value: type,
+          labels: labels,
+          hint: type == HistoryType.any ? l10n.filterType : null,
+          onChanged: (t) => setState(() => type = t),
+        ),
+      ],
+      child: _needle.isEmpty && filter == noFilter
+          ? ListView(
               children: [
-                InputChip(
-                  label: Text(sender.isEmpty ? l10n.filterSender : sender),
-                  onDeleted: sender.isEmpty
-                      ? null
-                      : () => setState(() => sender = ''),
-                  onPressed: () async {
-                    final value = await showTextInputDialog(
-                      context,
-                      l10n.filterSender,
-                      initialValue: sender,
-                    );
-                    if (value != null && mounted) {
-                      setState(() => sender = value);
-                    }
+                SwitchListTile(
+                  title: Text(l10n.rememberQueries),
+                  value: remember,
+                  onChanged: (v) async {
+                    await appPrefs.enableSearches(v);
+                    await _history();
                   },
                 ),
-                InputChip(
-                  label: Text(
-                    dates == null
-                        ? l10n.filterDate
-                        : '${datesLabel(dates!.start)} – ${datesLabel(dates!.end)}',
-                  ),
-                  onDeleted: dates == null
-                      ? null
-                      : () => setState(() => dates = null),
-                  onPressed: () async {
-                    final value = await showDateRangePicker(
-                      context: context,
-                      initialDateRange: dates,
-                      firstDate: DateTime(1970),
-                      lastDate: DateTime.now(),
-                    );
-                    if (value != null && mounted) setState(() => dates = value);
-                  },
-                ),
-                PopupMenuButton<HistoryType>(
-                  initialValue: type,
-                  itemBuilder: (_) => [
-                    for (final t in HistoryType.values)
-                      PopupMenuItem(value: t, child: Text(labels[t.index])),
-                  ],
-                  onSelected: (t) => setState(() => type = t),
-                  child: Chip(
-                    label: Text(
-                      type == HistoryType.any
-                          ? l10n.filterType
-                          : labels[type.index],
+                if (recent.isNotEmpty)
+                  ListTile(
+                    title: Text(l10n.recentQueries),
+                    trailing: TextButton(
+                      onPressed: () async {
+                        await appPrefs.remove('recent_queries');
+                        await _history();
+                      },
+                      child: Text(l10n.clear),
                     ),
                   ),
-                ),
+                for (final text in recent)
+                  ListTile(
+                    leading: const Icon(Icons.history),
+                    title: Text(text),
+                    onTap: () => _setQuery(text),
+                  ),
               ],
+            )
+          : results.when(
+              data: (messages) {
+                final titles = _titles(ref);
+                if (calendar) {
+                  return HistoryCalendar(
+                    messages,
+                    (m) => _openHit(SearchHit.fromMatch(m, titles)),
+                  );
+                }
+                final hits = [
+                  for (final m in messages) SearchHit.fromMatch(m, titles),
+                ];
+                return SearchResults(
+                  hits: hits,
+                  running: false,
+                  onOpen: _openHit,
+                );
+              },
+              loading: () =>
+                  SearchResults(hits: const [], running: true, onOpen: (_) {}),
+              error: (e, _) => Center(
+                child: Text(
+                  l10n.searchFailed('$e'),
+                  style: TextStyle(color: tg.danger),
+                ),
+              ),
             ),
-          ),
-          Expanded(
-            child: _needle.isEmpty && filter == noFilter
-                ? ListView(
-                    children: [
-                      SwitchListTile(
-                        title: Text(l10n.rememberQueries),
-                        value: remember,
-                        onChanged: (v) async {
-                          await appPrefs.enableSearches(v);
-                          await _history();
-                        },
-                      ),
-                      if (recent.isNotEmpty)
-                        ListTile(
-                          title: Text(l10n.recentQueries),
-                          trailing: TextButton(
-                            onPressed: () async {
-                              await appPrefs.remove('recent_queries');
-                              await _history();
-                            },
-                            child: Text(l10n.clear),
-                          ),
-                        ),
-                      for (final text in recent)
-                        ListTile(
-                          leading: const Icon(Icons.history),
-                          title: Text(text),
-                          onTap: () => _setQuery(text),
-                        ),
-                    ],
-                  )
-                : results.when(
-                    data: (messages) {
-                      final titles = _titles(ref);
-                      if (calendar) {
-                        return HistoryCalendar(
-                          messages,
-                          (m) => _openHit(SearchHit.fromMatch(m, titles)),
-                        );
-                      }
-                      final hits = [
-                        for (final m in messages)
-                          SearchHit.fromMatch(m, titles),
-                      ];
-                      return SearchResults(
-                        hits: hits,
-                        running: false,
-                        onOpen: _openHit,
-                      );
-                    },
-                    loading: () => SearchResults(
-                      hits: const [],
-                      running: true,
-                      onOpen: (_) {},
-                    ),
-                    error: (e, _) => Center(
-                      child: Text(
-                        l10n.searchFailed('$e'),
-                        style: TextStyle(color: tg.danger),
-                      ),
-                    ),
-                  ),
-          ),
-        ],
-      ),
     );
   }
 

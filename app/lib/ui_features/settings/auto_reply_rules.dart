@@ -13,6 +13,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/settings/auto_reply_viewmodel.dart';
+import 'package:resonchat/ui_features/settings/setting_picker.dart';
 
 class AutoReplyRules extends ConsumerStatefulWidget {
   const AutoReplyRules({super.key});
@@ -24,10 +25,11 @@ class AutoReplyRules extends ConsumerStatefulWidget {
 class _AutoReplyRulesState extends ConsumerState<AutoReplyRules> {
   AutoReplyViewModel get model => ref.read(autoReplyProvider.notifier);
   Future<void> _edit({AutoReplyRule? existing}) async {
-    final result = await showModalBottomSheet<_RuleResult>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => _RuleSheet(existing: existing),
+    final l = context.l10n;
+    final result = await showSettingPicker<_RuleResult>(
+      context,
+      title: existing == null ? l.autoReplyAdd : l.autoReplyEdit,
+      builder: (_) => _RuleEditor(existing: existing),
     );
     if (result == null || !mounted) return;
     await model.edit(existing?.id ?? result.rule!.id, result.rule);
@@ -55,62 +57,60 @@ class _AutoReplyRulesState extends ConsumerState<AutoReplyRules> {
             )
           : config == null
           ? const Center(child: CircularProgressIndicator())
-          : Column(
-              children: [
-                SwitchListTile(
-                  secondary: const Icon(Icons.quickreply_outlined),
-                  title: Text(
-                    config.enabled
-                        ? l10n.autoReplyRuleCount(rules.length)
-                        : l10n.autoReplyEnabled,
+          : ReorderableListView.builder(
+              padding: const EdgeInsets.only(bottom: 96),
+              header: Column(
+                children: [
+                  SwitchListTile(
+                    secondary: const Icon(Icons.quickreply_outlined),
+                    title: Text(
+                      config.enabled
+                          ? l10n.autoReplyRuleCount(rules.length)
+                          : l10n.autoReplyEnabled,
+                    ),
+                    subtitle: Text(l10n.autoReplyEnabledSummary),
+                    value: config.enabled,
+                    onChanged: model.enable,
                   ),
-                  subtitle: Text(l10n.autoReplyEnabledSummary),
-                  value: config.enabled,
-                  onChanged: model.enable,
-                ),
-                Expanded(
-                  child: rules.isEmpty
-                      ? Center(
-                          child: Text(
-                            l10n.autoReplyNone,
-                            style: TextStyle(color: tg.textSecondary),
-                          ),
-                        )
-                      : ReorderableListView.builder(
-                          buildDefaultDragHandles: false,
-                          itemCount: rules.length,
-                          onReorderItem: model.reorder,
-                          itemBuilder: (context, index) {
-                            final rule = rules[index];
-                            return ListTile(
-                              key: ValueKey(rule.id),
-                              title: Text(
-                                rule.pattern,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 14,
-                                ),
-                              ),
-                              subtitle: Text(
-                                rule.reply,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              trailing: ReorderableDragStartListener(
-                                index: index,
-                                child: Icon(
-                                  Icons.drag_handle,
-                                  color: tg.textSecondary,
-                                ),
-                              ),
-                              onTap: () => unawaited(_edit(existing: rule)),
-                            );
-                          },
-                        ),
-                ),
-              ],
+                  if (rules.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        l10n.autoReplyNone,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: tg.textSecondary),
+                      ),
+                    ),
+                ],
+              ),
+              buildDefaultDragHandles: false,
+              itemCount: rules.length,
+              onReorderItem: model.reorder,
+              itemBuilder: (context, index) {
+                final rule = rules[index];
+                return ListTile(
+                  key: ValueKey(rule.id),
+                  title: Text(
+                    rule.pattern,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 14,
+                    ),
+                  ),
+                  subtitle: Text(
+                    rule.reply,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: ReorderableDragStartListener(
+                    index: index,
+                    child: Icon(Icons.drag_handle, color: tg.textSecondary),
+                  ),
+                  onTap: () => unawaited(_edit(existing: rule)),
+                );
+              },
             ),
     );
   }
@@ -122,16 +122,16 @@ class _RuleResult {
   final AutoReplyRule? rule;
 }
 
-class _RuleSheet extends StatefulWidget {
-  const _RuleSheet({this.existing});
+class _RuleEditor extends StatefulWidget {
+  const _RuleEditor({this.existing});
 
   final AutoReplyRule? existing;
 
   @override
-  State<_RuleSheet> createState() => _RuleSheetState();
+  State<_RuleEditor> createState() => _RuleEditorState();
 }
 
-class _RuleSheetState extends State<_RuleSheet> {
+class _RuleEditorState extends State<_RuleEditor> {
   late final TextEditingController _pattern;
   late final TextEditingController _reply;
   var _invalid = false;
@@ -197,24 +197,19 @@ class _RuleSheetState extends State<_RuleSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final bottom = MediaQuery.viewInsetsOf(context).bottom;
     final existing = widget.existing != null;
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 16, 20, bottom + 20),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            existing ? l10n.autoReplyEdit : l10n.autoReplyAdd,
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
           TextField(
             controller: _pattern,
             autofocus: true,
             decoration: InputDecoration(
               labelText: l10n.autoReplyPattern,
+              errorMaxLines: 3,
               errorText: _invalid && !isAutoReplyPatternValid(_pattern.text)
                   ? l10n.autoReplyPatternInvalid
                   : null,
@@ -233,6 +228,7 @@ class _RuleSheetState extends State<_RuleSheet> {
             },
             decoration: InputDecoration(
               labelText: l10n.reply,
+              errorMaxLines: 3,
               helperText: l10n.autoReplyLengthLimit(autoReplyMaxChars),
               errorText: _replyError(l10n),
             ),

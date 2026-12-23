@@ -25,12 +25,16 @@ import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/rooms.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_qr_code.dart';
 import 'package:resonchat/ui_features/avatar/avatar_editor.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
+import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
+import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/profile/auto_translate_sheet.dart';
 import 'package:resonchat/ui_features/profile/chat_profile_sections.dart';
+import 'package:resonchat/ui_features/profile/profile_scaffold.dart';
 import 'package:resonchat/ui_features/profile/xmpp/chat_profile_sections.dart';
 import 'package:resonchat/ui_features/room/xmpp/invite_member_sheet.dart';
 import 'package:resonchat/ui_features/room/xmpp/member_actions.dart';
@@ -96,7 +100,7 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
   void _popResult(RoomProfileResult result) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      Navigator.of(context).pop(result);
+      DesktopWindows.finish(context, result);
     });
   }
 
@@ -111,26 +115,15 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
     final caps = ref.read(roomProfileViewModelProvider(widget.chatJid)).caps;
     if (caps == null || !caps.canConfigureRoom) return;
     final l10n = context.l10n;
-    final tg = context.appColors;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.destroyRoom),
-        content: Text(l10n.destroyRoomConfirm),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(l10n.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(l10n.destroyRoom, style: TextStyle(color: tg.danger)),
-          ),
-        ],
-      ),
+    final ok = await showConfirmationDialog(
+      context,
+      title: l10n.destroyRoom,
+      body: l10n.destroyRoomConfirm,
+      actionLabel: l10n.destroyRoom,
+      destructive: true,
     );
-    if (ok == true && mounted) {
-      Navigator.of(context).pop(const RoomProfileResult.destroy());
+    if (ok && mounted) {
+      DesktopWindows.finish(context, const RoomProfileResult.destroy());
     }
   }
 
@@ -139,32 +132,15 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
     final caps = ui.caps;
     if (caps == null || !caps.canConfigureRoom) return;
     final l10n = context.l10n;
-    final controller = TextEditingController(text: ui.roomTitle ?? '');
-    final next = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.editRoomName),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: InputDecoration(hintText: l10n.roomName),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(l10n.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(controller.text),
-            child: Text(l10n.save),
-          ),
-        ],
-      ),
+    final trimmed = await showTextInputDialog(
+      context,
+      l10n.editRoomName,
+      initialValue: ui.roomTitle,
+      hint: l10n.roomName,
+      submit: l10n.save,
+      maxLines: 1,
     );
-    await WidgetsBinding.instance.endOfFrame;
-    controller.dispose();
-    if (next == null || !mounted) return;
-    final trimmed = next.trim();
+    if (trimmed == null || !mounted) return;
     final ok = await _model.saveRoomName(trimmed);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -196,33 +172,15 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
     final caps = ui.caps;
     if (caps == null || !caps.canConfigureRoom) return;
     final l10n = context.l10n;
-    final controller = TextEditingController(text: ui.description ?? '');
-    final next = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.editRoomDescription),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLines: 4,
-          decoration: InputDecoration(hintText: l10n.roomDescriptionHint),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(l10n.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(controller.text),
-            child: Text(l10n.save),
-          ),
-        ],
-      ),
+    final trimmed = await showTextInputDialog(
+      context,
+      l10n.editRoomDescription,
+      initialValue: ui.description,
+      hint: l10n.roomDescriptionHint,
+      submit: l10n.save,
+      maxLines: 4,
     );
-    await WidgetsBinding.instance.endOfFrame;
-    controller.dispose();
-    if (next == null || !mounted) return;
-    final trimmed = next.trim();
+    if (trimmed == null || !mounted) return;
     final current = ref
         .read(roomProfileViewModelProvider(widget.chatJid))
         .description;
@@ -242,33 +200,15 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
     final caps = ref.read(roomProfileViewModelProvider(widget.chatJid)).caps;
     if (caps == null || !caps.canChangeSubject) return;
     final l10n = context.l10n;
-    final controller = TextEditingController(text: current ?? '');
-    final next = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.editSubject),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLines: 4,
-          decoration: InputDecoration(hintText: l10n.subjectHint),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(l10n.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(controller.text),
-            child: Text(l10n.save),
-          ),
-        ],
-      ),
+    final trimmed = await showTextInputDialog(
+      context,
+      l10n.editSubject,
+      initialValue: current,
+      hint: l10n.subjectHint,
+      submit: l10n.save,
+      maxLines: 4,
     );
-    await WidgetsBinding.instance.endOfFrame;
-    controller.dispose();
-    if (next == null || !mounted) return;
-    final trimmed = next.trim();
+    if (trimmed == null || !mounted) return;
     if (trimmed == (current ?? '').trim()) return;
     await _model.saveSubject(trimmed);
   }
@@ -345,281 +285,261 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
 
     final rosterGroups = groupOccupantsForRoster(room?.occupants ?? const []);
 
-    return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      appBar: AppBar(title: Text(shown)),
-      body: ExpressiveBackdrop(
-        child: roomAsync.isLoading && room == null
-            ? const Center(child: CircularProgressIndicator())
-            : ListView(
-                padding: const EdgeInsets.only(bottom: 32),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 20),
-                    child: Column(
-                      children: [
-                        Padding(
-                          padding: (caps?.canConfigureRoom ?? false)
-                              ? avatarCameraBadgePadding(44)
-                              : EdgeInsets.zero,
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              ui.avatarPreview != null
-                                  ? ClipOval(
-                                      child: Image.memory(
-                                        ui.avatarPreview!,
-                                        width: 88,
-                                        height: 88,
-                                        fit: BoxFit.cover,
-                                      ),
-                                    )
-                                  : ContactAvatar(
-                                      chatKey: widget.chatJid,
-                                      jid: _roomJid,
-                                      title: shown,
-                                      radius: 44,
-                                    ),
-                              if ((caps?.canConfigureRoom ?? false) &&
-                                  !ui.avatarBusy)
-                                AvatarCameraBadge(
-                                  avatarRadius: 44,
-                                  tooltip: l10n.changeAvatar,
-                                  onPressed: () => unawaited(_pickRoomAvatar()),
-                                ),
-                            ],
-                          ),
+    final desktop = DesktopWindows.isTaskRoot(context);
+    if (roomAsync.isLoading && room == null) {
+      return Scaffold(
+        appBar: desktop ? null : AppBar(title: Text(shown)),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    return ProfileScaffold(
+      title: shown,
+      sections: [
+        PageSection.list(l10n.details, Icons.groups_outlined, [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Column(
+              children: [
+                Padding(
+                  padding: (caps?.canConfigureRoom ?? false)
+                      ? avatarCameraBadgePadding(44)
+                      : EdgeInsets.zero,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      ui.avatarPreview != null
+                          ? ClipOval(
+                              child: Image.memory(
+                                ui.avatarPreview!,
+                                width: 88,
+                                height: 88,
+                                fit: BoxFit.cover,
+                              ),
+                            )
+                          : ContactAvatar(
+                              chatKey: widget.chatJid,
+                              jid: _roomJid,
+                              title: shown,
+                              radius: 44,
+                            ),
+                      if ((caps?.canConfigureRoom ?? false) && !ui.avatarBusy)
+                        AvatarCameraBadge(
+                          avatarRadius: 44,
+                          tooltip: l10n.changeAvatar,
+                          onPressed: () => unawaited(_pickRoomAvatar()),
                         ),
-                        const SizedBox(height: 12),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                heading,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(fontSize: 20),
-                              ),
-                            ),
-                            if (caps?.canConfigureRoom ?? false)
-                              IconButton(
-                                tooltip: l10n.editRoomName,
-                                visualDensity: VisualDensity.compact,
-                                onPressed: () => unawaited(_editRoomName()),
-                                icon: Icon(
-                                  Icons.edit_outlined,
-                                  size: 18,
-                                  color: tg.textSecondary,
-                                ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                _roomJid,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  color: tg.textSecondary,
-                                ),
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: l10n.copyJid,
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () => unawaited(_copyJid()),
-                              icon: Icon(
-                                Icons.copy_outlined,
-                                size: 18,
-                                color: tg.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                        // Anyone-can-join rooms only: hide when disco
-                        // muc_membersonly (ignore nonanonymous).
-                        if (!_xmpp.isMembersOnly(_roomJid)) ...[
-                          const SizedBox(height: 16),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 24),
-                            child: Text(
-                              l10n.roomQrJoinHint(shown),
-                              textAlign: TextAlign.center,
-                              style: context.appText.helper,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          AccountQrCode(data: roomJoinUri(_roomJid)),
-                        ],
-                      ],
-                    ),
+                    ],
                   ),
-
-                  ConversationDisplayNameTile(
-                    chatKey: widget.chatJid,
-                    jid: _roomJid,
-                    isRoom: true,
-                    roomTitle: ui.roomTitle ?? '',
-                  ),
-
-                  _section(l10n.roomDescription),
-                  ListTile(
-                    title: Text(
-                      (desc != null && desc.isNotEmpty)
-                          ? desc
-                          : (canEditDescription
-                                ? l10n.editRoomDescription
-                                : l10n.roomDescriptionHint),
-                      style: TextStyle(
-                        color: (desc != null && desc.isNotEmpty)
-                            ? tg.textPrimary
-                            : tg.textSecondary,
-                        fontStyle: (desc != null && desc.isNotEmpty)
-                            ? FontStyle.normal
-                            : FontStyle.italic,
-                      ),
-                    ),
-                    trailing: canEditDescription
-                        ? const Icon(Icons.chevron_right)
-                        : null,
-                    onTap: canEditDescription
-                        ? () => unawaited(_editDescription())
-                        : null,
-                  ),
-
-                  _section(l10n.subjectHint),
-                  ListTile(
-                    title: Text(
-                      hasSubject
-                          ? subject
-                          : (canChangeSubject
-                                ? l10n.editSubject
-                                : l10n.subjectHint),
-                      style: TextStyle(
-                        color: hasSubject ? tg.textPrimary : tg.textSecondary,
-                        fontStyle: hasSubject
-                            ? FontStyle.normal
-                            : FontStyle.italic,
-                      ),
-                    ),
-                    trailing: canChangeSubject
-                        ? const Icon(Icons.chevron_right)
-                        : null,
-                    onTap: canChangeSubject
-                        ? () => unawaited(_editSubject(subject))
-                        : null,
-                  ),
-
-                  ChatEncryptionSection(chatJid: widget.chatJid),
-                  XmppNotifySection(chatJid: widget.chatJid),
-                  ChatRecentThreadsSection(chatJid: widget.chatJid),
-                  ChatAutoTranslateSection(chatKey: widget.chatJid),
-                  ChatAppearanceSection(chatJid: widget.chatJid),
-
-                  _section(
-                    ui.loadingCaps || room == null
-                        ? l10n.members
-                        : (room.canSeeMemberJids
-                              ? l10n.membersAndOnlineCount(
-                                  room.affiliatedMemberCount,
-                                  room.onlineOccupantCount,
-                                )
-                              : l10n.membersOnlineCount(
-                                  room.onlineOccupantCount,
-                                )),
-                  ),
-                  for (final entry in rosterGroups.entries) ...[
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
                       child: Text(
-                        _mucGroupLabel(l10n, entry.key),
-                        style: context.appText.sectionHeader,
+                        heading,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 20),
                       ),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                      child: OccupantGrid(
-                        chatKey: widget.chatJid,
-                        occupants: entry.value,
-                        selfNick: room?.nick,
-                        onTap: room == null
-                            ? null
-                            : (occupant) =>
-                                  unawaited(_onOccupantTap(room, occupant)),
-                        onLongPress: room == null
-                            ? null
-                            : (occupant) =>
-                                  unawaited(_onOccupantTap(room, occupant)),
+                    if (caps?.canConfigureRoom ?? false)
+                      IconButton(
+                        tooltip: l10n.editRoomName,
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => unawaited(_editRoomName()),
+                        icon: Icon(
+                          Icons.edit_outlined,
+                          size: 18,
+                          color: tg.textSecondary,
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        _roomJid,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 14, color: tg.textSecondary),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: l10n.copyJid,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => unawaited(_copyJid()),
+                      icon: Icon(
+                        Icons.copy_outlined,
+                        size: 18,
+                        color: tg.textSecondary,
                       ),
                     ),
                   ],
-
-                  _section(l10n.actions),
-                  ChatHistoryActions(chatJid: widget.chatJid),
-                  if (caps?.canInvite ?? false)
-                    ListTile(
-                      leading: const Icon(Icons.person_add_outlined),
-                      title: Text(l10n.inviteMember),
-                      onTap: () => unawaited(_invite()),
+                ),
+                // Anyone-can-join rooms only: hide when disco
+                // muc_membersonly (ignore nonanonymous).
+                if (!_xmpp.isMembersOnly(_roomJid)) ...[
+                  const SizedBox(height: 8),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Text(
+                      l10n.roomQrJoinHint(shown),
+                      textAlign: TextAlign.center,
+                      style: context.appText.helper,
                     ),
-                  if (caps?.canConfigureRoom ?? false)
-                    ListTile(
-                      leading: const Icon(Icons.tune),
-                      title: Text(l10n.roomSettings),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () {
-                        Navigator.of(context).push<void>(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                RoomConfigPage(chatKey: widget.chatJid),
-                          ),
-                        );
-                      },
-                    ),
-                  if (caps?.canManageOutcasts ?? false)
-                    ListTile(
-                      leading: const Icon(Icons.person_off_outlined),
-                      title: Text(l10n.roomOutcasts),
-                      subtitle: Text(l10n.roomOutcastsSummary),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () {
-                        Navigator.of(context).push<void>(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                RoomOutcastsPage(chatKey: widget.chatJid),
-                          ),
-                        );
-                      },
-                    ),
-                  ListTile(
-                    leading: Icon(Icons.logout, color: tg.danger),
-                    title: Text(
-                      l10n.leaveRoom,
-                      style: TextStyle(color: tg.danger),
-                    ),
-                    onTap: () =>
-                        Navigator.of(context)
-                            .pop(const RoomProfileResult.leave()),
                   ),
-                  if (caps?.canConfigureRoom ?? false)
-                    ListTile(
-                      leading: Icon(Icons.delete_forever, color: tg.danger),
-                      title: Text(
-                        l10n.destroyRoom,
-                        style: TextStyle(color: tg.danger),
-                      ),
-                      onTap: () => unawaited(_confirmDestroy()),
-                    ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 12),
+                  AccountQrCode(data: roomJoinUri(_roomJid)),
                 ],
+              ],
+            ),
+          ),
+
+          ConversationDisplayNameTile(
+            chatKey: widget.chatJid,
+            jid: _roomJid,
+            isRoom: true,
+            roomTitle: ui.roomTitle ?? '',
+          ),
+
+          _section(l10n.roomDescription),
+          ListTile(
+            title: Text(
+              (desc != null && desc.isNotEmpty)
+                  ? desc
+                  : (canEditDescription
+                        ? l10n.editRoomDescription
+                        : l10n.roomDescriptionHint),
+              style: TextStyle(
+                color: (desc != null && desc.isNotEmpty)
+                    ? tg.textPrimary
+                    : tg.textSecondary,
+                fontStyle: (desc != null && desc.isNotEmpty)
+                    ? FontStyle.normal
+                    : FontStyle.italic,
               ),
-      ),
+            ),
+            trailing: canEditDescription
+                ? const Icon(Icons.chevron_right)
+                : null,
+            onTap: canEditDescription
+                ? () => unawaited(_editDescription())
+                : null,
+          ),
+
+          _section(l10n.subjectHint),
+          ListTile(
+            title: Text(
+              hasSubject
+                  ? subject
+                  : (canChangeSubject ? l10n.editSubject : l10n.subjectHint),
+              style: TextStyle(
+                color: hasSubject ? tg.textPrimary : tg.textSecondary,
+                fontStyle: hasSubject ? FontStyle.normal : FontStyle.italic,
+              ),
+            ),
+            trailing: canChangeSubject ? const Icon(Icons.chevron_right) : null,
+            onTap: canChangeSubject
+                ? () => unawaited(_editSubject(subject))
+                : null,
+          ),
+        ]),
+        PageSection.list(l10n.messages, Icons.chat_bubble_outline, [
+          ChatEncryptionSection(chatJid: widget.chatJid),
+          XmppNotifySection(chatJid: widget.chatJid),
+          ChatRecentThreadsSection(chatJid: widget.chatJid),
+          ChatAutoTranslateSection(chatKey: widget.chatJid),
+          ChatAppearanceSection(chatJid: widget.chatJid),
+        ]),
+        PageSection.list(l10n.members, Icons.people_outline, [
+          _section(
+            ui.loadingCaps || room == null
+                ? l10n.members
+                : (room.canSeeMemberJids
+                      ? l10n.membersAndOnlineCount(
+                          room.affiliatedMemberCount,
+                          room.onlineOccupantCount,
+                        )
+                      : l10n.membersOnlineCount(room.onlineOccupantCount)),
+          ),
+          for (final entry in rosterGroups.entries) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Text(
+                _mucGroupLabel(l10n, entry.key),
+                style: context.appText.sectionHeader,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              child: OccupantGrid(
+                chatKey: widget.chatJid,
+                occupants: entry.value,
+                selfNick: room?.nick,
+                onTap: room == null
+                    ? null
+                    : (occupant) => unawaited(_onOccupantTap(room, occupant)),
+                onLongPress: room == null
+                    ? null
+                    : (occupant) => unawaited(_onOccupantTap(room, occupant)),
+              ),
+            ),
+          ],
+        ]),
+        PageSection.list(l10n.actions, Icons.more_horiz, [
+          if (!desktop) _section(l10n.actions),
+          ChatHistoryActions(chatJid: widget.chatJid),
+          if (caps?.canInvite ?? false)
+            ListTile(
+              leading: const Icon(Icons.person_add_outlined),
+              title: Text(l10n.inviteMember),
+              onTap: () => unawaited(_invite()),
+            ),
+          if (caps?.canConfigureRoom ?? false)
+            ListTile(
+              leading: const Icon(Icons.tune),
+              title: Text(l10n.roomSettings),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (_) => RoomConfigPage(chatKey: widget.chatJid),
+                  ),
+                );
+              },
+            ),
+          if (caps?.canManageOutcasts ?? false)
+            ListTile(
+              leading: const Icon(Icons.person_off_outlined),
+              title: Text(l10n.roomOutcasts),
+              subtitle: Text(l10n.roomOutcastsSummary),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (_) => RoomOutcastsPage(chatKey: widget.chatJid),
+                  ),
+                );
+              },
+            ),
+          ListTile(
+            leading: Icon(Icons.logout, color: tg.danger),
+            title: Text(l10n.leaveRoom, style: TextStyle(color: tg.danger)),
+            onTap: () =>
+                DesktopWindows.finish(context, const RoomProfileResult.leave()),
+          ),
+          if (caps?.canConfigureRoom ?? false)
+            ListTile(
+              leading: Icon(Icons.delete_forever, color: tg.danger),
+              title: Text(l10n.destroyRoom, style: TextStyle(color: tg.danger)),
+              onTap: () => unawaited(_confirmDestroy()),
+            ),
+        ]),
+      ],
     );
   }
 

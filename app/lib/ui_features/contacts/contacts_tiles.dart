@@ -25,6 +25,7 @@ import 'package:resonchat/ui_features/contacts/groups_bookmarks_page.dart';
 import 'package:resonchat/ui_features/contacts/last_seen.dart';
 import 'package:resonchat/ui_features/dialog_cell.dart';
 import 'package:resonchat/ui_features/expressive.dart';
+import 'package:resonchat/ui_features/home/workspace_list.dart';
 import 'package:resonchat/ui_features/room/create_group_sheet.dart';
 import 'package:resonchat/ui_features/room/join_room_sheet.dart';
 import 'package:resonchat/ui_features/room/matrix/directory_page.dart';
@@ -153,30 +154,11 @@ class IdleContactsList extends StatelessWidget {
               showCreatePublicChannelSheet(context, accountId: accountId),
         ),
       ],
-      if (inlineGroups case final groups?)
-        ExpansionTile(
-          key: const PageStorageKey('contact-groups'),
-          initiallyExpanded: groups.isNotEmpty && groups.length <= 4,
-          leading: const Icon(Icons.groups_outlined),
-          title: Text(l10n.groupsAndChannels),
-          subtitle: Text(
-            groups.isEmpty
-                ? l10n.roomBookmarksEmpty
-                : l10n.roomBookmarksCount(groups.length),
-          ),
-          children: [
-            for (final group in groups)
-              GroupBookmarkTile(
-                row: group,
-                showAccountColor: accountId == null,
-              ),
-          ],
-        )
-      else
-        GroupsBookmarkEntry(
-          count: bookmarkCount,
-          filterAccountId: filterAccountId,
-        ),
+      GroupsBookmarkEntry(
+        count: bookmarkCount,
+        filterAccountId: filterAccountId,
+        inlineGroups: inlineGroups,
+      ),
       SearchSectionHeader(title: l10n.contacts),
     ];
   }
@@ -184,19 +166,10 @@ class IdleContactsList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final tg = context.appColors;
     final rows = <Widget>[
       ..._prefix(context),
       if (contacts.isEmpty && bookmarkCount == 0)
-        Padding(
-          padding: const EdgeInsets.all(32),
-          child: Center(
-            child: Text(
-              l10n.noContactsYet,
-              style: TextStyle(color: tg.textSecondary),
-            ),
-          ),
-        )
+        EmptyWorkspaceList(l10n.noContactsYet)
       else
         ...contacts.map(
           (entry) => ContactRosterTile(
@@ -212,24 +185,11 @@ class IdleContactsList extends StatelessWidget {
         children.add(ExpressiveSectionLabel(row.title));
         continue;
       }
-      if (inlineGroups != null) {
+      if (inlineGroups != null || row is EmptyWorkspaceList) {
         children.add(row);
         continue;
       }
-      children.add(
-        ExpressiveEntrance(
-          index: i.clamp(0, 6),
-          child: ExpressiveCard(
-            margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-            padding: EdgeInsets.zero,
-            radius: 22,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(22),
-              child: row,
-            ),
-          ),
-        ),
-      );
+      children.add(ExpressiveEntrance(index: i.clamp(0, 6), child: row));
     }
     return ListView(
       padding: const EdgeInsets.only(top: 6, bottom: 96),
@@ -438,27 +398,79 @@ class AddGroupTile extends StatelessWidget {
   }
 }
 
-class GroupsBookmarkEntry extends StatelessWidget {
+class GroupsBookmarkEntry extends StatefulWidget {
   const GroupsBookmarkEntry({
     super.key,
     required this.count,
     this.filterAccountId,
+    this.inlineGroups,
   });
 
   final int count;
   final String? filterAccountId;
+  final List<AccountBookmark>? inlineGroups;
+
+  @override
+  State<GroupsBookmarkEntry> createState() => _GroupsBookmarkEntryState();
+}
+
+class _GroupsBookmarkEntryState extends State<GroupsBookmarkEntry> {
+  final _controller = ExpansibleController();
+
+  @override
+  void initState() {
+    super.initState();
+    final count = widget.inlineGroups?.length ?? 0;
+    if (count > 0 && count <= 4) _controller.expand();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _openGroups() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) =>
+          GroupsBookmarksPage(initialAccountId: widget.filterAccountId),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
+    final groups = widget.inlineGroups;
+    if (groups == null) return _header();
+    return Expansible(
+      key: const PageStorageKey('contact-groups'),
+      controller: _controller,
+      maintainState: false,
+      headerBuilder: (_, animation) => Semantics(
+        expanded: _controller.isExpanded,
+        child: _header(animation),
+      ),
+      bodyBuilder: (_, _) => Column(
+        children: [
+          for (final group in groups)
+            GroupBookmarkTile(
+              row: group,
+              showAccountColor: widget.filterAccountId == null,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _header([Animation<double>? animation]) {
     final l10n = context.l10n;
     final tg = context.appColors;
+    final count = widget.inlineGroups?.length ?? widget.count;
     return DialogCell(
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              GroupsBookmarksPage(initialAccountId: filterAccountId),
-        ),
-      ),
+      onTap: animation == null ? _openGroups : _controller.toggle,
+      selected:
+          animation != null &&
+          _controller.isExpanded &&
+          ContactPreview.maybeOf(context)?.selection == null,
       leading: _actionAvatar(Icons.groups, tg.accent),
       title: l10n.groupsAndChannels,
       subtitle: Text(
@@ -467,7 +479,12 @@ class GroupsBookmarkEntry extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: _detailStyle(tg.textSecondary),
       ),
-      trailing: Icon(Icons.chevron_right, color: tg.textSecondary),
+      trailing: animation == null
+          ? Icon(Icons.chevron_right, color: tg.textSecondary)
+          : RotationTransition(
+              turns: animation.drive(Tween(begin: 0.0, end: 0.5)),
+              child: Icon(Icons.expand_more, color: tg.textSecondary),
+            ),
     );
   }
 }

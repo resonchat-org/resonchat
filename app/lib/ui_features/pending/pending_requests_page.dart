@@ -13,25 +13,22 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/media_store.dart';
-import 'package:resonchat/protocols/matrix/contacts.dart';
 import 'package:resonchat/state/matrix/pending.dart';
 import 'package:resonchat/state/pending.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
+import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/pending/pending_requests_viewmodel.dart';
 import 'package:resonchat/ui_features/room/matrix/member_actions.dart';
 import 'package:resonchat/ui_features/security/matrix/verification_page.dart';
 
-/// True while [PendingRequestsPage] is on screen.
-///
-/// A [ValueNotifier] rather than a provider: leaving the page updates this
-/// during [State.dispose], and a provider notification at that moment marks
-/// the shell dirty while the tree is locked.
-final pendingRequestsOpen = ValueNotifier<bool>(false);
+// Read only when a new request arrives. Overlapping routes during a
+// transition must not re-enable reminders when the older page disposes.
+int _openPages = 0;
+bool get pendingRequestsOpen => _openPages > 0;
 
 class PendingRequestsPage extends ConsumerStatefulWidget {
   const PendingRequestsPage({super.key});
@@ -41,11 +38,15 @@ class PendingRequestsPage extends ConsumerStatefulWidget {
       _PendingRequestsPageState();
 }
 
+enum _Kind { incoming, outgoing, invitation, message }
+
+typedef _RequestId = (_Kind, String, String);
+
 class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
   @override
   void initState() {
     super.initState();
-    pendingRequestsOpen.value = true;
+    _openPages++;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
@@ -54,60 +55,251 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
 
   @override
   void dispose() {
-    pendingRequestsOpen.value = false;
+    _openPages--;
     super.dispose();
+  }
+
+  // A request can disappear from its stream before the operation completes.
+  // Keep progress and navigation on the page, independent of list positions.
+  final _busy = <_RequestId>{};
+  PendingRequestsViewModel get _model =>
+      ref.read(pendingRequestsViewModelProvider.notifier);
+
+  Future<void> _run(_RequestId id, Future<void> Function() action) async {
+    if (_busy.contains(id)) return;
+    setState(() => _busy.add(id));
+    try {
+      await action();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(context.l10n.operationFailed)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy.remove(id));
+    }
+  }
+
+  Future<void> _accept(GroupInvitation invite) async {
+    final l = context.l10n;
+    var nick = '';
+    if (invite.suggestedNick case final initial?) {
+      final chosen = await showTextInputDialog(
+        context,
+        l.joinRoom,
+        initialValue: initial,
+        hint: l.yourNicknameInRoom,
+        description: l.nicknameHelper,
+        submit: l.join,
+        validator: (text) =>
+            (text ?? '').trim().isEmpty ? l.yourNicknameInRoom : null,
+      );
+      if (chosen == null || !mounted) return;
+      nick = chosen;
+    }
+    final result = await _model.acceptInvite(invite, nick: nick);
+    if (!mounted) return;
+    if (result?.chatKey case final key?) {
+      openChat(context, key);
+      return;
+    }
+    final message = switch (result) {
+      null => l.noAccountReady,
+      AcceptInviteResult(reason: final reason?) => l.joinRoomFailed(reason),
+      _ => l.matrixJoinFailed,
+    };
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Widget _request({
+    required _RequestId id,
+    required Widget leading,
+    required String title,
+    required Widget subtitle,
+    required Future<void> Function() decline,
+    Future<void> Function()? accept,
+    Future<void> Function()? block,
+  }) {
+    final l = context.l10n;
+    final colors = context.appColors;
+    final actions = _busy.contains(id)
+        ? const SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : Wrap(
+            alignment: WrapAlignment.end,
+            children: [
+              if (block != null)
+                IconButton(
+                  tooltip: l.block,
+                  icon: const Icon(Icons.block),
+                  color: colors.danger,
+                  onPressed: () => _run(id, block),
+                ),
+              if (accept == null)
+                TextButton(
+                  onPressed: () => _run(id, decline),
+                  child: Text(l.cancel),
+                )
+              else ...[
+                IconButton(
+                  tooltip: l.decline,
+                  icon: const Icon(Icons.close),
+                  color: colors.danger,
+                  onPressed: () => _run(id, decline),
+                ),
+                IconButton(
+                  tooltip: l.accept,
+                  icon: const Icon(Icons.check),
+                  color: colors.accent,
+                  onPressed: () => _run(id, accept),
+                ),
+              ],
+            ],
+          );
+    return LayoutBuilder(
+      key: ValueKey(id),
+      builder: (_, constraints) {
+        final compact = constraints.maxWidth < 400;
+        return ListTile(
+          leading: leading,
+          title: Text(title),
+          subtitle: compact
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    subtitle,
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: actions,
+                    ),
+                  ],
+                )
+              : subtitle,
+          trailing: compact ? null : actions,
+        );
+      },
+    );
+  }
+
+  Widget _invitation(GroupInvitation invite) {
+    final l = context.l10n;
+    final subtitle = invite.sender.isEmpty
+        ? l.roomInvitationSubtitleUnknown
+        : l.roomInvitationSubtitle(invite.sender);
+    return _request(
+      id: (_Kind.invitation, invite.account.id, invite.roomId),
+      leading: CircleAvatar(
+        child: Icon(switch (invite.kind) {
+          InvitationKind.group => Icons.groups_outlined,
+          InvitationKind.direct => Icons.chat_outlined,
+          InvitationKind.space => Icons.hub_outlined,
+        }),
+      ),
+      title: invite.displayName ?? invite.roomId,
+      subtitle: Text('$subtitle · ${invite.account.label}'),
+      decline: () => _model.declineInvite(invite),
+      accept: () => _accept(invite),
+    );
+  }
+
+  Widget _contact(ContactRequest request) {
+    final l = context.l10n;
+    final outgoing = request.outgoing;
+    final subtitle = outgoing
+        ? l.contactRequestPending
+        : l.incomingRequestSubtitle;
+    return _request(
+      id: (
+        outgoing ? _Kind.outgoing : _Kind.incoming,
+        request.account.id,
+        request.userId,
+      ),
+      leading: ContactAvatar(
+        accountId: request.account.id,
+        jid: request.userId,
+        title: request.userId,
+      ),
+      title: request.userId,
+      subtitle: Text('$subtitle · ${request.account.label}'),
+      decline: () => outgoing
+          ? _model.cancelOutgoing(request)
+          : _model.answerSubscription(request, accept: false),
+      accept: outgoing
+          ? null
+          : () => _model.answerSubscription(request, accept: true),
+      block: outgoing ? null : () => _model.blockSubscription(request),
+    );
+  }
+
+  Widget _message(MessageRequest row) {
+    final account = row.session.account;
+    final jid = row.chat.jid;
+    final l = context.l10n;
+    return _request(
+      id: (_Kind.message, account.id, jid),
+      leading: ContactAvatar(accountId: account.id, jid: jid, title: jid),
+      title: jid,
+      subtitle: StreamBuilder<String?>(
+        stream: row.session.db.watchLastMessage(jid),
+        builder: (_, snapshot) => Text(
+          '${account.label} · ${snapshot.data ?? l.messageRequestHint}',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+      decline: () => _model.answerMessage(row, accept: false),
+      accept: () async {
+        await _model.answerMessage(row, accept: true);
+        if (mounted) {
+          openChat(
+            context,
+            ChatRef(accountId: account.id, conversationId: jid).key,
+          );
+        }
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final tg = context.appColors;
-    final l10n = context.l10n;
-    final requests = ref.watch(subscriptionRequestsProvider);
-    final invites = ref.watch(roomInvitationsProvider);
-
-    final body = requests.when(
-      data: (rows) {
-        return invites.when(
-          data: (roomRows) => _body(context, ref, tg, l10n, rows, roomRows),
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, _) => Center(child: Text('$e')),
-        );
-      },
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('$e')),
-    );
-    if (DesktopWindows.containsTask(context)) {
-      return Scaffold(body: body);
-    }
-    return ExpressiveScaffold(title: l10n.pendingRequests, body: body);
+    final body = _body();
+    if (DesktopWindows.isTaskRoot(context)) return Scaffold(body: body);
+    return ExpressiveScaffold(title: context.l10n.pendingRequests, body: body);
   }
 
-  static Widget _body(
-    BuildContext context,
-    WidgetRef ref,
-    AppColors tg,
-    AppLocalizations l10n,
-    List<ContactRequest> rows,
-    List<GroupInvitation> roomRows,
-  ) {
-    final incoming = rows.where((r) => !r.outgoing).toList(growable: false);
-    final outgoing = rows.where((r) => r.outgoing).toList(growable: false);
-    final checks =
-        ref.watch(matrixVerificationsProvider).asData?.value ??
-        const <MatrixVerification>[];
-    final knocks =
-        ref.watch(matrixJoinRequestsProvider).asData?.value ??
-        const <MatrixJoinRequest>[];
-    final messages =
-        ref.watch(messageRequestsProvider).asData?.value ??
-        const <MessageRequest>[];
+  Widget _body() {
+    final l10n = context.l10n;
+    final retries = <VoidCallback>[];
+    var loading = false;
+    List<T> watchRows<T>(StreamProvider<List<T>> provider) {
+      final source = ref.watch(provider);
+      if (source.hasError) retries.add(() => ref.invalidate(provider));
+      loading = loading || source.isLoading;
+      return source.value ?? const [];
+    }
+
+    final rows = watchRows(subscriptionRequestsProvider);
+    final roomRows = watchRows(roomInvitationsProvider);
+    final checks = watchRows(matrixVerificationsProvider);
+    final knocks = watchRows(matrixJoinRequestsProvider);
+    final messages = watchRows(messageRequestsProvider);
+    final incoming = rows.where((r) => !r.outgoing);
+    final outgoing = rows.where((r) => r.outgoing);
     final direct = roomRows.where((r) => r.kind == InvitationKind.direct);
     final groups = roomRows.where((r) => r.kind != InvitationKind.direct);
-    if (messages.isEmpty &&
+    if (retries.isEmpty &&
         rows.isEmpty &&
         roomRows.isEmpty &&
         checks.isEmpty &&
-        knocks.isEmpty) {
+        knocks.isEmpty &&
+        messages.isEmpty) {
+      if (loading) {
+        return const Center(child: CircularProgressIndicator());
+      }
       return ExpressiveEmptyState(
         icon: Icons.mark_email_unread_outlined,
         title: l10n.noPendingRequests,
@@ -116,334 +308,81 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
     return ListView(
       padding: const EdgeInsets.only(top: 4, bottom: 28),
       children: [
+        if (retries.isNotEmpty)
+          TextButton.icon(
+            onPressed: () {
+              for (final retry in retries) {
+                retry();
+              }
+            },
+            icon: const Icon(Icons.refresh),
+            label: Text(l10n.retry),
+          ),
         if (messages.isNotEmpty || direct.isNotEmpty) ...[
           ExpressiveSectionLabel(l10n.messageRequests),
-          for (final inv in direct) _RoomInviteRow(invite: inv),
-          for (final row in messages)
-            ListTile(
-              title: Text(row.chat.jid),
-              subtitle: StreamBuilder<String?>(
-                stream: row.session.db.watchLastMessage(row.chat.jid),
-                builder: (_, snapshot) => Text(
-                  '${row.session.account.label} · ${snapshot.data ?? l10n.messageRequestHint}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: l10n.decline,
-                    icon: const Icon(Icons.close),
-                    onPressed: () async {
-                      final paths = await row.session.db.resolveMessageRequest(
-                        row.chat.jid,
-                        accept: false,
-                      );
-                      await mediaStore.deletePaths(paths);
-                    },
-                  ),
-                  IconButton(
-                    tooltip: l10n.accept,
-                    icon: const Icon(Icons.check),
-                    onPressed: () async {
-                      await row.session.db.resolveMessageRequest(
-                        row.chat.jid,
-                        accept: true,
-                      );
-                      if (context.mounted) {
-                        openChat(
-                          context,
-                          ChatRef(
-                            accountId: row.session.account.id,
-                            conversationId: row.chat.jid,
-                          ).key,
-                        );
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ),
+          ExpressiveGroup(
+            children: [
+              for (final inv in direct) _invitation(inv),
+              for (final row in messages) _message(row),
+            ],
+          ),
         ],
         if (checks.isNotEmpty) ...[
           ExpressiveSectionLabel(l10n.matrixVerifications),
-          for (final check in checks)
-            ListTile(
-              leading: const Icon(Icons.verified_user_outlined),
-              title: Text(check.request.userId),
-              subtitle: Text(check.session.account.label),
-              onTap: () =>
-                  showMatrixVerification(context, check.session, check.request),
-            ),
-        ],
-        if (knocks.isNotEmpty) ...[
-          ExpressiveSectionLabel(l10n.joinRequest),
-          for (final item in knocks)
-            ListTile(
-              leading: const Icon(Icons.group_add_outlined),
-              title: Text(item.member.id),
-              subtitle: Text(
-                [
-                  item.session.rooms.displayName(item.member.room),
-                  item.session.account.label,
-                  if (item.member.content['reason'] case final String reason)
-                    reason,
-                ].join(' · '),
-              ),
-              onTap: () =>
-                  matrixMemberActions(context, item.session, item.member),
-            ),
-        ],
-        if (incoming.isNotEmpty) ...[
-          ExpressiveSectionLabel(l10n.incomingContactRequests),
-          ExpressiveEntrance(
-            child: ExpressiveGroup(
-              dividers: true,
-              children: [
-                for (final r in incoming) _IncomingContactRow(request: r),
-              ],
-            ),
-          ),
-        ],
-        if (outgoing.isNotEmpty) ...[
-          ExpressiveSectionLabel(l10n.outgoingContactRequests),
           ExpressiveGroup(
-            dividers: true,
             children: [
-              for (final r in outgoing)
+              for (final check in checks)
                 ListTile(
-                  leading: ContactAvatar(
-                    accountId: r.account.id,
-                    jid: r.userId,
-                    title: r.userId,
-                  ),
-                  title: Text(r.userId),
-                  subtitle: Text(l10n.contactRequestPending),
-                  trailing: TextButton(
-                    onPressed: () => ref
-                        .read(pendingRequestsViewModelProvider.notifier)
-                        .cancelOutgoing(r),
-                    child: Text(l10n.cancel),
+                  leading: const Icon(Icons.verified_user_outlined),
+                  title: Text(check.request.userId),
+                  subtitle: Text(check.session.account.label),
+                  onTap: () => showMatrixVerification(
+                    context,
+                    check.session,
+                    check.request,
                   ),
                 ),
             ],
           ),
         ],
+        if (knocks.isNotEmpty) ...[
+          ExpressiveSectionLabel(l10n.joinRequest),
+          ExpressiveGroup(
+            children: [
+              for (final item in knocks)
+                ListTile(
+                  leading: const Icon(Icons.group_add_outlined),
+                  title: Text(item.member.id),
+                  subtitle: Text(
+                    [
+                      item.session.rooms.displayName(item.member.room),
+                      item.session.account.label,
+                      if (item.member.content['reason']
+                          case final String reason)
+                        reason,
+                    ].join(' · '),
+                  ),
+                  onTap: () =>
+                      matrixMemberActions(context, item.session, item.member),
+                ),
+            ],
+          ),
+        ],
+        if (incoming.isNotEmpty) ...[
+          ExpressiveSectionLabel(l10n.incomingContactRequests),
+          ExpressiveGroup(children: [for (final r in incoming) _contact(r)]),
+        ],
+        if (outgoing.isNotEmpty) ...[
+          ExpressiveSectionLabel(l10n.outgoingContactRequests),
+          ExpressiveGroup(children: [for (final r in outgoing) _contact(r)]),
+        ],
         if (groups.isNotEmpty) ...[
           ExpressiveSectionLabel(l10n.invitations),
-          for (final inv in groups) _RoomInviteRow(invite: inv),
+          ExpressiveGroup(
+            children: [for (final inv in groups) _invitation(inv)],
+          ),
         ],
       ],
-    );
-  }
-}
-
-class _IncomingContactRow extends ConsumerStatefulWidget {
-  const _IncomingContactRow({required this.request});
-
-  final ContactRequest request;
-
-  @override
-  ConsumerState<_IncomingContactRow> createState() =>
-      _IncomingContactRowState();
-}
-
-class _IncomingContactRowState extends ConsumerState<_IncomingContactRow> {
-  bool _busy = false;
-
-  Future<void> _answer(bool accept) async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    await ref
-        .read(pendingRequestsViewModelProvider.notifier)
-        .answerSubscription(widget.request, accept: accept);
-    if (!mounted) return;
-    setState(() => _busy = false);
-  }
-
-  Future<void> _block() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    await ref
-        .read(pendingRequestsViewModelProvider.notifier)
-        .blockSubscription(widget.request);
-    if (!mounted) return;
-    setState(() => _busy = false);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tg = context.appColors;
-    final l10n = context.l10n;
-    return ListTile(
-      leading: ContactAvatar(
-        accountId: widget.request.account.id,
-        jid: widget.request.userId,
-        title: widget.request.userId,
-      ),
-      title: Text(widget.request.userId),
-      subtitle: Text(
-        l10n.incomingRequestSubtitle,
-        style: TextStyle(color: tg.textSecondary, fontSize: 12),
-      ),
-      trailing: _busy
-          ? const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  onPressed: () => _block(),
-                  icon: const Icon(Icons.block),
-                  tooltip: l10n.block,
-                  color: tg.danger,
-                ),
-                IconButton(
-                  onPressed: () => _answer(false),
-                  icon: const Icon(Icons.close),
-                  tooltip: l10n.decline,
-                  color: tg.danger,
-                ),
-                IconButton(
-                  onPressed: () => _answer(true),
-                  icon: const Icon(Icons.check),
-                  tooltip: l10n.accept,
-                  color: tg.accent,
-                ),
-              ],
-            ),
-    );
-  }
-}
-
-class _RoomInviteRow extends ConsumerStatefulWidget {
-  const _RoomInviteRow({required this.invite});
-
-  final GroupInvitation invite;
-
-  @override
-  ConsumerState<_RoomInviteRow> createState() => _RoomInviteRowState();
-}
-
-class _RoomInviteRowState extends ConsumerState<_RoomInviteRow> {
-  bool _busy = false;
-
-  Future<void> _decline() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    await ref
-        .read(pendingRequestsViewModelProvider.notifier)
-        .declineInvite(widget.invite);
-    if (!mounted) return;
-    setState(() => _busy = false);
-  }
-
-  Future<void> _accept() async {
-    if (_busy) return;
-    final l10n = context.l10n;
-    final defaultNick = widget.invite.suggestedNick;
-    String nick = '';
-    if (defaultNick != null) {
-      final nickController = TextEditingController(text: defaultNick);
-      final chosen = await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(l10n.joinRoom),
-          content: TextField(
-            controller: nickController,
-            autofocus: true,
-            decoration: InputDecoration(
-              labelText: l10n.yourNicknameInRoom,
-              helperText: l10n.nicknameHelper,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(l10n.cancel),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, nickController.text.trim()),
-              child: Text(l10n.join),
-            ),
-          ],
-        ),
-      );
-      await WidgetsBinding.instance.endOfFrame;
-      nickController.dispose();
-      if (chosen == null || chosen.isEmpty || !mounted) return;
-      nick = chosen;
-    }
-
-    setState(() => _busy = true);
-    final result = await ref
-        .read(pendingRequestsViewModelProvider.notifier)
-        .acceptInvite(widget.invite, nick: nick);
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (result?.chatKey case final key?) {
-      openChat(context, key);
-      return;
-    }
-    final message = switch (result) {
-      null => l10n.noAccountReady,
-      AcceptInviteResult(reason: final reason?) => l10n.joinRoomFailed(reason),
-      _ => l10n.matrixJoinFailed,
-    };
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tg = context.appColors;
-    final l10n = context.l10n;
-    final inv = widget.invite;
-    final subtitle = inv.sender.isEmpty
-        ? l10n.roomInvitationSubtitleUnknown
-        : l10n.roomInvitationSubtitle(inv.sender);
-    return ListTile(
-      leading: CircleAvatar(
-        backgroundColor: tg.accent.withValues(alpha: 0.18),
-        child: Icon(switch (inv.kind) {
-          InvitationKind.group => Icons.groups_outlined,
-          InvitationKind.direct => Icons.chat_outlined,
-          InvitationKind.space => Icons.hub_outlined,
-        }, color: tg.accent),
-      ),
-      title: Text(inv.displayName ?? inv.roomId),
-      subtitle: Text(
-        '$subtitle · ${inv.account.label}',
-        style: TextStyle(color: tg.textSecondary, fontSize: 12),
-      ),
-      trailing: _busy
-          ? const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  onPressed: _decline,
-                  icon: const Icon(Icons.close),
-                  tooltip: l10n.decline,
-                  color: tg.danger,
-                ),
-                IconButton(
-                  onPressed: _accept,
-                  icon: const Icon(Icons.check),
-                  tooltip: l10n.accept,
-                  color: tg.accent,
-                ),
-              ],
-            ),
     );
   }
 }

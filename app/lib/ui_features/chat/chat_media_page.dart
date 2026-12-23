@@ -111,12 +111,8 @@ class ChatMediaPage extends ConsumerWidget {
                       ),
                 files.isEmpty
                     ? Center(child: Text(l10n.noSharedMedia))
-                    : ListView.separated(
+                    : ListView.builder(
                         itemCount: files.length,
-                        separatorBuilder: (_, _) => Divider(
-                          height: 1,
-                          color: context.appColors.separator,
-                        ),
                         itemBuilder: (context, index) {
                           final m = files[index];
                           return Padding(
@@ -145,12 +141,8 @@ class ChatMediaPage extends ConsumerWidget {
                       ),
                 links.isEmpty
                     ? Center(child: Text(l10n.noSharedLinks))
-                    : ListView.separated(
+                    : ListView.builder(
                         itemCount: links.length,
-                        separatorBuilder: (_, _) => Divider(
-                          height: 1,
-                          color: context.appColors.separator,
-                        ),
                         itemBuilder: (context, index) {
                           final url = links[index];
                           return ListTile(

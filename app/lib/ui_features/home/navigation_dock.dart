@@ -454,11 +454,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
       ),
       child: Material(
         color: colorScheme.surfaceContainerHigh,
-        shape: _pill.copyWith(
-          side: BorderSide(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.55),
-          ),
-        ),
+        shape: _pill,
         child: Listener(
           behavior: HitTestBehavior.opaque,
           onPointerDown: _handlePointerDown,

@@ -140,18 +140,11 @@ class _ChatTopicBannerState extends ConsumerState<ChatTopicBanner> {
       elevation: 3,
       shadowColor: Colors.black38,
       borderRadius: BorderRadius.circular(10),
-      color: Color.alphaBlend(
-        tg.textPrimary.withValues(alpha: 0.08),
-        tg.pageBackground,
-      ),
+      color: Theme.of(context).colorScheme.surfaceContainerHigh,
       child: InkWell(
         onTap: _openDetail,
         borderRadius: BorderRadius.circular(10),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: tg.separator),
-          ),
+        child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
             children: [

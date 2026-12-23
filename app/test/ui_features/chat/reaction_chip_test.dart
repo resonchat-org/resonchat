@@ -46,6 +46,7 @@ void main() {
     final scheme = AppThemeTokens.light().colorScheme;
     final decoration = mineBox.decoration! as BoxDecoration;
     expect(decoration.color, scheme.primaryContainer);
+    expect(decoration.border, isNull);
   });
 
   testWidgets('long-press opens reactor details callback', (tester) async {

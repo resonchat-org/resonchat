@@ -1,31 +1,33 @@
-# 15 — 全界面 Expressive 重构长期目标
+# 15 — 界面验收清单
 
-这份清单记录界面改造目标。实现入口为 [expressive.dart](../app/lib/ui_features/expressive.dart)、[motion.dart](../app/lib/ui_core/theme/motion.dart) 和 [theme.dart](../app/lib/ui_core/theme/theme.dart)。页面职责与双协议验收见[界面规范](05-ui.md)。
+尺寸、颜色和导航规则维护在[界面规范](05-ui.md)。本页用于每次改动后的回归检查。勾选前记录平台、窗口宽度、主题和字号，涉及协议的页面还要记录账号类型。
 
-## 统一标准
+## 布局与输入
 
-- 页面：`ExpressiveScaffold` / `ExpressiveBackdrop`（纯色 tonal 画布，**不加渐变/光斑/模糊背景**），表面色 AppBar，取消旧式纯色通栏。
-- 容器：`ExpressiveCard` / `ExpressiveGroup`（22–28dp 圆角、surfaceContainerLow、细描边、轻阴影）。
-- 行：`ExpressiveTile` / `ExpressiveIconBadge`，全局 ListTileTheme 圆角 + 统一字重/次级文字色。
-- 输入：全局 filled 圆角 16dp，聚焦主题色描边；登录/注册使用 `authInputDecoration`。
-- 动效：全部迁移到 **MD3 Expressive 弹簧物理**（`Md3Motion`：空间弹簧 stiffness 800/380/200、阻尼 0.6/0.8；效果弹簧 3800/1600/800、阻尼 1.0），`ExpressiveEntrance` 空间+效果双曲线、页面转场 default spatial 500ms / 返回 350ms、Dock 使用原生 `SpringDescription`，尊重减少动画。
-- 空状态：`ExpressiveEmptyState`（主题色圆形图标 + 标题/副标题）。
+- [ ] 在原生桌面端缩放窗口，确认工作区仍使用桌面导航。拖动会话列表分隔条，再双击复位。切换聊天和联系人，比较标题、搜索框和列表行的对齐。
+- [ ] 在移动端或浏览器带着未发送的草稿跨过 840 dp，检查单栏与双栏切换、返回顺序、滚动位置和草稿。用 320 dp 宽度检查长账号和群名。
+- [ ] 分别用浅色、深色和高对比的强调色检查焦点、选中、未读和错误状态。切换中英文并放大字号，检查圆角裁切、按钮重叠和说明文字换行。
+- [ ] 在小窗口打开设置选择器，验证滚动、保存和取消。手机打开自动回复编辑器并弹出键盘，确认仍能看到校验信息并滚动到保存按钮。
 
-## 进度
+## 交互与状态
 
-- [x] 登录页 / 注册页重构（auth_chrome）
-- [x] 会话列表卡片化 + 空状态 + 搜索栏
-- [x] 联系人列表卡片化 + 分组标签 + 背景
-- [x] 我的 / 账号管理 / 空聊天面板 / 归档页 / 待处理请求 / 安全页 / 资料页 / 群资料背景
-- [x] 全局 ThemeData：输入框、ListTile、卡片 24、AppBar 表面色、底部面板/对话框
-- [x] 共享 Expressive 组件与测试
-- [x] 联系人搜索结果卡片化、会话筛选条 MD3 色调、黑名单/禁言列表卡片化
-- [x] 移动端底部 Dock 徽标/胶囊样式与 390dp 宽度布局测试
-- [x] 设置页按分组卡片化（背景、标签、分组卡片）
-- [x] 账号资料页卡片化（头像/二维码、资料表单、设置分组、指纹卡）
-- [ ] 群资料头部卡片化
-- [x] 所有动画迁移到 MD3E 弹簧标准（motion.dart 统一 token + 测试）
-- [ ] 会话页顶栏、输入栏、菜单、面板细节统一
-- [ ] 所有弹窗、底部面板、选择器统一 Expressive 样式
-- [ ] 逐页截图验收（Linux 桌面版）并修正溢出/对比度
-- [ ] 对照验收 XMPP 与 Matrix 的登录、注册、账号资料、待处理请求和房间成员页，单独检查 Matrix Space 与设备验证布局。
+- [ ] 从头像菜单打开添加账号和账号详情，检查返回、停用、重新启用及取消移除。新建账号和注册页各自只显示一次页面标题。
+- [ ] 比较消息和联系人搜索窗口的尺寸、输入框位置和清空行为。准备超过 3 个同名联系人和群聊，验证混合预览、单类完整列表和账号筛选。
+- [ ] 从联系人预览打开资料，再切换详情分类。检查资料编辑、成员列表搜索、关闭窗口后主聊天草稿和焦点的保留。
+- [ ] 分别用右键菜单和滑动操作归档、撤销及恢复会话。模拟断开账号，检查失败提示和重试入口。
+- [ ] 同时准备两个账号的请求。处理一条时插入、移除或重排另一条，核对操作对象和进度。模拟加入失败，检查按钮恢复。加入成功后核对打开的会话。
+- [ ] 在 Matrix 空间中检查子空间、加入申请和排序，取消移除后确认链接仍在。分别核对 XMPP 群成员和 Matrix 房间成员的权限操作。
+- [ ] 在定时发送列表选择会话、修改计划、取消补发。用长消息检查确认框可以滚动。检查提醒条只展示待确认数量。
+
+## 自动化回归
+
+在 `app/` 目录运行以下命令。真实服务的权限、系统键盘和桌面窗口外观仍需单独验收。
+
+```sh
+flutter test test/ui_core test/ui_features
+```
+
+- [工作区布局与搜索](../app/test/ui_features/desktop_workspace_test.dart)
+- [导航与资料窗口](../app/test/ui_core/navigation/app_navigation_test.dart)
+- [待处理请求](../app/test/ui_features/pending/pending_requests_page_test.dart)
+- [设置与自动发送](../app/test/ui_features/settings/settings_page_test.dart)

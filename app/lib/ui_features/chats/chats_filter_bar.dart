@@ -1,16 +1,14 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Chats-list filter strip under the search field: account drawer trigger +
+// Chats-list filter strip under the search field.
 // Messages / Unread segments. Filters only change what the list shows.
 
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_features/accounts/account_color.dart';
 
 /// Which conversations the chats list should show.
 enum ChatsListScope {
@@ -21,18 +19,16 @@ enum ChatsListScope {
   unread,
 }
 
-/// Search-bar companion: hamburger (account drawer) + Messages / Unread chips.
+/// Messages / Unread chips below the shared search row.
 class ChatsFilterBar extends StatelessWidget {
   const ChatsFilterBar({
     super.key,
     required this.scope,
     required this.onScopeChanged,
-    required this.onOpenAccounts,
   });
 
   final ChatsListScope scope;
   final ValueChanged<ChatsListScope> onScopeChanged;
-  final VoidCallback onOpenAccounts;
 
   static const double _height = 32;
 
@@ -54,146 +50,18 @@ class ChatsFilterBar extends StatelessWidget {
         AppDimens.chatsHorizontalPadding,
         8,
       ),
-      child: Row(
-        children: [
-          AccountFilterCircleButton(
-            size: _height,
-            color: track,
-            iconColor: idleFg,
-            tooltip: l10n.accounts,
-            onPressed: onOpenAccounts,
-          ),
-          const SizedBox(width: 8),
-          _SlidingScopeControl(
-            height: _height,
-            track: track,
-            selectedFill: selectedFill,
-            selectedFg: selectedFg,
-            idleFg: idleFg,
-            scope: scope,
-            messagesLabel: l10n.messages,
-            unreadLabel: l10n.unread,
-            onScopeChanged: onScopeChanged,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Account picker panel (display filter only). Hosted by [ChatsPage] so it
-/// slides from the chats content’s start edge — in landscape that is the
-/// right side of the [NavigationRail], not the screen’s left edge.
-class ChatsAccountDrawer extends StatelessWidget {
-  const ChatsAccountDrawer({
-    super.key,
-    required this.accounts,
-    required this.selectedAccountId,
-    required this.onSelected,
-  });
-
-  final List<StoredAccount> accounts;
-  final String? selectedAccountId;
-
-  /// Called with the chosen account id (null = all). Caller closes the panel.
-  final ValueChanged<String?> onSelected;
-
-  static const double width = 280;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final tg = context.appColors;
-    final l10n = context.l10n;
-    // Show disabled accounts too — filtering them out made the drawer look
-    // empty after the only account was turned off (and clear-cache cannot
-    // re-enable Secure Storage rows).
-    return Material(
-      color: scheme.surfaceContainerLow,
-      elevation: 2,
-      shadowColor: Colors.black26,
-      borderRadius: const BorderRadius.horizontal(right: Radius.circular(24)),
-      clipBehavior: Clip.antiAlias,
-      child: SafeArea(
-        child: SizedBox(
-          width: width,
-          child: ListView(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: Text(
-                  l10n.accounts,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: tg.textPrimary,
-                  ),
-                ),
-              ),
-              _AccountTile(
-                title: l10n.filterAllAccounts,
-                subtitle: null,
-                accent: tg.accent,
-                selected: selectedAccountId == null,
-                onTap: () => onSelected(null),
-              ),
-              for (final a in accounts)
-                _AccountTile(
-                  title: a.label,
-                  subtitle: a.enabled
-                      ? a.userId
-                      : '${a.userId}\n${l10n.accountDisabled}',
-                  accent: a.enabled
-                      ? accountAccent(a.userId)
-                      : tg.textSecondary,
-                  selected: selectedAccountId == a.id,
-                  onTap: a.enabled ? () => onSelected(a.id) : null,
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Round hit target + ink (not the bounding square’s corners).
-class AccountFilterCircleButton extends StatelessWidget {
-  const AccountFilterCircleButton({
-    super.key,
-    required this.size,
-    required this.color,
-    required this.iconColor,
-    required this.onPressed,
-    this.tooltip,
-  });
-
-  final double size;
-  final Color color;
-  final Color iconColor;
-  final VoidCallback onPressed;
-  final String? tooltip;
-
-  @override
-  Widget build(BuildContext context) {
-    // ClipOval so hover/splash hit-tests follow the circle, not the square
-    // bounding box (Material clip alone still lets corners receive pointer).
-    final tip = tooltip ?? context.l10n.accounts;
-    return Tooltip(
-      message: tip,
-      child: ClipOval(
-        child: Material(
-          color: color,
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: onPressed,
-            child: SizedBox(
-              width: size,
-              height: size,
-              child: Icon(Icons.menu, size: 20, color: iconColor),
-            ),
-          ),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: _SlidingScopeControl(
+          height: _height,
+          track: track,
+          selectedFill: selectedFill,
+          selectedFg: selectedFg,
+          idleFg: idleFg,
+          scope: scope,
+          messagesLabel: l10n.messages,
+          unreadLabel: l10n.unread,
+          onScopeChanged: onScopeChanged,
         ),
       ),
     );
@@ -393,52 +261,6 @@ class _ScopeHit extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _AccountTile extends StatelessWidget {
-  const _AccountTile({
-    required this.title,
-    required this.subtitle,
-    required this.accent,
-    required this.selected,
-    this.onTap,
-  });
-
-  final String title;
-  final String? subtitle;
-  final Color accent;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tg = context.appColors;
-    return ListTile(
-      enabled: onTap != null,
-      leading: CircleAvatar(
-        radius: 16,
-        backgroundColor: accent.withValues(alpha: 0.2),
-        child: Icon(
-          selected ? Icons.check : Icons.person_outline,
-          size: 18,
-          color: accent,
-        ),
-      ),
-      title: Text(
-        title,
-        style: TextStyle(
-          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-          color: tg.textPrimary,
-        ),
-      ),
-      subtitle: subtitle == null
-          ? null
-          : Text(subtitle!, style: TextStyle(color: tg.textSecondary)),
-      selected: selected,
-      selectedTileColor: tg.accent.withValues(alpha: 0.08),
-      onTap: onTap,
     );
   }
 }

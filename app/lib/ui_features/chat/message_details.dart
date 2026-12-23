@@ -67,7 +67,7 @@ Future<void> showMessageDetails(
         if (m.editedAt != null &&
             !m.retracted &&
             !m.security.decryptionFailed) ...[
-          const Divider(),
+          const SizedBox(height: 12),
           Text(l.editHistory, style: Theme.of(ctx).textTheme.titleMedium),
           ListTile(
             title: SelectableText(m.body),

@@ -9,28 +9,51 @@ Future<String?> showTextInputDialog(
   BuildContext context,
   String label, {
   String? hint,
+  String? suffixText,
   String? initialValue,
   String? description,
   String? submit,
   bool secret = false,
-}) async {
-  String value = initialValue ?? '';
+  int maxLines = 1,
+  TextInputType? keyboardType,
+  FormFieldValidator<String>? validator,
+}) {
+  final field = GlobalKey<FormFieldState<String>>();
+  void save(BuildContext ctx) {
+    final state = field.currentState!;
+    if (!state.validate()) return;
+    final value = state.value ?? '';
+    Navigator.pop(ctx, secret ? value : value.trim());
+  }
+
   return showDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(label),
+      scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
         children: [
           if (description != null) Text(description),
           TextFormField(
-            initialValue: value,
-            decoration: InputDecoration(hintText: hint),
+            key: field,
+            initialValue: initialValue,
+            keyboardType: keyboardType,
+            maxLines: maxLines,
+            validator: validator,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
+            decoration: InputDecoration(
+              hintText: hint,
+              suffixText: suffixText,
+              errorMaxLines: 3,
+            ),
             autofocus: true,
             obscureText: secret,
             autocorrect: false,
             enableSuggestions: false,
-            onChanged: (v) => value = v,
+            onFieldSubmitted: maxLines == 1 ? (_) => save(ctx) : null,
           ),
         ],
       ),
@@ -40,7 +63,7 @@ Future<String?> showTextInputDialog(
           child: Text(ctx.l10n.cancel),
         ),
         FilledButton(
-          onPressed: () => Navigator.pop(ctx, secret ? value : value.trim()),
+          onPressed: () => save(ctx),
           child: Text(submit ?? ctx.l10n.continueAction),
         ),
       ],

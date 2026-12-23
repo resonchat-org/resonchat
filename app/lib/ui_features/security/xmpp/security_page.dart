@@ -146,7 +146,6 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
           else
             ExpressiveEntrance(
               child: ExpressiveGroup(
-                dividers: true,
                 children: [
                   for (final row in ui.peerRows!)
                     FingerprintTrustTile(

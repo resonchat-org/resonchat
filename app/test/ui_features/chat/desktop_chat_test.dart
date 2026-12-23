@@ -3,36 +3,95 @@
 
 import 'package:flutter/services.dart';
 
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/protocols/xmpp/config.dart';
+import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/layout/shell_overlay.dart';
+import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/chat/desktop_chat.dart';
+import 'package:resonchat/ui_features/chats/search.dart';
+
+class _SearchHub extends AccountHub {
+  _SearchHub() : super(protocols: []);
+
+  @override
+  List<StoredAccount> get accounts => const [
+    StoredAccount(
+      id: 'a',
+      config: XmppConfig('alice@example.org', '', null),
+      displayName: 'Alice',
+    ),
+    StoredAccount(
+      id: 'b',
+      config: XmppConfig('bob@example.org', '', null),
+      displayName: 'Bob',
+    ),
+  ];
+}
 
 void main() {
   testWidgets(
-    'search and draft survive docking changes and Ctrl+L returns to input',
+    'Ctrl+F opens scoped search without resizing the chat or losing the draft',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(900, 600);
       addTearDown(tester.view.reset);
       final input = FocusNode();
       addTearDown(input.dispose);
-      var open = false;
+      final prefs = PrefsDatabase(NativeDatabase.memory());
+      installAppPrefs(prefs);
+      addTearDown(prefs.close);
+      final hub = _SearchHub();
+      addTearDown(hub.dispose);
       const draft = ValueKey('draft');
-      const query = ValueKey('query');
+      const chat = ChatRef(accountId: 'a', conversationId: 'peer');
+      late HistoryQuery query;
+      SearchHit? selected;
       await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(
-            body: StatefulBuilder(
-              builder: (_, update) => DesktopChatFrame(
-                panel: open ? const TextField(key: query) : null,
-                onSearch: () => update(() => open = true),
-                onClosePanel: () => update(() => open = false),
-                onFocusInput: input.requestFocus,
-                child: TextField(key: draft, focusNode: input),
+        ProviderScope(
+          overrides: [
+            accountHubProvider.overrideWithValue(hub),
+            conversationProvider.overrideWith((ref, key) => null),
+            chatsProvider.overrideWith((ref) => Stream.value([])),
+            historySearchProvider.overrideWith((ref, q) {
+              query = q;
+              return Stream.value([
+                MessageMatch(
+                  ref: chat,
+                  anchor: 'm1',
+                  body: 'found',
+                  timestamp: DateTime(2026),
+                  incoming: true,
+                ),
+              ]);
+            }),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            builder: (context, child) =>
+                ShellOverlay(child: DesktopWindows(child: child!)),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: DesktopChatFrame(
+                  onSearch: () async {
+                    selected = await AppNavigator.of(context)
+                        .openSearch(chatJid: chat.key);
+                  },
+                  onFocusInput: input.requestFocus,
+                  child: TextField(key: draft, focusNode: input),
+                ),
               ),
             ),
           ),
@@ -47,14 +106,44 @@ void main() {
 
       await tester.enterText(find.byKey(draft), 'draft');
       await shortcut(LogicalKeyboardKey.keyF);
-      expect(tester.getSize(find.byKey(draft)).width, 568);
-      await tester.enterText(find.byKey(query), 'search');
+      expect(tester.getSize(find.byKey(draft)).width, 900);
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(query.key, chat.key);
+      final field = find.descendant(
+        of: find.byType(SearchPage),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(field, 'search');
+      await tester.pump(const Duration(milliseconds: 300));
       tester.view.physicalSize = const Size(540, 600);
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byKey(draft)).width, 540);
       expect(find.text('search'), findsOneWidget);
+      final chip = find.widgetWithIcon(InputChip, Icons.chat_bubble_outline);
+      tester.widget<InputChip>(chip).onDeleted!();
+      await tester.pumpAndSettle();
+      expect(query.key, isNull);
+      expect(query.needle, 'search');
+      expect(find.byIcon(Icons.calendar_month), findsNothing);
+      final l = tester.element(field).l10n;
+      await tester.tap(find.widgetWithText(Chip, l.account));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Alice'));
+      await tester.pumpAndSettle();
+      expect(query.account, 'a');
+      final accountChip = find.widgetWithIcon(
+        InputChip,
+        Icons.account_circle_outlined,
+      );
+      tester.widget<InputChip>(accountChip).onDeleted!();
+      await tester.pumpAndSettle();
+      expect(query.account, isNull);
+      expect(query.needle, 'search');
+      await tester.tap(find.text('found'));
+      await tester.pumpAndSettle();
+      expect(selected?.messageAnchor, 'm1');
+      expect(find.byType(SearchPage), findsNothing);
       await shortcut(LogicalKeyboardKey.keyL);
-      expect(find.byKey(query), findsNothing);
       expect(find.text('draft'), findsOneWidget);
       expect(input.hasFocus, isTrue);
     },

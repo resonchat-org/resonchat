@@ -494,41 +494,33 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
 
   Widget _reactionRow(BuildContext context, AppLocalizations l10n) {
     final theme = Theme.of(context);
-    final tg = context.appColors;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 6, 6, 2),
-          child: Row(
-            children: [
-              for (final emoji in _quick) _quickEmoji(emoji),
-              SizedBox(
-                width: 30,
-                height: 30,
-                child: IconButton(
-                  padding: EdgeInsets.zero,
-                  iconSize: 18,
-                  tooltip: l10n.react,
-                  style: IconButton.styleFrom(
-                    backgroundColor: theme.colorScheme.onSurface.withValues(
-                      alpha: 0.06,
-                    ),
-                    foregroundColor: theme.colorScheme.onSurfaceVariant,
+    return Material(
+      color: theme.colorScheme.surfaceContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 6, 6, 4),
+        child: Row(
+          children: [
+            for (final emoji in _quick) _quickEmoji(emoji),
+            SizedBox(
+              width: 30,
+              height: 30,
+              child: IconButton(
+                padding: EdgeInsets.zero,
+                iconSize: 18,
+                tooltip: l10n.react,
+                style: IconButton.styleFrom(
+                  backgroundColor: theme.colorScheme.onSurface.withValues(
+                    alpha: 0.06,
                   ),
-                  onPressed: () => setState(() => _moreReactions = true),
-                  icon: const Icon(Icons.keyboard_arrow_down),
+                  foregroundColor: theme.colorScheme.onSurfaceVariant,
                 ),
+                onPressed: () => setState(() => _moreReactions = true),
+                icon: const Icon(Icons.keyboard_arrow_down),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-        Divider(
-          height: 1,
-          thickness: 1,
-          color: tg.separator.withValues(alpha: 0.6),
-        ),
-      ],
+      ),
     );
   }
 
@@ -537,7 +529,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     return Material(
       elevation: 8,
       color: theme.colorScheme.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(AppDimens.cardRadius),
       clipBehavior: Clip.antiAlias,
       child: EmojiPickerPanel(
         onPick: (emoji) => _pick(MessageMenuReaction(emoji, fromMore: true)),
@@ -681,7 +673,9 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
                           key: const ValueKey('message-actions'),
                           elevation: 8,
                           color: theme.colorScheme.surfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(
+                            AppDimens.cardRadius,
+                          ),
                           clipBehavior: Clip.antiAlias,
                           child: ConstrainedBox(
                             constraints: BoxConstraints(maxHeight: maxHeight),

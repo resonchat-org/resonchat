@@ -32,7 +32,8 @@ class MatrixSettingsTile extends StatelessWidget {
 }
 
 class MatrixSettingsPage extends ConsumerStatefulWidget {
-  const MatrixSettingsPage(this.session, {super.key});
+  const MatrixSettingsPage(this.session, {super.key, this.embedded = false});
+  final bool embedded;
   final MatrixSession session;
   @override
   ConsumerState<MatrixSettingsPage> createState() => _MatrixSettingsPageState();
@@ -51,7 +52,7 @@ class _MatrixSettingsPageState extends ConsumerState<MatrixSettingsPage>
         ref.watch(accountSessionProvider(session.account.id)) == session &&
         session.client.isLogged();
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.matrixSettings)),
+      appBar: widget.embedded ? null : AppBar(title: Text(l10n.matrixSettings)),
       body: ListView(
         children: [
           if (busy) const LinearProgressIndicator(),
@@ -91,7 +92,7 @@ class _MatrixSettingsPageState extends ConsumerState<MatrixSettingsPage>
           ),
       ],
     );
-    yield const Divider();
+    yield const SizedBox(height: 12);
     yield ListTile(
       title: Text(l10n.matrixCurrentDevice),
       subtitle: SelectableText(
