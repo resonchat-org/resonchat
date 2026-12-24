@@ -112,10 +112,12 @@ Read `docs/src/content/docs/development/design.mdx` for the full rules.
   shadows per screen.
 - Icons use Material Icons / Material Symbols consistently, with tooltips or
   semantic labels on icon buttons.
-- Motion uses `Md3Motion` springs: spatial springs for movement/size/shape,
-  critically damped effects springs for opacity/color. Honor
-  `MediaQuery.disableAnimations`, keep animations interruptible and never use a
-  spatial spring on opacity.
+- UI transitions use `package:animations` components (`SharedAxisTransition`,
+  `FadeThroughTransition`, `FadeScaleTransition`, `PageTransitionSwitcher`)
+  via `ui_core/theme/motion.dart`; do not hand-roll route, menu, tab or overlay
+  transition stacks. Keep `Md3Motion` springs for interactive physics such as
+  the navigation dock. Honor `MediaQuery.disableAnimations`, keep animations
+  interruptible and never use a spatial spring on opacity.
 - Dialogs are for short confirmations or single-value prompts; multi-field
   forms use a page or bottom sheet. Keep scrims, keyboard insets, focus return
   and 48 dp touch targets working.

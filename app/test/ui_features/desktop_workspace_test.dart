@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/foundation.dart';
 
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -46,6 +47,12 @@ void main() {
     List<AccountBookmark>? bookmarks,
     AccountChat? archived,
   }) async {
+    if (defaultTargetPlatform == TargetPlatform.linux &&
+        tester.view.devicePixelRatio != 1) {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1100, 740);
+      addTearDown(tester.view.reset);
+    }
     final hub = AccountHub(protocols: []);
     installAccountHub(hub);
     addTearDown(hub.dispose);

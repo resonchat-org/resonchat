@@ -50,6 +50,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/calls/calls.dart';
@@ -83,10 +84,8 @@ class _EnterView {
   /// `msg_input_attach2` / `input_mic` / `send_plane_24` are 24dp glyphs.
   static const double glyph = 24;
 
-  /// Message text: 18dp with `dp(9)`/`dp(10)` of padding (`:5890`-`:5892`).
+  /// Message text: 18dp, vertically centred inside the 44dp slot.
   static const double fontSize = 18;
-  static const double textPadTop = 9;
-  static const double textPadBottom = 10;
   static const int maxLines = 6;
 
   /// Text inset inside its slot: `52 - 44` on the left of the field and
@@ -380,7 +379,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
           ),
           child: GlassPanel(
             radius: 28,
-            fill: Theme.of(context).colorScheme.surfaceContainerLow,
+            fill: Theme.of(context).colorScheme.surfaceContainerHigh,
             shadow: false,
             child: Material(
               type: MaterialType.transparency,
@@ -419,21 +418,18 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
                         ),
                       ),
                     if (!_recording)
-                      AnimatedSwitcher(
+                      PageTransitionSwitcher(
                         duration: motionDuration(context, kMotionFast),
-                        switchInCurve: kMotionEnter,
-                        switchOutCurve: kMotionExit,
-                        layoutBuilder: switcherLayout(),
-                        transitionBuilder: (child, animation) => FadeTransition(
-                          opacity: animation,
-                          child: ScaleTransition(
-                            scale: Tween<double>(
-                              begin: 0.72,
-                              end: 1,
-                            ).animate(animation),
-                            child: child,
-                          ),
+                        layoutBuilder: pageTransitionLayout(
+                          alignment: Alignment.center,
                         ),
+                        transitionBuilder: (child, primary, secondary) =>
+                            FadeThroughTransition(
+                              animation: primary,
+                              secondaryAnimation: secondary,
+                              fillColor: Colors.transparent,
+                              child: child,
+                            ),
                         child: hasText
                             ? KeyedSubtree(
                                 key: const ValueKey('send'),
@@ -483,6 +479,9 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
               builder: (anchor) => IconButton(
                 iconSize: 22,
                 padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 constraints: const BoxConstraints.tightFor(
                   width: 44,
                   height: 44,
@@ -500,7 +499,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
           Expanded(
             child: Material(
               key: const ValueKey('desktop-composer-field'),
-              color: scheme.surfaceContainerLow,
+              color: scheme.surfaceContainerHigh,
               borderRadius: BorderRadius.circular(AppDimens.cardRadius),
               clipBehavior: Clip.antiAlias,
               child: Row(
@@ -514,6 +513,9 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
                       tooltip: l.stickers,
                       padding: EdgeInsets.zero,
                       iconSize: 21,
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
                       constraints: const BoxConstraints.tightFor(
                         width: 40,
                         height: 44,
@@ -612,12 +614,14 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
       maxLines: maxLines,
       keyboardType: TextInputType.multiline,
       textInputAction: TextInputAction.newline,
+      textAlignVertical: TextAlignVertical.center,
       onChanged: widget.onChanged,
       cursorColor: tg.accent,
       cursorWidth: 2,
       cursorRadius: const Radius.circular(1),
       style: TextStyle(
         fontSize: fontSize,
+        height: 1.35,
         color: tg.textPrimary,
         fontFamilyFallback: kColorEmojiFallback,
       ),
@@ -629,14 +633,19 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
         enabledBorder: InputBorder.none,
         focusedBorder: InputBorder.none,
         hintText: l10n.messageComposerHint,
-        hintStyle: TextStyle(fontSize: fontSize, color: tg.textSecondary),
+        hintStyle: TextStyle(
+          fontSize: fontSize,
+          height: 1.35,
+          color: tg.textSecondary,
+        ),
+        constraints: const BoxConstraints(minHeight: _EnterView.height),
         contentPadding: widget.desktop
-            ? const EdgeInsets.fromLTRB(14, 9, 0, 10)
+            ? const EdgeInsets.fromLTRB(14, 12, 0, 12)
             : const EdgeInsets.fromLTRB(
                 _EnterView.textPadLeft,
-                _EnterView.textPadTop,
+                10,
                 _EnterView.textPadRight,
-                _EnterView.textPadBottom,
+                10,
               ),
       ),
     );

@@ -21,7 +21,7 @@ Read this page before changing the theme or shared controls. The
 | Color and theme roles | `app/lib/ui_core/theme/theme.dart`, `accent_theme.dart` | Read `Theme.of(context).colorScheme`; do not hard-code hex values in widgets |
 | Typography | `ThemeData.textTheme` and shared styles in `theme.dart` | Use semantic text styles; do not add one-off `fontSize` or `fontWeight` values |
 | Shape and spacing | `AppDimens`, `ThemeData` component themes | Use the shared shape tokens; do not pass arbitrary radii per screen |
-| Motion | `app/lib/ui_core/theme/motion.dart` | Use `Md3Motion` spatial and effects springs; do not invent durations or curves |
+| Motion | `app/lib/ui_core/theme/motion.dart` | Use `package:animations` transitions (SharedAxis, FadeThrough, FadeScale, PageTransitionSwitcher) and shared motion tokens; do not hand-roll route/menu/tab transitions |
 | Shared expressive widgets | `app/lib/ui_features/expressive.dart` | Reuse `ExpressiveScaffold`, `ExpressiveCard`, `ExpressiveGroup`, `ExpressiveTile`, `ExpressiveEmptyState` and related primitives |
 | Layout | `app/lib/ui_core/layout/app_layout.dart` | Resolve desktop, tablet and phone layout before feature views render |
 
@@ -155,20 +155,31 @@ choosing the right role, weight and spacing—not from ad-hoc sizes.
 
 ## Motion
 
-`app/lib/ui_core/theme/motion.dart` is the motion source of truth and follows
-Material 3 Expressive spring physics:
+`app/lib/ui_core/theme/motion.dart` is the motion source of truth. UI
+transitions use the official Flutter [`animations`](https://pub.dev/packages/animations)
+components instead of hand-rolled scale/slide/fade stacks:
 
-- **Spatial springs** move position, size and shape and may overshoot:
-  `Md3Motion.fastSpatial` (350 ms), `defaultSpatial` (500 ms) and
-  `slowSpatial` (650 ms).
-- **Effects springs** animate opacity and color and are critically damped:
-  `Md3Motion.fastEffects` (150 ms), `defaultEffects` (250 ms) and
-  `slowEffects` (400 ms).
-- Use `motionDuration(context, ...)` and `motionCurve(context, ...)` so
-  `MediaQuery.disableAnimations` is honored. Reduced motion must land directly
-  on the final state.
+- **Pages:** `SharedAxisTransition` horizontal for navigational pushes and
+  `FadeThroughTransition` for peer tab switches. `AppPageTransitionsBuilder`
+  and `AppPageRoute` select the standard component and shared durations.
+- **Menus and anchored panels:** `FadeScaleTransition` via `AnchoredPanel`.
+  Context menus, pickers and desktop task dialogs share the same fade-scale
+  enter and fade exit.
+- **In-place content switches:** `PageTransitionSwitcher` with
+  `FadeThroughTransition` for composer controls, menu palette changes, call
+  minimize/restore and desktop workspace tabs.
+- **Entrances:** `MotionEntrance` wraps `SharedAxisTransition` vertical for
+  chat rows, messages and grouped settings; stagger only with a short delay.
+- **Drawers and overlays:** `FadeThroughTransition` or `SharedAxisTransition`
+  driven by a controller; do not write a custom slide/scale curve for them.
+
+Keep `Md3Motion` spring tokens for interactive physics that the `animations`
+package does not cover (for example the floating navigation dock lens and
+media drag settle). Use `motionDuration(context, ...)` and
+`motionCurve(context, ...)` so `MediaQuery.disableAnimations` is honored and
+reduced motion lands directly on the final state.
+
 - Never use a spatial spring on opacity or color, where overshoot is invalid.
-  Use effects springs for fades and color changes.
 - Animations must be interruptible and settle predictably. Rapidly switching
   tabs or dialogs must not throw, leave non-finite values or strand a transition.
 - Keep decorative motion out of scrolling lists and background loops. Route

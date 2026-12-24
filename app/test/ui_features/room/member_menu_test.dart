@@ -84,7 +84,7 @@ void main() {
         await open();
         expect(
           tester.getSize(find.widgetWithText(ListTile, l.privateChat)).width,
-          208,
+          216,
         );
         expect(find.text(l.roomModeration), findsOneWidget);
         expect(find.text(l.roomAdministration), findsOneWidget);

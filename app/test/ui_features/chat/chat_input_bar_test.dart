@@ -24,7 +24,7 @@ import 'package:resonchat/ui_features/chat/glass_panel.dart';
 final _accent = AppThemeTokens.light().colorScheme.primary;
 
 /// The island's glass fill: the message panel, just short of opaque.
-final _glass = AppThemeTokens.light().colorScheme.surfaceContainerLow;
+final _glass = AppThemeTokens.light().colorScheme.surfaceContainerHigh;
 
 Widget wrap(Widget child) => ProviderScope(
   child: MaterialApp(
@@ -411,6 +411,49 @@ void main() {
     await tester.pumpWidget(wrap(bar(stickersOpen: true)));
     expect(find.byIcon(Icons.keyboard_outlined), findsOneWidget);
     expect(find.byIcon(Icons.emoji_emotions_outlined), findsNothing);
+  });
+
+  testWidgets('the hint is centred in a full-height composer field', (
+    tester,
+  ) async {
+    await tester.pumpWidget(wrap(bar()));
+    final fieldFinder = find.byType(TextField);
+    final field = tester.widget<TextField>(fieldFinder);
+    expect(field.textAlignVertical, TextAlignVertical.center);
+    expect(field.decoration!.constraints?.minHeight, 44);
+    final hint = find.text('Message');
+    expect(hint, findsOneWidget);
+    expect(
+      (tester.getCenter(hint).dy - tester.getCenter(fieldFinder).dy).abs(),
+      lessThan(2),
+    );
+    await tester.pumpWidget(wrap(bar(desktop: true)));
+    final desktopField = find.byType(TextField);
+    final desktopHint = tester.getCenter(find.text('Message')).dy;
+    expect(
+      (desktopHint - tester.getCenter(desktopField).dy).abs(),
+      lessThan(2),
+    );
+    final attach = tester.getCenter(find.byIcon(Icons.attach_file)).dy;
+    final mic = tester.getCenter(find.byIcon(Icons.mic)).dy;
+    final emoji = tester
+        .getCenter(find.byIcon(Icons.emoji_emotions_outlined))
+        .dy;
+    expect(
+      (desktopHint - attach).abs(),
+      lessThan(1.5),
+      reason: 'attach=$attach hint=$desktopHint',
+    );
+    expect(
+      (desktopHint - mic).abs(),
+      lessThan(1.5),
+      reason: 'mic=$mic hint=$desktopHint',
+    );
+    expect(
+      (desktopHint - emoji).abs(),
+      lessThan(1.5),
+      reason: 'emoji=$emoji hint=$desktopHint',
+    );
   });
 
   testWidgets('the field is borderless, 18dp, six lines, with the hint', (

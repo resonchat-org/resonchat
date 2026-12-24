@@ -37,6 +37,34 @@ class _Stream extends Fake implements rtc.MediaStream {
   @override
   List<rtc.MediaStreamTrack> getAudioTracks() => [track];
   @override
+  List<rtc.MediaStreamTrack> getVideoTracks() => const [];
+  @override
+  Future<void> dispose() async {
+    disposals++;
+  }
+}
+
+class _VideoTrack extends Fake implements rtc.MediaStreamTrack {
+  @override
+  bool enabled = true;
+  int stops = 0;
+  @override
+  Future<void> stop() async {
+    stops++;
+  }
+}
+
+class _VideoStream extends Fake implements rtc.MediaStream {
+  final audio = _Track();
+  final video = _VideoTrack();
+  int disposals = 0;
+  @override
+  List<rtc.MediaStreamTrack> getTracks() => [audio, video];
+  @override
+  List<rtc.MediaStreamTrack> getAudioTracks() => [audio];
+  @override
+  List<rtc.MediaStreamTrack> getVideoTracks() => [video];
+  @override
   Future<void> dispose() async {
     disposals++;
   }
@@ -96,6 +124,38 @@ void main() {
     expect(stream.track.stops, 1);
     expect(stream.disposals, 1);
   });
+
+  test(
+    'video capture exposes local and remote streams and camera mute',
+    () async {
+      calls.configure(true, false);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(callChannel, (method) async => null);
+      addTearDown(() => messenger.setMockMethodCallHandler(callChannel, null));
+      final call = _MediaCall();
+      calls.claim(call);
+      call.update(CallState.connecting);
+      final stream = _VideoStream();
+      await call.media.microphone(capture: () async => stream, video: true);
+      expect(call.cameraEnabled, isTrue);
+      expect(stream.video.enabled, isTrue);
+      expect(call.media.localVideoStream, same(stream));
+      await call.setCamera(false);
+      expect(call.cameraEnabled, isFalse);
+      expect(stream.video.enabled, isFalse);
+      await call.setCamera(true);
+      expect(stream.video.enabled, isTrue);
+      await call.media.play(stream);
+      expect(call.media.remoteVideoStream, same(stream));
+      await call.hangUp();
+      expect(stream.audio.stops, 1);
+      expect(stream.video.stops, 1);
+      expect(stream.disposals, 1);
+      expect(call.media.localVideoStream, isNull);
+      expect(call.media.remoteVideoStream, isNull);
+    },
+  );
 
   test('disabled calls cannot reach media plugins', () async {
     final call = TestCall('a');

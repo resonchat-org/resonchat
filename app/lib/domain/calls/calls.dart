@@ -39,6 +39,10 @@ enum CallEndReason {
 abstract interface class CallService {
   /// Whether this account can offer a call in [conversationId].
   bool canCall(String conversationId);
+
+  /// Eligibility when the local calling switch is off, so the chat entry can
+  /// ask the user to enable calling instead of disappearing.
+  bool canCallWhenEnabled(String conversationId);
   bool get supportsVideo;
   bool ongoing(String conversationId);
 
@@ -122,6 +126,13 @@ abstract class CallSession {
 
   bool get canMute =>
       live && (state == CallState.connected || state == CallState.reconnecting);
+
+  /// Camera state for call types that can share video.
+  bool get cameraEnabled => false;
+  bool get cameraUnavailable => false;
+  bool get frontCamera => true;
+  Future<void> setCamera(bool enabled) async {}
+  Future<void> flipCamera() async {}
 
   Future<void> setMuted(bool value) async {
     if (!canMute) return;

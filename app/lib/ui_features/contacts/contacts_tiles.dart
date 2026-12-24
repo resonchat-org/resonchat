@@ -323,6 +323,7 @@ class ContactRosterTile extends ConsumerWidget {
     void open() => openRosterContact(context, ref, entry);
     return DialogCell(
       selected: preview?.selection == selection,
+      roundedSelection: true,
       onTap: preview == null ? open : () => preview.select(selection),
       onDoubleTap: preview == null ? null : open,
       leading: accountAvatarRing(
@@ -473,6 +474,7 @@ class _GroupsBookmarkEntryState extends State<GroupsBookmarkEntry> {
     final count = widget.inlineGroups?.length ?? widget.count;
     return DialogCell(
       onTap: animation == null ? _openGroups : _controller.toggle,
+      roundedSelection: true,
       selected:
           animation != null &&
           _controller.isExpanded &&

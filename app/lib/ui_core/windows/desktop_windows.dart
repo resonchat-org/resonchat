@@ -3,10 +3,12 @@
 
 import 'dart:async';
 
+import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/navigation/routes.dart';
+import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/windows/settings_window.dart';
 
 const _searchSize = Size(760, 600);
@@ -250,46 +252,95 @@ class DesktopWindowsState extends State<DesktopWindows> {
   }
 }
 
-class _TaskDialog extends StatelessWidget {
+class _TaskDialog extends StatefulWidget {
   const _TaskDialog(this.window, this.close);
   final _Window window;
   final VoidCallback close;
+
+  @override
+  State<_TaskDialog> createState() => _TaskDialogState();
+}
+
+class _TaskDialogState extends State<_TaskDialog>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: kMotionFast,
+  );
+  bool _closing = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _controller.duration = motionDuration(context, kMotionFast);
+    if (_controller.isDismissed && !_closing) {
+      if (_controller.duration == Duration.zero) {
+        _controller.value = 1;
+      } else {
+        _controller.forward();
+      }
+    }
+  }
+
+  void _dismiss() {
+    if (_closing) return;
+    _closing = true;
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      widget.close();
+      return;
+    }
+    _controller.reverse().whenComplete(() {
+      if (mounted) widget.close();
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Stack(
       fit: StackFit.expand,
       children: [
-        ModalBarrier(
-          color: Colors.black45,
-          semanticsLabel: MaterialLocalizations.of(context)
-              .modalBarrierDismissLabel,
-          onDismiss: () async {
-            // Give local confirmations and subpages the first chance to pop.
-            final nav = window.navigator.currentState;
-            if (nav != null && await nav.maybePop()) return;
-            if (context.mounted) close();
-          },
-        ),
-        Dialog(
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(28)),
-          ),
-          insetPadding: const EdgeInsets.all(16),
-          clipBehavior: Clip.antiAlias,
-          constraints: BoxConstraints.tight(window.task.size),
-          child: _TaskScope(
-            close: (result) {
-              window.result = result;
-              close();
+        FadeTransition(
+          opacity: _controller,
+          child: ModalBarrier(
+            color: Colors.black45,
+            semanticsLabel: MaterialLocalizations.of(context)
+                .modalBarrierDismissLabel,
+            onDismiss: () async {
+              // Give local confirmations and subpages the first chance to pop.
+              final nav = widget.window.navigator.currentState;
+              if (nav != null && await nav.maybePop()) return;
+              if (mounted) _dismiss();
             },
-            child: FocusScope(
-              autofocus: true,
-              child: Column(
-                children: [
-                  _titleBar(context),
-                  Expanded(child: LayoutBuilder(builder: _content)),
-                ],
+          ),
+        ),
+        FadeScaleTransition(
+          animation: _controller,
+          child: Dialog(
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(28)),
+            ),
+            insetPadding: const EdgeInsets.all(16),
+            clipBehavior: Clip.antiAlias,
+            constraints: BoxConstraints.tight(widget.window.task.size),
+            child: _TaskScope(
+              close: (result) {
+                widget.window.result = result;
+                _dismiss();
+              },
+              child: FocusScope(
+                autofocus: true,
+                child: Column(
+                  children: [
+                    _titleBar(context),
+                    Expanded(child: LayoutBuilder(builder: _content)),
+                  ],
+                ),
               ),
             ),
           ),
@@ -310,11 +361,11 @@ class _TaskDialog extends StatelessWidget {
           padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 8, 0),
           child: Row(
             children: [
-              Icon(window.task.icon, size: 16, color: scheme.primary),
+              Icon(widget.window.task.icon, size: 16, color: scheme.primary),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  window.task.title(context.l10n),
+                  widget.window.task.title(context.l10n),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleSmall?.copyWith(
@@ -335,7 +386,7 @@ class _TaskDialog extends StatelessWidget {
                     borderRadius: BorderRadius.circular(8),
                   ),
                 ),
-                onPressed: close,
+                onPressed: _dismiss,
               ),
             ],
           ),
@@ -350,11 +401,11 @@ class _TaskDialog extends StatelessWidget {
       child: ScaffoldMessenger(
         child: HeroControllerScope.none(
           child: Navigator(
-            key: window.navigator,
+            key: widget.window.navigator,
             onGenerateRoute: (route) => route.name == Navigator.defaultRouteName
                 ? MaterialPageRoute<void>(
                     settings: route,
-                    builder: window.content,
+                    builder: widget.window.content,
                   )
                 : buildAppRoute(route),
           ),

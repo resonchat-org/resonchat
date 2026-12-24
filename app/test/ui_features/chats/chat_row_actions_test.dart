@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,7 +32,10 @@ void main() {
     ChatSwipeAction? swipeAction,
   }) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 740);
+    tester.view.physicalSize = Size(
+      defaultTargetPlatform == TargetPlatform.linux ? 1100 : 390,
+      740,
+    );
     addTearDown(tester.view.reset);
     final hub = AccountHub(protocols: []);
     installAccountHub(hub);

@@ -8,6 +8,7 @@ import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/mobile_shell.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_features/accounts/manage_accounts_page.dart';
 import 'package:resonchat/ui_features/chat/chat_page.dart';
 import 'package:resonchat/ui_features/chats/chats_page.dart';
@@ -23,55 +24,57 @@ Route<dynamic>? buildAppRoute(RouteSettings settings) {
   switch (settings.name) {
     case '/login':
       final addAccount = settings.arguments == true;
-      return MaterialPageRoute<void>(
+      return AppPageRoute<void>(
         settings: settings,
         builder: (_) => LoginPage(addAccountMode: addAccount),
       );
     case '/chats':
-      return MaterialPageRoute<void>(
+      return AppPageRoute<void>(
         settings: settings,
         builder: (_) => const HomeShell(),
       );
     case '/contacts':
-      return MaterialPageRoute<void>(
+      return AppPageRoute<void>(
         settings: settings,
+        fadeThrough: true,
         builder: (_) => const ContactsPage(),
       );
     case '/me':
-      return MaterialPageRoute<void>(
+      return AppPageRoute<void>(
         settings: settings,
+        fadeThrough: true,
         builder: (_) => const ManageAccountsPage.me(),
       );
     case '/chat':
       final args = OpenChatArgs.parse(settings.arguments);
       if (args == null) return null;
-      return MaterialPageRoute<void>(
+      return AppPageRoute<void>(
         settings: settings,
         builder: (_) => _MobileConversation(args),
       );
     case '/profile':
-      return MaterialPageRoute<void>(
+      return AppPageRoute<void>(
         settings: settings,
         builder: (_) =>
             XmppContactProfilePage(chatJid: settings.arguments! as String),
       );
     case '/room-profile':
-      return MaterialPageRoute<RoomProfileResult>(
+      return AppPageRoute<RoomProfileResult>(
         settings: settings,
         builder: (_) => RoomProfilePage(chatJid: settings.arguments! as String),
       );
     case '/encryption':
-      return MaterialPageRoute<void>(
+      return AppPageRoute<void>(
         settings: settings,
         builder: (_) => SecurityPage(chatJid: settings.arguments! as String),
       );
     case '/settings':
-      return MaterialPageRoute<void>(
+      return AppPageRoute<void>(
         settings: settings,
         builder: (_) => const SettingsPage(),
       );
     case '/accounts':
-      return MaterialPageRoute<void>(
+      return AppPageRoute<void>(
         settings: settings,
         builder: (_) => const ManageAccountsPage(),
       );

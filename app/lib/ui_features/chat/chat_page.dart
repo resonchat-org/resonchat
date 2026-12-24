@@ -12,6 +12,7 @@ import 'package:cross_file/cross_file.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mime/mime.dart';
 
@@ -3440,26 +3441,22 @@ class _ChatPageState extends ConsumerState<ChatPage>
                               Positioned(
                                 right: 16,
                                 bottom: 12,
-                                child: AnimatedSwitcher(
+                                child: PageTransitionSwitcher(
                                   duration: motionDuration(
                                     context,
                                     kMotionFast,
                                   ),
-                                  switchInCurve: kMotionEnter,
-                                  switchOutCurve: kMotionExit,
-                                  layoutBuilder: switcherLayout(),
-                                  transitionBuilder: (child, animation) {
-                                    return FadeTransition(
-                                      opacity: animation,
-                                      child: ScaleTransition(
-                                        scale: Tween<double>(
-                                          begin: 0.75,
-                                          end: 1,
-                                        ).animate(animation),
-                                        child: child,
-                                      ),
-                                    );
-                                  },
+                                  layoutBuilder: pageTransitionLayout(
+                                    alignment: Alignment.center,
+                                  ),
+                                  transitionBuilder:
+                                      (child, primary, secondary) =>
+                                          FadeThroughTransition(
+                                            animation: primary,
+                                            secondaryAnimation: secondary,
+                                            fillColor: Colors.transparent,
+                                            child: child,
+                                          ),
                                   child: !_selectionMode && !_atBottom
                                       ? _scrollButton(
                                           tg,
@@ -3568,73 +3565,66 @@ class _ChatPageState extends ConsumerState<ChatPage>
                         // Selection actions live in the AppBar (Telegram action mode).
                         // The composer stays hidden so keystrokes cannot go to a draft
                         // while the user is picking messages.
-                        AnimatedSwitcher(
+                        AnimatedSize(
                           duration: motionDuration(context, kMotionBase),
-                          switchInCurve: kMotionEnter,
-                          switchOutCurve: kMotionExit,
-                          layoutBuilder: switcherLayout(
-                            alignment: Alignment.bottomCenter,
-                          ),
-                          transitionBuilder: (child, animation) {
-                            return FadeTransition(
-                              opacity: animation,
-                              child: SizeTransition(
-                                sizeFactor: animation,
-                                axis: Axis.vertical,
-                                alignment: Alignment.bottomCenter,
-                                child: SlideTransition(
-                                  position: Tween<Offset>(
-                                    begin: const Offset(0, 0.06),
-                                    end: Offset.zero,
-                                  ).animate(animation),
+                          curve: kMotionBaseCurve,
+                          alignment: Alignment.bottomCenter,
+                          child: PageTransitionSwitcher(
+                            duration: motionDuration(context, kMotionBase),
+                            layoutBuilder: pageTransitionLayout(
+                              alignment: Alignment.bottomCenter,
+                            ),
+                            transitionBuilder: (child, primary, secondary) =>
+                                FadeThroughTransition(
+                                  animation: primary,
+                                  secondaryAnimation: secondary,
+                                  fillColor: Colors.transparent,
                                   child: child,
                                 ),
-                              ),
-                            );
-                          },
-                          child: _selectionMode
-                              ? const SizedBox.shrink(
-                                  key: ValueKey('selection-composer'),
-                                )
-                              : _editingId != null
-                              ? EditComposer(
-                                  key: const ValueKey('edit-composer'),
-                                  desktop: desktop,
-                                  initialText: _editingBody,
-                                  onSubmit: _submitCorrection,
-                                  onCancel: () => setState(() {
-                                    _editingId = null;
-                                    _editingBody = '';
-                                  }),
-                                )
-                              : ChatInputBar(
-                                  key: const ValueKey('message-composer'),
-                                  desktop: desktop,
-                                  availableHeight:
-                                      visibleHeight -
-                                      (_stickersOpen ? stickerHeight : 0),
-                                  controller: _input,
-                                  focusNode: _focus,
-                                  onChanged: _vm.onInputChanged,
-                                  onSend: _send,
-                                  onSchedule:
-                                      _replyingTo == null &&
-                                          ui.mucPmNick == null &&
-                                          !(_threadsEnabled &&
-                                              _currentThreadId.isNotEmpty)
-                                      ? _schedule
-                                      : null,
-                                  onAttach: (anchor) =>
-                                      unawaited(_showAttachMenu(anchor)),
-                                  onVoice: _sendVoice,
-                                  onPaste: () => _paste(textFallback: true),
-                                  onStickers: _toggleStickers,
-                                  stickersOpen: _stickersOpen,
-                                  attachEnabled: attachEnabled,
-                                  onEditLast: _editLastMessage,
-                                  onReplyCycle: _cycleReply,
-                                  onEscape: _onComposerEscape,
-                                ),
+                            child: _selectionMode
+                                ? const SizedBox.shrink(
+                                    key: ValueKey('selection-composer'),
+                                  )
+                                : _editingId != null
+                                ? EditComposer(
+                                    key: const ValueKey('edit-composer'),
+                                    desktop: desktop,
+                                    initialText: _editingBody,
+                                    onSubmit: _submitCorrection,
+                                    onCancel: () => setState(() {
+                                      _editingId = null;
+                                      _editingBody = '';
+                                    }),
+                                  )
+                                : ChatInputBar(
+                                    key: const ValueKey('message-composer'),
+                                    desktop: desktop,
+                                    availableHeight:
+                                        visibleHeight -
+                                        (_stickersOpen ? stickerHeight : 0),
+                                    controller: _input,
+                                    focusNode: _focus,
+                                    onChanged: _vm.onInputChanged,
+                                    onSend: _send,
+                                    onSchedule:
+                                        _replyingTo == null &&
+                                            ui.mucPmNick == null &&
+                                            !(_threadsEnabled &&
+                                                _currentThreadId.isNotEmpty)
+                                        ? _schedule
+                                        : null,
+                                    onAttach: (anchor) =>
+                                        unawaited(_showAttachMenu(anchor)),
+                                    onVoice: _sendVoice,
+                                    onPaste: () => _paste(textFallback: true),
+                                    onStickers: _toggleStickers,
+                                    stickersOpen: _stickersOpen,
+                                    attachEnabled: attachEnabled,
+                                    onEditLast: _editLastMessage,
+                                    onReplyCycle: _cycleReply,
+                                    onEscape: _onComposerEscape,
+                                  ),
+                          ),
                         ),
                         MotionCollapse(
                           visible:

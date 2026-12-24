@@ -3,6 +3,7 @@
 
 import 'dart:math' as math;
 
+import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/ui_core/theme/theme.dart';
@@ -16,6 +17,9 @@ class AnchoredPanel extends StatelessWidget {
     required this.child,
     this.preferSide = false,
     this.width,
+    this.showTip = true,
+    this.card = true,
+    this.gap = 12,
   });
 
   final Rect anchor;
@@ -24,7 +28,13 @@ class AnchoredPanel extends StatelessWidget {
   final bool preferSide;
   final double? width;
 
-  static const _gap = 12.0;
+  /// Draw the speech-bubble tip toward the anchor. Context menus keep false.
+  final bool showTip;
+
+  /// When false the child paints its own card(s), e.g. a reaction pill above
+  /// the action card.
+  final bool card;
+  final double gap;
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +57,7 @@ class AnchoredPanel extends StatelessWidget {
           final horizontal =
               preferSide &&
               width != null &&
-              math.max(left, right) >= width! + _gap;
+              math.max(left, right) >= width! + gap;
           final space = horizontal
               ? math.max(left, right)
               : math.max(above, below);
@@ -56,7 +66,7 @@ class AnchoredPanel extends StatelessWidget {
           final attached =
               space >= 144 && target.overlaps(Offset.zero & bounds);
           final offset = attached
-              ? (horizontal ? bounds.width : bounds.height) - space + _gap
+              ? (horizontal ? bounds.width : bounds.height) - space + gap
               : 0.0;
           final edge = horizontal
               ? (left > right ? AxisDirection.right : AxisDirection.left)
@@ -81,30 +91,26 @@ class AnchoredPanel extends StatelessWidget {
             AxisDirection.up => Alignment(along, -1),
             AxisDirection.down => Alignment(along, 1),
           };
+          final panel = card
+              ? CustomPaint(
+                  painter: _PanelPainter(
+                    colors,
+                    showTip && attached ? edge : null,
+                    fraction,
+                  ),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    borderRadius: BorderRadius.circular(AppDimens.cardRadius),
+                    clipBehavior: Clip.antiAlias,
+                    child: SizedBox(width: width, child: child),
+                  ),
+                )
+              : SizedBox(width: width, child: child);
           return Padding(
             padding: padding,
             child: Align(
               alignment: alignment,
-              child: FadeTransition(
-                opacity: animation,
-                child: ScaleTransition(
-                  scale: Tween<double>(begin: .95, end: 1).animate(animation),
-                  alignment: alignment,
-                  child: CustomPaint(
-                    painter: _PanelPainter(
-                      colors,
-                      attached ? edge : null,
-                      fraction,
-                    ),
-                    child: Material(
-                      type: MaterialType.transparency,
-                      borderRadius: BorderRadius.circular(AppDimens.cardRadius),
-                      clipBehavior: Clip.antiAlias,
-                      child: SizedBox(width: width, child: child),
-                    ),
-                  ),
-                ),
-              ),
+              child: FadeScaleTransition(animation: animation, child: panel),
             ),
           );
         },

@@ -14,13 +14,16 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/anchored_panel.dart';
+import 'package:resonchat/ui_core/windows/context_menu.dart';
 import 'package:resonchat/ui_features/chat/chat_preferences.dart';
 import 'package:resonchat/ui_features/chat/emoji_picker_panel.dart';
 import 'package:resonchat/ui_features/chat/reaction_recents.dart';
@@ -416,11 +419,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     with SingleTickerProviderStateMixin {
   late final AnimationController _entrance = AnimationController(
     vsync: this,
-    duration: kMotionFast,
-  );
-  late final Animation<double> _entranceFade = CurvedAnimation(
-    parent: _entrance,
-    curve: kMotionEnter,
+    duration: menuRevealDuration,
   );
   bool _moreReactions = false;
   bool _closing = false;
@@ -435,7 +434,9 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     super.didChangeDependencies();
     if (_entranceStarted) return;
     _entranceStarted = true;
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+    final duration = motionDuration(context, menuRevealDuration);
+    _entrance.duration = duration;
+    if (duration == Duration.zero) {
       _entrance.value = 1;
     } else {
       _entrance.forward();
@@ -464,200 +465,320 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     setState(() => _moreReactions = false);
   }
 
-  List<_MenuItem> _items(AppLocalizations l10n) {
+  List<List<_MenuItem>> _itemGroups(AppLocalizations l10n) {
     final actions = widget.actions;
-    return [
-      if (actions.canReply)
+    final groups = <List<_MenuItem>>[];
+    var current = <_MenuItem>[];
+    void add(_MenuItem item) => current.add(item);
+    void flush() {
+      if (current.isEmpty) return;
+      groups.add(current);
+      current = <_MenuItem>[];
+    }
+
+    if (actions.canReply) {
+      add(
         _MenuItem(
           icon: Icons.reply,
           label: l10n.reply,
           action: MessageAction.reply,
         ),
-      if (actions.canOnlyThisThread)
+      );
+    }
+    if (actions.canOnlyThisThread) {
+      add(
         _MenuItem(
           icon: Icons.filter_list,
           label: actions.startsThread ? l10n.startThread : l10n.onlyThisThread,
           action: MessageAction.onlyThisThread,
         ),
-      if (actions.canCopy)
+      );
+    }
+    flush();
+
+    if (actions.canCopy) {
+      add(
         _MenuItem(
           icon: Icons.copy,
           label: l10n.copyText,
           action: MessageAction.copy,
         ),
-      if (actions.canCopySelection)
+      );
+    }
+    if (actions.canCopySelection) {
+      add(
         _MenuItem(
           icon: Icons.highlight_alt,
           label: l10n.copySelection,
           action: MessageAction.copySelection,
         ),
-      if (actions.canTranslate)
+      );
+    }
+    if (actions.canTranslate) {
+      add(
         _MenuItem(
           icon: Icons.translate,
           label: l10n.translate,
           action: MessageAction.translate,
         ),
-      if (actions.canForward)
+      );
+    }
+    if (actions.canForward) {
+      add(
         _MenuItem(
           icon: Icons.forward,
           label: l10n.forward,
           action: MessageAction.forward,
         ),
-      if (actions.canSaveFile)
+      );
+    }
+    flush();
+
+    if (actions.canSaveFile) {
+      add(
         _MenuItem(
           icon: Icons.save_alt,
           label: l10n.saveFile,
           action: MessageAction.saveFile,
         ),
-      if (actions.canSaveSticker)
+      );
+    }
+    if (actions.canSaveSticker) {
+      add(
         _MenuItem(
           icon: Icons.emoji_emotions_outlined,
           label: l10n.saveSticker,
           action: MessageAction.saveSticker,
         ),
-      if (actions.canAddStickerPack)
+      );
+    }
+    if (actions.canAddStickerPack) {
+      add(
         _MenuItem(
           icon: Icons.add_reaction_outlined,
           label: l10n.stickerAddPack,
           action: MessageAction.addStickerPack,
         ),
-      if (actions.canEdit)
-        _MenuItem(
-          icon: Icons.edit_outlined,
-          label: l10n.edit,
-          action: MessageAction.edit,
-        ),
-      if (actions.canEdit)
+      );
+    }
+    if (actions.canEdit) {
+      add(
         _MenuItem(
           icon: Icons.push_pin_outlined,
           label: actions.isPinned ? l10n.unpin : l10n.pin,
           action: MessageAction.pin,
         ),
-      if (actions.canSelect)
+      );
+      add(
+        _MenuItem(
+          icon: Icons.edit_outlined,
+          label: l10n.edit,
+          action: MessageAction.edit,
+        ),
+      );
+    }
+    if (actions.canSelect) {
+      add(
         _MenuItem(
           icon: Icons.checklist,
           label: l10n.select,
           action: MessageAction.select,
         ),
-      if (actions.canSelectUpTo)
+      );
+    }
+    if (actions.canSelectUpTo) {
+      add(
         _MenuItem(
           icon: Icons.playlist_add_check,
           label: l10n.selectUpToMessage,
           action: MessageAction.selectUpTo,
         ),
-      if (actions.canCopySelected)
+      );
+    }
+    flush();
+
+    if (actions.canCopySelected) {
+      add(
         _MenuItem(
           icon: Icons.copy,
           label: l10n.copySelectedMessages,
           action: MessageAction.copySelected,
         ),
-      if (actions.canForwardSelected)
+      );
+    }
+    if (actions.canForwardSelected) {
+      add(
         _MenuItem(
           icon: Icons.forward,
           label: l10n.forwardSelectedMessages,
           action: MessageAction.forwardSelected,
         ),
-      if (actions.canRetractSelected)
-        _MenuItem(
-          icon: Icons.undo,
-          label: l10n.retractSelectedMessages,
-          action: MessageAction.retractSelected,
-          danger: true,
-        ),
-      if (actions.canPinSelected)
+      );
+    }
+    if (actions.canPinSelected) {
+      add(
         _MenuItem(
           icon: Icons.push_pin_outlined,
           label: l10n.pinSelectedMessages,
           action: MessageAction.pinSelected,
         ),
-      if (actions.canUnpinSelected)
+      );
+    }
+    if (actions.canUnpinSelected) {
+      add(
         _MenuItem(
           icon: Icons.push_pin,
           label: l10n.unpinSelectedMessages,
           action: MessageAction.unpinSelected,
         ),
-      if (actions.canClearSelection)
+      );
+    }
+    flush();
+
+    if (actions.canClearSelection) {
+      add(
         _MenuItem(
           icon: Icons.deselect,
           label: l10n.clearSelection,
           action: MessageAction.clearSelection,
         ),
-      if (actions.canCopyLink)
+      );
+    }
+    flush();
+
+    if (actions.canCopyLink) {
+      add(
         _MenuItem(
           icon: Icons.link,
           label: l10n.copyEventLink,
           action: MessageAction.copyLink,
         ),
-      if (actions.canReport)
+      );
+    }
+    if (actions.canReport) {
+      add(
         _MenuItem(
           icon: Icons.flag_outlined,
           label: l10n.reportMessage,
           action: MessageAction.report,
         ),
+      );
+    }
+    add(
       _MenuItem(
         icon: Icons.info_outline,
         label: l10n.details,
         action: MessageAction.details,
       ),
-      if (actions.canRetract)
+    );
+    flush();
+
+    if (actions.canRetract) {
+      add(
         _MenuItem(
           icon: Icons.undo,
           label: l10n.retractMessage,
           action: MessageAction.retract,
           danger: true,
         ),
-    ];
+      );
+    }
+    if (actions.canRetractSelected) {
+      add(
+        _MenuItem(
+          icon: Icons.undo,
+          label: l10n.retractSelectedMessages,
+          action: MessageAction.retractSelected,
+          danger: true,
+        ),
+      );
+    }
+    flush();
+    return groups;
   }
 
   /// One tap target for an emoji. [fromMore] tells the caller to promote it
   /// into the front row, so the next menu shows it without reopening the
   /// palette.
   Widget _emojiTap(String emoji, {required bool fromMore}) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppDimens.controlRadius),
-      onTap: () => _pick(MessageMenuReaction(emoji, fromMore: fromMore)),
-      child: Center(
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(emoji, style: emojiTextStyle(fontSize: 24)),
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: Colors.transparent,
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        hoverColor: scheme.onSurface.withValues(alpha: 0.06),
+        splashColor: scheme.primary.withValues(alpha: 0.10),
+        onTap: () => _pick(MessageMenuReaction(emoji, fromMore: fromMore)),
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(emoji, style: emojiTextStyle(fontSize: 30)),
+          ),
         ),
       ),
     );
   }
 
-  Widget _quickEmoji(String emoji) {
-    return Expanded(
-      child: SizedBox(height: 40, child: _emojiTap(emoji, fromMore: false)),
-    );
-  }
-
-  Widget _reactionRow(BuildContext context, AppLocalizations l10n) {
-    final theme = Theme.of(context);
+  Widget _reactionBar(BuildContext context, AppLocalizations l10n) {
+    final scheme = Theme.of(context).colorScheme;
     return Material(
-      color: theme.colorScheme.surfaceContainer,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(4, 6, 6, 4),
-        child: Row(
-          children: [
-            for (final emoji in _quick) _quickEmoji(emoji),
-            SizedBox(
-              width: 30,
-              height: 30,
-              child: IconButton(
-                padding: EdgeInsets.zero,
-                iconSize: 18,
-                tooltip: l10n.react,
-                style: IconButton.styleFrom(
-                  backgroundColor: theme.colorScheme.onSurface.withValues(
-                    alpha: 0.06,
+      elevation: 6,
+      color: scheme.surfaceContainerHigh,
+      clipBehavior: Clip.antiAlias,
+      shape: const StadiumBorder(),
+      child: SizedBox(
+        height: 48,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (index, emoji) in _quick.indexed) ...[
+                if (index > 0) const SizedBox(width: 2),
+                SizedBox(
+                  width: 36,
+                  height: 48,
+                  child: Center(
+                    child: SizedBox.square(
+                      dimension: 34,
+                      child: _emojiTap(emoji, fromMore: false),
+                    ),
                   ),
-                  foregroundColor: theme.colorScheme.onSurfaceVariant,
                 ),
-                onPressed: () => setState(() => _moreReactions = true),
-                icon: const Icon(Icons.keyboard_arrow_down),
+              ],
+              if (_quick.isNotEmpty) const SizedBox(width: 2),
+              SizedBox(
+                width: 36,
+                height: 48,
+                child: Center(
+                  child: SizedBox.square(
+                    dimension: 34,
+                    child: Tooltip(
+                      message: l10n.react,
+                      child: Material(
+                        color: Colors.transparent,
+                        shape: const CircleBorder(),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          hoverColor: scheme.onSurface.withValues(alpha: 0.10),
+                          splashColor: scheme.onSurface.withValues(alpha: 0.12),
+                          onTap: () => setState(() => _moreReactions = true),
+                          child: Icon(
+                            Icons.keyboard_arrow_down,
+                            size: 24,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -689,123 +810,137 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     );
   }
 
-  Widget _actionRow(BuildContext context, _MenuItem item) {
-    final theme = Theme.of(context);
-    final color = item.danger
-        ? theme.colorScheme.error
-        : theme.colorScheme.onSurface;
-    return InkWell(
-      onTap: () => _pick(MessageMenuAction(item.action)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          minHeight: AppDimens.actionMenuRowHeight,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          child: Row(
-            children: [
-              Icon(item.icon, size: 20, color: color),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  item.label,
-                  style: theme.textTheme.bodyMedium?.copyWith(color: color),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _actionCard(BuildContext context) {
     final l = context.l10n;
-    return SizedBox(
-      key: const ValueKey('message-actions'),
-      width: AppDimens.actionMenuWidth,
-      child: SingleChildScrollView(
-        primary: false,
-        padding: const EdgeInsets.only(bottom: 4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (widget.actions.canReact) _reactionRow(context, l),
-            for (final item in _items(l)) _actionRow(context, item),
-          ],
-        ),
+    final entries = <AppMenuEntry<MessageMenuResult>>[];
+    final groups = _itemGroups(l);
+    for (var g = 0; g < groups.length; g++) {
+      for (var i = 0; i < groups[g].length; i++) {
+        final item = groups[g][i];
+        entries.add(
+          AppMenuEntry<MessageMenuResult>(
+            value: MessageMenuAction(item.action),
+            label: item.label,
+            icon: item.icon,
+            danger: item.danger,
+            dividerBefore: i == 0 && g > 0,
+          ),
+        );
+      }
+    }
+    return SingleChildScrollView(
+      primary: false,
+      child: AppMenuList<MessageMenuResult>(
+        entries: entries,
+        onSelected: (result) => _pick(result),
       ),
     );
   }
 
   Widget _menuSurface(BuildContext context) {
+    final l = context.l10n;
     final duration = motionDuration(context, kMotionBase);
+    final content = _moreReactions
+        ? KeyedSubtree(
+            key: const ValueKey('picker-mode'),
+            child: AppMenuCard(
+              padding: EdgeInsets.zero,
+              child: _pickerCard(context),
+            ),
+          )
+        : KeyedSubtree(
+            key: const ValueKey('actions-mode'),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                if (widget.actions.canReact)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: _reactionBar(context, l),
+                  ),
+                Flexible(
+                  fit: FlexFit.loose,
+                  child: AppMenuCard(
+                    key: const ValueKey('message-actions'),
+                    width: AppDimens.actionMenuWidth,
+                    child: _actionCard(context),
+                  ),
+                ),
+              ],
+            ),
+          );
     return AnimatedSize(
       duration: duration,
       curve: kMotionBaseCurve,
       alignment: Alignment.topLeft,
-      child: AnimatedSwitcher(
+      child: PageTransitionSwitcher(
         duration: duration,
-        switchInCurve: kMotionEnter,
-        switchOutCurve: kMotionExit,
-        layoutBuilder: switcherLayout(alignment: Alignment.topLeft),
-        transitionBuilder: (child, animation) => FadeTransition(
-          opacity: animation,
-          child: SlideTransition(
-            position: Tween<Offset>(
-              begin: const Offset(0, 0.02),
-              end: Offset.zero,
-            ).animate(animation),
-            child: child,
-          ),
+        layoutBuilder: pageTransitionLayout(alignment: Alignment.topLeft),
+        transitionBuilder: (child, primary, secondary) => FadeThroughTransition(
+          animation: primary,
+          secondaryAnimation: secondary,
+          fillColor: Colors.transparent,
+          child: child,
         ),
-        child: _moreReactions ? _pickerCard(context) : _actionCard(context),
+        child: content,
       ),
     );
   }
 
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      _MenuBarrier(
-        hole: widget.anchor.inflate(28),
-        onDismiss: () => _pick(null),
-      ),
-      AnchoredPanel(
-        anchor: widget.anchor,
-        animation: _entranceFade,
-        child: _menuSurface(context),
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final desktop = AppLayout.of(context) == AppLayout.desktop;
+    final scheme = Theme.of(context).colorScheme;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _MenuBarrier(
+          hole: widget.anchor.inflate(28),
+          onDismiss: () => _pick(null),
+          scrim: desktop ? null : scheme.scrim.withValues(alpha: 0.32),
+        ),
+        AnchoredPanel(
+          anchor: widget.anchor,
+          animation: _entrance,
+          showTip: false,
+          card: false,
+          gap: 8,
+          child: _menuSurface(context),
+        ),
+      ],
+    );
+  }
 }
 
 /// Full-screen tap target with a hole over the bubble.
 class _MenuBarrier extends LeafRenderObjectWidget {
-  const _MenuBarrier({required this.hole, required this.onDismiss});
+  const _MenuBarrier({required this.hole, required this.onDismiss, this.scrim});
 
   final Rect hole;
   final VoidCallback onDismiss;
+  final Color? scrim;
 
   @override
   RenderObject createRenderObject(BuildContext context) {
-    return _MenuBarrierBox(hole: hole, onDismiss: onDismiss);
+    return _MenuBarrierBox(hole: hole, onDismiss: onDismiss, scrim: scrim);
   }
 
   @override
   void updateRenderObject(BuildContext context, _MenuBarrierBox renderObject) {
     renderObject
       ..hole = hole
-      ..onDismiss = onDismiss;
+      ..onDismiss = onDismiss
+      ..scrim = scrim;
   }
 }
 
 class _MenuBarrierBox extends RenderBox {
-  _MenuBarrierBox({required this._hole, required this._onDismiss});
+  _MenuBarrierBox({required this._hole, required this._onDismiss, this._scrim});
 
   Rect _hole;
   VoidCallback _onDismiss;
+  Color? _scrim;
 
   set hole(Rect value) {
     if (_hole == value) return;
@@ -814,6 +949,12 @@ class _MenuBarrierBox extends RenderBox {
   }
 
   set onDismiss(VoidCallback value) => _onDismiss = value;
+
+  set scrim(Color? value) {
+    if (_scrim == value) return;
+    _scrim = value;
+    markNeedsPaint();
+  }
 
   @override
   bool get sizedByParent => true;
@@ -834,7 +975,11 @@ class _MenuBarrierBox extends RenderBox {
   }
 
   @override
-  void paint(PaintingContext context, Offset offset) {}
+  void paint(PaintingContext context, Offset offset) {
+    final scrim = _scrim;
+    if (scrim == null) return;
+    context.canvas.drawRect(offset & size, Paint()..color = scrim);
+  }
 }
 
 /// The action bar shown while messages are selected.
@@ -923,63 +1068,68 @@ class ReplyPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
-    return Material(
-      color: theme.colorScheme.surfaceContainerHigh,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 40),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            const SizedBox(width: 12),
-            Icon(Icons.reply, size: 20, color: theme.colorScheme.primary),
-            Expanded(
-              child: InkWell(
-                onTap: onTap,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(13, 6, 15, 6),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (author.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 2),
-                          child: Text(
-                            author,
-                            maxLines: 1,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+      child: Material(
+        color: theme.colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(AppDimens.inputRadius),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              const SizedBox(width: 12),
+              Icon(Icons.reply, size: 20, color: theme.colorScheme.primary),
+              Expanded(
+                child: InkWell(
+                  onTap: onTap,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(13, 7, 15, 7),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (author.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: Text(
+                              author,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: theme.colorScheme.primary,
+                                  ),
+                            ),
+                          ),
+                        if (body.isNotEmpty)
+                          Text(
+                            body,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  color: theme.colorScheme.primary,
-                                ),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              height: 1.3,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
                           ),
-                        ),
-                      if (body.isNotEmpty)
-                        Text(
-                          body,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            height: 1.3,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            IconButton(
-              onPressed: onCancel,
-              icon: const Icon(Icons.cancel_outlined, size: 22),
-              tooltip: l10n.cancelReply,
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-            ),
-            const SizedBox(width: 4),
-          ],
+              IconButton(
+                onPressed: onCancel,
+                icon: const Icon(Icons.cancel_outlined, size: 22),
+                tooltip: l10n.cancelReply,
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+              ),
+              const SizedBox(width: 4),
+            ],
+          ),
         ),
       ),
     );

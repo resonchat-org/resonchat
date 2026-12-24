@@ -65,9 +65,12 @@ void main() {
   late GlobalKey<NavigatorState> key;
   late ProviderContainer providers;
 
-  Future<void> mount(WidgetTester tester) async {
+  Future<void> mount(
+    WidgetTester tester, {
+    Size size = const Size(520, 840),
+  }) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(520, 840);
+    tester.view.physicalSize = size;
     addTearDown(tester.view.reset);
     providers = ProviderContainer();
     addTearDown(providers.dispose);
@@ -106,14 +109,18 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> mountDesktop(WidgetTester tester, {AccountHub? accounts}) async {
+  Future<void> mountDesktop(
+    WidgetTester tester, {
+    AccountHub? accounts,
+    Size size = const Size(1100, 840),
+  }) async {
     final prefs = PrefsDatabase(NativeDatabase.memory());
     installAppPrefs(prefs);
     addTearDown(prefs.close);
     final hub = accounts ?? AccountHub(protocols: []);
     installAccountHub(hub);
     addTearDown(hub.dispose);
-    await mount(tester);
+    await mount(tester, size: size);
   }
 
   testWidgets(
@@ -271,9 +278,6 @@ void main() {
       expect(find.text(l.enableAccount), findsOneWidget);
       expect(find.text('unsaved name'), findsNothing);
       await tester.tap(category(l.devices));
-      await tester.pumpAndSettle();
-      expect(find.text(l.otherOwnDevicesIntro), findsOneWidget);
-      tester.view.physicalSize = const Size(520, 600);
       await tester.pumpAndSettle();
       expect(find.text(l.otherOwnDevicesIntro), findsOneWidget);
       await tester.tap(category(l.account));

@@ -23,6 +23,7 @@ import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
+import 'package:resonchat/ui_core/windows/context_menu.dart';
 import 'package:resonchat/ui_features/chats/chat_row.dart';
 import 'package:resonchat/ui_features/chats/chats_filter_bar.dart';
 import 'package:resonchat/ui_features/chats/search.dart';
@@ -170,7 +171,6 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
     final entries = _selectedEntries();
     if (entries.isEmpty) return;
     final l10n = context.l10n;
-    final scheme = Theme.of(context).colorScheme;
     final allPinned = entries.every((entry) => entry.chat.pinned);
     final allMuted = entries.every(
       (entry) => entry.chat.notifyMode == ChatNotifyMode.never,
@@ -214,37 +214,22 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
         run: () => unawaited(allArchived ? _bulkRestore() : _bulkArchive()),
       ),
     ];
-    final overlay =
-        Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
-    final point = overlay.globalToLocal(globalPosition);
     final clearIndex = actions.length;
-    final picked = await showMenu<int>(
-      context: context,
-      position: RelativeRect.fromSize(point & Size.zero, overlay.size),
-      items: [
+    final picked = await showAppContextMenuAt<int>(
+      context,
+      globalPosition: globalPosition,
+      entries: [
         for (final (index, action) in actions.indexed)
-          PopupMenuItem(
+          AppMenuEntry<int>(
             value: index,
-            height: 40,
-            child: Row(
-              children: [
-                Icon(action.icon, size: 18, color: scheme.onSurfaceVariant),
-                const SizedBox(width: 12),
-                Flexible(child: Text(action.label)),
-              ],
-            ),
+            label: action.label,
+            icon: action.icon,
           ),
-        const PopupMenuDivider(),
-        PopupMenuItem(
+        AppMenuEntry<int>(
           value: clearIndex,
-          height: 40,
-          child: Row(
-            children: [
-              Icon(Icons.deselect, size: 18, color: scheme.onSurfaceVariant),
-              const SizedBox(width: 12),
-              Flexible(child: Text(l10n.clearSelection)),
-            ],
-          ),
+          label: l10n.clearSelection,
+          icon: Icons.deselect,
+          dividerBefore: true,
         ),
       ],
     );
@@ -597,7 +582,7 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
 
 /// One row sliding in the first time it is painted. Later rebuilds and rows
 /// scrolling back into view are static; [animate] is decided by the page.
-class _ChatRowEntrance extends StatefulWidget {
+class _ChatRowEntrance extends StatelessWidget {
   const _ChatRowEntrance({
     super.key,
     required this.animate,
@@ -608,52 +593,6 @@ class _ChatRowEntrance extends StatefulWidget {
   final Widget child;
 
   @override
-  State<_ChatRowEntrance> createState() => _ChatRowEntranceState();
-}
-
-class _ChatRowEntranceState extends State<_ChatRowEntrance>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: kMotionBase,
-    value: 1,
-  );
-  bool _started = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_started) return;
-    _started = true;
-    if (!widget.animate ||
-        (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
-      return;
-    }
-    _controller.value = 0;
-    _controller.forward();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      child: widget.child,
-      builder: (context, child) {
-        final t = kMotionStandard.transform(_controller.value);
-        return Opacity(
-          opacity: t,
-          child: Transform.translate(
-            offset: Offset(0, 6 * (1 - t)),
-            child: child,
-          ),
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) =>
+      MotionEntrance(animate: animate, duration: kMotionBase, child: child);
 }

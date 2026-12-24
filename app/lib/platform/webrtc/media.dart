@@ -32,6 +32,14 @@ bool hasTurnServer(Iterable<dynamic> servers) {
   return false;
 }
 
+/// Direct media streams rendered by the 1:1 call screen.
+abstract interface class VideoCallStreams {
+  rtc.MediaStream? get localVideoStream;
+  rtc.MediaStream? get remoteVideoStream;
+  bool get hasLocalVideo;
+  bool get hasRemoteVideo;
+}
+
 abstract class WebRtcCall extends CallSession {
   WebRtcCall(super.account, super.room, super.peer, super.id, super.incoming);
   late final media = CallMedia(this);
@@ -40,7 +48,22 @@ abstract class WebRtcCall extends CallSession {
   bool get canMute => live && media._microphone != null;
 
   @override
+  bool get cameraEnabled => media.cameraEnabled;
+
+  @override
+  bool get cameraUnavailable => media.cameraUnavailable;
+
+  @override
+  bool get frontCamera => media.frontCamera;
+
+  @override
   Future<void> mute(bool muted) async => media._mute(muted);
+
+  @override
+  Future<void> setCamera(bool enabled) => media.setCamera(enabled);
+
+  @override
+  Future<void> flipCamera() => media.flipCamera();
 
   @override
   Future<void> selectAudioDevice(String id, {required bool input}) =>
@@ -54,11 +77,31 @@ class CallMedia {
   final CallSession owner;
   rtc.RTCVideoRenderer? _output;
   rtc.MediaStream? _microphone;
+  rtc.MediaStream? _remote;
+  bool cameraEnabled = false;
+  bool cameraUnavailable = false;
+  bool frontCamera = true;
+
+  bool _hasVideo(rtc.MediaStream? stream) =>
+      stream != null && stream.getVideoTracks().isNotEmpty;
+
+  rtc.MediaStream? get localVideoStream =>
+      _hasVideo(_microphone) ? _microphone : null;
+  rtc.MediaStream? get remoteVideoStream => _hasVideo(_remote) ? _remote : null;
+  bool get hasLocalVideo => _hasVideo(_microphone);
+  bool get hasRemoteVideo => _hasVideo(_remote);
 
   void _mute(bool muted) {
     for (final track
         in _microphone?.getAudioTracks() ?? <rtc.MediaStreamTrack>[]) {
       track.enabled = !muted;
+    }
+  }
+
+  void _applyCamera() {
+    for (final track
+        in _microphone?.getVideoTracks() ?? <rtc.MediaStreamTrack>[]) {
+      track.enabled = cameraEnabled;
     }
   }
 
@@ -91,6 +134,7 @@ class CallMedia {
 
   Future<rtc.MediaStream> microphone({
     Future<rtc.MediaStream> Function()? capture,
+    bool video = false,
   }) async {
     _requireConsent();
     final rtc.MediaStream stream;
@@ -117,26 +161,73 @@ class CallMedia {
           ? await capture()
           : await rtc.navigator.mediaDevices.getUserMedia({
               'audio': true,
-              'video': false,
+              'video': video
+                  ? {
+                      'facingMode': frontCamera ? 'user' : 'environment',
+                      'width': {'ideal': 1280},
+                      'height': {'ideal': 720},
+                    }
+                  : false,
             });
     } catch (_) {
       throw CallEndReason.permission;
     }
     try {
       owner.check();
+      if (video && !_hasVideo(stream)) {
+        throw CallEndReason.permission;
+      }
       if (mobileCalls) {
         await callChannel.invokeMethod<void>('start');
         _foreground = true;
         owner.check();
       }
       _microphone = stream;
+      cameraEnabled = video;
       if (owner.microphoneMuted) _mute(true);
+      _applyCamera();
       calls.refresh();
       return stream;
     } catch (_) {
       await Future.wait([_stopStream(stream), dispose()]);
       rethrow;
     }
+  }
+
+  Future<void> setCamera(bool enabled) async {
+    _requireConsent();
+    if (!_hasVideo(_microphone)) throw StateError('No local video track');
+    cameraEnabled = enabled;
+    cameraUnavailable = false;
+    _applyCamera();
+    calls.refresh();
+  }
+
+  Future<void> flipCamera() async {
+    _requireConsent();
+    final tracks = _microphone?.getVideoTracks() ?? <rtc.MediaStreamTrack>[];
+    if (tracks.isEmpty) throw StateError('No local video track');
+    if (kIsWeb) {
+      final devices = await rtc.navigator.mediaDevices.enumerateDevices();
+      final cameras = devices.where((d) => d.kind == 'videoinput').toList();
+      if (cameras.length < 2) throw StateError('No second camera');
+      final next = cameras.firstWhere(
+        (d) => d.deviceId != (tracks.first.label),
+        orElse: () => cameras.last,
+      );
+      final ok = await rtc.Helper.switchCamera(
+        tracks.first,
+        next.deviceId,
+        _microphone,
+      );
+      if (!ok) throw StateError('Could not switch camera');
+    } else {
+      final ok = await rtc.Helper.switchCamera(tracks.first);
+      if (ok == false) throw StateError('Could not switch camera');
+    }
+    frontCamera = !frontCamera;
+    cameraUnavailable = false;
+    calls.refresh();
   }
 
   static Future<void> _stopStream(
@@ -151,7 +242,12 @@ class CallMedia {
   }
 
   Future<void> play(rtc.MediaStream stream) async {
-    if (!kIsWeb || !owner.live) return;
+    if (!owner.live) return;
+    _remote = stream;
+    calls.refresh();
+    // Native WebRTC plays remote audio itself. The web renderer is kept for
+    // audio playback and only used directly when no video view hosts it.
+    if (!kIsWeb) return;
     final output = rtc.RTCVideoRenderer();
     await output.initialize();
     if (!owner.live) {
@@ -184,7 +280,9 @@ class CallMedia {
     final foreground = _foreground;
     _microphone = null;
     _output = null;
+    _remote = null;
     _foreground = false;
+    cameraEnabled = false;
     await Future.wait<void>([
       if (stream != null) _stopStream(stream, external: published),
       if (foreground) callChannel.invokeMethod<void>('stop'),

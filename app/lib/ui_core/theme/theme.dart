@@ -294,9 +294,9 @@ class AppDimens {
   static const double inputRadius = 20;
   static const double cardRadius = 24;
   static const double dialogRadius = 28;
-  static const double menuRadius = 18;
-  static const double actionMenuWidth = 208;
-  static const double actionMenuRowHeight = 40;
+  static const double menuRadius = 12;
+  static const double actionMenuWidth = 216;
+  static const double actionMenuRowHeight = 48;
 
   static const double messageFontSize = 16;
   static const double chatTitleFontSize = 16;
@@ -464,19 +464,23 @@ class AppThemeTokens {
   /// desktop-accent themes apply the same visible hue wash here.
   static ColorScheme _monetScheme(ColorScheme scheme) {
     final dark = scheme.brightness == Brightness.dark;
-    final tint = dark ? scheme.primary : scheme.primaryContainer;
+    // Use the stronger primary role as the wash pigment: primaryContainer is
+    // almost white in light Monet schemes, so washing with it flattened every
+    // surface into the same pale tint. Primary keeps the tint visible while
+    // the stepped alphas preserve a clear rail/list/canvas/field hierarchy.
+    final tint = scheme.primary;
     Color wash(double alpha) =>
         Color.alphaBlend(tint.withValues(alpha: alpha), scheme.surface);
-    final surface = wash(dark ? 0.07 : 0.04);
+    final surface = wash(dark ? 0.07 : 0.03);
     return scheme.copyWith(
       surface: surface,
-      surfaceDim: wash(dark ? 0.03 : 0.18),
+      surfaceDim: wash(dark ? 0.03 : 0.20),
       surfaceBright: wash(dark ? 0.27 : 0.005),
-      surfaceContainerLowest: wash(dark ? 0.025 : 0.015),
-      surfaceContainerLow: wash(dark ? 0.14 : 0.18),
-      surfaceContainer: wash(dark ? 0.19 : 0.25),
-      surfaceContainerHigh: wash(dark ? 0.24 : 0.32),
-      surfaceContainerHighest: wash(dark ? 0.29 : 0.39),
+      surfaceContainerLowest: wash(dark ? 0.025 : 0.012),
+      surfaceContainerLow: wash(dark ? 0.14 : 0.09),
+      surfaceContainer: wash(dark ? 0.19 : 0.14),
+      surfaceContainerHigh: wash(dark ? 0.24 : 0.20),
+      surfaceContainerHighest: wash(dark ? 0.29 : 0.26),
       surfaceTint: scheme.primary,
     );
   }
@@ -580,12 +584,12 @@ class AppThemeTokens {
       ),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: <TargetPlatform, PageTransitionsBuilder>{
-          TargetPlatform.android: Md3PageTransitionsBuilder(),
-          TargetPlatform.iOS: Md3PageTransitionsBuilder(),
-          TargetPlatform.linux: Md3PageTransitionsBuilder(),
-          TargetPlatform.macOS: Md3PageTransitionsBuilder(),
-          TargetPlatform.windows: Md3PageTransitionsBuilder(),
-          TargetPlatform.fuchsia: Md3PageTransitionsBuilder(),
+          TargetPlatform.android: AppPageTransitionsBuilder(),
+          TargetPlatform.iOS: AppPageTransitionsBuilder(),
+          TargetPlatform.linux: AppPageTransitionsBuilder(),
+          TargetPlatform.macOS: AppPageTransitionsBuilder(),
+          TargetPlatform.windows: AppPageTransitionsBuilder(),
+          TargetPlatform.fuchsia: AppPageTransitionsBuilder(),
         },
       ),
       cardTheme: CardThemeData(

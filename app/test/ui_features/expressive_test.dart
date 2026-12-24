@@ -58,13 +58,19 @@ void main() {
     const entrance = ExpressiveEntrance(child: Text('Entry'));
     await tester.pumpWidget(wrap(entrance));
     await tester.pump(const Duration(milliseconds: 30));
-    final fade = find.descendant(
-      of: find.byType(ExpressiveEntrance),
-      matching: find.byType(Opacity),
-    );
-    expect(tester.widget<Opacity>(fade).opacity, lessThan(1));
+    final fade = find
+        .descendant(
+          of: find.byType(ExpressiveEntrance),
+          matching: find.byType(FadeTransition),
+        )
+        .first;
+    expect(tester.widget<FadeTransition>(fade).opacity.value, lessThan(1));
     await tester.pumpWidget(wrap(entrance, reduceMotion: true));
-    expect(tester.widget<Opacity>(fade).opacity, 1);
+    await tester.pump();
+    expect(
+      tester.widget<FadeTransition>(fade).opacity.value,
+      closeTo(1, 0.001),
+    );
   });
 
   testWidgets('empty state stays readable in a short viewport', (tester) async {

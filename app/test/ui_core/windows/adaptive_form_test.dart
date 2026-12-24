@@ -26,7 +26,7 @@ void main() {
       installAccountHub(hub);
       addTearDown(hub.dispose);
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = Size(desktop ? 540 : 1080, 740);
+      tester.view.physicalSize = Size(desktop ? 900 : 1080, 740);
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
         const ProviderScope(
@@ -63,7 +63,7 @@ void main() {
           findsWidgets,
         );
         if (desktop) {
-          expect(tester.getCenter(dialog), const Offset(270, 370));
+          expect(tester.getCenter(dialog), const Offset(450, 370));
           await tester.tap(find.byTooltip(l.close));
         } else {
           expect(tester.getBottomLeft(dialog).dy, 740);
@@ -76,6 +76,9 @@ void main() {
     testWidgets(
       'grid choices return a value and stay on the owning navigator on $host',
       (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(desktop ? 900 : 800, 600);
+        addTearDown(tester.view.reset);
         await tester.pumpWidget(
           MaterialApp(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -124,6 +127,9 @@ void main() {
     );
 
     testWidgets('non-dismissible $host ignores outside taps', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(desktop ? 900 : 800, 600);
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(
         const MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -163,6 +169,9 @@ void main() {
     testWidgets('choice inside $host is local and preserves the form', (
       tester,
     ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(desktop ? 900 : 800, 600);
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(
         const MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,

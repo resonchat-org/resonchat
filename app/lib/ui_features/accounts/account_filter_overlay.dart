@@ -4,6 +4,7 @@
 // Sliding account filter panel shared by Chats / Contacts / Groups.
 // Display-only: chooses which account’s rows the list shows.
 
+import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
@@ -35,8 +36,30 @@ class _AccountFilterOverlayState extends State<AccountFilterOverlay>
     with SingleTickerProviderStateMixin {
   late final _controller = AnimationController(
     vsync: this,
-    duration: kMotionSpatialSlowDuration,
+    duration: kMotionBase,
   );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _controller.duration = motionDuration(context, kMotionBase);
+  }
+
+  void _open() {
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _controller.value = 1;
+    } else {
+      _controller.forward();
+    }
+  }
+
+  void _close() {
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _controller.value = 0;
+    } else {
+      _controller.reverse();
+    }
+  }
 
   @override
   void dispose() {
@@ -61,11 +84,8 @@ class _AccountFilterOverlayState extends State<AccountFilterOverlay>
             : scheme.onSurfaceVariant,
       ),
       icon: const Icon(Icons.menu, size: 20),
-      onPressed: _controller.forward,
+      onPressed: _open,
     );
-    final slide = _controller
-        .drive(CurveTween(curve: kMotionSpatialSlow))
-        .drive(Tween(begin: const Offset(-1, 0), end: Offset.zero));
     return ClipRect(
       child: AnimatedBuilder(
         animation: _controller,
@@ -76,7 +96,7 @@ class _AccountFilterOverlayState extends State<AccountFilterOverlay>
             if (!_controller.isDismissed) ...[
               Positioned.fill(
                 child: GestureDetector(
-                  onTap: _controller.reverse,
+                  onTap: _close,
                   behavior: HitTestBehavior.opaque,
                   child: ColoredBox(
                     color: scheme.scrim.withValues(
@@ -87,15 +107,16 @@ class _AccountFilterOverlayState extends State<AccountFilterOverlay>
               ),
               Align(
                 alignment: AlignmentDirectional.centerStart,
-                child: SlideTransition(
-                  position: slide,
-                  textDirection: Directionality.of(context),
+                child: FadeThroughTransition(
+                  animation: _controller,
+                  secondaryAnimation: kAlwaysDismissedAnimation,
+                  fillColor: Colors.transparent,
                   child: _AccountDrawer(
                     accounts: widget.accounts,
                     selectedAccountId: widget.selectedAccountId,
                     onSelected: (id) {
                       widget.onSelected(id);
-                      _controller.reverse();
+                      _close();
                     },
                   ),
                 ),

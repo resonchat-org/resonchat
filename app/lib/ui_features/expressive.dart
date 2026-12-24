@@ -212,7 +212,7 @@ class ExpressiveIconBadge extends StatelessWidget {
 }
 
 /// One-shot fade + rise used to stagger list content on first build.
-class ExpressiveEntrance extends StatefulWidget {
+class ExpressiveEntrance extends StatelessWidget {
   const ExpressiveEntrance({
     super.key,
     required this.child,
@@ -222,56 +222,16 @@ class ExpressiveEntrance extends StatefulWidget {
 
   final Widget child;
   final int index;
+
+  /// Kept for source compatibility; the shared-axis transition owns its
+  /// standard travel distance.
   final double offset;
 
   @override
-  State<ExpressiveEntrance> createState() => _ExpressiveEntranceState();
-}
-
-class _ExpressiveEntranceState extends State<ExpressiveEntrance>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration:
-        Md3Motion.defaultSpatialDuration +
-        Duration(milliseconds: 45 * widget.index.clamp(0, 5)),
+  Widget build(BuildContext context) => MotionEntrance(
+    delay: Duration(milliseconds: 45 * index.clamp(0, 5)),
+    child: child,
   );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
-      if (!_controller.isCompleted) _controller.value = 1;
-    } else if (_controller.isDismissed) {
-      _controller.forward();
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      child: widget.child,
-      builder: (context, child) {
-        final v = _controller.value;
-        final fade = Md3Motion.defaultEffects.transform(v).clamp(0.0, 1.0);
-        final move = Md3Motion.defaultSpatial.transform(v);
-        return Opacity(
-          opacity: fade,
-          child: Transform.translate(
-            offset: Offset(0, widget.offset * (1 - move)),
-            child: child,
-          ),
-        );
-      },
-    );
-  }
 }
 
 /// Friendly empty state with a tonal icon medallion.

@@ -22,7 +22,7 @@ String callOutcome(AppLocalizations l, CallEndReason? why, bool incoming) =>
       CallEndReason.authentication => l.callAuthentication,
       CallEndReason.identity => l.callIdentity,
       CallEndReason.noRelay => l.callNoRelay,
-      CallEndReason.permission => l.voicePermissionDenied,
+      CallEndReason.permission => l.callPermissionDenied,
       CallEndReason.failed => l.callFailed,
       CallEndReason.elsewhere => l.callElsewhere,
       CallEndReason.rejected => l.callRejected,
@@ -49,7 +49,9 @@ class CallHistoryTile extends ConsumerWidget {
     final l = context.l10n;
     final duration = entry.duration;
     final title = duration == null
-        ? callOutcome(l, entry.reason, incoming)
+        ? (entry.reason == CallEndReason.normal && !incoming
+              ? l.callCancelled
+              : callOutcome(l, entry.reason, incoming))
         : entry.video
         ? l.callVideo
         : l.callVoice;
@@ -65,16 +67,19 @@ class CallHistoryTile extends ConsumerWidget {
       duration: duration == null ? null : formatCallDuration(duration),
       center: true,
     );
-    return Center(
-      child: action == null || !action.available
-          ? Chip(avatar: avatar, label: label)
-          : ActionChip(
-              avatar: avatar,
-              label: label,
-              tooltip: action.label(l, group: group, callback: true),
-              onPressed: () =>
-                  action.dial(context, group: group, confirm: true),
-            ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Center(
+        child: action == null || !action.available
+            ? Chip(avatar: avatar, label: label)
+            : ActionChip(
+                avatar: avatar,
+                label: label,
+                tooltip: action.label(l, group: group, callback: true),
+                onPressed: () =>
+                    action.dial(context, group: group, confirm: true),
+              ),
+      ),
     );
   }
 }

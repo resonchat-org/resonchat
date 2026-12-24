@@ -493,7 +493,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
 /// Only rows that actually arrived while the chat was open are [animate]d;
 /// rebuilding for a reaction or a receipt does not restart it, and rows that
 /// scroll back into view after being disposed stay put.
-class _MessageEntrance extends StatefulWidget {
+class _MessageEntrance extends StatelessWidget {
   const _MessageEntrance({
     super.key,
     required this.animate,
@@ -504,52 +504,8 @@ class _MessageEntrance extends StatefulWidget {
   final Widget child;
 
   @override
-  State<_MessageEntrance> createState() => _MessageEntranceState();
-}
-
-class _MessageEntranceState extends State<_MessageEntrance>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: kMotionBase,
-    value: 1,
-  );
-  bool _started = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_started) return;
-    _started = true;
-    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (!widget.animate || reduceMotion) return;
-    _controller.value = 0;
-    _controller.forward();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      child: widget.child,
-      builder: (context, child) {
-        final t = kMotionStandard.transform(_controller.value);
-        return Opacity(
-          opacity: t,
-          child: Transform.translate(
-            offset: Offset(0, 7 * (1 - t)),
-            child: child,
-          ),
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) =>
+      MotionEntrance(animate: animate, duration: kMotionBase, child: child);
 }
 
 /// A bubble plus whatever reactions its message carries.

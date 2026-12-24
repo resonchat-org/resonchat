@@ -9,6 +9,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/audio_duration.dart';
@@ -253,14 +254,18 @@ class _PlayDisc extends StatelessWidget {
               width: 36,
               height: 36,
               child: Center(
-                child: AnimatedSwitcher(
+                child: PageTransitionSwitcher(
                   duration: reduceMotion ? Duration.zero : kMotionFast,
-                  switchInCurve: kMotionEnter,
-                  switchOutCurve: kMotionExit,
-                  transitionBuilder: (child, animation) => ScaleTransition(
-                    scale: Tween<double>(begin: 0.7, end: 1).animate(animation),
-                    child: FadeTransition(opacity: animation, child: child),
+                  layoutBuilder: pageTransitionLayout(
+                    alignment: Alignment.center,
                   ),
+                  transitionBuilder: (child, primary, secondary) =>
+                      FadeThroughTransition(
+                        animation: primary,
+                        secondaryAnimation: secondary,
+                        fillColor: Colors.transparent,
+                        child: child,
+                      ),
                   child: loading
                       ? SizedBox(
                           key: const ValueKey('loading'),
@@ -509,10 +514,20 @@ class VoiceMiniPlayer extends ConsumerWidget {
                                     ),
                                   );
                                 },
-                          icon: AnimatedSwitcher(
+                          icon: PageTransitionSwitcher(
                             duration: reduceMotion
                                 ? Duration.zero
                                 : kMotionFast,
+                            layoutBuilder: pageTransitionLayout(
+                              alignment: Alignment.center,
+                            ),
+                            transitionBuilder: (child, primary, secondary) =>
+                                FadeThroughTransition(
+                                  animation: primary,
+                                  secondaryAnimation: secondary,
+                                  fillColor: Colors.transparent,
+                                  child: child,
+                                ),
                             child: Icon(
                               state.playing
                                   ? Icons.pause_rounded

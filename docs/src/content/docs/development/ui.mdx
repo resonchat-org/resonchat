@@ -29,12 +29,13 @@ bubble reads its own security state even after the user changes sending mode.
 
 | Target | Behavior |
 | --- | --- |
-| Native desktop | Desktop navigation and resizable workspace at every width |
+| Native desktop | Desktop navigation at 840 dp and wider; compact mobile workspace below |
 | Mobile or web below 840 dp | Single column and bottom navigation |
 | Mobile or web at 840 dp and above | Expanded layout with a rail and split view |
 
 The desktop list starts at 320 dp. Drag its divider to resize or double-click
-to reset. Narrow windows can temporarily constrain the list. Keep the user's
+to reset. Narrowing a desktop window below 840 dp switches to the compact
+mobile workspace so layouts can be checked at phone proportions. Narrow windows can temporarily constrain the list. Keep the user's
 chosen width for when space returns. The group member panel remembers explicit
 visibility and width per account and room until restart. Direct chats hide it.
 
@@ -93,8 +94,9 @@ previous reading position.
   for search fields, dialogs and bottom sheets.
 - `text_scale.dart` applies 85%, 100%, 115% or 130% through `MediaQuery`.
   Allow list rows and chat headers to grow. Keep buttons reachable when text wraps.
-- Reuse the motion presets in `ui_core/theme/motion.dart`. Keep the currently
-  selected chat, draft and scroll anchor intact over layout transitions.
+- Reuse the `animations` package transitions and motion helpers in
+  `ui_core/theme/motion.dart`. Keep the currently selected chat, draft and
+  scroll anchor intact over layout transitions.
 
 ## Composer and media
 

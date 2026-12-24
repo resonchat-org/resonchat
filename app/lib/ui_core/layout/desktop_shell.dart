@@ -98,9 +98,12 @@ class DesktopShell extends ConsumerWidget {
                       l.tabChats,
                       count: unread,
                     ),
+                    const SizedBox(height: 8),
                     destination(1, Icons.people_outline, l.contacts),
-                    if (spaces)
+                    if (spaces) ...[
+                      const SizedBox(height: 8),
                       destination(2, Icons.hub_outlined, l.matrixSpaces),
+                    ],
                   ],
                 ),
                 Column(

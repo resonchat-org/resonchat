@@ -93,13 +93,21 @@ audio devices and prevents overlapping calls across accounts. Disabling calls
 ends active media and prevents call discovery and setup. Voice messages have
 a separate lifecycle.
 
-### XMPP voice
+### XMPP audio and video
 
 Direct calls use Jingle Message Initiation and Jingle through `moxxmpp`.
-Check invitation freshness and sender eligibility before ringing. For an ICE
-restart, refresh relay configuration and exchange credentials in `transport-info`.
-An OMEMO device binding from the invitation identifies a device. Manual
-fingerprint verification remains a separate trust decision.
+Check invitation freshness and sender eligibility before ringing. Video calls
+propose audio plus video descriptions, then negotiate bundled audio and video
+contents with one ICE/DTLS transport. The camera can be muted or flipped during
+the call. For an ICE restart, refresh relay configuration and exchange every
+bundled transport's credentials in `transport-info`. An OMEMO device binding
+from the invitation identifies a device; each content carries its verified
+DTLS fingerprint. Manual fingerprint verification remains a separate trust
+decision.
+
+The call entry stays visible when calls are disabled and asks for confirmation
+before saving the privacy switch. Desktop renders a Telegram Desktop-style
+call panel; mobile follows Nagram's full-screen call layout.
 
 ### MatrixRTC
 

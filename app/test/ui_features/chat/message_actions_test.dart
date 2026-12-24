@@ -121,7 +121,7 @@ void main() {
       );
       expect(
         tester.getSize(find.byKey(const ValueKey('message-actions'))).width,
-        208,
+        216,
       );
       expect(card.bottom, lessThanOrEqualTo(232));
       await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
@@ -347,5 +347,24 @@ void main() {
       style.fontFamilyFallback ?? const <String>[],
       isNot(contains('Noto Color Emoji')),
     );
+  });
+
+  testWidgets('reply preview uses a rounded tonal card', (tester) async {
+    await tester.pumpWidget(
+      wrap(
+        Scaffold(
+          body: ReplyPreview(author: 'Bob', body: 'hello', onCancel: () {}),
+        ),
+      ),
+    );
+    final material = tester
+        .widgetList<Material>(
+          find.descendant(
+            of: find.byType(ReplyPreview),
+            matching: find.byType(Material),
+          ),
+        )
+        .firstWhere((m) => m.borderRadius != null);
+    expect(material.borderRadius, BorderRadius.circular(AppDimens.inputRadius));
   });
 }

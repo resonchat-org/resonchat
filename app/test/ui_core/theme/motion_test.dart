@@ -12,13 +12,13 @@ import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 
 void main() {
-  test('every platform uses the shared MD3E spatial page transition', () {
+  test('every platform uses the shared animations package page transition', () {
     final theme = AppThemeTokens.light();
     expect(theme.pageTransitionsTheme.builders, isNotEmpty);
     for (final builder in theme.pageTransitionsTheme.builders.values) {
-      expect(builder, isA<Md3PageTransitionsBuilder>());
-      expect(builder.transitionDuration, Md3Motion.defaultSpatialDuration);
-      expect(builder.reverseTransitionDuration, Md3Motion.fastSpatialDuration);
+      expect(builder, isA<AppPageTransitionsBuilder>());
+      expect(builder.transitionDuration, kPageTransitionDuration);
+      expect(builder.reverseTransitionDuration, kPageReverseTransitionDuration);
     }
   });
 

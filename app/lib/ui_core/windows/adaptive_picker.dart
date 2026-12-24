@@ -7,6 +7,7 @@ import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/anchored_panel.dart';
+import 'package:resonchat/ui_core/windows/context_menu.dart';
 
 /// Pass the trigger's context, not the surrounding page's context.
 Future<T?> pickOption<T extends Object>(
@@ -144,15 +145,16 @@ Future<T?> showAnchoredPanel<T>({
     barrierDismissible: true,
     barrierColor: Colors.transparent,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-    transitionDuration: motionDuration(context, kMotionFast),
+    transitionDuration: motionDuration(context, menuRevealDuration),
     transitionBuilder: (_, _, _, child) => child,
     pageBuilder: (_, animation, _) => themes.wrap(
       LayoutBuilder(
         builder: (_, _) => AnchoredPanel(
           anchor: anchor(),
-          animation: animation.drive(CurveTween(curve: kMotionEnter)),
+          animation: animation,
           width: width,
           preferSide: preferSide,
+          showTip: false,
           child: Semantics(
             namesRoute: true,
             label: title,

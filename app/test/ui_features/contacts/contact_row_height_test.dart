@@ -121,4 +121,48 @@ void main() {
     final decoration = cell.decoration as BoxDecoration?;
     expect(decoration?.borderRadius, isNull);
   });
+
+  testWidgets('contact selection highlight uses an inset rounded box', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      wrap(
+        Column(
+          children: [
+            SizedBox(
+              width: 300,
+              child: DialogCell(
+                leading: const SizedBox(width: 44, height: 44),
+                title: 'Bob',
+                selected: true,
+                roundedSelection: true,
+                onTap: () {},
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    expect(
+      tester.getSize(find.byType(DialogCell)),
+      const Size(300, AppDimens.chatsRowHeight),
+    );
+    final decorations = tester
+        .widgetList<AnimatedContainer>(
+          find.descendant(
+            of: find.byType(DialogCell),
+            matching: find.byType(AnimatedContainer),
+          ),
+        )
+        .map((container) => container.decoration)
+        .whereType<BoxDecoration>()
+        .where((decoration) => decoration.borderRadius != null)
+        .toList();
+    expect(decorations, hasLength(1));
+    expect(
+      decorations.single.borderRadius,
+      BorderRadius.circular(AppDimens.menuRadius),
+    );
+    expect(decorations.single.color, isNotNull);
+  });
 }

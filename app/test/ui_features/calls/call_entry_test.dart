@@ -1,6 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,7 @@ import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/call_history.dart';
+import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/calls/call_history_tile.dart';
@@ -30,6 +32,8 @@ class _Service extends Fake implements CallService {
   @override
   bool canCall(String conversationId) => allowed;
   @override
+  bool canCallWhenEnabled(String conversationId) => allowed;
+  @override
   Future<CallSession> startCall(
     String conversationId, {
     bool video = false,
@@ -44,11 +48,19 @@ class _SessionCall extends Fake implements CallSession {}
 void main() {
   const chat = ChatRef(accountId: 'a', conversationId: 'room');
   late _Session session;
-  setUp(() => session = _Session());
-  tearDown(() => calls.configure(false, false));
+  late PrefsDatabase prefs;
+  setUp(() {
+    session = _Session();
+    prefs = PrefsDatabase(NativeDatabase.memory());
+  });
+  tearDown(() async {
+    calls.configure(false, false);
+    await prefs.close();
+  });
 
   Widget app({bool group = false, ChatRef target = chat}) => ProviderScope(
     overrides: [
+      prefsDatabaseProvider.overrideWithValue(prefs),
       accountSessionProvider.overrideWith(
         (ref, id) => id == 'a' ? session : null,
       ),
@@ -96,21 +108,22 @@ void main() {
   });
 
   testWidgets(
-    'disabled or blocked hides entry points and keeps history read-only',
+    'disabled calls can be enabled from the entry and blocked hides it',
     (tester) async {
       await tester.pumpWidget(app());
-      expect(find.byType(Chip), findsOneWidget);
-      expect(find.byType(IconButton), findsNothing);
-      calls.configure(true, false);
-      await tester.pumpAndSettle();
       expect(find.byType(ActionChip), findsOneWidget);
+      expect(find.byType(IconButton), findsOneWidget);
       await tester.tap(find.byType(ActionChip));
       await tester.pumpAndSettle();
-      expect(session.calls.starts, isEmpty);
+      expect(calls.enabled, isTrue);
       expect(find.byIcon(Icons.videocam), findsNothing);
       await tester.tap(find.text('Voice call').last);
       await tester.pumpAndSettle();
       expect(session.calls.starts, [('room', false)]);
+      expect((await prefs.callPolicy()).$1, isTrue);
+      await tester.tap(find.byType(IconButton));
+      await tester.pumpAndSettle();
+      expect(session.calls.starts, [('room', false), ('room', false)]);
       session.calls.allowed = false;
       calls.refreshEntries();
       await tester.pumpAndSettle();
@@ -161,4 +174,22 @@ void main() {
       expect(find.byIcon(Icons.groups_outlined), findsNWidgets(2));
     },
   );
+
+  testWidgets('call history chips keep vertical spacing between rows', (
+    tester,
+  ) async {
+    calls.configure(true, false);
+    await tester.pumpWidget(app());
+    expect(
+      find.descendant(
+        of: find.byType(CallHistoryTile),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Padding &&
+              widget.padding == const EdgeInsets.symmetric(vertical: 4),
+        ),
+      ),
+      findsOneWidget,
+    );
+  });
 }

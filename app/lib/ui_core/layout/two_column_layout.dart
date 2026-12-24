@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 /// Tonal background for navigation and list panes.
 Color listTrayColorOf(BuildContext context) =>
-    Theme.of(context).colorScheme.surfaceContainerLow;
+    Theme.of(context).colorScheme.surfaceContainer;
 
 /// Resizable master and detail panes for desktop workspaces.
 ///

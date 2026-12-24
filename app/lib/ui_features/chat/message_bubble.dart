@@ -9,6 +9,7 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
+import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
@@ -384,17 +385,16 @@ class MessageBubble extends StatelessWidget {
     final checkbox = selectionMode
         ? Padding(
             padding: const EdgeInsets.only(right: 8, bottom: 2),
-            child: AnimatedSwitcher(
+            child: PageTransitionSwitcher(
               duration: motionDuration(context, kMotionFast),
-              switchInCurve: kMotionEnter,
-              switchOutCurve: kMotionExit,
-              transitionBuilder: (child, animation) => FadeTransition(
-                opacity: animation,
-                child: ScaleTransition(
-                  scale: Tween<double>(begin: 0.7, end: 1).animate(animation),
-                  child: child,
-                ),
-              ),
+              layoutBuilder: pageTransitionLayout(alignment: Alignment.center),
+              transitionBuilder: (child, primary, secondary) =>
+                  FadeThroughTransition(
+                    animation: primary,
+                    secondaryAnimation: secondary,
+                    fillColor: Colors.transparent,
+                    child: child,
+                  ),
               child: Icon(
                 selected ? Icons.check_circle : Icons.circle_outlined,
                 key: ValueKey(selected),
@@ -1020,17 +1020,18 @@ class ReactionChip extends StatelessWidget {
               Text(reaction.emoji, style: emojiTextStyle(fontSize: 14)),
               if (reaction.count > 1) ...[
                 const SizedBox(width: 4),
-                AnimatedSwitcher(
+                PageTransitionSwitcher(
                   duration: duration,
-                  switchInCurve: kMotionExpressive,
-                  switchOutCurve: kMotionExit,
-                  transitionBuilder: (child, animation) => ScaleTransition(
-                    scale: Tween<double>(
-                      begin: 0.72,
-                      end: 1,
-                    ).animate(animation),
-                    child: FadeTransition(opacity: animation, child: child),
+                  layoutBuilder: pageTransitionLayout(
+                    alignment: Alignment.center,
                   ),
+                  transitionBuilder: (child, primary, secondary) =>
+                      FadeThroughTransition(
+                        animation: primary,
+                        secondaryAnimation: secondary,
+                        fillColor: Colors.transparent,
+                        child: child,
+                      ),
                   child: Text(
                     '${reaction.count}',
                     key: ValueKey(reaction.count),
@@ -1123,17 +1124,16 @@ class _MetaRow extends StatelessWidget {
         ),
         if (ticks != null) ...[
           const SizedBox(width: 3),
-          AnimatedSwitcher(
+          PageTransitionSwitcher(
             duration: motionDuration(context, kMotionFast),
-            switchInCurve: kMotionEnter,
-            switchOutCurve: kMotionExit,
-            transitionBuilder: (child, animation) => FadeTransition(
-              opacity: animation,
-              child: ScaleTransition(
-                scale: Tween<double>(begin: 0.7, end: 1).animate(animation),
-                child: child,
-              ),
-            ),
+            layoutBuilder: pageTransitionLayout(alignment: Alignment.center),
+            transitionBuilder: (child, primary, secondary) =>
+                FadeThroughTransition(
+                  animation: primary,
+                  secondaryAnimation: secondary,
+                  fillColor: Colors.transparent,
+                  child: child,
+                ),
             child: Icon(
               ticks,
               key: ValueKey(ticks),

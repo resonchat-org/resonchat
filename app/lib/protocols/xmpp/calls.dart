@@ -57,7 +57,48 @@ String jingleTermination(CallEndReason? reason, {required bool connected}) =>
       _ => 'failed-application',
     };
 
-/// Handles voice invitations and Jingle signaling for XMPP direct chats.
+/// Returns the media proposed by a JMI proposal or Jingle session-initiate.
+///
+/// Only direct audio and optional video sessions are accepted. Unknown media,
+/// duplicate content names or a video-only offer are rejected before the call
+/// is claimed or the user is rung.
+Set<String>? jingleMediaSet(XMLNode node) {
+  final jingle = node.tag == 'jingle';
+  final descriptions = <String>[];
+  if (jingle) {
+    final contents = node.findTags('content');
+    if (contents.isEmpty) return null;
+    final names = <String>{};
+    for (final content in contents) {
+      final name = content.attributes['name'];
+      if (name is! String || name.isEmpty || !names.add(name)) return null;
+      final list = content.findTags('description', xmlns: rtpNs);
+      if (list.length != 1) return null;
+      final media = list.single.attributes['media'];
+      if (media is! String) return null;
+      descriptions.add(media);
+    }
+  } else {
+    final list = node.findTags('description', xmlns: rtpNs);
+    if (list.isEmpty) return null;
+    for (final desc in list) {
+      final media = desc.attributes['media'];
+      if (media is! String) return null;
+      descriptions.add(media);
+    }
+  }
+  final result = <String>{};
+  for (final media in descriptions) {
+    if (media != 'audio' && media != 'video') return null;
+    if (!result.add(media)) return null;
+  }
+  // Every session carries the microphone stream; video is additive.
+  if (!result.contains('audio')) return null;
+  return result;
+}
+
+/// Handles voice and video invitations and Jingle signaling for XMPP direct
+/// chats.
 class XmppCalls extends AccountCalls {
   XmppCalls(this.session) : super(session.account) {
     session.xmpp.callsEnabled = () => calls.enabled && !disposed;
@@ -65,6 +106,8 @@ class XmppCalls extends AccountCalls {
     calls.policy.addListener(_refresh);
   }
   final XmppSession session;
+  @override
+  bool get supportsVideo => true;
   bool get active {
     final current = calls.current;
     return current is _XmppCall && current.live && current.service == this;
@@ -86,8 +129,11 @@ class XmppCalls extends AccountCalls {
 
   @override
   bool canCall(String conversationId) =>
+      calls.enabled && canCallWhenEnabled(conversationId);
+
+  @override
+  bool canCallWhenEnabled(String conversationId) =>
       !disposed &&
-      calls.enabled &&
       conversationId.contains('@') &&
       !conversationId.contains('/') &&
       session.status == status.ConnectionStatus.connected &&
@@ -100,14 +146,14 @@ class XmppCalls extends AccountCalls {
     String conversationId, {
     bool video = false,
   }) async {
-    if (video) throw UnsupportedError('XMPP audio only');
     if (!canCall(conversationId)) throw StateError('Unavailable');
     final random = Random.secure();
     final id = List.generate(
       16,
       (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
     ).join();
-    final call = _XmppCall(this, conversationId, id, false);
+    var videoCall = video;
+    final call = _XmppCall(this, conversationId, id, false)..video = videoCall;
     if (!claim(call)) throw StateError('Busy');
     await call.guarded(() async {
       final xmpp = session.xmpp;
@@ -131,9 +177,23 @@ class XmppCalls extends AccountCalls {
           }),
         );
         call.check();
-        final index = features.indexWhere(
-          (set) => set.containsAll({jingleNs, iceNs, dtlsNs, rtpAudioNs}),
-        );
+        final audio = {jingleNs, iceNs, dtlsNs, rtpAudioNs};
+        var index = videoCall
+            ? features.indexWhere(
+                (set) => set.containsAll({...audio, rtpVideoNs}),
+              )
+            : features.indexWhere((set) => set.containsAll(audio));
+        if (index < 0 && videoCall) {
+          // A contact may only advertise audio on its current resource.
+          final audioIndex = features.indexWhere(
+            (set) => set.containsAll(audio),
+          );
+          if (audioIndex >= 0) {
+            videoCall = false;
+            call.video = false;
+            index = audioIndex;
+          }
+        }
         if (index >= 0 &&
             features.every((set) => set.isNotEmpty && !set.contains(jmiNs))) {
           call.target = resources[index];
@@ -142,7 +202,12 @@ class XmppCalls extends AccountCalls {
           return;
         }
       }
-      await call.jingle.message(conversationId, id, 'propose');
+      await call.jingle.message(
+        conversationId,
+        id,
+        'propose',
+        media: call.video ? const ['audio', 'video'] : const ['audio'],
+      );
     });
     return call;
   }
@@ -171,15 +236,9 @@ class XmppCalls extends AccountCalls {
     final initiate = iq && action == 'session-initiate';
     if (initiate || (!iq && action == 'propose')) {
       if (node.firstTag('muji') != null) return false;
-      final content = iq ? node.findTags('content') : [node];
-      if (content.length != 1 ||
-          content.single.findTags('description').length != 1 ||
-          content.single
-                  .firstTag('description', xmlns: rtpNs)
-                  ?.attributes['media'] !=
-              'audio') {
-        return false;
-      }
+      final media = jingleMediaSet(node);
+      if (media == null) return false;
+      final video = media.contains('video');
       if (initiate &&
           current is _XmppCall &&
           current.service == this &&
@@ -187,7 +246,8 @@ class XmppCalls extends AccountCalls {
           current.incoming &&
           current.target == from &&
           current.state == CallState.connecting &&
-          current.offer == null) {
+          current.offer == null &&
+          current.video == video) {
         current.offer = node;
         unawaited(current.guarded(current.respond));
         return true;
@@ -225,7 +285,9 @@ class XmppCalls extends AccountCalls {
         await current.end(CallEndReason.elsewhere);
         if (generation != calls.generation || !canCall(bare)) return false;
       }
-      final call = _XmppCall(this, bare, id, true)..target = from;
+      final call = _XmppCall(this, bare, id, true)
+        ..video = video
+        ..target = from;
       if (!claim(call)) {
         if (!iq) {
           unawaited(
@@ -332,7 +394,7 @@ class XmppCalls extends AccountCalls {
   }
 }
 
-class _XmppCall extends WebRtcCall {
+class _XmppCall extends WebRtcCall implements VideoCallStreams {
   _XmppCall(this.service, String peer, String id, bool incoming)
     : super(service.account, peer, peer, id, incoming);
   final XmppCalls service;
@@ -342,11 +404,19 @@ class _XmppCall extends WebRtcCall {
   String? target;
   XMLNode? offer;
   rtc.RTCPeerConnection? pc;
-  final _local = <String>[];
+  final _local = <({String? mid, String line})>[];
   final _remote = <rtc.RTCIceCandidate>[];
   bool _ready = false;
-  XMLNode? _content;
+  var _contents = <XMLNode>[];
   int? device;
+  @override
+  rtc.MediaStream? get localVideoStream => media.localVideoStream;
+  @override
+  rtc.MediaStream? get remoteVideoStream => media.remoteVideoStream;
+  @override
+  bool get hasLocalVideo => media.hasLocalVideo;
+  @override
+  bool get hasRemoteVideo => media.hasRemoteVideo;
   @override
   int? get boundOmemoDevice => connectedAt == null ? null : device;
 
@@ -430,27 +500,35 @@ class _XmppCall extends WebRtcCall {
     bool offer,
   ) async {
     check();
-    _content = null;
+    _contents = [];
     _relayCandidate = false;
     _local.clear();
     await pc!.setLocalDescription(sdp);
     check();
-    final content = JingleSdp.encode(sdp.sdp!).first;
+    final nodes = JingleSdp.encode(sdp.sdp!);
+    final contents = nodes.where((node) => node.tag == 'content').toList();
+    if (contents.isEmpty) throw const FormatException('Missing content');
     if (!offer) _ignoredOffer = null;
-    final transport = content.firstTag('transport')!;
     // Conversations treats a candidate-free transport-info as a restart offer.
     // The answer travels with the first trickled candidate.
     if (offer) {
-      await send('transport-info', [jingleTransportInfo(content)]);
+      await send('transport-info', [
+        for (final content in contents) jingleTransportInfo(content),
+      ]);
     }
-    _content = content;
-    for (final c in transport.findTags('candidate')) {
-      _local.add(JingleSdp.candidateLine(c));
+    _contents = contents;
+    for (final content in contents) {
+      final name = content.attributes['name'] as String;
+      final transport = content.firstTag('transport')!;
+      for (final c in transport.findTags('candidate')) {
+        _local.add((mid: name, line: JingleSdp.candidateLine(c)));
+      }
     }
-    for (final line in _local) {
-      unawaited(guarded(() => _trickle(line)));
-    }
+    final queued = List.of(_local);
     _local.clear();
+    for (final item in queued) {
+      unawaited(guarded(() => _trickle(item.mid, item.line)));
+    }
   }
 
   Future<void> send(String action, List<XMLNode> children) async {
@@ -499,10 +577,10 @@ class _XmppCall extends WebRtcCall {
       final line = c.candidate;
       if (!live || line == null || line.isEmpty) return;
       if (line.contains(' typ relay')) _relayCandidate = true;
-      if (_content == null) {
-        _local.add(line);
+      if (_contents.isEmpty) {
+        _local.add((mid: c.sdpMid, line: line));
       } else {
-        unawaited(guarded(() => _trickle(line)));
+        unawaited(guarded(() => _trickle(c.sdpMid, line)));
       }
     };
     connection.onIceGatheringState = (value) {
@@ -553,9 +631,9 @@ class _XmppCall extends WebRtcCall {
           break;
       }
     };
-    final stream = await media.microphone();
+    final stream = await media.microphone(video: video);
     check();
-    for (final track in stream.getAudioTracks()) {
+    for (final track in stream.getTracks()) {
       await connection.addTrack(track, stream);
     }
     check();
@@ -576,77 +654,103 @@ class _XmppCall extends WebRtcCall {
     check();
     await pc!.setLocalDescription(sdp);
     final nodes = JingleSdp.encode(sdp.sdp!);
+    final contents = nodes.where((node) => node.tag == 'content').toList();
+    if (contents.isEmpty) throw const FormatException('Missing content');
     if (action == 'session-accept') {
-      final localSetup = nodes.first
+      final localSetup = contents.first
           .firstTag('transport')!
           .firstTag('fingerprint')!
           .attributes['setup'];
       _remoteSetup = localSetup == 'active' ? 'passive' : 'active';
     }
     if (device != null) {
-      final fp = nodes.first.firstTag('transport')!.firstTag('fingerprint')!;
-      try {
-        final encrypted = await service.session.xmpp.moxxOmemo!.sealFingerprint(
-          peer,
-          device!,
-          fp.innerText(),
-        );
-        fp.attributes['xmlns'] = omemoDtlsNs;
-        fp.children = [encrypted];
-        fp.text = null;
-      } catch (_) {
-        throw CallEndReason.identity;
+      for (final content in contents) {
+        final fp = content.firstTag('transport')!.firstTag('fingerprint')!;
+        try {
+          final encrypted = await service.session.xmpp.moxxOmemo!
+              .sealFingerprint(peer, device!, fp.innerText());
+          fp.attributes['xmlns'] = omemoDtlsNs;
+          fp.children = [encrypted];
+          fp.text = null;
+        } catch (_) {
+          throw CallEndReason.identity;
+        }
+        check();
       }
     }
     await send(action, nodes);
-    _content = nodes.first;
-    for (final line in _local) {
-      unawaited(guarded(() => _trickle(line)));
-    }
+    _contents = contents;
+    final queued = List.of(_local);
     _local.clear();
+    for (final item in queued) {
+      unawaited(guarded(() => _trickle(item.mid, item.line)));
+    }
   }
 
-  Future<void> _trickle(String line) async {
+  XMLNode _contentFor(String? mid) {
+    if (_contents.isEmpty) throw StateError('Missing content');
+    if (mid == null) return _contents.first;
+    return _contents.firstWhere(
+      (content) => content.attributes['name'] == mid,
+      orElse: () => _contents.first,
+    );
+  }
+
+  Future<void> _trickle(String? mid, String line) async {
     await send('transport-info', [
-      jingleTransportInfo(_content!, candidates: [JingleSdp.candidate(line)]),
+      jingleTransportInfo(
+        _contentFor(mid),
+        candidates: [JingleSdp.candidate(line)],
+      ),
     ]);
   }
 
   Future<void> remote(XMLNode node, String type) async {
-    final fp = node
-        .findTags('content')
-        .single
+    final contents = node.findTags('content');
+    if (contents.isEmpty) throw const FormatException('Missing content');
+    var firstFp = contents.first
         .firstTag('transport', xmlns: iceNs)!
         .findTags('fingerprint')
         .single;
-    if (fp.attributes['xmlns'] == omemoDtlsNs) {
-      try {
-        final encrypted = fp.findTags('encrypted').single;
-        if (encrypted.attributes['xmlns'] != 'eu.siacs.conversations.axolotl') {
+    for (final content in contents) {
+      final fp = content
+          .firstTag('transport', xmlns: iceNs)!
+          .findTags('fingerprint')
+          .single;
+      if (fp.attributes['xmlns'] == omemoDtlsNs) {
+        try {
+          final encrypted = fp.findTags('encrypted').single;
+          if (encrypted.attributes['xmlns'] !=
+              'eu.siacs.conversations.axolotl') {
+            throw CallEndReason.identity;
+          }
+          final result = await service.session.xmpp.moxxOmemo!.openFingerprint(
+            peer,
+            encrypted,
+          );
+          if (device != null && result.device != device) {
+            throw CallEndReason.identity;
+          }
+          device = result.device;
+          fp.attributes['xmlns'] = dtlsNs;
+          fp.children = [];
+          fp.text = result.value;
+          check();
+        } catch (_) {
           throw CallEndReason.identity;
         }
-        final result = await service.session.xmpp.moxxOmemo!.openFingerprint(
-          peer,
-          encrypted,
-        );
-        if (device != null && result.device != device) {
-          throw CallEndReason.identity;
-        }
-        device = result.device;
-        fp.attributes['xmlns'] = dtlsNs;
-        fp.children = [];
-        fp.text = result.value;
-        check();
-      } catch (_) {
+      } else if (device != null) {
         throw CallEndReason.identity;
       }
-    } else if (device != null) {
-      throw CallEndReason.identity;
     }
+    firstFp = contents.first
+        .firstTag('transport', xmlns: iceNs)!
+        .findTags('fingerprint')
+        .single;
     final sdp = JingleSdp.decode(node);
     await pc!.setRemoteDescription(rtc.RTCSessionDescription(sdp, type));
     _remoteSdp = sdp;
-    _remoteSetup = fp.attributes['setup'] as String;
+    _remoteSetup = firstFp.attributes['setup'] as String;
     check();
     _ready = true;
     for (final c in _remote) {
@@ -656,19 +760,34 @@ class _XmppCall extends WebRtcCall {
   }
 
   Future<void> candidates(XMLNode node) async {
-    final content = node.findTags('content').single;
-    final transport = content.firstTag('transport', xmlns: iceNs)!;
+    final contents = node.findTags('content');
+    if (contents.isEmpty) return;
     final previous = _remoteSdp;
+    final first = contents.first;
+    final transport = first.firstTag('transport', xmlns: iceNs)!;
     final user = transport.attributes['ufrag'];
     if (previous != null &&
         user is String &&
         transport.attributes['pwd'] is String) {
-      if (!previous.contains('a=mid:${content.attributes["name"]}\r\n') ||
-          _retired.contains(user)) {
-        return;
+      var restart = false;
+      for (final content in contents) {
+        final name = content.attributes['name'];
+        final t = content.firstTag('transport', xmlns: iceNs);
+        final u = t?.attributes['ufrag'];
+        if (name is! String || u is! String) continue;
+        if (!previous.contains('a=mid:$name\r\na=sendrecv') &&
+            !previous.contains('a=mid:$name\r\n')) {
+          return;
+        }
+        final section = _sectionForMid(previous, name);
+        if (section != null &&
+            !section.any((line) => line == 'a=ice-ufrag:$u')) {
+          restart = true;
+        }
       }
-      if (!previous.contains('a=ice-ufrag:$user\r\n')) {
-        final local = _content
+      if (restart) {
+        if (_retired.contains(user)) return;
+        final local = _contents.firstOrNull
             ?.firstTag('transport')
             ?.firstTag('fingerprint')
             ?.attributes['setup'];
@@ -676,8 +795,12 @@ class _XmppCall extends WebRtcCall {
             ? (local == 'active' ? 'passive' : 'active')
             : _remoteSetup!;
         if (user == _ignoredOffer) return;
-        final collision =
-            _restarting && transport.findTags('candidate').isEmpty;
+        final noCandidates = contents.every(
+          (content) =>
+              content.firstTag('transport')?.findTags('candidate').isEmpty ??
+              true,
+        );
+        final collision = _restarting && noCandidates;
         if (collision) {
           // The Jingle initiator wins glare. Ignore subsequent trickle for the
           // losing offer; the responder rolls back before applying our offer.
@@ -693,17 +816,19 @@ class _XmppCall extends WebRtcCall {
         }
         final answer = _restarting;
         _recovery.negotiated();
-        final sdp = JingleSdp.restart(
+        final sdp = JingleSdp.restartAll(
           previous,
-          transport,
+          contents,
           setup: answer ? setup : 'actpass',
         );
         await pc!.setRemoteDescription(
           rtc.RTCSessionDescription(sdp, answer ? 'answer' : 'offer'),
         );
         check();
-        _retired.add(
-          RegExp(r'a=ice-ufrag:([^\r\n]+)').firstMatch(previous)![1]!,
+        _retired.addAll(
+          RegExp(r'a=ice-ufrag:([^\r\n]+)')
+              .allMatches(previous)
+              .map((m) => m.group(1)!),
         );
         _remoteSdp = sdp;
         _remoteSetup = setup;
@@ -711,19 +836,55 @@ class _XmppCall extends WebRtcCall {
         if (!answer) await _restartDescription(await pc!.createAnswer(), false);
       }
     }
-    for (final c in transport.findTags('candidate')) {
-      final candidate = rtc.RTCIceCandidate(
-        JingleSdp.candidateLine(c),
-        content.attributes['name'] as String,
-        0,
-      );
-      if (!_ready) {
-        if (_remote.length < 128) _remote.add(candidate);
-      } else {
-        check();
-        await pc!.addCandidate(candidate);
+    for (final content in contents) {
+      final name = content.attributes['name'];
+      if (name is! String) continue;
+      final t = content.firstTag('transport', xmlns: iceNs);
+      if (t == null) continue;
+      final index = _mediaIndex(_remoteSdp ?? '', name);
+      for (final c in t.findTags('candidate')) {
+        final candidate = rtc.RTCIceCandidate(
+          JingleSdp.candidateLine(c),
+          name,
+          index,
+        );
+        if (!_ready) {
+          if (_remote.length < 128) _remote.add(candidate);
+        } else {
+          check();
+          await pc!.addCandidate(candidate);
+        }
       }
     }
+  }
+
+  static List<String>? _sectionForMid(String sdp, String mid) {
+    final lines = sdp.split('\r\n');
+    var start = -1;
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].startsWith('m=')) start = i;
+      if (start >= 0 && lines[i] == 'a=mid:$mid') {
+        final section = <String>[];
+        for (var j = start; j < lines.length; j++) {
+          if (j > start && lines[j].startsWith('m=')) break;
+          section.add(lines[j]);
+        }
+        return section;
+      }
+    }
+    return null;
+  }
+
+  static int _mediaIndex(String sdp, String mid) {
+    var index = -1;
+    for (final line in sdp.split('\r\n')) {
+      if (line.startsWith('m=')) {
+        index++;
+      } else if (line == 'a=mid:$mid') {
+        return index < 0 ? 0 : index;
+      }
+    }
+    return 0;
   }
 
   @override

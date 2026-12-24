@@ -13,10 +13,10 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
+import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
@@ -27,6 +27,7 @@ import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/windows/context_menu.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
@@ -85,11 +86,9 @@ class ChatRow extends ConsumerWidget {
       conversationEncryptionProvider((chatKey, chat.canEncrypt)),
     );
     final preview = ref.watch(lastMessageProvider(chatKey));
-    final ongoing =
-        entry.account.protocol == ProtocolId.matrix &&
-        ref.watch(
-          callEntryProvider(entry.ref).select((value) => value?.active == true),
-        );
+    final ongoing = ref.watch(
+      callEntryProvider(entry.ref).select((value) => value?.active == true),
+    );
     final typing =
         ref.watch(contactTypingProvider(chatKey)).value ==
         TypingState.composing;
@@ -172,6 +171,7 @@ class ChatRow extends ConsumerWidget {
 
     final row = DialogCell(
       onTap: selectionMode ? (onToggleSelected ?? onOpen) : onOpen,
+      roundedSelection: true,
       onLongPress: selectionMode
           ? null
           : desktop
@@ -243,15 +243,18 @@ class ChatRow extends ConsumerWidget {
           Row(
             children: [
               Expanded(
-                child: AnimatedSwitcher(
+                child: PageTransitionSwitcher(
                   duration: motionDuration(context, kMotionFast),
-                  // Fade the old preview out completely before the new one
-                  // starts, rather than superimposing two strings.
-                  switchInCurve: kMotionSwapIn,
-                  switchOutCurve: kMotionSwapOut,
-                  layoutBuilder: switcherLayout(
+                  layoutBuilder: pageTransitionLayout(
                     alignment: AlignmentDirectional.centerStart,
                   ),
+                  transitionBuilder: (child, primary, secondary) =>
+                      FadeThroughTransition(
+                        animation: primary,
+                        secondaryAnimation: secondary,
+                        fillColor: Colors.transparent,
+                        child: child,
+                      ),
                   child: ColoredEmojiText(
                     typing ? l10n.typingIndicator : (preview.value ?? ''),
                     key: ValueKey(typing ? 'typing' : (preview.value ?? '')),
@@ -290,42 +293,22 @@ class ChatRow extends ConsumerWidget {
             onSelectionMenu?.call(event.globalPosition);
             return;
           }
-          final overlay =
-              Navigator.of(context).overlay!.context.findRenderObject()!
-                  as RenderBox;
-          final point = overlay.globalToLocal(event.globalPosition);
-          final index = await showMenu<int>(
-            context: context,
-            position: RelativeRect.fromSize(point & Size.zero, overlay.size),
-            items: [
+          final index = await showAppContextMenuAt<int>(
+            context,
+            globalPosition: event.globalPosition,
+            entries: [
               for (final (index, action) in actions.indexed)
-                PopupMenuItem(
+                AppMenuEntry<int>(
                   value: index,
-                  height: 40,
-                  child: Row(
-                    children: [
-                      Icon(action.icon, size: 18, color: action.color),
-                      const SizedBox(width: 12),
-                      Flexible(child: Text(action.label)),
-                    ],
-                  ),
+                  label: action.label,
+                  icon: action.icon,
                 ),
-              if (onSelect != null) ...const [PopupMenuDivider()],
               if (onSelect != null)
-                PopupMenuItem(
+                AppMenuEntry<int>(
                   value: actions.length,
-                  height: 40,
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.checklist,
-                        size: 18,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 12),
-                      Flexible(child: Text(l10n.select)),
-                    ],
-                  ),
+                  label: l10n.select,
+                  icon: Icons.checklist,
+                  dividerBefore: true,
                 ),
             ],
           );
@@ -554,16 +537,14 @@ class _UnreadIndicators extends StatelessWidget {
       ),
     );
 
-    return AnimatedSwitcher(
+    return PageTransitionSwitcher(
       duration: motionDuration(context, kMotionFast),
-      switchInCurve: kMotionEnter,
-      switchOutCurve: kMotionExit,
-      transitionBuilder: (child, animation) => FadeTransition(
-        opacity: animation,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.72, end: 1).animate(animation),
-          child: child,
-        ),
+      layoutBuilder: pageTransitionLayout(alignment: Alignment.center),
+      transitionBuilder: (child, primary, secondary) => FadeThroughTransition(
+        animation: primary,
+        secondaryAnimation: secondary,
+        fillColor: Colors.transparent,
+        child: child,
       ),
       child: !chat.hasUnread
           ? const SizedBox.shrink()

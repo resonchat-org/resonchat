@@ -23,22 +23,27 @@ enum AppLayout {
         _ => false,
       };
 
-  /// Keeps native desktop navigation at any width.
-  ///
-  /// On mobile and web, [width] selects a single or split workspace at
-  /// [mobileExpandedWidth] logical pixels.
+  /// Native desktop uses the desktop workspace while wide enough and falls
+  /// back to the compact mobile workspace when the window is narrowed below
+  /// [mobileExpandedWidth]. Mobile and web select a single or split workspace
+  /// at the same breakpoint.
   static AppLayout resolve(
     TargetPlatform platform, {
     required bool web,
     required double width,
   }) {
-    if (nativeDesktop(platform, web: web)) return desktop;
+    if (nativeDesktop(platform, web: web)) {
+      return width >= mobileExpandedWidth ? desktop : mobileCompact;
+    }
     return width >= mobileExpandedWidth ? mobileExpanded : mobileCompact;
   }
 
-  static AppLayout of(BuildContext context) => resolve(
-    defaultTargetPlatform,
-    web: kIsWeb,
-    width: MediaQuery.sizeOf(context).width,
-  );
+  static AppLayout of(BuildContext context) {
+    final view = View.maybeOf(context);
+    final media = MediaQuery.maybeSizeOf(context);
+    final width = view != null
+        ? view.physicalSize.width / view.devicePixelRatio
+        : media?.width ?? 0;
+    return resolve(defaultTargetPlatform, web: kIsWeb, width: width);
+  }
 }

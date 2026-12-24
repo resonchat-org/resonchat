@@ -83,8 +83,12 @@ class MatrixCalls extends AccountCalls {
           );
 
   @override
-  bool canCall(String conversationId) {
-    if (!calls.enabled || disposed) return false;
+  bool canCall(String conversationId) =>
+      calls.enabled && canCallWhenEnabled(conversationId);
+
+  @override
+  bool canCallWhenEnabled(String conversationId) {
+    if (disposed) return false;
     final room = session.room(conversationId);
     if (room == null ||
         room.membership != mx.Membership.join ||

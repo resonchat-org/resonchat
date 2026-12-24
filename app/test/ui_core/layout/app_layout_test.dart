@@ -20,24 +20,32 @@ void main() {
     });
   }
 
-  testWidgets('native desktop stays split even in a narrow portrait window', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(480, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) {
-            expect(AppLayout.of(context), AppLayout.desktop);
-            expect(AppLayout.of(context).split, isTrue);
-            return const SizedBox.shrink();
-          },
-        ),
-      ),
-    );
-  }, variant: TargetPlatformVariant.desktop());
+  testWidgets(
+    'native desktop switches to mobile layout below 840 and back to desktop',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      for (final (width, expected) in const [
+        (480.0, AppLayout.mobileCompact),
+        (839.99, AppLayout.mobileCompact),
+        (840.0, AppLayout.desktop),
+        (1200.0, AppLayout.desktop),
+      ]) {
+        tester.view.physicalSize = Size(width, 900);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) {
+                expect(AppLayout.of(context), expected);
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        );
+      }
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
 
   testWidgets('mobile switches by width irrespective of orientation', (
     tester,
