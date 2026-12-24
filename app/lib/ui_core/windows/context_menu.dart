@@ -3,14 +3,117 @@
 //
 // Shared Telegram Desktop / Nagram-style context menu surface.
 
+import 'dart:ui' show ImageFilter;
+
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 
 /// Standard Material fade-scale transition used by menus and anchored panels.
 const menuRevealDuration = Duration(milliseconds: 150);
+
+/// Platform-specific menu metrics: Nagram on mobile, Telegram Desktop on desktop.
+class AppMenuMetrics {
+  const AppMenuMetrics._({
+    required this.desktop,
+    required this.radius,
+    required this.cardPadding,
+    required this.rowMinHeight,
+    required this.rowPadding,
+    required this.iconSize,
+    required this.iconGap,
+    required this.fontSize,
+    required this.roundRows,
+    required this.reactionHeight,
+    required this.reactionSlot,
+    required this.reactionEmoji,
+    required this.reactionPadding,
+  });
+
+  static AppMenuMetrics of(BuildContext context) =>
+      AppLayout.of(context) == AppLayout.desktop
+      ? desktopMetrics
+      : mobileMetrics;
+
+  // Telegram Desktop `popupMenuWithIcons`: 8 px radius, 13 px text, 34 px rows.
+  static const desktopMetrics = AppMenuMetrics._(
+    desktop: true,
+    radius: 8,
+    cardPadding: EdgeInsets.symmetric(vertical: 5),
+    rowMinHeight: 34,
+    rowPadding: EdgeInsets.fromLTRB(15, 0, 17, 0),
+    iconSize: 24,
+    iconGap: 15,
+    fontSize: 13,
+    roundRows: false,
+    reactionHeight: 40,
+    reactionSlot: 32,
+    reactionEmoji: 24,
+    reactionPadding: 6,
+  );
+
+  // Nagram `ActionBarMenuSubItem`: 12 dp radius, 16 sp text, 48 dp rows.
+  static const mobileMetrics = AppMenuMetrics._(
+    desktop: false,
+    radius: 12,
+    cardPadding: EdgeInsets.all(8),
+    rowMinHeight: 48,
+    rowPadding: EdgeInsets.symmetric(horizontal: 18),
+    iconSize: 24,
+    iconGap: 19,
+    fontSize: 16,
+    roundRows: true,
+    reactionHeight: 48,
+    reactionSlot: 36,
+    reactionEmoji: 30,
+    reactionPadding: 8,
+  );
+
+  final bool desktop;
+  final double radius;
+  final EdgeInsets cardPadding;
+  final double rowMinHeight;
+  final EdgeInsets rowPadding;
+  final double iconSize;
+  final double iconGap;
+  final double fontSize;
+  final bool roundRows;
+  final double reactionHeight;
+  final double reactionSlot;
+  final double reactionEmoji;
+  final double reactionPadding;
+
+  TextStyle textStyle(BuildContext context) =>
+      (Theme.of(context).textTheme.bodyLarge ?? const TextStyle()).copyWith(
+        fontSize: fontSize,
+        fontWeight: FontWeight.w400,
+        height: desktop ? 1.25 : null,
+      );
+
+  /// Telegram Desktop measures `clamp(54 + text + 17, 156, 300)`;
+  /// Nagram keeps its 216 dp popup width.
+  double widthFor(BuildContext context, Iterable<String> labels) {
+    if (!desktop) return AppDimens.actionMenuWidth;
+    final style = textStyle(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    var widest = 0.0;
+    for (final label in labels) {
+      final painter = TextPainter(
+        text: TextSpan(text: label, style: style),
+        textScaler: scaler,
+        textDirection: direction,
+        maxLines: 1,
+      )..layout();
+      if (painter.width > widest) widest = painter.width;
+      painter.dispose();
+    }
+    return (widest + 54 + 17).clamp(156.0, 300.0);
+  }
+}
 
 class AppMenuEntry<T> {
   const AppMenuEntry({
@@ -28,48 +131,79 @@ class AppMenuEntry<T> {
   final bool dividerBefore;
 }
 
-/// Nagram-style tonal menu card: 12 dp corners, 8 dp inner inset, shadow only.
+/// Frosted tonal menu card: Nagram's glass on mobile, Telegram Desktop's
+/// 8 px card on desktop. Both are blurred and translucent over the chat.
 class AppMenuCard extends StatelessWidget {
-  const AppMenuCard({
-    super.key,
-    required this.child,
-    this.width,
-    this.padding = const EdgeInsets.all(8),
-  });
+  const AppMenuCard({super.key, required this.child, this.width, this.padding});
 
   final Widget child;
   final double? width;
-  final EdgeInsetsGeometry padding;
+  final EdgeInsetsGeometry? padding;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final metrics = AppMenuMetrics.of(context);
     return Material(
-      elevation: 8,
-      color: scheme.surfaceContainerHigh,
+      elevation: metrics.desktop ? 6 : 8,
+      color: Colors.transparent,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppDimens.menuRadius),
+        borderRadius: BorderRadius.circular(metrics.radius),
+        side: metrics.desktop
+            ? BorderSide.none
+            : BorderSide(
+                color: scheme.surfaceBright.withValues(
+                  alpha: dark ? 0.16 : 0.42,
+                ),
+                width: 0.7,
+              ),
       ),
-      child: SizedBox(
-        width: width,
-        child: Padding(padding: padding, child: child),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: ColoredBox(
+          color: scheme.surfaceContainerHigh.withValues(
+            alpha: dark ? 0.85 : 0.825,
+          ),
+          child: SizedBox(
+            width: width,
+            child: Padding(
+              padding: padding ?? metrics.cardPadding,
+              child: child,
+            ),
+          ),
+        ),
       ),
     );
   }
 }
 
-/// Nagram separates menu groups with an 8 dp tonal band rather than a hairline.
+/// Nagram separates groups with an 8 dp band; Telegram Desktop uses a 1 px line.
 class AppMenuDivider extends StatelessWidget {
   const AppMenuDivider({super.key});
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 8,
-    child: ColoredBox(
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final metrics = AppMenuMetrics.of(context);
+    if (metrics.desktop) {
+      return SizedBox(
+        height: 11,
+        child: Center(
+          child: Container(
+            height: 1,
+            color: scheme.outlineVariant.withValues(alpha: 0.7),
+          ),
+        ),
+      );
+    }
+    return SizedBox(
+      height: 8,
+      child: ColoredBox(color: scheme.surfaceContainerHighest),
+    );
+  }
 }
 
 class AppMenuRow<T> extends StatelessWidget {
@@ -88,17 +222,51 @@ class AppMenuRow<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final scheme = Theme.of(context).colorScheme;
+    final metrics = AppMenuMetrics.of(context);
     final color = entry.danger ? scheme.error : scheme.onSurface;
     final iconColor = entry.danger ? scheme.error : scheme.onSurfaceVariant;
-    final radius = BorderRadius.vertical(
-      top: Radius.circular(first ? AppDimens.menuRadius : 0),
-      bottom: Radius.circular(last ? AppDimens.menuRadius : 0),
-    );
+    final radius = !metrics.roundRows
+        ? BorderRadius.zero
+        : BorderRadius.vertical(
+            top: Radius.circular(first ? metrics.radius : 0),
+            bottom: Radius.circular(last ? metrics.radius : 0),
+          );
     final selector = entry.danger
         ? scheme.error.withValues(alpha: 0.12)
         : scheme.onSurface.withValues(alpha: 0.10);
+    final icon = SizedBox(
+      width: metrics.iconSize,
+      height: metrics.iconSize,
+      child: entry.icon == null
+          ? null
+          : Icon(entry.icon, size: metrics.iconSize, color: iconColor),
+    );
+    final label = Expanded(
+      child: Text(
+        entry.label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: metrics.textStyle(context).copyWith(color: color),
+      ),
+    );
+    final content = metrics.desktop
+        ? Padding(
+            padding: metrics.rowPadding,
+            child: Row(children: [icon, const SizedBox(width: 15), label]),
+          )
+        : Padding(
+            padding: metrics.rowPadding,
+            child: Row(
+              children: [
+                if (entry.icon != null) ...[
+                  icon,
+                  SizedBox(width: metrics.iconGap),
+                ],
+                label,
+              ],
+            ),
+          );
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -108,31 +276,13 @@ class AppMenuRow<T> extends StatelessWidget {
         highlightColor: selector,
         onTap: onSelected == null ? null : () => onSelected!(entry.value),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: AppDimens.actionMenuRowHeight,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            child: Row(
-              children: [
-                if (entry.icon != null) ...[
-                  Icon(entry.icon, size: 24, color: iconColor),
-                  const SizedBox(width: 19),
-                ],
-                Expanded(
-                  child: Text(
-                    entry.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      color: color,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          constraints: BoxConstraints(minHeight: metrics.rowMinHeight),
+          child: metrics.desktop
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: content,
+                )
+              : content,
         ),
       ),
     );
@@ -172,10 +322,14 @@ Future<T?> showAppContextMenu<T>(
   BuildContext context, {
   required Rect anchor,
   required List<AppMenuEntry<T>> entries,
-  double width = AppDimens.actionMenuWidth,
+  double? width,
   String? semanticLabel,
 }) {
   if (entries.isEmpty) return Future<T?>.value();
+  final menuWidth =
+      width ??
+      AppMenuMetrics.of(context)
+          .widthFor(context, entries.map((entry) => entry.label));
   final themes = InheritedTheme.capture(
     from: context,
     to: Navigator.of(context).context,
@@ -199,7 +353,7 @@ Future<T?> showAppContextMenu<T>(
           card: false,
           gap: 6,
           child: AppMenuCard(
-            width: width,
+            width: menuWidth,
             child: SingleChildScrollView(
               primary: false,
               child: AppMenuList<T>(
@@ -219,7 +373,7 @@ Future<T?> showAppContextMenuAt<T>(
   BuildContext context, {
   required Offset globalPosition,
   required List<AppMenuEntry<T>> entries,
-  double width = AppDimens.actionMenuWidth,
+  double? width,
   String? semanticLabel,
 }) {
   final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;

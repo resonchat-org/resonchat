@@ -9,6 +9,7 @@
 
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -714,7 +715,12 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
         child: Center(
           child: FittedBox(
             fit: BoxFit.scaleDown,
-            child: Text(emoji, style: emojiTextStyle(fontSize: 30)),
+            child: Text(
+              emoji,
+              style: emojiTextStyle(
+                fontSize: AppMenuMetrics.of(context).reactionEmoji,
+              ),
+            ),
           ),
         ),
       ),
@@ -723,61 +729,89 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
 
   Widget _reactionBar(BuildContext context, AppLocalizations l10n) {
     final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final metrics = AppMenuMetrics.of(context);
+    final slot = metrics.reactionSlot;
+    final circle = slot - 2;
     return Material(
       elevation: 6,
-      color: scheme.surfaceContainerHigh,
+      color: Colors.transparent,
       clipBehavior: Clip.antiAlias,
-      shape: const StadiumBorder(),
-      child: SizedBox(
-        height: 48,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final (index, emoji) in _quick.indexed) ...[
-                if (index > 0) const SizedBox(width: 2),
-                SizedBox(
-                  width: 36,
-                  height: 48,
-                  child: Center(
-                    child: SizedBox.square(
-                      dimension: 34,
-                      child: _emojiTap(emoji, fromMore: false),
-                    ),
-                  ),
+      shape: StadiumBorder(
+        side: metrics.desktop
+            ? BorderSide.none
+            : BorderSide(
+                color: scheme.surfaceBright.withValues(
+                  alpha: dark ? 0.16 : 0.42,
                 ),
-              ],
-              if (_quick.isNotEmpty) const SizedBox(width: 2),
-              SizedBox(
-                width: 36,
-                height: 48,
-                child: Center(
-                  child: SizedBox.square(
-                    dimension: 34,
-                    child: Tooltip(
-                      message: l10n.react,
-                      child: Material(
-                        color: Colors.transparent,
-                        shape: const CircleBorder(),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          hoverColor: scheme.onSurface.withValues(alpha: 0.10),
-                          splashColor: scheme.onSurface.withValues(alpha: 0.12),
-                          onTap: () => setState(() => _moreReactions = true),
-                          child: Icon(
-                            Icons.keyboard_arrow_down,
-                            size: 24,
-                            color: scheme.onSurfaceVariant,
+                width: 0.7,
+              ),
+      ),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: ColoredBox(
+          color: scheme.surfaceContainerHigh.withValues(
+            alpha: dark ? 0.85 : 0.825,
+          ),
+          child: SizedBox(
+            height: metrics.reactionHeight,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: metrics.reactionPadding,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final (index, emoji) in _quick.indexed) ...[
+                    if (index > 0) const SizedBox(width: 2),
+                    SizedBox(
+                      width: slot,
+                      height: metrics.reactionHeight,
+                      child: Center(
+                        child: SizedBox.square(
+                          dimension: circle.toDouble(),
+                          child: _emojiTap(emoji, fromMore: false),
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (_quick.isNotEmpty) const SizedBox(width: 2),
+                  SizedBox(
+                    width: slot,
+                    height: metrics.reactionHeight,
+                    child: Center(
+                      child: SizedBox.square(
+                        dimension: circle.toDouble(),
+                        child: Tooltip(
+                          message: l10n.react,
+                          child: Material(
+                            color: Colors.transparent,
+                            shape: const CircleBorder(),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              hoverColor: scheme.onSurface.withValues(
+                                alpha: 0.10,
+                              ),
+                              splashColor: scheme.onSurface.withValues(
+                                alpha: 0.12,
+                              ),
+                              onTap: () =>
+                                  setState(() => _moreReactions = true),
+                              child: Icon(
+                                Icons.keyboard_arrow_down,
+                                size: metrics.desktop ? 20 : 24,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -823,7 +857,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
             label: item.label,
             icon: item.icon,
             danger: item.danger,
-            dividerBefore: i == 0 && g > 0,
+            dividerBefore: false,
           ),
         );
       }
@@ -840,6 +874,11 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
   Widget _menuSurface(BuildContext context) {
     final l = context.l10n;
     final duration = motionDuration(context, kMotionBase);
+    final metrics = AppMenuMetrics.of(context);
+    final actionWidth = metrics.widthFor(
+      context,
+      _itemGroups(l).expand((group) => group).map((item) => item.label),
+    );
     final content = _moreReactions
         ? KeyedSubtree(
             key: const ValueKey('picker-mode'),
@@ -863,7 +902,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
                   fit: FlexFit.loose,
                   child: AppMenuCard(
                     key: const ValueKey('message-actions'),
-                    width: AppDimens.actionMenuWidth,
+                    width: actionWidth,
                     child: _actionCard(context),
                   ),
                 ),
@@ -892,20 +931,26 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
   Widget build(BuildContext context) {
     final desktop = AppLayout.of(context) == AppLayout.desktop;
     final scheme = Theme.of(context).colorScheme;
+    final metrics = AppMenuMetrics.of(context);
     return Stack(
       fit: StackFit.expand,
       children: [
+        if (!desktop)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ColoredBox(color: scheme.scrim.withValues(alpha: 0.32)),
+            ),
+          ),
         _MenuBarrier(
           hole: widget.anchor.inflate(28),
           onDismiss: () => _pick(null),
-          scrim: desktop ? null : scheme.scrim.withValues(alpha: 0.32),
         ),
         AnchoredPanel(
           anchor: widget.anchor,
           animation: _entrance,
           showTip: false,
           card: false,
-          gap: 8,
+          gap: metrics.desktop ? 9 : 8,
           child: _menuSurface(context),
         ),
       ],
@@ -915,32 +960,29 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
 
 /// Full-screen tap target with a hole over the bubble.
 class _MenuBarrier extends LeafRenderObjectWidget {
-  const _MenuBarrier({required this.hole, required this.onDismiss, this.scrim});
+  const _MenuBarrier({required this.hole, required this.onDismiss});
 
   final Rect hole;
   final VoidCallback onDismiss;
-  final Color? scrim;
 
   @override
   RenderObject createRenderObject(BuildContext context) {
-    return _MenuBarrierBox(hole: hole, onDismiss: onDismiss, scrim: scrim);
+    return _MenuBarrierBox(hole: hole, onDismiss: onDismiss);
   }
 
   @override
   void updateRenderObject(BuildContext context, _MenuBarrierBox renderObject) {
     renderObject
       ..hole = hole
-      ..onDismiss = onDismiss
-      ..scrim = scrim;
+      ..onDismiss = onDismiss;
   }
 }
 
 class _MenuBarrierBox extends RenderBox {
-  _MenuBarrierBox({required this._hole, required this._onDismiss, this._scrim});
+  _MenuBarrierBox({required this._hole, required this._onDismiss});
 
   Rect _hole;
   VoidCallback _onDismiss;
-  Color? _scrim;
 
   set hole(Rect value) {
     if (_hole == value) return;
@@ -949,12 +991,6 @@ class _MenuBarrierBox extends RenderBox {
   }
 
   set onDismiss(VoidCallback value) => _onDismiss = value;
-
-  set scrim(Color? value) {
-    if (_scrim == value) return;
-    _scrim = value;
-    markNeedsPaint();
-  }
 
   @override
   bool get sizedByParent => true;
@@ -972,13 +1008,6 @@ class _MenuBarrierBox extends RenderBox {
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
     if (event is PointerDownEvent) _onDismiss();
-  }
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    final scrim = _scrim;
-    if (scrim == null) return;
-    context.canvas.drawRect(offset & size, Paint()..color = scrim);
   }
 }
 
