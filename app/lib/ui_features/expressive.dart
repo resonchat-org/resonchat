@@ -35,14 +35,12 @@ class ExpressiveScaffold extends StatelessWidget {
     required this.body,
     this.actions,
     this.leading,
-    this.floatingActionButton,
   });
 
   final String title;
   final Widget body;
   final List<Widget>? actions;
   final Widget? leading;
-  final Widget? floatingActionButton;
 
   @override
   Widget build(BuildContext context) {
@@ -50,7 +48,6 @@ class ExpressiveScaffold extends StatelessWidget {
     final inWindow = DesktopWindows.isTaskRoot(context);
     return Scaffold(
       backgroundColor: scheme.surface,
-      floatingActionButton: floatingActionButton,
       body: ExpressiveBackdrop(
         child: Column(
           children: [

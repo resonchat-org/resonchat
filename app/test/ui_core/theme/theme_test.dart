@@ -123,10 +123,6 @@ void main() {
       sheet.borderRadius,
       const BorderRadius.vertical(top: Radius.circular(AppDimens.dialogRadius)),
     );
-    expect(
-      theme.floatingActionButtonTheme.shape,
-      isA<RoundedRectangleBorder>(),
-    );
     expect(theme.navigationBarTheme.indicatorColor, isNotNull);
   });
 

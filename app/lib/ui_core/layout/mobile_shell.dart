@@ -1,7 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/layout/rail_frame.dart';
@@ -105,8 +105,9 @@ class _MobileColumnsState extends State<MobileColumns> {
                 ),
               ),
             );
-        return ColoredBox(
-          color: listTrayColorOf(context),
+        final scheme = Theme.of(context).colorScheme;
+        return Material(
+          color: scheme.surface,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -115,16 +116,20 @@ class _MobileColumnsState extends State<MobileColumns> {
                   'list',
                   showList,
                   listWidth,
-                  HeroMode(enabled: widget.detail == null, child: widget.list),
+                  ColoredBox(
+                    color: wide ? listTrayColorOf(context) : Colors.transparent,
+                    child: HeroMode(
+                      enabled: widget.detail == null,
+                      child: widget.list,
+                    ),
+                  ),
                 ),
-              if (wide) const SizedBox(width: kSplitPaneInset),
               if (showDetail || _expandedOnce)
                 pane(
                   'detail',
                   showDetail,
-                  wide ? width - listWidth - kSplitPaneInset : width,
+                  wide ? width - listWidth : width,
                   DetailPane(
-                    inset: wide,
                     child: widget.detail ?? const WorkspacePlaceholder.chat(),
                   ),
                 ),

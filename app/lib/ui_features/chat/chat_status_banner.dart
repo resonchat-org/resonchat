@@ -55,13 +55,12 @@ class _ChatPinnedStatusBannerState
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),
       child: Material(
-        elevation: 2,
-        shadowColor: Colors.black26,
-        borderRadius: BorderRadius.circular(12),
-        color: Theme.of(context).colorScheme.surfaceContainerHigh,
+        elevation: 0,
+        borderRadius: BorderRadius.circular(AppDimens.cardRadius),
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
         child: InkWell(
           onTap: widget.onTap,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppDimens.cardRadius),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             child: Row(

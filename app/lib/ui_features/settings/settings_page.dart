@@ -40,6 +40,7 @@ import 'package:resonchat/ui_features/archive/archive_page.dart';
 import 'package:resonchat/ui_features/calls/call_settings.dart';
 import 'package:resonchat/ui_features/chat/chat_preferences.dart';
 import 'package:resonchat/ui_features/chat/map_prefs.dart';
+import 'package:resonchat/ui_features/chats/swipe_action.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
 import 'package:resonchat/ui_features/expressive.dart';
@@ -503,6 +504,31 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   (_) => const ArchivePage(),
                 ),
               ),
+              Consumer(
+                builder: (context, ref, _) {
+                  final current =
+                      ref.watch(chatSwipeActionProvider).value ??
+                      ChatSwipeAction.archive;
+                  return ListTile(
+                    leading: const Icon(Icons.swipe_outlined),
+                    title: Text(l10n.swipeAction),
+                    subtitle: Text(_swipeActionLabel(l10n, current)),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      final chosen = await pickOption<ChatSwipeAction>(
+                        context,
+                        title: l10n.swipeAction,
+                        current: current,
+                        options: ChatSwipeAction.values,
+                        label: (action) => _swipeActionLabel(l10n, action),
+                      );
+                      if (chosen == null || chosen == current) return;
+                      await saveChatSwipeAction(chosen);
+                      ref.invalidate(chatSwipeActionProvider);
+                    },
+                  );
+                },
+              ),
 
               SwitchListTile(
                 secondary: const Icon(Icons.notifications_active_outlined),
@@ -756,6 +782,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     AutomaticMessageDeletion.oneYear => l10n.durationOneYear,
     AutomaticMessageDeletion.never => l10n.never,
   };
+
+  String _swipeActionLabel(AppLocalizations l10n, ChatSwipeAction action) =>
+      switch (action) {
+        ChatSwipeAction.archive => l10n.archive,
+        ChatSwipeAction.pin => l10n.pin,
+        ChatSwipeAction.read => l10n.markRead,
+        ChatSwipeAction.mute => l10n.mute,
+      };
 
   String _channelLabel(AppLocalizations l10n, ChannelDiscoveryMethod method) =>
       method == ChannelDiscoveryMethod.localServer

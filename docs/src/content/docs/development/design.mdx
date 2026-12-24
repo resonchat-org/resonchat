@@ -39,12 +39,25 @@ of adding more legacy token usage.
    `surface`, `surfaceContainerLowest` through `surfaceContainerHighest`,
    `surfaceTint` and Material elevation. Do not use gradients, glow blobs,
    blurred decorative panels or glassmorphism.
-3. **Color communicates state.** Primary, secondary, tertiary and error roles
+3. **Separate structure with background, not bubbles.** Functional regions
+   are continuous tonal bands: navigation rails/sidebars and split list panes
+   use a deeper container role, while the content canvas uses `surface`.
+   Sidebars, split panes, chat/contact lists and their rows are flat and
+   edge-to-edge. Never wrap a sidebar, list pane or each list row in a rounded
+   card or floating bubble. Use cards/bubbles only where a container serves
+   grouping or interaction for discrete content (dialogs, sheets, media,
+   grouped settings, the composer, message bubbles). Do not nest cards or
+   spread one card per line.
+4. **Minimize visual load.** Every border, shadow, container and tint is a
+   cost to the reader. Start with no container and add one only when it
+   clarifies grouping, ownership or interaction; remove decoration when
+   background contrast, spacing or typography already carries the hierarchy.
+5. **Color communicates state.** Primary, secondary, tertiary and error roles
    mark actions, selection and status. Color is not used as decoration.
-4. **Expressive shape and motion with restraint.** Use larger shapes,
+6. **Expressive shape and motion with restraint.** Use larger shapes,
    emphasized type and springy motion where they clarify hierarchy or
    feedback. Keep density, contrast and reading comfort for a chat client.
-5. **One system, tested in both modes.** Every shared change must be checked
+7. **One system, tested in both modes.** Every shared change must be checked
    in light and dark themes, at phone and desktop widths, and at the largest
    supported text scale.
 
@@ -56,9 +69,10 @@ Use Material color roles from `Theme.of(context).colorScheme`. Dynamic color
 
 | Purpose | Role |
 | --- | --- |
-| Page canvas | `surface` |
+| Content canvas / detail pane | `surface` |
+| Navigation rail, sidebar or split list pane | `surfaceContainerLow` / `surfaceContainer` |
 | Low-emphasis section or sheet | `surfaceContainerLow` |
-| Card or grouped panel | `surfaceContainer` / `surfaceContainerLow` |
+| Card for discrete grouped content | `surfaceContainerLow` / `surfaceContainer` / `surfaceBright` |
 | Raised block, menu or dialog | `surfaceContainerHigh` |
 | Inset mark, track or subtle field | `surfaceContainerHighest` |
 | Main action / selected emphasis | `primary` on `primary`, or `primaryContainer` on `onPrimaryContainer` |
@@ -71,6 +85,20 @@ Use Material color roles from `Theme.of(context).colorScheme`. Dynamic color
 
 Rules:
 
+- **Structural zones use tonal background, not cards.** Draw navigation
+  rails, sidebars, split panes and list/content panes with adjacent tonal
+  surface roles. The desktop/tablet rail + workspace shell uses the shared
+  inverse-rounded composition: a tonal outer shell behind the rail and a
+  rounded content panel whose left corners form the concave arc; no drop
+  shadow or card border. Lists inside the panel remain flat.
+- **Lists are flat.** Chat and contact rows sit directly on the pane surface
+  with full-bleed hover/selected states. Do not give rows their own rounded
+  background, per-row margins or card shadows. A list is one surface, not a
+  stack of bubbles.
+- **Cards must earn their place.** Use a card/bubble only for a discrete,
+  self-contained item or overlay where grouping, clipping or elevation serves
+  a task. Do not nest cards, do not give every section a container, and do
+  not mix bubbles with tonal bands merely to separate screens.
 - Use filled tonal surfaces for grouped content and cards; use outlines only
   where Material expects them, such as outlined buttons and form fields.
 - Selected items must have a clear non-color-only mark where the component
@@ -156,6 +184,20 @@ Material 3 Expressive spring physics:
 - Keep app bar actions limited and prioritized: place the primary action first,
   move secondary actions into an overflow menu, and keep selection/edit actions
   visible while that mode is active. Preserve search accessibility.
+- **Do not use FAB layouts.** Do not place `FloatingActionButton` on a page.
+  Put the primary page action in the app bar/header or as an inline tonal
+  button; secondary page actions belong in the overflow menu.
+- The FlClash-style floating mobile bottom navigation dock
+  (`ui_features/home/navigation_dock.dart`, pill with spring selection lens)
+  is a deliberate shared component; reuse it for mobile tabs instead of
+  replacing it with a plain bar.
+- Mobile chat follows Nagram's capsule/Monet presentation: tonal pill header,
+  pinned-message capsule, primary-tinted date capsule and comparable rounded
+  bubbles/composer; primary actions stay in the capsule header/overflow.
+- Mobile chat-list interaction follows Nagram: long-press enters multi-select
+  action mode (pin, mute, read, archive), swipe reveals one configured action,
+  and tapping the chat header opens conversation details. Resolve lists/nav
+  with tone; keep capsules for interaction surfaces where they clarify focus.
 - Dialogs are for short confirmations and single-value prompts. Multi-field
   forms use a full-screen page or a bottom sheet with the keyboard inset
   handled correctly. Every modal keeps its scrim and returns focus on close.
@@ -210,6 +252,8 @@ These are intentionally **not** part of ResonChat's Material 3 Expressive system
 - custom glyph/icon engines replacing Material icons;
 - separate `prism_ui`-style component libraries or per-screen design systems;
 - decorative gradients, glow blobs and ambient background effects;
+- floating bubble chrome: rounded sidebar/list-pane cards, per-row rounded
+  card lists, nested cards and `FloatingActionButton` page actions;
 - hard-coded hex colors, bare radii, raw font sizes or raw motion durations in
   feature views.
 

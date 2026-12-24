@@ -10,6 +10,7 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 import 'package:resonchat/ui_features/accounts/account_tile.dart';
@@ -65,10 +66,10 @@ class DesktopShell extends ConsumerWidget {
       child: IconButton(
         isSelected: selected == index,
         style: IconButton.styleFrom(
-          backgroundColor: selected == index ? colors.secondaryContainer : null,
+          backgroundColor: selected == index ? colors.surfaceBright : null,
           foregroundColor: selected == index
-              ? colors.onSecondaryContainer
-              : colors.onSurfaceVariant,
+              ? colors.primary
+              : colors.onPrimaryContainer.withValues(alpha: 0.86),
           shape: const StadiumBorder(),
         ),
         icon: CountBadge(count: count, child: Icon(icon, size: 21)),
@@ -76,63 +77,59 @@ class DesktopShell extends ConsumerWidget {
       ),
     );
     final unread = ref.watch(totalUnreadProvider);
-    final rail = Padding(
-      padding: const EdgeInsets.fromLTRB(8, 8, 0, 8),
-      child: Material(
-        color: colors.surfaceBright,
-        borderRadius: const BorderRadius.all(Radius.circular(24)),
-        clipBehavior: Clip.antiAlias,
-        child: SizedBox(
-          width: 64,
-          child: LayoutBuilder(
-            builder: (context, box) => SingleChildScrollView(
-              primary: false,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: box.maxHeight),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    final rail = SizedBox(
+      width: 64,
+      child: LayoutBuilder(
+        builder: (context, box) => SingleChildScrollView(
+          primary: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: box.maxHeight),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Column(
                   children: [
-                    Column(
-                      children: [
-                        const SizedBox(height: 8),
-                        _AccountMenu(actions),
-                        const SizedBox(height: 12),
-                        destination(
-                          0,
-                          Icons.chat_bubble_outline,
-                          l.tabChats,
-                          count: unread,
-                        ),
-                        destination(1, Icons.people_outline, l.contacts),
-                        if (spaces)
-                          destination(2, Icons.hub_outlined, l.matrixSpaces),
-                      ],
+                    const SizedBox(height: 8),
+                    _AccountMenu(actions),
+                    const SizedBox(height: 12),
+                    destination(
+                      0,
+                      Icons.chat_bubble_outline,
+                      l.tabChats,
+                      count: unread,
                     ),
-                    Column(
-                      children: [
-                        PendingRequestsButton(
-                          onPressed: () => actions()?.openPendingRequests(),
-                        ),
-                        RailTooltip(
-                          message: l.settings,
-                          child: IconButton(
-                            onPressed: () => actions()?.openSettings(),
-                            icon: const Icon(Icons.settings_outlined),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                    ),
+                    destination(1, Icons.people_outline, l.contacts),
+                    if (spaces)
+                      destination(2, Icons.hub_outlined, l.matrixSpaces),
                   ],
                 ),
-              ),
+                Column(
+                  children: [
+                    PendingRequestsButton(
+                      color: colors.onPrimaryContainer.withValues(alpha: 0.86),
+                      onPressed: () => actions()?.openPendingRequests(),
+                    ),
+                    RailTooltip(
+                      message: l.settings,
+                      child: IconButton(
+                        color: colors.onPrimaryContainer.withValues(
+                          alpha: 0.86,
+                        ),
+                        onPressed: () => actions()?.openSettings(),
+                        icon: const Icon(Icons.settings_outlined),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                ),
+              ],
             ),
           ),
         ),
       ),
     );
-    return ColoredBox(
-      color: colors.surface,
+    return Material(
+      color: colors.primaryContainer,
       child: CallbackShortcuts(
         bindings: blocked
             ? const {}
@@ -153,14 +150,25 @@ class DesktopShell extends ConsumerWidget {
               child: ExcludeFocus(excluding: blocked, child: rail),
             ),
             Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) => SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  primary: false,
-                  child: SizedBox(
-                    width: constraints.maxWidth.clamp(720.0, double.infinity),
-                    height: constraints.maxHeight,
-                    child: child,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
+                child: Material(
+                  color: colors.surface,
+                  borderRadius: BorderRadius.circular(AppDimens.cardRadius),
+                  clipBehavior: Clip.antiAlias,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      primary: false,
+                      child: SizedBox(
+                        width: constraints.maxWidth.clamp(
+                          720.0,
+                          double.infinity,
+                        ),
+                        height: constraints.maxHeight,
+                        child: child,
+                      ),
+                    ),
                   ),
                 ),
               ),

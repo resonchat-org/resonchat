@@ -20,7 +20,7 @@ import 'package:resonchat/ui_features/chat/glass_panel.dart';
 final _accent = AppThemeTokens.light().colorScheme.primary;
 
 /// The island's glass fill: the message panel, just short of opaque.
-final _glass = AppThemeTokens.light().colorScheme.surfaceBright;
+final _glass = AppThemeTokens.light().colorScheme.surfaceContainerLow;
 
 Widget wrap(Widget child) => ProviderScope(
   child: MaterialApp(
@@ -56,10 +56,6 @@ ChatInputBar bar({
   stickersOpen: stickersOpen,
   attachEnabled: attachEnabled,
 );
-
-/// The closest ancestor [Container] of [of] — the tile behind a glyph.
-Finder _containerAround(Finder of) =>
-    find.ancestor(of: of, matching: find.byType(Container)).first;
 
 void main() {
   testWidgets('desktop toolbar and multiline composer share send actions', (
@@ -160,7 +156,7 @@ void main() {
     // The mobile composer is a tonal Material surface, not a blurred glass
     // overlay.
     final card = tester.widget<GlassPanel>(find.byType(GlassPanel));
-    expect(card.radius, AppDimens.cardRadius);
+    expect(card.radius, 28);
     expect(card.fill, _glass);
     expect(
       find.descendant(
@@ -177,7 +173,7 @@ void main() {
     expect(tester.getSize(slot), const Size(44, 44));
   });
 
-  testWidgets('smiley is 29dp on a 42×38 tile, the paperclip a 24dp glyph', (
+  testWidgets('smiley is a bare 29dp glyph, the paperclip a 24dp glyph', (
     tester,
   ) async {
     await tester.pumpWidget(wrap(bar()));
@@ -187,20 +183,13 @@ void main() {
       tester.getSize(find.byIcon(Icons.emoji_emotions_outlined)),
       const Size(29, 29),
     );
-    // `createInsetRoundRectDrawable(key_listSelector, dp(19), dp(1), dp(3))`:
-    // the tile is 1dp off the sides and 3dp off the top and bottom.
-    final tile = _containerAround(find.byIcon(Icons.emoji_emotions_outlined));
-    expect(tester.getSize(tile), const Size(42, 38));
-    final decoration =
-        tester.widget<Container>(tile).decoration! as BoxDecoration;
+    // Nagram capsule: a bare glyph inside the tonal pill, no square tile.
     expect(
-      decoration.color,
-      AppThemeTokens.light().colorScheme.onSurface.withValues(alpha: 0.06),
-    );
-    expect(
-      decoration.borderRadius,
-      BorderRadius.circular(19),
-      reason: '19dp radius is what rounds the reference tile',
+      find.ancestor(
+        of: find.byIcon(Icons.emoji_emotions_outlined),
+        matching: find.byType(Container),
+      ),
+      findsNothing,
     );
 
     // `msg_input_attach2`.

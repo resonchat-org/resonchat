@@ -82,6 +82,30 @@ Read `docs/src/content/docs/development/design.mdx` for the full rules.
 - Read colors from `Theme.of(context).colorScheme` and semantic theme
   extensions; no hard-coded hex values in feature widgets. Use tonal surfaces
   and color roles to communicate hierarchy and state, never decoration.
+- **Minimize visual load; use bubbles with judgment.** Separate functional
+  regions (navigation rail/sidebar, list pane, content pane) with continuous
+  tonal background layers (`surface`, `surfaceContainerLow`, `surfaceContainer`
+  and related roles), not nested rounded cards. The desktop/tablet workspace
+  rail uses the shared inverse-rounded shell (tonal outer rail/shell + rounded
+  content panel so its left corners form the concave arc); chat/contact lists
+  and their rows stay flat and edge-to-edge, with full-width hover/selected
+  states. Never wrap each row in a rounded bubble card or add per-row
+  margins/shadows. Reserve cards/bubbles for discrete,
+  self-contained content or temporary surfaces (dialogs, sheets, media,
+  grouped settings, composer, message bubbles) where the container helps
+  grouping or interaction. Do not stack card inside card or turn every screen
+  into cards. Fewer containers, borders and shadows; hierarchy comes from
+  background contrast, spacing and typography.
+- **No FAB layouts.** Do not use `FloatingActionButton` for page actions. Put
+  primary actions in the app bar/header or as an inline tonal button; keep
+  secondary actions in the overflow menu.
+- Keep the FlClash-style floating mobile bottom navigation dock
+  (`app/lib/ui_features/home/navigation_dock.dart`); reuse it for mobile tabs
+  instead of replacing it with a flat bar.
+- Mobile chat follows Nagram's interaction model: capsule header/pinned/date/
+  composer surfaces, tap header to open the profile, chat-list long press enters
+  multi-select action mode, swipe reveals the configured single action, and the
+  page-down control returns to the previous reading position after jumps.
 - Use Material typography roles / shared text styles, not raw `fontSize` or
   `fontWeight` in screens. Support text scaling up to 130%.
 - Use shared shape tokens and Material rounded shapes; do not invent radii or

@@ -1,14 +1,18 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/l10n/l10n.dart';
+
 import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/state/pending.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
+import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/accounts/account_filter_overlay.dart';
 import 'package:resonchat/ui_features/expressive.dart';
-import 'package:resonchat/ui_features/home/shell_actions.dart';
 import 'package:resonchat/ui_features/list_search_field.dart';
 
 /// The chat and contact lists share the same toolbar and account filter.
@@ -26,12 +30,14 @@ class WorkspaceList extends StatelessWidget {
     required this.onClear,
     this.onSubmitted,
     this.onOpenSearch,
-    this.showBack = false,
+    this.menuActions = const [],
+    this.selectionCount = 0,
+    this.onClearSelection,
+    this.selectionActions = const [],
     required this.child,
   });
 
   final String title;
-  final bool showBack;
   final List<Widget> actions;
   final List<StoredAccount> accounts;
   final String? accountId;
@@ -42,52 +48,139 @@ class WorkspaceList extends StatelessWidget {
   final VoidCallback onClear;
   final ValueChanged<String>? onSubmitted;
   final VoidCallback? onOpenSearch;
+
+  /// Secondary actions folded into the compact overflow menu on phones.
+  final List<WorkspaceMenuAction> menuActions;
+
+  /// Nagram-style action mode: a non-zero count replaces the normal toolbar.
+  final int selectionCount;
+  final VoidCallback? onClearSelection;
+  final List<Widget> selectionActions;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final desktop = AppLayout.of(context) == AppLayout.desktop;
+    final selecting = selectionCount > 0;
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        automaticallyImplyLeading: showBack && !desktop,
+        automaticallyImplyLeading: false,
+        leading: selecting
+            ? IconButton(
+                icon: const Icon(Icons.close),
+                tooltip: context.l10n.cancel,
+                onPressed: onClearSelection,
+              )
+            : null,
         toolbarHeight: desktop ? 48 : null,
-        title: Text(title),
-        actions: [...actions, ...compactShellActions(context)],
+        backgroundColor: Colors.transparent,
+        title: Text(
+          selecting ? context.l10n.selectedCount(selectionCount) : title,
+        ),
+        actions: selecting
+            ? [...selectionActions]
+            : [
+                ...actions,
+                if (!desktop) _WorkspaceOverflowButton(actions: menuActions),
+              ],
       ),
-      body: ExpressiveBackdrop(
-        child: AccountFilterOverlay(
-          accounts: accounts,
-          selectedAccountId: accountId,
-          onSelected: onAccountChanged,
-          builder: (menuButton) => Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppDimens.chatsHorizontalPadding,
-                  vertical: 8,
-                ),
-                child: Row(
+      body: Material(
+        color: Colors.transparent,
+        child: selecting
+            ? child
+            : AccountFilterOverlay(
+                accounts: accounts,
+                selectedAccountId: accountId,
+                onSelected: onAccountChanged,
+                builder: (menuButton) => Column(
                   children: [
-                    menuButton,
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: ListSearchField(
-                        controller: query,
-                        hint: hint,
-                        onChanged: onChanged,
-                        onSubmitted: onSubmitted,
-                        onClear: onClear,
-                        onOpenSearch: onOpenSearch,
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppDimens.chatsHorizontalPadding,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        children: [
+                          menuButton,
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: ListSearchField(
+                              controller: query,
+                              hint: hint,
+                              onChanged: onChanged,
+                              onSubmitted: onSubmitted,
+                              onClear: onClear,
+                              onOpenSearch: onOpenSearch,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
+                    Expanded(child: child),
                   ],
                 ),
               ),
-              Expanded(child: child),
-            ],
-          ),
-        ),
       ),
+    );
+  }
+}
+
+/// A page action that lives in the compact top-bar overflow menu.
+class WorkspaceMenuAction {
+  const WorkspaceMenuAction({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+}
+
+class _WorkspaceOverflowButton extends ConsumerWidget {
+  const _WorkspaceOverflowButton({required this.actions});
+
+  final List<WorkspaceMenuAction> actions;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final pending = ref.watch(actionablePendingCountProvider);
+    final entries = <({IconData icon, String label, VoidCallback run})>[
+      for (final action in actions)
+        (icon: action.icon, label: action.label, run: action.onPressed),
+      (
+        icon: Icons.person_add_alt,
+        label: pending > 0
+            ? '${l10n.pendingRequests} ($pending)'
+            : l10n.pendingRequests,
+        run: () => AppNavigator.of(context).openPendingRequests(),
+      ),
+      (
+        icon: Icons.settings_outlined,
+        label: l10n.settings,
+        run: () => AppNavigator.of(context).openSettings(),
+      ),
+    ];
+    return PopupMenuButton<int>(
+      tooltip: l10n.moreOptions,
+      icon: const Icon(Icons.more_vert),
+      onSelected: (index) => entries[index].run(),
+      itemBuilder: (context) => [
+        for (final (index, entry) in entries.indexed)
+          PopupMenuItem<int>(
+            value: index,
+            child: Row(
+              children: [
+                Icon(entry.icon, size: 20),
+                const SizedBox(width: 12),
+                Flexible(child: Text(entry.label)),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }

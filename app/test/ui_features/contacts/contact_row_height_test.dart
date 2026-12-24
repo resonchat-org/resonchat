@@ -96,4 +96,29 @@ void main() {
     expect(heights, hasLength(4));
     expect(heights.toSet(), {AppDimens.chatsRowHeight});
   });
+  testWidgets('list rows are flat full-width items, not rounded cards', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      wrap(
+        SizedBox(
+          width: 300,
+          child: DialogCell(
+            leading: const SizedBox(width: 44, height: 44),
+            title: 'Bob',
+            onTap: () {},
+          ),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(DialogCell)).width, 300);
+    final cell = tester.widget<AnimatedContainer>(
+      find.descendant(
+        of: find.byType(DialogCell),
+        matching: find.byType(AnimatedContainer),
+      ),
+    );
+    final decoration = cell.decoration as BoxDecoration?;
+    expect(decoration?.borderRadius, isNull);
+  });
 }

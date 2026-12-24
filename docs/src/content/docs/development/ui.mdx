@@ -43,6 +43,36 @@ lists. Reuse `ListSearchField` and `SearchScaffold`. A desktop context menu and
 its mobile equivalent should expose the same permitted actions. Return focus
 to the invoking control when a dialog closes.
 
+## Mobile chrome
+
+Compact layouts keep the top bar quiet: primary actions stay on the app bar and
+secondary actions (pending requests, settings and account utilities) sit in the
+overflow menu. The Chats and Contacts tabs put the compose action in the app bar
+(no FABs) opening the shared **New chat** sheet instead of stacking creation
+shortcuts above the roster, and top-level tabs do not draw a back arrow. Keep
+the existing FlClash-style floating `NavigationDock` (pill, spring selection
+lens and soft shadow) for mobile bottom navigation; reuse it rather than
+flattening it into a plain bar. On a chat row,
+long-press opens the full action sheet while a swipe reveals one configured
+action (Archive by default; change it under Settings → Messages). Keep the same
+actions and labels available on desktop through the context menu.
+
+Sidebars, split list panes and chat/contact lists are flat tonal bands, not
+per-row cards. The desktop/tablet workspace uses a tonal outer shell behind the
+rail with a rounded content panel, creating the inverse concave corner at the
+rail joint; chat/contact rows stay full-width flat list items with hover and
+selected state, and the list pane/content pane are separated by background tone
+(`surfaceContainerLow` versus `surface`). Cards remain for discrete content and
+overlays where they help grouping or interaction.
+
+The mobile chat screen follows Nagram: circular tonal back/menu buttons, a pill
+header (tap opens the profile), pinned-message capsule, primary-tinted date
+pill, rounded Monet bubbles and a pill composer. Long-pressing a chat row starts
+the multi-select action mode (pin, mute, read, archive); long-press an action
+row for the sheet, or swipe to reveal the configured single action. Tapping the
+composer's page-down button after a pinned/search/reply jump returns to the
+previous reading position.
+
 ## Theme and text
 
 - Read color roles through `AppColors` and the active Material scheme.

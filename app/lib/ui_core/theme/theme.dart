@@ -179,8 +179,8 @@ class AppColors extends ThemeExtension<AppColors> {
 class AppDimens {
   const AppDimens._();
 
-  static const double bubbleRadius = 10;
-  static const double bubbleTailSize = 8;
+  static const double bubbleRadius = 18;
+  static const double bubbleTailSize = 6;
   static const double bubblePaddingH = 10;
   static const double bubblePaddingV = 7;
 
@@ -190,7 +190,6 @@ class AppDimens {
   static const double cardRadius = 24;
   static const double dialogRadius = 28;
   static const double menuRadius = 18;
-  static const double fabRadius = 18;
   static const double actionMenuWidth = 208;
   static const double actionMenuRowHeight = 40;
 
@@ -214,7 +213,7 @@ class AppDimens {
     return base + delta.clamp(-4.0, double.infinity);
   }
 
-  static const double chatsHorizontalPadding = 12;
+  static const double chatsHorizontalPadding = 16;
   static const double chatsAvatarGap = 10;
   static const double chatsTitleGap = 2;
 
@@ -360,16 +359,16 @@ class AppThemeTokens {
     final tint = dark ? scheme.primary : scheme.primaryContainer;
     Color wash(double alpha) =>
         Color.alphaBlend(tint.withValues(alpha: alpha), scheme.surface);
-    final surface = wash(dark ? 0.12 : 0.28);
+    final surface = wash(dark ? 0.07 : 0.04);
     return scheme.copyWith(
       surface: surface,
-      surfaceDim: wash(dark ? 0.04 : 0.42),
-      surfaceBright: wash(dark ? 0.32 : 0.04),
-      surfaceContainerLowest: wash(dark ? 0.06 : 0.08),
-      surfaceContainerLow: wash(dark ? 0.16 : 0.36),
-      surfaceContainer: wash(dark ? 0.20 : 0.48),
-      surfaceContainerHigh: wash(dark ? 0.25 : 0.60),
-      surfaceContainerHighest: wash(dark ? 0.30 : 0.72),
+      surfaceDim: wash(dark ? 0.03 : 0.18),
+      surfaceBright: wash(dark ? 0.27 : 0.005),
+      surfaceContainerLowest: wash(dark ? 0.025 : 0.015),
+      surfaceContainerLow: wash(dark ? 0.14 : 0.18),
+      surfaceContainer: wash(dark ? 0.19 : 0.25),
+      surfaceContainerHigh: wash(dark ? 0.24 : 0.32),
+      surfaceContainerHighest: wash(dark ? 0.29 : 0.39),
       surfaceTint: scheme.primary,
     );
   }
@@ -431,9 +430,6 @@ class AppThemeTokens {
     );
     final menuShape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppDimens.menuRadius),
-    );
-    final fabShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppDimens.fabRadius),
     );
     const pillShape = StadiumBorder();
     const sheetShape = RoundedRectangleBorder(
@@ -636,15 +632,6 @@ class AppThemeTokens {
           fontWeight: FontWeight.w600,
         ),
         unselectedLabelTextStyle: TextStyle(color: scheme.onSurfaceVariant),
-      ),
-      floatingActionButtonTheme: FloatingActionButtonThemeData(
-        backgroundColor: scheme.primaryContainer,
-        foregroundColor: scheme.onPrimaryContainer,
-        elevation: 2,
-        focusElevation: 2,
-        hoverElevation: 3,
-        highlightElevation: 3,
-        shape: fabShape,
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(

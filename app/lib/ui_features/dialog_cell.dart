@@ -3,9 +3,9 @@
 //
 // The list row shared by Chats and Contacts.
 //
-// Telegram draws this as DialogCell: a two-line row, the chat-list
-// avatar, a title, and an optional second line. ChatRow adds unread, time,
-// and swipe on top of it. Contacts fill the same row with last seen and JID.
+// A flat, full-bleed Material list item: no per-row card, radius or margin.
+// Hierarchy comes from the pane surface behind the list and the row's tonal
+// hover/selected state. ChatRow adds unread, time, and swipe on top of it.
 
 import 'package:material_ui/material_ui.dart';
 
@@ -26,7 +26,7 @@ class DialogCell extends StatefulWidget {
     this.onLongPress,
     this.onDoubleTap,
     this.selected = false,
-    this.margin = const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    this.margin = EdgeInsets.zero,
   });
 
   final Widget leading;
@@ -46,7 +46,7 @@ class DialogCell extends StatefulWidget {
   final VoidCallback? onDoubleTap;
   final bool selected;
 
-  /// Inset around the rounded row surface.
+  /// Optional inset; chat/contact lists keep rows full-bleed.
   final EdgeInsetsGeometry margin;
 
   @override
@@ -64,90 +64,86 @@ class _DialogCellState extends State<DialogCell> {
     final background = widget.selected
         ? scheme.secondaryContainer
         : _hovered
-        ? scheme.surfaceContainerLow
-        : scheme.surfaceBright;
+        ? scheme.onSurface.withValues(alpha: 0.06)
+        : Colors.transparent;
 
-    final radius = BorderRadius.circular(AppDimens.cardRadius);
-    return Padding(
-      padding: widget.margin,
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        cursor: widget.onTap == null
-            ? MouseCursor.defer
-            : SystemMouseCursors.click,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: radius,
-            onTap: widget.onTap,
-            onLongPress: widget.onLongPress,
-            onDoubleTap: widget.onDoubleTap,
-            child: AnimatedContainer(
-              duration: motionDuration(context, kMotionFast),
-              curve: kMotionFastCurve,
-              constraints: BoxConstraints(
-                minHeight:
-                    AppDimens.twoLineHeight(context, AppDimens.chatsRowHeight) -
-                    4,
-              ),
-              decoration: BoxDecoration(
-                color: background,
-                borderRadius: radius,
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              child: Row(
-                children: [
-                  widget.leading,
-                  const SizedBox(width: AppDimens.chatsAvatarGap),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
+    final row = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
+        onDoubleTap: widget.onDoubleTap,
+        child: AnimatedContainer(
+          duration: motionDuration(context, kMotionFast),
+          curve: kMotionFastCurve,
+          constraints: BoxConstraints(
+            minHeight: AppDimens.twoLineHeight(
+              context,
+              AppDimens.chatsRowHeight,
+            ),
+          ),
+          color: background,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: Row(
+            children: [
+              widget.leading,
+              const SizedBox(width: AppDimens.chatsAvatarGap),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Row(
-                          children: [
-                            ...widget.titleLeading,
-                            Expanded(
-                              child: AnimatedDefaultTextStyle(
-                                duration: motionDuration(context, kMotionFast),
-                                curve: kMotionFastCurve,
-                                style:
-                                    (theme.textTheme.titleMedium ??
-                                            const TextStyle())
-                                        .copyWith(
-                                          fontWeight: widget.titleWeight,
-                                          color: widget.selected
-                                              ? scheme.onSecondaryContainer
-                                              : scheme.onSurface,
-                                        ),
-                                child: Text(
-                                  widget.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
+                        ...widget.titleLeading,
+                        Expanded(
+                          child: AnimatedDefaultTextStyle(
+                            duration: motionDuration(context, kMotionFast),
+                            curve: kMotionFastCurve,
+                            style:
+                                (theme.textTheme.titleMedium ??
+                                        const TextStyle())
+                                    .copyWith(
+                                      fontWeight: widget.titleWeight,
+                                      color: widget.selected
+                                          ? scheme.onSecondaryContainer
+                                          : scheme.onSurface,
+                                    ),
+                            child: Text(
+                              widget.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            ?widget.titleTrailing,
-                          ],
+                          ),
                         ),
-                        if (subtitle != null) ...[
-                          const SizedBox(height: AppDimens.chatsTitleGap),
-                          subtitle,
-                        ],
+                        ?widget.titleTrailing,
                       ],
                     ),
-                  ),
-                  if (widget.trailing != null) ...[
-                    const SizedBox(width: 8),
-                    widget.trailing!,
+                    if (subtitle != null) ...[
+                      const SizedBox(height: AppDimens.chatsTitleGap),
+                      subtitle,
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
+              if (widget.trailing != null) ...[
+                const SizedBox(width: 8),
+                widget.trailing!,
+              ],
+            ],
           ),
         ),
       ),
     );
+    final child = MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      cursor: widget.onTap == null
+          ? MouseCursor.defer
+          : SystemMouseCursors.click,
+      child: row,
+    );
+    if (widget.margin == EdgeInsets.zero) return child;
+    return Padding(padding: widget.margin, child: child);
   }
 }

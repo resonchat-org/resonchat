@@ -77,13 +77,6 @@ class _EnterView {
   /// blurs the backdrop once per [BackdropGroup] and shares the snapshot, so
   /// the header cards and this island cost one blur between them, not four.
 
-  /// The smiley's tile: `createInsetRoundRectDrawable(key_listSelector,
-  /// dp(19), dp(1), dp(3))` — 1dp off the sides and 3dp off the top and
-  /// bottom of the 44dp slot (`ChatActivityEnterView.java:2760`).
-  static const double emojiTileWidth = 42;
-  static const double emojiTileHeight = 38;
-  static const double emojiTileRadius = 19;
-
   /// `emojiButton` is 44dp with `dp(7.5)` of padding, so its glyph is 29dp.
   static const double emojiGlyph = 29;
 
@@ -373,8 +366,9 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
             _EnterView.islandBottom,
           ),
           child: GlassPanel(
-            radius: AppDimens.cardRadius,
-            fill: Theme.of(context).colorScheme.surfaceBright,
+            radius: 28,
+            fill: Theme.of(context).colorScheme.surfaceContainerLow,
+            shadow: false,
             child: Material(
               type: MaterialType.transparency,
               child: Padding(
@@ -392,7 +386,6 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
                         size: _EnterView.emojiGlyph,
                         tooltip: l10n.stickers,
                         onTap: widget.onStickers,
-                        tile: true,
                       ),
                     Expanded(
                       child: _recording
@@ -563,7 +556,6 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     required String tooltip,
     required VoidCallback? onTap,
     double size = _EnterView.glyph,
-    bool tile = false,
   }) {
     final glyph = Icon(
       icon,
@@ -580,22 +572,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
         child: InkResponse(
           onTap: onTap,
           radius: 20,
-          child: Center(
-            child: tile
-                ? Container(
-                    width: _EnterView.emojiTileWidth,
-                    height: _EnterView.emojiTileHeight,
-                    decoration: BoxDecoration(
-                      // `key_listSelector`: the primary ink at 6%.
-                      color: tg.textPrimary.withValues(alpha: 0.06),
-                      borderRadius: BorderRadius.circular(
-                        _EnterView.emojiTileRadius,
-                      ),
-                    ),
-                    child: Center(child: glyph),
-                  )
-                : glyph,
-          ),
+          child: Center(child: glyph),
         ),
       ),
     );

@@ -9,10 +9,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/contacts.dart';
-import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
@@ -23,14 +21,12 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/matrix_link.dart';
-import 'package:resonchat/ui_core/navigation/open_chat.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
+import 'package:resonchat/ui_features/contacts/contact_actions.dart';
 import 'package:resonchat/ui_features/contacts/contacts_match.dart';
 import 'package:resonchat/ui_features/contacts/contacts_tiles.dart';
-import 'package:resonchat/ui_features/contacts/contacts_viewmodel.dart';
 import 'package:resonchat/ui_features/contacts/desktop_contacts.dart';
 import 'package:resonchat/ui_features/contacts/groups_bookmarks_page.dart';
 import 'package:resonchat/ui_features/expressive.dart';
@@ -90,15 +86,13 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
     });
   }
 
-  Future<void> _promptAddContact({String? matrixId}) async {
-    final submit = await showAdaptiveForm<_AddContactSubmit>(
-      context: context,
-      builder: (_) =>
-          _AddContactSheet(initialAccountId: _accountId, matrixId: matrixId),
-    );
-    if (submit == null || submit.jid.isEmpty || !mounted) return;
-    await _addContact(submit.jid, accountId: submit.accountId);
-  }
+  Future<void> _promptAddContact({String? matrixId}) => promptAddContact(
+    context,
+    ref,
+    accountId: _accountId,
+    matrixId: matrixId,
+    beforeOpen: _clearQuery,
+  );
 
   Future<void> _scanQr() async {
     final raw = await AppNavigator.of(context)
@@ -125,73 +119,15 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
     await handleQrScanResult(context, raw, accountId: _accountId);
   }
 
-  Future<void> _addContact(String raw, {String? accountId}) async {
-    final effectiveAccount =
-        accountId ?? defaultActionAccountId(preferred: _accountId);
-    final OpenChatResult result;
-    try {
-      result = await ref
-          .read(contactsViewModelProvider.notifier)
-          .addContactByJid(raw, accountId: effectiveAccount);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.l10n.contactAddFailed)));
-      }
-      return;
-    }
-    if (!mounted) return;
-    final l10n = context.l10n;
-    if (result.invalidAddress) {
-      final matrix =
-          effectiveAccount != null &&
-          accountHub.session(effectiveAccount)?.account.protocol ==
-              ProtocolId.matrix;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(matrix ? l10n.matrixInvalidAddress : l10n.invalidJid),
-        ),
+  Future<void> _addContact(String raw, {String? accountId}) =>
+      addContactFromAddress(
+        context,
+        ref,
+        raw,
+        accountId: accountId,
+        preferredAccountId: _accountId,
+        beforeOpen: _clearQuery,
       );
-      return;
-    }
-    // Conversations: a channel address is joined, never rostered as a contact.
-    if (result.isRoom) {
-      _clearQuery();
-      final room = result.roomId;
-      if (result.chatKey != null) {
-        openChat(context, result.chatKey!);
-        return;
-      }
-      if (room != null) {
-        await showJoinRoomSheet(
-          context,
-          initialRoomJid: room,
-          accountId: effectiveAccount,
-        );
-      }
-      return;
-    }
-    if (result.chatKey == null) {
-      if (effectiveAccount == null) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.noAccountReady)));
-      }
-      return;
-    }
-    _clearQuery();
-    final added = result.contactAdded;
-    if (added != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            added ? l10n.contactRequestSent : l10n.contactAddFailed,
-          ),
-        ),
-      );
-    }
-    openChat(context, result.chatKey!);
-  }
 
   List<AccountContact> _filterContacts(List<AccountContact> list) {
     final id = _accountId;
@@ -269,6 +205,7 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
                   bookmarkCount: bookmarkCount,
                   inlineGroups: desktop ? bookmarkList : null,
                   filterAccountId: _accountId,
+                  showActionTiles: desktop,
                   onAddContact: () => unawaited(_promptAddContact()),
                 );
               }
@@ -324,16 +261,24 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
     }
     final listPane = WorkspaceList(
       title: l10n.contacts,
-      showBack: true,
       onOpenSearch: desktop
           ? () => AppNavigator.of(context).searchContacts(accountId: _accountId)
           : null,
       actions: [
-        if (hub.sessions.any(
-          (s) =>
-              s.account.protocol == ProtocolId.xmpp &&
-              (filterId == null || filterId == s.account.id),
-        ))
+        if (!desktop)
+          IconButton(
+            icon: const Icon(Icons.edit_square),
+            tooltip: l10n.newChat,
+            onPressed: () => unawaited(
+              showNewChatSheet(context, ref, accountId: _accountId),
+            ),
+          ),
+        if (desktop &&
+            hub.sessions.any(
+              (s) =>
+                  s.account.protocol == ProtocolId.xmpp &&
+                  (filterId == null || filterId == s.account.id),
+            ))
           Builder(
             builder: (anchor) => IconButton(
               tooltip: l10n.noteToSelf,
@@ -353,27 +298,11 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
                         subtitle: (a) => a.userId,
                       ))?.id;
                 if (picked == null || !context.mounted) return;
-                final a = hub.session(picked)?.account;
-                if (a == null) return;
-                final jid = a.userId.split('/').first;
-                final db = hub.database(picked);
-                await db.upsertChat(jid, isGroup: false);
-                if ((await db.getChat(jid))?.localNickname.isEmpty == true) {
-                  await db.setLocalNickname(
-                    jid,
-                    LocalNickname.tryParse(l10n.noteToSelf),
-                  );
-                }
-                if (context.mounted) {
-                  openChat(
-                    context,
-                    ChatRef(accountId: picked, conversationId: jid).key,
-                  );
-                }
+                await openNoteToSelf(context, ref, accountId: picked);
               },
             ),
           ),
-        if (supportsQrScan)
+        if (desktop && supportsQrScan)
           IconButton(
             icon: const Icon(Icons.qr_code_scanner),
             tooltip: l10n.scanQrCode,
@@ -560,110 +489,4 @@ Conversation? _chatOf(List<AccountChat> chats, String accountId, String jid) {
     if (row.account.id == accountId && row.chat.id == jid) return row.chat;
   }
   return null;
-}
-
-class _AddContactSubmit {
-  const _AddContactSubmit({required this.jid, required this.accountId});
-  final String jid;
-  final String? accountId;
-}
-
-class _AddContactSheet extends StatefulWidget {
-  const _AddContactSheet({this.initialAccountId, this.matrixId});
-  final String? matrixId;
-
-  final String? initialAccountId;
-
-  @override
-  State<_AddContactSheet> createState() => _AddContactSheetState();
-}
-
-class _AddContactSheetState extends State<_AddContactSheet> {
-  final _jid = TextEditingController();
-  late String? _accountId;
-
-  @override
-  void initState() {
-    super.initState();
-    _accountId = defaultActionAccountId(
-      preferred: widget.initialAccountId,
-      protocol: widget.matrixId == null ? null : ProtocolId.matrix,
-    );
-    _jid.text = widget.matrixId ?? '';
-    _jid.addListener(() => setState(() {}));
-  }
-
-  @override
-  void dispose() {
-    _jid.dispose();
-    super.dispose();
-  }
-
-  bool get _matrix =>
-      _accountId != null &&
-      accountHub.session(_accountId!)?.account.protocol == ProtocolId.matrix;
-  String? get _address {
-    final value = _jid.text.trim();
-    if (!_matrix) return completeJidCandidate(value);
-    return MatrixConfig.validUserId(value) || isMatrixRoomAddress(value)
-        ? value
-        : null;
-  }
-
-  void _submit() {
-    final jid = _address;
-    if (jid == null) return;
-    if (_accountId == null && accountsReadyForActions().isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.noAccountReady)));
-      return;
-    }
-    Navigator.of(context)
-        .pop(_AddContactSubmit(jid: jid, accountId: _accountId));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final jid = _address;
-    final typed = _jid.text.trim();
-    final jidError = typed.isNotEmpty && jid == null
-        ? (_matrix ? l10n.matrixInvalidAddress : l10n.invalidJid)
-        : null;
-    return AdaptiveDialog(
-      title: Text(l10n.addContact),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AccountActionPicker(
-            accounts: widget.matrixId == null
-                ? null
-                : accountsReadyForActions(protocol: ProtocolId.matrix),
-            selectedId: _accountId,
-            onChanged: (id) => setState(() => _accountId = id),
-          ),
-          TextField(
-            controller: _jid,
-            autofocus: true,
-            keyboardType: TextInputType.emailAddress,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) {
-              if (jid != null) _submit();
-            },
-            decoration: InputDecoration(
-              labelText: _matrix ? l10n.matrixAddress : l10n.jid,
-              hintText: _matrix ? l10n.matrixAddressHint : l10n.jidHint,
-              errorText: jidError,
-            ),
-          ),
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: jid == null ? null : _submit,
-            child: Text(l10n.addContact),
-          ),
-        ],
-      ),
-    );
-  }
 }

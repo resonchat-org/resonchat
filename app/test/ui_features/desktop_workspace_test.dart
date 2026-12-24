@@ -466,4 +466,56 @@ void main() {
       expect(find.text(label), findsOneWidget);
     }
   }, variant: desktop);
+  testWidgets(
+    'mobile chat list exposes compose action and an overflow for shell actions',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 740);
+      addTearDown(tester.view.reset);
+      await mount(tester, const ChatsPage());
+      final l = tester.element(find.byType(ChatsPage)).l10n;
+      expect(find.byTooltip(l.newChat), findsOneWidget);
+      expect(find.byTooltip(l.moreOptions), findsOneWidget);
+      expect(find.byTooltip(l.settings), findsNothing);
+      expect(find.byType(FloatingActionButton), findsNothing);
+
+      await tester.tap(find.byTooltip(l.moreOptions));
+      await tester.pumpAndSettle();
+      expect(find.text(l.pendingRequests), findsOneWidget);
+      expect(find.text(l.settings), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip(l.newChat));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.text(l.newChat), findsOneWidget);
+      expect(find.text(l.addContact), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'mobile contacts keep the roster first and move shortcuts to compose',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 740);
+      addTearDown(tester.view.reset);
+      await mount(tester, const ContactsPage());
+      final l = tester.element(find.byType(ContactsPage)).l10n;
+      expect(find.byTooltip(l.newChat), findsOneWidget);
+      expect(find.byTooltip(l.moreOptions), findsOneWidget);
+      expect(find.byType(FloatingActionButton), findsNothing);
+      expect(find.text(l.addContact), findsNothing);
+      expect(find.text(l.joinRoom), findsNothing);
+      expect(find.text(l.contacts), findsWidgets);
+
+      await tester.tap(find.byTooltip(l.newChat));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.text(l.newChat), findsOneWidget);
+      expect(find.text(l.addContact), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 }

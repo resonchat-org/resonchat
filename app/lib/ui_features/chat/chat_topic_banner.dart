@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
 /// Each account remembers the last group topic dismissed in this conversation.
@@ -106,13 +107,12 @@ class _ChatTopicBannerState extends ConsumerState<ChatTopicBanner> {
     final scheme = theme.colorScheme;
 
     return Material(
-      elevation: 3,
-      shadowColor: scheme.shadow.withValues(alpha: 0.22),
-      borderRadius: BorderRadius.circular(16),
-      color: scheme.surfaceContainerHigh,
+      elevation: 0,
+      borderRadius: BorderRadius.circular(AppDimens.cardRadius),
+      color: scheme.surfaceContainerLow,
       child: InkWell(
         onTap: _openDetail,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppDimens.cardRadius),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(

@@ -29,11 +29,6 @@ class ManageAccountsPage extends ConsumerWidget {
       }
     }
 
-    final addAccount = FloatingActionButton.extended(
-      onPressed: () => AppNavigator.of(context).addAccount(),
-      icon: const Icon(Icons.person_add_alt_1),
-      label: Text(l10n.addAccount),
-    );
     final body = ListView(
       padding: const EdgeInsets.only(bottom: 96),
       children: [
@@ -77,7 +72,13 @@ class ManageAccountsPage extends ConsumerWidget {
     return ExpressiveScaffold(
       title: _isMe ? l10n.tabMe : l10n.accounts,
       body: body,
-      floatingActionButton: addAccount,
+      actions: [
+        IconButton(
+          tooltip: l10n.addAccount,
+          icon: const Icon(Icons.person_add_alt_1),
+          onPressed: () => AppNavigator.of(context).addAccount(),
+        ),
+      ],
     );
   }
 }

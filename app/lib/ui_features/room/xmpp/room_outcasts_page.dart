@@ -114,16 +114,16 @@ class _RoomOutcastsPageState extends ConsumerState<RoomOutcastsPage> {
       title: l10n.roomOutcasts,
       actions: [
         IconButton(
+          tooltip: l10n.addToBanList,
+          onPressed: _busy ? null : () => unawaited(_add()),
+          icon: const Icon(Icons.person_add_disabled_outlined),
+        ),
+        IconButton(
           tooltip: l10n.refresh,
           onPressed: _loading || _busy ? null : () => unawaited(_reload()),
           icon: const Icon(Icons.refresh),
         ),
       ],
-      floatingActionButton: FloatingActionButton(
-        onPressed: _busy ? null : () => unawaited(_add()),
-        tooltip: l10n.addToBanList,
-        child: const Icon(Icons.person_add_disabled_outlined),
-      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null

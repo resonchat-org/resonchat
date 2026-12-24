@@ -42,7 +42,13 @@ void main() {
       final l = ctx.l10n;
       for (final title in [l.addContact, l.joinRoom, l.createPrivateGroup]) {
         if (title == l.addContact) {
-          await tester.tap(find.text(title).first);
+          if (desktop) {
+            await tester.tap(find.text(title).first);
+          } else {
+            await tester.tap(find.byTooltip(l.newChat));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text(l.addContact).last);
+          }
         } else if (title == l.joinRoom) {
           showJoinRoomSheet(ctx);
         } else {

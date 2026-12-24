@@ -1,9 +1,9 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// The two shell actions: pending requests and settings.
-// The dock layout puts them on the chat and contact app bars. The rail layout
-// puts the same actions at the bottom of the rail.
+// The two shell actions: pending requests and settings. The compact layout
+// folds them into the page overflow menu; the rail layout puts them at the
+// bottom of the rail.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,22 +15,6 @@ import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 import 'package:resonchat/ui_features/home/count_badge.dart';
 import 'package:resonchat/ui_features/pending/pending_requests_page.dart';
-
-/// App-bar actions for the dock layout. The rail owns these instead.
-List<Widget> compactShellActions(BuildContext context) {
-  if (AppLayout.of(context).split) {
-    return const [];
-  }
-  final l10n = context.l10n;
-  return [
-    const PendingRequestsButton(),
-    IconButton(
-      icon: const Icon(Icons.settings),
-      tooltip: l10n.settings,
-      onPressed: () => AppNavigator.of(context).openSettings(),
-    ),
-  ];
-}
 
 /// Pending-requests entry with a red count of incoming items.
 class PendingRequestsButton extends ConsumerWidget {

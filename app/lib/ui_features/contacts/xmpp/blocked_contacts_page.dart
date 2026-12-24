@@ -96,6 +96,11 @@ class _BlockedContactsPageState extends ConsumerState<BlockedContactsPage> {
     return ExpressiveScaffold(
       title: l10n.blockedContacts,
       actions: [
+        IconButton(
+          tooltip: l10n.addBlockedContact,
+          onPressed: () => unawaited(_add()),
+          icon: const Icon(Icons.person_add_disabled_outlined),
+        ),
         if (_syncing)
           const Padding(
             padding: EdgeInsets.all(16),
@@ -112,11 +117,6 @@ class _BlockedContactsPageState extends ConsumerState<BlockedContactsPage> {
             icon: const Icon(Icons.refresh),
           ),
       ],
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => unawaited(_add()),
-        tooltip: l10n.addBlockedContact,
-        child: const Icon(Icons.person_add_disabled_outlined),
-      ),
       body: async.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('$e')),

@@ -79,6 +79,7 @@ class IdleContactsList extends StatelessWidget {
     this.inlineGroups,
     required this.onAddContact,
     this.filterAccountId,
+    this.showActionTiles = true,
   });
 
   final List<AccountContact> contacts;
@@ -89,6 +90,10 @@ class IdleContactsList extends StatelessWidget {
   /// When set, Groups opens with this account pre-selected.
   final String? filterAccountId;
 
+  /// Desktop shows creation shortcuts inline; phones open them from the
+  /// compose button so the roster stays visible without scrolling.
+  final bool showActionTiles;
+
   List<Widget> _prefix(BuildContext context) {
     final l10n = context.l10n;
     final accountId = filterAccountId;
@@ -96,60 +101,64 @@ class IdleContactsList extends StatelessWidget {
       (s) => accountId == null || s.account.id == accountId,
     );
     return [
-      ContactActionTile(
-        icon: Icons.person_add_outlined,
-        title: l10n.addContact,
-        onTap: onAddContact,
-      ),
-      if (sessions.isNotEmpty)
+      if (showActionTiles) ...[
         ContactActionTile(
-          icon: Icons.login,
-          title: l10n.joinRoom,
-          onTap: () => showJoinRoomSheet(context, accountId: accountId),
+          icon: Icons.person_add_outlined,
+          title: l10n.addContact,
+          onTap: onAddContact,
         ),
-      if (sessions.isNotEmpty)
-        ContactActionTile(
-          icon: Icons.group_add_outlined,
-          title: sessions.every((s) => s.account.protocol == ProtocolId.matrix)
-              ? l10n.matrixCreateGroup
-              : l10n.createPrivateGroup,
-          onTap: () async {
-            final room = await showCreatePrivateGroupSheet(
-              context,
-              accountId: accountId,
-            );
-            if (context.mounted && room != null) openChat(context, room.key);
-          },
-        ),
-      for (final session in sessions.whereType<MatrixSession>()) ...[
-        ContactActionTile(
-          icon: Icons.travel_explore_outlined,
-          title: sessions.length == 1
-              ? l10n.publicDirectory
-              : '${l10n.publicDirectory} · ${session.account.label}',
-          onTap: () => showMatrixDirectory(context, session),
-        ),
+        if (sessions.isNotEmpty)
+          ContactActionTile(
+            icon: Icons.login,
+            title: l10n.joinRoom,
+            onTap: () => showJoinRoomSheet(context, accountId: accountId),
+          ),
+        if (sessions.isNotEmpty)
+          ContactActionTile(
+            icon: Icons.group_add_outlined,
+            title:
+                sessions.every((s) => s.account.protocol == ProtocolId.matrix)
+                ? l10n.matrixCreateGroup
+                : l10n.createPrivateGroup,
+            onTap: () async {
+              final room = await showCreatePrivateGroupSheet(
+                context,
+                accountId: accountId,
+              );
+              if (context.mounted && room != null) openChat(context, room.key);
+            },
+          ),
+        for (final session in sessions.whereType<MatrixSession>()) ...[
+          ContactActionTile(
+            icon: Icons.travel_explore_outlined,
+            title: sessions.length == 1
+                ? l10n.publicDirectory
+                : '${l10n.publicDirectory} · ${session.account.label}',
+            onTap: () => showMatrixDirectory(context, session),
+          ),
 
-        ContactActionTile(
-          icon: Icons.hub_outlined,
-          title: sessions.length == 1
-              ? l10n.matrixSpaces
-              : '${l10n.matrixSpaces} · ${session.account.label}',
-          onTap: () => showMatrixSpaces(context, session),
-        ),
-      ],
-      if (sessions.whereType<XmppSession>().isNotEmpty) ...[
-        ContactActionTile(
-          icon: Icons.travel_explore_outlined,
-          title: l10n.discoverChannels,
-          onTap: () => showChannelDiscoveryPage(context, accountId: accountId),
-        ),
-        ContactActionTile(
-          icon: Icons.campaign_outlined,
-          title: l10n.createPublicChannel,
-          onTap: () =>
-              showCreatePublicChannelSheet(context, accountId: accountId),
-        ),
+          ContactActionTile(
+            icon: Icons.hub_outlined,
+            title: sessions.length == 1
+                ? l10n.matrixSpaces
+                : '${l10n.matrixSpaces} · ${session.account.label}',
+            onTap: () => showMatrixSpaces(context, session),
+          ),
+        ],
+        if (sessions.whereType<XmppSession>().isNotEmpty) ...[
+          ContactActionTile(
+            icon: Icons.travel_explore_outlined,
+            title: l10n.discoverChannels,
+            onTap: () =>
+                showChannelDiscoveryPage(context, accountId: accountId),
+          ),
+          ContactActionTile(
+            icon: Icons.campaign_outlined,
+            title: l10n.createPublicChannel,
+            onTap: () =>
+                showCreatePublicChannelSheet(context, accountId: accountId),
+          ),
+        ],
       ],
       GroupsBookmarkEntry(
         count: bookmarkCount,

@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui_core/layout/two_column_layout.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 import 'package:resonchat/ui_features/home/count_badge.dart';
@@ -32,14 +32,10 @@ class RailFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    // Main content keeps a left-edge radius beside the rail. Same page
-    // background as the rail so the corner crescents read cleanly.
-    const contentRadius = BorderRadius.only(
-      topLeft: Radius.circular(kSplitContentRadius),
-      bottomLeft: Radius.circular(kSplitContentRadius),
-    );
-    return ColoredBox(
-      color: scheme.surface,
+    // Outer tonal shell + rounded content panel: the cutout around the
+    // panel's left corners forms the inverse concave arc at the rail joint.
+    return Material(
+      color: scheme.primaryContainer,
       child: Row(
         children: [
           IgnorePointer(
@@ -54,7 +50,15 @@ class RailFrame extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: ClipRRect(borderRadius: contentRadius, child: child),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
+              child: Material(
+                color: scheme.surface,
+                borderRadius: BorderRadius.circular(AppDimens.cardRadius),
+                clipBehavior: Clip.antiAlias,
+                child: child,
+              ),
+            ),
           ),
         ],
       ),
@@ -86,23 +90,20 @@ class _WorkspaceRail extends ConsumerWidget {
       selectedIndex: tab,
       onDestinationSelected: onSelect,
       labelType: NavigationRailLabelType.all,
-      backgroundColor: scheme.surface,
-      indicatorColor: scheme.secondaryContainer,
+      backgroundColor: Colors.transparent,
+      indicatorColor: scheme.surfaceBright,
       indicatorShape: const StadiumBorder(),
-      selectedIconTheme: IconThemeData(
-        color: scheme.onSecondaryContainer,
-        size: 24,
-      ),
+      selectedIconTheme: IconThemeData(color: scheme.primary, size: 24),
       unselectedIconTheme: IconThemeData(
-        color: scheme.onSurfaceVariant,
+        color: scheme.onPrimaryContainer.withValues(alpha: 0.86),
         size: 24,
       ),
       selectedLabelTextStyle: theme.textTheme.labelMedium?.copyWith(
-        color: scheme.onSurface,
+        color: scheme.onPrimaryContainer,
         fontWeight: FontWeight.w600,
       ),
       unselectedLabelTextStyle: theme.textTheme.labelMedium?.copyWith(
-        color: scheme.onSurfaceVariant,
+        color: scheme.onPrimaryContainer.withValues(alpha: 0.86),
       ),
       scrollable: true,
       trailingAtBottom: true,
@@ -113,7 +114,7 @@ class _WorkspaceRail extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             PendingRequestsButton(
-              color: scheme.onSurfaceVariant,
+              color: scheme.onPrimaryContainer.withValues(alpha: 0.86),
               onPressed: () {
                 final nav = navigatorKey.currentState;
                 if (nav != null) AppNavigator(nav).openPendingRequests();
@@ -123,7 +124,7 @@ class _WorkspaceRail extends ConsumerWidget {
               message: l10n.settings,
               child: IconButton(
                 icon: const Icon(Icons.settings_outlined),
-                color: scheme.onSurfaceVariant,
+                color: scheme.onPrimaryContainer.withValues(alpha: 0.86),
                 onPressed: () {
                   final nav = navigatorKey.currentState;
                   if (nav != null) AppNavigator(nav).openSettings();

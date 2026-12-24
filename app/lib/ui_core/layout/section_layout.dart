@@ -79,50 +79,45 @@ class _SectionLayoutState extends State<SectionLayout> {
         return Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: Material(
-                color: colors.surfaceBright,
-                borderRadius: const BorderRadius.all(Radius.circular(24)),
-                clipBehavior: Clip.antiAlias,
-                child: SizedBox(
-                  width: sidebarWidth,
-                  child: ListView(
-                    primary: false,
-                    padding: const EdgeInsets.fromLTRB(10, 10, 10, 16),
-                    children: [
-                      for (final (index, section) in sections.indexed)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 2),
-                          child: ListTile(
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                            ),
-                            minTileHeight: 48,
-                            selected: index == selected,
-                            selectedColor: colors.onSecondaryContainer,
-                            selectedTileColor: colors.secondaryContainer,
-                            textColor: colors.onSurface,
-                            iconColor: colors.onSurfaceVariant,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            leading: compact
-                                ? null
-                                : Icon(section.icon, size: 20),
-                            title: Text(
-                              section.title,
-                              style: TextStyle(
-                                fontWeight: index == selected
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
-                              ),
-                            ),
-                            onTap: () => setState(() => _selected = index),
+            Material(
+              color: colors.surfaceContainerLow,
+              child: SizedBox(
+                width: sidebarWidth,
+                child: ListView(
+                  primary: false,
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+                  children: [
+                    for (final (index, section) in sections.indexed)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
                           ),
+                          minTileHeight: 48,
+                          selected: index == selected,
+                          selectedColor: colors.onSecondaryContainer,
+                          selectedTileColor: colors.secondaryContainer,
+                          textColor: colors.onSurface,
+                          iconColor: colors.onSurfaceVariant,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          leading: compact
+                              ? null
+                              : Icon(section.icon, size: 20),
+                          title: Text(
+                            section.title,
+                            style: TextStyle(
+                              fontWeight: index == selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                          onTap: () => setState(() => _selected = index),
                         ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
               ),
             ),

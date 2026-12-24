@@ -7,11 +7,14 @@
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/conversation/conversation.dart';
+import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/persistence/recent_searches.dart';
@@ -23,6 +26,7 @@ import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_features/chats/chat_row.dart';
 import 'package:resonchat/ui_features/chats/chats_filter_bar.dart';
 import 'package:resonchat/ui_features/chats/search.dart';
+import 'package:resonchat/ui_features/contacts/contact_actions.dart';
 import 'package:resonchat/ui_features/home/workspace_list.dart';
 
 class ChatsPage extends ConsumerStatefulWidget {
@@ -52,6 +56,9 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
   final Set<String> _seenRowKeys = <String>{};
   bool _rowsSeeded = false;
 
+  /// Nagram/Telegram dialog action mode. Empty = normal list.
+  final Set<String> _selectedKeys = <String>{};
+
   @override
   void dispose() {
     _debounce?.cancel();
@@ -64,6 +71,111 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
     _debounce = Timer(const Duration(milliseconds: 280), () {
       if (mounted) setState(() => _needle = value.trim());
     });
+  }
+
+  void _toggleSelection(AccountChat entry) {
+    final key = entry.ref.key;
+    setState(() {
+      if (!_selectedKeys.remove(key)) _selectedKeys.add(key);
+    });
+  }
+
+  void _startSelection(AccountChat entry) {
+    if (entry.ref.key.isEmpty) return;
+    unawaited(HapticFeedback.mediumImpact());
+    setState(() {
+      if (_selectedKeys.isEmpty) {
+        _debounce?.cancel();
+        _query.clear();
+        _needle = '';
+      }
+      _selectedKeys.add(entry.ref.key);
+    });
+  }
+
+  void _clearSelection() {
+    if (_selectedKeys.isEmpty) return;
+    setState(_selectedKeys.clear);
+  }
+
+  List<AccountChat> _selectedEntries() {
+    final list = ref.read(chatsProvider).asData?.value ?? const <AccountChat>[];
+    return [
+      for (final entry in list)
+        if (_selectedKeys.contains(entry.ref.key)) entry,
+    ];
+  }
+
+  Future<void> _runBulk(
+    Future<void> Function(ConversationService service, AccountChat entry)
+    action,
+  ) async {
+    final rows = _selectedEntries();
+    if (rows.isEmpty) {
+      _clearSelection();
+      return;
+    }
+    final l = context.l10n;
+    final messenger = ScaffoldMessenger.of(context);
+    final hub = ref.read(accountHubProvider);
+    var failed = 0;
+    for (final entry in rows) {
+      final service = hub.session(entry.account.id)?.conversations;
+      if (service == null) {
+        failed++;
+        continue;
+      }
+      try {
+        await action(service, entry);
+      } catch (_) {
+        failed++;
+      }
+    }
+    if (!mounted) return;
+    if (failed > 0) {
+      messenger.showSnackBar(SnackBar(content: Text(l.operationFailed)));
+    }
+    _clearSelection();
+  }
+
+  Future<void> _bulkArchive() async {
+    final rows = _selectedEntries();
+    if (rows.isEmpty) {
+      _clearSelection();
+      return;
+    }
+    final l = context.l10n;
+    final messenger = ScaffoldMessenger.of(context);
+    final hub = ref.read(accountHubProvider);
+    final archived = <AccountChat>[];
+    for (final entry in rows) {
+      final service = hub.session(entry.account.id)?.conversations;
+      if (service == null) continue;
+      try {
+        await service.archive(entry.chat.id);
+        archived.add(entry);
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    _clearSelection();
+    if (archived.length < rows.length) {
+      messenger.showSnackBar(SnackBar(content: Text(l.operationFailed)));
+    }
+    if (archived.isEmpty) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(l.chatsArchived(archived.length)),
+        action: SnackBarAction(
+          label: l.undo,
+          onPressed: () {
+            for (final entry in archived) {
+              final service = hub.session(entry.account.id)?.conversations;
+              if (service != null) unawaited(service.restore(entry.chat.id));
+            }
+          },
+        ),
+      ),
+    );
   }
 
   void _openHit(SearchHit hit) {
@@ -94,6 +206,21 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
           );
 
     final hub = ref.watch(accountHubProvider);
+    final knownChats = chats.asData?.value ?? const <AccountChat>[];
+    final selectedEntries = [
+      for (final entry in knownChats)
+        if (_selectedKeys.contains(entry.ref.key)) entry,
+    ];
+    final selecting = _selectedKeys.isNotEmpty;
+    final allPinned =
+        selectedEntries.isNotEmpty &&
+        selectedEntries.every((entry) => entry.chat.pinned);
+    final anyUnread = selectedEntries.any((entry) => entry.chat.hasUnread);
+    final allMuted =
+        selectedEntries.isNotEmpty &&
+        selectedEntries.every(
+          (entry) => entry.chat.notifyMode == ChatNotifyMode.never,
+        );
     // If the filtered account was disabled, drop the filter so we do not
     // show an empty list while other enabled accounts still have chats —
     // and so we never keep pinning the UI to a session that no longer exists.
@@ -107,91 +234,159 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
       });
     }
 
-    return WorkspaceList(
-      title: l10n.tabChats,
-      actions: [
-        if (!desktop)
-          IconButton(
-            icon: const Icon(Icons.tune),
-            tooltip: l10n.searchFilters,
-            onPressed: openSearch,
-          ),
-      ],
-      onOpenSearch: desktop ? openSearch : null,
-      accounts: hub.accounts,
-      accountId: _accountId,
-      onAccountChanged: (id) => setState(() => _accountId = id),
-      query: _query,
-      hint: l10n.searchMessages,
-      onChanged: _onQueryChanged,
-      onClear: () {
-        _debounce?.cancel();
-        _query.clear();
-        setState(() => _needle = '');
+    return PopScope(
+      canPop: !selecting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _selectedKeys.isNotEmpty) _clearSelection();
       },
-      child: results != null
-          ? _filteredScroll(body: results)
-          : chats.when(
-              data: (list) {
-                final filtered = _applyFilters(list);
-                final enteringRows = _rowEntrances(filtered);
-                final emptyLabel = list.isEmpty
-                    ? l10n.noConversationsYet
-                    : (_scope == ChatsListScope.unread
-                          ? l10n.noUnreadConversations
-                          : l10n.noConversationsYet);
-                return SlidableAutoCloseBehavior(
-                  child: CustomScrollView(
-                    slivers: [
-                      SliverToBoxAdapter(child: _filterBar()),
-                      if (filtered.isEmpty)
-                        SliverToBoxAdapter(
-                          child: EmptyWorkspaceList(emptyLabel),
-                        )
-                      else
-                        SliverPadding(
-                          padding: const EdgeInsets.only(top: 6, bottom: 96),
-                          sliver: SliverList.builder(
-                            itemCount: filtered.length,
-                            itemBuilder: (context, i) {
-                              final entry = filtered[i];
-                              final key = entry.ref.key;
-                              return _ChatRowEntrance(
-                                key: ValueKey('row-entrance-$key'),
-                                animate: enteringRows.contains(key),
-                                child: ChatRow(
-                                  key: ValueKey(key),
-                                  entry: entry,
-                                  showAccountChrome: _accountId == null,
-                                  selected: widget.activeChatKey == key,
-                                  onOpen: () => openChat(
-                                    context,
-                                    key,
-                                    onSelect: widget.onSelect,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                    ],
-                  ),
-                );
-              },
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(
-                    '$e',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
+      child: WorkspaceList(
+        title: l10n.tabChats,
+        selectionCount: selecting ? _selectedKeys.length : 0,
+        onClearSelection: _clearSelection,
+        selectionActions: [
+          if (selecting) ...[
+            IconButton(
+              tooltip: allPinned ? l10n.unpin : l10n.pin,
+              icon: Icon(allPinned ? Icons.push_pin_outlined : Icons.push_pin),
+              onPressed: () => unawaited(
+                _runBulk(
+                  (service, entry) => service.pin(entry.chat.id, !allPinned),
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: allMuted ? l10n.unmute : l10n.mute,
+              icon: Icon(
+                allMuted ? Icons.notifications_none : Icons.notifications_off,
+              ),
+              onPressed: () => unawaited(
+                _runBulk(
+                  (service, entry) => service.setNotifyMode(
+                    entry.chat.id,
+                    allMuted ? ChatNotifyMode.all : ChatNotifyMode.never,
                   ),
                 ),
               ),
             ),
+            IconButton(
+              tooltip: anyUnread ? l10n.markRead : l10n.markUnread,
+              icon: Icon(
+                anyUnread
+                    ? Icons.mark_chat_read_outlined
+                    : Icons.mark_chat_unread_outlined,
+              ),
+              onPressed: () => unawaited(
+                _runBulk(
+                  (service, entry) =>
+                      service.setUnread(entry.chat.id, !anyUnread),
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: l10n.archive,
+              icon: const Icon(Icons.archive_outlined),
+              onPressed: () => unawaited(_bulkArchive()),
+            ),
+          ],
+        ],
+        actions: [
+          if (!desktop)
+            IconButton(
+              icon: const Icon(Icons.edit_square),
+              tooltip: l10n.newChat,
+              onPressed: () => unawaited(
+                showNewChatSheet(context, ref, accountId: _accountId),
+              ),
+            ),
+          if (!desktop)
+            IconButton(
+              icon: const Icon(Icons.tune),
+              tooltip: l10n.searchFilters,
+              onPressed: openSearch,
+            ),
+        ],
+        onOpenSearch: desktop ? openSearch : null,
+        accounts: hub.accounts,
+        accountId: _accountId,
+        onAccountChanged: (id) => setState(() => _accountId = id),
+        query: _query,
+        hint: l10n.searchMessages,
+        onChanged: _onQueryChanged,
+        onClear: () {
+          _debounce?.cancel();
+          _query.clear();
+          setState(() => _needle = '');
+        },
+        child: results != null
+            ? _filteredScroll(body: results)
+            : chats.when(
+                data: (list) {
+                  final filtered = _applyFilters(list);
+                  final enteringRows = _rowEntrances(filtered);
+                  final emptyLabel = list.isEmpty
+                      ? l10n.noConversationsYet
+                      : (_scope == ChatsListScope.unread
+                            ? l10n.noUnreadConversations
+                            : l10n.noConversationsYet);
+                  return SlidableAutoCloseBehavior(
+                    child: CustomScrollView(
+                      slivers: [
+                        if (!selecting) SliverToBoxAdapter(child: _filterBar()),
+                        if (filtered.isEmpty)
+                          SliverToBoxAdapter(
+                            child: EmptyWorkspaceList(emptyLabel),
+                          )
+                        else
+                          SliverPadding(
+                            padding: const EdgeInsets.only(top: 6, bottom: 96),
+                            sliver: SliverList.builder(
+                              itemCount: filtered.length,
+                              itemBuilder: (context, i) {
+                                final entry = filtered[i];
+                                final key = entry.ref.key;
+                                return _ChatRowEntrance(
+                                  key: ValueKey('row-entrance-$key'),
+                                  animate: enteringRows.contains(key),
+                                  child: ChatRow(
+                                    key: ValueKey(key),
+                                    entry: entry,
+                                    showAccountChrome: _accountId == null,
+                                    selectionMode: selecting,
+                                    selected: selecting
+                                        ? _selectedKeys.contains(key)
+                                        : widget.activeChatKey == key,
+                                    onLongPress: () => _startSelection(entry),
+                                    onToggleSelected: () =>
+                                        _toggleSelection(entry),
+                                    onOpen: () => openChat(
+                                      context,
+                                      key,
+                                      onSelect: widget.onSelect,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (e, _) => Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      '$e',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+      ),
     );
   }
 

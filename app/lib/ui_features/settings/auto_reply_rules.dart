@@ -43,11 +43,6 @@ class _AutoReplyRulesState extends ConsumerState<AutoReplyRules> {
     final config = state.value;
     final rules = config?.rules ?? const <AutoReplyRule>[];
     return Scaffold(
-      floatingActionButton: FloatingActionButton(
-        tooltip: l10n.autoReplyAdd,
-        onPressed: config != null ? () => unawaited(_edit()) : null,
-        child: const Icon(Icons.add),
-      ),
       body: state.hasError
           ? Center(
               child: TextButton(
@@ -58,7 +53,7 @@ class _AutoReplyRulesState extends ConsumerState<AutoReplyRules> {
           : config == null
           ? const Center(child: CircularProgressIndicator())
           : ReorderableListView.builder(
-              padding: const EdgeInsets.only(bottom: 96),
+              padding: const EdgeInsets.only(bottom: 16),
               header: Column(
                 children: [
                   SwitchListTile(
@@ -71,6 +66,20 @@ class _AutoReplyRulesState extends ConsumerState<AutoReplyRules> {
                     subtitle: Text(l10n.autoReplyEnabledSummary),
                     value: config.enabled,
                     onChanged: model.enable,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Tooltip(
+                        message: l10n.autoReplyAdd,
+                        child: FilledButton.tonalIcon(
+                          onPressed: () => unawaited(_edit()),
+                          icon: const Icon(Icons.add),
+                          label: Text(l10n.autoReplyAdd),
+                        ),
+                      ),
+                    ),
                   ),
                   if (rules.isEmpty)
                     Padding(

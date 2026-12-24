@@ -3,19 +3,15 @@
 
 import 'package:material_ui/material_ui.dart';
 
-import 'package:resonchat/ui_core/theme/theme.dart';
-
-/// Inset of the conversation from the tray's top / end / bottom.
-const double kSplitPaneInset = 10;
-
-/// Shared corner radius for split workspace surfaces.
-const double kSplitContentRadius = AppDimens.cardRadius;
-
-/// Slightly deepened page background for the list tray in column mode.
+/// Tonal background for navigation and list panes.
 Color listTrayColorOf(BuildContext context) =>
     Theme.of(context).colorScheme.surfaceContainerLow;
 
 /// Resizable master and detail panes for desktop workspaces.
+///
+/// The list pane and content pane are separated by background tone, not by
+/// inset cards: the list sits edge-to-edge on [listTrayColorOf] and the detail
+/// canvas on `surface`.
 class TwoColumnLayout extends StatefulWidget {
   const TwoColumnLayout({
     super.key,
@@ -39,8 +35,9 @@ class _TwoColumnLayoutState extends State<TwoColumnLayout> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return ColoredBox(
-      color: listTrayColorOf(context),
+      color: scheme.surface,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final maxWidth = (constraints.maxWidth * .44).clamp(0.0, 520.0);
@@ -51,7 +48,10 @@ class _TwoColumnLayoutState extends State<TwoColumnLayout> {
             children: [
               SizedBox(
                 width: width,
-                child: HeroMode(enabled: false, child: widget.list),
+                child: Material(
+                  color: listTrayColorOf(context),
+                  child: HeroMode(enabled: false, child: widget.list),
+                ),
               ),
               if (widget.resizable)
                 WorkspaceDivider(
@@ -92,33 +92,18 @@ class WorkspaceDivider extends StatelessWidget {
             ? -event.delta.dx
             : event.delta.dx,
       ),
-      child: const SizedBox(
-        width: width,
-        height: double.infinity,
-        child: Center(child: Icon(Icons.drag_indicator, size: 12)),
-      ),
+      child: const SizedBox(width: width, height: double.infinity),
     ),
   );
 }
 
+/// Flat content canvas beside a tonal list or navigation pane.
 class DetailPane extends StatelessWidget {
-  const DetailPane({super.key, required this.child, this.inset = true});
+  const DetailPane({super.key, required this.child});
 
   final Widget child;
-  final bool inset;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: inset
-        ? const EdgeInsetsDirectional.only(
-            top: kSplitPaneInset,
-            end: kSplitPaneInset,
-            bottom: kSplitPaneInset,
-          )
-        : EdgeInsets.zero,
-    child: ClipRRect(
-      borderRadius: BorderRadius.circular(inset ? kSplitContentRadius : 0),
-      child: child,
-    ),
-  );
+  Widget build(BuildContext context) =>
+      Material(color: Theme.of(context).colorScheme.surface, child: child);
 }

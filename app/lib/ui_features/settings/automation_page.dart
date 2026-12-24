@@ -193,101 +193,115 @@ class _Schedules extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
-    return Scaffold(
-      floatingActionButton: FloatingActionButton(
-        heroTag: 'schedule',
-        tooltip: l.scheduleMessage,
-        onPressed: () => _add(context, ref),
-        child: const Icon(Icons.add),
-      ),
-      body: ref
-          .watch(_tasks)
-          .when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (_, _) => Center(
-              child: TextButton(
-                onPressed: () => ref.invalidate(_tasks),
-                child: Text(l.retry),
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Tooltip(
+              message: l.scheduleMessage,
+              child: FilledButton.tonalIcon(
+                onPressed: () => _add(context, ref),
+                icon: const Icon(Icons.add),
+                label: Text(l.scheduleMessage),
               ),
             ),
-            data: (tasks) => ListView.builder(
-              padding: const EdgeInsets.only(bottom: 96),
-              itemCount: tasks.length + 1,
-              itemBuilder: (context, index) {
-                if (index == 0) {
-                  return ListTile(
-                    title: tasks.isEmpty ? Text(l.noScheduledMessages) : null,
-                    subtitle: Text(l.scheduleHint),
-                  );
-                }
-                final task = tasks[index - 1];
-                final m = task.message;
-                final session = task.session;
-                return ListTile(
-                  leading: Icon(
-                    m.needsConfirmation
-                        ? Icons.pending_actions
-                        : m.repeat == ScheduleRepeat.once
-                        ? Icons.schedule
-                        : Icons.repeat,
-                  ),
-                  title: TimedLabel(
-                    m.needsConfirmation
-                        ? l.schedulePending
-                        : _repeatLabel(l, m.repeat),
-                    _date(context, m.at),
-                  ),
-                  subtitle: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('${session.account.userId} → ${m.chat}'),
-                      Text(
-                        m.text,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (m.needsConfirmation)
-                        FilledButton.tonal(
-                          onPressed: () => _review(context, task),
-                          child: Text(l.scheduleSendNow),
-                        ),
-                    ],
-                  ),
-                  onTap: () => editScheduledMessage(
-                    context,
-                    session,
-                    m.chat,
-                    existing: m,
-                  ),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline),
-                    tooltip: l.deleteAction,
-                    onPressed: () async {
-                      if (!await showConfirmationDialog(
-                        context,
-                        title: m.repeat == ScheduleRepeat.once
-                            ? l.scheduleDelete
-                            : l.scheduleDeleteSeries,
-                        actionLabel: l.deleteAction,
-                        destructive: true,
-                      )) {
-                        return;
-                      }
-                      try {
-                        await session.outbox.schedule.delete(m);
-                      } catch (_) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(l.scheduleFailed)),
-                          );
-                        }
-                      }
-                    },
-                  ),
-                );
-              },
-            ),
           ),
+        ),
+        Expanded(
+          child: ref
+              .watch(_tasks)
+              .when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (_, _) => Center(
+                  child: TextButton(
+                    onPressed: () => ref.invalidate(_tasks),
+                    child: Text(l.retry),
+                  ),
+                ),
+                data: (tasks) => ListView.builder(
+                  padding: const EdgeInsets.only(bottom: 96),
+                  itemCount: tasks.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index == 0) {
+                      return ListTile(
+                        title: tasks.isEmpty
+                            ? Text(l.noScheduledMessages)
+                            : null,
+                        subtitle: Text(l.scheduleHint),
+                      );
+                    }
+                    final task = tasks[index - 1];
+                    final m = task.message;
+                    final session = task.session;
+                    return ListTile(
+                      leading: Icon(
+                        m.needsConfirmation
+                            ? Icons.pending_actions
+                            : m.repeat == ScheduleRepeat.once
+                            ? Icons.schedule
+                            : Icons.repeat,
+                      ),
+                      title: TimedLabel(
+                        m.needsConfirmation
+                            ? l.schedulePending
+                            : _repeatLabel(l, m.repeat),
+                        _date(context, m.at),
+                      ),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${session.account.userId} → ${m.chat}'),
+                          Text(
+                            m.text,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (m.needsConfirmation)
+                            FilledButton.tonal(
+                              onPressed: () => _review(context, task),
+                              child: Text(l.scheduleSendNow),
+                            ),
+                        ],
+                      ),
+                      onTap: () => editScheduledMessage(
+                        context,
+                        session,
+                        m.chat,
+                        existing: m,
+                      ),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.delete_outline),
+                        tooltip: l.deleteAction,
+                        onPressed: () async {
+                          if (!await showConfirmationDialog(
+                            context,
+                            title: m.repeat == ScheduleRepeat.once
+                                ? l.scheduleDelete
+                                : l.scheduleDeleteSeries,
+                            actionLabel: l.deleteAction,
+                            destructive: true,
+                          )) {
+                            return;
+                          }
+                          try {
+                            await session.outbox.schedule.delete(m);
+                          } catch (_) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(l.scheduleFailed)),
+                              );
+                            }
+                          }
+                        },
+                      ),
+                    );
+                  },
+                ),
+              ),
+        ),
+      ],
     );
   }
 }

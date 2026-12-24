@@ -7,6 +7,10 @@
 // Trailing swipe follows Telegram DialogsActivity.SwipeController: reveal an
 // action pane (flutter_slidable), then tap — never fire on release alone.
 
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,11 +25,13 @@ import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/chats/notify_mode.dart';
+import 'package:resonchat/ui_features/chats/swipe_action.dart';
 import 'package:resonchat/ui_features/dialog_cell.dart';
 
 class ChatRow extends ConsumerWidget {
@@ -35,6 +41,9 @@ class ChatRow extends ConsumerWidget {
     required this.onOpen,
     this.showAccountChrome = true,
     this.selected = false,
+    this.selectionMode = false,
+    this.onLongPress,
+    this.onToggleSelected,
   });
 
   final AccountChat entry;
@@ -43,8 +52,15 @@ class ChatRow extends ConsumerWidget {
   /// Account halo and via label when the list mixes more than one account.
   final bool showAccountChrome;
 
-  /// Column-mode highlight for the open conversation.
+  /// Column-mode highlight for the open conversation, or the row's check state
+  /// while [selectionMode] is active.
   final bool selected;
+
+  /// Nagram/Telegram dialog action mode: tapping toggles selection instead of
+  /// opening the chat, and the swipe pane is disabled.
+  final bool selectionMode;
+  final VoidCallback? onLongPress;
+  final VoidCallback? onToggleSelected;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -76,9 +92,96 @@ class ChatRow extends ConsumerWidget {
     final fullyMuted = notifyMode == ChatNotifyMode.never;
     final hasUnread = chat.hasUnread;
 
+    // Mouse menus, swipe and the mobile long-press sheet share labels,
+    // availability and handlers.
+    final actions = <_ChatRowAction>[
+      if (chat.archived)
+        _ChatRowAction(
+          kind: ChatSwipeAction.archive,
+          label: l10n.unarchive,
+          icon: Icons.unarchive_outlined,
+          color: scheme.primary,
+          background: scheme.primary,
+          foreground: scheme.onPrimary,
+          run: (ctx) => _apply(ctx, (service) => service.restore(chat.id)),
+        )
+      else ...[
+        _ChatRowAction(
+          kind: ChatSwipeAction.pin,
+          label: chat.pinned ? l10n.unpin : l10n.pin,
+          icon: chat.pinned ? Icons.push_pin_outlined : Icons.push_pin,
+          color: scheme.primary,
+          background: scheme.secondaryContainer,
+          foreground: scheme.onSecondaryContainer,
+          run: (ctx) =>
+              _apply(ctx, (service) => service.pin(chat.id, !chat.pinned)),
+        ),
+        _ChatRowAction(
+          kind: ChatSwipeAction.mute,
+          label: fullyMuted ? l10n.unmute : l10n.mute,
+          icon: fullyMuted ? Icons.notifications_none : Icons.notifications_off,
+          color: scheme.onSurfaceVariant,
+          background: scheme.surfaceContainerHighest,
+          foreground: scheme.onSurfaceVariant,
+          run: (ctx) => _apply(
+            ctx,
+            (service) => service.setNotifyMode(
+              chat.id,
+              fullyMuted ? ChatNotifyMode.all : ChatNotifyMode.never,
+            ),
+          ),
+        ),
+        _ChatRowAction(
+          kind: ChatSwipeAction.read,
+          label: hasUnread ? l10n.markRead : l10n.markUnread,
+          icon: hasUnread
+              ? Icons.mark_chat_read_outlined
+              : Icons.mark_chat_unread_outlined,
+          color: scheme.onSurfaceVariant,
+          background: scheme.tertiaryContainer,
+          foreground: scheme.onTertiaryContainer,
+          run: (ctx) =>
+              _apply(ctx, (service) => service.setUnread(chat.id, !hasUnread)),
+        ),
+        _ChatRowAction(
+          kind: ChatSwipeAction.archive,
+          label: l10n.archive,
+          icon: Icons.archive_outlined,
+          color: scheme.primary,
+          background: scheme.primary,
+          foreground: scheme.onPrimary,
+          run: (ctx) => _apply(
+            ctx,
+            (service) => service.archive(chat.id),
+            undoArchive: true,
+          ),
+        ),
+      ],
+    ];
+    final desktop = AppLayout.of(context) == AppLayout.desktop;
+
     final row = DialogCell(
-      onTap: onOpen,
+      onTap: selectionMode ? (onToggleSelected ?? onOpen) : onOpen,
+      onLongPress: selectionMode
+          ? null
+          : desktop
+          ? null
+          : () {
+              if (onLongPress != null) {
+                onLongPress!();
+                return;
+              }
+              unawaited(HapticFeedback.mediumImpact());
+              unawaited(_showActionSheet(context, title, actions));
+            },
       selected: selected,
+      trailing: selectionMode
+          ? Icon(
+              selected ? Icons.check_circle : Icons.circle_outlined,
+              size: 22,
+              color: selected ? scheme.primary : scheme.onSurfaceVariant,
+            )
+          : null,
       leading: _AccountAvatar(
         chat: chat,
         chatKey: chatKey,
@@ -170,70 +273,8 @@ class ChatRow extends ConsumerWidget {
         ],
       ),
     );
-
-    // Mouse menus and swipe actions share labels, availability and handlers.
-    final actions =
-        <
-          ({
-            String label,
-            IconData icon,
-            Color color,
-            ValueChanged<BuildContext> run,
-          })
-        >[
-          if (chat.archived)
-            (
-              label: l10n.unarchive,
-              icon: Icons.unarchive_outlined,
-              color: scheme.primary,
-              run: (ctx) => _apply(ctx, (service) => service.restore(chat.id)),
-            )
-          else ...[
-            (
-              label: chat.pinned ? l10n.unpin : l10n.pin,
-              icon: chat.pinned ? Icons.push_pin_outlined : Icons.push_pin,
-              color: scheme.primary,
-              run: (ctx) =>
-                  _apply(ctx, (service) => service.pin(chat.id, !chat.pinned)),
-            ),
-            (
-              label: fullyMuted ? l10n.unmute : l10n.mute,
-              icon: fullyMuted
-                  ? Icons.notifications_none
-                  : Icons.notifications_off,
-              color: scheme.onSurfaceVariant,
-              run: (ctx) => _apply(
-                ctx,
-                (service) => service.setNotifyMode(
-                  chat.id,
-                  fullyMuted ? ChatNotifyMode.all : ChatNotifyMode.never,
-                ),
-              ),
-            ),
-            (
-              label: hasUnread ? l10n.markRead : l10n.markUnread,
-              icon: hasUnread
-                  ? Icons.mark_chat_read_outlined
-                  : Icons.mark_chat_unread_outlined,
-              color: scheme.onSurfaceVariant,
-              run: (ctx) => _apply(
-                ctx,
-                (service) => service.setUnread(chat.id, !hasUnread),
-              ),
-            ),
-            (
-              label: l10n.archive,
-              icon: Icons.archive_outlined,
-              color: scheme.error,
-              run: (ctx) => _apply(
-                ctx,
-                (service) => service.archive(chat.id),
-                undoArchive: true,
-              ),
-            ),
-          ],
-        ];
-    if (AppLayout.of(context) == AppLayout.desktop) {
+    if (selectionMode) return row;
+    if (desktop) {
       return GestureDetector(
         onSecondaryTapUp: (event) async {
           final overlay =
@@ -250,7 +291,7 @@ class ChatRow extends ConsumerWidget {
                   height: 40,
                   child: Row(
                     children: [
-                      Icon(action.icon, size: 18),
+                      Icon(action.icon, size: 18, color: action.color),
                       const SizedBox(width: 12),
                       Flexible(child: Text(action.label)),
                     ],
@@ -263,26 +304,57 @@ class ChatRow extends ConsumerWidget {
         child: row,
       );
     }
+
+    final preferred =
+        ref.watch(chatSwipeActionProvider).value ?? ChatSwipeAction.archive;
+    final swipeKind = chat.archived ? ChatSwipeAction.archive : preferred;
+    final swipeAction = actions.firstWhere(
+      (action) => action.kind == swipeKind,
+      orElse: () => actions.first,
+    );
     return Slidable(
       key: ValueKey(
         chat.archived ? 'archived-row-$chatKey' : 'chat-row-$chatKey',
       ),
       endActionPane: ActionPane(
         motion: const DrawerMotion(),
-        extentRatio: chat.archived ? .28 : .76,
+        extentRatio: .32,
         children: [
-          for (final action in actions)
-            SlidableAction(
-              onPressed: action.run,
-              backgroundColor: action.color,
-              foregroundColor: Colors.white,
-              icon: action.icon,
-              label: action.label,
-            ),
+          SlidableAction(
+            onPressed: swipeAction.run,
+            backgroundColor: swipeAction.background,
+            foregroundColor: swipeAction.foreground,
+            icon: swipeAction.icon,
+            label: swipeAction.label,
+          ),
         ],
       ),
       child: row,
     );
+  }
+
+  Future<void> _showActionSheet(
+    BuildContext context,
+    String title,
+    List<_ChatRowAction> actions,
+  ) async {
+    final index = await showAdaptivePanel<int>(
+      context: context,
+      title: title,
+      builder: (sheetContext) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (index, action) in actions.indexed)
+            ListTile(
+              leading: Icon(action.icon, color: action.color),
+              title: Text(action.label),
+              onTap: () => Navigator.pop(sheetContext, index),
+            ),
+        ],
+      ),
+    );
+    if (index == null || !context.mounted) return;
+    actions[index].run(context);
   }
 
   Future<void> _apply(
@@ -338,6 +410,26 @@ class ChatRow extends ConsumerWidget {
     }
     return '${t.day}/${t.month}';
   }
+}
+
+class _ChatRowAction {
+  const _ChatRowAction({
+    required this.kind,
+    required this.label,
+    required this.icon,
+    required this.color,
+    required this.background,
+    required this.foreground,
+    required this.run,
+  });
+
+  final ChatSwipeAction kind;
+  final String label;
+  final IconData icon;
+  final Color color;
+  final Color background;
+  final Color foreground;
+  final ValueChanged<BuildContext> run;
 }
 
 /// Avatar with optional account-colored ring (not the contact name).

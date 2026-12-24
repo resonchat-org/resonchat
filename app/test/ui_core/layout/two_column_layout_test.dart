@@ -1,8 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Split layout: conversation nested inset in the list tray (left-edge
-// radius without a border), not dual cards and not stretched flush.
+// Split layout: flat tonal list pane beside a flat content canvas. Functional
+// regions are separated by background tone, with no inset capsules or clips.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -61,9 +61,7 @@ void main() {
     expect(width(), 320);
   });
 
-  testWidgets('the conversation is nested inset in the list tray', (
-    tester,
-  ) async {
+  testWidgets('list and detail panes are flat tonal bands', (tester) async {
     tester.view.physicalSize = const Size(1200, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -79,24 +77,33 @@ void main() {
       ),
     );
 
-    expect(find.byType(VerticalDivider), findsNothing);
-    expect(find.byType(DetailPane), findsOneWidget);
-
-    final pane = find.byType(DetailPane);
-    final clip = find.descendant(of: pane, matching: find.byType(ClipRRect));
+    final layout = find.byType(TwoColumnLayout);
     expect(
-      tester.widget<ClipRRect>(clip).borderRadius,
-      BorderRadius.circular(kSplitContentRadius),
-    );
-    expect(
-      find.descendant(of: pane, matching: find.byType(DecoratedBox)),
+      find.descendant(of: layout, matching: find.byType(ClipRRect)),
       findsNothing,
     );
-    expect(tester.getRect(clip), const Rect.fromLTRB(320, 10, 1190, 790));
+    expect(
+      find.descendant(of: layout, matching: find.byType(VerticalDivider)),
+      findsNothing,
+    );
+    final context = tester.element(layout);
+    final tray = listTrayColorOf(context);
+    expect(
+      tester
+          .widgetList<Material>(
+            find.descendant(of: layout, matching: find.byType(Material)),
+          )
+          .any((material) => material.color == tray),
+      isTrue,
+    );
+    expect(
+      tester.getRect(find.byType(DetailPane)),
+      const Rect.fromLTRB(320, 0, 1200, 800),
+    );
   });
 
   testWidgets(
-    'mobile details share the inset on wide screens and fill compact screens',
+    'mobile details sit beside the tonal list pane and fill compact screens',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(960, 700);
@@ -111,7 +118,7 @@ void main() {
       );
       final detail = find.byKey(const ValueKey('detail-content'));
       final element = tester.element(detail);
-      expect(tester.getRect(detail), const Rect.fromLTRB(370, 10, 950, 690));
+      expect(tester.getRect(detail), const Rect.fromLTRB(360, 0, 960, 700));
       tester.view.physicalSize = const Size(390, 700);
       await tester.pumpAndSettle();
       expect(tester.element(detail), same(element));
@@ -119,7 +126,7 @@ void main() {
     },
   );
 
-  testWidgets('the main content keeps a left-edge radius beside the rail', (
+  testWidgets('the rail and content form an inverse rounded shell', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1200, 800);
@@ -140,18 +147,25 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.byType(VerticalDivider), findsNothing);
-    expect(find.byType(DetailPane), findsNothing);
-
-    const radius = BorderRadius.only(
-      topLeft: Radius.circular(kSplitContentRadius),
-      bottomLeft: Radius.circular(kSplitContentRadius),
+    final scheme = AppThemeTokens.light().colorScheme;
+    final materials = tester.widgetList<Material>(
+      find.descendant(
+        of: find.byType(RailFrame),
+        matching: find.byType(Material),
+      ),
+    );
+    expect(materials.any((m) => m.color == scheme.primaryContainer), isTrue);
+    expect(
+      materials.any(
+        (m) => m.borderRadius == BorderRadius.circular(AppDimens.cardRadius),
+      ),
+      isTrue,
     );
     expect(
       tester
-          .widgetList<ClipRRect>(find.byType(ClipRRect))
-          .where((c) => c.borderRadius == radius),
-      isNotEmpty,
+          .widget<NavigationRail>(find.byType(NavigationRail))
+          .backgroundColor,
+      Colors.transparent,
     );
   });
 

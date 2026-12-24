@@ -1155,7 +1155,7 @@ class DateSeparator extends StatelessWidget {
       child: Center(
         child: DecoratedBox(
           decoration: ShapeDecoration(
-            color: scheme.surfaceContainerHigh,
+            color: scheme.primary,
             shape: const StadiumBorder(),
           ),
           child: Padding(
@@ -1163,8 +1163,8 @@ class DateSeparator extends StatelessWidget {
             child: Text(
               _label(l10n),
               style: theme.textTheme.labelSmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-                fontWeight: FontWeight.w500,
+                color: scheme.onPrimary,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),

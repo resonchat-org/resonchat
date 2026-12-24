@@ -131,6 +131,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     onManualScroll: () {
       _didInitialScroll = true;
       _followNewest = false;
+      _returnOffset = null;
     },
     onOlder: () => unawaited(_maybeLoadOlder()),
   );
@@ -142,6 +143,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
   final _mentions = ConferenceMentionSession();
 
   bool _atBottom = true;
+
+  /// Nagram page-down memory: where the reader was before an explicit jump to
+  /// a pinned message, search hit or reply.
+  double? _returnOffset;
 
   /// The next appended row must pull the transcript down even if the user had
   /// scrolled up: they just sent it, and a sent bubble the user cannot see is
@@ -301,6 +306,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   /// Uses [unreadAnchorOf] so the list key matches even when [found] was
   /// looked up by room stanza-id.
   void _focusAndScrollTo(ChatMessage found, {bool animate = true}) {
+    _rememberReadingPosition();
     if (_lockThread &&
         found.threadId != _currentThreadId &&
         !(_vm.isMatrix && found.eventId == _currentThreadId)) {
@@ -690,7 +696,48 @@ class _ChatPageState extends ConsumerState<ChatPage>
     // Reaching the newest row is what "read" means while the chat is open.
     // Without this the unread badge and divider survived until the page was
     // left, so a reply the user was looking at still counted as unread.
-    if (atBottom) _markReadIfVisible();
+    if (atBottom) {
+      _returnOffset = null;
+      _markReadIfVisible();
+    }
+  }
+
+  void _rememberReadingPosition() {
+    if (!_didInitialScroll || !_scroll.hasClients) return;
+    final position = _scroll.position;
+    if (!position.hasContentDimensions || position.extentBefore <= 80) {
+      _returnOffset = null;
+      return;
+    }
+    _returnOffset = _scroll.offset;
+  }
+
+  void _returnToPreviousPosition() {
+    final offset = _returnOffset;
+    if (offset == null || !_scroll.hasClients) {
+      _followToBottom();
+      return;
+    }
+    final position = _scroll.position;
+    final target = offset.clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    final isCurrent = _scroll.beginJump();
+    setState(() => _returnOffset = null);
+    final duration = motionDuration(context, kMotionBase);
+    if (duration == Duration.zero) {
+      position.jumpTo(target);
+      if (isCurrent()) _markReadIfVisible();
+      return;
+    }
+    unawaited(
+      position
+          .animateTo(target, duration: duration, curve: kMotionBaseCurve)
+          .whenComplete(() {
+            if (mounted && isCurrent()) _markReadIfVisible();
+          }),
+    );
   }
 
   void _stopTyping() {
@@ -2229,6 +2276,18 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final history = _showCallHistory
         ? ref.watch(callHistoryProvider(widget.chatJid)).value
         : null;
+    final callEntry = ref.watch(callEntryProvider(_chatRef));
+    final pinnedIds =
+        ref.watch(pinnedIdsProvider(widget.chatJid)).value ?? const <String>[];
+    ChatMessage? pinnedPreview;
+    if (pinnedIds.isNotEmpty) {
+      for (final message in messages.value ?? const <ChatMessage>[]) {
+        if (!message.retracted && pinnedIds.contains(message.eventId)) {
+          pinnedPreview = message;
+          break;
+        }
+      }
+    }
     _renderedLatest = messages.value?.lastOrNull;
     final threadsOn =
         _vm.isMatrix ||
@@ -2296,156 +2355,343 @@ class _ChatPageState extends ConsumerState<ChatPage>
     // Use the remaining pane width after resizing the list.
     final toolbarHeight = desktop
         ? desktopChatToolbarHeight(context)
-        : AppDimens.twoLineHeight(
-            context,
-            AppBarTheme.of(context).toolbarHeight ?? kToolbarHeight,
-          );
-    Widget header(bool compact, Widget? membersToggle) => AppBar(
-      toolbarHeight: toolbarHeight,
-      backgroundColor: desktop ? scheme.surface : null,
-      foregroundColor: desktop ? scheme.onSurface : null,
-      titleTextStyle: desktop
-          ? theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)
-          : null,
-      actionsIconTheme: desktop
-          ? IconThemeData(size: 20, color: scheme.onSurfaceVariant)
-          : null,
-      // Embedded panes are rounded cards now; a title flush with the
-      // card's corner clipped the 40 dp avatar at the top-left arc.
-      // The mobile route keeps its edge-to-edge title.
-      titleSpacing: _selectionMode ? null : (widget.embedded ? 12 : 0),
-      automaticallyImplyLeading: !widget.embedded && !_selectionMode,
-      leading: _selectionMode
-          ? IconButton(
-              icon: const Icon(Icons.close),
-              tooltip: l10n.cancel,
-              onPressed: _clearSelection,
-            )
-          : null,
-      // Telegram createActionMode: count title + bulk actions.
-      title: _selectionMode
-          ? Text(l10n.selectedCount(_selection.length))
-          : Row(
-              children: [
-                ContactAvatar(
-                  jid: _peerJid,
-                  chatKey: widget.chatJid,
-                  title: title,
-                  radius: desktop ? 16 : AppDimens.avatarChat / 2,
-                  hero: !desktop,
-                  showPresence: !ui.isGroup,
-                  presence: presence?.show,
+        : AppDimens.twoLineHeight(context, 60);
+    Widget mobileHeader() {
+      final capsule = scheme.surfaceContainerLow;
+      final entries = <({IconData icon, String label, VoidCallback run})>[
+        if (callEntry != null)
+          (
+            icon: callEntry.active
+                ? Icons.phone_in_talk
+                : ui.isGroup
+                ? Icons.groups_outlined
+                : Icons.call_outlined,
+            label: callEntry.label(l10n, group: ui.isGroup),
+            run: () => unawaited(callEntry.dial(context, group: ui.isGroup)),
+          ),
+        if (_vm.xmpp == null || !ui.isGroup || ui.mucEncryptable)
+          (
+            icon: (track?.enabled ?? false)
+                ? Icons.lock_outline
+                : Icons.lock_open_outlined,
+            label: track?.label ?? l10n.encryption,
+            run: () {
+              if (_vm.xmpp == null) {
+                unawaited(_openChatProfile());
+              } else {
+                unawaited(showTrackPicker(context, ref, widget.chatJid));
+              }
+            },
+          ),
+        for (final (icon, label, run) in tools)
+          (icon: icon, label: label, run: run),
+        (icon: Icons.info_outline, label: l10n.details, run: _openChatProfile),
+      ];
+      final subtitle = ui.isGroup
+          ? (peerTyping == TypingState.composing
+                ? l10n.typingIndicator
+                : ui.room?.subtitle(l10n) ?? l10n.joining)
+          : _peerStatusSubtitle(
+              context,
+              title,
+              peerTyping,
+              status: contactStatus(
+                l10n,
+                presence,
+                fallback: _vm.isMatrix ? ui.room?.subtitle(l10n) : null,
+              ),
+            );
+      return AppBar(
+        toolbarHeight: toolbarHeight,
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        automaticallyImplyLeading: false,
+        leadingWidth: 60,
+        leading: Padding(
+          padding: const EdgeInsetsDirectional.only(start: 10),
+          child: Center(
+            child: Material(
+              color: capsule,
+              shape: const CircleBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: IconButton(
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(42, 42),
+                  fixedSize: const Size(42, 42),
+                  padding: EdgeInsets.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      Text(
-                        ui.isGroup
-                            ? (peerTyping == TypingState.composing
-                                  ? l10n.typingIndicator
-                                  : ui.room?.subtitle(l10n) ?? l10n.joining)
-                            : _peerStatusSubtitle(
-                                context,
-                                title,
-                                peerTyping,
-                                status: contactStatus(
-                                  l10n,
-                                  presence,
-                                  fallback: _vm.isMatrix
-                                      ? ui.room?.subtitle(l10n)
-                                      : null,
-                                ),
-                              ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontWeight: FontWeight.w400,
-                          color: scheme.onSurfaceVariant,
-                          fontStyle: peerTyping != TypingState.inactive
-                              ? FontStyle.italic
-                              : FontStyle.normal,
-                        ),
+                icon: const Icon(Icons.arrow_back, size: 22),
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: () => Navigator.of(context).maybePop(),
+              ),
+            ),
+          ),
+        ),
+        titleSpacing: 4,
+        title: Material(
+          color: capsule,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => unawaited(_openChatProfile()),
+            child: SizedBox(
+              height: 46,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(6, 0, 10, 0),
+                child: Row(
+                  children: [
+                    ContactAvatar(
+                      jid: _peerJid,
+                      chatKey: widget.chatJid,
+                      title: title,
+                      radius: 16,
+                      hero: true,
+                      showPresence: !ui.isGroup,
+                      presence: presence?.show,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onSurface,
+                            ),
+                          ),
+                          Text(
+                            subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w400,
+                              color: scheme.onSurfaceVariant,
+                              fontStyle: peerTyping != TypingState.inactive
+                                  ? FontStyle.italic
+                                  : FontStyle.normal,
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 8),
+            child: Center(
+              child: MenuAnchor(
+                style: const MenuStyle(
+                  alignment: AlignmentDirectional.bottomEnd,
+                ),
+                alignmentOffset: const Offset(-4, 6),
+                menuChildren: [
+                  for (final entry in entries)
+                    MenuItemButton(
+                      leadingIcon: Icon(entry.icon, size: 20),
+                      onPressed: entry.run,
+                      child: Text(entry.label),
+                    ),
+                ],
+                builder: (context, controller, _) => Material(
+                  color: capsule,
+                  shape: const CircleBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: IconButton(
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(42, 42),
+                      fixedSize: const Size(42, 42),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.more_vert, size: 22),
+                    tooltip: MaterialLocalizations.of(context).showMenuTooltip,
+                    onPressed: () => controller.isOpen
+                        ? controller.close()
+                        : controller.open(),
                   ),
                 ),
-              ],
+              ),
             ),
-      actions: _selectionMode
-          ? [
-              IconButton(
-                icon: const Icon(Icons.copy),
-                tooltip: l10n.copyText,
-                onPressed: _copySelection,
-              ),
-              Builder(
-                builder: (anchor) => IconButton(
-                  icon: const Icon(Icons.forward),
-                  tooltip: l10n.forward,
-                  onPressed: () => _forwardSelection(anchor),
-                ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.undo),
-                tooltip: l10n.retractMine,
-                onPressed: _deleteSelection,
-              ),
-            ]
-          : [
-              if (!ui.isGroup || _vm.xmpp == null)
-                CallButton(_chatRef, group: ui.isGroup),
-              if (_vm.xmpp == null || !ui.isGroup || ui.mucEncryptable)
-                EncBadge(
-                  compact: compact,
-                  label: track?.label ?? '',
-                  locked: track?.enabled ?? false,
-                  onTap: _vm.xmpp == null
-                      ? null
-                      : () => showTrackPicker(context, ref, widget.chatJid),
-                ),
-              if (desktop)
-                IconButton(
-                  tooltip: l10n.searchInChat,
-                  icon: const Icon(Icons.search),
-                  onPressed: _openInChatSearch,
-                ),
-              if (!compact)
-                for (final (icon, label, run) in tools)
-                  IconButton(icon: Icon(icon), tooltip: label, onPressed: run),
-              ?membersToggle,
-              if (compact)
-                PopupMenuButton<VoidCallback>(
-                  icon: const Icon(Icons.more_vert),
-                  onSelected: (action) => action(),
-                  itemBuilder: (context) => [
-                    for (final (icon, label, run) in [
-                      ...tools,
-                      (Icons.info_outline, l10n.details, _openChatProfile),
-                    ])
-                      PopupMenuItem(
-                        value: run,
-                        child: Row(
-                          children: [
-                            Icon(icon),
-                            const SizedBox(width: 12),
-                            Flexible(child: Text(label)),
-                          ],
-                        ),
+          ),
+        ],
+      );
+    }
+
+    Widget header(bool compact, Widget? membersToggle) {
+      if (!desktop && !_selectionMode) return mobileHeader();
+      return AppBar(
+        toolbarHeight: toolbarHeight,
+        backgroundColor: desktop ? scheme.surface : null,
+        foregroundColor: desktop ? scheme.onSurface : null,
+        titleTextStyle: desktop
+            ? theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)
+            : null,
+        actionsIconTheme: desktop
+            ? IconThemeData(size: 20, color: scheme.onSurfaceVariant)
+            : null,
+        // Embedded panes are rounded cards now; a title flush with the
+        // card's corner clipped the 40 dp avatar at the top-left arc.
+        // The mobile route keeps its edge-to-edge title.
+        titleSpacing: _selectionMode ? null : (widget.embedded ? 12 : 0),
+        automaticallyImplyLeading: !widget.embedded && !_selectionMode,
+        leading: _selectionMode
+            ? IconButton(
+                icon: const Icon(Icons.close),
+                tooltip: l10n.cancel,
+                onPressed: _clearSelection,
+              )
+            : null,
+        // Telegram createActionMode: count title + bulk actions.
+        title: _selectionMode
+            ? Text(l10n.selectedCount(_selection.length))
+            : GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => unawaited(_openChatProfile()),
+                child: Row(
+                  children: [
+                    ContactAvatar(
+                      jid: _peerJid,
+                      chatKey: widget.chatJid,
+                      title: title,
+                      radius: desktop ? 16 : AppDimens.avatarChat / 2,
+                      hero: !desktop,
+                      showPresence: !ui.isGroup,
+                      presence: presence?.show,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            ui.isGroup
+                                ? (peerTyping == TypingState.composing
+                                      ? l10n.typingIndicator
+                                      : ui.room?.subtitle(l10n) ?? l10n.joining)
+                                : _peerStatusSubtitle(
+                                    context,
+                                    title,
+                                    peerTyping,
+                                    status: contactStatus(
+                                      l10n,
+                                      presence,
+                                      fallback: _vm.isMatrix
+                                          ? ui.room?.subtitle(l10n)
+                                          : null,
+                                    ),
+                                  ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w400,
+                              color: scheme.onSurfaceVariant,
+                              fontStyle: peerTyping != TypingState.inactive
+                                  ? FontStyle.italic
+                                  : FontStyle.normal,
+                            ),
+                          ),
+                        ],
                       ),
+                    ),
                   ],
-                )
-              else
-                IconButton(
-                  icon: const Icon(Icons.more_vert),
-                  tooltip: l10n.details,
-                  onPressed: _openChatProfile,
                 ),
-            ],
-    );
+              ),
+        actions: _selectionMode
+            ? [
+                IconButton(
+                  icon: const Icon(Icons.copy),
+                  tooltip: l10n.copyText,
+                  onPressed: _copySelection,
+                ),
+                Builder(
+                  builder: (anchor) => IconButton(
+                    icon: const Icon(Icons.forward),
+                    tooltip: l10n.forward,
+                    onPressed: () => _forwardSelection(anchor),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.undo),
+                  tooltip: l10n.retractMine,
+                  onPressed: _deleteSelection,
+                ),
+              ]
+            : [
+                if (!ui.isGroup || _vm.xmpp == null)
+                  CallButton(_chatRef, group: ui.isGroup),
+                if (_vm.xmpp == null || !ui.isGroup || ui.mucEncryptable)
+                  EncBadge(
+                    compact: compact,
+                    label: track?.label ?? '',
+                    locked: track?.enabled ?? false,
+                    onTap: _vm.xmpp == null
+                        ? null
+                        : () => showTrackPicker(context, ref, widget.chatJid),
+                  ),
+                if (desktop)
+                  IconButton(
+                    tooltip: l10n.searchInChat,
+                    icon: const Icon(Icons.search),
+                    onPressed: _openInChatSearch,
+                  ),
+                if (!compact)
+                  for (final (icon, label, run) in tools)
+                    IconButton(
+                      icon: Icon(icon),
+                      tooltip: label,
+                      onPressed: run,
+                    ),
+                ?membersToggle,
+                if (compact)
+                  PopupMenuButton<VoidCallback>(
+                    icon: const Icon(Icons.more_vert),
+                    onSelected: (action) => action(),
+                    itemBuilder: (context) => [
+                      for (final (icon, label, run) in [
+                        ...tools,
+                        (Icons.info_outline, l10n.details, _openChatProfile),
+                      ])
+                        PopupMenuItem(
+                          value: run,
+                          child: Row(
+                            children: [
+                              Icon(icon),
+                              const SizedBox(width: 12),
+                              Flexible(child: Text(label)),
+                            ],
+                          ),
+                        ),
+                    ],
+                  )
+                else
+                  IconButton(
+                    icon: const Icon(Icons.more_vert),
+                    tooltip: l10n.details,
+                    onPressed: _openChatProfile,
+                  ),
+              ],
+      );
+    }
+
     // Telegram ChatAction mode: back clears selection. Monocles: back also
     // leaves "only this thread" before leaving the chat.
     Widget conversation(Widget? membersToggle) => PopScope(
@@ -2497,6 +2743,16 @@ class _ChatPageState extends ConsumerState<ChatPage>
                             confirm: sendConfirmation(context),
                           ),
                         ),
+                        if (pinnedIds.isNotEmpty)
+                          _PinnedMessageBanner(
+                            count: pinnedIds.length,
+                            body: pinnedPreview?.body.trim().isNotEmpty == true
+                                ? pinnedPreview!.body.trim()
+                                : pinnedPreview?.mediaName.isNotEmpty == true
+                                ? pinnedPreview!.mediaName
+                                : null,
+                            onTap: () => unawaited(_showPinned()),
+                          ),
                         if (_vm.isMatrix && ui.isGroup)
                           CallButton.groupBanner(_chatRef),
                         // Rooms are not roster contacts — no subscription banner.
@@ -2906,26 +3162,145 @@ class _ChatPageState extends ConsumerState<ChatPage>
   /// anything unread.
   Widget _scrollButton(AppColors tg, int unread) {
     final l10n = context.l10n;
+    final returning = _returnOffset != null;
     final hasUnreadDivider =
-        unread > 0 && _unreadDividerKey.currentContext != null;
-    return FloatingActionButton.small(
-      key: ValueKey(hasUnreadDivider ? 'scroll-to-unread' : 'scroll-to-latest'),
-      // The switcher can keep two FABs mounted during a cross-fade. Two
-      // default hero tags in one route make the next push assert (and pick the
-      // wrong FAB in release), and this button never needs a hero flight.
-      heroTag: null,
-      backgroundColor: hasUnreadDivider
-          ? Theme.of(context).colorScheme.primary
-          : Theme.of(context).colorScheme.surfaceContainerHigh,
-      foregroundColor: hasUnreadDivider
-          ? Theme.of(context).colorScheme.onPrimary
-          : Theme.of(context).colorScheme.primary,
-      tooltip: hasUnreadDivider ? l10n.jumpToFirstUnread : l10n.scrollToLatest,
-      onPressed: hasUnreadDivider ? () => _jumpToRow() : _followToBottom,
-      child: Icon(
-        hasUnreadDivider
-            ? Icons.keyboard_double_arrow_up
-            : Icons.keyboard_arrow_down,
+        !returning && unread > 0 && _unreadDividerKey.currentContext != null;
+    final scheme = Theme.of(context).colorScheme;
+    final background = returning
+        ? scheme.secondaryContainer
+        : hasUnreadDivider
+        ? scheme.primary
+        : scheme.surfaceContainerHigh;
+    final foreground = returning
+        ? scheme.onSecondaryContainer
+        : hasUnreadDivider
+        ? scheme.onPrimary
+        : scheme.primary;
+    final label = returning
+        ? l10n.returnToPreviousPosition
+        : hasUnreadDivider
+        ? l10n.jumpToFirstUnread
+        : l10n.scrollToLatest;
+    final key = returning
+        ? 'scroll-to-previous'
+        : hasUnreadDivider
+        ? 'scroll-to-unread'
+        : 'scroll-to-latest';
+    return Tooltip(
+      key: ValueKey(key),
+      message: label,
+      child: Material(
+        color: background,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: Semantics(
+          button: true,
+          label: label,
+          child: InkWell(
+            onTap: returning
+                ? _returnToPreviousPosition
+                : hasUnreadDivider
+                ? () => _jumpToRow()
+                : _followToBottom,
+            customBorder: const CircleBorder(),
+            child: SizedBox(
+              width: 40,
+              height: 40,
+              child: Icon(
+                returning
+                    ? Icons.undo
+                    : hasUnreadDivider
+                    ? Icons.keyboard_double_arrow_up
+                    : Icons.keyboard_arrow_down,
+                size: 20,
+                color: foreground,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Nagram/Telegram pinned-message strip: a tonal capsule with an accent bar.
+class _PinnedMessageBanner extends StatelessWidget {
+  const _PinnedMessageBanner({
+    required this.count,
+    required this.body,
+    required this.onTap,
+  });
+
+  final int count;
+  final String? body;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final l10n = context.l10n;
+    final preview = (body ?? '').trim().isNotEmpty
+        ? body!.trim()
+        : l10n.pinnedMessageUnavailable;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
+      child: Material(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppDimens.cardRadius),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            child: Row(
+              children: [
+                Container(
+                  width: 3,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: scheme.primary,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        count > 1
+                            ? '${l10n.pinnedMessages} · $count'
+                            : l10n.pinnedMessages,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        preview,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: scheme.onSurface,
+                          height: 1.25,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  Icons.push_pin_outlined,
+                  size: 20,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
