@@ -1,0 +1,107 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'package:mime/mime.dart';
+
+import 'package:resonchat/domain/messaging/sticker.dart';
+
+enum PreviewKind {
+  text,
+  image,
+  video,
+  audio,
+  file,
+  sticker,
+  retracted,
+  decryptionFailed,
+}
+
+/// Keep the stream locale-independent and compare successive previews by value.
+typedef MessagePreview = ({String text, PreviewKind kind, bool own});
+
+final _urlPrefix = RegExp(r'^[a-z][a-z0-9+.-]*://', caseSensitive: false);
+final _separators = RegExp(r'[/\\]');
+final _lineBreaks = RegExp(r'[\r\n\t]+');
+
+String _fileName(String value) {
+  final raw = value.trim();
+  if (raw.isEmpty) return '';
+  if (!_urlPrefix.hasMatch(raw)) return raw.split(_separators).last.trim();
+  final uri = Uri.tryParse(raw);
+  if (uri == null || uri.scheme == 'mxc') return '';
+  try {
+    final segments = uri.pathSegments;
+    if (segments.isEmpty) return '';
+    return segments.last.split(_separators).last.trim();
+  } on FormatException {
+    return '';
+  }
+}
+
+MessagePreview messagePreview({
+  required String body,
+  required bool own,
+  String mediaName = '',
+  String mediaUrl = '',
+  String mediaMime = '',
+  PreviewKind? attachment,
+  bool retracted = false,
+  bool decryptionFailed = false,
+}) {
+  MessagePreview preview(PreviewKind kind, [String text = '']) =>
+      (kind: kind, text: text, own: own);
+  if (retracted) return preview(PreviewKind.retracted);
+  if (decryptionFailed) return preview(PreviewKind.decryptionFailed);
+  if (attachment == null &&
+      mediaUrl.isEmpty &&
+      mediaName.isEmpty &&
+      mediaMime.isEmpty) {
+    return preview(PreviewKind.text, body);
+  }
+  final sticker = StickerMessageMeta.parse(mediaName);
+  if (attachment == PreviewKind.sticker || sticker != null) {
+    final description = (sticker?.description ?? body).trim();
+    return preview(
+      PreviewKind.sticker,
+      _urlPrefix.hasMatch(description) || description == '🖼'
+          ? ''
+          : description,
+    );
+  }
+  // Some OOB senders put the original filename in the body and a
+  // generated storage ID in the URL. Preserve a recognizable filename.
+  final bodyIsName =
+      mediaName.isEmpty &&
+      mediaUrl.isNotEmpty &&
+      !_separators.hasMatch(body) &&
+      !_lineBreaks.hasMatch(body) &&
+      lookupMimeType(body.trim()) != null;
+  final declared = _fileName(bodyIsName ? body : mediaName);
+  final name = (declared.isEmpty ? _fileName(mediaUrl) : declared).replaceAll(
+    _lineBreaks,
+    ' ',
+  );
+  final mime = mediaMime.split(';').first.trim().toLowerCase();
+  final inferred = lookupMimeType(name);
+  final type = mime.isEmpty || mime == 'application/octet-stream'
+      ? inferred
+      : mime;
+  // An XMPP text message containing only a web link can also have a media URL.
+  if (attachment == null &&
+      mediaName.isEmpty &&
+      mime.isEmpty &&
+      !mediaUrl.toLowerCase().startsWith('aesgcm://') &&
+      (inferred == null || inferred == 'text/html')) {
+    return preview(PreviewKind.text, body);
+  }
+  final kind = switch (type?.split('/').first) {
+    'image' => PreviewKind.image,
+    'audio' => PreviewKind.audio,
+    'video' => PreviewKind.video,
+    _ => PreviewKind.file,
+  };
+  return preview(
+    attachment == null || attachment == PreviewKind.file ? kind : attachment,
+    name,
+  );
+}

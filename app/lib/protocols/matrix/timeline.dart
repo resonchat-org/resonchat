@@ -7,8 +7,10 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart' as mx;
 
+import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/room_activity.dart';
+import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/media/file_preview.dart';
 import 'package:resonchat/persistence/media_store.dart';
@@ -41,6 +43,52 @@ String matrixBody(mx.Event event, [mx.Event? display]) =>
       hideEdit: true,
     );
 
+({String name, String mime, String url, PreviewKind? kind}) _matrixMedia(
+  mx.Event event,
+) {
+  final content = event.content;
+  final file = content['file'];
+  final info = content['info'];
+  final url = file is Map ? file['url'] : content['url'];
+  final kind = switch ((event.type, event.messageType)) {
+    (mx.EventTypes.Sticker, _) => PreviewKind.sticker,
+    (mx.EventTypes.Message, mx.MessageTypes.Image) => PreviewKind.image,
+    (mx.EventTypes.Message, mx.MessageTypes.Video) => PreviewKind.video,
+    (mx.EventTypes.Message, mx.MessageTypes.Audio) => PreviewKind.audio,
+    (mx.EventTypes.Message, mx.MessageTypes.File) => PreviewKind.file,
+    _ => null,
+  };
+  final filename = content['filename'];
+  final name = filename is String && filename.trim().isNotEmpty
+      ? filename
+      : event.body;
+  return (
+    name: kind == null && url == null ? '' : name,
+    mime: info is Map && info['mimetype'] is String
+        ? info['mimetype'] as String
+        : '',
+    url: url is String ? url : '',
+    kind: kind,
+  );
+}
+
+MessagePreview matrixMessagePreview(mx.Event event) {
+  final media = _matrixMedia(event);
+  final isAttachment = media.kind != null;
+  return messagePreview(
+    body: isAttachment ? event.body : matrixBody(event),
+    own:
+        (isAttachment || event.type == mx.EventTypes.Message) &&
+        event.senderId == event.room.client.userID,
+    retracted: event.redacted,
+    decryptionFailed: matrixMessageSecurity(event).decryptionFailed,
+    attachment: media.kind,
+    mediaName: isAttachment ? media.name : '',
+    mediaUrl: isAttachment ? media.url : '',
+    mediaMime: isAttachment ? media.mime : '',
+  );
+}
+
 ChatMessage matrixMessage(
   mx.Event event,
   mx.Event display,
@@ -49,10 +97,7 @@ ChatMessage matrixMessage(
   Set<String> readers = const {},
 }) {
   final incoming = event.senderId != event.room.client.userID;
-  final content = display.content;
-  final file = content['file'];
-  final info = content['info'];
-  final url = file is Map ? file['url'] : content['url'];
+  final media = _matrixMedia(display);
   return ChatMessage(
     id: event.transactionId ?? event.eventId,
     conversationId: event.room.id,
@@ -81,20 +126,11 @@ ChatMessage matrixMessage(
         matrixThreadRoot(event) ??
         (roots.contains(event.eventId) ? event.eventId : ''),
     replyTo: event.inReplyToEventId(includingFallback: false) ?? '',
-    mediaUrl: url is String ? url : '',
-    mediaName:
-        url == null &&
-            !const {
-              mx.MessageTypes.Audio,
-              mx.MessageTypes.Image,
-              mx.MessageTypes.Video,
-              mx.MessageTypes.File,
-            }.contains(display.messageType)
-        ? ''
-        : display.body,
-    mediaMime: info is Map && info['mimetype'] is String
-        ? info['mimetype'] as String
-        : '',
+    mediaUrl: media.url,
+    mediaName: media.kind == PreviewKind.sticker && media.url.isNotEmpty
+        ? StickerMessageMeta(description: display.body).encode()
+        : media.name,
+    mediaMime: media.mime,
     localPath: path,
   );
 }
@@ -287,14 +323,14 @@ class MatrixTimeline implements Timeline {
   }
 
   @override
-  Stream<String?> watchPreview() => session.rooms.watchRooms(() {
+  Stream<MessagePreview?> watchPreview() => session.rooms.watchRooms(() {
     final last = session.room(id)?.lastEvent;
     return last == null ||
             session.blocks.contains(last.senderId) ||
             isPollUpdate(last.type) ||
             isVerificationEvent(last)
         ? null
-        : matrixBody(last);
+        : matrixMessagePreview(last);
   }).distinct();
 
   @override

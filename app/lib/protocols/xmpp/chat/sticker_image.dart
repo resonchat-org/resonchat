@@ -3,21 +3,25 @@
 
 import 'dart:typed_data';
 
-import 'package:image/image.dart' as img;
+import 'package:resonchat/domain/messaging/sticker.dart';
+import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 
-/// Reads pixel dimensions from encoded sticker bytes, or null when the image
-/// cannot be decoded.
-///
-/// Sticker metadata needs honest dimensions; using the decoder's own first
-/// frame is the only way this client can publish a measurement instead of
-/// repeating whatever a pack claimed.
-({int width, int height})? stickerPixelDimensions(Uint8List bytes) {
-  if (bytes.isEmpty) return null;
-  try {
-    final image = img.decodeImage(bytes);
-    if (image == null) return null;
-    return (width: image.width, height: image.height);
-  } catch (_) {
-    return null;
-  }
+/// Null for animated or undecodable files. Only the user may create a crop.
+typedef StickerImageInfo = ({int width, int height, String mime, bool ready});
+
+StickerImageInfo? inspectStickerImage(Uint8List bytes) {
+  final format = sniffStickerFormat(bytes);
+  if (format.animated) return null;
+  final info = stickerImageHeader(bytes);
+  if (info == null || info.numFrames != 1) return null;
+  return (
+    width: info.width,
+    height: info.height,
+    mime: format.mediaType,
+    ready:
+        kDecodableStickerTypes.contains(format.mediaType) &&
+        info.width == info.height &&
+        info.width <= kStickerMaxDimension &&
+        bytes.length <= kStickerSendMaxBytes,
+  );
 }

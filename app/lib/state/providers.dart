@@ -12,6 +12,7 @@ import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/unread_total.dart';
+import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
@@ -167,15 +168,13 @@ final callHistoryProvider = StreamProvider.autoDispose
           .watchCalls(chat.conversationId);
     });
 
-final lastMessageProvider = StreamProvider.autoDispose.family<String?, String>((
-  ref,
-  chatKey,
-) {
-  final chat = ChatRef.tryParse(chatKey)!;
-  final session = ref.watch(accountSessionProvider(chat.accountId));
-  return session?.timeline(chat.conversationId).watchPreview() ??
-      Stream.value(null);
-});
+final lastMessageProvider = StreamProvider.autoDispose
+    .family<MessagePreview?, String>((ref, chatKey) {
+      final chat = ChatRef.tryParse(chatKey)!;
+      final session = ref.watch(accountSessionProvider(chat.accountId));
+      return session?.timeline(chat.conversationId).watchPreview() ??
+          Stream.value(null);
+    });
 
 typedef HistoryQuery = ({
   String needle,

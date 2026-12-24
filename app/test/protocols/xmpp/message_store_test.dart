@@ -9,6 +9,7 @@ import 'package:moxxmpp/moxxmpp.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/inbound/inbound_mapper.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
 import 'package:resonchat/protocols/xmpp/inbound/reaction_update.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
@@ -37,6 +38,98 @@ void main() {
       isCarbonCopy: carbon,
       track: track,
     );
+
+    for (final source in ['room', 'no sender', 'MAM']) {
+      test('group history preserves the original time ($source)', () async {
+        final room = JID.fromString('room@example.org');
+        final stanza = Stanza.message(
+          from: '$room/Alice',
+          type: 'groupchat',
+          children: [
+            XMLNode.xmlns(
+              tag: 'delay',
+              xmlns: delayedDeliveryXmlns,
+              attributes: {
+                if (source != 'no sender') 'from': room.toString(),
+                'stamp': '2024-01-02T10:00:00+08:00',
+              },
+            ),
+          ],
+        );
+        final extensions = TypedMap<StanzaHandlerExtension>.fromList([
+          MessageBodyData('history'),
+          if (source == 'MAM')
+            MAMData('query', DelayedDeliveryData(room, DateTime.utc(2023))),
+        ]);
+        final handler = DelayedDeliveryManager()
+            .getIncomingStanzaHandlers()
+            .single;
+        final state = await handler.callback(
+          stanza,
+          StanzaHandlerData(false, false, stanza, extensions),
+        );
+        final inbound = inboundFromMessageEvent(
+          MessageEvent(
+            JID.fromString(stanza.from!),
+            null,
+            false,
+            state.extensions,
+            type: 'groupchat',
+            id: 'history',
+          ),
+          roomStableIds: const {},
+        )!;
+        expect(await service.storeInbound(inbound), InboundResult.silent);
+        final rows = await db.watchMessages(room.toString()).first;
+        expect(
+          rows.single.timestamp.toUtc(),
+          source == 'MAM' ? DateTime.utc(2023) : DateTime.utc(2024, 1, 2, 2),
+        );
+      });
+    }
+
+    InboundMessage delayedChat(DateTime at, {String? edit}) =>
+        inboundFromMessageEvent(
+          MessageEvent(
+            JID.fromString('peer@example.org/phone'),
+            null,
+            false,
+            TypedMap<StanzaHandlerExtension>.fromList([
+              MessageBodyData(edit ?? 'original'),
+              DelayedMessage(at),
+              if (edit != null) const LastMessageCorrectionData('original'),
+            ]),
+            type: 'chat',
+            id: edit ?? 'original',
+          ),
+          roomStableIds: const {},
+        )!;
+
+    test(
+      'offline chats retain their time and older edits cannot win',
+      () async {
+        final original = delayedChat(DateTime.utc(2024));
+        expect(original.fromArchive, isFalse);
+        expect(await service.storeInbound(original), InboundResult.incoming);
+        await service.storeInbound(
+          delayedChat(DateTime.utc(2024, 3), edit: 'latest'),
+        );
+        await service.storeInbound(
+          delayedChat(DateTime.utc(2024, 2), edit: 'older'),
+        );
+        final row = (await db.watchMessages('peer@example.org').first).single;
+        expect(row.timestamp.toUtc(), DateTime.utc(2024));
+        expect(row.editedAt?.toUtc(), DateTime.utc(2024, 3));
+        expect(row.body, 'latest');
+      },
+    );
+
+    test('future delays cannot pin a chat above subsequent messages', () {
+      final before = DateTime.now();
+      final msg = delayedChat(before.add(const Duration(days: 1)));
+      expect(msg.archiveTimestamp!.isBefore(before), isFalse);
+      expect(msg.archiveTimestamp!.isAfter(DateTime.now()), isFalse);
+    });
 
     test('an ordinary message is stored once', () async {
       await service.storeInbound(message(body: 'hello'));
@@ -398,6 +491,32 @@ void main() {
         ]),
       );
       expect(await db.watchMessages(peer).first, hasLength(1));
+    });
+
+    test('older archive pages cannot replace or restore reactions', () async {
+      Future<InboundResult> replay(int day, List<String> emojis) =>
+          service.storeInbound(
+            InboundMessage(
+              stanzaId: 'reaction-$day',
+              from: JID.fromString(peer),
+              body: '',
+              fromArchive: true,
+              archiveTimestamp: DateTime.utc(2024, 1, day),
+              reactions: ReactionUpdate(
+                targetId: 'shared',
+                reactor: peer,
+                emojis: emojis,
+              ),
+            ),
+          );
+      await replay(2, ['👍']);
+      await replay(1, ['😂']);
+      expect((await db.allReactions(peer, 'shared')).single.emoji, '👍');
+      await replay(3, []);
+      await replay(2, ['👍']);
+      expect(await db.reactionGroups(peer, 'shared', myJid: 'me'), isEmpty);
+      await replay(4, ['😂']);
+      expect((await db.allReactions(peer, 'shared')).single.emoji, '😂');
     });
 
     test('a reaction is metadata and cannot create an empty message', () async {

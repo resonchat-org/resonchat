@@ -31,7 +31,6 @@ import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/platform/shared_files.dart';
 import 'package:resonchat/platform/voice_recorder.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
-import 'package:resonchat/protocols/xmpp/chat/stickers.dart' show StickerItem;
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
@@ -77,6 +76,7 @@ import 'package:resonchat/ui_features/chat/photo_editor.dart';
 import 'package:resonchat/ui_features/chat/pinned_sheet.dart';
 import 'package:resonchat/ui_features/chat/quoted_transcript.dart';
 import 'package:resonchat/ui_features/chat/reaction_recents.dart';
+import 'package:resonchat/ui_features/chat/sticker_album_dialogs.dart';
 import 'package:resonchat/ui_features/chat/sticker_panel.dart';
 import 'package:resonchat/ui_features/chat/thread_identicon.dart';
 import 'package:resonchat/ui_features/chat/tracking_dialog.dart';
@@ -142,7 +142,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   );
   final _focus = FocusNode();
   var _stickersOpen = false;
-  Stream<List<SavedSticker>>? _stickers;
+  bool? _nextAsImage;
   Stream<List<StickerPackRecord>>? _stickerPacks;
 
   /// Avatar-tap @-mentions (Conversations `highlightInConference`).
@@ -557,7 +557,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
       unawaited(_vm.matrixTimeline?.loadThread(_currentThreadId));
     }
     _draftReady = _restoreDraft(_vm);
-    _stickers = _vm.watchStickers();
     _stickerPacks = _vm.watchStickerPacks();
     _failureNoticeSub?.cancel();
     _noticeSub?.cancel();
@@ -973,7 +972,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   void _toggleStickers() {
     final next = !_stickersOpen;
-    setState(() => _stickersOpen = next);
+    setState(() {
+      _stickersOpen = next;
+      _nextAsImage = null;
+    });
     if (next) _focus.unfocus();
   }
 
@@ -993,44 +995,17 @@ class _ChatPageState extends ConsumerState<ChatPage>
     _vm.onInputChanged(next);
   }
 
-  String _stickerSaveLabel(StickerSave saved) {
-    final l10n = context.l10n;
-    return saved.hashMatched ? l10n.stickerAlreadySaved : l10n.stickerSaved;
-  }
-
-  bool _canSaveSticker(ChatMessage message) =>
-      canSaveChatImageToStickers(message);
-
-  /// Copies a chat image into this account's stickers, downloading it first
-  /// when the user chose an image that was not cached yet.
-  ///
-  /// The send links stay empty. They are written only when this account
-  /// sends the sticker.
-  Future<void> _saveMessageSticker(ChatMessage message) async {
-    final l10n = context.l10n;
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      final saved = await saveChatImageToStickers(
-        chatKey: widget.chatJid,
-        message: message,
+  Future<void> _saveMessageSticker(ChatMessage message) =>
+      showStickerSaveFeedback(
+        context,
+        () => saveChatImageToStickers(
+          context,
+          chatKey: widget.chatJid,
+          message: message,
+        ),
       );
-      if (!mounted) return;
-      if (saved == null) {
-        messenger.showSnackBar(
-          SnackBar(content: Text(l10n.stickerSaveFailed(l10n.unknownReason))),
-        );
-        return;
-      }
-      messenger.showSnackBar(SnackBar(content: Text(_stickerSaveLabel(saved))));
-    } catch (e) {
-      if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.stickerSaveFailed('$e'))),
-      );
-    }
-  }
 
-  Future<void> _addStickerFromFile() async {
+  Future<void> _addStickerFromFile(int albumId) async {
     if (_ui.pickingFile) return;
     _vm.setPickingFile(true);
     await WidgetsBinding.instance.endOfFrame;
@@ -1043,27 +1018,92 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (!mounted || picked == null) return;
     final bytes = await picked.readAsBytes();
     if (!mounted || bytes.isEmpty) return;
-    final mime = lookupMimeType(picked.name) ?? 'image/png';
+    final mime = lookupMimeType(picked.name, headerBytes: bytes) ?? 'image/png';
     if (!isImageMime(mime, picked.name)) return;
-    try {
-      final saved = await _vm.saveStickerImage(bytes, mime);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(_stickerSaveLabel(saved))));
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.stickerSaveFailed('$e'))),
-      );
-    }
+    await _saveStickerBytes(bytes, mime, initialAlbumId: albumId);
   }
 
-  Future<void> _sendSticker(SavedSticker sticker) async {
+  Future<void> _saveStickerBytes(
+    Uint8List bytes,
+    String mime, {
+    int initialAlbumId = defaultStickerAlbumId,
+  }) => showStickerSaveFeedback(
+    context,
+    () => saveStickerToAlbums(
+      context,
+      _vm.stickerLibrary,
+      bytes,
+      mime,
+      initialAlbumId: initialAlbumId,
+    ),
+  );
+
+  Future<({StickerChoice choice, Uint8List? crop})?> _reviewSticker(
+    Uint8List bytes, {
+    required bool canCrop,
+    required bool publishing,
+  }) async {
+    final owner = _vm;
+    final l = context.l10n;
+    final choice = await showAdaptiveForm<StickerChoice>(
+      context: context,
+      size: FormSize.confirmation,
+      builder: (context) => AdaptiveDialog(
+        title: Text(canCrop ? l.stickerCropQuestion : l.stickerCannotCrop),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Image.memory(
+              bytes,
+              height: 104,
+              cacheHeight: 208,
+              errorBuilder: (_, _, _) =>
+                  const Icon(Icons.broken_image_outlined),
+            ),
+            if (canCrop) Text(l.stickerCropExplanation),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(l.cancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(
+              context,
+              publishing ? StickerChoice.skip : StickerChoice.image,
+            ),
+            child: Text(publishing ? l.stickerSkip : l.sendAsImage),
+          ),
+          if (canCrop)
+            FilledButton(
+              onPressed: () => Navigator.pop(context, StickerChoice.crop),
+              child: Text(l.photoCrop),
+            ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null || owner != _vm) return null;
+    if (choice != StickerChoice.crop) return (choice: choice, crop: null);
+    final crop = await showAdaptiveForm<Uint8List>(
+      context: context,
+      size: FormSize.large,
+      builder: (_) => StickerCropEditor(bytes),
+    );
+    if (!mounted || crop == null || owner != _vm) return null;
+    return (choice: choice, crop: crop);
+  }
+
+  Future<void> _sendSticker(StickerSource source) async {
     if (_ui.sending) return;
     _followNewest = true;
+    final asImage = _nextAsImage ?? ref.read<bool>(stickersAsImagesProvider);
+    if (_nextAsImage != null) setState(() => _nextAsImage = null);
     final result = await _vm.sendSticker(
-      sticker,
-      threadId: _vm.isMatrix ? _currentThreadId : '',
+      review: _reviewSticker,
+      source: source,
+      asImage: asImage,
+      threadId: _currentThreadId,
       confirm: sendConfirmation(context),
       l10n: context.l10n,
     );
@@ -1102,38 +1142,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
       StickerPackFailure.publishFailed => l10n.stickerPackPublishFailed,
       StickerPackFailure.network => l10n.stickerPackNetwork,
     };
-  }
-
-  Future<void> _sendPackSticker(
-    StickerPackRecord record,
-    StickerItem item,
-  ) async {
-    if (_ui.sending) return;
-    _followNewest = true;
-    final result = await _vm.sendStickerPackItem(
-      record,
-      item,
-      threadId: _vm.isMatrix ? _currentThreadId : '',
-      confirm: sendConfirmation(context),
-      l10n: context.l10n,
-    );
-    if (!mounted) return;
-    if (result.uploadUnavailable) {
-      _followNewest = false;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.httpUploadUnavailable)),
-      );
-      return;
-    }
-    final error = result.error;
-    if (error != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.uploadFailed(error))));
-    } else if (result.failureReason != null) {
-      _showNotSent(result.failureReason!);
-    }
-    if (!result.queued && !result.sent) _followNewest = false;
   }
 
   Future<void> _importStickerPack({String? initialUri}) async {
@@ -1194,9 +1202,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
     messenger.showSnackBar(SnackBar(content: Text(l10n.stickerPackImported)));
   }
 
-  Future<void> _publishSavedStickerPack() async {
+  Future<void> _publishStickerAlbum(StickerAlbum album, Set<int> ids) async {
     final l10n = context.l10n;
-    final nameController = TextEditingController();
+    final label = albumLabel(l10n, album);
+    final nameController = TextEditingController(text: label);
     final summaryController = TextEditingController();
     final result = await showAdaptiveForm<({String name, String summary})>(
       context: context,
@@ -1206,6 +1215,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              Text(l10n.stickerPublishHint(label, ids.length)),
+              const SizedBox(height: 12),
               TextField(
                 controller: nameController,
                 autofocus: true,
@@ -1248,11 +1259,14 @@ class _ChatPageState extends ConsumerState<ChatPage>
     nameController.dispose();
     summaryController.dispose();
     if (result == null || !mounted) return;
-    final publish = await _vm.publishSavedStickerPack(
+    final publish = await _vm.publishStickerAlbum(
+      albumId: album.id,
+      resourceIds: ids,
+      review: _reviewSticker,
       name: result.name,
       summary: result.summary,
     );
-    if (!mounted) return;
+    if (!mounted || publish == null) return;
     final messenger = ScaffoldMessenger.of(context);
     final failure = publish.failure;
     if (failure != null) {
@@ -2054,7 +2068,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
           (!_vm.isMatrix || message.eventId.startsWith(r'$')),
       pinned: pinned,
       canSaveFile: isFileMessage && mediaStore.existsSync(message.localPath),
-      canSaveSticker: _canSaveSticker(message),
+      canSaveSticker: canSaveChatImageToStickers(message),
       canAddStickerPack:
           !_vm.isMatrix && !message.retracted && stickerPackUri.isNotEmpty,
       canCopySelection: !isFileMessage && body.trim().isNotEmpty && decrypted,
@@ -3634,21 +3648,30 @@ class _ChatPageState extends ConsumerState<ChatPage>
                           child: SizedBox(
                             height: stickerHeight,
                             child: StickerPanel(
-                              stickers: _stickers ?? const Stream.empty(),
+                              key: ValueKey(_vm.stickerLibrary),
+                              library: _vm.stickerLibrary,
                               packs: _stickerPacks,
                               onInsert: _insertStickerText,
-                              onSend: (sticker) =>
-                                  unawaited(_sendSticker(sticker)),
-                              onAdd: () => unawaited(_addStickerFromFile()),
-                              onDelete: (sticker) =>
-                                  unawaited(_vm.deleteSticker(sticker.id)),
+                              asImage:
+                                  _nextAsImage ??
+                                  ref.watch(stickersAsImagesProvider),
+                              onModeChanged: (value) =>
+                                  setState(() => _nextAsImage = value),
+                              onSend: _sendSticker,
+                              onAdd: _addStickerFromFile,
                               onLoadPackItem: _vm.stickerPackItemBytes,
-                              onSendPackItem: (record, item) =>
-                                  unawaited(_sendPackSticker(record, item)),
-                              onImportPack: () =>
-                                  unawaited(_importStickerPack()),
-                              onPublishSaved: () =>
-                                  unawaited(_publishSavedStickerPack()),
+                              onSavePackItem: (bytes) => unawaited(
+                                _saveStickerBytes(
+                                  bytes,
+                                  stickerMimeType(bytes),
+                                ),
+                              ),
+                              onImportPack: _vm.isMatrix
+                                  ? null
+                                  : () => unawaited(_importStickerPack()),
+                              onPublishAlbum: _vm.isMatrix
+                                  ? null
+                                  : _publishStickerAlbum,
                               onRemovePack: (record) =>
                                   unawaited(_removeStickerPack(record)),
                               onSharePack: (record) =>

@@ -99,7 +99,7 @@ abstract interface class MessagingService {
 
   /// Sends a saved sticker, uploading its content when required by the adapter.
   Future<ChatAttachResult> sendSticker(
-    SavedSticker sticker, {
+    OutgoingSticker sticker, {
     String threadId = '',
     required AppLocalizations l10n,
   });

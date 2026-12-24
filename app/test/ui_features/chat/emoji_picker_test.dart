@@ -6,12 +6,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/persistence/recent_emoji.dart';
+import 'package:resonchat/persistence/sticker_library.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/sticker_panel.dart';
 
 void main() {
+  late AppDatabase database;
+  late StickerLibrary library;
+  setUp(() {
+    database = AppDatabase(NativeDatabase.memory());
+    library = StickerLibrary(database);
+    addTearDown(database.close);
+  });
+
   setUp(() {
     final db = PrefsDatabase(NativeDatabase.memory());
     installAppPrefs(db);
@@ -29,27 +39,74 @@ void main() {
     expect(await RecentEmoji.kaomoji.load(), isEmpty);
   });
 
-  Widget panel(ThemeData theme, List<String> picked) => MaterialApp(
-    theme: theme,
-    locale: const Locale('en'),
-    localizationsDelegates: AppLocalizations.localizationsDelegates,
-    supportedLocales: AppLocalizations.supportedLocales,
-    home: Scaffold(
-      body: SizedBox(
-        width: 340,
-        height: 280,
-        child: StickerPanel(
-          stickers: const Stream.empty(),
-          onInsert: picked.add,
-          onAdd: () {},
-          onSend: (_) {},
-          onDelete: (_) {},
+  Widget panel(ThemeData theme, List<String> picked, {double width = 340}) =>
+      MaterialApp(
+        theme: theme,
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SizedBox(
+            width: width,
+            height: 280,
+            child: StickerPanel(
+              library: library,
+              onInsert: picked.add,
+              onAdd: (_) {},
+              onSend: (_) {},
+            ),
+          ),
         ),
-      ),
-    ),
-  );
+      );
 
   for (final theme in [AppThemeTokens.light(), AppThemeTokens.dark()]) {
+    for (final width in [320.0, 1200.0]) {
+      testWidgets(
+        'all picker sections share the bottom bar at $width in ${theme.brightness}',
+        (tester) async {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = Size(width, 800);
+          tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+          tester.platformDispatcher.accessibilityFeaturesTestValue =
+              const FakeAccessibilityFeatures(disableAnimations: true);
+          addTearDown(tester.view.reset);
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          addTearDown(
+            tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+          );
+          await tester.pumpWidget(panel(theme, [], width: width));
+          await tester.pumpAndSettle();
+          final panelBottom = tester
+              .getBottomLeft(find.byType(StickerPanel))
+              .dy;
+          void checkFooter(Finder control) {
+            expect(
+              tester.getCenter(control).dy,
+              closeTo(panelBottom - kMinInteractiveDimension / 2, 1),
+            );
+            expect(
+              find.descendant(
+                of: find.byType(StickerPanel),
+                matching: find.byType(Divider),
+              ),
+              findsNothing,
+            );
+            expect(tester.takeException(), isNull);
+          }
+
+          checkFooter(find.byType(TabBar));
+          await tester.tap(find.text('Kaomoji'));
+          await tester.pumpAndSettle();
+          checkFooter(find.byType(TabBar));
+          await tester.tap(find.text('Stickers'));
+          await tester.pumpAndSettle();
+          checkFooter(find.text('Saved'));
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(Duration.zero);
+        },
+      );
+    }
+
     testWidgets('kaomoji contrast and recent picks in ${theme.brightness}', (
       tester,
     ) async {

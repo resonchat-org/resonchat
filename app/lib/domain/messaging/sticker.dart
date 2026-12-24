@@ -4,15 +4,113 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-typedef SavedSticker = ({int id, Uint8List image});
+import 'package:image/image.dart' as img;
+import 'package:mime/mime.dart';
 
-class StickerSave {
-  const StickerSave({required this.id, required this.hashMatched});
+import 'package:resonchat/domain/messaging/sticker_pack.dart';
 
+String stickerMimeType(Uint8List bytes) =>
+    lookupMimeType('image', headerBytes: bytes) ?? 'image/png';
+
+/// Inspect the real header before using dimensions advertised by a sender.
+img.DecodeInfo? stickerImageHeader(Uint8List bytes) {
+  try {
+    final info = img.findDecoderForData(bytes)?.startDecode(bytes);
+    if (info == null ||
+        info.width <= 0 ||
+        info.height <= 0 ||
+        info.width * info.height > 40000000) {
+      return null;
+    }
+    return info;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// A single selection, including the mode chosen before an offline send.
+/// For a pack selection only the selected item's metadata travels with it.
+class OutgoingSticker {
+  const OutgoingSticker(
+    this.bytes, {
+    required this.asImage,
+    this.resourceId,
+    this.pack,
+  });
+  final Uint8List bytes;
+  final bool asImage;
+  final int? resourceId;
+  final StickerPackRecord? pack;
+
+  OutgoingSticker asImageAttachment() =>
+      OutgoingSticker(bytes, asImage: true, resourceId: resourceId, pack: pack);
+
+  // Keep the persisted outbox key stable across the resource ID rename.
+  Map<String, Object?> toJson() => {
+    'asImage': asImage,
+    if (resourceId != null) 'savedId': resourceId,
+    if (pack != null) 'pack': pack!.toJson(),
+  };
+
+  factory OutgoingSticker.fromJson(Map data, Uint8List bytes) =>
+      OutgoingSticker(
+        bytes,
+        asImage: data['asImage'] == true,
+        resourceId: data['savedId'] as int?,
+        pack: StickerPackRecord.fromJson(data['pack']),
+      );
+}
+
+/// Local albums use integer IDs. XMPP packs are identified by their URI.
+class StickerAlbum {
+  const StickerAlbum({required this.id, required this.name});
   final int id;
+  final String name;
+  bool get isDefault => id == defaultStickerAlbumId;
+}
 
-  /// An existing row already had this exact image hash.
-  final bool hashMatched;
+const defaultStickerAlbumId = 1;
+const defaultStickerAlbum = StickerAlbum(id: defaultStickerAlbumId, name: '');
+
+/// A composer selection always has exactly one source.
+sealed class StickerSource {
+  const StickerSource();
+}
+
+/// Only the selected item's metadata is needed for an online send.
+class PackSticker extends StickerSource {
+  PackSticker(StickerPackRecord pack, int index)
+    : record = pack.copyWith(
+        pack: pack.pack.copyWith(items: [pack.pack.items[index]]),
+      );
+  final StickerPackRecord record;
+}
+
+/// An album membership points to the same resource across all send modes.
+class AlbumSticker extends StickerSource {
+  const AlbumSticker({
+    required this.albumId,
+    required this.resourceId,
+    required this.image,
+  });
+  final int albumId;
+  final int resourceId;
+  final Uint8List image;
+
+  OutgoingSticker outgoing({required bool asImage}) =>
+      OutgoingSticker(image, asImage: asImage, resourceId: resourceId);
+}
+
+class StickerSaveResult {
+  const StickerSaveResult({
+    required this.resourceId,
+    required this.alreadySaved,
+  });
+
+  final int resourceId;
+
+  /// Every selected album already contained this resource.
+  final bool alreadySaved;
 }
 
 /// The XEP-0449 facts carried on one sticker message.

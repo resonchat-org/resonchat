@@ -35,7 +35,11 @@ Future<Uint8List?> cacheAvatar(
 // Membership and roster versions are coherent sets, never prune half of one.
 enum CacheGroup {
   avatars('avatar_cache', '1', 'length(bytes)'),
-  stickers('sticker_cache', '1', 'length(bytes)'),
+  stickers(
+    'sticker_resources',
+    'id NOT IN (SELECT resource_id FROM sticker_members)',
+    'length(image)',
+  ),
   annotations(
     'meta',
     "key = 'xmpp_annotations'",

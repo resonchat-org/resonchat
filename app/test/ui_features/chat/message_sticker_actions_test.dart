@@ -1,11 +1,21 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:typed_data';
+
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/security.dart';
+import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
+import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/media/file_preview.dart';
+import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/ui_features/chat/message_sticker_actions.dart';
+import 'package:resonchat/ui_features/chat/sticker_message_view.dart';
 
 ChatMessage message({
   String mime = 'image/png',
@@ -30,6 +40,54 @@ ChatMessage message({
 );
 
 void main() {
+  test('Matrix stickers without declared dimensions or MIME can be shown and saved', () {
+    const meta = StickerMessageMeta(description: 'cat');
+    final m = message(
+      url: 'mxc://example.org/photo',
+      mime: '',
+      name: meta.encode(),
+    );
+    final bytes = img.encodePng(img.Image(width: 16, height: 8));
+    expect(canSaveChatImageToStickers(m), isTrue);
+    expect(canDisplaySticker(m, meta, bytes), isTrue);
+    expect(canDisplaySticker(m, meta, Uint8List.fromList([1, 2, 3])), isFalse);
+    expect(canDisplaySticker(message(), meta, bytes), isFalse);
+  });
+
+  testWidgets('disabled previews leave a manual sticker download action', (
+    tester,
+  ) async {
+    final prefs = PrefsDatabase(NativeDatabase.memory());
+    installAppPrefs(prefs);
+    addTearDown(prefs.close);
+    await savePreviewMaxFileSize(0);
+    final meta = StickerMessageMeta(
+      description: 'a long fallback description ' * 8,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: Center(
+            child: StickerMessageView(
+              message: message(
+                name: meta.encode(),
+                url: 'mxc://example.org/cat',
+              ),
+              chatKey: 'account\x1fbob@example.org',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Tap to download'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   test('remote chat images can be added to stickers', () {
     expect(canSaveChatImageToStickers(message()), isTrue);
   });

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:logging/logging.dart';
@@ -10,6 +11,7 @@ import 'package:matrix/matrix.dart' as mx;
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
+import 'package:resonchat/domain/messaging/sticker_link.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/l10n.dart';
@@ -200,16 +202,113 @@ class MatrixMessaging implements MessagingService {
 
   @override
   Future<ChatAttachResult> sendSticker(
-    SavedSticker sticker, {
+    OutgoingSticker sticker, {
     String threadId = '',
     required AppLocalizations l10n,
-  }) => sendAttachmentBytes(
-    sticker.image,
-    threadId: threadId,
-    fileName: 'sticker',
-    progress: (_, _, _) {},
-    l10n: l10n,
-  );
+  }) async {
+    final bytes = sticker.bytes;
+    String? token;
+    try {
+      requireEncryptionIfNeeded(room);
+      final info = stickerImageHeader(bytes);
+      if (info == null && !sticker.asImage) {
+        return ChatAttachResult(failureReason: l10n.stickerNeedsImage);
+      }
+      final db = session.store.db;
+      final resource = await db.outgoingStickerResource(sticker);
+      final mime = resource.mime;
+      final name = 'sticker.${mime.split('/').last}';
+      final encryptedRoom = room.encrypted;
+      final kind = encryptedRoom
+          ? StickerSendKind.matrixEncrypted
+          : StickerSendKind.matrix;
+      final scope = encryptedRoom ? id : '';
+      final cached = await db.stickerLink(
+        id: resource.id,
+        kind: kind,
+        asImage: sticker.asImage,
+        scope: scope,
+      );
+      final String url;
+      Map<String, dynamic>? fileInfo;
+      if (cached != null) {
+        url = cached.url;
+        if (encryptedRoom) {
+          fileInfo = jsonDecode(cached.fileInfo!) as Map<String, dynamic>;
+        }
+      } else {
+        final file = mx.MatrixFile(bytes: bytes, name: name, mimeType: mime);
+        final encrypted = encryptedRoom ? await file.encrypt() : null;
+        final uri = await session.client.uploadContent(
+          encrypted?.data ?? bytes,
+          filename: encrypted == null ? name : 'file',
+          contentType: encrypted == null ? mime : 'application/octet-stream',
+        );
+        url = uri.toString();
+        if (encrypted != null) {
+          fileInfo = {
+            'url': url,
+            'v': 'v2',
+            'mimetype': mime,
+            'iv': encrypted.iv,
+            'hashes': {'sha256': encrypted.sha256},
+            'key': {
+              'alg': 'A256CTR',
+              'ext': true,
+              'k': encrypted.k,
+              'key_ops': ['encrypt', 'decrypt'],
+              'kty': 'oct',
+            },
+          };
+        }
+        await db.rememberStickerLink(
+          id: resource.id,
+          kind: kind,
+          asImage: sticker.asImage,
+          scope: scope,
+          url: url,
+          uploadedAt: DateTime.now(),
+          fileInfo: fileInfo == null ? null : jsonEncode(fileInfo),
+        );
+      }
+      if (room.encrypted != encryptedRoom) {
+        return ChatAttachResult(failureReason: l10n.stickerCannotSend);
+      }
+      final content = <String, dynamic>{
+        if (sticker.asImage) 'msgtype': mx.MessageTypes.Image,
+        'body': sticker.asImage ? name : '🖼',
+        'info': {
+          if (info != null) ...{'w': info.width, 'h': info.height},
+          'mimetype': mime,
+          'size': bytes.length,
+        },
+        if (fileInfo == null) 'url': url else 'file': fileInfo,
+      };
+      token = transactionId ?? session.client.generateUniqueTransactionId();
+      final sent = await room.sendEvent(
+        content,
+        type: sticker.asImage ? mx.EventTypes.Message : mx.EventTypes.Sticker,
+        txid: token,
+        threadRootEventId: threadId.isEmpty ? null : mx.EventId(threadId),
+        threadLastEventId: threadId.isEmpty
+            ? null
+            : session.timeline(id).lastThreadEvent(threadId),
+      );
+      if (sent == null) {
+        return ChatAttachResult(
+          queued: await hasLocalEcho(token),
+          failureReason: l10n.unknownReason,
+        );
+      }
+      return const ChatAttachResult(sent: true, queued: true);
+    } catch (_) {
+      return ChatAttachResult(
+        queued: token != null && await hasLocalEcho(token),
+        error: l10n.notConnectedTryAgain,
+      );
+    }
+  }
+
   // Local housekeeping must not turn an accepted edit or redaction into a
   // failed send in the composer.
   Future<void> _clearTranslations(String eventId) async {

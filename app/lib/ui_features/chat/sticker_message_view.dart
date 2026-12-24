@@ -1,7 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Inline XEP-0449 sticker in a message bubble. Drawn without the rectangular
+// Inline Matrix or XMPP sticker in a message bubble. Drawn without the rectangular
 // attachment card: a sticker is a picture with a text fallback when it cannot
 // be fetched or decoded.
 
@@ -19,6 +19,28 @@ import 'package:resonchat/protocols/xmpp/chat/sticker_pack_xml.dart';
 import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 
+/// Matrix resolves MXC attachments through the SDK. XMPP validates pack metadata.
+bool canDisplaySticker(
+  ChatMessage message,
+  StickerMessageMeta meta,
+  Uint8List bytes,
+) {
+  if (bytes.isEmpty) return false;
+  if (message.mediaUrl.startsWith('mxc://')) {
+    return stickerImageHeader(bytes) != null;
+  }
+  final item = stickerItemForMessageMeta(
+    meta,
+    sources: [
+      if (message.mediaUrl.isNotEmpty)
+        message.mediaUrl
+      else
+        'https://local.invalid/sticker',
+    ],
+  );
+  return isSafeToDisplay(StickerCandidate(item: item, bytes: bytes));
+}
+
 class StickerMessageView extends StatefulWidget {
   const StickerMessageView({
     super.key,
@@ -35,6 +57,7 @@ class StickerMessageView extends StatefulWidget {
 
 class _StickerMessageViewState extends State<StickerMessageView> {
   Uint8List? _bytes;
+  bool _decodable = false;
   bool _loading = false;
   bool _error = false;
   int _generation = 0;
@@ -52,49 +75,59 @@ class _StickerMessageViewState extends State<StickerMessageView> {
   @override
   void didUpdateWidget(covariant StickerMessageView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.message.id != widget.message.id ||
+    if (oldWidget.chatKey != widget.chatKey ||
+        oldWidget.message.sender != widget.message.sender ||
+        oldWidget.message.id != widget.message.id ||
         oldWidget.message.localPath != widget.message.localPath ||
         oldWidget.message.mediaUrl != widget.message.mediaUrl ||
         oldWidget.message.mediaName != widget.message.mediaName) {
       _generation++;
+      _loading = false;
+      _decodable = false;
       _bytes = null;
       _error = false;
       unawaited(Future<void>.microtask(_load));
     }
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool manual = false}) async {
+    if (!mounted || _loading) return;
     final generation = _generation;
     final message = widget.message;
-    if (message.localPath.isNotEmpty &&
-        mediaStore.existsSync(message.localPath)) {
-      final bytes = await mediaStore.readBytes(message.localPath);
-      if (!mounted || generation != _generation) return;
-      setState(() => _bytes = bytes);
-      return;
-    }
-    if (message.mediaUrl.isEmpty) {
-      if (mounted) setState(() => _error = true);
-      return;
-    }
+    final key = widget.chatKey;
+    bool current() => mounted && generation == _generation;
     setState(() {
       _loading = true;
       _error = false;
     });
     try {
-      final key = widget.chatKey;
-      if (key == null || key.isEmpty) throw StateError('No conversation');
-      await timelineFor(key).download(message);
-      if (!mounted || generation != _generation) return;
-      // The timeline updates the row's localPath; the list rebuilds with a
-      // fresh ChatMessage, and didUpdateWidget loads the bytes from disk.
-    } catch (_) {
-      if (!mounted || generation != _generation) return;
-      setState(() => _error = true);
-    } finally {
-      if (mounted && generation == _generation) {
-        setState(() => _loading = false);
+      if (mediaStore.existsSync(message.localPath)) {
+        final bytes = await mediaStore.readBytes(message.localPath);
+        if (!current()) return;
+        if (bytes != null && bytes.isNotEmpty) {
+          _bytes = bytes;
+          _decodable = canDisplaySticker(message, _meta, bytes);
+          return;
+        }
       }
+      if (key == null ||
+          key.isEmpty ||
+          message.mediaUrl.isEmpty ||
+          message.retracted) {
+        return;
+      }
+      if (manual) {
+        await timelineFor(key).download(message);
+      } else {
+        final preview = await automaticMediaPreview(key, message);
+        if (!current() || preview == null) return;
+        await preview.timeline.download(message, maxBytes: preview.maxBytes);
+      }
+      // The timeline publishes the downloaded path through didUpdateWidget.
+    } catch (_) {
+      if (current()) _error = true;
+    } finally {
+      if (current()) setState(() => _loading = false);
     }
   }
 
@@ -107,15 +140,9 @@ class _StickerMessageViewState extends State<StickerMessageView> {
     final fallback = meta.description.trim().isNotEmpty
         ? meta.description.trim()
         : '🖼';
-    final sources = widget.message.mediaUrl.isNotEmpty
-        ? <String>[widget.message.mediaUrl]
-        : const <String>['https://local.invalid/sticker'];
-    final item = stickerItemForMessageMeta(meta, sources: sources);
-    final decodable =
-        bytes != null &&
-        bytes.isNotEmpty &&
-        isSafeToDisplay(StickerCandidate(item: item, bytes: bytes));
-    final size = AppDimens.stickerInlineSide;
+    final decodable = bytes != null && _decodable;
+    const size = AppDimens.stickerInlineSide;
+    final pixels = (size * MediaQuery.devicePixelRatioOf(context)).ceil();
 
     Widget fallbackText({required bool busy}) {
       return SizedBox(
@@ -125,11 +152,15 @@ class _StickerMessageViewState extends State<StickerMessageView> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                fallback,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.displaySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
+              Flexible(
+                child: Text(
+                  fallback,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.displaySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -142,12 +173,15 @@ class _StickerMessageViewState extends State<StickerMessageView> {
                     color: scheme.onSurfaceVariant,
                   ),
                 )
-              else if (_error)
-                Icon(
-                  Icons.cloud_off_outlined,
-                  size: 18,
-                  color: scheme.onSurfaceVariant,
-                  semanticLabel: context.l10n.stickerLoadFailed,
+              else if (bytes == null &&
+                  widget.chatKey != null &&
+                  widget.message.mediaUrl.isNotEmpty)
+                IconButton(
+                  tooltip: _error
+                      ? context.l10n.stickerLoadFailed
+                      : context.l10n.tapToDownload,
+                  onPressed: () => _load(manual: true),
+                  icon: Icon(_error ? Icons.refresh : Icons.download_outlined),
                 ),
             ],
           ),
@@ -164,8 +198,13 @@ class _StickerMessageViewState extends State<StickerMessageView> {
         width: size,
         height: size,
         child: decodable
-            ? Image.memory(
-                bytes,
+            ? Image(
+                image: ResizeImage(
+                  MemoryImage(bytes),
+                  width: pixels,
+                  height: pixels,
+                  policy: ResizeImagePolicy.fit,
+                ),
                 fit: BoxFit.contain,
                 gaplessPlayback: true,
                 errorBuilder: (_, _, _) => fallbackText(busy: false),
