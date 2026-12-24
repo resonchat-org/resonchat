@@ -20,8 +20,8 @@ import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/protocols/protocol.dart';
 import 'package:resonchat/protocols/xmpp/calls.dart';
-import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_pack_service.dart';
+import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/connection/account_connection_controller.dart';
 import 'package:resonchat/protocols/xmpp/connection/account_connection_state.dart';
 import 'package:resonchat/protocols/xmpp/connection/connect_failure.dart';
@@ -92,7 +92,8 @@ class XmppSession implements AccountSession {
         options as XmppSendOptions? ?? const XmppSendOptions(),
       );
   @override
-  XmppTimeline timeline(String id) => XmppTimeline(db, xmpp, id);
+  XmppTimeline timeline(String id) =>
+      XmppTimeline(db, xmpp, id, stickers: stickerPacks);
   @override
   late final XmppConversations conversations = XmppConversations(
     account,

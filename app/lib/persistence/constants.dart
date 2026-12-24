@@ -8,8 +8,10 @@ const accountDatabasePrefix = 'resonchat_';
 /// Preferences and account databases evolve independently.
 const int prefsSchemaVersion = 1;
 
-/// Account databases and migration files must match the current schema.
-const int accountSchemaVersion = 1;
+const int accountSchemaVersion = 3;
+
+/// Cache and sticker-library changes do not alter exported history rows.
+const int migrationSchemaVersion = 1;
 
 /// Keep the SDK cache indexes, quota accounting and migration in sync.
 const matrixMembersBox = 'box_room_members';

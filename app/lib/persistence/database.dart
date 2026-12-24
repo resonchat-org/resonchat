@@ -11,16 +11,17 @@ import 'package:drift/drift.dart';
 
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
+import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
+import 'package:resonchat/domain/messaging/sticker_link.dart';
 import 'package:resonchat/domain/messaging/sticker_pack.dart';
 import 'package:resonchat/persistence/constants.dart';
 import 'package:resonchat/persistence/database_connection.dart';
 import 'package:resonchat/protocols/xmpp/chat/group_read.dart';
 import 'package:resonchat/protocols/xmpp/chat/peertrans.dart'
     show prefPeertransAdminsOnlyKey;
-import 'package:resonchat/protocols/xmpp/chat/sticker_link.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
 part 'database.g.dart';
@@ -519,7 +520,7 @@ class Reactions extends Table {
   /// Bare JID of the reactor.
   TextColumn get reactor => text()();
 
-  /// When we first saw it; only used for ordering the chip strip.
+  /// Time of the latest complete set, including withdrawals.
   DateTimeColumn get reactedAt => dateTime().withDefault(currentDateAndTime)();
 
   @override
@@ -588,38 +589,61 @@ class Omemo2PqPins extends Table {
   Set<Column> get primaryKey => {bareJid, classicalFingerprint};
 }
 
-/// One saved sticker image for this account.
-///
-/// The picture is the collection. The three links are filled only after this
-/// account sends the sticker on that mode. Saving from a message stores the
-/// bytes and leaves every link empty.
-class Stickers extends Table {
+/// A single resource may appear in multiple local albums.
+class StickerResources extends Table {
   IntColumn get id => integer().autoIncrement()();
-
   BlobColumn get image => blob()();
-
   TextColumn get mime => text()();
+  TextColumn get contentHash => text().unique()();
+}
 
-  /// `https://` upload for plaintext sends. Empty until this account sends it.
-  TextColumn get plainUrl => text().withDefault(const Constant(''))();
+@UseRowClass(StickerAlbum)
+class StickerAlbums extends Table {
+  @override
+  String get tableName => 'sticker_collections';
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text().unique()();
+}
 
-  DateTimeColumn get plainUploadedAt => dateTime().nullable()();
-
-  /// `aesgcm://` upload for standard OMEMO sends.
-  TextColumn get omemoUrl => text().withDefault(const Constant(''))();
-
-  DateTimeColumn get omemoUploadedAt => dateTime().nullable()();
-
-  /// `aesgcm://` upload for PQ sends. Independent of [omemoUrl].
-  TextColumn get pqUrl => text().withDefault(const Constant(''))();
-
-  DateTimeColumn get pqUploadedAt => dateTime().nullable()();
-
-  /// Lowercase SHA-256 of [image].
-  TextColumn get contentHash => text()();
-
-  /// Grid order. A repeated save moves the existing row to the end.
+class StickerAlbumMembers extends Table {
+  @override
+  String get tableName => 'sticker_members';
+  IntColumn get albumId =>
+      integer().named('collection_id').references(StickerAlbums, #id)();
+  IntColumn get resourceId => integer().references(StickerResources, #id)();
   IntColumn get position => integer()();
+  @override
+  Set<Column> get primaryKey => {albumId, resourceId};
+}
+
+/// One immutable resource can have different addresses by protocol, mode and room.
+class StickerUploads extends Table {
+  IntColumn get resourceId => integer().references(
+    StickerResources,
+    #id,
+    onDelete: KeyAction.cascade,
+  )();
+  TextColumn get transport => text()();
+  BoolColumn get asImage => boolean()();
+  TextColumn get scope => text()();
+  TextColumn get url => text()();
+  DateTimeColumn get uploadedAt => dateTime()();
+  TextColumn get fileInfo => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {resourceId, transport, asImage, scope};
+}
+
+/// Pack manifests can use different digest algorithms for the same bytes.
+class StickerAliases extends Table {
+  TextColumn get digest => text()();
+  IntColumn get resourceId => integer().references(
+    StickerResources,
+    #id,
+    onDelete: KeyAction.cascade,
+  )();
+  @override
+  Set<Column> get primaryKey => {digest};
 }
 
 /// Stores messages, room state and protocol records for one account.
@@ -641,7 +665,11 @@ class Stickers extends Table {
     Meta,
     OmemoIdentities,
     Omemo2PqPins,
-    Stickers,
+    StickerResources,
+    StickerAlbums,
+    StickerAlbumMembers,
+    StickerUploads,
+    StickerAliases,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -659,15 +687,12 @@ class AppDatabase extends _$AppDatabase {
       await customStatement('''CREATE TABLE IF NOT EXISTS avatar_cache (
         key TEXT PRIMARY KEY, revision TEXT NOT NULL, bytes BLOB NOT NULL
       )''');
-      // XEP-0449 sticker bytes, keyed by algorithm + digest. Created here
-      // rather than in the Drift schema so existing account databases gain it
-      // without changing the history/migration schema version.
-      await customStatement('''CREATE TABLE IF NOT EXISTS sticker_cache (
-        key TEXT PRIMARY KEY,
-        mime TEXT NOT NULL,
-        bytes BLOB NOT NULL,
-        updated_at INTEGER NOT NULL
-      )''');
+      await customStatement(
+        '''CREATE TRIGGER IF NOT EXISTS forget_sticker_resource
+        AFTER DELETE ON sticker_resources BEGIN
+        DELETE FROM sticker_uploads WHERE resource_id=OLD.id;
+        DELETE FROM sticker_aliases WHERE resource_id=OLD.id; END''',
+      );
       await customStatement(
         'CREATE INDEX IF NOT EXISTS avatar_size ON avatar_cache(length(bytes))',
       );
@@ -714,8 +739,46 @@ class AppDatabase extends _$AppDatabase {
         AFTER DELETE ON messages BEGIN
         DELETE FROM message_history WHERE message_id=OLD.id; END''');
     },
+    onUpgrade: (m, from, to) => transaction(() async {
+      await m.createTable(stickerAlbums);
+      await m.createTable(stickerAlbumMembers);
+      await _createDefaultStickerAlbum();
+      if (from == 1) {
+        await m.createTable(stickerResources);
+        await m.createTable(stickerUploads);
+        await m.createTable(stickerAliases);
+        await customStatement(
+          '''INSERT INTO sticker_resources(id,image,mime,content_hash)
+          SELECT id,image,mime,content_hash FROM stickers''',
+        );
+        for (final kind in ['plain', 'omemo', 'pq']) {
+          await customStatement(
+            '''INSERT INTO sticker_uploads
+            (resource_id,transport,as_image,scope,url,uploaded_at)
+            SELECT id,?,1,'',${kind}_url,${kind}_uploaded_at
+            FROM stickers WHERE ${kind}_url != '' AND ${kind}_uploaded_at IS NOT NULL''',
+            [kind],
+          );
+        }
+      }
+      final source = from == 1 ? 'stickers' : 'sticker_resources';
+      await customStatement(
+        '''INSERT INTO sticker_members(collection_id,resource_id,position)
+        SELECT ?,id,position FROM $source WHERE position IS NOT NULL''',
+        [defaultStickerAlbumId],
+      );
+      if (from == 1) {
+        await customStatement('DROP TABLE stickers');
+        await customStatement('DROP TABLE IF EXISTS sticker_cache');
+      } else {
+        await customStatement(
+          'ALTER TABLE sticker_resources DROP COLUMN position',
+        );
+      }
+    }),
     onCreate: (m) async {
       await m.createAll();
+      await _createDefaultStickerAlbum();
       for (final table in ['matrix_state', 'matrix_events']) {
         await customStatement(
           'CREATE TABLE $table ('
@@ -845,27 +908,33 @@ class AppDatabase extends _$AppDatabase {
     required String targetId,
     required String reactor,
     required List<String> emojis,
+    DateTime? at,
   }) async {
+    final stamp = at ?? DateTime.now();
+    Expression<bool> matches(Reactions r) =>
+        r.chatJid.equals(chatJid) &
+        r.targetId.equals(targetId) &
+        r.reactor.equals(reactor);
     await transaction(() async {
-      await (delete(reactions)..where(
-            (r) =>
-                r.chatJid.equals(chatJid) &
-                r.targetId.equals(targetId) &
-                r.reactor.equals(reactor),
-          ))
-          .go();
-      // Two identical rows in one broadcast are a client bug or a replayed
-      // stanza; the primary key would throw, and one emoji is what it means.
-      for (final emoji in emojis.toSet()) {
+      final newer =
+          await (select(reactions)
+                ..where(matches)
+                ..where((r) => r.reactedAt.isBiggerThanValue(stamp))
+                ..limit(1))
+              .getSingleOrNull();
+      if (newer != null) return;
+      await (delete(reactions)..where(matches)).go();
+      // Keep the withdrawal time so an older archive page cannot restore it.
+      final current = emojis.where((emoji) => emoji.isNotEmpty).toSet();
+      if (current.isEmpty) current.add('');
+      for (final emoji in current) {
         await into(reactions).insert(
           ReactionsCompanion.insert(
             chatJid: chatJid,
             targetId: targetId,
             emoji: emoji,
             reactor: reactor,
-            // Passed explicitly because the ordering below depends on it, and
-            // a column with a SQL default is not filled in on insert.
-            reactedAt: Value(DateTime.now()),
+            reactedAt: Value(stamp),
           ),
           mode: InsertMode.insertOrIgnore,
         );
@@ -883,13 +952,7 @@ class AppDatabase extends _$AppDatabase {
     String targetId, {
     required String myJid,
   }) async {
-    final rows =
-        await (select(reactions)
-              ..where(
-                (r) => r.chatJid.equals(chatJid) & r.targetId.equals(targetId),
-              )
-              ..orderBy([(r) => OrderingTerm.desc(r.reactedAt)]))
-            .get();
+    final rows = await allReactions(chatJid, targetId);
     final byEmoji = <String, Set<String>>{};
     final mine = <String>{};
     for (final row in rows) {
@@ -913,7 +976,10 @@ class AppDatabase extends _$AppDatabase {
   /// Every reaction on [targetId], for storage tests and diagnostics.
   Future<List<Reaction>> allReactions(String chatJid, String targetId) =>
       (select(reactions)..where(
-            (r) => r.chatJid.equals(chatJid) & r.targetId.equals(targetId),
+            (r) =>
+                r.chatJid.equals(chatJid) &
+                r.targetId.equals(targetId) &
+                r.emoji.equals('').not(),
           ))
           .get();
 
@@ -2554,9 +2620,7 @@ class AppDatabase extends _$AppDatabase {
     return row?.timestamp;
   }
 
-  /// Preview line for the chat list: the newest message body, prefixed
-  /// with the sender when it did not come from us.
-  Stream<String?> watchLastMessage(String chatJid) {
+  Stream<MessagePreview?> watchLastMessage(String chatJid) {
     final query = select(messages)
       ..where((m) => m.chatJid.equals(chatJid))
       ..orderBy([
@@ -2564,12 +2628,22 @@ class AppDatabase extends _$AppDatabase {
         (m) => OrderingTerm.desc(m.id),
       ])
       ..limit(1);
-    return query.watchSingleOrNull().map((row) {
-      if (row == null) return null;
-      if (row.encMode == 'error') return 'Unable to decrypt';
-      final prefix = row.incoming ? '' : 'You: ';
-      return '$prefix${row.body}';
-    });
+    return query
+        .watchSingleOrNull()
+        .map(
+          (row) => row == null
+              ? null
+              : messagePreview(
+                  body: row.body,
+                  own: !row.incoming,
+                  mediaUrl: row.mediaUrl,
+                  mediaMime: row.mediaMime,
+                  mediaName: row.mediaName,
+                  decryptionFailed: row.encMode == 'error',
+                  retracted: row.retracted,
+                ),
+        )
+        .distinct();
   }
 
   /// The stored row addressed by [stanzaId], or null.
@@ -2649,89 +2723,258 @@ class AppDatabase extends _$AppDatabase {
     return row?.id;
   }
 
-  /// Saved stickers in grid order. The add tile is drawn after the last row.
-  Stream<List<Sticker>> watchStickers() =>
-      (select(stickers)..orderBy([
-            (s) => OrderingTerm.asc(s.position),
-            (s) => OrderingTerm.asc(s.id),
-          ]))
-          .watch();
+  Future<void> _createDefaultStickerAlbum() => into(stickerAlbums).insert(
+    StickerAlbumsCompanion.insert(
+      id: Value(defaultStickerAlbumId),
+      name: defaultStickerAlbum.name,
+    ),
+  );
 
-  Future<Sticker?> stickerById(int id) =>
-      (select(stickers)..where((s) => s.id.equals(id))).getSingleOrNull();
+  Selectable<StickerAlbum> stickerAlbumsQuery() =>
+      select(stickerAlbums)..orderBy([(c) => OrderingTerm.asc(c.id)]);
 
-  /// Stores the picture only. Links stay empty until [rememberStickerLink].
-  ///
-  /// A matching [contentHash] reuses that row, leaves its links alone, and
-  /// moves it to the end of the grid.
-  Future<StickerSave> addSticker({
+  Future<int?> saveStickerAlbum(String name, {int? id}) => transaction(
+    () async {
+      final label = name.trim();
+      if (label.isEmpty || id == defaultStickerAlbumId) return null;
+      final existing = await (select(
+        stickerAlbums,
+      )..where((p) => p.name.equals(label))).getSingleOrNull();
+      if (existing != null) return existing.id == id ? id : null;
+      if (id == null) {
+        return into(stickerAlbums)
+            .insert(StickerAlbumsCompanion.insert(name: label));
+      }
+      final count = await (update(stickerAlbums)..where((p) => p.id.equals(id)))
+          .write(StickerAlbumsCompanion(name: Value(label)));
+      return count == 1 ? id : null;
+    },
+  );
+
+  Future<void> deleteStickerAlbum(int id) => transaction(() async {
+    if (id == defaultStickerAlbumId) return;
+    final removed = await (delete(
+      stickerAlbumMembers,
+    )..where((m) => m.albumId.equals(id))).goAndReturn();
+    await (delete(stickerAlbums)..where((c) => c.id.equals(id))).go();
+    for (final entry in removed) {
+      await _forgetUnusedResource(entry.resourceId);
+    }
+  });
+
+  Selectable<StickerResource> _albumStickers(int albumId) =>
+      (select(stickerResources).join([
+              innerJoin(
+                stickerAlbumMembers,
+                stickerAlbumMembers.resourceId.equalsExp(stickerResources.id),
+                useColumns: false,
+              ),
+            ])
+            ..where(stickerAlbumMembers.albumId.equals(albumId))
+            ..orderBy([
+              OrderingTerm.asc(stickerAlbumMembers.position),
+              OrderingTerm.asc(stickerResources.id),
+            ]))
+          .map((row) => row.readTable(stickerResources));
+
+  Stream<List<StickerResource>> watchAlbumStickers([
+    int albumId = defaultStickerAlbumId,
+  ]) => _albumStickers(albumId).watch();
+  Future<List<StickerResource>> albumStickers([
+    int albumId = defaultStickerAlbumId,
+  ]) => _albumStickers(albumId).get();
+
+  /// Never include items added after the user confirmed publication.
+  Future<List<StickerResource>> confirmedAlbumStickers(
+    int albumId,
+    Set<int> resourceIds,
+  ) async =>
+      (await albumStickers(albumId))
+          .where((row) => resourceIds.contains(row.id))
+          .toList();
+
+  Future<Set<int>> albumResourceIds(int albumId) async => {
+    for (final row in await (select(
+      stickerAlbumMembers,
+    )..where((m) => m.albumId.equals(albumId))).get())
+      row.resourceId,
+  };
+
+  Future<Set<int>> stickerAlbumIds(int resourceId) async => {
+    for (final row in await (select(
+      stickerAlbumMembers,
+    )..where((m) => m.resourceId.equals(resourceId))).get())
+      row.albumId,
+  };
+
+  Future<StickerResource?> stickerByHash(String hash) => (select(
+    stickerResources,
+  )..where((s) => s.contentHash.equals(hash))).getSingleOrNull();
+
+  Future<StickerResource?> stickerById(int id) => (select(
+    stickerResources,
+  )..where((s) => s.id.equals(id))).getSingleOrNull();
+
+  Future<StickerResource> outgoingStickerResource(
+    OutgoingSticker selection,
+  ) async {
+    final id = selection.resourceId;
+    if (id != null) {
+      final saved = await stickerById(id);
+      if (saved != null) return saved;
+    }
+    // Offline sends keep their bytes even if the favorite was removed.
+    return stickerResource(selection.bytes, stickerMimeType(selection.bytes));
+  }
+
+  Future<StickerResource> stickerResource(Uint8List bytes, String mime) async {
+    final hash = await stickerContentHash(bytes);
+    return transaction(() async {
+      final existing = await stickerByHash(hash);
+      if (existing != null) return existing;
+      return into(stickerResources).insertReturning(
+        StickerResourcesCompanion.insert(
+          image: bytes,
+          mime: mime,
+          contentHash: hash,
+        ),
+      );
+    });
+  }
+
+  Future<StickerSaveResult> addSticker({
     required Uint8List image,
     required String mime,
-  }) async {
-    final hash = await stickerContentHash(image);
-    final position = await _nextStickerPosition();
-    final existing =
-        await (select(stickers)
-              ..where((s) => s.contentHash.equals(hash))
-              ..limit(1))
-            .getSingleOrNull();
-    if (existing != null) {
-      await (update(stickers)..where((s) => s.id.equals(existing.id))).write(
-        StickersCompanion(position: Value(position)),
-      );
-      return StickerSave(id: existing.id, hashMatched: true);
-    }
-    final id = await into(stickers).insert(
-      StickersCompanion.insert(
-        image: image,
-        mime: mime,
-        contentHash: hash,
-        position: position,
-      ),
+    Set<int> albumIds = const {defaultStickerAlbumId},
+  }) => transaction(() async {
+    if (albumIds.isEmpty) throw ArgumentError.value(albumIds);
+    final resource = await stickerResource(image, mime);
+    final existing = await stickerAlbumIds(resource.id);
+    await _addToAlbums(resource.id, albumIds);
+    return StickerSaveResult(
+      resourceId: resource.id,
+      alreadySaved: existing.containsAll(albumIds),
     );
-    return StickerSave(id: id, hashMatched: false);
+  });
+
+  Future<void> _addToAlbums(int id, Set<int> add) async {
+    final rows = await (select(
+      stickerAlbums,
+    )..where((p) => p.id.isIn(add))).get();
+    if (rows.length != add.length) {
+      throw StateError('Sticker album removed');
+    }
+    for (final albumId in add) {
+      final max = stickerAlbumMembers.position.max();
+      final row =
+          await (selectOnly(stickerAlbumMembers)
+                ..addColumns([max])
+                ..where(stickerAlbumMembers.albumId.equals(albumId)))
+              .getSingle();
+      await into(stickerAlbumMembers).insertOnConflictUpdate(
+        StickerAlbumMember(
+          albumId: albumId,
+          resourceId: id,
+          position: (row.read(max) ?? 0) + 1,
+        ),
+      );
+    }
   }
 
-  Future<int> _nextStickerPosition() async {
-    final max = stickers.position.max();
-    final row = await (selectOnly(stickers)..addColumns([max])).getSingle();
-    return (row.read(max) ?? 0) + 1;
+  Future<bool> _hasStickerResource(int id) async =>
+      await (selectOnly(stickerResources)
+            ..addColumns([stickerResources.id])
+            ..where(stickerResources.id.equals(id)))
+          .getSingleOrNull() !=
+      null;
+
+  /// Apply only the changes made in the picker. Unrelated albums remain intact.
+  Future<void> updateStickerMemberships(
+    int id, {
+    Set<int> add = const {},
+    Set<int> remove = const {},
+  }) => transaction(() async {
+    if (add.isNotEmpty) {
+      if (!await _hasStickerResource(id)) throw StateError('Sticker removed');
+      await _addToAlbums(id, add);
+    }
+    if (remove.isNotEmpty) {
+      await (delete(
+        stickerAlbumMembers,
+      )..where((m) => m.resourceId.equals(id) & m.albumId.isIn(remove))).go();
+      await _forgetUnusedResource(id);
+    }
+  });
+
+  Future<StickerUpload?> stickerLink({
+    required int id,
+    required StickerSendKind kind,
+    required bool asImage,
+    String scope = '',
+  }) async {
+    final rows =
+        await (select(stickerUploads)
+              ..where(
+                (u) =>
+                    u.resourceId.equals(id) &
+                    u.transport.equals(kind.name) &
+                    u.scope.equals(scope),
+              )
+              ..orderBy([(u) => OrderingTerm.desc(u.asImage.equals(asImage))]))
+            .get();
+    final now = DateTime.now();
+    for (final row in rows) {
+      if (stickerLinkUsable(
+        url: row.url,
+        uploadedAt: row.uploadedAt,
+        kind: kind,
+        now: now,
+      )) {
+        return row;
+      }
+    }
+    return null;
   }
 
-  /// Writes the link for [kind] only. The other two modes are left alone.
   Future<void> rememberStickerLink({
     required int id,
     required StickerSendKind kind,
+    required bool asImage,
     required String url,
     required DateTime uploadedAt,
-  }) {
-    final row = switch (kind) {
-      StickerSendKind.plain => StickersCompanion(
-        plainUrl: Value(url),
-        plainUploadedAt: Value(uploadedAt),
+    String scope = '',
+    String? fileInfo,
+  }) => transaction(() async {
+    // The user may have removed the file during the network request.
+    if (!await _hasStickerResource(id)) return;
+    await into(stickerUploads).insertOnConflictUpdate(
+      StickerUploadsCompanion.insert(
+        resourceId: id,
+        transport: kind.name,
+        asImage: asImage,
+        scope: scope,
+        url: url,
+        uploadedAt: uploadedAt,
+        fileInfo: Value(fileInfo),
       ),
-      StickerSendKind.omemo => StickersCompanion(
-        omemoUrl: Value(url),
-        omemoUploadedAt: Value(uploadedAt),
-      ),
-      StickerSendKind.pq => StickersCompanion(
-        pqUrl: Value(url),
-        pqUploadedAt: Value(uploadedAt),
-      ),
-    };
-    return (update(stickers)..where((s) => s.id.equals(id))).write(row);
+    );
+  });
+
+  Future<void> _forgetUnusedResource(int id) async {
+    await (delete(stickerResources)..where(
+          (s) =>
+              s.id.equals(id) &
+              s.id.isNotInQuery(
+                selectOnly(stickerAlbumMembers)
+                  ..addColumns([stickerAlbumMembers.resourceId]),
+              ) &
+              s.id.isNotInQuery(
+                selectOnly(stickerAliases)
+                  ..addColumns([stickerAliases.resourceId]),
+              ),
+        ))
+        .go();
   }
-
-  Future<void> deleteSticker(int id) =>
-      (delete(stickers)..where((s) => s.id.equals(id))).go();
-
-  /// Every saved sticker in grid order, for publishing a pack.
-  Future<List<Sticker>> allStickers() =>
-      (select(stickers)..orderBy([
-            (s) => OrderingTerm.asc(s.position),
-            (s) => OrderingTerm.asc(s.id),
-          ]))
-          .get();
 
   static const _stickerPacksMetaKey = 'sticker_packs';
 
@@ -2750,51 +2993,58 @@ class AppDatabase extends _$AppDatabase {
       setMetaValue(_stickerPacksMetaKey, StickerPackRecord.encodeList(records));
 
   /// Inserts or replaces a pack by its URI, keeping insertion order.
-  Future<void> upsertStickerPackRecord(StickerPackRecord record) async {
-    final records = <StickerPackRecord>[...await stickerPackRecords()];
-    final index = records.indexWhere((r) => r.uri == record.uri);
-    if (index >= 0) {
-      records[index] = record;
-    } else {
-      records.add(record);
-    }
-    await saveStickerPackRecords(records);
-  }
+  Future<void> upsertStickerPackRecord(StickerPackRecord record) =>
+      transaction(() async {
+        final records = <StickerPackRecord>[...await stickerPackRecords()];
+        final index = records.indexWhere((r) => r.uri == record.uri);
+        if (index >= 0) {
+          records[index] = record;
+        } else {
+          records.add(record);
+        }
+        await saveStickerPackRecords(records);
+      });
 
-  Future<void> deleteStickerPackRecord(String uri) async {
+  Future<void> deleteStickerPackRecord(String uri) => transaction(() async {
     final records = <StickerPackRecord>[...await stickerPackRecords()];
     records.removeWhere((r) => r.uri == uri);
     await saveStickerPackRecords(records);
-  }
+  });
 
-  /// Stores sticker bytes in the bounded content-addressed cache.
   Future<void> putStickerCache({
     required String key,
     required Uint8List bytes,
     required String mime,
   }) async {
-    await customStatement(
-      'INSERT OR REPLACE INTO sticker_cache(key, mime, bytes, updated_at) '
-      'VALUES (?, ?, ?, ?)',
-      [key, mime, bytes, DateTime.now().millisecondsSinceEpoch],
-    );
+    await transaction(() async {
+      final resource = await stickerResource(bytes, mime);
+      await into(stickerAliases).insertOnConflictUpdate(
+        StickerAliasesCompanion.insert(digest: key, resourceId: resource.id),
+      );
+    });
+    onCacheWrite?.call();
   }
 
   Future<({String mime, Uint8List bytes})?> stickerCache(String key) async {
-    final row = await customSelect(
-      'SELECT mime, bytes FROM sticker_cache WHERE key=? LIMIT 1',
-      variables: [Variable.withString(key)],
-    ).getSingleOrNull();
+    final row = await (select(stickerResources).join([
+      innerJoin(
+        stickerAliases,
+        stickerAliases.resourceId.equalsExp(stickerResources.id),
+      ),
+    ])..where(stickerAliases.digest.equals(key))).getSingleOrNull();
     if (row == null) return null;
-    return (
-      mime: row.read<String>('mime'),
-      bytes: row.read<Uint8List>('bytes'),
-    );
+    final resource = row.readTable(stickerResources);
+    return (mime: resource.mime, bytes: resource.image);
   }
 
-  Future<void> deleteStickerCache(String key) async {
-    await customStatement('DELETE FROM sticker_cache WHERE key=?', [key]);
-  }
+  Future<void> deleteStickerCache(String key) => transaction(() async {
+    final alias = await (select(
+      stickerAliases,
+    )..where((a) => a.digest.equals(key))).getSingleOrNull();
+    if (alias == null) return;
+    await delete(stickerAliases).delete(alias);
+    await _forgetUnusedResource(alias.resourceId);
+  });
 }
 
 /// Opens the per-account DB (`resonchat_<accountId>.sqlite3`).

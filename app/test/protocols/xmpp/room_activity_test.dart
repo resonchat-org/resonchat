@@ -67,6 +67,26 @@ void main() {
     },
   );
 
+  test('archived subjects do not create new room events', () async {
+    final events = <RoomActivity>[];
+    final manager = RoomActivityManager(
+      (_) async => room,
+      (_, event) async => events.add(event),
+      (_) => false,
+    );
+    final stanza = Stanza.message(
+      from: from.toString(),
+      type: 'groupchat',
+      children: [XMLNode(tag: 'subject', text: 'old')],
+    );
+    final state = StanzaHandlerData(false, false, stanza, TypedMap());
+    state.extensions.set(
+      MAMData('query', DelayedDeliveryData(from.toBare(), DateTime.utc(2024))),
+    );
+    await manager.getIncomingStanzaHandlers().last.callback(stanza, state);
+    expect(events, isEmpty);
+  });
+
   test('only live changes to the group subject are announced', () {
     RoomActivity? topic(String text, {bool delayed = false}) =>
         xmppRoomActivity(

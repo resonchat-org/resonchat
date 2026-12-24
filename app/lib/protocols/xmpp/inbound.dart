@@ -10,7 +10,6 @@ import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/domain/conversation/notify_policy.dart';
-import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/app_notifications.dart';
@@ -164,27 +163,6 @@ class XmppInbound {
     );
   }
 
-  /// Downloads a received sticker's verified bytes into the media store so
-  /// its bubble can draw immediately and "save to stickers" can use it.
-  Future<void> _hydrateStickerMessage(
-    XmppSession session,
-    String chatJid,
-    InboundMessage msg,
-    StickerMessageMeta meta,
-  ) async {
-    try {
-      final row = await session.db.messageWithStanzaId(chatJid, msg.storageId);
-      if (row == null || row.localPath.isNotEmpty) return;
-      await session.stickerPacks.hydrateMessage(
-        messageId: row.id,
-        meta: meta,
-        sourceUrl: msg.mediaUrl,
-      );
-    } catch (e) {
-      Logger('XmppInbound').fine('sticker hydration failed: $e');
-    }
-  }
-
   /// Re-resolves one conversation after a PEP change and records any advice
   /// worth showing.
   ///
@@ -256,12 +234,6 @@ class XmppInbound {
       senderAffiliation: senderAffiliation,
     );
     if (msg.reactions != null) session.invalidate(SessionUpdate.reactions);
-    if (msg.encryptionError == null && msg.mediaName.isNotEmpty) {
-      final sticker = StickerMessageMeta.parse(msg.mediaName);
-      if (sticker != null && msg.mediaUrl.isNotEmpty) {
-        unawaited(_hydrateStickerMessage(session, chatJid, msg, sticker));
-      }
-    }
     if (result == InboundResult.silent) return;
 
     final chat = await db.getChat(chatJid);

@@ -15,6 +15,7 @@ import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/auto_reply.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
+import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/locale_controller.dart';
 import 'package:resonchat/persistence/auto_reply.dart';
@@ -159,6 +160,7 @@ class Outbox {
     String? pm,
     List<int>? bytes,
     String? mime,
+    OutgoingSticker? sticker,
   }) async {
     final entry = await _entry(
       id,
@@ -169,6 +171,10 @@ class Outbox {
       parent: parent,
       pm: pm,
     );
+    if (sticker != null) {
+      bytes = sticker.bytes;
+      entry['sticker'] = sticker.toJson();
+    }
     if (bytes != null) {
       entry['file'] = true;
       entry['mime'] = mime;
@@ -367,14 +373,21 @@ class Outbox {
     if (item['file'] == true) {
       final bytes = await db.queuedFile(id, token);
       if (bytes == null || !online) return false;
-      final result = await service.sendAttachmentBytes(
-        bytes,
-        fileName: text,
-        mimeOverride: item['mime'],
-        threadId: item['thread'],
-        l10n: l,
-        progress: (_, _, _) {},
-      );
+      final sticker = item['sticker'];
+      final result = sticker is Map
+          ? await service.sendSticker(
+              OutgoingSticker.fromJson(sticker, bytes),
+              threadId: item['thread'],
+              l10n: l,
+            )
+          : await service.sendAttachmentBytes(
+              bytes,
+              fileName: text,
+              mimeOverride: item['mime'],
+              threadId: item['thread'],
+              l10n: l,
+              progress: (_, _, _) {},
+            );
       return result.sent || result.queued;
     }
     final result = await service.sendText(

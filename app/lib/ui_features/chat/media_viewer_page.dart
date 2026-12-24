@@ -18,19 +18,26 @@ import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/save_destination.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/chat/message_sticker_actions.dart';
+import 'package:resonchat/ui_features/chat/sticker_album_dialogs.dart';
 
 Future<void> openChatImage(
   BuildContext context,
   ChatMessage m,
   Uint8List bytes, {
   String heroTag = '',
-  Future<String> Function()? onAddSticker,
+  required String chatKey,
 }) {
   Widget viewer(BuildContext context) => MediaViewerPage(
     bytes: bytes,
     title: m.mediaName,
     heroTag: heroTag,
-    onAddSticker: onAddSticker,
+    onAddSticker: () => saveChatImageToStickers(
+      context,
+      chatKey: chatKey,
+      message: m,
+      bytes: bytes,
+    ),
     onSave: () => mediaStore.copyToPublic(
       m.localPath,
       mime: m.mediaMime,
@@ -116,7 +123,7 @@ class MediaViewerPage extends StatefulWidget {
   final Future<String> Function()? onSave;
 
   /// Adds this image to the custom sticker list and returns feedback text.
-  final Future<String> Function()? onAddSticker;
+  final Future<String?> Function()? onAddSticker;
 
   @override
   State<MediaViewerPage> createState() => _MediaViewerPageState();
@@ -216,15 +223,7 @@ class _MediaViewerPageState extends State<MediaViewerPage>
     if (add == null || _addingSticker) return;
     setState(() => _addingSticker = true);
     try {
-      final label = await add();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(label)));
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.stickerSaveFailed('$e'))),
-      );
+      await showStickerSaveFeedback(context, add);
     } finally {
       if (mounted) setState(() => _addingSticker = false);
     }

@@ -7,8 +7,9 @@
 // 42×38 tile, the microphone of the empty right-hand slot, and the 38dp send
 // circle.
 
-import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
+
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';

@@ -16,6 +16,7 @@ import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/visibility.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
+import 'package:resonchat/media/file_preview.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/constants.dart';
 import 'package:resonchat/persistence/database.dart';
@@ -600,6 +601,17 @@ AccountSession sessionForChat(String key) {
 
 Timeline timelineFor(String key) =>
     sessionForChat(key).timeline(ChatRef.tryParse(key)!.conversationId);
+
+/// Attachments and stickers share the same automatic download policy.
+Future<({Timeline timeline, int maxBytes})?> automaticMediaPreview(
+  String? key,
+  ChatMessage message,
+) async {
+  final maxBytes = await loadPreviewMaxFileSize();
+  if (maxBytes <= 0) return null;
+  final timeline = await automaticPreviewTimeline(key, message);
+  return timeline == null ? null : (timeline: timeline, maxBytes: maxBytes);
+}
 
 /// A preview must stay on the session and conversation that authorized it.
 Future<Timeline?> automaticPreviewTimeline(

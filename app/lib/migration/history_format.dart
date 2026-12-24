@@ -837,7 +837,7 @@ String encodeHistory({
     'formatVersion': kHistoryFormatVersion,
     'createdAt': (createdAt ?? DateTime.now()).toUtc().toIso8601String(),
     'appVersion': appVersion,
-    'schemaVersion': accountSchemaVersion,
+    'schemaVersion': migrationSchemaVersion,
     // The payload is a separate document rather than a field of the header for
     // one reason: the checksum has to cover the payload's bytes *as they sit in
     // the file*. Hashing a re-encoding of the parsed object is only equivalent
@@ -1018,7 +1018,7 @@ HistoryOutcome adoptPayload(
   if (formatVersion != kHistoryFormatVersion) {
     return HistoryUnknownVersion.format(formatVersion);
   }
-  if (schemaVersion != accountSchemaVersion) {
+  if (schemaVersion != migrationSchemaVersion) {
     return HistoryUnknownVersion.schema(schemaVersion);
   }
   try {
@@ -1322,7 +1322,7 @@ final class HistoryUnknownVersion extends HistoryOutcome {
     : supported = kHistoryFormatVersion,
       _kind = 'format';
   const HistoryUnknownVersion.schema(this.found)
-    : supported = accountSchemaVersion,
+    : supported = migrationSchemaVersion,
       _kind = 'schema';
 
   final int found;

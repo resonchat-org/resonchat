@@ -579,6 +579,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ),
                 onTap: _editCacheLimit,
               ),
+              SwitchListTile(
+                secondary: const Icon(Icons.image_outlined),
+                title: Text(l10n.stickersAsImages),
+                subtitle: Text(l10n.stickersAsImagesHint),
+                value: ref.watch(stickersAsImagesProvider),
+                onChanged: (value) => unawaited(
+                  ref.read(stickersAsImagesProvider.notifier).setEnabled(value),
+                ),
+              ),
               if (isDesktopSendShortcutHost)
                 SwitchListTile(
                   secondary: const Icon(Icons.keyboard_return),

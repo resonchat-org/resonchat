@@ -78,7 +78,7 @@ Stream<Object> _records(
     'protocol': account.protocol.name,
     'identity': identity,
     'attachments': attachments,
-    'schema': accountSchemaVersion,
+    'schema': migrationSchemaVersion,
     'appVersion': kMigrationAppVersion,
   };
   if (matrix && identity) {
@@ -388,7 +388,7 @@ class MigrationInput {
       final header = records.current as Json;
       if (format == MigrationFormat.native &&
           (header['appVersion'] != kMigrationAppVersion ||
-              header['schema'] != accountSchemaVersion ||
+              header['schema'] != migrationSchemaVersion ||
               header['identity'] is! bool ||
               header['attachments'] is! bool)) {
         throw const FormatException();

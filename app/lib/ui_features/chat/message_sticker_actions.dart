@@ -7,14 +7,18 @@
 
 import 'dart:typed_data';
 
+import 'package:flutter/widgets.dart';
+
 import 'package:mime/mime.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
+import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/media_store.dart';
+import 'package:resonchat/persistence/sticker_library.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
-import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
+import 'package:resonchat/ui_features/chat/sticker_album_dialogs.dart';
 
 String _imageNameFor(ChatMessage message) {
   if (message.mediaName.isNotEmpty) return message.mediaName;
@@ -27,37 +31,20 @@ String _imageNameFor(ChatMessage message) {
   return message.mediaUrl;
 }
 
-bool _looksLikeImage(ChatMessage message) {
-  if (message.retracted) return false;
-  if (message.mediaUrl.isEmpty && message.localPath.isEmpty) return false;
-  final mime = message.mediaMime.toLowerCase();
-  if (mime.startsWith('image/')) return true;
-  final guessed = lookupMimeType(_imageNameFor(message)) ?? '';
-  return guessed.toLowerCase().startsWith('image/');
-}
-
-/// Whether the message menu can offer "Save to stickers" for [message].
-bool canSaveChatImageToStickers(ChatMessage message) =>
-    _looksLikeImage(message);
-
-String _stickerMimeFor(ChatMessage message, Uint8List bytes) {
+String? _messageImageMime(ChatMessage message) {
   final declared = message.mediaMime.toLowerCase();
   if (declared.startsWith('image/')) return declared;
-  final guessed = lookupMimeType(_imageNameFor(message)) ?? '';
-  if (guessed.toLowerCase().startsWith('image/')) return guessed;
-  final sniffed = sniffStickerFormat(bytes).mediaType;
-  return sniffed == kUnknownMediaType ? 'image/png' : sniffed;
+  final guessed = lookupMimeType(_imageNameFor(message))?.toLowerCase();
+  return guessed != null && guessed.startsWith('image/') ? guessed : null;
 }
 
-/// Saves the image in [message] into this account's custom sticker list.
-///
-/// Returns null when the image could not be read or is no longer available;
-/// throws when an explicit download fails (network, auth, too large, ...).
-Future<StickerSave?> saveChatImageToStickers({
-  required String chatKey,
-  required ChatMessage message,
-}) async {
-  if (!_looksLikeImage(message)) return null;
+bool canSaveChatImageToStickers(ChatMessage message) =>
+    !message.retracted &&
+    (message.mediaUrl.isNotEmpty || message.localPath.isNotEmpty) &&
+    (_messageImageMime(message) != null ||
+        StickerMessageMeta.parse(message.mediaName) != null);
+
+Future<Uint8List?> _loadImage(String chatKey, ChatMessage message) async {
   final timeline = timelineFor(chatKey);
   Uint8List? bytes;
   if (timeline is MatrixTimeline) {
@@ -76,7 +63,25 @@ Future<StickerSave?> saveChatImageToStickers({
       bytes = await mediaStore.readBytes(path);
     }
   }
-  if (bytes == null || bytes.isEmpty) return null;
-  return localChat(chatKey).db
-      .addSticker(image: bytes, mime: _stickerMimeFor(message, bytes));
+  return bytes;
+}
+
+Future<String?> saveChatImageToStickers(
+  BuildContext context, {
+  required String chatKey,
+  required ChatMessage message,
+  Uint8List? bytes,
+}) async {
+  final library = StickerLibrary(localChat(chatKey).db);
+  final image = bytes ?? await _loadImage(chatKey, message);
+  if (!context.mounted) return null;
+  if (image == null || image.isEmpty) {
+    throw StateError(context.l10n.unknownReason);
+  }
+  return saveStickerToAlbums(
+    context,
+    library,
+    image,
+    _messageImageMime(message) ?? stickerMimeType(image),
+  );
 }

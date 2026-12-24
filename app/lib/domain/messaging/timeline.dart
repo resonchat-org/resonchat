@@ -1,6 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 
@@ -94,7 +95,7 @@ abstract interface class Timeline {
 
   /// Emits room events such as membership changes alongside the message stream.
   Stream<List<RoomActivity>> watchRoomActivity();
-  Stream<String?> watchPreview();
+  Stream<MessagePreview?> watchPreview();
 
   /// Requests history and returns the count when the adapter supplies one.
   Future<int?> loadHistory();

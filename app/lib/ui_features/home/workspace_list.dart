@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/state/pending.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';

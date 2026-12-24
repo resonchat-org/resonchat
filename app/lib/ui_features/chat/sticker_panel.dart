@@ -3,10 +3,7 @@
 //
 // Composer panel under the input: emoji, kaomoji, or stickers.
 //
-// Stickers are a Telegram Desktop-style footer strip of pack tabs on desktop
-// and a Nagram/Telegram Android-style top pack strip on mobile. Saved custom
-// stickers remain the first, local pack; imported and published XEP-0449 packs
-// follow it.
+// Local albums and online XEP-0449 packs share the category footer.
 
 import 'dart:async';
 import 'dart:typed_data';
@@ -16,52 +13,56 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/sticker_pack.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/sticker_library.dart';
 import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/chat/emoji_picker_panel.dart';
+import 'package:resonchat/ui_features/chat/sticker_album_dialogs.dart';
 
 enum _ComposerPane { emoji, kaomoji, stickers }
 
 enum _PackMenuAction { share, remove }
 
-enum _AddPackAction { importLink, publishSaved }
+enum _AddPackAction { importLink, create }
+
+enum _AlbumAction { publish, rename, delete }
 
 class StickerPanel extends StatefulWidget {
   const StickerPanel({
     super.key,
-    required this.stickers,
+    required this.library,
+    this.asImage = false,
+    this.onModeChanged,
     required this.onInsert,
     required this.onSend,
     required this.onAdd,
-    required this.onDelete,
     this.packs,
     this.onLoadPackItem,
-    this.onSendPackItem,
+    this.onSavePackItem,
     this.onImportPack,
-    this.onPublishSaved,
+    this.onPublishAlbum,
     this.onRemovePack,
     this.onSharePack,
   });
 
-  final Stream<List<SavedSticker>> stickers;
+  final StickerLibrary library;
+  final bool asImage;
+  final ValueChanged<bool>? onModeChanged;
   final ValueChanged<String> onInsert;
-  final ValueChanged<SavedSticker> onSend;
-  final VoidCallback onAdd;
-  final ValueChanged<SavedSticker> onDelete;
+  final ValueChanged<StickerSource> onSend;
+  final ValueChanged<Uint8List>? onSavePackItem;
+  final ValueChanged<int> onAdd;
 
-  /// Installed XEP-0449 packs. Null/empty hides the pack strip actions that
-  /// need it; the saved-sticker pack still works on its own.
+  /// Online XEP-0449 packs are optional. Local albums work on both protocols.
   final Stream<List<StickerPackRecord>>? packs;
 
   /// Fetches/returns verified bytes for one pack item.
-  final Future<Uint8List?> Function(StickerPackRecord, StickerItem)?
-  onLoadPackItem;
+  final Future<Uint8List?> Function(StickerItem)? onLoadPackItem;
 
-  final void Function(StickerPackRecord, StickerItem)? onSendPackItem;
   final VoidCallback? onImportPack;
-  final VoidCallback? onPublishSaved;
+  final void Function(StickerAlbum, Set<int>)? onPublishAlbum;
   final ValueChanged<StickerPackRecord>? onRemovePack;
   final ValueChanged<StickerPackRecord>? onSharePack;
 
@@ -72,29 +73,65 @@ class StickerPanel extends StatefulWidget {
 class _StickerPanelState extends State<StickerPanel> {
   var _pane = _ComposerPane.emoji;
 
-  /// 0 is the local saved-sticker pack; 1..n follow [widget.packs] order.
-  var _packIndex = 0;
+  int _albumId = defaultStickerAlbumId;
+  String? _remoteUri;
+  late Stream<List<AlbumSticker>> _items = widget.library.watchAlbum(_albumId);
 
-  Future<void> _confirmDelete(SavedSticker sticker) async {
-    final l10n = context.l10n;
-    final ok = await showAdaptiveForm<bool>(
-      size: FormSize.confirmation,
+  void _selectAlbum(int id) => setState(() {
+    _remoteUri = null;
+    _albumId = id;
+    _items = widget.library.watchAlbum(id);
+  });
+
+  Future<void> _albumMenu(StickerAlbum album, RelativeRect position) async {
+    final l = context.l10n;
+    final custom = !album.isDefault;
+    final ids = widget.onPublishAlbum == null
+        ? <int>{}
+        : await widget.library.resourceIds(album.id);
+    if (!mounted || (!custom && ids.isEmpty)) return;
+    final choice = await showMenu<_AlbumAction>(
       context: context,
-      builder: (context) => AdaptiveDialog(
-        content: Text(l10n.deleteStickerConfirm),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(l10n.cancel),
+      position: position,
+      items: [
+        if (ids.isNotEmpty)
+          PopupMenuItem(
+            value: _AlbumAction.publish,
+            child: Text(l.stickerPublishAlbum),
           ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(l10n.deleteSticker),
+        if (custom) ...[
+          PopupMenuItem(
+            value: _AlbumAction.rename,
+            child: Text(l.stickerRenameAlbum),
+          ),
+          PopupMenuItem(
+            value: _AlbumAction.delete,
+            child: Text(l.stickerDeleteAlbum),
           ),
         ],
-      ),
+      ],
     );
-    if (ok == true) widget.onDelete(sticker);
+    if (!mounted) return;
+    switch (choice) {
+      case _AlbumAction.publish:
+        widget.onPublishAlbum?.call(album, ids);
+      case _AlbumAction.rename:
+        await editStickerAlbum(context, widget.library, album: album);
+      case _AlbumAction.delete:
+        if (await confirmStickerRemoval(
+              context,
+              l.stickerDeleteAlbumConfirm(album.name),
+              l.stickerDeleteAlbum,
+            ) &&
+            mounted) {
+          await widget.library.deleteAlbum(album.id);
+          if (mounted && _albumId == album.id && _remoteUri == null) {
+            _selectAlbum(defaultStickerAlbumId);
+          }
+        }
+      case null:
+        break;
+    }
   }
 
   @override
@@ -139,94 +176,88 @@ class _StickerPanelState extends State<StickerPanel> {
   }
 
   Widget _stickers() {
-    final packsStream = widget.packs ?? Stream<List<StickerPackRecord>>.empty();
-    return StreamBuilder<List<StickerPackRecord>>(
-      stream: packsStream,
-      builder: (context, packSnapshot) => StreamBuilder<List<SavedSticker>>(
-        stream: widget.stickers,
-        builder: (context, stickerSnapshot) {
-          final packs = packSnapshot.data ?? const <StickerPackRecord>[];
-          final saved = stickerSnapshot.data ?? const <SavedSticker>[];
-          final maxIndex = packs.length;
-          final selected = _packIndex.clamp(0, maxIndex);
-          final desktop = AppLayout.of(context) == AppLayout.desktop;
-          final grid = selected == 0
-              ? _savedGrid(context, saved)
-              : _packGrid(context, packs[selected - 1]);
-          final strip = _PackStrip(
-            packs: packs,
-            selected: selected,
-            desktop: desktop,
-            onSelect: (index) => setState(() => _packIndex = index),
-            onAddAction: _hasAddActions ? _pickAddAction : null,
-            onPackMenu: _showPackMenu,
-          );
-          if (desktop) {
-            return Column(
-              children: [
-                Expanded(child: grid),
-                Divider(
-                  height: 1,
-                  thickness: 1,
-                  color: Theme.of(context).dividerColor.withValues(alpha: 0.35),
-                ),
-                strip,
-              ],
+    return StreamBuilder<List<StickerAlbum>>(
+      stream: widget.library.albums,
+      initialData: const [defaultStickerAlbum],
+      builder: (context, locals) {
+        final albums = locals.requireData;
+        return StreamBuilder<List<StickerPackRecord>>(
+          stream: widget.packs,
+          builder: (context, packSnapshot) {
+            final packs = packSnapshot.data ?? const <StickerPackRecord>[];
+            final remote = packs.where((p) => p.uri == _remoteUri).firstOrNull;
+            final albumId = albums.any((p) => p.id == _albumId)
+                ? _albumId
+                : defaultStickerAlbumId;
+            final grid = remote != null
+                ? _packGrid(context, remote)
+                : StreamBuilder<List<AlbumSticker>>(
+                    key: ValueKey(albumId),
+                    stream: albumId == _albumId
+                        ? _items
+                        : widget.library.watchAlbum(albumId),
+                    builder: (context, snapshot) =>
+                        _albumGrid(context, snapshot.data ?? const [], albumId),
+                  );
+            final strip = _PackStrip(
+              albums: albums,
+              packs: packs,
+              selected: remote?.uri ?? albumId,
+              onSelectAlbum: _selectAlbum,
+              onSelectRemote: (uri) => setState(() => _remoteUri = uri),
+              onAlbumMenu: _albumMenu,
+              onAddAction: _pickAddAction,
+              onPackMenu: _showPackMenu,
+              asImage: widget.asImage,
+              onModeChanged: widget.onModeChanged,
             );
-          }
-          return Column(
-            children: [
-              strip,
-              Expanded(child: grid),
-            ],
-          );
-        },
-      ),
+            return PickerWorkspace(footer: strip, child: grid);
+          },
+        );
+      },
     );
   }
 
-  bool get _hasAddActions =>
-      widget.onImportPack != null || widget.onPublishSaved != null;
-
   Future<void> _pickAddAction() async {
     final l10n = context.l10n;
-    final action = await showAdaptiveForm<_AddPackAction>(
-      context: context,
-      builder: (context) => AdaptiveDialog(
-        title: Text(l10n.stickerAddPack),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (widget.onImportPack != null)
-              ListTile(
-                leading: const Icon(Icons.link),
-                title: Text(l10n.stickerImportPack),
-                onTap: () =>
-                    Navigator.of(context).pop(_AddPackAction.importLink),
+    final action = widget.onImportPack == null
+        ? _AddPackAction.create
+        : await showAdaptiveForm<_AddPackAction>(
+            context: context,
+            builder: (context) => AdaptiveDialog(
+              title: Text(l10n.stickerAddPack),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.link),
+                    title: Text(l10n.stickerImportPack),
+                    onTap: () =>
+                        Navigator.of(context).pop(_AddPackAction.importLink),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.create_new_folder_outlined),
+                    title: Text(l10n.stickerCreateAlbum),
+                    onTap: () =>
+                        Navigator.of(context).pop(_AddPackAction.create),
+                  ),
+                ],
               ),
-            if (widget.onPublishSaved != null)
-              ListTile(
-                leading: const Icon(Icons.cloud_upload_outlined),
-                title: Text(l10n.stickerPackPublishSaved),
-                onTap: () =>
-                    Navigator.of(context).pop(_AddPackAction.publishSaved),
-              ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(l10n.cancel),
-          ),
-        ],
-      ),
-    );
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(l10n.cancel),
+                ),
+              ],
+            ),
+          );
     if (!mounted) return;
     switch (action) {
       case _AddPackAction.importLink:
         widget.onImportPack?.call();
-      case _AddPackAction.publishSaved:
-        widget.onPublishSaved?.call();
+      case _AddPackAction.create:
+        final id = await editStickerAlbum(context, widget.library);
+        if (mounted && id != null) _selectAlbum(id);
       case null:
         break;
     }
@@ -280,10 +311,11 @@ class _StickerPanelState extends State<StickerPanel> {
     }
   }
 
-  Widget _savedGrid(BuildContext context, List<SavedSticker> rows) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final l10n = context.l10n;
+  Widget _stickerGrid(
+    BuildContext context, {
+    required int itemCount,
+    required IndexedWidgetBuilder itemBuilder,
+  }) {
     final desktop = AppLayout.of(context) == AppLayout.desktop;
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -297,56 +329,73 @@ class _StickerPanelState extends State<StickerPanel> {
             mainAxisSpacing: 4,
             crossAxisSpacing: 4,
           ),
-          itemCount: rows.length + 1,
-          itemBuilder: (context, index) {
-            if (index == rows.length) {
-              return Material(
-                color: scheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(12),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: widget.onAdd,
-                  child: Tooltip(
-                    message: l10n.addSticker,
-                    child: Icon(
-                      Icons.add,
-                      color: scheme.onSurfaceVariant,
-                      size: 30,
-                    ),
-                  ),
-                ),
-              );
-            }
-            final sticker = rows[index];
-            return Material(
-              color: scheme.surfaceContainerHighest,
+          itemCount: itemCount,
+          itemBuilder: itemBuilder,
+        );
+      },
+    );
+  }
+
+  Widget _albumGrid(
+    BuildContext context,
+    List<AlbumSticker> rows,
+    int albumId,
+  ) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final l10n = context.l10n;
+    return _stickerGrid(
+      context,
+      itemCount: rows.length + 1,
+      itemBuilder: (context, index) {
+        if (index == rows.length) {
+          return Material(
+            color: scheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
               borderRadius: BorderRadius.circular(12),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => widget.onSend(sticker),
-                onLongPress: () => _confirmDelete(sticker),
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: Image.memory(
-                    sticker.image,
-                    fit: BoxFit.contain,
-                    gaplessPlayback: true,
-                    errorBuilder: (_, _, _) => Icon(
-                      Icons.broken_image_outlined,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
+              onTap: () => widget.onAdd(albumId),
+              child: Tooltip(
+                message: l10n.addSticker,
+                child: Icon(
+                  Icons.add,
+                  color: scheme.onSurfaceVariant,
+                  size: 30,
                 ),
               ),
-            );
-          },
+            ),
+          );
+        }
+        final sticker = rows[index];
+        return Material(
+          color: scheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(12),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => widget.onSend(sticker),
+            onLongPress: () =>
+                editStickerAlbums(context, widget.library, sticker),
+            onSecondaryTap: () =>
+                editStickerAlbums(context, widget.library, sticker),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Image.memory(
+                sticker.image,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => Icon(
+                  Icons.broken_image_outlined,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
         );
       },
     );
   }
 
   Widget _packGrid(BuildContext context, StickerPackRecord record) {
-    final desktop = AppLayout.of(context) == AppLayout.desktop;
     if (record.pack.items.isEmpty) {
       return Center(
         child: Padding(
@@ -359,29 +408,17 @@ class _StickerPanelState extends State<StickerPanel> {
         ),
       );
     }
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final columns = (constraints.maxWidth / (desktop ? 84 : 76))
-            .floor()
-            .clamp(4, 10);
-        return GridView.builder(
-          padding: const EdgeInsets.all(6),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            mainAxisSpacing: 4,
-            crossAxisSpacing: 4,
-          ),
-          itemCount: record.pack.items.length,
-          itemBuilder: (context, index) {
-            final item = record.pack.items[index];
-            return _PackStickerTile(
-              key: ValueKey((record.uri, item.id, index)),
-              record: record,
-              item: item,
-              load: widget.onLoadPackItem,
-              onSend: widget.onSendPackItem,
-            );
-          },
+    return _stickerGrid(
+      context,
+      itemCount: record.pack.items.length,
+      itemBuilder: (context, index) {
+        final item = record.pack.items[index];
+        return _PackStickerTile(
+          key: ValueKey((record.uri, item.id, index)),
+          item: item,
+          load: widget.onLoadPackItem,
+          onSave: widget.onSavePackItem,
+          onSend: () => widget.onSend(PackSticker(record, index)),
         );
       },
     );
@@ -391,16 +428,16 @@ class _StickerPanelState extends State<StickerPanel> {
 class _PackStickerTile extends StatefulWidget {
   const _PackStickerTile({
     super.key,
-    required this.record,
     required this.item,
     required this.load,
+    required this.onSave,
     required this.onSend,
   });
 
-  final StickerPackRecord record;
+  final ValueChanged<Uint8List>? onSave;
   final StickerItem item;
-  final Future<Uint8List?> Function(StickerPackRecord, StickerItem)? load;
-  final void Function(StickerPackRecord, StickerItem)? onSend;
+  final Future<Uint8List?> Function(StickerItem)? load;
+  final VoidCallback onSend;
 
   @override
   State<_PackStickerTile> createState() => _PackStickerTileState();
@@ -418,9 +455,7 @@ class _PackStickerTileState extends State<_PackStickerTile> {
   @override
   void didUpdateWidget(covariant _PackStickerTile oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.item.id != widget.item.id ||
-        oldWidget.record.uri != widget.record.uri ||
-        oldWidget.load != widget.load) {
+    if (oldWidget.item != widget.item || oldWidget.load != widget.load) {
       _bytes = _load();
     }
   }
@@ -429,14 +464,21 @@ class _PackStickerTileState extends State<_PackStickerTile> {
     final load = widget.load;
     if (load == null) return null;
     try {
-      return await load(widget.record, widget.item);
+      return await load(widget.item);
     } catch (_) {
       return null;
     }
   }
 
-  void _retry() {
-    setState(() => _bytes = _load());
+  Future<void> _offerSave() async {
+    final pending = _bytes;
+    final bytes = await pending;
+    if (!mounted || pending != _bytes) return;
+    if (bytes == null || bytes.isEmpty) {
+      setState(() => _bytes = _load());
+      return;
+    }
+    widget.onSave?.call(bytes);
   }
 
   @override
@@ -456,13 +498,13 @@ class _PackStickerTileState extends State<_PackStickerTile> {
         borderRadius: BorderRadius.circular(12),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: widget.onSend == null
-              ? null
-              : () => widget.onSend!(widget.record, widget.item),
-          onLongPress: _retry,
+          onTap: widget.onSend,
+          onLongPress: _offerSave,
+          onSecondaryTap: _offerSave,
           child: Padding(
             padding: const EdgeInsets.all(4),
             child: FutureBuilder<Uint8List?>(
+              key: ObjectKey(_bytes),
               future: _bytes,
               builder: (context, snapshot) {
                 final bytes = snapshot.data;
@@ -523,66 +565,83 @@ class _PackStrip extends StatelessWidget {
   const _PackStrip({
     required this.packs,
     required this.selected,
-    required this.desktop,
-    required this.onSelect,
+    required this.albums,
+    required this.onSelectAlbum,
+    required this.onSelectRemote,
+    required this.onAlbumMenu,
     required this.onAddAction,
     required this.onPackMenu,
+    required this.asImage,
+    required this.onModeChanged,
   });
 
   final List<StickerPackRecord> packs;
-  final int selected;
-  final bool desktop;
-  final ValueChanged<int> onSelect;
-  final VoidCallback? onAddAction;
+  final Object selected;
+  final List<StickerAlbum> albums;
+  final ValueChanged<int> onSelectAlbum;
+  final ValueChanged<String> onSelectRemote;
+  final void Function(StickerAlbum, RelativeRect) onAlbumMenu;
+  final VoidCallback onAddAction;
+  final bool asImage;
+  final ValueChanged<bool>? onModeChanged;
   final void Function(StickerPackRecord, RelativeRect) onPackMenu;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
-    return SizedBox(
-      height: desktop ? 46 : 42,
-      child: Row(
-        children: [
-          Expanded(
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              children: [
+    return Row(
+      children: [
+        Expanded(
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: EdgeInsets.zero,
+            children: [
+              for (final album in albums)
                 _PackTab(
-                  label: l10n.stickerLocalPack,
-                  icon: Icons.bookmarks_outlined,
-                  selected: selected == 0,
-                  onTap: () => onSelect(0),
+                  label: albumLabel(l10n, album),
+                  onMenu: (pos) => onAlbumMenu(album, pos),
+                  icon: Icons.offline_pin_outlined,
+                  hint: l10n.stickerStoredLocally,
+                  selected: selected == album.id,
+                  onTap: () => onSelectAlbum(album.id),
                 ),
-                for (var i = 0; i < packs.length; i++)
-                  _PackTab(
-                    label: packs[i].pack.name.trim().isEmpty
-                        ? l10n.stickerPackUnknownName
-                        : packs[i].pack.name.trim(),
-                    icon: packs[i].imported
-                        ? Icons.emoji_emotions_outlined
-                        : Icons.verified_outlined,
-                    selected: selected == i + 1,
-                    onTap: () => onSelect(i + 1),
-                    onMenu: (position) => onPackMenu(packs[i], position),
-                  ),
-              ],
-            ),
+              for (final record in packs)
+                _PackTab(
+                  label: record.pack.name.trim().isEmpty
+                      ? l10n.stickerPackUnknownName
+                      : record.pack.name.trim(),
+                  icon: Icons.cloud_outlined,
+                  hint: l10n.stickerOnlinePack,
+                  selected: selected == record.uri,
+                  onTap: () => onSelectRemote(record.uri),
+                  onMenu: (position) => onPackMenu(record, position),
+                ),
+            ],
           ),
-          if (onAddAction != null)
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: IconButton(
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-                tooltip: l10n.stickerAddPack,
-                icon: Icon(Icons.add, color: scheme.onSurfaceVariant),
-                onPressed: onAddAction,
+        ),
+        if (onModeChanged != null)
+          Tooltip(
+            message: l10n.switchStickerMode,
+            child: TextButton.icon(
+              onPressed: () => onModeChanged!(!asImage),
+              icon: Icon(
+                asImage ? Icons.image_outlined : Icons.sticky_note_2_outlined,
+              ),
+              label: Text(
+                asImage ? l10n.stickerModeImage : l10n.stickerModeSticker,
               ),
             ),
-        ],
-      ),
+          ),
+        Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: IconButton(
+            tooltip: l10n.stickerAddPack,
+            icon: Icon(Icons.add, color: scheme.onSurfaceVariant),
+            onPressed: onAddAction,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -590,6 +649,7 @@ class _PackStrip extends StatelessWidget {
 class _PackTab extends StatelessWidget {
   const _PackTab({
     required this.label,
+    required this.hint,
     required this.icon,
     required this.selected,
     required this.onTap,
@@ -597,6 +657,7 @@ class _PackTab extends StatelessWidget {
   });
 
   final String label;
+  final String hint;
   final IconData icon;
   final bool selected;
   final VoidCallback onTap;
@@ -605,32 +666,23 @@ class _PackTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final shape = StadiumBorder(
-      side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.45)),
-    );
+    final foreground = selected
+        ? scheme.onSecondaryContainer
+        : scheme.onSurfaceVariant;
     final child = Material(
-      color: selected ? scheme.secondaryContainer : scheme.surfaceContainerHigh,
-      shape: shape,
-      clipBehavior: Clip.antiAlias,
+      color: selected ? scheme.secondaryContainer : Colors.transparent,
       child: InkWell(
-        customBorder: shape,
         onTap: onTap,
         onLongPress: onMenu == null ? null : () => _openFrom(context),
         onSecondaryTapUp: onMenu == null
             ? null
             : (details) => _openAt(context, details.globalPosition),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                icon,
-                size: 16,
-                color: selected
-                    ? scheme.onSecondaryContainer
-                    : scheme.onSurfaceVariant,
-              ),
+              Icon(icon, size: 18, color: foreground),
               const SizedBox(width: 5),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 120),
@@ -638,12 +690,8 @@ class _PackTab extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: selected
-                        ? scheme.onSecondaryContainer
-                        : scheme.onSurfaceVariant,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  ),
+                  style: Theme.of(context).textTheme.labelLarge
+                      ?.copyWith(color: foreground),
                 ),
               ),
             ],
@@ -651,9 +699,9 @@ class _PackTab extends StatelessWidget {
         ),
       ),
     );
-    return Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: Tooltip(message: label, child: child),
+    return Semantics(
+      selected: selected,
+      child: Tooltip(message: hint, child: child),
     );
   }
 

@@ -129,12 +129,17 @@ class XmppMessageStore {
   });
 
   /// Stores one reaction broadcast, replacing that reactor's previous set.
-  Future<void> storeReaction(String chatJid, ReactionUpdate update) {
+  Future<void> storeReaction(
+    String chatJid,
+    ReactionUpdate update, {
+    DateTime? at,
+  }) {
     return _db.setReactions(
       chatJid: chatJid,
       targetId: update.targetId,
       reactor: update.reactor,
       emojis: update.emojis,
+      at: at,
     );
   }
 
@@ -208,7 +213,7 @@ class XmppMessageStore {
     final chatJid = msg.chatJidFor(ownBare);
     final reaction = msg.reactions;
     if (reaction != null) {
-      await storeReaction(chatJid, reaction);
+      await storeReaction(chatJid, reaction, at: msg.archiveTimestamp);
       return InboundResult.silent;
     }
     final sender = msg.from.toString();
@@ -406,7 +411,10 @@ class XmppMessageStore {
     });
     await _keepTranslations(chatJid, msg);
     if (!inserted) return InboundResult.silent;
-    if (fromMe || msg.fromArchive || msg.retractionTombstone) {
+    if (fromMe ||
+        msg.fromArchive ||
+        (isGroupchat && msg.archiveTimestamp != null) ||
+        msg.retractionTombstone) {
       return InboundResult.silent;
     }
     return mentionsMe ? InboundResult.highlighted : InboundResult.incoming;

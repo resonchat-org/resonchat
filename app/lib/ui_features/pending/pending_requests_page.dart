@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/matrix/pending.dart';
 import 'package:resonchat/state/pending.dart';
@@ -19,6 +20,7 @@ import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
+import 'package:resonchat/ui_features/chats/message_preview.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/pending/pending_requests_viewmodel.dart';
@@ -243,10 +245,10 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
       id: (_Kind.message, account.id, jid),
       leading: ContactAvatar(accountId: account.id, jid: jid, title: jid),
       title: jid,
-      subtitle: StreamBuilder<String?>(
+      subtitle: StreamBuilder<MessagePreview?>(
         stream: row.session.db.watchLastMessage(jid),
         builder: (_, snapshot) => Text(
-          '${account.label} · ${snapshot.data ?? l.messageRequestHint}',
+          '${account.label} · ${snapshot.data?.label(l) ?? l.messageRequestHint}',
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),

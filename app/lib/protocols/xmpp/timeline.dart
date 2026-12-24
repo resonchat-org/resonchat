@@ -3,12 +3,13 @@
 
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
+import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
-import 'package:resonchat/protocols/xmpp/chat/sticker_pack_service.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/chat/group_read.dart';
+import 'package:resonchat/protocols/xmpp/chat/sticker_pack_service.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
 
@@ -49,7 +50,9 @@ ChatMessage mapXmppMessage(Message row) => ChatMessage(
 
 /// Combines stored messages with XMPP archive pages for one conversation.
 class XmppTimeline implements Timeline {
-  XmppTimeline(this.db, this.xmpp, this.id);
+  XmppTimeline(this.db, this.xmpp, this.id, {StickerPackService? stickers})
+    : _stickers = stickers ?? StickerPackService(db, xmpp);
+  final StickerPackService _stickers;
   final AppDatabase db;
   final XmppService xmpp;
   final String id;
@@ -62,7 +65,7 @@ class XmppTimeline implements Timeline {
   Stream<List<RoomActivity>> watchRoomActivity() => db.watchRoomActivity(id);
 
   @override
-  Stream<String?> watchPreview() => db.watchLastMessage(id);
+  Stream<MessagePreview?> watchPreview() => db.watchLastMessage(id);
   @override
   Future<bool> olderHistoryExhausted() => db.mamOlderExhausted(id);
   @override
@@ -110,7 +113,8 @@ class XmppTimeline implements Timeline {
     }
     final sticker = StickerMessageMeta.parse(message.mediaName);
     if (sticker != null) {
-      final ok = await StickerPackService(db, xmpp).hydrateMessage(
+      final ok = await _stickers.hydrateMessage(
+        maxBytes: maxBytes,
         messageId: int.parse(message.id),
         meta: sticker,
         sourceUrl: message.mediaUrl,

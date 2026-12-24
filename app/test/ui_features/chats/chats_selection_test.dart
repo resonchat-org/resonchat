@@ -4,9 +4,10 @@
 // Telegram Desktop chat-list selection: right-click "Select", shift-click range
 // selection, Escape to leave, and the bulk selection context menu.
 
-import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';

@@ -1,14 +1,21 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/sticker_pack.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/sticker_library.dart';
+import 'package:resonchat/protocols/xmpp/chat/sticker_image.dart';
 import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_features/chat/photo_editor.dart';
+import 'package:resonchat/ui_features/chat/sticker_album_dialogs.dart';
 import 'package:resonchat/ui_features/chat/sticker_panel.dart';
 
 StickerPackRecord _record() {
@@ -40,6 +47,122 @@ StickerPackRecord _record() {
 }
 
 void main() {
+  late AppDatabase database;
+  late StickerLibrary library;
+  setUp(() async {
+    database = AppDatabase(NativeDatabase.memory());
+    library = StickerLibrary(database);
+    addTearDown(database.close);
+    await database.albumStickers();
+  });
+
+  test(
+    'a crop uses the selected pixels, preserves the original and fits XMPP',
+    () {
+      final image = img.Image(width: 20, height: 10);
+      img.fillRect(
+        image,
+        x1: 10,
+        x2: 19,
+        y1: 0,
+        y2: 9,
+        color: img.ColorRgb8(255, 0, 0),
+      );
+      final bytes = img.encodePng(image);
+      expect(inspectStickerImage(bytes)!.ready, isFalse);
+      final crop = renderStickerCrop((bytes, const Rect.fromLTRB(.5, 0, 1, 1)));
+      expect(inspectStickerImage(crop.bytes)!.ready, isTrue);
+      expect(img.decodePng(crop.bytes)!.getPixel(0, 0).r, 255);
+      expect(img.decodePng(bytes)!.width, 20);
+    },
+  );
+
+  testWidgets('square editor shows the centered crop and supports cancelling', (
+    tester,
+  ) async {
+    final bytes = img.encodePng(img.Image(width: 20, height: 10));
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: StickerCropEditor(bytes)),
+      ),
+    );
+    for (
+      var i = 0;
+      i < 20 && find.byType(InteractiveViewer).evaluate().isEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    final viewer = tester.widget<InteractiveViewer>(
+      find.byType(InteractiveViewer),
+    );
+    final side = tester.getSize(find.byType(InteractiveViewer)).width;
+    expect(
+      viewer.transformationController!.toScene(Offset.zero).dx,
+      closeTo(side / 2, 0.01),
+    );
+    expect(find.text('Save as sticker'), findsOneWidget);
+    expect(find.text('Cancel'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
+
+  for (final desktop in [false, true]) {
+    testWidgets(
+      'send mode stays visible at large text scale, desktop=$desktop',
+      (tester) async {
+        var image = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: desktop ? AppThemeTokens.dark() : AppThemeTokens.light(),
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: Size(desktop ? 1200 : 320, 800),
+                textScaler: const TextScaler.linear(1.3),
+              ),
+              child: Scaffold(
+                body: SizedBox(
+                  width: desktop ? 780 : 320,
+                  height: 300,
+                  child: StatefulBuilder(
+                    builder: (context, setState) => StickerPanel(
+                      library: library,
+                      asImage: image,
+                      onModeChanged: (v) => setState(() => image = v),
+                      onInsert: (_) {},
+                      onSend: (_) {},
+                      onAdd: (_) {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Stickers'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Sticker'));
+        await tester.pumpAndSettle();
+        expect(find.text('Image'), findsOneWidget);
+        expect(find.byTooltip('Add sticker pack'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(Duration.zero);
+      },
+    );
+  }
+
   testWidgets('pack strip switches between saved and installed packs', (
     tester,
   ) async {
@@ -56,17 +179,16 @@ void main() {
             width: 340,
             height: 280,
             child: StickerPanel(
-              stickers: Stream.value(const <SavedSticker>[]),
+              library: library,
               packs: Stream.value([_record()]),
               onInsert: (_) {},
-              onSend: (_) {},
-              onAdd: () {},
-              onDelete: (_) {},
-              onLoadPackItem: (record, item) async {
+              onSend: (source) =>
+                  sent.add((source as PackSticker).record.pack.items.single),
+              onAdd: (_) {},
+              onLoadPackItem: (item) async {
                 loaded.add(item);
                 return null;
               },
-              onSendPackItem: (record, item) => sent.add(item),
             ),
           ),
         ),
@@ -85,9 +207,102 @@ void main() {
     await tester.pumpAndSettle();
     expect(sent.single.description, '😘');
     expect(loaded.single.id, 'one');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
   });
 
-  testWidgets('add pack opens import and publish choices', (tester) async {
+  testWidgets(
+    'long press keeps the original album selected and adds other albums',
+    (tester) async {
+      final albumId = (await database.saveStickerAlbum('Cats'))!;
+      final bytes = img.encodePng(img.Image(width: 8, height: 8));
+      final saved = await database.addSticker(image: bytes, mime: 'image/png');
+      Set<int>? published;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppThemeTokens.dark(),
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SizedBox(
+              height: 300,
+              child: StickerPanel(
+                library: library,
+                onInsert: (_) {},
+                onAdd: (_) {},
+                onSend: (_) {},
+                onPublishAlbum: (p, ids) {
+                  expect(p.id, albumId);
+                  published = ids;
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Stickers'));
+      await tester.pumpAndSettle();
+      await tester.longPress(find.byType(Image).first);
+      await tester.pumpAndSettle();
+      final boxes = find.byType(CheckboxListTile);
+      expect(tester.widgetList<CheckboxListTile>(boxes).map((e) => e.value), [
+        true,
+        false,
+      ]);
+      await tester.tap(boxes.last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(await database.stickerAlbumIds(saved.resourceId), {
+        defaultStickerAlbumId,
+        albumId,
+      });
+      await tester.longPress(find.text('Cats'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Publish this pack'));
+      await tester.pumpAndSettle();
+      expect(published, {saved.resourceId});
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
+
+  testWidgets('saving a new image can target only a custom album', (
+    tester,
+  ) async {
+    final id = (await database.saveStickerAlbum('Cats'))!;
+    final bytes = img.encodePng(img.Image(width: 8, height: 8));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeTokens.light(),
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () =>
+                  saveStickerToAlbums(context, library, bytes, 'image/png'),
+              child: const Text('Add'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Saved'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cats'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(await database.albumStickers(), isEmpty);
+    expect((await database.albumStickers(id)).single.image, bytes);
+  });
+
+  testWidgets('add pack opens import and create choices', (tester) async {
     var imported = 0;
     var published = 0;
     await tester.pumpWidget(
@@ -101,14 +316,13 @@ void main() {
             width: 340,
             height: 280,
             child: StickerPanel(
-              stickers: Stream.value(const <SavedSticker>[]),
+              library: library,
               packs: Stream.value(const <StickerPackRecord>[]),
               onInsert: (_) {},
               onSend: (_) {},
-              onAdd: () {},
-              onDelete: (_) {},
+              onAdd: (_) {},
               onImportPack: () => imported++,
-              onPublishSaved: () => published++,
+              onPublishAlbum: (_, _) => published++,
             ),
           ),
         ),
@@ -117,12 +331,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Stickers'));
     await tester.pumpAndSettle();
+    expect(find.byTooltip('Add image'), findsOneWidget);
     await tester.tap(find.byTooltip('Add sticker pack'));
     await tester.pumpAndSettle();
     expect(find.text('Import from link'), findsOneWidget);
-    expect(find.text('Publish saved stickers'), findsOneWidget);
+    expect(find.text('Create local pack'), findsOneWidget);
+    expect(find.text('Publish this pack'), findsNothing);
+    expect(published, 0);
     await tester.tap(find.text('Import from link'));
     await tester.pumpAndSettle();
     expect(imported, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
   });
 }

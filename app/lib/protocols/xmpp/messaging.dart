@@ -14,7 +14,7 @@ import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
-import 'package:resonchat/domain/messaging/sticker_pack.dart';
+import 'package:resonchat/domain/messaging/sticker_link.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/generated/app_localizations.dart';
@@ -25,7 +25,6 @@ import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/reactions.dart';
 import 'package:resonchat/protocols/xmpp/chat/replies.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_link.dart';
-import 'package:resonchat/protocols/xmpp/chat/sticker_image.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_pack_xml.dart';
 import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
@@ -836,171 +835,77 @@ class XmppMessaging implements MessagingService {
     }
   }
 
-  /// Sends a saved sticker on the current track.
-  ///
-  /// A square, still, decodable image is sent as an XEP-0449 sticker (marker
-  /// + XEP-0447 file-sharing) so every conforming client draws it inline.
-  /// Stickers that predate that envelope or cannot meet its rules (non-square,
-  /// animated, oversized) keep the original encrypted-image path rather than
-  /// becoming unsendable.
   @override
   Future<ChatAttachResult> sendSticker(
-    SavedSticker sticker, {
+    OutgoingSticker sticker, {
     String threadId = '',
-
     required AppLocalizations l10n,
   }) async {
     final xmpp = _xmpp;
     final peerStr = peerJid;
-
     final pmNick = options.mucPmNick;
     final mucPm = isGroup && pmNick != null && pmNick.isNotEmpty;
     final plainRoom = isGroup && (!mucEncryptable || mucPm);
-
     try {
-      final fresh = await _db.stickerById(sticker.id);
-      if (fresh == null) return const ChatAttachResult();
-      final bytes = fresh.image;
-      final format = sniffStickerFormat(bytes);
-      final dimensions = stickerPixelDimensions(bytes);
-      final hash = await stickerSha256Base64(bytes);
-      final item = StickerItem(
-        id: 'saved-${fresh.id}',
-        description: '🖼',
-        mediaType: format.mediaType,
-        size: bytes.length,
-        width: dimensions?.width ?? 0,
-        height: dimensions?.height ?? 0,
-        integrity: StickerIntegrity(
-          algorithm: StickerIntegrity.sha256,
-          value: hash,
-        ),
-      );
-      final candidate = StickerCandidate(item: item, bytes: bytes);
-      final xepShape = stickerSendShape(
-        candidate: candidate,
-        sourceUris: const <String>['https://example.invalid/sticker'],
-      );
-
-      final track = plainRoom
+      final selected = plainRoom
           ? Track.none
           : options.pinnedTrack ??
                 await _db.trackOverride(peerJid) ??
                 await appPrefs.globalTrack();
-      final fileTrack = await resolveTrackForSend(track);
-      if (fileTrack == null) return const ChatAttachResult();
+      final track = await resolveTrackForSend(selected);
+      if (track == null) return const ChatAttachResult();
 
-      if (xepShape != null) {
-        final now = DateTime.now();
-        var shareUrl = '';
-        if (stickerLinkUsable(
-          url: fresh.plainUrl,
-          uploadedAt: fresh.plainUploadedAt,
-          kind: StickerSendKind.plain,
-          now: now,
-        )) {
-          shareUrl = fresh.plainUrl.trim();
-        } else {
-          if (!await xmpp.httpFiles.isAvailable()) {
-            return const ChatAttachResult(uploadUnavailable: true);
-          }
-          final uploaded = await xmpp.httpFiles.uploadBytes(
-            bytes,
-            fileName: stickerUploadName(fresh.id, format.mediaType),
-            encrypt: false,
-            mimeOverride: format.mediaType,
-          );
-          shareUrl = uploaded.shareUrl;
-          await _db.rememberStickerLink(
-            id: fresh.id,
-            kind: StickerSendKind.plain,
-            url: shareUrl,
-            uploadedAt: DateTime.now(),
-          );
-        }
-        final shape = stickerSendShape(
-          candidate: candidate,
-          sourceUris: <String>[shareUrl],
-        );
-        if (shape != null) {
-          return await _deliverSticker(
-            xmpp: xmpp,
-            peerStr: peerStr,
-            pmNick: pmNick,
-            mucPm: mucPm,
-            track: fileTrack,
-            shape: shape,
-            item: item,
-            bytes: bytes,
-            packUri: '',
-            sourceUrl: shareUrl,
-            threadId: threadId,
-            l10n: l10n,
-          );
-        }
-      }
-
-      // Legacy fallback for saved images that are not square/still stickers.
-      final kind = switch (fileTrack) {
-        Track.none => StickerSendKind.plain,
-        Track.standard => StickerSendKind.omemo,
-        Track.pq => StickerSendKind.pq,
-      };
-      final slot = switch (kind) {
-        StickerSendKind.plain => (
-          url: fresh.plainUrl,
-          at: fresh.plainUploadedAt,
-        ),
-        StickerSendKind.omemo => (
-          url: fresh.omemoUrl,
-          at: fresh.omemoUploadedAt,
-        ),
-        StickerSendKind.pq => (url: fresh.pqUrl, at: fresh.pqUploadedAt),
-      };
-      late final String shareUrl;
-      late final String mime;
-      late final String fileName;
-      if (stickerLinkUsable(
-        url: slot.url,
-        uploadedAt: slot.at,
-        kind: kind,
-        now: DateTime.now(),
-      )) {
-        shareUrl = slot.url.trim();
-        mime = fresh.mime;
-        fileName = stickerUploadName(fresh.id, fresh.mime);
+      final pack = sticker.pack?.pack;
+      final resource = await _db.outgoingStickerResource(sticker);
+      final bytes = resource.image;
+      final service = session.stickerPacks;
+      StickerSendShape? shape;
+      final String sourceUrl, mime, name;
+      if (sticker.asImage) {
+        mime = resource.mime;
+        name = stickerUploadName(resource.id, mime);
+        final kind = switch (track) {
+          Track.none => StickerSendKind.plain,
+          Track.standard => StickerSendKind.omemo,
+          Track.pq => StickerSendKind.pq,
+        };
+        final original = kind == StickerSendKind.plain
+            ? pack?.items.single.sources
+                  .where((url) => url.startsWith('https://'))
+                  .firstOrNull
+            : null;
+        final url = original ?? await service.uploadResource(resource, kind);
+        if (url == null) return const ChatAttachResult(uploadUnavailable: true);
+        sourceUrl = url;
       } else {
-        if (!await xmpp.httpFiles.isAvailable()) {
-          return const ChatAttachResult(uploadUnavailable: true);
+        final StickerItem item;
+        if (pack == null) {
+          final prepared = await service.prepareLocalSticker(resource);
+          if (prepared == null) {
+            return ChatAttachResult(failureReason: l10n.stickerNeedsImage);
+          }
+          item = prepared;
+        } else {
+          item = pack.items.single;
         }
-        final uploaded = await xmpp.httpFiles.uploadBytes(
-          fresh.image,
-          fileName: stickerUploadName(fresh.id, fresh.mime),
-          encrypt: fileTrack != Track.none,
-          mimeOverride: fresh.mime,
+        shape = stickerSendShape(
+          candidate: StickerCandidate(item: item, bytes: bytes),
+          pack: pack?.location,
         );
-        shareUrl = uploaded.shareUrl;
-        mime = uploaded.mime;
-        fileName = uploaded.fileName;
-        final uploadedAt = DateTime.now();
-        if (stickerLinkUsable(
-          url: shareUrl,
-          uploadedAt: uploadedAt,
-          kind: kind,
-          now: uploadedAt,
-        )) {
-          await _db.rememberStickerLink(
-            id: fresh.id,
-            kind: kind,
-            url: shareUrl,
-            uploadedAt: uploadedAt,
-          );
+        if (shape == null) {
+          return ChatAttachResult(failureReason: l10n.stickerNeedsImage);
         }
+        sourceUrl = item.sources.first;
+        mime = sniffStickerFormat(bytes).mediaType;
+        name = stickerMessageMetaForItem(
+          item,
+          packUri: pack?.uri ?? '',
+        ).encode();
       }
-
+      final body = shape?.cleartextBody ?? sourceUrl;
       final cached = await xmpp.httpFiles.cacheLocalBytes(
-        fresh.image,
-        preferredName: fileName,
+        bytes,
+        preferredName: stickerUploadName(resource.id, mime),
       );
       final sendTo = mucPm
           ? JID.fromString('$peerStr/$pmNick')
@@ -1012,26 +917,28 @@ class XmppMessaging implements MessagingService {
           chatJid: Value(peerStr),
           sender: const Value('me'),
           stanzaId: Value(stanzaId),
-          body: Value(shareUrl),
+          body: Value(body),
           timestamp: Value(DateTime.now()),
-          encMode: Value(EncModeToken.forOutgoing(fileTrack).wire),
+          encMode: Value(EncModeToken.forOutgoing(track).wire),
           incoming: const Value(false),
           sendStatus: const Value(MessageSendStatus.waiting),
-          mediaUrl: Value(shareUrl),
+          mediaUrl: Value(sourceUrl),
           mediaMime: Value(mime),
-          mediaName: Value(fileName),
+          mediaName: Value(name),
           localPath: Value(cached.path),
+          threadId: Value(threadId),
         ),
         privateRecipient: mucPm ? pmNick : null,
       );
-
       final outcome = await xmpp.sendOnTrack(
         sendTo,
-        shareUrl,
-        track: fileTrack,
-        oobUrl: shareUrl,
+        body,
+        track: track,
+        oobUrl: sourceUrl,
         messageType: messageType,
         originId: stanzaId,
+        sticker: shape,
+        threadId: threadId.isEmpty ? null : threadId,
       );
       if (!outcome.sent) {
         final reason =
@@ -1044,159 +951,10 @@ class XmppMessaging implements MessagingService {
         );
         return ChatAttachResult(queued: true, failureReason: reason);
       }
-
       await _db.updateSendStatus(peerStr, stanzaId, MessageSendStatus.send);
       return const ChatAttachResult(sent: true, queued: true);
     } catch (e) {
       return ChatAttachResult(error: '$e');
     }
-  }
-
-  /// Sends one sticker from an installed XEP-0449 pack.
-  Future<ChatAttachResult> sendStickerPackItem({
-    required StickerPackRecord record,
-    required StickerItem item,
-    required Uint8List bytes,
-    String threadId = '',
-    required AppLocalizations l10n,
-  }) async {
-    final xmpp = _xmpp;
-    final peerStr = peerJid;
-    final pmNick = options.mucPmNick;
-    final mucPm = isGroup && pmNick != null && pmNick.isNotEmpty;
-    final plainRoom = isGroup && (!mucEncryptable || mucPm);
-    try {
-      final track = plainRoom
-          ? Track.none
-          : options.pinnedTrack ??
-                await _db.trackOverride(peerJid) ??
-                await appPrefs.globalTrack();
-      final fileTrack = await resolveTrackForSend(track);
-      if (fileTrack == null) return const ChatAttachResult();
-      final candidate = StickerCandidate(item: item, bytes: bytes);
-      final shape = stickerSendShape(
-        candidate: candidate,
-        pack: record.pack.location,
-      );
-      if (shape == null) {
-        return ChatAttachResult(failureReason: l10n.stickerCannotSend);
-      }
-      String sourceUrl = '';
-      for (final raw in item.sources) {
-        final source = raw.trim();
-        final lower = source.toLowerCase();
-        if (lower.startsWith('https://') || lower.startsWith('http://')) {
-          sourceUrl = source;
-          break;
-        }
-      }
-      if (sourceUrl.isEmpty) {
-        return ChatAttachResult(failureReason: l10n.stickerCannotSend);
-      }
-      return await _deliverSticker(
-        xmpp: xmpp,
-        peerStr: peerStr,
-        pmNick: pmNick,
-        mucPm: mucPm,
-        track: fileTrack,
-        shape: shape,
-        item: item,
-        bytes: bytes,
-        packUri: record.pack.uri,
-        sourceUrl: sourceUrl,
-        threadId: threadId,
-        l10n: l10n,
-      );
-    } catch (e) {
-      return ChatAttachResult(error: '$e');
-    }
-  }
-
-  Future<ChatAttachResult> _deliverSticker({
-    required XmppService xmpp,
-    required String peerStr,
-    required String? pmNick,
-    required bool mucPm,
-    required Track track,
-    required StickerSendShape shape,
-    required StickerItem item,
-    required Uint8List bytes,
-    required String packUri,
-    required String sourceUrl,
-    required String threadId,
-    required AppLocalizations l10n,
-  }) async {
-    final format = sniffStickerFormat(bytes);
-    final sentItem = StickerItem(
-      id: item.id,
-      name: item.name,
-      description: item.description,
-      mediaType: format.mediaType,
-      size: bytes.length,
-      width: item.width,
-      height: item.height,
-      integrity: item.integrity,
-      sources: item.sources,
-      suggestions: item.suggestions,
-      packId: item.packId,
-    );
-    final marker = stickerMessageMetaForItem(
-      sentItem,
-      packUri: packUri,
-    ).encode();
-    final extension = switch (format.mediaType) {
-      'image/jpeg' => 'jpg',
-      'image/webp' => 'webp',
-      _ => 'png',
-    };
-    final cached = await xmpp.httpFiles.cacheLocalBytes(
-      bytes,
-      preferredName: 'sticker.$extension',
-    );
-    final sendTo = mucPm
-        ? JID.fromString('$peerStr/$pmNick')
-        : JID.fromString(peerStr);
-    final messageType = mucPm ? 'chat' : (isGroup ? 'groupchat' : 'chat');
-    final stanzaId = options.originId ?? xmpp.allocateStanzaId();
-    await XmppMessageStore(_db).insertMessage(
-      MessagesCompanion(
-        chatJid: Value(peerStr),
-        sender: const Value('me'),
-        stanzaId: Value(stanzaId),
-        body: Value(shape.cleartextBody),
-        timestamp: Value(DateTime.now()),
-        encMode: Value(EncModeToken.forOutgoing(track).wire),
-        incoming: const Value(false),
-        sendStatus: const Value(MessageSendStatus.waiting),
-        mediaUrl: Value(sourceUrl),
-        mediaMime: Value(format.mediaType),
-        mediaName: Value(marker),
-        localPath: Value(cached.path),
-        threadId: Value(threadId),
-      ),
-      privateRecipient: mucPm ? pmNick : null,
-    );
-    final outcome = await xmpp.sendOnTrack(
-      sendTo,
-      shape.cleartextBody,
-      track: track,
-      oobUrl: sourceUrl,
-      messageType: messageType,
-      originId: stanzaId,
-      sticker: shape,
-    );
-    if (!outcome.sent) {
-      final reason =
-          outcome.blocked?.localizedTitle(l10n) ?? l10n.unknownReason;
-      await _db.updateSendStatus(
-        peerStr,
-        stanzaId,
-        MessageSendStatus.sendFailed,
-        deliveryError: reason,
-      );
-      return ChatAttachResult(queued: true, failureReason: reason);
-    }
-    await _db.updateSendStatus(peerStr, stanzaId, MessageSendStatus.send);
-    return const ChatAttachResult(sent: true, queued: true);
   }
 }

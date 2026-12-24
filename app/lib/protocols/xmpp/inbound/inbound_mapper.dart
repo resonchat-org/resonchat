@@ -16,6 +16,17 @@ import 'package:resonchat/protocols/xmpp/inbound/reaction_update.dart';
 import 'package:resonchat/protocols/xmpp/inbound/reply_info.dart';
 import 'package:resonchat/protocols/xmpp/media/aesgcm_url.dart';
 
+({String url, String mime}) _attachment(MessageEvent event, String body) {
+  final oob = event.get<OOBData>()?.url?.trim() ?? '';
+  if (AesGcmUrl.looksLikeFileUrl(oob)) {
+    return (url: AesGcmUrl.primaryUrl(oob), mime: 'application/octet-stream');
+  }
+  return (
+    url: AesGcmUrl.looksLikeFileUrl(body) ? AesGcmUrl.primaryUrl(body) : '',
+    mime: '',
+  );
+}
+
 /// Builds [InboundMessage] from a [MessageEvent], or null when the event
 /// should not become a stored inbound (typing-only, spoofed moderation, etc.).
 ///
@@ -51,17 +62,9 @@ InboundMessage? inboundFromMessageEvent(
       : (reactionData != null
             ? ''
             : (event.get<MessageBodyData>()?.body ?? ''));
-  final oobUrl = event.get<OOBData>()?.url?.trim() ?? '';
-  var mediaUrl = () {
-    if (oobUrl.isNotEmpty && AesGcmUrl.looksLikeFileUrl(oobUrl)) {
-      return AesGcmUrl.primaryUrl(oobUrl);
-    }
-    if (AesGcmUrl.looksLikeFileUrl(body)) {
-      return AesGcmUrl.primaryUrl(body);
-    }
-    return '';
-  }();
-  var mediaMime = '';
+  final attachment = _attachment(event, body);
+  var mediaUrl = attachment.url;
+  var mediaMime = attachment.mime;
   var mediaName = '';
   final sticker = error == null ? event.get<InboundStickerData>() : null;
   if (sticker != null) {
@@ -153,6 +156,9 @@ InboundMessage? inboundFromMessageEvent(
       ? ''
       : (replyData != null ? stripFallback(replyData, wireBody) : wireBody);
 
+  // A sender-supplied delay must not pin the conversation in the future.
+  final stamp = mam?.delay.timestamp ?? event.get<DelayedMessage>()?.timestamp;
+  final now = DateTime.now();
   return InboundMessage(
     from: event.from,
     to: event.to,
@@ -162,7 +168,7 @@ InboundMessage? inboundFromMessageEvent(
     encryptionError: error,
     isCarbonCopy: isCarbon,
     fromArchive: mam != null,
-    archiveTimestamp: mam?.delay.timestamp,
+    archiveTimestamp: stamp != null && stamp.isAfter(now) ? now : stamp,
     archiveId: mam?.archiveId,
     markable: event.get<MarkableData>()?.isMarkable ?? false,
     track: foreign ? null : Track.fromEme(eme),
@@ -224,18 +230,8 @@ bool messageEventHasContent(MessageEvent event) {
       : (reactionData != null
             ? ''
             : (event.get<MessageBodyData>()?.body ?? ''));
-  final oobUrl = event.get<OOBData>()?.url?.trim() ?? '';
-  final mediaUrl = () {
-    if (oobUrl.isNotEmpty && AesGcmUrl.looksLikeFileUrl(oobUrl)) {
-      return AesGcmUrl.primaryUrl(oobUrl);
-    }
-    if (AesGcmUrl.looksLikeFileUrl(body)) {
-      return AesGcmUrl.primaryUrl(body);
-    }
-    return '';
-  }();
   return body.isNotEmpty ||
-      mediaUrl.isNotEmpty ||
+      _attachment(event, body).url.isNotEmpty ||
       event.get<InboundStickerData>() != null ||
       forward != null ||
       error != null ||

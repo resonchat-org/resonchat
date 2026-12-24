@@ -11,6 +11,7 @@ import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart' hide StickerPack;
 
 import 'package:resonchat/domain/messaging/sticker.dart';
+import 'package:resonchat/domain/messaging/sticker_link.dart';
 import 'package:resonchat/domain/messaging/sticker_pack.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_image.dart';
@@ -53,8 +54,18 @@ class StickerPackService {
   final AppDatabase db;
   final XmppService xmpp;
 
-  static final Map<String, Future<Uint8List?>> _inflight =
-      <String, Future<Uint8List?>>{};
+  // Share network work only. Each manifest has its own display constraints.
+  final _inflight = <(String, int), Future<Uint8List>>{};
+
+  Future<Uint8List> _fetch(String source, int limit) {
+    final key = (source, limit);
+    return _inflight.putIfAbsent(
+      key,
+      () => xmpp.httpFiles.fetchBytes(source, maxBytes: limit).whenComplete(() {
+        _inflight.remove(key);
+      }),
+    );
+  }
 
   Stream<List<StickerPackRecord>> watchRecords() =>
       db.watchStickerPackRecords();
@@ -173,10 +184,72 @@ class StickerPackService {
     );
   }
 
-  /// Builds a pack from the account's saved custom stickers, uploads the
+  Future<String?> uploadResource(
+    StickerResource resource,
+    StickerSendKind kind, {
+    bool asImage = true,
+  }) async {
+    final bytes = resource.image;
+    final mime = resource.mime;
+    final cached = await db.stickerLink(
+      id: resource.id,
+      kind: kind,
+      asImage: asImage,
+    );
+    if (cached != null) return cached.url;
+    if (!await xmpp.httpFiles.isAvailable()) return null;
+    final upload = await xmpp.httpFiles.uploadBytes(
+      bytes,
+      fileName: stickerUploadName(resource.id, mime),
+      encrypt: kind != StickerSendKind.plain,
+      mimeOverride: mime,
+    );
+    final now = DateTime.now();
+    final url = upload.shareUrl;
+    if (!stickerLinkUsable(url: url, uploadedAt: now, kind: kind, now: now)) {
+      return null;
+    }
+    await db.rememberStickerLink(
+      id: resource.id,
+      kind: kind,
+      asImage: asImage,
+      url: url,
+      uploadedAt: now,
+    );
+    return url;
+  }
+
+  Future<StickerItem?> prepareLocalSticker(StickerResource resource) async {
+    final image = inspectStickerImage(resource.image);
+    if (image == null || !image.ready) return null;
+    final url = await uploadResource(
+      resource,
+      StickerSendKind.plain,
+      asImage: false,
+    );
+    if (url == null) throw StateError('Sticker upload unavailable');
+    final item = StickerItem(
+      id: 'saved-${resource.id}',
+      description: '🖼',
+      mediaType: image.mime,
+      size: resource.image.length,
+      width: image.width,
+      height: image.height,
+      integrity: StickerIntegrity(
+        algorithm: StickerIntegrity.sha256,
+        value: await stickerSha256Base64(resource.image),
+      ),
+      sources: [url],
+    );
+    return item;
+  }
+
+  /// Builds a pack from the confirmed members of one local pack, uploads the
   /// files, publishes to PEP, and remembers the resulting pack.
-  Future<StickerPackPublishResult> publishSavedStickers({
+  Future<StickerPackPublishResult> publishStickerAlbum({
+    required int albumId,
     required String name,
+    required Set<int> resourceIds,
     String summary = '',
   }) async {
     final ownJid = xmpp.myJid;
@@ -192,58 +265,14 @@ class StickerPackService {
         failure: StickerPackFailure.invalidPack,
       );
     }
-    if (!await xmpp.httpFiles.isAvailable()) {
-      return const StickerPackPublishResult(
-        failure: StickerPackFailure.uploadUnavailable,
-      );
-    }
-
-    final saved = await db.allStickers();
+    final saved = await db.confirmedAlbumStickers(albumId, resourceIds);
     final items = <StickerItem>[];
     for (final row in saved) {
-      final bytes = row.image;
-      final format = sniffStickerFormat(bytes);
-      if (!kDecodableStickerTypes.contains(format.mediaType) ||
-          format.animated) {
-        continue;
-      }
-      final dimensions = stickerPixelDimensions(bytes);
-      if (dimensions == null) continue;
-      final hash = await stickerSha256Base64(bytes);
-      final seedItem = StickerItem(
-        id: 'saved-${row.id}',
-        description: '🖼',
-        mediaType: format.mediaType,
-        size: bytes.length,
-        width: dimensions.width,
-        height: dimensions.height,
-        integrity: StickerIntegrity(
-          algorithm: StickerIntegrity.sha256,
-          value: hash,
-        ),
-      );
-      final candidate = StickerCandidate(item: seedItem, bytes: bytes);
-      if (!isSafeToSend(candidate)) continue;
       try {
-        final uploaded = await xmpp.httpFiles.uploadBytes(
-          bytes,
-          fileName: stickerUploadName(row.id, format.mediaType),
-          encrypt: false,
-          mimeOverride: format.mediaType,
-        );
-        items.add(
-          StickerItem(
-            id: seedItem.id,
-            description: seedItem.description,
-            mediaType: seedItem.mediaType,
-            size: seedItem.size,
-            width: seedItem.width,
-            height: seedItem.height,
-            integrity: seedItem.integrity,
-            sources: <String>[uploaded.shareUrl],
-            packId: '',
-          ),
-        );
+        final prepared = await prepareLocalSticker(row);
+        if (prepared == null) continue;
+        final candidate = StickerCandidate(item: prepared, bytes: row.image);
+        if (isSafeToSend(candidate)) items.add(prepared);
       } catch (e) {
         _log.warning('upload for sticker ${row.id} failed: $e');
         return const StickerPackPublishResult(
@@ -326,60 +355,51 @@ class StickerPackService {
   }
 
   /// Returns verified bytes for [item], downloading and caching them once.
-  Future<Uint8List?> bytesForItem(StickerItem item) async {
+  Future<Uint8List?> bytesForItem(StickerItem item, {int? maxBytes}) async {
+    final limit = maxBytes == null || maxBytes > kStickerCacheMaxBytes
+        ? kStickerCacheMaxBytes
+        : maxBytes;
+    if (limit <= 0 || item.size > limit) return null;
+    Uint8List? displayable(Uint8List bytes) =>
+        bytes.length <= limit &&
+            isSafeToDisplay(StickerCandidate(item: item, bytes: bytes))
+        ? bytes
+        : null;
+
     final sources = <String>[
       for (final source in item.sources)
         if (_isHttpSource(source)) source.trim(),
     ];
     if (sources.isEmpty) return null;
     final cacheKey = stickerIntegrityKey(item);
-    final inflightKey = cacheKey ?? 'src:${sources.first}';
-    final running = _inflight[inflightKey];
-    if (running != null) return running;
-    final future = _loadAndValidate(item, sources, cacheKey).whenComplete(() {
-      _inflight.remove(inflightKey);
-    });
-    _inflight[inflightKey] = future;
-    return future;
-  }
-
-  Future<Uint8List?> bytesForRecordItem(
-    StickerPackRecord record,
-    StickerItem item,
-  ) => bytesForItem(item);
-
-  Future<Uint8List?> _loadAndValidate(
-    StickerItem item,
-    List<String> sources,
-    String? cacheKey,
-  ) async {
     if (cacheKey != null) {
+      // A locally saved original can satisfy a pack before any network fetch.
+      if (item.integrity case final integrity?
+          when canonicalIntegrityAlgorithm(integrity.algorithm) ==
+              StickerIntegrity.sha256) {
+        final digest = decodeStickerIntegrityValue(integrity);
+        if (digest != null) {
+          final resource = await db.stickerByHash(stickerHashHex(digest));
+          if (resource != null) return displayable(resource.image);
+        }
+      }
       final cached = await db.stickerCache(cacheKey);
       if (cached != null) {
-        if (item.integrity != null) {
-          final ok = await verifyStickerIntegrity(
-            item.integrity!,
-            cached.bytes,
-          );
-          if (ok) return cached.bytes;
-          await db.deleteStickerCache(cacheKey);
-        } else {
-          return cached.bytes;
+        if (await verifyStickerIntegrity(item.integrity!, cached.bytes)) {
+          return displayable(cached.bytes);
         }
+        await db.deleteStickerCache(cacheKey);
       }
     }
     for (final source in sources) {
       Uint8List bytes;
       try {
-        bytes = await xmpp.httpFiles.fetchBytes(
-          source,
-          maxBytes: kStickerCacheMaxBytes,
-        );
+        bytes = await _fetch(source, limit);
       } catch (e) {
         _log.fine('fetching sticker source $source failed: $e');
         continue;
       }
-      if (bytes.isEmpty) continue;
+      if (bytes.isEmpty || bytes.length > limit) continue;
       if (item.integrity case final integrity? when integrity.isWellFormed) {
         final verified = await verifyStickerIntegrity(integrity, bytes);
         if (!verified) {
@@ -415,23 +435,10 @@ class StickerPackService {
     required int messageId,
     required StickerMessageMeta meta,
     required String sourceUrl,
+    int? maxBytes,
   }) async {
-    if (sourceUrl.isEmpty) return false;
-    final base = stickerItemForMessageMeta(meta);
-    final item = StickerItem(
-      id: base.id,
-      name: base.name,
-      description: base.description,
-      mediaType: base.mediaType,
-      size: base.size,
-      width: base.width,
-      height: base.height,
-      integrity: base.integrity,
-      sources: <String>[sourceUrl],
-      suggestions: base.suggestions,
-      packId: base.packId,
-    );
-    final bytes = await bytesForItem(item);
+    final item = stickerItemForMessageMeta(meta, sources: [sourceUrl]);
+    final bytes = await bytesForItem(item, maxBytes: maxBytes);
     if (bytes == null || bytes.isEmpty) return false;
     final mime = meta.mediaType.isNotEmpty
         ? meta.mediaType

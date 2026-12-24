@@ -7,9 +7,11 @@ import 'dart:typed_data';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:moxxmpp/moxxmpp.dart' hide StickerPack;
 
 import 'package:resonchat/domain/messaging/sticker.dart';
+import 'package:resonchat/domain/messaging/sticker_link.dart';
 import 'package:resonchat/domain/messaging/sticker_pack.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_pack_service.dart';
@@ -86,13 +88,18 @@ class _FakeHttpFiles extends Fake implements HttpFileService {
     required bool encrypt,
     String? mimeOverride,
     void Function(int sent, int total)? onProgress,
-  }) async => UploadedFile(
-    shareUrl: 'https://upload.example/$fileName',
-    mime: mimeOverride ?? 'image/png',
-    fileName: fileName,
-    size: clear.length,
-    encrypted: encrypt,
-  );
+  }) async {
+    uploads.add(clear);
+    return UploadedFile(
+      shareUrl: 'https://upload.example/$fileName',
+      mime: mimeOverride ?? 'image/png',
+      fileName: fileName,
+      size: clear.length,
+      encrypted: encrypt,
+    );
+  }
+
+  final uploads = <Uint8List>[];
 
   @override
   Future<CachedMedia> cacheLocalBytes(
@@ -165,6 +172,74 @@ void main() {
   });
 
   tearDown(() => db.close());
+
+  test('publishing never converts an unsuitable original', () async {
+    final original = img.encodePng(img.Image(width: 12, height: 8));
+    final saved = await db.addSticker(image: original, mime: 'image/png');
+    final resource = (await db.stickerById(saved.resourceId))!;
+    final result = await service.publishStickerAlbum(
+      albumId: 1,
+      name: 'Test',
+      resourceIds: {resource.id},
+    );
+    expect(result.failure, StickerPackFailure.noSafeStickers);
+    expect(http.uploads, isEmpty);
+    expect(pubsub.published, isEmpty);
+    expect((await db.albumStickers()).single.image, original);
+    expect(await db.select(db.stickerResources).get(), hasLength(1));
+  });
+
+  test(
+    'publishing intersects the confirmed selection with the named pack',
+    () async {
+      final albumId = (await db.saveStickerAlbum('Cats'))!;
+      final bytes = img.encodePng(img.Image(width: 12, height: 12));
+      final chosen = await db.addSticker(
+        image: bytes,
+        mime: 'image/png',
+        albumIds: {albumId},
+      );
+      final private = await db.addSticker(
+        image: img.encodePng(img.Image(width: 10, height: 10)),
+        mime: 'image/png',
+      );
+      await db.addSticker(
+        image: img.encodePng(img.Image(width: 11, height: 11)),
+        mime: 'image/png',
+        albumIds: {albumId},
+      );
+      final result = await service.publishStickerAlbum(
+        albumId: albumId,
+        name: 'Cats',
+        resourceIds: {chosen.resourceId, private.resourceId},
+      );
+      expect(result.ok, isTrue);
+      expect(http.uploads.single, bytes);
+      expect(result.record!.pack.items, hasLength(1));
+    },
+  );
+
+  test('square image and sticker reuse the exact same upload', () async {
+    final original = img.encodePng(img.Image(width: 8, height: 8));
+    final saved = await db.addSticker(image: original, mime: 'image/png');
+    final resource = (await db.stickerById(saved.resourceId))!;
+    await service.uploadResource(resource, StickerSendKind.plain);
+    final prepared = await service.prepareLocalSticker(resource);
+    expect(prepared!.width, 8);
+    final result = await service.publishStickerAlbum(
+      albumId: 1,
+      name: 'Test',
+      resourceIds: {resource.id},
+    );
+    expect(result.ok, isTrue);
+    expect(http.uploads.single, original);
+    expect(
+      await service.bytesForItem(result.record!.pack.items.single),
+      original,
+    );
+    expect(http.fetched, isEmpty);
+    expect(http.uploads, hasLength(1));
+  });
 
   test(
     'imports an open pack, copies it to our PEP node and keeps order',
@@ -270,6 +345,41 @@ void main() {
     final second = await service.bytesForItem(item);
     expect(second, bytes);
     expect(http.fetched, hasLength(1));
+  });
+
+  test('cached and concurrently loaded bytes respect each manifest and preview limit', () async {
+    final bytes = _pngBytes();
+    final hash = await stickerSha256Base64(bytes);
+    const url = 'https://example.org/cat';
+    http.sources[url] = bytes;
+    StickerItem item(int width, {bool hashed = true}) => StickerItem(
+      id: 'cat',
+      description: 'cat',
+      width: width,
+      height: 32,
+      size: bytes.length,
+      mediaType: 'image/png',
+      integrity: hashed
+          ? StickerIntegrity(algorithm: 'sha-256', value: hash)
+          : null,
+      sources: const [url],
+    );
+    expect(
+      await service.bytesForItem(item(32), maxBytes: bytes.length - 1),
+      isNull,
+    );
+    expect(http.fetched, isEmpty);
+    final results = await Future.wait([
+      service.bytesForItem(item(32, hashed: false)),
+      service.bytesForItem(item(0, hashed: false)),
+    ]);
+    expect(results.first, bytes);
+    expect(results.last, isNull);
+    expect(http.fetched, hasLength(1));
+    expect(await service.bytesForItem(item(32)), bytes);
+    expect(await service.bytesForItem(item(0)), isNull);
+    expect(await service.bytesForItem(item(32), maxBytes: 0), isNull);
+    expect(http.fetched, hasLength(2));
   });
 
   test('rejects bytes that do not match the published hash', () async {

@@ -3,6 +3,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:drift/drift.dart' show Value;
@@ -14,6 +15,7 @@ import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/auto_reply.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
+import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/auto_reply.dart';
 import 'package:resonchat/persistence/database.dart';
@@ -36,6 +38,7 @@ class _Session extends Fake implements XmppSession {
   final _Service xmpp = _Service();
   @override
   bool outboxReady = false;
+  final stickers = <OutgoingSticker>[];
   final sent = <(String, String?, Track?)>[];
   @override
   MessagingService messaging(String id, {SendOptions? options}) =>
@@ -48,6 +51,16 @@ class _Sender extends Fake implements MessagingService {
   _Sender(this.session, this.options);
   final _Session session;
   final XmppSendOptions options;
+  @override
+  Future<ChatAttachResult> sendSticker(
+    OutgoingSticker sticker, {
+    String threadId = '',
+    required AppLocalizations l10n,
+  }) async {
+    session.stickers.add(sticker);
+    return const ChatAttachResult(sent: true, queued: true);
+  }
+
   @override
   Future<ChatSendResult> sendText(
     String text, {
@@ -90,6 +103,27 @@ void main() {
       box = Outbox(session, db, now: () => now);
       addTearDown(() => box.close());
       await db.setTrackOverride(id, Track.standard);
+    });
+
+    test('queued stickers keep the chosen format through reconnect', () async {
+      session.outboxReady = false;
+      for (final image in [true, false]) {
+        await box.enqueue(
+          id,
+          'favorite',
+          l,
+          sticker: OutgoingSticker(
+            Uint8List.fromList([7, 8]),
+            asImage: image,
+            resourceId: 42,
+          ),
+        );
+      }
+      session.outboxReady = true;
+      await box.drain();
+      expect(session.stickers.map((s) => s.asImage), [true, false]);
+      expect(session.stickers.first.resourceId, 42);
+      expect(session.stickers.last.bytes, [7, 8]);
     });
 
     test(

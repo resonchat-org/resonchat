@@ -24,17 +24,28 @@ import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/generated/app_localizations.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/media_store.dart';
+import 'package:resonchat/persistence/sticker_library.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
-import 'package:resonchat/protocols/xmpp/messaging.dart';
+import 'package:resonchat/protocols/xmpp/chat/sticker_image.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_pack_service.dart';
 import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
+import 'package:resonchat/protocols/xmpp/messaging.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_features/chat/chat_ui_state.dart';
 import 'package:resonchat/ui_features/chat/matrix/chat_actions.dart';
 import 'package:resonchat/ui_features/chat/upload_progress.dart';
 import 'package:resonchat/ui_features/chat/xmpp/chat_actions.dart';
+
+enum StickerChoice { crop, image, skip }
+
+typedef ReviewSticker =
+    Future<({StickerChoice choice, Uint8List? crop})?> Function(
+      Uint8List bytes, {
+      required bool canCrop,
+      required bool publishing,
+    });
 
 typedef ChatDeleteResult = ({int mine, int deleted});
 
@@ -344,20 +355,12 @@ class ChatViewModel extends Notifier<ChatUiState> {
     }
   }
 
-  Stream<List<SavedSticker>> watchStickers() => _db.watchStickers().map(
-    (rows) => [for (final row in rows) (id: row.id, image: row.image)],
-  );
+  late final stickerLibrary = StickerLibrary(_db);
 
-  /// Saves image bytes with every send-link left empty.
-  ///
-  /// A hash that is already stored returns that row instead of inserting.
-  Future<StickerSave> saveStickerImage(Uint8List image, String mime) =>
-      _db.addSticker(image: image, mime: mime);
-
-  Future<void> deleteSticker(int id) => _db.deleteSticker(id);
-
-  Future<ChatAttachResult> sendSticker(
-    SavedSticker sticker, {
+  Future<ChatAttachResult> sendSticker({
+    required StickerSource source,
+    required bool asImage,
+    required ReviewSticker review,
     String threadId = '',
     required ChatTrackConfirm confirm,
     required AppLocalizations l10n,
@@ -367,23 +370,58 @@ class ChatViewModel extends Notifier<ChatUiState> {
     try {
       final recipient = state.mucPmNick;
       final messaging = _messaging(confirm);
+      OutgoingSticker selection;
+      switch (source) {
+        case AlbumSticker():
+          selection = source.outgoing(asImage: asImage);
+        case PackSticker(:final record):
+          final bytes = await stickerPackItemBytes(record.pack.items.single);
+          if (!ref.mounted) return const ChatAttachResult();
+          if (bytes == null || bytes.isEmpty) {
+            return ChatAttachResult(failureReason: l10n.stickerCannotSend);
+          }
+          selection = OutgoingSticker(bytes, asImage: asImage, pack: record);
+      }
+      final bytes = selection.bytes;
+      if (!asImage && !isMatrix) {
+        final info = inspectStickerImage(bytes);
+        if (info == null || !info.ready) {
+          final result = await review(
+            bytes,
+            canCrop: info != null,
+            publishing: false,
+          );
+          if (result == null || !ref.mounted) return const ChatAttachResult();
+          if (result.choice == StickerChoice.image) {
+            selection = selection.asImageAttachment();
+          } else {
+            final copy = await stickerLibrary.saveCrop(
+              result.crop!,
+              source is AlbumSticker ? source.albumId : defaultStickerAlbumId,
+            );
+            selection = OutgoingSticker(
+              result.crop!,
+              asImage: false,
+              resourceId: copy.resourceId,
+            );
+          }
+        }
+      }
+      if (!ref.mounted) return const ChatAttachResult();
       if (await _shouldQueue()) {
-        final file = await _db.stickerById(sticker.id);
-        if (!ref.mounted || file == null) return const ChatAttachResult();
         await outbox.enqueue(
           conversationId,
-          'sticker.${file.mime.split('/').last}',
+          selection.asImage ? l10n.sendAsImage : l10n.sendAsSticker,
           l10n,
           thread: threadId,
-          bytes: sticker.image,
-          mime: file.mime,
+          sticker: selection,
           pm: recipient,
         );
         return const ChatAttachResult(queued: true);
       }
       if (!ref.mounted) return const ChatAttachResult();
       return await messaging.sendSticker(
-        sticker,
+        selection,
         threadId: threadId,
         l10n: l10n,
       );
@@ -400,17 +438,14 @@ class ChatViewModel extends Notifier<ChatUiState> {
   Stream<List<StickerPackRecord>> watchStickerPacks() {
     final session = sessionForChat(chatKey);
     if (session is XmppSession) return session.stickerPacks.watchRecords();
-    return Stream.value(const <StickerPackRecord>[]);
+    return const Stream.empty();
   }
 
   /// Verified bytes for one pack item, fetching/caching on first use.
-  Future<Uint8List?> stickerPackItemBytes(
-    StickerPackRecord record,
-    StickerItem item,
-  ) async {
+  Future<Uint8List?> stickerPackItemBytes(StickerItem item) async {
     final session = sessionForChat(chatKey);
     if (session is! XmppSession) return null;
-    return session.stickerPacks.bytesForRecordItem(record, item);
+    return session.stickerPacks.bytesForItem(item);
   }
 
   Future<StickerPackImportResult> importStickerPack(String uri) async {
@@ -423,7 +458,10 @@ class ChatViewModel extends Notifier<ChatUiState> {
     return session.stickerPacks.importFromUri(uri);
   }
 
-  Future<StickerPackPublishResult> publishSavedStickerPack({
+  Future<StickerPackPublishResult?> publishStickerAlbum({
+    required int albumId,
+    required Set<int> resourceIds,
+    required ReviewSticker review,
     required String name,
     String summary = '',
   }) async {
@@ -433,7 +471,30 @@ class ChatViewModel extends Notifier<ChatUiState> {
         failure: StickerPackFailure.unsupported,
       );
     }
-    return session.stickerPacks.publishSavedStickers(
+    // Finish all decisions before uploading anything. Keep this snapshot
+    // fixed even when saving a crop adds a new item to the album.
+    final ids = <int>{};
+    for (final row in await _db.confirmedAlbumStickers(albumId, resourceIds)) {
+      if (!ref.mounted) return null;
+      final info = inspectStickerImage(row.image);
+      if (info != null && info.ready) {
+        ids.add(row.id);
+        continue;
+      }
+      final result = await review(
+        row.image,
+        canCrop: info != null,
+        publishing: true,
+      );
+      if (result == null || !ref.mounted) return null;
+      if (result.choice == StickerChoice.skip) continue;
+      final saved = await stickerLibrary.saveCrop(result.crop!, albumId);
+      ids.add(saved.resourceId);
+    }
+    if (!ref.mounted) return null;
+    return session.stickerPacks.publishStickerAlbum(
+      albumId: albumId,
+      resourceIds: ids,
       name: name,
       summary: summary,
     );
@@ -443,59 +504,6 @@ class ChatViewModel extends Notifier<ChatUiState> {
     final session = sessionForChat(chatKey);
     if (session is! XmppSession) return;
     await session.stickerPacks.removeRecord(record);
-  }
-
-  Future<ChatAttachResult> sendStickerPackItem(
-    StickerPackRecord record,
-    StickerItem item, {
-    String threadId = '',
-    required ChatTrackConfirm confirm,
-    required AppLocalizations l10n,
-  }) async {
-    if (state.sending) return const ChatAttachResult();
-    final session = sessionForChat(chatKey);
-    if (session is! XmppSession) {
-      return ChatAttachResult(failureReason: l10n.stickerCannotSend);
-    }
-    _set((s) => s.copyWith(sending: true));
-    try {
-      final bytes = await session.stickerPacks.bytesForItem(item);
-      if (bytes == null || bytes.isEmpty) {
-        return ChatAttachResult(failureReason: l10n.stickerCannotSend);
-      }
-      final recipient = state.mucPmNick;
-      final messaging = _messaging(confirm);
-      if (await _shouldQueue()) {
-        final mime = item.mediaType.isNotEmpty ? item.mediaType : 'image/png';
-        final extension = switch (mime.toLowerCase()) {
-          'image/jpeg' || 'image/jpg' => 'jpg',
-          'image/webp' => 'webp',
-          _ => 'png',
-        };
-        await outbox.enqueue(
-          conversationId,
-          'sticker.$extension',
-          l10n,
-          thread: threadId,
-          bytes: bytes,
-          mime: mime,
-          pm: recipient,
-        );
-        return const ChatAttachResult(queued: true);
-      }
-      if (!ref.mounted) return const ChatAttachResult();
-      return await (messaging as XmppMessaging).sendStickerPackItem(
-        record: record,
-        item: item,
-        bytes: bytes,
-        threadId: threadId,
-        l10n: l10n,
-      );
-    } catch (_) {
-      return ChatAttachResult(failureReason: l10n.notConnectedTryAgain);
-    } finally {
-      _set((s) => s.copyWith(sending: false));
-    }
   }
 
   // --- Reactions / retraction / correction ----------------------------------

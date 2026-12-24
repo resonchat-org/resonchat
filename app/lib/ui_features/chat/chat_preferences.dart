@@ -12,6 +12,7 @@ import 'package:resonchat/ui_core/layout/app_layout.dart';
 bool get isDesktopSendShortcutHost =>
     AppLayout.nativeDesktop(defaultTargetPlatform, web: kIsWeb);
 
+final stickersAsImagesProvider = _toggle('pref_stickers_as_images');
 final sendWithEnterProvider = _toggle('pref_send_with_enter');
 final showThreadFeatureProvider = _toggle('pref_show_thread_feature');
 final followThreadInChannelProvider = _toggle('pref_follow_thread_in_channel');
@@ -21,7 +22,7 @@ StateNotifierProvider<ChatToggle, bool> _toggle(String key) =>
       (ref) => ChatToggle(ref.watch(prefsDatabaseProvider), key),
     );
 
-/// All three switches default to off. A change made during the initial
+/// These switches default to off. A change made during the initial
 /// database read takes precedence over that snapshot.
 class ChatToggle extends StateNotifier<bool> {
   ChatToggle(this._db, this._key) : super(false) {

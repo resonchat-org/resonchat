@@ -101,7 +101,7 @@ class InboundMessage {
   /// than live delivery.
   final bool fromArchive;
 
-  /// Original send time for archived messages; live messages use now().
+  /// Original time from MAM or XEP-0203 delayed delivery.
   final DateTime? archiveTimestamp;
 
   /// MAM `<result id='…'/>` — the RSM cursor id for catch-up paging.

@@ -32,6 +32,7 @@ import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
+import 'package:resonchat/ui_features/chats/message_preview.dart';
 import 'package:resonchat/ui_features/chats/notify_mode.dart';
 import 'package:resonchat/ui_features/chats/swipe_action.dart';
 import 'package:resonchat/ui_features/dialog_cell.dart';
@@ -85,7 +86,9 @@ class ChatRow extends ConsumerWidget {
     final track = ref.watch(
       conversationEncryptionProvider((chatKey, chat.canEncrypt)),
     );
-    final preview = ref.watch(lastMessageProvider(chatKey));
+    final preview =
+        ref.watch(lastMessageProvider(chatKey)).value?.label(context.l10n) ??
+        '';
     final ongoing = ref.watch(
       callEntryProvider(entry.ref).select((value) => value?.active == true),
     );
@@ -256,8 +259,8 @@ class ChatRow extends ConsumerWidget {
                         child: child,
                       ),
                   child: ColoredEmojiText(
-                    typing ? l10n.typingIndicator : (preview.value ?? ''),
-                    key: ValueKey(typing ? 'typing' : (preview.value ?? '')),
+                    typing ? l10n.typingIndicator : preview,
+                    key: ValueKey(typing ? 'typing' : preview),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodyMedium?.copyWith(

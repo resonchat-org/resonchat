@@ -37,6 +37,34 @@ const List<String> _classic = [
   '(￣ヘ￣)',
 ];
 
+/// Shared content and bottom navigation for emoji, kaomoji and stickers.
+class PickerWorkspace extends StatelessWidget {
+  const PickerWorkspace({super.key, required this.child, this.footer});
+  final Widget child;
+  final Widget? footer;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        Expanded(
+          child: Material(color: colors.surfaceContainerLow, child: child),
+        ),
+        if (footer != null)
+          Material(
+            color: colors.surfaceContainer,
+            child: SizedBox(
+              height: kMinInteractiveDimension,
+              width: double.infinity,
+              child: footer,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class EmojiPickerPanel extends StatefulWidget {
   const EmojiPickerPanel({super.key, required this.onPick, this.leading})
     : history = RecentEmoji.emoji;
@@ -189,79 +217,100 @@ class _EmojiPickerPanelState extends State<EmojiPickerPanel>
             locale: l.localeName,
           ).map((e) => e.emoji).toList()
         : null;
-    final bar = TabBar(
-      controller: tabs,
-      isScrollable: _faces,
-      tabAlignment: _faces ? TabAlignment.start : TabAlignment.fill,
-      labelPadding: EdgeInsets.symmetric(horizontal: _faces ? 12 : 0),
-      indicatorSize: TabBarIndicatorSize.tab,
-      tabs: [
-        for (final section in sections)
-          Tooltip(
-            message: section.title,
-            child: Tab(
-              height: 40,
-              child: _faces
-                  ? Text(section.title)
-                  : Icon(section.icon, size: 20, semanticLabel: section.title),
-            ),
-          ),
-      ],
-    );
-    return Column(
-      children: [
-        if (_faces)
-          bar
-        else
-          SizedBox(
-            height: 44,
-            child: Row(
-              children: [
-                if (widget.leading != null) widget.leading!,
-                const SizedBox(width: 12),
-                Expanded(
-                  child: searching
-                      ? TextField(
-                          autofocus: true,
-                          decoration: InputDecoration(
-                            isDense: true,
-                            hintText: l.emojiSearch,
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final bar = LayoutBuilder(
+      builder: (context, constraints) {
+        final scrollable =
+            _faces ||
+            constraints.maxWidth < sections.length * kMinInteractiveDimension;
+        return TabBar(
+          controller: tabs,
+          isScrollable: scrollable,
+          tabAlignment: scrollable ? TabAlignment.start : TabAlignment.fill,
+          dividerHeight: 0,
+          indicator: BoxDecoration(color: colors.secondaryContainer),
+          labelColor: colors.onSecondaryContainer,
+          unselectedLabelColor: colors.onSurfaceVariant,
+          labelStyle: theme.textTheme.labelLarge,
+          labelPadding: EdgeInsets.symmetric(horizontal: _faces ? 12 : 0),
+          indicatorSize: TabBarIndicatorSize.tab,
+          tabs: [
+            for (final section in sections)
+              Tooltip(
+                message: section.title,
+                child: Tab(
+                  height: kMinInteractiveDimension,
+                  child: _faces
+                      ? Text(section.title)
+                      : SizedBox(
+                          width: kMinInteractiveDimension,
+                          child: Icon(
+                            section.icon,
+                            size: 20,
+                            semanticLabel: section.title,
                           ),
-                          onChanged: (q) => setState(() => _query = q),
-                        )
-                      : Text(
-                          sections[tabs.index].title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleSmall,
                         ),
                 ),
-                IconButton(
-                  icon: Icon(searching ? Icons.close : Icons.search),
-                  tooltip: searching ? l.close : l.emojiSearch,
-                  onPressed: () =>
-                      setState(() => _query = searching ? null : ''),
-                ),
-              ],
+              ),
+          ],
+        );
+      },
+    );
+    return PickerWorkspace(
+      footer: results == null ? bar : null,
+      child: Column(
+        children: [
+          if (!_faces)
+            SizedBox(
+              height: 44,
+              child: Row(
+                children: [
+                  if (widget.leading != null) widget.leading!,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: searching
+                        ? TextField(
+                            autofocus: true,
+                            decoration: InputDecoration(
+                              isDense: true,
+                              hintText: l.emojiSearch,
+                            ),
+                            onChanged: (q) => setState(() => _query = q),
+                          )
+                        : Text(
+                            sections[tabs.index].title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                  ),
+                  IconButton(
+                    icon: Icon(searching ? Icons.close : Icons.search),
+                    tooltip: searching ? l.close : l.emojiSearch,
+                    onPressed: () =>
+                        setState(() => _query = searching ? null : ''),
+                  ),
+                ],
+              ),
             ),
+          Expanded(
+            child: results != null
+                ? results.isEmpty
+                      ? Center(child: Text(l.emojiNoMatches))
+                      : _grid(results)
+                : TabBarView(
+                    controller: tabs,
+                    children: [
+                      for (final (index, section) in sections.indexed)
+                        section.items.isEmpty
+                            ? Center(child: Text(l.recentEmojiEmpty))
+                            : _grid(section.items, index),
+                    ],
+                  ),
           ),
-        Expanded(
-          child: results != null
-              ? results.isEmpty
-                    ? Center(child: Text(l.emojiNoMatches))
-                    : _grid(results)
-              : TabBarView(
-                  controller: tabs,
-                  children: [
-                    for (final (index, section) in sections.indexed)
-                      section.items.isEmpty
-                          ? Center(child: Text(l.recentEmojiEmpty))
-                          : _grid(section.items, index),
-                  ],
-                ),
-        ),
-        if (!_faces && results == null) bar,
-      ],
+        ],
+      ),
     );
   }
 

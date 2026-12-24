@@ -40,7 +40,8 @@ class RoomActivityManager extends XmppManagerBase {
   ) async {
     try {
       if (stanza.tag == 'message' &&
-          (stanza.attributes['type'] != 'groupchat' ||
+          (state.extensions.get<MAMData>() != null ||
+              stanza.attributes['type'] != 'groupchat' ||
               (stanza.firstTag('subject') == null &&
                   stanza.firstTag('x', xmlns: mucUserXmlns) == null))) {
         return state;
