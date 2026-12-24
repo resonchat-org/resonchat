@@ -51,6 +51,17 @@ to switch between adapters.
 - **Extensions.** Parse [peer translations](../../reference/protocols/peertrans/)
   after recovering the inner stanza. Keep candidates until the parent arrives
   and re-evaluate the displayed language after a correction or retraction.
+- **Stickers (XEP-0449).** `chat/stickers.dart` holds the pure value and safety
+  rules; `chat/sticker_pack_xml.dart` parses/builds pack and file-sharing XML
+  and computes the pack hash; `chat/sticker_pack_service.dart` fetches, copies
+  and publishes packs through PubSub/PEP and caches verified bytes by integrity
+  key. The sticker marker and `<file-sharing/>` travel inside the SCE envelope
+  on the PQ track, are encrypted as content on plaintext/standard sends, and
+  parsed on receipt by `StickerInboundManager`. A chat row marks a sticker in
+  its `mediaName` because sticker messages have no file name; the body is the
+  `<desc/>` fallback and the first HTTP(S) source becomes the media URL.
+  Saved custom stickers remain usable: square still images send as XEP-0449
+  and non-square/animated legacy images keep the attachment fallback.
 
 When diagnosing a login stall, check that the encryption callback only runs
 capability discovery for messages. Running it for PubSub IQs can recursively

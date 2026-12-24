@@ -101,5 +101,28 @@ void main() {
     await tester.pumpWidget(wrap(MediaViewerPage(bytes: _png)));
     expect(find.byType(MediaViewerPage), findsOneWidget);
     expect(find.byIcon(Icons.download_rounded), findsNothing);
+    expect(find.byIcon(Icons.add_reaction_outlined), findsNothing);
+  });
+
+  testWidgets('viewer adds a viewed image to stickers', (tester) async {
+    var added = 0;
+    await tester.pumpWidget(
+      wrap(
+        MediaViewerPage(
+          bytes: _png,
+          title: 'photo.png',
+          onAddSticker: () async {
+            added++;
+            return 'Saved to stickers';
+          },
+        ),
+      ),
+    );
+    expect(find.byIcon(Icons.add_reaction_outlined), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.add_reaction_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(added, 1);
+    expect(find.text('Saved to stickers'), findsOneWidget);
   });
 }

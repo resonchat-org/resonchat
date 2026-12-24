@@ -18,6 +18,7 @@ import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
+import 'package:resonchat/domain/messaging/sticker_pack.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/generated/app_localizations.dart';
@@ -26,6 +27,8 @@ import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
+import 'package:resonchat/protocols/xmpp/chat/sticker_pack_service.dart';
+import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_features/chat/chat_ui_state.dart';
@@ -381,6 +384,110 @@ class ChatViewModel extends Notifier<ChatUiState> {
       if (!ref.mounted) return const ChatAttachResult();
       return await messaging.sendSticker(
         sticker,
+        threadId: threadId,
+        l10n: l10n,
+      );
+    } catch (_) {
+      return ChatAttachResult(failureReason: l10n.notConnectedTryAgain);
+    } finally {
+      _set((s) => s.copyWith(sending: false));
+    }
+  }
+
+  // --- XEP-0449 sticker packs ---------------------------------------------
+
+  /// Installed sticker packs for this account, in display order.
+  Stream<List<StickerPackRecord>> watchStickerPacks() {
+    final session = sessionForChat(chatKey);
+    if (session is XmppSession) return session.stickerPacks.watchRecords();
+    return Stream.value(const <StickerPackRecord>[]);
+  }
+
+  /// Verified bytes for one pack item, fetching/caching on first use.
+  Future<Uint8List?> stickerPackItemBytes(
+    StickerPackRecord record,
+    StickerItem item,
+  ) async {
+    final session = sessionForChat(chatKey);
+    if (session is! XmppSession) return null;
+    return session.stickerPacks.bytesForRecordItem(record, item);
+  }
+
+  Future<StickerPackImportResult> importStickerPack(String uri) async {
+    final session = sessionForChat(chatKey);
+    if (session is! XmppSession) {
+      return const StickerPackImportResult(
+        failure: StickerPackFailure.unsupported,
+      );
+    }
+    return session.stickerPacks.importFromUri(uri);
+  }
+
+  Future<StickerPackPublishResult> publishSavedStickerPack({
+    required String name,
+    String summary = '',
+  }) async {
+    final session = sessionForChat(chatKey);
+    if (session is! XmppSession) {
+      return const StickerPackPublishResult(
+        failure: StickerPackFailure.unsupported,
+      );
+    }
+    return session.stickerPacks.publishSavedStickers(
+      name: name,
+      summary: summary,
+    );
+  }
+
+  Future<void> removeStickerPack(StickerPackRecord record) async {
+    final session = sessionForChat(chatKey);
+    if (session is! XmppSession) return;
+    await session.stickerPacks.removeRecord(record);
+  }
+
+  Future<ChatAttachResult> sendStickerPackItem(
+    StickerPackRecord record,
+    StickerItem item, {
+    String threadId = '',
+    required ChatTrackConfirm confirm,
+    required AppLocalizations l10n,
+  }) async {
+    if (state.sending) return const ChatAttachResult();
+    final session = sessionForChat(chatKey);
+    if (session is! XmppSession) {
+      return ChatAttachResult(failureReason: l10n.stickerCannotSend);
+    }
+    _set((s) => s.copyWith(sending: true));
+    try {
+      final bytes = await session.stickerPacks.bytesForItem(item);
+      if (bytes == null || bytes.isEmpty) {
+        return ChatAttachResult(failureReason: l10n.stickerCannotSend);
+      }
+      final recipient = state.mucPmNick;
+      final messaging = _messaging(confirm);
+      if (await _shouldQueue()) {
+        final mime = item.mediaType.isNotEmpty ? item.mediaType : 'image/png';
+        final extension = switch (mime.toLowerCase()) {
+          'image/jpeg' || 'image/jpg' => 'jpg',
+          'image/webp' => 'webp',
+          _ => 'png',
+        };
+        await outbox.enqueue(
+          conversationId,
+          'sticker.$extension',
+          l10n,
+          thread: threadId,
+          bytes: bytes,
+          mime: mime,
+          pm: recipient,
+        );
+        return const ChatAttachResult(queued: true);
+      }
+      if (!ref.mounted) return const ChatAttachResult();
+      return await (messaging as XmppMessaging).sendStickerPackItem(
+        record: record,
+        item: item,
+        bytes: bytes,
         threadId: threadId,
         l10n: l10n,
       );

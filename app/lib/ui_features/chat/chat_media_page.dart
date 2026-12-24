@@ -20,6 +20,7 @@ import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/chat/linkified_text.dart';
 import 'package:resonchat/ui_features/chat/media_attachment.dart';
 import 'package:resonchat/ui_features/chat/media_viewer_page.dart';
+import 'package:resonchat/ui_features/chat/message_sticker_actions.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 
 class ChatMediaPage extends ConsumerWidget {
@@ -229,10 +230,27 @@ class _ImageThumbState extends State<_ImageThumb> {
     setState(() => _bytes = bytes);
   }
 
+  Future<String> _addSticker() async {
+    final l10n = context.l10n;
+    final saved = await saveChatImageToStickers(
+      chatKey: widget.chatKey,
+      message: widget.message,
+    );
+    if (saved == null) {
+      throw StateError(l10n.stickerSaveFailed(l10n.unknownReason));
+    }
+    return saved.hashMatched ? l10n.stickerAlreadySaved : l10n.stickerSaved;
+  }
+
   Future<void> _open() async {
     final bytes = _bytes;
     if (bytes != null) {
-      await openChatImage(context, widget.message, bytes);
+      await openChatImage(
+        context,
+        widget.message,
+        bytes,
+        onAddSticker: _addSticker,
+      );
       return;
     }
     if (_busy) return;

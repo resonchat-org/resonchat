@@ -68,4 +68,46 @@ void main() {
     expect(calls, contains('close'));
     expect(calls, contains('beginMoveDrag'));
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets(
+    'tiling desktops skip the custom title bar and its height inset',
+    (tester) async {
+      final calls = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('org.resonchat.resonchat/window'),
+            (call) async {
+              calls.add(call.method);
+              return null;
+            },
+          );
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+              const MethodChannel('org.resonchat.resonchat/window'),
+              null,
+            ),
+      );
+      tester.view.physicalSize = const Size(800, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppThemeTokens.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) =>
+              DesktopTitleBar(hideForTiling: true, child: child!),
+          home: const Scaffold(body: Text('content')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('ResonChat'), findsNothing);
+      expect(find.byIcon(Icons.close), findsNothing);
+      expect(tester.getSize(find.byType(Scaffold)).height, 600);
+      expect(calls, isEmpty);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
 }

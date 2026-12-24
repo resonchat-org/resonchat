@@ -25,6 +25,7 @@ import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
@@ -44,6 +45,8 @@ class ChatRow extends ConsumerWidget {
     this.selectionMode = false,
     this.onLongPress,
     this.onToggleSelected,
+    this.onSelect,
+    this.onSelectionMenu,
   });
 
   final AccountChat entry;
@@ -61,6 +64,13 @@ class ChatRow extends ConsumerWidget {
   final bool selectionMode;
   final VoidCallback? onLongPress;
   final VoidCallback? onToggleSelected;
+
+  /// Desktop right-click "Select" in the normal single-chat menu.
+  final VoidCallback? onSelect;
+
+  /// Desktop right-click while selection mode is active: Telegram opens the
+  /// bulk selection menu instead of changing the check state.
+  final void Function(Offset globalPosition)? onSelectionMenu;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -242,7 +252,7 @@ class ChatRow extends ConsumerWidget {
                   layoutBuilder: switcherLayout(
                     alignment: AlignmentDirectional.centerStart,
                   ),
-                  child: Text(
+                  child: ColoredEmojiText(
                     typing ? l10n.typingIndicator : (preview.value ?? ''),
                     key: ValueKey(typing ? 'typing' : (preview.value ?? '')),
                     maxLines: 1,
@@ -273,10 +283,13 @@ class ChatRow extends ConsumerWidget {
         ],
       ),
     );
-    if (selectionMode) return row;
     if (desktop) {
       return GestureDetector(
         onSecondaryTapUp: (event) async {
+          if (selectionMode) {
+            onSelectionMenu?.call(event.globalPosition);
+            return;
+          }
           final overlay =
               Navigator.of(context).overlay!.context.findRenderObject()!
                   as RenderBox;
@@ -297,9 +310,31 @@ class ChatRow extends ConsumerWidget {
                     ],
                   ),
                 ),
+              if (onSelect != null) ...const [PopupMenuDivider()],
+              if (onSelect != null)
+                PopupMenuItem(
+                  value: actions.length,
+                  height: 40,
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.checklist,
+                        size: 18,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 12),
+                      Flexible(child: Text(l10n.select)),
+                    ],
+                  ),
+                ),
             ],
           );
-          if (index != null && context.mounted) actions[index].run(context);
+          if (index == null || !context.mounted) return;
+          if (index == actions.length) {
+            onSelect?.call();
+          } else {
+            actions[index].run(context);
+          }
         },
         child: row,
       );

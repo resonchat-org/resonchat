@@ -35,6 +35,7 @@ MessageActions allActions() => MessageActions.for_(
 Widget host(
   void Function(MessageMenuResult? result) onResult, {
   List<String>? quickReactions,
+  MessageActions? actions,
 }) {
   return wrap(
     Scaffold(
@@ -44,8 +45,7 @@ Widget host(
             onPressed: () async {
               final result = await showMessageMenu(
                 context,
-                actions: allActions(),
-                trackIsPlaintext: false,
+                actions: actions ?? allActions(),
                 anchor: const Rect.fromLTWH(200, 400, 220, 60),
                 quickReactions: quickReactions ?? kQuickReactions,
               );
@@ -173,6 +173,67 @@ void main() {
     expect((result! as MessageMenuReaction).fromMore, isFalse);
     // Choosing an emoji closes the menu.
     expect(find.text('回复'), findsNothing);
+  });
+
+  testWidgets('bulk selection menu returns selected-message actions', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    MessageMenuResult? result;
+    await tester.pumpWidget(
+      host(
+        (picked) => result = picked,
+        actions: MessageActions.forSelection(
+          canCopy: true,
+          canForward: true,
+          canRetract: true,
+          canPin: true,
+          canUnpin: true,
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    final l = tester.element(find.text('打开')).l10n;
+    expect(find.text(l.copySelectedMessages), findsOneWidget);
+    expect(find.text(l.forwardSelectedMessages), findsOneWidget);
+    expect(find.text(l.pinSelectedMessages), findsOneWidget);
+    expect(find.text(l.unpinSelectedMessages), findsOneWidget);
+    expect(find.text(l.retractSelectedMessages), findsOneWidget);
+    expect(find.text(l.clearSelection), findsOneWidget);
+    expect(find.text(l.reply), findsNothing);
+    expect(find.text('👍'), findsNothing);
+    await tester.tap(find.text(l.clearSelection));
+    await tester.pumpAndSettle();
+    expect(result, isA<MessageMenuAction>());
+    expect((result! as MessageMenuAction).action, MessageAction.clearSelection);
+  });
+
+  testWidgets('selection target menu offers Select and Select up to message', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    MessageMenuResult? result;
+    await tester.pumpWidget(
+      host(
+        (picked) => result = picked,
+        actions: MessageActions.forSelectionTarget(canSelectUpTo: true),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    final l = tester.element(find.text('打开')).l10n;
+    expect(find.text(l.select), findsOneWidget);
+    expect(find.text(l.selectUpToMessage), findsOneWidget);
+    expect(find.text(l.copyText), findsNothing);
+    await tester.tap(find.text(l.selectUpToMessage));
+    await tester.pumpAndSettle();
+    expect(result, isA<MessageMenuAction>());
+    expect((result! as MessageMenuAction).action, MessageAction.selectUpTo);
   });
 
   testWidgets('the list returns the chosen action', (tester) async {

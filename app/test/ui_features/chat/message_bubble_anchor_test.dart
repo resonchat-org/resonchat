@@ -40,12 +40,8 @@ Widget app() => MaterialApp(
               time: DateTime(2026, 10, 24, 9, 40),
               side: BubbleSide.outgoing,
               mine: true,
-              onMenu: (anchor) => showMessageMenu(
-                context,
-                actions: actions(),
-                trackIsPlaintext: false,
-                anchor: anchor,
-              ),
+              onMenu: (anchor) =>
+                  showMessageMenu(context, actions: actions(), anchor: anchor),
             ),
             const SizedBox(height: 120),
           ],

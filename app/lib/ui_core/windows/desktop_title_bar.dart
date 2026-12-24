@@ -10,27 +10,36 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/platform/tiling_desktop.dart';
 import 'package:resonchat/ui_features/resonchat_logo.dart';
 
 const _windowChannel = MethodChannel('org.resonchat.resonchat/window');
 const _titleBarHeight = 38.0;
 
 class DesktopTitleBar extends StatefulWidget {
-  const DesktopTitleBar({super.key, required this.child});
+  const DesktopTitleBar({super.key, required this.child, this.hideForTiling});
 
   final Widget child;
+
+  /// Overrides [isTilingDesktop] when non-null (used by tests).
+  final bool? hideForTiling;
 
   @override
   State<DesktopTitleBar> createState() => _DesktopTitleBarState();
 }
 
 class _DesktopTitleBarState extends State<DesktopTitleBar> {
-  bool _available = !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
+  late bool _available;
   bool _maximized = false;
 
   @override
   void initState() {
     super.initState();
+    // Tiling compositors (niri, sway, Hyprland, …) manage windows themselves;
+    // drawing our own 38 dp bar there just duplicates their chrome.
+    final hidden = widget.hideForTiling ?? isTilingDesktop;
+    _available =
+        !hidden && !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
     if (_available) _invoke('isMaximized');
   }
 

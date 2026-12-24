@@ -23,11 +23,13 @@ Future<void> openChatImage(
   ChatMessage m,
   Uint8List bytes, {
   String heroTag = '',
+  Future<String> Function()? onAddSticker,
 }) {
   Widget viewer(BuildContext context) => MediaViewerPage(
     bytes: bytes,
     title: m.mediaName,
     heroTag: heroTag,
+    onAddSticker: onAddSticker,
     onSave: () => mediaStore.copyToPublic(
       m.localPath,
       mime: m.mediaMime,
@@ -99,6 +101,7 @@ class MediaViewerPage extends StatefulWidget {
     this.title = '',
     this.heroTag = '',
     this.onSave,
+    this.onAddSticker,
   });
 
   final Uint8List bytes;
@@ -107,6 +110,9 @@ class MediaViewerPage extends StatefulWidget {
 
   /// Returns the saved path (shown in a snackbar); throws on failure.
   final Future<String> Function()? onSave;
+
+  /// Adds this image to the custom sticker list and returns feedback text.
+  final Future<String> Function()? onAddSticker;
 
   @override
   State<MediaViewerPage> createState() => _MediaViewerPageState();
@@ -120,6 +126,7 @@ class _MediaViewerPageState extends State<MediaViewerPage>
   double _drag = 0;
   double _dragStart = 0;
   bool _saving = false;
+  bool _addingSticker = false;
 
   @override
   void initState() {
@@ -200,6 +207,25 @@ class _MediaViewerPageState extends State<MediaViewerPage>
     }
   }
 
+  Future<void> _addSticker() async {
+    final add = widget.onAddSticker;
+    if (add == null || _addingSticker) return;
+    setState(() => _addingSticker = true);
+    try {
+      final label = await add();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(label)));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.stickerSaveFailed('$e'))),
+      );
+    } finally {
+      if (mounted) setState(() => _addingSticker = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final opacity = (1 - (_drag.abs() / 420)).clamp(0.25, 1.0);
@@ -232,6 +258,21 @@ class _MediaViewerPageState extends State<MediaViewerPage>
                 ),
               ),
         actions: [
+          if (widget.onAddSticker != null)
+            IconButton(
+              tooltip: context.l10n.saveSticker,
+              onPressed: _addingSticker ? null : () => unawaited(_addSticker()),
+              icon: _addingSticker
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.add_reaction_outlined),
+            ),
           if (widget.onSave != null)
             IconButton(
               tooltip: context.l10n.saveFile,

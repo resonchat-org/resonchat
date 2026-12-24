@@ -194,6 +194,10 @@ Material 3 Expressive spring physics:
 - Mobile chat follows Nagram's capsule/Monet presentation: tonal pill header,
   pinned-message capsule, primary-tinted date capsule and comparable rounded
   bubbles/composer; primary actions stay in the capsule header/overflow.
+- Desktop chat input and multi-select follow Telegram Desktop's interaction
+  model: single-row composer with inline emoji toggle and keyboard shortcuts,
+  right-click selection-aware message menus (including **Select up to this
+  message**), and chat-list action mode with Shift range selection.
 - Mobile chat-list interaction follows Nagram: long-press enters multi-select
   action mode (pin, mute, read, archive), swipe reveals one configured action,
   and tapping the chat header opens conversation details. Resolve lists/nav
@@ -218,7 +222,9 @@ Material 3 Expressive spring physics:
 - Keep desktop chrome compact. Linux uses the Flutter-drawn Material title bar
   (`app/lib/ui_core/windows/desktop_title_bar.dart`, 38 dp) instead of a native
   GTK header bar, with dragging, double-click maximize and semantic window
-  controls. App bars default to 52 dp and in-app task dialog title bars to
+  controls. On tiling desktops such as niri, sway or Hyprland the compositor
+  manages windows itself, so omit the custom title bar and keep the full view
+  height. App bars default to 52 dp and in-app task dialog title bars to
   40 dp; do not restore oversized platform or per-page chrome.
 
 ## Performance and verification

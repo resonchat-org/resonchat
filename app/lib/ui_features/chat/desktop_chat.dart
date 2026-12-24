@@ -18,11 +18,20 @@ class DesktopChatFrame extends StatelessWidget {
     required this.child,
     required this.onSearch,
     required this.onFocusInput,
+    this.onEscape,
+    this.onCopy,
+    this.onDelete,
   });
 
   final Widget child;
   final VoidCallback onSearch;
   final VoidCallback onFocusInput;
+
+  /// Selection-mode shortcuts mirror Telegram Desktop's message list:
+  /// Escape clears, Ctrl+C copies selected messages, Delete retracts them.
+  final VoidCallback? onEscape;
+  final VoidCallback? onCopy;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -33,6 +42,11 @@ class DesktopChatFrame extends StatelessWidget {
             onSearch,
         SingleActivator(LogicalKeyboardKey.keyL, control: !meta, meta: meta):
             onFocusInput,
+        const SingleActivator(LogicalKeyboardKey.escape): ?onEscape,
+        SingleActivator(LogicalKeyboardKey.keyC, control: !meta, meta: meta):
+            ?onCopy,
+        const SingleActivator(LogicalKeyboardKey.delete): ?onDelete,
+        const SingleActivator(LogicalKeyboardKey.backspace): ?onDelete,
       },
       child: Focus(autofocus: true, skipTraversal: true, child: child),
     );

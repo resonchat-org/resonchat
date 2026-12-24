@@ -14,6 +14,7 @@ import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
+import 'package:resonchat/domain/messaging/sticker_pack.dart';
 import 'package:resonchat/persistence/constants.dart';
 import 'package:resonchat/persistence/database_connection.dart';
 import 'package:resonchat/protocols/xmpp/chat/group_read.dart';
@@ -657,6 +658,15 @@ class AppDatabase extends _$AppDatabase {
     beforeOpen: (_) async {
       await customStatement('''CREATE TABLE IF NOT EXISTS avatar_cache (
         key TEXT PRIMARY KEY, revision TEXT NOT NULL, bytes BLOB NOT NULL
+      )''');
+      // XEP-0449 sticker bytes, keyed by algorithm + digest. Created here
+      // rather than in the Drift schema so existing account databases gain it
+      // without changing the history/migration schema version.
+      await customStatement('''CREATE TABLE IF NOT EXISTS sticker_cache (
+        key TEXT PRIMARY KEY,
+        mime TEXT NOT NULL,
+        bytes BLOB NOT NULL,
+        updated_at INTEGER NOT NULL
       )''');
       await customStatement(
         'CREATE INDEX IF NOT EXISTS avatar_size ON avatar_cache(length(bytes))',
@@ -2568,6 +2578,9 @@ class AppDatabase extends _$AppDatabase {
     return _uniqueMessage(chatJid, messages.stanzaId.equals(stanzaId));
   }
 
+  Future<Message?> messageById(int id) =>
+      (select(messages)..where((m) => m.id.equals(id))).getSingleOrNull();
+
   /// Parent lookup for peertrans: origin-id / message id, then room stanza-id.
   Future<Message?> messageAddressedInChat(String chatJid, String id) async {
     if (id.isEmpty) return null;
@@ -2711,6 +2724,77 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> deleteSticker(int id) =>
       (delete(stickers)..where((s) => s.id.equals(id))).go();
+
+  /// Every saved sticker in grid order, for publishing a pack.
+  Future<List<Sticker>> allStickers() =>
+      (select(stickers)..orderBy([
+            (s) => OrderingTerm.asc(s.position),
+            (s) => OrderingTerm.asc(s.id),
+          ]))
+          .get();
+
+  static const _stickerPacksMetaKey = 'sticker_packs';
+
+  /// Locally remembered XEP-0449 packs, in display order.
+  Stream<List<StickerPackRecord>> watchStickerPackRecords() =>
+      (select(meta)..where((m) => m.key.equals(_stickerPacksMetaKey)))
+          .watchSingleOrNull()
+          .map((row) => StickerPackRecord.decodeList(row?.value));
+
+  Future<List<StickerPackRecord>> stickerPackRecords() async {
+    final raw = await metaValue(_stickerPacksMetaKey);
+    return StickerPackRecord.decodeList(raw);
+  }
+
+  Future<void> saveStickerPackRecords(List<StickerPackRecord> records) =>
+      setMetaValue(_stickerPacksMetaKey, StickerPackRecord.encodeList(records));
+
+  /// Inserts or replaces a pack by its URI, keeping insertion order.
+  Future<void> upsertStickerPackRecord(StickerPackRecord record) async {
+    final records = <StickerPackRecord>[...await stickerPackRecords()];
+    final index = records.indexWhere((r) => r.uri == record.uri);
+    if (index >= 0) {
+      records[index] = record;
+    } else {
+      records.add(record);
+    }
+    await saveStickerPackRecords(records);
+  }
+
+  Future<void> deleteStickerPackRecord(String uri) async {
+    final records = <StickerPackRecord>[...await stickerPackRecords()];
+    records.removeWhere((r) => r.uri == uri);
+    await saveStickerPackRecords(records);
+  }
+
+  /// Stores sticker bytes in the bounded content-addressed cache.
+  Future<void> putStickerCache({
+    required String key,
+    required Uint8List bytes,
+    required String mime,
+  }) async {
+    await customStatement(
+      'INSERT OR REPLACE INTO sticker_cache(key, mime, bytes, updated_at) '
+      'VALUES (?, ?, ?, ?)',
+      [key, mime, bytes, DateTime.now().millisecondsSinceEpoch],
+    );
+  }
+
+  Future<({String mime, Uint8List bytes})?> stickerCache(String key) async {
+    final row = await customSelect(
+      'SELECT mime, bytes FROM sticker_cache WHERE key=? LIMIT 1',
+      variables: [Variable.withString(key)],
+    ).getSingleOrNull();
+    if (row == null) return null;
+    return (
+      mime: row.read<String>('mime'),
+      bytes: row.read<Uint8List>('bytes'),
+    );
+  }
+
+  Future<void> deleteStickerCache(String key) async {
+    await customStatement('DELETE FROM sticker_cache WHERE key=?', [key]);
+  }
 }
 
 /// Opens the per-account DB (`resonchat_<accountId>.sqlite3`).

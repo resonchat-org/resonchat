@@ -23,6 +23,7 @@ import 'package:resonchat/platform/linux_cli_io.dart'
 import 'package:resonchat/platform/linux_cli_types.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/media_viewer_page.dart';
+import 'package:resonchat/ui_features/chat/message_sticker_actions.dart';
 import 'package:resonchat/ui_features/chat/upload_progress.dart';
 import 'package:resonchat/ui_features/chat/voice_message.dart';
 
@@ -155,7 +156,28 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
   void _openInApp(BuildContext context) {
     final bytes = _imageBytes;
     if (bytes == null) return;
-    unawaited(openChatImage(context, m, bytes, heroTag: _heroTag));
+    final l10n = context.l10n;
+    final chatKey = widget.chatKey ?? m.conversationId;
+    unawaited(
+      openChatImage(
+        context,
+        m,
+        bytes,
+        heroTag: _heroTag,
+        onAddSticker: () async {
+          final saved = await saveChatImageToStickers(
+            chatKey: chatKey,
+            message: m,
+          );
+          if (saved == null) {
+            throw StateError(l10n.stickerSaveFailed(l10n.unknownReason));
+          }
+          return saved.hashMatched
+              ? l10n.stickerAlreadySaved
+              : l10n.stickerSaved;
+        },
+      ),
+    );
   }
 
   Future<void> _openLocal() async {

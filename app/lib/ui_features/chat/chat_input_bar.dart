@@ -130,6 +130,9 @@ class ChatInputBar extends ConsumerStatefulWidget {
     required this.onStickers,
     required this.stickersOpen,
     required this.attachEnabled,
+    this.onEditLast,
+    this.onReplyCycle,
+    this.onEscape,
   });
 
   final bool desktop;
@@ -152,6 +155,16 @@ class ChatInputBar extends ConsumerStatefulWidget {
 
   /// False when the server has no XEP-0363 — attach/mic stay muted.
   final bool attachEnabled;
+
+  /// Telegram Desktop: Up on an empty composer edits the last sent message.
+  final VoidCallback? onEditLast;
+
+  /// Ctrl+Up / Ctrl+Down while composing cycles the reply target. -1 moves to
+  /// an older message, +1 to a newer one (and clears past the newest).
+  final ValueChanged<int>? onReplyCycle;
+
+  /// Escape while the desktop composer is focused: dismiss reply/edit/panels.
+  final VoidCallback? onEscape;
 
   @override
   ConsumerState<ChatInputBar> createState() => _ChatInputBarState();
@@ -455,27 +468,57 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     );
   }
 
+  /// Telegram Desktop compose bar: attach on the left, one rounded field with
+  /// the emoji/sticker toggle inside it, then schedule (when applicable) and
+  /// the primary send / microphone button on the right.
   Widget _desktopComposer(AppColors tg, AppLocalizations l, bool hasText) {
-    final colors = Theme.of(context).colorScheme;
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
-      child: Material(
-        color: colors.surfaceBright,
-        borderRadius: BorderRadius.circular(28),
-        clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (!_recording)
+            Builder(
+              builder: (anchor) => IconButton(
+                iconSize: 22,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 44,
+                  height: 44,
+                ),
+                tooltip: widget.attachEnabled
+                    ? l.attachFile
+                    : l.httpUploadUnavailable,
+                icon: const Icon(Icons.attach_file),
+                color: scheme.onSurfaceVariant,
+                onPressed: widget.attachEnabled
+                    ? () => widget.onAttach(anchor)
+                    : null,
+              ),
+            ),
+          Expanded(
+            child: Material(
+              key: const ValueKey('desktop-composer-field'),
+              color: scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(AppDimens.cardRadius),
+              clipBehavior: Clip.antiAlias,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  if (_recording)
-                    Expanded(child: _recordStatus(tg, l))
-                  else ...[
+                  Expanded(
+                    child: _recording ? _recordStatus(tg, l) : _field(tg, l),
+                  ),
+                  if (!_recording)
                     IconButton(
-                      iconSize: 20,
                       tooltip: l.stickers,
+                      padding: EdgeInsets.zero,
+                      iconSize: 21,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 40,
+                        height: 44,
+                      ),
+                      color: scheme.onSurfaceVariant,
                       icon: Icon(
                         widget.stickersOpen
                             ? Icons.keyboard_outlined
@@ -483,66 +526,35 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
                       ),
                       onPressed: widget.onStickers,
                     ),
-                    Builder(
-                      builder: (anchor) => IconButton(
-                        iconSize: 20,
-                        tooltip: widget.attachEnabled
-                            ? l.attachFile
-                            : l.httpUploadUnavailable,
-                        icon: const Icon(Icons.attach_file),
-                        onPressed: widget.attachEnabled
-                            ? () => widget.onAttach(anchor)
-                            : null,
-                      ),
-                    ),
-                    if (widget.onSchedule != null)
-                      IconButton(
-                        iconSize: 20,
-                        tooltip: l.scheduleMessage,
-                        icon: const Icon(Icons.schedule),
-                        onPressed: hasText ? widget.onSchedule : null,
-                      ),
-                    const Spacer(),
-                  ],
-                  KeyedSubtree(
-                    key: const ValueKey('desktop-mic'),
-                    child: _endSlot(tg, l),
-                  ),
                 ],
               ),
-              if (!_recording)
-                ListenableBuilder(
-                  listenable: widget.focusNode,
-                  builder: (context, child) => InputDecorator(
-                    isFocused: widget.focusNode.hasFocus,
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                    child: child,
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Expanded(child: _field(tg, l)),
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(
-                          end: 4,
-                          bottom: 8,
-                        ),
-                        child: IconButton.filled(
-                          tooltip: l.sendMessage,
-                          iconSize: 18,
-                          onPressed: hasText ? widget.onSend : null,
-                          icon: const Icon(Icons.send),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
+            ),
           ),
-        ),
+          if (!_recording && hasText && widget.onSchedule != null)
+            IconButton(
+              iconSize: 22,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+              tooltip: l.scheduleMessage,
+              icon: const Icon(Icons.schedule),
+              color: scheme.onSurfaceVariant,
+              onPressed: widget.onSchedule,
+            ),
+          if (!_recording && hasText)
+            _circleButton(
+              tg,
+              fill: scheme.primary,
+              onTap: widget.onSend,
+              semanticLabel: l.sendMessage,
+              icon: Icon(Icons.send, size: 20, color: scheme.onPrimary),
+            )
+          else
+            _endSlot(
+              tg,
+              l,
+              fill: widget.desktop ? scheme.secondaryContainer : null,
+            ),
+        ],
       ),
     );
   }
@@ -604,27 +616,35 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
       cursorColor: tg.accent,
       cursorWidth: 2,
       cursorRadius: const Radius.circular(1),
-      style: TextStyle(fontSize: fontSize, color: tg.textPrimary),
+      style: TextStyle(
+        fontSize: fontSize,
+        color: tg.textPrimary,
+        fontFamilyFallback: kColorEmojiFallback,
+      ),
       decoration: InputDecoration(
         isDense: true,
-        // The enclosing desktop field and mobile glass panel own the fill.
+        // The enclosing pill and mobile glass panel own the fill.
         filled: false,
         border: InputBorder.none,
         enabledBorder: InputBorder.none,
         focusedBorder: InputBorder.none,
         hintText: l10n.messageComposerHint,
         hintStyle: TextStyle(fontSize: fontSize, color: tg.textSecondary),
-        contentPadding: const EdgeInsets.fromLTRB(
-          _EnterView.textPadLeft,
-          _EnterView.textPadTop,
-          _EnterView.textPadRight,
-          _EnterView.textPadBottom,
-        ),
+        contentPadding: widget.desktop
+            ? const EdgeInsets.fromLTRB(14, 9, 0, 10)
+            : const EdgeInsets.fromLTRB(
+                _EnterView.textPadLeft,
+                _EnterView.textPadTop,
+                _EnterView.textPadRight,
+                _EnterView.textPadBottom,
+              ),
       ),
     );
     if (!isDesktopSendShortcutHost) return field;
 
-    // Only the binding from settings: Ctrl+Enter (default) or Enter.
+    // Telegram Desktop keys: configurable Enter/Ctrl+Enter send, Shift+Enter
+    // newline, Ctrl+O attach, Up edits the last sent message, Ctrl+Up/Down
+    // cycles the reply target and Escape dismisses the active composer state.
     final sendWithEnter = ref.watch(sendWithEnterProvider);
     return CallbackShortcuts(
       bindings: {
@@ -633,10 +653,29 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
           const SingleActivator(LogicalKeyboardKey.keyV, meta: true): paste,
         },
         if (sendWithEnter)
-          const SingleActivator(LogicalKeyboardKey.enter): _sendFromShortcut
-        else
-          const SingleActivator(LogicalKeyboardKey.enter, control: true):
-              _sendFromShortcut,
+          const SingleActivator(LogicalKeyboardKey.enter): _sendFromShortcut,
+        const SingleActivator(LogicalKeyboardKey.enter, control: true):
+            _sendFromShortcut,
+        const SingleActivator(LogicalKeyboardKey.enter, meta: true):
+            _sendFromShortcut,
+        const SingleActivator(LogicalKeyboardKey.escape): ?widget.onEscape,
+        if (widget.attachEnabled)
+          const SingleActivator(LogicalKeyboardKey.keyO, control: true): () =>
+              widget.onAttach(context),
+        if (widget.controller.text.isEmpty)
+          const SingleActivator(LogicalKeyboardKey.arrowUp): ?widget.onEditLast,
+        if (widget.onReplyCycle case final cycle?) ...{
+          const SingleActivator(
+            LogicalKeyboardKey.arrowUp,
+            control: true,
+          ): () =>
+              cycle(-1),
+          const SingleActivator(
+            LogicalKeyboardKey.arrowDown,
+            control: true,
+          ): () =>
+              cycle(1),
+        },
       },
       child: field,
     );
@@ -745,8 +784,15 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
   /// The rightmost slot while the field is empty: hold to record. Once cancel
   /// is armed it becomes the delete glyph. Without an upload slot it greys
   /// out, which is what happens when voice messages are unavailable.
-  Widget _endSlot(AppColors tg, AppLocalizations l10n) {
+  Widget _endSlot(AppColors tg, AppLocalizations l10n, {Color? fill}) {
     final enabled = widget.attachEnabled;
+    final icon = Icon(
+      _recording && _cancelArmed ? Icons.delete_outline : Icons.mic,
+      size: _EnterView.glyph,
+      color: enabled
+          ? _glyphColor(tg)
+          : tg.textSecondary.withValues(alpha: 0.5),
+    );
     return SizedBox(
       width: _EnterView.height,
       height: _EnterView.height,
@@ -760,13 +806,18 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
           button: true,
           label: l10n.holdToRecord,
           child: Center(
-            child: Icon(
-              _recording && _cancelArmed ? Icons.delete_outline : Icons.mic,
-              size: _EnterView.glyph,
-              color: enabled
-                  ? _glyphColor(tg)
-                  : tg.textSecondary.withValues(alpha: 0.5),
-            ),
+            child: fill == null
+                ? icon
+                : Container(
+                    width: _EnterView.buttonCircle,
+                    height: _EnterView.buttonCircle,
+                    decoration: BoxDecoration(
+                      color: fill,
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: icon,
+                  ),
           ),
         ),
       ),

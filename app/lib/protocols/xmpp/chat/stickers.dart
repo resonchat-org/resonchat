@@ -251,6 +251,8 @@ class StickerPack {
     this.summary = '',
     this.restricted = false,
     this.items = const <StickerItem>[],
+    this.hashAlgorithm = StickerIntegrity.sha256,
+    this.hashValue = '',
   });
 
   /// Builds a pack from a pack URI, or null when the URI is not one.
@@ -301,6 +303,40 @@ class StickerPack {
   final bool restricted;
 
   final List<StickerItem> items;
+
+  /// Algorithm named by the pack's own `<hash/>` element.
+  final String hashAlgorithm;
+
+  /// Base64 value of the pack's own `<hash/>` element, or empty when unknown.
+  ///
+  /// The pack item id is the first 24 characters of this value (XEP-0449
+  /// §4.3.2). Kept so a pack can be republished or verified without hashing an
+  /// already-flattened copy of the metadata.
+  final String hashValue;
+
+  StickerPack copyWith({
+    String? uri,
+    String? publisher,
+    String? node,
+    String? itemId,
+    String? name,
+    String? summary,
+    bool? restricted,
+    List<StickerItem>? items,
+    String? hashAlgorithm,
+    String? hashValue,
+  }) => StickerPack(
+    uri: uri ?? this.uri,
+    publisher: publisher ?? this.publisher,
+    node: node ?? this.node,
+    itemId: itemId ?? this.itemId,
+    name: name ?? this.name,
+    summary: summary ?? this.summary,
+    restricted: restricted ?? this.restricted,
+    items: items ?? this.items,
+    hashAlgorithm: hashAlgorithm ?? this.hashAlgorithm,
+    hashValue: hashValue ?? this.hashValue,
+  );
 
   StickerItem? itemById(String id) {
     for (final item in items) {

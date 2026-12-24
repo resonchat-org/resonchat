@@ -42,6 +42,7 @@ class ChatMessageList extends StatefulWidget {
     required this.onRetryDecrypt,
     required this.onReact,
     required this.onMenu,
+    this.onSecondaryMenu,
     required this.onToggleSelected,
     required this.selectingMessageId,
     required this.onTextSelectionChanged,
@@ -94,6 +95,11 @@ class ChatMessageList extends StatefulWidget {
 
   /// Long-press on one message. [anchor] is the row in global coordinates.
   final void Function(ChatMessage message, String body, Rect anchor) onMenu;
+
+  /// Desktop right-click on one message. A separate callback so multi-select
+  /// can open the selection menu while touch long-press keeps its behaviour.
+  final void Function(ChatMessage message, String body, Rect anchor)?
+  onSecondaryMenu;
 
   /// Database id of the text message whose body is a live selection, or null.
   final String? selectingMessageId;
@@ -461,6 +467,9 @@ class _ChatMessageListState extends State<ChatMessageList> {
       translating: widget.translatingIds.contains(cacheKey),
       onReact: (emoji) => widget.onReact(m.eventId, emoji),
       onMenu: (body, anchor) => widget.onMenu(m, body, anchor),
+      onSecondaryMenu: widget.onSecondaryMenu == null
+          ? null
+          : (body, anchor) => widget.onSecondaryMenu!(m, body, anchor),
       onReplyTap: widget.selectionMode || hasForward
           ? null
           : () => widget.onReplyTap(m.replyTo),
@@ -574,6 +583,7 @@ class _ChatReactionBubble extends ConsumerWidget {
     this.translating = false,
     required this.onReact,
     required this.onMenu,
+    this.onSecondaryMenu,
     this.onReplyTap,
     this.onForwardTap,
     required this.onToggleSelected,
@@ -620,6 +630,7 @@ class _ChatReactionBubble extends ConsumerWidget {
   final bool translating;
   final void Function(String emoji) onReact;
   final void Function(String body, Rect anchor) onMenu;
+  final void Function(String body, Rect anchor)? onSecondaryMenu;
 
   void _showReactors(BuildContext context, ReactionGroup reaction) {
     final l10n = context.l10n;
@@ -787,6 +798,14 @@ class _ChatReactionBubble extends ConsumerWidget {
           : selectionMode
           ? (message.eventId.isEmpty ? null : (_) => onToggleSelected())
           : (anchor) => onMenu(
+              text.trim().isNotEmpty
+                  ? text
+                  : (forwardBody.isNotEmpty ? forwardBody : text),
+              anchor,
+            ),
+      onSecondaryMenu: message.retracted
+          ? null
+          : (anchor) => (onSecondaryMenu ?? onMenu)(
               text.trim().isNotEmpty
                   ? text
                   : (forwardBody.isNotEmpty ? forwardBody : text),

@@ -7,6 +7,8 @@ import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/protocols/xmpp/chat/peertrans.dart';
 import 'package:resonchat/protocols/xmpp/chat/stanza_id.dart';
+import 'package:resonchat/protocols/xmpp/chat/sticker_inbound.dart';
+import 'package:resonchat/protocols/xmpp/chat/sticker_pack_xml.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/inbound/forward_info.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
@@ -44,13 +46,13 @@ InboundMessage? inboundFromMessageEvent(
   if (moderation?.spoofed ?? false) return null;
   final correction = event.get<LastMessageCorrectionData>();
   final peerTrans = event.get<PeerTransData>();
-  final body = error != null
+  var body = error != null
       ? ''
       : (reactionData != null
             ? ''
             : (event.get<MessageBodyData>()?.body ?? ''));
   final oobUrl = event.get<OOBData>()?.url?.trim() ?? '';
-  final mediaUrl = () {
+  var mediaUrl = () {
     if (oobUrl.isNotEmpty && AesGcmUrl.looksLikeFileUrl(oobUrl)) {
       return AesGcmUrl.primaryUrl(oobUrl);
     }
@@ -59,9 +61,37 @@ InboundMessage? inboundFromMessageEvent(
     }
     return '';
   }();
+  var mediaMime = '';
+  var mediaName = '';
+  final sticker = error == null ? event.get<InboundStickerData>() : null;
+  if (sticker != null) {
+    final item = sticker.parsed.item;
+    final desc = item?.description.trim() ?? '';
+    if (desc.isNotEmpty) body = desc;
+    if (item != null) {
+      for (final raw in item.sources) {
+        final source = raw.trim();
+        final lower = source.toLowerCase();
+        if (lower.startsWith('https://') || lower.startsWith('http://')) {
+          mediaUrl = source;
+          break;
+        }
+      }
+      mediaMime = item.mediaType;
+    }
+    mediaName = stickerMessageMetaForItem(
+      item ??
+          eventStickerFallbackItem(
+            desc: desc,
+            mediaType: item?.mediaType ?? '',
+          ),
+      packUri: sticker.parsed.packUri ?? '',
+    ).encode();
+  }
   final hasContent =
       body.isNotEmpty ||
       mediaUrl.isNotEmpty ||
+      sticker != null ||
       forward != null ||
       error != null ||
       reactionData != null ||
@@ -149,6 +179,8 @@ InboundMessage? inboundFromMessageEvent(
     roomStanzaId: roomStanzaId,
     corrects: correction?.id,
     mediaUrl: tombstone ? '' : mediaUrl,
+    mediaMime: tombstone ? '' : mediaMime,
+    mediaName: tombstone ? '' : mediaName,
     translations: tombstone
         ? const []
         : [
@@ -204,6 +236,7 @@ bool messageEventHasContent(MessageEvent event) {
   }();
   return body.isNotEmpty ||
       mediaUrl.isNotEmpty ||
+      event.get<InboundStickerData>() != null ||
       forward != null ||
       error != null ||
       reactionData != null ||

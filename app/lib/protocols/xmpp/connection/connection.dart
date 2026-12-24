@@ -25,6 +25,9 @@ import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/history_sync.dart';
 import 'package:resonchat/protocols/xmpp/chat/peertrans_manager.dart';
 import 'package:resonchat/protocols/xmpp/chat/replies.dart';
+import 'package:resonchat/protocols/xmpp/chat/sticker_inbound.dart';
+import 'package:resonchat/protocols/xmpp/chat/sticker_pack_xml.dart';
+import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 import 'package:resonchat/protocols/xmpp/connection/connect_failure.dart';
 import 'package:resonchat/protocols/xmpp/connection/reconnect_backoff.dart';
 import 'package:resonchat/protocols/xmpp/connection/reconnect_policy.dart';
@@ -121,6 +124,37 @@ class SendOutcome {
   /// True when a stanza went out.
   bool get sent => stanzaId != null;
 }
+
+/// Classic OMEMO manager that keeps XEP-0449 sticker metadata on the stanza.
+///
+/// XEP-0384 encrypts the message body only. Sticker metadata is content, and
+/// on the PQ track it lives inside the encrypted SCE envelope; on the classic
+/// track there is no envelope to carry it, so the marker and file-sharing
+/// elements travel beside the encrypted fallback body where the receiving
+/// client can still parse them. A plaintext DM sends them the same way.
+class _ResonOmemoManager extends OmemoManager {
+  _ResonOmemoManager(super.getOmemoManager, super.shouldEncryptStanza);
+
+  @override
+  bool shouldEncryptElement(XMLNode element) {
+    if (element.tag == 'sticker' &&
+        element.attributes['xmlns'] == kStickersNamespace) {
+      return false;
+    }
+    if (element.tag == 'file-sharing' &&
+        element.attributes['xmlns'] == kSfsNamespace) {
+      return false;
+    }
+    return super.shouldEncryptElement(element);
+  }
+}
+
+XmlElement _stickerNodeElement(StickerStanzaNode node) =>
+    XmlDocument.parse(stickerStanzaNodeToXml(node).toXml()).rootElement;
+
+List<XMLNode> _stickerNodesXml(List<StickerStanzaNode> nodes) => [
+  for (final node in nodes) stickerStanzaNodeToXml(node),
+];
 
 class XmppService {
   bool shareTimeZone = false, shareStatus = true;
@@ -377,6 +411,10 @@ class XmppService {
 
     /// `chat` for 1:1; `groupchat` for XEP-0045 room messages (Conversations).
     String messageType = 'chat',
+
+    /// XEP-0449 sticker shape: marker + file-sharing travel with the body on
+    /// the chosen track instead of an ordinary attachment.
+    StickerSendShape? sticker,
   }) async {
     // Groupchat: public/anonymous → plaintext; private+non-anonymous →
     // OMEMO (and PQ when every member is fully PQ-capable) to real JIDs.
@@ -392,6 +430,7 @@ class XmppService {
         threadParent: threadParent,
         correctionId: correctionId,
         originId: originId,
+        sticker: sticker,
       );
     }
 
@@ -429,12 +468,15 @@ class XmppService {
     // send both (Conversations does).
     final wireOob = track == Track.none ? oobUrl : null;
 
+    final actualBody = sticker?.cleartextBody ?? wireBody;
+    final stickerNodes =
+        sticker?.encryptedPayloadNodes ?? const <StickerStanzaNode>[];
     final String? stanzaId;
     switch (track) {
       case Track.pq:
         stanzaId = await sendPqMessage(
           to,
-          wireBody,
+          actualBody,
           requestReceipt: requestReceipt,
           replyTo: replyTo,
           quoteBody: quoteBody,
@@ -443,11 +485,12 @@ class XmppService {
           threadParent: threadParent,
           correctionId: correctionId,
           originId: originId,
+          stickerNodes: stickerNodes,
         );
       case Track.standard:
         stanzaId = await sendOmemoMessage(
           to,
-          wireBody,
+          actualBody,
           requestReceipt: requestReceipt,
           replyTo: replyTo,
           quoteBody: quoteBody,
@@ -456,11 +499,12 @@ class XmppService {
           threadParent: threadParent,
           correctionId: correctionId,
           originId: originId,
+          stickerNodes: stickerNodes,
         );
       case Track.none:
         stanzaId = await sendUnencryptedMessage(
           to,
-          wireBody,
+          actualBody,
           requestReceipt: requestReceipt,
           replyTo: replyTo,
           quoteBody: quoteBody,
@@ -470,6 +514,7 @@ class XmppService {
           threadParent: threadParent,
           correctionId: correctionId,
           originId: originId,
+          stickerNodes: stickerNodes,
         );
     }
 
@@ -1553,16 +1598,22 @@ class XmppService {
 
     /// Pre-allocated origin-id from [allocateStanzaId]; generated when null.
     String? originId,
+
+    /// XEP-0449 sticker shape, when the room message is a sticker.
+    StickerSendShape? sticker,
   }) async {
     final fallback = replyTo == null || quoteBody == null
         ? null
         : buildReplyFallback(quoteBody, body);
     final wireBody = fallback?.wireBody ?? body;
+    final actualBody = sticker?.cleartextBody ?? wireBody;
+    final stickerNodes =
+        sticker?.encryptedPayloadNodes ?? const <StickerStanzaNode>[];
 
     if (track == Track.none) {
       final stanzaId = await sendUnencryptedMessage(
         roomBare,
-        wireBody,
+        actualBody,
         requestReceipt: false,
         replyTo: replyTo,
         quoteBody: quoteBody,
@@ -1573,6 +1624,7 @@ class XmppService {
         correctionId: correctionId,
         messageType: 'groupchat',
         originId: originId,
+        stickerNodes: stickerNodes,
       );
       if (stanzaId == null) {
         return const SendOutcome(
@@ -1601,7 +1653,7 @@ class XmppService {
     if (track == Track.pq) {
       final stanzaId = await sendGroupPqMessage(
         roomBare,
-        wireBody,
+        actualBody,
         recipientJids: targets,
         replyTo: replyTo,
         quoteBody: quoteBody,
@@ -1610,6 +1662,7 @@ class XmppService {
         threadParent: threadParent,
         correctionId: correctionId,
         originId: originId,
+        stickerNodes: stickerNodes,
       );
       if (stanzaId == null) {
         return const SendOutcome(
@@ -1624,7 +1677,7 @@ class XmppService {
     // Track.standard — Conversations ENCRYPTION_AXOLOTL for private non-anon.
     final stanzaId = await sendGroupOmemoMessage(
       roomBare,
-      wireBody,
+      actualBody,
       recipientJids: targets,
       replyTo: replyTo,
       quoteBody: quoteBody,
@@ -1633,6 +1686,7 @@ class XmppService {
       threadParent: threadParent,
       correctionId: correctionId,
       originId: originId,
+      stickerNodes: stickerNodes,
     );
     if (stanzaId == null) {
       return const SendOutcome(
@@ -1671,6 +1725,7 @@ class XmppService {
     String? threadParent,
     String? correctionId,
     String? originId,
+    List<StickerStanzaNode> stickerNodes = const <StickerStanzaNode>[],
   }) async {
     final track = bTrack;
     if (track == null || !track.ready) return null;
@@ -1689,6 +1744,7 @@ class XmppService {
         threadId: threadId,
         threadParent: threadParent,
         correctionId: correctionId,
+        stickerNodes: stickerNodes,
       ),
     );
     final encrypted = result.message;
@@ -1736,6 +1792,7 @@ class XmppService {
     String? threadParent,
     String? correctionId,
     String? originId,
+    List<StickerStanzaNode> stickerNodes = const <StickerStanzaNode>[],
   }) async {
     final connection = _connection;
     if (connection == null) throw StateError('not connected');
@@ -1749,6 +1806,7 @@ class XmppService {
         ...replyNodes(targetId: replyTo, fallback: replyFallback),
       if (threadId != null && threadId.isNotEmpty)
         threadNode(id: threadId, parent: threadParent ?? ''),
+      ..._stickerNodesXml(stickerNodes),
       if (sendReadReceipts &&
           (_privateNonAnonymous[roomBare.toBare().toString()] ?? false))
         const MarkableData(true).toXML(),
@@ -2223,7 +2281,7 @@ class XmppService {
     _setState(ConnectionStatus.connecting);
     _rosterState = rosterState;
 
-    _moxxOmemo = OmemoManager(
+    _moxxOmemo = _ResonOmemoManager(
       // Lazy: an OMEMO event can arrive before the device is created.
       () => _omemoOrCreate(),
       // Skip IQs to avoid recursive capability queries. Encrypting bodyless
@@ -2286,6 +2344,7 @@ class XmppService {
     // it looks like it worked.
     messageManager.registerMessageSendingCallback(pqSendingCallback);
     messageManager.registerMessageSendingCallback(threadSendingCallback);
+    messageManager.registerMessageSendingCallback(stickerSendingCallback);
     await connection.registerManagers([
       ?sm,
       PresenceManager(),
@@ -2399,6 +2458,10 @@ class XmppService {
       PqIncomingManager(_decryptIncomingPq, (failure) {
         _log.warning('inbound PQ message not opened: ${failure.reason}');
       }),
+      // XEP-0449 sticker marker + XEP-0447 file-sharing metadata. Registered
+      // by us rather than moxxmpp's StickersManager, which assumes every
+      // sticker carries a `pack` attribute.
+      StickerInboundManager(),
     ]);
     await connection.registerFeatureNegotiators([
       StartTlsNegotiator(),
@@ -3612,6 +3675,7 @@ class XmppService {
     String? threadId,
     String? threadParent,
     String? correctionId,
+    List<StickerStanzaNode> stickerNodes = const <StickerStanzaNode>[],
   }) {
     XmlElement element(XMLNode node) =>
         XmlDocument.parse(node.toXml()).rootElement;
@@ -3626,6 +3690,7 @@ class XmppService {
           element(node),
       if (threadId != null && threadId.isNotEmpty)
         element(threadNode(id: threadId, parent: threadParent ?? '')),
+      for (final node in stickerNodes) _stickerNodeElement(node),
     ];
   }
 
@@ -3668,6 +3733,7 @@ class XmppService {
     String? threadParent,
     String? correctionId,
     String? originId,
+    List<StickerStanzaNode> stickerNodes = const <StickerStanzaNode>[],
   }) async {
     final track = bTrack;
     if (track == null || !track.ready) return null;
@@ -3684,6 +3750,7 @@ class XmppService {
         threadId: threadId,
         threadParent: threadParent,
         correctionId: correctionId,
+        stickerNodes: stickerNodes,
       ),
       acceptEmpty: withSelf,
     );
@@ -3743,6 +3810,7 @@ class XmppService {
     String? threadParent,
     String? correctionId,
     String? originId,
+    List<StickerStanzaNode> stickerNodes = const <StickerStanzaNode>[],
   }) async {
     final mm = _connection?.getManagerById<MessageManager>(messageManager);
     if (mm == null) throw StateError('not connected');
@@ -3766,6 +3834,8 @@ class XmppService {
         if (requestReceipt && sendDeliveryReceipts)
           const MessageDeliveryReceiptData(true),
         if (sendReadReceipts) const MarkableData(true),
+        if (stickerNodes.isNotEmpty)
+          OutboundStickerData(_stickerNodesXml(stickerNodes)),
       ]),
       forceEncryption: true,
       type: 'chat',
@@ -3830,6 +3900,7 @@ class XmppService {
     /// `chat` (1:1) or `groupchat` (XEP-0045 to bare room).
     String messageType = 'chat',
     String? originId,
+    List<StickerStanzaNode> stickerNodes = const <StickerStanzaNode>[],
   }) async {
     final connection = _connection;
     if (connection == null) throw StateError('not connected');
@@ -3853,6 +3924,7 @@ class XmppService {
       if (threadId != null && threadId.isNotEmpty)
         threadNode(id: threadId, parent: threadParent ?? ''),
       if (oobUrl != null && oobUrl.isNotEmpty) OOBData(oobUrl, null).toXML(),
+      ..._stickerNodesXml(stickerNodes),
       // XEP-0184 receipts are 1:1. A private non-anonymous room does take
       // XEP-0333 `<markable/>` so members can answer with `<displayed/>`
       // (Conversations `isPrivateAndNonAnonymous`).

@@ -21,6 +21,7 @@ import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/protocols/protocol.dart';
 import 'package:resonchat/protocols/xmpp/calls.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
+import 'package:resonchat/protocols/xmpp/chat/sticker_pack_service.dart';
 import 'package:resonchat/protocols/xmpp/connection/account_connection_controller.dart';
 import 'package:resonchat/protocols/xmpp/connection/account_connection_state.dart';
 import 'package:resonchat/protocols/xmpp/connection/connect_failure.dart';
@@ -101,6 +102,9 @@ class XmppSession implements AccountSession {
   final XmppMessageStore messages;
   final XmppRosterStore roster;
   final XmppService xmpp;
+
+  /// XEP-0449 packs and verified sticker source cache for this account.
+  late final StickerPackService stickerPacks = StickerPackService(db, xmpp);
 
   @override
   Future<void> setSharing(StatusSharing setting, bool enabled) async {

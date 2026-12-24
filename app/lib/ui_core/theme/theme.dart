@@ -44,6 +44,111 @@ TextStyle emojiTextStyle({double fontSize = 22, Color? color}) {
   );
 }
 
+/// [base] with color-emoji families selected for emoji glyphs only.
+TextStyle colorEmojiRunStyle(TextStyle base) => base.copyWith(
+  fontFamily: kColorEmojiFallback.first,
+  fontFamilyFallback: kColorEmojiFallback,
+);
+
+bool _isColorEmojiCluster(String cluster) {
+  for (final cp in cluster.runes) {
+    if ((cp >= 0x1F000 && cp <= 0x1FAFF) || // pictographs, flags, symbols
+        (cp >= 0x1F1E6 && cp <= 0x1F1FF) || // regional indicators
+        (cp >= 0x2600 && cp <= 0x27BF) || // misc symbols / dingbats
+        (cp >= 0x2300 && cp <= 0x23FF) || // technical
+        (cp >= 0x2194 && cp <= 0x21AA) || // arrows used as emoji
+        cp == 0x2B50 ||
+        cp == 0x2B55 ||
+        cp == 0x3030 ||
+        cp == 0x303D ||
+        cp == 0x3297 ||
+        cp == 0x3299 ||
+        cp == 0x00A9 ||
+        cp == 0x00AE ||
+        cp == 0x203C ||
+        cp == 0x2049 ||
+        cp == 0x2122 ||
+        cp == 0x2139 ||
+        cp == 0x20E3 ||
+        cp == 0xFE0F) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Splits [text] into runs so only emoji grapheme clusters ask for the color
+/// emoji families. Putting those families on mixed text would pull ASCII
+/// digits from Noto Color Emoji, whose digit advances are over one em.
+List<InlineSpan> colorEmojiSpans(String text, {TextStyle? style}) {
+  if (text.isEmpty) return const <InlineSpan>[];
+  final base = style ?? const TextStyle();
+  final emojiStyle = colorEmojiRunStyle(base);
+  final spans = <InlineSpan>[];
+  final buffer = StringBuffer();
+  bool? emojiRun;
+  void flush() {
+    if (buffer.isEmpty) return;
+    spans.add(
+      TextSpan(
+        text: buffer.toString(),
+        style: emojiRun == true ? emojiStyle : base,
+      ),
+    );
+    buffer.clear();
+  }
+
+  for (final cluster in text.characters) {
+    final isEmoji = _isColorEmojiCluster(cluster);
+    if (emojiRun != null && emojiRun != isEmoji) {
+      flush();
+    }
+    emojiRun = isEmoji;
+    buffer.write(cluster);
+  }
+  flush();
+  return spans;
+}
+
+/// A [TextSpan] whose emoji grapheme clusters use color-emoji families.
+TextSpan colorEmojiSpan(String text, {TextStyle? style}) {
+  final base = style ?? const TextStyle();
+  final spans = colorEmojiSpans(text, style: base);
+  if (spans.length == 1) return spans.single as TextSpan;
+  return TextSpan(style: base, children: spans);
+}
+
+/// Text with color emoji runs, keeping [style] for everything else.
+class ColoredEmojiText extends StatelessWidget {
+  const ColoredEmojiText(
+    this.text, {
+    super.key,
+    this.style,
+    this.maxLines,
+    this.overflow,
+    this.textAlign,
+    this.semanticsLabel,
+  });
+
+  final String text;
+  final TextStyle? style;
+  final int? maxLines;
+  final TextOverflow? overflow;
+  final TextAlign? textAlign;
+  final String? semanticsLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text.rich(
+      colorEmojiSpan(text, style: style),
+      maxLines: maxLines,
+      overflow: overflow,
+      textAlign: textAlign,
+      semanticsLabel: semanticsLabel,
+    );
+  }
+}
+
 /// Supplies shared color roles to widgets through [ThemeExtension].
 @immutable
 class AppColors extends ThemeExtension<AppColors> {
@@ -203,6 +308,9 @@ class AppDimens {
 
   static const double avatarChats = 44;
   static const double avatarChat = 40;
+
+  /// Inline XEP-0449 sticker box in a chat bubble.
+  static const double stickerInlineSide = 152;
 
   static const double chatsRowHeight = 64;
 

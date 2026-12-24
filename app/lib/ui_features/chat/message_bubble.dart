@@ -16,6 +16,7 @@ import 'package:resonchat/domain/messaging/location.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/security.dart';
+import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
@@ -29,6 +30,7 @@ import 'package:resonchat/ui_features/chat/media_attachment.dart';
 import 'package:resonchat/ui_features/chat/message_details.dart';
 import 'package:resonchat/ui_features/chat/message_security.dart';
 import 'package:resonchat/ui_features/chat/read_ring.dart';
+import 'package:resonchat/ui_features/chat/sticker_message_view.dart';
 import 'package:resonchat/ui_features/chat/transcript_notice.dart';
 
 enum BubbleSide { incoming, outgoing }
@@ -175,6 +177,7 @@ class MessageBubble extends StatelessWidget {
     this.onReactionLongPress,
     this.onSwipeReply,
     this.onMenu,
+    this.onSecondaryMenu,
     this.textSelecting = false,
     this.onTextSelectionChanged,
     this.onTap,
@@ -316,6 +319,11 @@ class MessageBubble extends StatelessWidget {
   /// reach for on a computer. Both paths are live on a touchscreen desktop.
   final void Function(Rect anchor)? onMenu;
 
+  /// Desktop secondary-click (right-click) menu. Separate from [onMenu] so
+  /// multi-select can show the selection menu on right-click while touch
+  /// long-press keeps its own behaviour.
+  final void Function(Rect anchor)? onSecondaryMenu;
+
   /// While the anchored menu is open on a text message, the body is a
   /// selection the user can shrink. [onTextSelectionChanged] reports the
   /// current slice, including the initial full body.
@@ -347,12 +355,21 @@ class MessageBubble extends StatelessWidget {
     final mine = this.mine || side == BubbleSide.outgoing;
     final caption = translation;
     final hasTranslation = caption != null && !caption.isEmpty;
+    final stickerMeta = !retracted && message != null
+        ? StickerMessageMeta.parse(message!.mediaName)
+        : null;
+    final isSticker = stickerMeta != null;
     final baseColor = mine
         ? scheme.primaryContainer
         : scheme.surfaceContainerHigh;
-    final color = mentionsMe && !mine
-        ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.14), baseColor)
-        : baseColor;
+    final color = isSticker
+        ? Colors.transparent
+        : (mentionsMe && !mine
+              ? Color.alphaBlend(
+                  scheme.primary.withValues(alpha: 0.14),
+                  baseColor,
+                )
+              : baseColor);
     final bodyStyle = (theme.textTheme.bodyLarge ?? const TextStyle()).copyWith(
       color: mine ? scheme.onTertiaryContainer : scheme.onSecondaryContainer,
       height: 1.32,
@@ -452,7 +469,15 @@ class MessageBubble extends StatelessWidget {
                         ),
                       ),
                     ),
-                  if (!retracted && _showsAttachment(message))
+                  if (!retracted && isSticker)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: StickerMessageView(
+                        message: message!,
+                        chatKey: chatKey,
+                      ),
+                    )
+                  else if (!retracted && _showsAttachment(message))
                     Padding(
                       padding: const EdgeInsets.only(bottom: 4),
                       child: MediaAttachment(
@@ -471,7 +496,8 @@ class MessageBubble extends StatelessWidget {
                             null,
                       ),
                     )
-                  else if (!_shouldHideUrlBody(message, text) &&
+                  else if (!isSticker &&
+                      !_shouldHideUrlBody(message, text) &&
                       (textSelecting || text.isNotEmpty))
                     textSelecting
                         ? _SelectingMessageText(
@@ -717,11 +743,22 @@ class MessageBubble extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
       child: Builder(
         builder: (rowContext) {
-          void openMenu() {
+          Rect? bubbleRect() {
             final box =
                 (bubbleContext ?? rowContext).findRenderObject() as RenderBox?;
-            if (box == null || !box.hasSize) return;
-            onMenu!(box.localToGlobal(Offset.zero) & box.size);
+            if (box == null || !box.hasSize) return null;
+            return box.localToGlobal(Offset.zero) & box.size;
+          }
+
+          void openMenu() {
+            final anchor = bubbleRect();
+            if (anchor != null) onMenu?.call(anchor);
+          }
+
+          void openSecondaryMenu() {
+            final anchor = bubbleRect();
+            final callback = onSecondaryMenu ?? onMenu;
+            if (anchor != null) callback?.call(anchor);
           }
 
           final failed = mine && sendStatus == MessageSendStatus.sendFailed;
@@ -746,9 +783,10 @@ class MessageBubble extends StatelessWidget {
             // While the body is a live selection, this detector must not take
             // the pointer or the handles cannot move.
             onLongPress: textSelecting || onMenu == null ? null : openMenu,
-            onSecondaryTapUp: textSelecting || onMenu == null
+            onSecondaryTapUp:
+                textSelecting || (onSecondaryMenu == null && onMenu == null)
                 ? null
-                : (_) => openMenu(),
+                : (_) => openSecondaryMenu(),
             behavior: HitTestBehavior.opaque,
             child: _SwipeToReply(
               enabled:
@@ -819,9 +857,8 @@ class _SelectingMessageTextState extends State<_SelectingMessageText> {
 
   @override
   Widget build(BuildContext context) {
-    return SelectableText(
-      widget.text,
-      style: widget.style,
+    return SelectableText.rich(
+      colorEmojiSpan(widget.text, style: widget.style),
       showCursor: false,
       contextMenuBuilder: (context, editableTextState) =>
           const SizedBox.shrink(),
@@ -916,7 +953,7 @@ class _QuoteChrome extends StatelessWidget {
                         ),
                       ),
                       if (body.isNotEmpty)
-                        Text(
+                        ColoredEmojiText(
                           body,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
@@ -1209,7 +1246,12 @@ class RetractedNotice extends StatelessWidget {
             if (failed)
               Text(l10n.unableToDecrypt)
             else if (!hideUrl && body.isNotEmpty)
-              SelectableText(message.body),
+              SelectableText.rich(
+                colorEmojiSpan(
+                  message.body,
+                  style: Theme.of(ctx).textTheme.bodyLarge,
+                ),
+              ),
           ],
         ),
         actions: [
@@ -1245,16 +1287,16 @@ class _TranslationCaption extends StatelessWidget {
       height: 1.3,
     );
     if (marker.isEmpty) {
-      return Text(body, style: bodyStyle);
+      return ColoredEmojiText(body, style: bodyStyle);
     }
     if (body.isEmpty) {
-      return Text(marker, style: markStyle);
+      return ColoredEmojiText(marker, style: markStyle);
     }
     return Text.rich(
       TextSpan(
         children: [
           TextSpan(text: marker, style: markStyle),
-          TextSpan(text: ' $body', style: bodyStyle),
+          ...colorEmojiSpans(' $body', style: bodyStyle),
         ],
       ),
     );

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart' as mx;
@@ -384,6 +385,28 @@ class MatrixTimeline implements Timeline {
     _paths[event.eventId] = path;
     await session.store.openBox<String>('media:$id').put(event.eventId, path);
     refresh();
+  }
+
+  /// Reads a locally cached image or downloads it first, returning its bytes.
+  Future<Uint8List?> downloadImageBytes(ChatMessage message) async {
+    var path = _paths[message.eventId] ?? message.localPath;
+    if (path.isEmpty || !mediaStore.existsSync(path)) {
+      await download(message);
+      path = _paths[message.eventId] ?? '';
+      if (path.isEmpty) {
+        try {
+          path =
+              await session.store
+                  .openBox<String>('media:$id')
+                  .get(message.eventId) ??
+              '';
+        } catch (_) {
+          path = '';
+        }
+      }
+    }
+    if (path.isEmpty || !mediaStore.existsSync(path)) return null;
+    return mediaStore.readBytes(path);
   }
 
   Future<bool> retry(ChatMessage m, {String? edited}) async {

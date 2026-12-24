@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:drift/native.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -63,6 +64,8 @@ void main() {
     bool selectionMode = false,
     bool selected = false,
     VoidCallback? onToggleSelected,
+    VoidCallback? onSelect,
+    ValueChanged<Offset>? onSelectionMenu,
   }) => ChatRow(
     entry: AccountChat(
       account: account,
@@ -78,6 +81,8 @@ void main() {
     selectionMode: selectionMode,
     selected: selected,
     onToggleSelected: onToggleSelected,
+    onSelect: onSelect,
+    onSelectionMenu: onSelectionMenu,
     onOpen: onOpen ?? () {},
   );
 
@@ -153,4 +158,53 @@ void main() {
     await tester.pumpAndSettle();
     expect(toggled, 1);
   }, variant: mobile);
+
+  testWidgets('desktop right-click menu offers Select and enters action mode', (
+    tester,
+  ) async {
+    var selected = 0;
+    await mount(tester, ListView(children: [row(onSelect: () => selected++)]));
+    final l = tester.element(find.byType(ChatRow)).l10n;
+    await tester.tapAt(
+      tester.getCenter(find.byType(ChatRow)),
+      kind: PointerDeviceKind.mouse,
+      buttons: kSecondaryMouseButton,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(l.pin), findsOneWidget);
+    expect(find.text(l.select), findsOneWidget);
+    await tester.tap(find.text(l.select));
+    await tester.pumpAndSettle();
+    expect(selected, 1);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets(
+    'desktop right-click in selection mode opens the bulk menu, not a toggle',
+    (tester) async {
+      Offset? position;
+      var toggled = 0;
+      await mount(
+        tester,
+        ListView(
+          children: [
+            row(
+              selectionMode: true,
+              selected: true,
+              onToggleSelected: () => toggled++,
+              onSelectionMenu: (pos) => position = pos,
+            ),
+          ],
+        ),
+      );
+      await tester.tapAt(
+        tester.getCenter(find.byType(ChatRow)),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(position, isNotNull);
+      expect(toggled, 0);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
 }

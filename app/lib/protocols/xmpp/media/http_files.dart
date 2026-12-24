@@ -198,6 +198,29 @@ class HttpFileService {
     return CachedMedia(path);
   }
 
+  /// Download a plain `http(s)` resource into memory, bounded by [maxBytes].
+  ///
+  /// Used for XEP-0449 stickers: unlike [downloadToCache] the caller verifies
+  /// the pack hash and decoder policy before deciding whether to keep the
+  /// bytes, so this must not write an unverified file into the media store.
+  Future<Uint8List> fetchBytes(String url, {int? maxBytes}) async {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null ||
+        (uri.scheme != 'https' && uri.scheme != 'http') ||
+        uri.host.isEmpty) {
+      throw const FormatException('Unsupported sticker source');
+    }
+    final client = appNetwork.createHttpClient();
+    try {
+      final resp = await client
+          .send(http.Request('GET', uri))
+          .timeout(const Duration(seconds: 20));
+      return await readMediaResponse(resp, maxBytes: maxBytes);
+    } finally {
+      client.close();
+    }
+  }
+
   /// Copy local bytes into the media cache (outgoing preview / reopen).
   Future<CachedMedia> cacheLocalBytes(
     Uint8List bytes, {

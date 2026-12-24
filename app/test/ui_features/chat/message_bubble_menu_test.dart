@@ -69,4 +69,39 @@ void main() {
 
     expect(anchor, isNotNull);
   });
+
+  testWidgets(
+    'right-click uses onSecondaryMenu while long-press keeps onMenu',
+    (tester) async {
+      Rect? secondary;
+      var longPresses = 0;
+      await tester.pumpWidget(
+        wrap(
+          MessageBubble(
+            text: '选中我',
+            time: DateTime(2026, 10, 24),
+            side: BubbleSide.incoming,
+            selectionMode: true,
+            onMenu: (_) => longPresses++,
+            onSecondaryMenu: (rect) => secondary = rect,
+          ),
+        ),
+      );
+
+      await tester.tapAt(
+        tester.getCenter(find.text('选中我')),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pump();
+      expect(secondary, isNotNull);
+      expect(longPresses, 0);
+
+      secondary = null;
+      await tester.longPress(find.text('选中我'));
+      await tester.pump();
+      expect(longPresses, 1);
+      expect(secondary, isNull);
+    },
+  );
 }

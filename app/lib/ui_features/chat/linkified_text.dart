@@ -15,6 +15,7 @@ import 'package:resonchat/domain/conversation/notify_policy.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/xmpp/account_share_uri.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/ui_core/navigation/matrix_link.dart';
 import 'package:resonchat/ui_features/chat/code_snippet.dart';
@@ -238,7 +239,7 @@ InlineSpan plainBlockSpan(
   }
 
   if (block.spans.isEmpty && block.uris.isEmpty && mentionHits.isEmpty) {
-    return TextSpan(text: softBreakLongRuns(text), style: style);
+    return colorEmojiSpan(softBreakLongRuns(text), style: style);
   }
 
   final bounds = <int>{0, text.length};
@@ -278,22 +279,23 @@ InlineSpan plainBlockSpan(
 
     final link = _linkCovering(block.uris, a, b);
     if (link != null) {
+      final linkRunStyle = linkStyle.merge(
+        TextStyle(
+          fontWeight: segStyle.fontWeight,
+          fontStyle: segStyle.fontStyle,
+          decoration: TextDecoration.combine([
+            if (segStyle.decoration != null &&
+                segStyle.decoration != TextDecoration.none)
+              segStyle.decoration!,
+            TextDecoration.underline,
+          ]),
+          fontFamily: segStyle.fontFamily,
+        ),
+      );
       children.add(
-        TextSpan(
-          text: shown,
-          style: linkStyle.merge(
-            TextStyle(
-              fontWeight: segStyle.fontWeight,
-              fontStyle: segStyle.fontStyle,
-              decoration: TextDecoration.combine([
-                if (segStyle.decoration != null &&
-                    segStyle.decoration != TextDecoration.none)
-                  segStyle.decoration!,
-                TextDecoration.underline,
-              ]),
-              fontFamily: segStyle.fontFamily,
-            ),
-          ),
+        _emojiAwareSpan(
+          shown,
+          style: linkRunStyle,
           recognizer: recognizerFor(link.url),
         ),
       );
@@ -302,25 +304,42 @@ InlineSpan plainBlockSpan(
 
     final mentioned = mentionHits.any((h) => a >= h.start && b <= h.end);
     if (mentioned) {
-      children.add(
-        TextSpan(
-          text: shown,
-          style: mentionResolved.merge(
-            TextStyle(
-              fontStyle: segStyle.fontStyle,
-              decoration: segStyle.decoration,
-              fontFamily: segStyle.fontFamily,
-            ),
-          ),
+      final mentionRunStyle = mentionResolved.merge(
+        TextStyle(
+          fontStyle: segStyle.fontStyle,
+          decoration: segStyle.decoration,
+          fontFamily: segStyle.fontFamily,
         ),
       );
+      children.add(_emojiAwareSpan(shown, style: mentionRunStyle));
       continue;
     }
 
-    children.add(TextSpan(text: shown, style: segStyle));
+    children.add(colorEmojiSpan(shown, style: segStyle));
   }
 
   return TextSpan(style: style, children: children);
+}
+
+TextSpan _emojiAwareSpan(
+  String text, {
+  required TextStyle style,
+  TapGestureRecognizer? recognizer,
+}) {
+  final span = colorEmojiSpan(text, style: style);
+  if (recognizer == null) return span;
+  if (span.text != null) {
+    return TextSpan(
+      text: span.text,
+      style: span.style ?? style,
+      recognizer: recognizer,
+    );
+  }
+  return TextSpan(
+    style: span.style ?? style,
+    recognizer: recognizer,
+    children: span.children,
+  );
 }
 
 TextStyle _styleForKind(StyleKind kind, TextStyle base) => switch (kind) {

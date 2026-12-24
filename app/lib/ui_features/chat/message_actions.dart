@@ -11,6 +11,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -19,6 +21,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/anchored_panel.dart';
+import 'package:resonchat/ui_features/chat/chat_preferences.dart';
 import 'package:resonchat/ui_features/chat/emoji_picker_panel.dart';
 import 'package:resonchat/ui_features/chat/reaction_recents.dart';
 
@@ -40,7 +43,15 @@ class MessageActions {
     this.canReport = false,
     required this.canSaveFile,
     this.canSaveSticker = false,
+    this.canAddStickerPack = false,
     required this.isPinned,
+    this.canCopySelected = false,
+    this.canForwardSelected = false,
+    this.canRetractSelected = false,
+    this.canPinSelected = false,
+    this.canUnpinSelected = false,
+    this.canClearSelection = false,
+    this.canSelectUpTo = false,
   });
 
   /// Replies address a message by its origin-id, so they need an addressable
@@ -96,9 +107,74 @@ class MessageActions {
   /// have not been downloaded, do not offer it.
   final bool canSaveSticker;
 
+  /// A received sticker that names a pack; adds the pack to the sticker list.
+  final bool canAddStickerPack;
+
   /// Whether this message is already pinned, so the entry can offer the
   /// opposite action rather than a verb that does the wrong thing.
   final bool isPinned;
+
+  /// Bulk actions offered when the context menu targets the current selection.
+  final bool canCopySelected;
+  final bool canForwardSelected;
+  final bool canRetractSelected;
+  final bool canPinSelected;
+  final bool canUnpinSelected;
+
+  /// Dismiss the current multi-select action mode.
+  final bool canClearSelection;
+
+  /// Extend the current selection from the nearest selected row to this one.
+  final bool canSelectUpTo;
+
+  factory MessageActions.forSelection({
+    bool canReply = false,
+    required bool canCopy,
+    required bool canForward,
+    required bool canRetract,
+    bool canPin = false,
+    bool canUnpin = false,
+    bool canClear = true,
+  }) => MessageActions(
+    canReply: canReply,
+    canOnlyThisThread: false,
+    canForward: false,
+    canReact: false,
+    canCopy: false,
+    canCopySelection: false,
+    canTranslate: false,
+    canSelect: false,
+    canEdit: false,
+    canRetract: false,
+    canSaveFile: false,
+    isPinned: false,
+    canCopySelected: canCopy,
+    canForwardSelected: canForward,
+    canRetractSelected: canRetract,
+    canPinSelected: canPin,
+    canUnpinSelected: canUnpin,
+    canClearSelection: canClear,
+  );
+
+  factory MessageActions.forSelectionTarget({
+    required bool canSelectUpTo,
+    bool canClear = false,
+  }) => MessageActions(
+    canReply: false,
+    canOnlyThisThread: false,
+    canForward: false,
+    canReact: false,
+    canCopy: false,
+    canCopySelection: false,
+    canTranslate: false,
+    canSelect: true,
+    canEdit: false,
+    canRetract: false,
+    canSaveFile: false,
+    isPinned: false,
+    canSelectUpTo: canSelectUpTo,
+    canClearSelection: canClear,
+  );
 
   factory MessageActions.for_({
     required bool mine,
@@ -110,6 +186,7 @@ class MessageActions {
     bool matrix = false,
     bool canSaveFile = false,
     bool canSaveSticker = false,
+    bool canAddStickerPack = false,
     bool canTranslate = false,
     bool canCopySelection = false,
     bool moderate = false,
@@ -141,6 +218,7 @@ class MessageActions {
           (moderate || (mine && (!groupchat || hasRoomStanzaId))),
       canSaveFile: !retracted && canSaveFile,
       canSaveSticker: !retracted && canSaveSticker,
+      canAddStickerPack: !retracted && canAddStickerPack,
       isPinned: pinned,
     );
   }
@@ -159,7 +237,15 @@ class MessageActions {
       !canReport &&
       !canRetract &&
       !canSaveFile &&
-      !canSaveSticker;
+      !canCopySelected &&
+      !canForwardSelected &&
+      !canRetractSelected &&
+      !canPinSelected &&
+      !canUnpinSelected &&
+      !canClearSelection &&
+      !canSelectUpTo &&
+      !canSaveSticker &&
+      !canAddStickerPack;
 }
 
 /// What the message menu returned: a command, or an emoji to toggle.
@@ -191,8 +277,15 @@ enum MessageAction {
   onlyThisThread,
   copy,
   copySelection,
+  copySelected,
+  forwardSelected,
+  retractSelected,
+  pinSelected,
+  unpinSelected,
+  clearSelection,
   translate,
   select,
+  selectUpTo,
   edit,
   forward,
   pin,
@@ -200,6 +293,7 @@ enum MessageAction {
   retract,
   saveFile,
   saveSticker,
+  addStickerPack,
 }
 
 /// One row in the menu.
@@ -236,7 +330,6 @@ void dismissActiveMessageMenu() {
 Future<MessageMenuResult?> showMessageMenu(
   BuildContext context, {
   required MessageActions actions,
-  required bool trackIsPlaintext,
   required Rect anchor,
   List<String> quickReactions = kQuickReactions,
 }) {
@@ -275,7 +368,6 @@ Future<MessageMenuResult?> showMessageMenu(
     builder: (context) => _AnchoredMessageMenu(
       anchor: localAnchor,
       actions: actions,
-      trackIsPlaintext: trackIsPlaintext,
       quickReactions: quickReactions,
       onPick: finish,
     ),
@@ -307,14 +399,12 @@ class _AnchoredMessageMenu extends StatefulWidget {
   const _AnchoredMessageMenu({
     required this.anchor,
     required this.actions,
-    required this.trackIsPlaintext,
     required this.quickReactions,
     required this.onPick,
   });
 
   final Rect anchor;
   final MessageActions actions;
-  final bool trackIsPlaintext;
   final List<String> quickReactions;
   final void Function(MessageMenuResult? result) onPick;
 
@@ -425,6 +515,12 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
           label: l10n.saveSticker,
           action: MessageAction.saveSticker,
         ),
+      if (actions.canAddStickerPack)
+        _MenuItem(
+          icon: Icons.add_reaction_outlined,
+          label: l10n.stickerAddPack,
+          action: MessageAction.addStickerPack,
+        ),
       if (actions.canEdit)
         _MenuItem(
           icon: Icons.edit_outlined,
@@ -440,8 +536,51 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
       if (actions.canSelect)
         _MenuItem(
           icon: Icons.checklist,
-          label: l10n.selectMessages,
+          label: l10n.select,
           action: MessageAction.select,
+        ),
+      if (actions.canSelectUpTo)
+        _MenuItem(
+          icon: Icons.playlist_add_check,
+          label: l10n.selectUpToMessage,
+          action: MessageAction.selectUpTo,
+        ),
+      if (actions.canCopySelected)
+        _MenuItem(
+          icon: Icons.copy,
+          label: l10n.copySelectedMessages,
+          action: MessageAction.copySelected,
+        ),
+      if (actions.canForwardSelected)
+        _MenuItem(
+          icon: Icons.forward,
+          label: l10n.forwardSelectedMessages,
+          action: MessageAction.forwardSelected,
+        ),
+      if (actions.canRetractSelected)
+        _MenuItem(
+          icon: Icons.undo,
+          label: l10n.retractSelectedMessages,
+          action: MessageAction.retractSelected,
+          danger: true,
+        ),
+      if (actions.canPinSelected)
+        _MenuItem(
+          icon: Icons.push_pin_outlined,
+          label: l10n.pinSelectedMessages,
+          action: MessageAction.pinSelected,
+        ),
+      if (actions.canUnpinSelected)
+        _MenuItem(
+          icon: Icons.push_pin,
+          label: l10n.unpinSelectedMessages,
+          action: MessageAction.unpinSelected,
+        ),
+      if (actions.canClearSelection)
+        _MenuItem(
+          icon: Icons.deselect,
+          label: l10n.clearSelection,
+          action: MessageAction.clearSelection,
         ),
       if (actions.canCopyLink)
         _MenuItem(
@@ -593,16 +732,6 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
           children: [
             if (widget.actions.canReact) _reactionRow(context, l),
             for (final item in _items(l)) _actionRow(context, item),
-            if (widget.actions.canRetract && widget.trackIsPlaintext)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                child: Text(
-                  l.retractUnencryptedWarning,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
           ],
         ),
       ),
@@ -858,23 +987,28 @@ class ReplyPreview extends StatelessWidget {
 }
 
 /// Shown instead of the message while it is being corrected.
-class EditComposer extends StatefulWidget {
+class EditComposer extends ConsumerStatefulWidget {
   const EditComposer({
     super.key,
     required this.initialText,
     required this.onSubmit,
     required this.onCancel,
+    this.desktop = false,
   });
 
   final String initialText;
   final Future<void> Function(String body) onSubmit;
   final VoidCallback onCancel;
 
+  /// Desktop keeps the same send-key preference and Escape-to-cancel as the
+  /// compose field.
+  final bool desktop;
+
   @override
-  State<EditComposer> createState() => _EditComposerState();
+  ConsumerState<EditComposer> createState() => _EditComposerState();
 }
 
-class _EditComposerState extends State<EditComposer> {
+class _EditComposerState extends ConsumerState<EditComposer> {
   late final _controller = TextEditingController(text: widget.initialText);
   final _focus = FocusNode();
   bool _busy = false;
@@ -912,41 +1046,74 @@ class _EditComposerState extends State<EditComposer> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final scheme = Theme.of(context).colorScheme;
+    final desktopShortcuts = widget.desktop && isDesktopSendShortcutHost;
+    final sendWithEnter = desktopShortcuts && ref.watch(sendWithEnterProvider);
+    void submit() => unawaited(_submit());
+    void cancel() {
+      if (!_busy) widget.onCancel();
+    }
+
+    final field = TextField(
+      controller: _controller,
+      focusNode: _focus,
+      minLines: 1,
+      maxLines: 6,
+      keyboardType: TextInputType.multiline,
+      textInputAction: TextInputAction.newline,
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: l10n.editMessageHint,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        contentPadding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
+      ),
+      onSubmitted: (_) => submit(),
+    );
+    final shortcutField = desktopShortcuts
+        ? CallbackShortcuts(
+            bindings: {
+              if (sendWithEnter)
+                const SingleActivator(LogicalKeyboardKey.enter): submit,
+              const SingleActivator(LogicalKeyboardKey.enter, control: true):
+                  submit,
+              const SingleActivator(LogicalKeyboardKey.enter, meta: true):
+                  submit,
+              const SingleActivator(LogicalKeyboardKey.escape): cancel,
+            },
+            child: field,
+          )
+        : field;
     return Material(
-      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+      color: scheme.surfaceContainerHigh,
       child: SafeArea(
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _controller,
-                  focusNode: _focus,
-                  minLines: 1,
-                  maxLines: 6,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: l10n.editMessageHint,
-                    border: const OutlineInputBorder(),
-                  ),
-                  onSubmitted: (_) => _submit(),
+          child: Material(
+            color: scheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(AppDimens.cardRadius),
+            clipBehavior: Clip.antiAlias,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(child: shortcutField),
+                IconButton(
+                  onPressed: _busy ? null : widget.onCancel,
+                  icon: const Icon(Icons.close),
+                  tooltip: l10n.cancel,
                 ),
-              ),
-              const SizedBox(width: 4),
-              IconButton(
-                onPressed: _busy ? null : widget.onCancel,
-                icon: const Icon(Icons.close),
-                tooltip: l10n.cancel,
-              ),
-              IconButton(
-                onPressed: _busy ? null : _submit,
-                icon: const Icon(Icons.check),
-                tooltip: l10n.save,
-              ),
-            ],
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 3, right: 4),
+                  child: IconButton.filled(
+                    onPressed: _busy ? null : submit,
+                    icon: const Icon(Icons.check),
+                    tooltip: l10n.save,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

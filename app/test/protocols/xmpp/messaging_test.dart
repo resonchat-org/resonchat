@@ -11,6 +11,7 @@ import 'package:moxxmpp/moxxmpp.dart' show JID;
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
@@ -36,6 +37,7 @@ class _Service extends Fake implements XmppService {
     String? correctionId,
     String? originId,
     String messageType = 'chat',
+    StickerSendShape? sticker,
   }) async {
     corrections.add((to.toString(), messageType, track, correctionId));
     return SendOutcome(stanzaId: 'new', track: track);

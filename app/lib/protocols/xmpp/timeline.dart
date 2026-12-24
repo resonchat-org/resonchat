@@ -4,6 +4,8 @@
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/domain/messaging/room_activity.dart';
+import 'package:resonchat/domain/messaging/sticker.dart';
+import 'package:resonchat/protocols/xmpp/chat/sticker_pack_service.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/chat/group_read.dart';
@@ -104,6 +106,16 @@ class XmppTimeline implements Timeline {
     if (message.conversationId != id) throw ArgumentError('Wrong conversation');
     if (maxBytes != null &&
         (maxBytes <= 0 || !await allowsAutomaticPreviews(message))) {
+      return;
+    }
+    final sticker = StickerMessageMeta.parse(message.mediaName);
+    if (sticker != null) {
+      final ok = await StickerPackService(db, xmpp).hydrateMessage(
+        messageId: int.parse(message.id),
+        meta: sticker,
+        sourceUrl: message.mediaUrl,
+      );
+      if (!ok) throw StateError('Sticker could not be fetched');
       return;
     }
     final file = await xmpp.httpFiles.downloadToCache(

@@ -7,13 +7,17 @@
 // 42×38 tile, the microphone of the empty right-hand slot, and the 38dp send
 // circle.
 
+import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/chat_input_bar.dart';
+import 'package:resonchat/ui_features/chat/chat_preferences.dart';
 import 'package:resonchat/ui_features/chat/glass_panel.dart';
 
 /// `AppColors.light()` (day) accent — the fill of the send circle.
@@ -40,6 +44,9 @@ ChatInputBar bar({
   VoidCallback? onSchedule,
   VoidCallback? onAttach,
   VoidCallback? onStickers,
+  VoidCallback? onEditLast,
+  ValueChanged<int>? onReplyCycle,
+  VoidCallback? onEscape,
   bool attachEnabled = true,
   bool stickersOpen = false,
 }) => ChatInputBar(
@@ -55,53 +62,194 @@ ChatInputBar bar({
   onStickers: onStickers ?? () {},
   stickersOpen: stickersOpen,
   attachEnabled: attachEnabled,
+  onEditLast: onEditLast,
+  onReplyCycle: onReplyCycle,
+  onEscape: onEscape,
 );
 
+Future<void> pressWith(
+  WidgetTester tester,
+  LogicalKeyboardKey key, {
+  LogicalKeyboardKey? modifier,
+  bool shift = false,
+}) async {
+  if (modifier != null) {
+    await tester.sendKeyDownEvent(modifier);
+  }
+  if (shift) {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+  }
+  await tester.sendKeyEvent(key);
+  if (shift) {
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+  }
+  if (modifier != null) {
+    await tester.sendKeyUpEvent(modifier);
+  }
+  await tester.pumpAndSettle();
+}
+
 void main() {
-  testWidgets('desktop toolbar and multiline composer share send actions', (
+  testWidgets('desktop composer matches Telegram Desktop single-row layout', (
     tester,
   ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(900, 600);
+    addTearDown(tester.view.reset);
     var sent = 0;
     var scheduled = 0;
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
     await tester.pumpWidget(
       wrap(
-        bar(desktop: true, onSend: () => sent++, onSchedule: () => scheduled++),
+        bar(
+          desktop: true,
+          controller: controller,
+          onSend: () => sent++,
+          onSchedule: () => scheduled++,
+        ),
       ),
     );
     final field = find.byType(TextField);
     expect(tester.widget<TextField>(field).minLines, 1);
-    final send = find.widgetWithIcon(IconButton, Icons.send);
-    expect(tester.widget<IconButton>(send).onPressed, isNull);
-    final panel = find.ancestor(
-      of: send,
-      matching: find.byType(InputDecorator),
+    final pill = find.byKey(const ValueKey('desktop-composer-field'));
+    expect(pill, findsOneWidget);
+    // Attach is left of the field pill; emoji toggle is inside the pill.
+    expect(
+      tester.getRect(find.byIcon(Icons.attach_file)).right,
+      lessThanOrEqualTo(tester.getRect(pill).left),
     );
-    expect(find.descendant(of: panel, matching: field), findsOneWidget);
-    expect(tester.widget<TextField>(field).decoration!.filled, isFalse);
-    final before = tester.getRect(panel);
-    for (final icon in [
-      Icons.emoji_emotions_outlined,
-      Icons.attach_file,
-      Icons.schedule,
-      Icons.mic,
-    ]) {
-      expect(tester.getRect(find.byIcon(icon)).bottom, lessThan(before.top));
-    }
-    expect(before.right - tester.getRect(send).right, 8);
-    final inset = before.bottom - tester.getRect(send).bottom;
-    expect(inset, 8);
+    expect(
+      find.descendant(
+        of: pill,
+        matching: find.byIcon(Icons.emoji_emotions_outlined),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.send), findsNothing);
+    expect(find.byIcon(Icons.mic), findsOneWidget);
+    expect(find.byIcon(Icons.schedule), findsNothing);
+
     await tester.enterText(field, 'hello\nsecond\nthird\nfourth\nfifth');
     await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.send), findsOneWidget);
+    expect(find.byIcon(Icons.mic), findsNothing);
+    expect(find.byIcon(Icons.schedule), findsOneWidget);
+    final send = find.byIcon(Icons.send);
+    expect(tester.getRect(send).left, greaterThan(tester.getRect(pill).right));
+    expect(
+      tester.getRect(find.byIcon(Icons.schedule)).right,
+      lessThanOrEqualTo(tester.getRect(send).left),
+    );
     await tester.tap(find.byIcon(Icons.schedule));
-    final after = tester.getRect(panel);
-    expect(after.height, greaterThan(before.height));
-    expect(after.right - tester.getRect(send).right, inset);
-    expect(after.bottom - tester.getRect(send).bottom, inset);
-    expect(after.intersect(tester.getRect(send)), tester.getRect(send));
-    await tester.tap(send);
     expect(scheduled, 1);
+    expect(sent, 0);
+    await tester.tap(send);
     expect(sent, 1);
   });
+
+  testWidgets(
+    'desktop composer follows Enter / Ctrl+Enter preference and Shift+Enter newline',
+    (tester) async {
+      final prefs = PrefsDatabase(NativeDatabase.memory());
+      installAppPrefs(prefs);
+      addTearDown(prefs.close);
+      final controller = TextEditingController(text: 'hello');
+      addTearDown(controller.dispose);
+      var sent = 0;
+      await tester.pumpWidget(
+        wrap(bar(desktop: true, controller: controller, onSend: () => sent++)),
+      );
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      // Default: Ctrl+Enter sends, plain Enter does not.
+      await pressWith(tester, LogicalKeyboardKey.enter);
+      expect(sent, 0);
+      await pressWith(
+        tester,
+        LogicalKeyboardKey.enter,
+        modifier: LogicalKeyboardKey.controlLeft,
+      );
+      expect(sent, 1);
+
+      // Toggle the setting live: plain Enter and Ctrl+Enter send, while
+      // Shift+Enter stays reserved for a new line.
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ChatInputBar)),
+      );
+      await container.read(sendWithEnterProvider.notifier).setEnabled(true);
+      await tester.pumpAndSettle();
+      await pressWith(tester, LogicalKeyboardKey.enter, shift: true);
+      expect(sent, 1);
+      await pressWith(tester, LogicalKeyboardKey.enter);
+      expect(sent, 2);
+      await pressWith(
+        tester,
+        LogicalKeyboardKey.enter,
+        modifier: LogicalKeyboardKey.controlLeft,
+      );
+      expect(sent, 3);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
+  testWidgets(
+    'desktop composer keys: Up edits last, Ctrl+Up/Down cycles reply, Esc dismisses, Ctrl+O attaches',
+    (tester) async {
+      final prefs = PrefsDatabase(NativeDatabase.memory());
+      installAppPrefs(prefs);
+      addTearDown(prefs.close);
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      var edits = 0;
+      var attaches = 0;
+      var escapes = 0;
+      final directions = <int>[];
+      await tester.pumpWidget(
+        wrap(
+          bar(
+            desktop: true,
+            controller: controller,
+            onEditLast: () => edits++,
+            onReplyCycle: directions.add,
+            onEscape: () => escapes++,
+            onAttach: () => attaches++,
+          ),
+        ),
+      );
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      await pressWith(tester, LogicalKeyboardKey.arrowUp);
+      expect(edits, 1);
+      await pressWith(
+        tester,
+        LogicalKeyboardKey.arrowUp,
+        modifier: LogicalKeyboardKey.controlLeft,
+      );
+      await pressWith(
+        tester,
+        LogicalKeyboardKey.arrowDown,
+        modifier: LogicalKeyboardKey.controlLeft,
+      );
+      expect(directions, [-1, 1]);
+      await pressWith(tester, LogicalKeyboardKey.escape);
+      expect(escapes, 1);
+      await pressWith(
+        tester,
+        LogicalKeyboardKey.keyO,
+        modifier: LogicalKeyboardKey.controlLeft,
+      );
+      expect(attaches, 1);
+
+      // With text, Up moves the caret and must not enter edit mode.
+      controller.text = 'line one\nline two';
+      await tester.pumpAndSettle();
+      final before = edits;
+      await pressWith(tester, LogicalKeyboardKey.arrowUp);
+      expect(edits, before);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
 
   for (final desktop in [false, true]) {
     testWidgets(

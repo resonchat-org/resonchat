@@ -59,8 +59,30 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
   /// Nagram/Telegram dialog action mode. Empty = normal list.
   final Set<String> _selectedKeys = <String>{};
 
+  /// Anchor for Shift-click range selection in the chat list.
+  String? _selectionAnchorKey;
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onHardwareKey);
+  }
+
+  bool _onHardwareKey(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape &&
+        _selectedKeys.isNotEmpty) {
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
+        _clearSelection();
+        return true;
+      }
+    }
+    return false;
+  }
+
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _debounce?.cancel();
     _query.dispose();
     super.dispose();
@@ -75,8 +97,36 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
 
   void _toggleSelection(AccountChat entry) {
     final key = entry.ref.key;
+    if (key.isEmpty) return;
+    final anchor = _selectionAnchorKey;
+    if (HardwareKeyboard.instance.isShiftPressed &&
+        anchor != null &&
+        anchor != key &&
+        _selectedKeys.contains(anchor)) {
+      final list = _applyFilters(
+        ref.read(chatsProvider).asData?.value ?? const <AccountChat>[],
+      );
+      final fromIndex = list.indexWhere((e) => e.ref.key == anchor);
+      final toIndex = list.indexWhere((e) => e.ref.key == key);
+      if (fromIndex >= 0 && toIndex >= 0) {
+        final from = fromIndex < toIndex ? fromIndex : toIndex;
+        final to = fromIndex < toIndex ? toIndex : fromIndex;
+        setState(() {
+          for (var i = from; i <= to; i++) {
+            final candidate = list[i].ref.key;
+            if (candidate.isNotEmpty) _selectedKeys.add(candidate);
+          }
+        });
+        return;
+      }
+    }
     setState(() {
-      if (!_selectedKeys.remove(key)) _selectedKeys.add(key);
+      if (_selectedKeys.remove(key)) {
+        if (_selectionAnchorKey == key) _selectionAnchorKey = null;
+      } else {
+        _selectedKeys.add(key);
+        _selectionAnchorKey = key;
+      }
     });
   }
 
@@ -90,12 +140,16 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
         _needle = '';
       }
       _selectedKeys.add(entry.ref.key);
+      _selectionAnchorKey = entry.ref.key;
     });
   }
 
   void _clearSelection() {
     if (_selectedKeys.isEmpty) return;
-    setState(_selectedKeys.clear);
+    setState(() {
+      _selectedKeys.clear();
+      _selectionAnchorKey = null;
+    });
   }
 
   List<AccountChat> _selectedEntries() {
@@ -104,6 +158,102 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
       for (final entry in list)
         if (_selectedKeys.contains(entry.ref.key)) entry,
     ];
+  }
+
+  Future<void> _bulkRestore() async {
+    await _runBulk((service, entry) => service.restore(entry.chat.id));
+  }
+
+  /// Telegram Desktop selection right-click menu: every bulk action available
+  /// on the selected chats plus Clear selection.
+  Future<void> _showSelectionContextMenu(Offset globalPosition) async {
+    final entries = _selectedEntries();
+    if (entries.isEmpty) return;
+    final l10n = context.l10n;
+    final scheme = Theme.of(context).colorScheme;
+    final allPinned = entries.every((entry) => entry.chat.pinned);
+    final allMuted = entries.every(
+      (entry) => entry.chat.notifyMode == ChatNotifyMode.never,
+    );
+    final anyUnread = entries.any((entry) => entry.chat.hasUnread);
+    final allArchived = entries.every((entry) => entry.chat.archived);
+    final actions = <({IconData icon, String label, VoidCallback run})>[
+      (
+        icon: allPinned ? Icons.push_pin_outlined : Icons.push_pin,
+        label: allPinned ? l10n.unpin : l10n.pin,
+        run: () => unawaited(
+          _runBulk((service, entry) => service.pin(entry.chat.id, !allPinned)),
+        ),
+      ),
+      (
+        icon: allMuted ? Icons.notifications_none : Icons.notifications_off,
+        label: allMuted ? l10n.unmute : l10n.mute,
+        run: () => unawaited(
+          _runBulk(
+            (service, entry) => service.setNotifyMode(
+              entry.chat.id,
+              allMuted ? ChatNotifyMode.all : ChatNotifyMode.never,
+            ),
+          ),
+        ),
+      ),
+      (
+        icon: anyUnread
+            ? Icons.mark_chat_read_outlined
+            : Icons.mark_chat_unread_outlined,
+        label: anyUnread ? l10n.markRead : l10n.markUnread,
+        run: () => unawaited(
+          _runBulk(
+            (service, entry) => service.setUnread(entry.chat.id, !anyUnread),
+          ),
+        ),
+      ),
+      (
+        icon: allArchived ? Icons.unarchive_outlined : Icons.archive_outlined,
+        label: allArchived ? l10n.unarchive : l10n.archive,
+        run: () => unawaited(allArchived ? _bulkRestore() : _bulkArchive()),
+      ),
+    ];
+    final overlay =
+        Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+    final point = overlay.globalToLocal(globalPosition);
+    final clearIndex = actions.length;
+    final picked = await showMenu<int>(
+      context: context,
+      position: RelativeRect.fromSize(point & Size.zero, overlay.size),
+      items: [
+        for (final (index, action) in actions.indexed)
+          PopupMenuItem(
+            value: index,
+            height: 40,
+            child: Row(
+              children: [
+                Icon(action.icon, size: 18, color: scheme.onSurfaceVariant),
+                const SizedBox(width: 12),
+                Flexible(child: Text(action.label)),
+              ],
+            ),
+          ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          value: clearIndex,
+          height: 40,
+          child: Row(
+            children: [
+              Icon(Icons.deselect, size: 18, color: scheme.onSurfaceVariant),
+              const SizedBox(width: 12),
+              Flexible(child: Text(l10n.clearSelection)),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (!mounted || picked == null) return;
+    if (picked == clearIndex) {
+      _clearSelection();
+    } else {
+      actions[picked].run();
+    }
   }
 
   Future<void> _runBulk(
@@ -221,6 +371,9 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
         selectedEntries.every(
           (entry) => entry.chat.notifyMode == ChatNotifyMode.never,
         );
+    final allArchived =
+        selectedEntries.isNotEmpty &&
+        selectedEntries.every((entry) => entry.chat.archived);
     // If the filtered account was disabled, drop the filter so we do not
     // show an empty list while other enabled accounts still have chats —
     // and so we never keep pinning the UI to a session that no longer exists.
@@ -283,9 +436,12 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
               ),
             ),
             IconButton(
-              tooltip: l10n.archive,
-              icon: const Icon(Icons.archive_outlined),
-              onPressed: () => unawaited(_bulkArchive()),
+              tooltip: allArchived ? l10n.unarchive : l10n.archive,
+              icon: Icon(
+                allArchived ? Icons.unarchive_outlined : Icons.archive_outlined,
+              ),
+              onPressed: () =>
+                  unawaited(allArchived ? _bulkRestore() : _bulkArchive()),
             ),
           ],
         ],
@@ -358,6 +514,10 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
                                     onLongPress: () => _startSelection(entry),
                                     onToggleSelected: () =>
                                         _toggleSelection(entry),
+                                    onSelect: () => _startSelection(entry),
+                                    onSelectionMenu: (position) => unawaited(
+                                      _showSelectionContextMenu(position),
+                                    ),
                                     onOpen: () => openChat(
                                       context,
                                       key,

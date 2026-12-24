@@ -43,6 +43,16 @@ lists. Reuse `ListSearchField` and `SearchScaffold`. A desktop context menu and
 its mobile equivalent should expose the same permitted actions. Return focus
 to the invoking control when a dialog closes.
 
+Desktop multi-select follows Telegram Desktop. Right-click a message for the
+single-message menu; once action mode is active, right-click a selected message
+for bulk copy, forward, pin/unpin, retract and clear-selection actions, while
+right-clicking an unselected message offers **Select** and **Select up to this
+message** (range from the nearest selected row). Escape clears message or
+chat-list selection, Ctrl+C copies selected messages and Delete retracts them.
+In the chat list, a normal right-click menu offers **Select**, Shift-click
+extends a range from the anchor, and right-click in action mode opens the bulk
+menu (pin, mute, mark read/unread, archive/restore, clear selection).
+
 ## Mobile chrome
 
 Compact layouts keep the top bar quiet: primary actions stay on the app bar and
@@ -91,6 +101,30 @@ previous reading position.
 Release the composer on a queued send and clear only the matching draft.
 A failed bubble must remain available for retry. Test the keyboard, emoji panel,
 reply preview and attachment picker together on a small screen.
+
+On native desktop the composer follows Telegram Desktop's single-row layout:
+paperclip at the left, one rounded field with the emoji/sticker toggle inside,
+and the send/microphone button on the right (schedule appears with text). Keep
+its keyboard model: Enter or Ctrl+Enter sends per the settings preference,
+Shift+Enter inserts a newline, Ctrl+O attaches, Up in an empty field edits the
+last sent message, Ctrl+Up/Ctrl+Down cycles the reply target, and Escape
+dismisses selection/reply/edit/stickers. The edit composer uses the same send
+and Escape rules.
+
+Message text splits emoji grapheme clusters onto the color emoji families while
+keeping body typography for surrounding text, so digits stay narrow. The
+composer uses the same color emoji fallback. Any chat image can be added to the
+local stickers from the message menu or the image viewer; a remote image is
+downloaded on demand before it is saved.
+
+The sticker tab shows installed XEP-0449 packs beside the local saved pack.
+On desktop the pack strip is a Telegram Desktop-style footer under the grid;
+on mobile it is a horizontally scrolling pack strip above the grid like
+Nagram/Telegram Android. Long-press or right-click a pack tab to share its
+`xmpp:` pack link or remove it; the `+` button imports a link or publishes the
+local saved stickers. Received sticker bubbles draw inline at sticker size
+with the `<desc/>` fallback when bytes are unavailable; importing a pack from
+a message menu uses the marker's pack reference.
 
 For voice recording, distinguish a confirmed muted input from an unknown
 probe result. Linux checks both the mute flag and zero volume. Missing probes

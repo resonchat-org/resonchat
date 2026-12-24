@@ -21,6 +21,7 @@ import 'package:resonchat/domain/messaging/location.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
+import 'package:resonchat/domain/messaging/sticker_pack.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/l10n.dart';
@@ -29,6 +30,7 @@ import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/platform/shared_files.dart';
 import 'package:resonchat/platform/voice_recorder.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
+import 'package:resonchat/protocols/xmpp/chat/stickers.dart' show StickerItem;
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
@@ -68,6 +70,8 @@ import 'package:resonchat/ui_features/chat/media_attachment.dart';
 import 'package:resonchat/ui_features/chat/media_viewer_page.dart';
 import 'package:resonchat/ui_features/chat/message_actions.dart';
 import 'package:resonchat/ui_features/chat/message_details.dart';
+import 'package:resonchat/ui_features/chat/message_selection.dart';
+import 'package:resonchat/ui_features/chat/message_sticker_actions.dart';
 import 'package:resonchat/ui_features/chat/photo_editor.dart';
 import 'package:resonchat/ui_features/chat/pinned_sheet.dart';
 import 'package:resonchat/ui_features/chat/quoted_transcript.dart';
@@ -138,6 +142,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   final _focus = FocusNode();
   var _stickersOpen = false;
   Stream<List<SavedSticker>>? _stickers;
+  Stream<List<StickerPackRecord>>? _stickerPacks;
 
   /// Avatar-tap @-mentions (Conversations `highlightInConference`).
   final _mentions = ConferenceMentionSession();
@@ -479,6 +484,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     _checkShare();
     unawaited(_loadOlderExhausted());
     unawaited(_restoreQuickReactions());
+    HardwareKeyboard.instance.addHandler(_onSelectionHardwareKey);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -498,6 +504,37 @@ class _ChatPageState extends ConsumerState<ChatPage>
     _currentThreadParent = '';
     _userSelectedThread = true;
     _lockThread = widget.selection.lockThread;
+  }
+
+  /// Desktop selection shortcuts also work when the action-mode header has
+  /// focus (no focused text field or descendant in this state).
+  bool _onSelectionHardwareKey(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        !_selectionMode ||
+        !mounted ||
+        !(ModalRoute.of(context)?.isCurrent ?? true)) {
+      return false;
+    }
+    final key = event.logicalKey;
+    final keyboard = HardwareKeyboard.instance;
+    if (key == LogicalKeyboardKey.escape) {
+      dismissActiveMessageMenu();
+      _clearSelection();
+      return true;
+    }
+    if ((keyboard.isControlPressed || keyboard.isMetaPressed) &&
+        key == LogicalKeyboardKey.keyC) {
+      dismissActiveMessageMenu();
+      unawaited(_copySelection());
+      return true;
+    }
+    if (key == LogicalKeyboardKey.delete ||
+        key == LogicalKeyboardKey.backspace) {
+      dismissActiveMessageMenu();
+      unawaited(_deleteSelection());
+      return true;
+    }
+    return false;
   }
 
   void _clearShadeForOpenChat() {
@@ -520,6 +557,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     }
     _draftReady = _restoreDraft(_vm);
     _stickers = _vm.watchStickers();
+    _stickerPacks = _vm.watchStickerPacks();
     _failureNoticeSub?.cancel();
     _noticeSub?.cancel();
     _failureNoticeSub = _vm.failureNotices.listen(_onFailureNotice);
@@ -653,6 +691,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onSelectionHardwareKey);
     WidgetsBinding.instance.removeObserver(this);
     _stopTyping();
     _failureNoticeSub?.cancel();
@@ -958,16 +997,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
     return saved.hashMatched ? l10n.stickerAlreadySaved : l10n.stickerSaved;
   }
 
-  bool _canSaveSticker(ChatMessage message) {
-    if (message.retracted) return false;
-    if (!mediaStore.existsSync(message.localPath)) return false;
-    final name = message.mediaName.isNotEmpty
-        ? message.mediaName
-        : message.localPath;
-    return isImageMime(message.mediaMime, name);
-  }
+  bool _canSaveSticker(ChatMessage message) =>
+      canSaveChatImageToStickers(message);
 
-  /// Copies an already-downloaded image into this account's stickers.
+  /// Copies a chat image into this account's stickers, downloading it first
+  /// when the user chose an image that was not cached yet.
   ///
   /// The send links stay empty. They are written only when this account
   /// sends the sticker.
@@ -975,24 +1009,17 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final l10n = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final bytes = await mediaStore.readBytes(message.localPath);
+      final saved = await saveChatImageToStickers(
+        chatKey: widget.chatJid,
+        message: message,
+      );
       if (!mounted) return;
-      if (bytes == null || bytes.isEmpty || !_canSaveSticker(message)) {
+      if (saved == null) {
         messenger.showSnackBar(
           SnackBar(content: Text(l10n.stickerSaveFailed(l10n.unknownReason))),
         );
         return;
       }
-      final mime = message.mediaMime.toLowerCase().startsWith('image/')
-          ? message.mediaMime
-          : (lookupMimeType(
-                  message.mediaName.isNotEmpty
-                      ? message.mediaName
-                      : message.localPath,
-                ) ??
-                'image/png');
-      final saved = await _vm.saveStickerImage(bytes, mime);
-      if (!mounted) return;
       messenger.showSnackBar(SnackBar(content: Text(_stickerSaveLabel(saved))));
     } catch (e) {
       if (!mounted) return;
@@ -1058,6 +1085,222 @@ class _ChatPageState extends ConsumerState<ChatPage>
     // The row is inserted before this returns; the provider listener animates
     // once it is laid out. Only a send that left no row must drop the flag.
     if (!result.queued && !result.sent) _followNewest = false;
+  }
+
+  String _stickerPackError(AppLocalizations l10n, StickerPackFailure failure) {
+    return switch (failure) {
+      StickerPackFailure.invalidUri => l10n.stickerPackInvalidLink,
+      StickerPackFailure.notConnected => l10n.stickerPackNotConnected,
+      StickerPackFailure.unsupported => l10n.stickerPackUnsupported,
+      StickerPackFailure.notFound => l10n.stickerPackNotFound,
+      StickerPackFailure.invalidPack => l10n.stickerPackInvalid,
+      StickerPackFailure.protectedPack => l10n.stickerPackProtected,
+      StickerPackFailure.emptyPack => l10n.stickerPackEmpty,
+      StickerPackFailure.uploadUnavailable => l10n.stickerPackUploadUnavailable,
+      StickerPackFailure.noSafeStickers => l10n.stickerPackNoStickers,
+      StickerPackFailure.publishFailed => l10n.stickerPackPublishFailed,
+      StickerPackFailure.network => l10n.stickerPackNetwork,
+    };
+  }
+
+  Future<void> _sendPackSticker(
+    StickerPackRecord record,
+    StickerItem item,
+  ) async {
+    if (_ui.sending) return;
+    _followNewest = true;
+    final result = await _vm.sendStickerPackItem(
+      record,
+      item,
+      threadId: _vm.isMatrix ? _currentThreadId : '',
+      confirm: sendConfirmation(context),
+      l10n: context.l10n,
+    );
+    if (!mounted) return;
+    if (result.uploadUnavailable) {
+      _followNewest = false;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.httpUploadUnavailable)),
+      );
+      return;
+    }
+    final error = result.error;
+    if (error != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.uploadFailed(error))));
+    } else if (result.failureReason != null) {
+      _showNotSent(result.failureReason!);
+    }
+    if (!result.queued && !result.sent) _followNewest = false;
+  }
+
+  Future<void> _importStickerPack({String? initialUri}) async {
+    final l10n = context.l10n;
+    final controller = TextEditingController(text: initialUri ?? '');
+    final uri = await showAdaptiveForm<String>(
+      context: context,
+      builder: (context) => AdaptiveDialog(
+        title: Text(l10n.stickerImportPackTitle),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          minLines: 1,
+          maxLines: 3,
+          decoration: InputDecoration(
+            hintText: l10n.stickerPackLinkHint,
+            prefixIcon: const Icon(Icons.link),
+            border: const OutlineInputBorder(),
+          ),
+          onSubmitted: (value) {
+            final text = value.trim();
+            if (text.isNotEmpty) Navigator.of(context).pop(text);
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(l10n.cancel),
+          ),
+          TextButton(
+            onPressed: () {
+              final text = controller.text.trim();
+              if (text.isNotEmpty) Navigator.of(context).pop(text);
+            },
+            child: Text(l10n.stickerPackImport),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (uri == null || uri.isEmpty || !mounted) return;
+    final result = await _vm.importStickerPack(uri);
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final failure = result.failure;
+    if (failure != null || result.record == null) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            failure == null
+                ? l10n.stickerPackNotFound
+                : _stickerPackError(l10n, failure),
+          ),
+        ),
+      );
+      return;
+    }
+    messenger.showSnackBar(SnackBar(content: Text(l10n.stickerPackImported)));
+  }
+
+  Future<void> _publishSavedStickerPack() async {
+    final l10n = context.l10n;
+    final nameController = TextEditingController();
+    final summaryController = TextEditingController();
+    final result = await showAdaptiveForm<({String name, String summary})>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AdaptiveDialog(
+          title: Text(l10n.stickerPackPublishTitle),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameController,
+                autofocus: true,
+                onChanged: (_) => setDialogState(() {}),
+                decoration: InputDecoration(
+                  labelText: l10n.stickerPackName,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: summaryController,
+                minLines: 1,
+                maxLines: 3,
+                decoration: InputDecoration(
+                  labelText: l10n.stickerPackSummary,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(l10n.cancel),
+            ),
+            TextButton(
+              onPressed: nameController.text.trim().isEmpty
+                  ? null
+                  : () => Navigator.of(context).pop((
+                      name: nameController.text.trim(),
+                      summary: summaryController.text.trim(),
+                    )),
+              child: Text(l10n.stickerPackPublish),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameController.dispose();
+    summaryController.dispose();
+    if (result == null || !mounted) return;
+    final publish = await _vm.publishSavedStickerPack(
+      name: result.name,
+      summary: result.summary,
+    );
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final failure = publish.failure;
+    if (failure != null) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(_stickerPackError(l10n, failure))),
+      );
+      return;
+    }
+    messenger.showSnackBar(SnackBar(content: Text(l10n.stickerPackPublished)));
+  }
+
+  Future<void> _removeStickerPack(StickerPackRecord record) async {
+    final l10n = context.l10n;
+    final name = record.pack.name.trim().isEmpty
+        ? l10n.stickerPackUnknownName
+        : record.pack.name.trim();
+    final ok = await showAdaptiveForm<bool>(
+      size: FormSize.confirmation,
+      context: context,
+      builder: (context) => AdaptiveDialog(
+        content: Text(l10n.stickerPackRemoveConfirm(name)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l10n.stickerPackRemove),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await _vm.removeStickerPack(record);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.stickerPackNetwork)));
+    }
+  }
+
+  Future<void> _shareStickerPack(StickerPackRecord record) async {
+    await Clipboard.setData(ClipboardData(text: record.uri));
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(context.l10n.stickerPackLinkCopied)));
   }
 
   Future<void> _showAttachMenu(BuildContext anchor) async {
@@ -1581,16 +1824,148 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (mounted && id != null) _jumpToReply(id);
   }
 
-  void _startReply(ChatMessage message, String body) {
+  String _replyBodyFor(ChatMessage message) {
+    final body = message.body.trim();
+    return body.isNotEmpty ? message.body : message.forwardBody;
+  }
+
+  String _replyAuthorFor(ChatMessage message) {
+    if (!message.incoming) return context.l10n.you;
+    if (_ui.isGroup) {
+      final member = _ui.room?.memberIdentity(message.sender);
+      return member?.name ?? occupantNick(message.sender) ?? message.sender;
+    }
+    return _peerJid;
+  }
+
+  void _applyReply(ChatMessage message, String body) {
     _adoptThreadForReply(message);
     setState(() {
       _replyingTo = (
         id: message.eventId,
         body: body,
-        author: message.incoming ? _peerJid : 'You',
+        author: _replyAuthorFor(message),
       );
+      _editingId = null;
+      _editingBody = '';
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
+  }
+
+  void _startReply(ChatMessage message, String body) {
+    final trimmed = body.trim();
+    _applyReply(message, trimmed.isNotEmpty ? trimmed : _replyBodyFor(message));
+  }
+
+  void _replyToMessage(ChatMessage message) {
+    _applyReply(message, _replyBodyFor(message));
+    _focusAndScrollTo(message);
+  }
+
+  void _clearReply() {
+    if (_replyingTo == null) return;
+    setState(() => _replyingTo = null);
+  }
+
+  /// Telegram Desktop: Up in an empty composer edits the last own message.
+  void _editLastMessage() {
+    if (_selectionMode || _editingId != null || _replyingTo != null) return;
+    final list =
+        ref.read(messagesProvider(widget.chatJid)).value ??
+        const <ChatMessage>[];
+    ChatMessage? target;
+    for (final m in _visibleMessages(list).reversed) {
+      if (m.incoming || m.retracted || m.security.decryptionFailed) continue;
+      final isFile = m.mediaUrl.isNotEmpty || m.localPath.isNotEmpty;
+      final addressable = _vm.isMatrix
+          ? m.eventId.startsWith(r'$')
+          : m.eventId.isNotEmpty;
+      if (!m.isPoll && !isFile && addressable && m.body.trim().isNotEmpty) {
+        target = m;
+        break;
+      }
+    }
+    if (target == null) return;
+    setState(() {
+      _editingId = target!.eventId;
+      _editingBody = target.body;
+      _replyingTo = null;
+    });
+  }
+
+  /// Telegram Desktop Ctrl+Up / Ctrl+Down: cycle the reply target through
+  /// the visible transcript (-1 older, +1 newer; past the newest clears).
+  void _cycleReply(int direction) {
+    if (_selectionMode || _editingId != null) return;
+    final list = _visibleMessages(
+      ref.read(messagesProvider(widget.chatJid)).value ?? const <ChatMessage>[],
+    );
+    if (list.isEmpty) return;
+    bool selectable(ChatMessage m) =>
+        !m.retracted &&
+        !m.security.decryptionFailed &&
+        (_vm.isMatrix ? m.eventId.startsWith(r'$') : m.eventId.isNotEmpty);
+    ChatMessage? firstFromEnd() {
+      for (final m in list.reversed) {
+        if (selectable(m)) return m;
+      }
+      return null;
+    }
+
+    final current = _replyingTo?.id;
+    if (current == null || current.isEmpty) {
+      if (direction > 0) return;
+      final target = firstFromEnd();
+      if (target != null) _replyToMessage(target);
+      return;
+    }
+    final index = list.indexWhere((m) => m.eventId == current);
+    if (index < 0) {
+      if (direction > 0) {
+        _clearReply();
+      } else {
+        final target = firstFromEnd();
+        if (target != null) _replyToMessage(target);
+      }
+      return;
+    }
+    if (direction > 0) {
+      if (index >= list.length - 1) {
+        _clearReply();
+        return;
+      }
+      for (var i = index + 1; i < list.length; i++) {
+        if (selectable(list[i])) {
+          _replyToMessage(list[i]);
+          return;
+        }
+      }
+      _clearReply();
+      return;
+    }
+    for (var i = index - 1; i >= 0; i--) {
+      if (selectable(list[i])) {
+        _replyToMessage(list[i]);
+        return;
+      }
+    }
+  }
+
+  /// Escape exits selection, reply, edit or the sticker panel, in that order.
+  void _onComposerEscape() {
+    if (!mounted) return;
+    if (_selectionMode) {
+      _clearSelection();
+    } else if (_editingId != null) {
+      setState(() {
+        _editingId = null;
+        _editingBody = '';
+      });
+    } else if (_replyingTo != null) {
+      _clearReply();
+    } else if (_stickersOpen) {
+      setState(() => _stickersOpen = false);
+    }
   }
 
   Future<void> _openChatProfile() => openConversationProfile(
@@ -1655,6 +2030,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
       retracted: message.retracted,
       hasMedia: isFileMessage,
     );
+    final stickerPackUri =
+        StickerMessageMeta.parse(message.mediaName)?.packUri.trim() ?? '';
     final actions = MessageActions.for_(
       mine: !message.incoming,
       moderate:
@@ -1677,6 +2054,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
       pinned: pinned,
       canSaveFile: isFileMessage && mediaStore.existsSync(message.localPath),
       canSaveSticker: _canSaveSticker(message),
+      canAddStickerPack:
+          !_vm.isMatrix && !message.retracted && stickerPackUri.isNotEmpty,
       canCopySelection: !isFileMessage && body.trim().isNotEmpty && decrypted,
       canTranslate: offerTranslate,
       canOnlyThisThread:
@@ -1696,7 +2075,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final picked = await showMessageMenu(
       context,
       actions: actions,
-      trackIsPlaintext: message.security.plaintext,
       anchor: anchor,
       quickReactions: _quickReactions,
     );
@@ -1728,24 +2106,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       case MessageAction.details:
         await showMessageDetails(context, widget.chatJid, message);
       case MessageAction.reply:
-        _adoptThreadForReply(message);
-        setState(() {
-          _replyingTo = (
-            id: message.eventId,
-            body: body,
-            author: message.incoming
-                ? (_ui.isGroup
-                      ? _ui.room?.memberIdentity(message.sender)?.name ??
-                            message.sender
-                      : _peerJid)
-                : context.l10n.you,
-          );
-        });
-        // The keyboard is what the user wants next; opening the composer
-        // without it leaves them typing at nothing.
-        WidgetsBinding.instance.addPostFrameCallback(
-          (_) => _focus.requestFocus(),
-        );
+        _startReply(message, body);
       case MessageAction.onlyThisThread:
         _lockToThread(
           message.threadId.isEmpty ? message.eventId : message.threadId,
@@ -1764,6 +2125,15 @@ class _ChatPageState extends ConsumerState<ChatPage>
         unawaited(_translateMessage(message, body));
       case MessageAction.select:
         _toggleSelected(message);
+      case MessageAction.selectUpTo:
+        _selectUpTo(message);
+      case MessageAction.copySelected:
+      case MessageAction.forwardSelected:
+      case MessageAction.retractSelected:
+      case MessageAction.pinSelected:
+      case MessageAction.unpinSelected:
+      case MessageAction.clearSelection:
+        break;
       case MessageAction.report:
         await reportMatrixEvent(context, _vm.matrix!, message);
       case MessageAction.forward:
@@ -1776,6 +2146,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
         await saveMessageFile(context, message);
       case MessageAction.saveSticker:
         await _saveMessageSticker(message);
+      case MessageAction.addStickerPack:
+        if (stickerPackUri.isNotEmpty) {
+          await _importStickerPack(initialUri: stickerPackUri);
+        }
       case MessageAction.pin:
         await _vm.togglePinned(message.eventId);
         if (mounted) setState(() {});
@@ -1783,6 +2157,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
         setState(() {
           _editingId = message.eventId;
           _editingBody = body;
+          _replyingTo = null;
         });
       case MessageAction.retract:
         if (!await _confirmRetract()) return;
@@ -1933,6 +2308,157 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   void _clearSelection() => setState(_selection.clear);
 
+  bool _isSelectableMessage(ChatMessage message) =>
+      isSelectableMessage(message);
+
+  /// Telegram Desktop "Select up to this message": from the nearest selected
+  /// row to [target], select every selectable message between them. Returns
+  /// empty when the action is unavailable (missing row, limit exceeded).
+  List<ChatMessage> _selectionUpTo(ChatMessage target) {
+    final list = _visibleMessages(
+      ref.read(messagesProvider(widget.chatJid)).value ?? const <ChatMessage>[],
+    );
+    return selectRangeUpTo(
+      list,
+      selected: _selection.toSet(),
+      targetId: target.eventId,
+      limit: _maxSelection,
+    );
+  }
+
+  void _selectUpTo(ChatMessage target) {
+    final extra = _selectionUpTo(target);
+    if (extra.isEmpty) return;
+    setState(() {
+      if (_selection.isEmpty) {
+        _replyingTo = null;
+        _editingId = null;
+        _editingBody = '';
+      }
+      for (final message in extra) {
+        if (!_selection.contains(message.eventId)) {
+          _selection.add(message.eventId);
+        }
+      }
+    });
+  }
+
+  /// Right-click in selection mode matches Telegram Desktop: a selected row
+  /// opens the bulk selection menu, while an unselected row offers Select and
+  /// Select up to this message. Outside selection mode it is the normal menu.
+  Future<void> _showMessageSecondaryMenu(
+    ChatMessage message,
+    String body,
+    Rect anchor,
+  ) async {
+    if (!mounted) return;
+    if (!_selectionMode) {
+      await _showMessageMenu(message, body, anchor);
+      return;
+    }
+    if (message.eventId.isNotEmpty && _selection.contains(message.eventId)) {
+      await _showSelectionMenu(anchor, target: message);
+      return;
+    }
+    if (!_isSelectableMessage(message)) return;
+    final canSelectUpTo = _selectionUpTo(message).isNotEmpty;
+    final picked = await showMessageMenu(
+      context,
+      actions: MessageActions.forSelectionTarget(canSelectUpTo: canSelectUpTo),
+      anchor: anchor,
+    );
+    if (!mounted || picked is! MessageMenuAction) return;
+    switch (picked.action) {
+      case MessageAction.select:
+        _toggleSelected(message);
+      case MessageAction.selectUpTo:
+        _selectUpTo(message);
+      default:
+        break;
+    }
+  }
+
+  /// Telegram Desktop over-selection context menu: bulk actions on the whole
+  /// picked set plus Clear selection. [target] is the selected row that was
+  /// right-clicked, so Reply still addresses that specific message.
+  Future<void> _showSelectionMenu(Rect anchor, {ChatMessage? target}) async {
+    if (!mounted || _selection.isEmpty) return;
+    final ids = List<String>.from(_selection);
+    final selected = _selectedMessages(ids);
+    final matrix = _vm.matrix;
+    final canCopy = _transcriptItemsForIds(ids).isNotEmpty;
+    final canForward =
+        selected.length == ids.length &&
+        selected.isNotEmpty &&
+        selected.every(
+          (m) =>
+              !m.retracted &&
+              !m.security.decryptionFailed &&
+              (m.body.trim().isNotEmpty ||
+                  (matrix != null && m.mediaUrl.isNotEmpty)),
+        );
+    final canRetract = selected.any(
+      (m) => !m.incoming && !m.retracted && m.eventId.isNotEmpty,
+    );
+    final pinnedIds =
+        ref.read(pinnedIdsProvider(widget.chatJid)).value ?? const <String>[];
+    final canPin = ids.any((id) => !pinnedIds.contains(id));
+    final canUnpin = ids.any(pinnedIds.contains);
+    final canReply =
+        target != null &&
+        !target.retracted &&
+        !target.security.decryptionFailed &&
+        target.eventId.isNotEmpty;
+    final picked = await showMessageMenu(
+      context,
+      actions: MessageActions.forSelection(
+        canReply: canReply,
+        canCopy: canCopy,
+        canForward: canForward,
+        canRetract: canRetract,
+        canPin: canPin,
+        canUnpin: canUnpin,
+      ),
+      anchor: anchor,
+    );
+    if (!mounted || picked is! MessageMenuAction) return;
+    switch (picked.action) {
+      case MessageAction.reply:
+        if (target != null) _startReply(target, _replyBodyFor(target));
+      case MessageAction.copySelected:
+        await _copySelection();
+      case MessageAction.forwardSelected:
+        await _forwardSelection(context, globalAnchor: anchor);
+      case MessageAction.pinSelected:
+        await _setSelectionPinned(true);
+      case MessageAction.unpinSelected:
+        await _setSelectionPinned(false);
+      case MessageAction.retractSelected:
+        await _deleteSelection();
+      case MessageAction.clearSelection:
+        _clearSelection();
+      default:
+        break;
+    }
+  }
+
+  Future<void> _setSelectionPinned(bool pinned) async {
+    final ids = List<String>.from(_selection);
+    if (ids.isEmpty) return;
+    final pinnedIds =
+        ref.read(pinnedIdsProvider(widget.chatJid)).value ?? const <String>[];
+    for (final id in ids) {
+      if (pinned && !pinnedIds.contains(id)) {
+        await _vm.togglePinned(id);
+      } else if (!pinned && pinnedIds.contains(id)) {
+        await _vm.unpin(id);
+      }
+    }
+    if (!mounted) return;
+    setState(() {});
+    _clearSelection();
+  }
+
   /// Copy selected messages as a quoted transcript.
   Future<void> _copySelection() async {
     if (_selection.isEmpty) return;
@@ -1951,7 +2477,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
     _clearSelection();
   }
 
-  Future<void> _forwardSelection(BuildContext anchor) async {
+  Future<void> _forwardSelection(
+    BuildContext anchor, {
+    Rect? globalAnchor,
+  }) async {
     if (!mounted || _selection.isEmpty) return;
     final matrix = _vm.matrix;
     final selected = _selectedMessages(_selection.toList());
@@ -1973,7 +2502,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final canMerge =
         messages.length > 1 &&
         (matrix == null || messages.every((m) => m.mediaUrl.isEmpty));
-    final merge = canMerge ? await _pickForwardMode(anchor) : false;
+    final merge = canMerge
+        ? await _pickForwardMode(anchor, globalAnchor: globalAnchor)
+        : false;
     if (!mounted || merge == null) return;
     final transcript = merge
         ? formatQuotedTranscript(messages.map(_transcriptItemFor).toList())
@@ -1995,10 +2526,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
   }
 
   /// `true` = merge, `false` = separate, `null` = cancelled.
-  Future<bool?> _pickForwardMode(BuildContext anchor) {
+  Future<bool?> _pickForwardMode(BuildContext anchor, {Rect? globalAnchor}) {
     final l10n = context.l10n;
     return pickOption(
       anchor,
+      globalAnchor: globalAnchor,
       title: l10n.forward,
       options: const [true, false],
       leading: (merge) =>
@@ -2824,6 +3356,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                       onRetryDecrypt: () => _loadHistory(),
                                       onReact: _toggleReaction,
                                       onMenu: _showMessageMenu,
+                                      onSecondaryMenu:
+                                          _showMessageSecondaryMenu,
                                       onToggleSelected: _toggleSelected,
                                       selectingMessageId: _selectingMessageId,
                                       onTextSelectionChanged: (slice) {
@@ -3065,6 +3599,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                               : _editingId != null
                               ? EditComposer(
                                   key: const ValueKey('edit-composer'),
+                                  desktop: desktop,
                                   initialText: _editingBody,
                                   onSubmit: _submitCorrection,
                                   onCancel: () => setState(() {
@@ -3096,6 +3631,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                   onStickers: _toggleStickers,
                                   stickersOpen: _stickersOpen,
                                   attachEnabled: attachEnabled,
+                                  onEditLast: _editLastMessage,
+                                  onReplyCycle: _cycleReply,
+                                  onEscape: _onComposerEscape,
                                 ),
                         ),
                         MotionCollapse(
@@ -3107,12 +3645,24 @@ class _ChatPageState extends ConsumerState<ChatPage>
                             height: stickerHeight,
                             child: StickerPanel(
                               stickers: _stickers ?? const Stream.empty(),
+                              packs: _stickerPacks,
                               onInsert: _insertStickerText,
                               onSend: (sticker) =>
                                   unawaited(_sendSticker(sticker)),
                               onAdd: () => unawaited(_addStickerFromFile()),
                               onDelete: (sticker) =>
                                   unawaited(_vm.deleteSticker(sticker.id)),
+                              onLoadPackItem: _vm.stickerPackItemBytes,
+                              onSendPackItem: (record, item) =>
+                                  unawaited(_sendPackSticker(record, item)),
+                              onImportPack: () =>
+                                  unawaited(_importStickerPack()),
+                              onPublishSaved: () =>
+                                  unawaited(_publishSavedStickerPack()),
+                              onRemovePack: (record) =>
+                                  unawaited(_removeStickerPack(record)),
+                              onSharePack: (record) =>
+                                  unawaited(_shareStickerPack(record)),
                             ),
                           ),
                         ),
@@ -3150,6 +3700,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
     return DesktopChatFrame(
       onSearch: _openInChatSearch,
       onFocusInput: _focus.requestFocus,
+      onEscape: _selectionMode ? _clearSelection : null,
+      onCopy: _selectionMode ? () => unawaited(_copySelection()) : null,
+      onDelete: _selectionMode ? () => unawaited(_deleteSelection()) : null,
       child: DesktopChatColumns(
         chat: _chatRef,
         conversation: conversation,
