@@ -126,37 +126,42 @@ class DesktopShell extends ConsumerWidget {
         ),
       ),
     );
-    return CallbackShortcuts(
-      bindings: blocked
-          ? const {}
-          : {
-              shortcut(LogicalKeyboardKey.digit1): () => select(0),
-              shortcut(LogicalKeyboardKey.digit2): () => select(1),
-              if (spaces) shortcut(LogicalKeyboardKey.digit3): () => select(2),
-              shortcut(LogicalKeyboardKey.keyK): () => actions()?.openSearch(),
-              shortcut(LogicalKeyboardKey.comma): () =>
-                  actions()?.openSettings(),
-            },
-      child: Row(
-        children: [
-          IgnorePointer(
-            ignoring: blocked,
-            child: ExcludeFocus(excluding: blocked, child: rail),
-          ),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) => SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                primary: false,
-                child: SizedBox(
-                  width: constraints.maxWidth.clamp(720.0, double.infinity),
-                  height: constraints.maxHeight,
-                  child: child,
+    return ColoredBox(
+      color: colors.surface,
+      child: CallbackShortcuts(
+        bindings: blocked
+            ? const {}
+            : {
+                shortcut(LogicalKeyboardKey.digit1): () => select(0),
+                shortcut(LogicalKeyboardKey.digit2): () => select(1),
+                if (spaces)
+                  shortcut(LogicalKeyboardKey.digit3): () => select(2),
+                shortcut(LogicalKeyboardKey.keyK): () =>
+                    actions()?.openSearch(),
+                shortcut(LogicalKeyboardKey.comma): () =>
+                    actions()?.openSettings(),
+              },
+        child: Row(
+          children: [
+            IgnorePointer(
+              ignoring: blocked,
+              child: ExcludeFocus(excluding: blocked, child: rail),
+            ),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  primary: false,
+                  child: SizedBox(
+                    width: constraints.maxWidth.clamp(720.0, double.infinity),
+                    height: constraints.maxHeight,
+                    child: child,
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

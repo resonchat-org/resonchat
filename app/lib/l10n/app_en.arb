@@ -1196,6 +1196,39 @@
       "label": { "type": "String" }
     }
   },
+  "trustOmemo2Fingerprints": "Trust PQ OMEMO2 Fingerprints",
+  "trustLegacyOmemoFingerprints": "Trust legacy OMEMO Fingerprints",
+  "trustKeysErrorTitle": "Something went wrong",
+  "trustKeysErrorDeviceList": "Could not fetch device list",
+  "trustKeysErrorBundle": "Could not fetch encryption keys",
+  "trustKeysErrorGeneral": "{app} is unable to send encrypted messages to {contact}. This may be due to your contact using an outdated server or client that can not handle OMEMO.",
+  "@trustKeysErrorGeneral": {
+    "placeholders": {
+      "app": { "type": "String" },
+      "contact": { "type": "String" }
+    }
+  },
+  "trustKeysErrorPresence": "There are no usable keys available for this contact.\nMake sure you both have presence subscription.",
+  "trustKeysErrorServer": "There are no usable keys available for this contact.\nCould not fetch new keys from the server. Maybe there is something wrong with your contact’s server?",
+  "trustKeysErrorMutualHint": "Hint: In some cases this can be fixed by adding each other your contact lists.",
+  "disableEncryption": "Disable encryption",
+  "disableEncryptionMessage": "Are you sure you want to disable OMEMO encryption for this chat?\nThis will allow your server administrator to read your messages, but it might be the only way to communicate with people using outdated clients.",
+  "disableNow": "Disable now",
+  "done": "Done",
+  "fetchingKeys": "Fetching keys…",
+  "noKeysJustConfirm": "You have already trusted this person's fingerprint. By selecting “Done” you are just confirming that {name} is part of this group chat.",
+  "@noKeysJustConfirm": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "sendWithoutThisParticipant": "Send encrypted anyway — this participant will not be able to read your messages until they publish usable encryption keys",
+  "thisDeviceIsNoLongerInUse": "This device is no longer in use",
+  "thisDeviceHasBeenVerified": "This device has been verified",
+  "longPressToDistrust": "Long press to distrust it.",
+  "distrustOmemoKey": "Distrust device",
+  "distrustOmemoKeyText": "Are you sure you want to remove the verification of this device?\nThis device and messages from it will be marked as “Untrusted”.",
+  "omemoKeyNoLongerPresent": "This key is no longer stored on this device, so there is nothing left to distrust.",
   "notDelivered": "Not delivered: {reason}",
   "@notDelivered": {
     "placeholders": {

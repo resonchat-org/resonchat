@@ -360,16 +360,16 @@ class AppThemeTokens {
     final tint = dark ? scheme.primary : scheme.primaryContainer;
     Color wash(double alpha) =>
         Color.alphaBlend(tint.withValues(alpha: alpha), scheme.surface);
-    final surface = wash(dark ? 0.10 : 0.24);
+    final surface = wash(dark ? 0.12 : 0.28);
     return scheme.copyWith(
       surface: surface,
-      surfaceDim: wash(dark ? 0.04 : 0.40),
-      surfaceBright: wash(dark ? 0.32 : 0.14),
-      surfaceContainerLowest: wash(dark ? 0.06 : 0.12),
-      surfaceContainerLow: wash(dark ? 0.14 : 0.34),
-      surfaceContainer: wash(dark ? 0.18 : 0.46),
-      surfaceContainerHigh: wash(dark ? 0.23 : 0.58),
-      surfaceContainerHighest: wash(dark ? 0.28 : 0.70),
+      surfaceDim: wash(dark ? 0.04 : 0.42),
+      surfaceBright: wash(dark ? 0.32 : 0.04),
+      surfaceContainerLowest: wash(dark ? 0.06 : 0.08),
+      surfaceContainerLow: wash(dark ? 0.16 : 0.36),
+      surfaceContainer: wash(dark ? 0.20 : 0.48),
+      surfaceContainerHigh: wash(dark ? 0.25 : 0.60),
+      surfaceContainerHighest: wash(dark ? 0.30 : 0.72),
       surfaceTint: scheme.primary,
     );
   }
