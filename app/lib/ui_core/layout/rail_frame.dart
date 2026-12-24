@@ -35,7 +35,7 @@ class RailFrame extends StatelessWidget {
     // Outer tonal shell + rounded content panel: the cutout around the
     // panel's left corners forms the inverse concave arc at the rail joint.
     return Material(
-      color: scheme.primaryContainer,
+      color: scheme.surfaceContainerHighest,
       child: Row(
         children: [
           IgnorePointer(
@@ -91,19 +91,19 @@ class _WorkspaceRail extends ConsumerWidget {
       onDestinationSelected: onSelect,
       labelType: NavigationRailLabelType.all,
       backgroundColor: Colors.transparent,
-      indicatorColor: scheme.surfaceBright,
+      indicatorColor: scheme.surface,
       indicatorShape: const StadiumBorder(),
       selectedIconTheme: IconThemeData(color: scheme.primary, size: 24),
       unselectedIconTheme: IconThemeData(
-        color: scheme.onPrimaryContainer.withValues(alpha: 0.86),
+        color: scheme.onSurfaceVariant,
         size: 24,
       ),
       selectedLabelTextStyle: theme.textTheme.labelMedium?.copyWith(
-        color: scheme.onPrimaryContainer,
+        color: scheme.onSurface,
         fontWeight: FontWeight.w600,
       ),
       unselectedLabelTextStyle: theme.textTheme.labelMedium?.copyWith(
-        color: scheme.onPrimaryContainer.withValues(alpha: 0.86),
+        color: scheme.onSurfaceVariant,
       ),
       scrollable: true,
       trailingAtBottom: true,
@@ -114,7 +114,7 @@ class _WorkspaceRail extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             PendingRequestsButton(
-              color: scheme.onPrimaryContainer.withValues(alpha: 0.86),
+              color: scheme.onSurfaceVariant,
               onPressed: () {
                 final nav = navigatorKey.currentState;
                 if (nav != null) AppNavigator(nav).openPendingRequests();
@@ -124,7 +124,7 @@ class _WorkspaceRail extends ConsumerWidget {
               message: l10n.settings,
               child: IconButton(
                 icon: const Icon(Icons.settings_outlined),
-                color: scheme.onPrimaryContainer.withValues(alpha: 0.86),
+                color: scheme.onSurfaceVariant,
                 onPressed: () {
                   final nav = navigatorKey.currentState;
                   if (nav != null) AppNavigator(nav).openSettings();

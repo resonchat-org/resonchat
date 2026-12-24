@@ -66,10 +66,10 @@ class DesktopShell extends ConsumerWidget {
       child: IconButton(
         isSelected: selected == index,
         style: IconButton.styleFrom(
-          backgroundColor: selected == index ? colors.surfaceBright : null,
+          backgroundColor: selected == index ? colors.surface : null,
           foregroundColor: selected == index
               ? colors.primary
-              : colors.onPrimaryContainer.withValues(alpha: 0.86),
+              : colors.onSurfaceVariant,
           shape: const StadiumBorder(),
         ),
         icon: CountBadge(count: count, child: Icon(icon, size: 21)),
@@ -109,15 +109,13 @@ class DesktopShell extends ConsumerWidget {
                 Column(
                   children: [
                     PendingRequestsButton(
-                      color: colors.onPrimaryContainer.withValues(alpha: 0.86),
+                      color: colors.onSurfaceVariant,
                       onPressed: () => actions()?.openPendingRequests(),
                     ),
                     RailTooltip(
                       message: l.settings,
                       child: IconButton(
-                        color: colors.onPrimaryContainer.withValues(
-                          alpha: 0.86,
-                        ),
+                        color: colors.onSurfaceVariant,
                         onPressed: () => actions()?.openSettings(),
                         icon: const Icon(Icons.settings_outlined),
                       ),
@@ -132,7 +130,7 @@ class DesktopShell extends ConsumerWidget {
       ),
     );
     return Material(
-      color: colors.primaryContainer,
+      color: colors.surfaceContainerHighest,
       child: CallbackShortcuts(
         bindings: blocked
             ? const {}

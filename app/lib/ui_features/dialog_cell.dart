@@ -66,7 +66,7 @@ class _DialogCellState extends State<DialogCell> {
     final scheme = theme.colorScheme;
     final subtitle = widget.subtitle;
     final background = widget.selected
-        ? scheme.surfaceContainerHighest
+        ? scheme.primaryContainer
         : _hovered
         ? scheme.onSurface.withValues(alpha: 0.06)
         : Colors.transparent;
@@ -99,7 +99,9 @@ class _DialogCellState extends State<DialogCell> {
                             (theme.textTheme.titleMedium ?? const TextStyle())
                                 .copyWith(
                                   fontWeight: widget.titleWeight,
-                                  color: scheme.onSurface,
+                                  color: widget.selected
+                                      ? scheme.onPrimaryContainer
+                                      : scheme.onSurface,
                                 ),
                         child: Text(
                           widget.title,

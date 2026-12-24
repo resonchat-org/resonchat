@@ -154,7 +154,10 @@ void main() {
         matching: find.byType(Material),
       ),
     );
-    expect(materials.any((m) => m.color == scheme.primaryContainer), isTrue);
+    expect(
+      materials.any((m) => m.color == scheme.surfaceContainerHighest),
+      isTrue,
+    );
     expect(
       materials.any(
         (m) => m.borderRadius == BorderRadius.circular(AppDimens.cardRadius),
