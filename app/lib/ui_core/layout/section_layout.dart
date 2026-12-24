@@ -72,61 +72,76 @@ class _SectionLayoutState extends State<SectionLayout> {
     final sections = widget.sections;
     final selected = _selected < sections.length ? _selected : 0;
     final colors = Theme.of(context).colorScheme;
-    return ListTileTheme.merge(
-      visualDensity: const VisualDensity(vertical: -3),
-      minVerticalPadding: 4,
-      horizontalTitleGap: 10,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final compact = constraints.maxWidth < 560;
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Material(
-                color: colors.surfaceContainerLow,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 560;
+        final sidebarWidth = (constraints.maxWidth * .27).clamp(136.0, 232.0);
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Material(
+                color: colors.surfaceBright,
+                borderRadius: const BorderRadius.all(Radius.circular(24)),
+                clipBehavior: Clip.antiAlias,
                 child: SizedBox(
-                  width: (constraints.maxWidth * .27).clamp(128.0, 220.0),
+                  width: sidebarWidth,
                   child: ListView(
                     primary: false,
-                    padding: const EdgeInsets.fromLTRB(6, 6, 6, 12),
+                    padding: const EdgeInsets.fromLTRB(10, 10, 10, 16),
                     children: [
                       for (final (index, section) in sections.indexed)
-                        ListTile(
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 10,
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                            ),
+                            minTileHeight: 48,
+                            selected: index == selected,
+                            selectedColor: colors.onSecondaryContainer,
+                            selectedTileColor: colors.secondaryContainer,
+                            textColor: colors.onSurface,
+                            iconColor: colors.onSurfaceVariant,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            leading: compact
+                                ? null
+                                : Icon(section.icon, size: 20),
+                            title: Text(
+                              section.title,
+                              style: TextStyle(
+                                fontWeight: index == selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                            onTap: () => setState(() => _selected = index),
                           ),
-                          minLeadingWidth: 20,
-                          minTileHeight: 40,
-                          selected: index == selected,
-                          selectedColor: colors.onSecondaryContainer,
-                          selectedTileColor: colors.secondaryContainer,
-                          leading: compact
-                              ? null
-                              : Icon(section.icon, size: 20),
-                          title: Text(section.title),
-                          onTap: () => setState(() => _selected = index),
                         ),
                     ],
                   ),
                 ),
               ),
-              Expanded(
-                child: Material(
-                  color: colors.surface,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      for (final (index, section) in sections.indexed)
-                        if (index == selected || section.keepAlive)
-                          _pane(index, section, index == selected),
-                    ],
-                  ),
+            ),
+            Expanded(
+              child: Material(
+                color: colors.surface,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    for (final (index, section) in sections.indexed)
+                      if (index == selected || section.keepAlive)
+                        _pane(index, section, index == selected),
+                  ],
                 ),
               ),
-            ],
-          );
-        },
-      ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

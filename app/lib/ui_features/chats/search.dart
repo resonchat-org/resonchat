@@ -20,7 +20,6 @@ import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/persistence/recent_searches.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/chats/history_calendar.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
@@ -75,13 +74,16 @@ class SearchResults extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tg = context.appColors;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final l10n = context.l10n;
     if (hits.isEmpty) {
       return Center(
         child: Text(
           running ? l10n.searching : l10n.noMessagesFound,
-          style: TextStyle(color: tg.textSecondary),
+          style: theme.textTheme.bodyLarge?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
         ),
       );
     }
@@ -91,25 +93,26 @@ class SearchResults extends StatelessWidget {
         final hit = hits[i];
         return ListTile(
           leading: CircleAvatar(
-            backgroundColor: tg.accent.withValues(alpha: 0.18),
+            backgroundColor: scheme.secondaryContainer,
+            foregroundColor: scheme.onSecondaryContainer,
             child: Text(
               hit.chatTitle.isEmpty
                   ? '?'
                   : hit.chatTitle.characters.first.toUpperCase(),
-              style: TextStyle(color: tg.accent),
             ),
           ),
           title: Text(
             hit.body,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: AppDimens.chatSubtitleFontSize),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: scheme.onSurface,
+            ),
           ),
           subtitle: Text(
             '${hit.chatTitle} · ${_clock(hit.time)}',
-            style: TextStyle(
-              fontSize: AppDimens.timeFontSize,
-              color: tg.textSecondary,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: scheme.onSurfaceVariant,
             ),
           ),
           onTap: () => onOpen(hit),
@@ -234,7 +237,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
-    final tg = context.appColors;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final l10n = context.l10n;
     final inWindow = DesktopWindows.isTaskRoot(context);
     final chatKey = _chatKey;
@@ -394,9 +398,15 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               loading: () =>
                   SearchResults(hits: const [], running: true, onOpen: (_) {}),
               error: (e, _) => Center(
-                child: Text(
-                  l10n.searchFailed('$e'),
-                  style: TextStyle(color: tg.danger),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    l10n.searchFailed('$e'),
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      color: scheme.error,
+                    ),
+                  ),
                 ),
               ),
             ),

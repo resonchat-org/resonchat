@@ -85,6 +85,11 @@ Rules:
   text, 3:1 for large text and essential icons) in both themes.
 - Avoid pure white or pure black surfaces in dark/light themes unless the
   scheme explicitly provides them; let Material tonal palettes define the step.
+- Surfaces carry a visible Monet tint from the active scheme rather than a flat
+  neutral gray. Seed-derived themes use a vibrant Material scheme plus tinted
+  `surface` / `surfaceContainer*` roles; dynamic Material You schemes receive
+  the same visible tint so desktop and Android feel related. When adding a new
+  surface role, keep the tonal step visible in both light and dark modes.
 
 ## Typography
 
@@ -168,6 +173,11 @@ Material 3 Expressive spring physics:
   Use `MediaQuery` aspect readers (`paddingOf`, `viewInsetsOf`,
   `disableAnimationsOf`) rather than subscribing an entire screen to every
   media change.
+- Keep desktop chrome compact. Linux uses the Flutter-drawn Material title bar
+  (`app/lib/ui_core/windows/desktop_title_bar.dart`, 38 dp) instead of a native
+  GTK header bar, with dragging, double-click maximize and semantic window
+  controls. App bars default to 52 dp and in-app task dialog title bars to
+  40 dp; do not restore oversized platform or per-page chrome.
 
 ## Performance and verification
 

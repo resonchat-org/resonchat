@@ -34,7 +34,6 @@ import 'package:resonchat/ui_core/layout/section_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/accent_theme.dart';
 import 'package:resonchat/ui_core/theme/text_scale.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_features/archive/archive_page.dart';
 import 'package:resonchat/ui_features/calls/call_settings.dart';
@@ -332,7 +331,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final tg = context.appColors;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final l10n = context.l10n;
     final deletion = ref.watch(settingsViewModelProvider);
     final hasXmpp = ref.watch(
@@ -428,7 +428,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     return ListTile(
                       leading: Icon(
                         Icons.lock_outline,
-                        color: current == Track.none ? tg.danger : null,
+                        color: current == Track.none ? scheme.error : null,
                       ),
                       title: Text(l10n.defaultEncryption),
                       subtitle: Text(current.localizedShortLabel(l10n)),
@@ -460,7 +460,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     _mapSettings.tileTemplate,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12),
+                    style: theme.textTheme.bodySmall,
                   ),
                   onTap: () => unawaited(_editMapTileServer(context)),
                 ),
@@ -521,7 +521,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   title: Text(l10n.quietHoursStart),
                   trailing: Text(
                     _formatMinutes(_quietHours.startMinutes),
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   onTap: () => unawaited(_pickQuietTime(start: true)),
                 ),
@@ -530,7 +532,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   title: Text(l10n.quietHoursEnd),
                   trailing: Text(
                     _formatMinutes(_quietHours.endMinutes),
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   onTap: () => unawaited(_pickQuietTime(start: false)),
                 ),
@@ -627,7 +631,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ListTile(
                   leading: Icon(
                     Icons.vpn_key_outlined,
-                    color: appNetwork.config.enabled ? tg.accent : null,
+                    color: appNetwork.config.enabled ? scheme.primary : null,
                   ),
                   title: Text(l10n.socks5Proxy),
                   subtitle: Text(
@@ -701,7 +705,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   padding: const EdgeInsets.all(16),
                   child: Text(
                     l10n.aboutBody,
-                    style: const TextStyle(fontSize: 13, height: 1.5),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      height: 1.5,
+                    ),
                   ),
                 ),
               ),
@@ -854,14 +861,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     SettingsViewModel vm,
   ) async {
     final l10n = context.l10n;
-    final tg = context.appColors;
+    final scheme = Theme.of(context).colorScheme;
     final chosen = await pickOption<Track>(
       context,
       title: l10n.defaultEncryption,
       current: current,
       options: Track.values,
-      leading: (track) =>
-          Icon(track.icon, color: track == Track.none ? tg.danger : tg.accent),
+      leading: (track) => Icon(
+        track.icon,
+        color: track == Track.none ? scheme.error : scheme.primary,
+      ),
       label: (track) => track.localizedShortLabel(l10n),
       subtitle: (track) => track.localizedDescription(l10n),
     );
@@ -1039,8 +1048,11 @@ class _TextSizeSetting extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
-              const ExcludeSemantics(
-                child: Text('A', style: TextStyle(fontSize: 12)),
+              ExcludeSemantics(
+                child: Text(
+                  'A',
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
               ),
               Expanded(
                 child: Semantics(
@@ -1054,8 +1066,8 @@ class _TextSizeSetting extends ConsumerWidget {
                   ),
                 ),
               ),
-              const ExcludeSemantics(
-                child: Text('A', style: TextStyle(fontSize: 22)),
+              ExcludeSemantics(
+                child: Text('A', style: Theme.of(context).textTheme.titleLarge),
               ),
             ],
           ),
@@ -1095,22 +1107,15 @@ class _DynamicAccentDot extends StatelessWidget {
         alignment: Alignment.center,
         children: [
           Container(
-            width: 22,
-            height: 22,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  color,
-                  Color.lerp(color, Colors.white, 0.35)!,
-                  Color.lerp(color, Colors.black, 0.25)!,
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              shape: BoxShape.circle,
-            ),
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
-          const Icon(Icons.auto_awesome, size: 12, color: Colors.white),
+          Icon(
+            Icons.auto_awesome,
+            size: 12,
+            color: Theme.of(context).colorScheme.onPrimary,
+          ),
         ],
       ),
     );

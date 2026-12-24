@@ -56,7 +56,6 @@ class XmppContactProfilePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tg = context.appColors;
     final l10n = context.l10n;
     final resolved = resolveChatKey(chatJid);
     final peer = resolved.jid;
@@ -105,6 +104,8 @@ class XmppContactProfilePage extends ConsumerWidget {
     );
 
     final desktop = DesktopWindows.isTaskRoot(context);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return ProfileScaffold(
       title: shown,
       sections: [
@@ -115,26 +116,14 @@ class XmppContactProfilePage extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
               child: Column(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: tg.accent.withValues(alpha: 0.12),
-                    ),
-                    child: CircleAvatar(
-                      radius: 44,
-                      backgroundColor: Theme.of(context)
-                          .colorScheme
-                          .primaryContainer,
-                      child: Text(
-                        firstInitial(shown, peer),
-                        style: TextStyle(
-                          fontSize: 34,
-                          color: Theme.of(context)
-                              .colorScheme
-                              .onPrimaryContainer,
-                          fontWeight: FontWeight.w600,
-                        ),
+                  CircleAvatar(
+                    radius: 48,
+                    backgroundColor: scheme.primaryContainer,
+                    child: Text(
+                      firstInitial(shown, peer),
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                        color: scheme.onPrimaryContainer,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
@@ -142,8 +131,7 @@ class XmppContactProfilePage extends ConsumerWidget {
                   Text(
                     heading,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 22,
+                    style: theme.textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.2,
                     ),
@@ -156,20 +144,14 @@ class XmppContactProfilePage extends ConsumerWidget {
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .surfaceContainerHighest
-                            .withValues(alpha: 0.55),
-                        borderRadius: BorderRadius.circular(
-                          AppDimens.controlRadius,
-                        ),
+                        color: scheme.secondaryContainer,
+                        borderRadius: BorderRadius.circular(16),
                       ),
                       child: Text(
                         statusMessage,
                         textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSecondaryContainer,
                         ),
                       ),
                     ),
@@ -183,11 +165,8 @@ class XmppContactProfilePage extends ConsumerWidget {
                         child: Text(
                           peer,
                           textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
                           ),
                         ),
                       ),
@@ -267,7 +246,7 @@ class XmppContactProfilePage extends ConsumerWidget {
                     contact?.isMutual ?? false
                         ? Icons.how_to_reg
                         : Icons.person_add,
-                    color: tg.unreadBadge,
+                    color: scheme.primary,
                   ),
                   title: Text(
                     contact?.summary(l10n) ?? l10n.subscriptionUnknown,
@@ -309,13 +288,13 @@ class XmppContactProfilePage extends ConsumerWidget {
                 return ListTile(
                   leading: Icon(
                     blocked ? Icons.lock_open : Icons.block,
-                    color: blocked ? null : tg.danger,
+                    color: blocked ? null : scheme.error,
                   ),
                   title: Text(
                     blocked
                         ? l10n.unblockContact(peer)
                         : l10n.blockContact(peer),
-                    style: blocked ? null : TextStyle(color: tg.danger),
+                    style: blocked ? null : TextStyle(color: scheme.error),
                   ),
                   subtitle: Text(
                     blocked
@@ -338,10 +317,10 @@ class XmppContactProfilePage extends ConsumerWidget {
             ),
             if (contact?.inRoster == true)
               ListTile(
-                leading: Icon(Icons.person_remove, color: tg.danger),
+                leading: Icon(Icons.person_remove, color: scheme.error),
                 title: Text(
                   l10n.deleteContact,
-                  style: TextStyle(color: tg.danger),
+                  style: TextStyle(color: scheme.error),
                 ),
                 subtitle: Text(l10n.deleteContactSummary),
                 onTap: connected
@@ -399,7 +378,7 @@ class _VCardDetails extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final tg = context.appColors;
+    final scheme = Theme.of(context).colorScheme;
     final rows = <({IconData icon, String value, String? label})>[];
     void add(IconData icon, String? value, [String? label]) {
       if (value != null && value.isNotEmpty) {
@@ -434,13 +413,13 @@ class _VCardDetails extends StatelessWidget {
         ChatProfileSectionTitle(l10n.contactDetails),
         for (final row in rows)
           ListTile(
-            leading: Icon(row.icon, color: tg.textSecondary),
+            leading: Icon(row.icon, color: scheme.onSurfaceVariant),
             title: Text(row.value),
             subtitle: row.label == null ? null : Text(row.label!),
             trailing: Icon(
               Icons.copy_outlined,
               size: 16,
-              color: tg.textSecondary,
+              color: scheme.onSurfaceVariant,
             ),
             onTap: () async {
               await Clipboard.setData(ClipboardData(text: row.value));

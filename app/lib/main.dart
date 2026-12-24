@@ -34,6 +34,7 @@ import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/navigation/routes.dart';
 import 'package:resonchat/ui_core/theme/accent_theme.dart';
 import 'package:resonchat/ui_core/theme/text_scale.dart';
+import 'package:resonchat/ui_core/windows/desktop_title_bar.dart';
 import 'package:resonchat/ui_core/windows/settings_window.dart';
 import 'package:resonchat/ui_features/calls/call_ui.dart';
 import 'package:resonchat/ui_features/chat/emoji_data.dart';
@@ -260,6 +261,8 @@ class _StartupShell extends StatelessWidget {
       themeMode: ThemeMode.system,
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
+      builder: (context, content) =>
+          DesktopTitleBar(child: content ?? const SizedBox.shrink()),
       home: child,
     );
   }
@@ -422,11 +425,13 @@ class _AppState extends ConsumerState<App> {
               ),
             );
             return AppTextScale(
-              child:
-                  nativeWindowsEnabled &&
-                      AppLayout.of(context) == AppLayout.desktop
-                  ? SettingsWindowHost(child: wired)
-                  : wired,
+              child: DesktopTitleBar(
+                child:
+                    nativeWindowsEnabled &&
+                        AppLayout.of(context) == AppLayout.desktop
+                    ? SettingsWindowHost(child: wired)
+                    : wired,
+              ),
             );
           },
           initialRoute: !widget.hasAccounts

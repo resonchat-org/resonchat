@@ -10,6 +10,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/polls.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 
 Future<void> openPolls(
@@ -100,7 +101,12 @@ class _PollsPageState extends State<_PollsPage> {
           if (list == null) {
             return const Center(child: CircularProgressIndicator());
           }
-          if (list.isEmpty) return Center(child: Text(l.noPolls));
+          if (list.isEmpty) {
+            return ExpressiveEmptyState(
+              icon: Icons.poll_outlined,
+              title: l.noPolls,
+            );
+          }
           final sorted = [
             ...list.where((p) => p.event.eventId == widget.focus),
             ...list.where((p) => p.event.eventId != widget.focus),

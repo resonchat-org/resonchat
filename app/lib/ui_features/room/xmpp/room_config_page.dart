@@ -15,6 +15,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/muc/room_config_translator.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/room/xmpp/room_config_viewmodel.dart';
 
 /// Full-screen room configuration editor (owners only).
@@ -125,12 +126,8 @@ class _RoomConfigPageState extends ConsumerState<RoomConfigPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final tg = context.appColors;
-    final scheme = Theme.of(context).colorScheme;
-    // AppBar uses a solid brand bar; M3 TextButton defaults to primary, which
-    // matches that bar — force on-bar contrast (same idea as onPrimary).
-    final onBar =
-        Theme.of(context).appBarTheme.foregroundColor ?? scheme.onPrimary;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final title = _title == null || _title!.isEmpty
         ? l10n.roomSettings
         : translateRoomConfigLabel(l10n, _title);
@@ -141,50 +138,74 @@ class _RoomConfigPageState extends ConsumerState<RoomConfigPage> {
         actions: [
           if (_formLoaded)
             TextButton(
-              style: TextButton.styleFrom(
-                foregroundColor: onBar,
-                disabledForegroundColor: onBar.withValues(alpha: 0.5),
-              ),
               onPressed: _saving ? null : _save,
               child: _saving
-                  ? SizedBox(
+                  ? const SizedBox(
                       width: 18,
                       height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: onBar,
-                      ),
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : Text(l10n.save),
             ),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(_error!, textAlign: TextAlign.center),
-              ),
-            )
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-              children: [
-                for (final line in _instructions)
-                  if (line.trim().isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Text(
-                        translateRoomConfigLabel(l10n, line),
-                        style: TextStyle(color: tg.textSecondary, fontSize: 14),
+      body: ExpressiveBackdrop(
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _error != null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    _error!,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              )
+            : ListView(
+                padding: const EdgeInsets.only(top: 4, bottom: 32),
+                children: [
+                  if (_instructions.any((line) => line.trim().isNotEmpty))
+                    ExpressiveCard(
+                      margin: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final line in _instructions)
+                            if (line.trim().isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: Text(
+                                  translateRoomConfigLabel(l10n, line),
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                        ],
                       ),
                     ),
-                for (final field in _fields)
-                  if (field.type != 'hidden')
-                    _FieldTile(field: field, onChanged: () => setState(() {})),
-              ],
-            ),
+                  ExpressiveCard(
+                    margin: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final field in _fields)
+                          if (field.type != 'hidden')
+                            _FieldTile(
+                              field: field,
+                              onChanged: () => setState(() {}),
+                            ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+      ),
     );
   }
 }

@@ -46,10 +46,7 @@ void main() {
           .first,
     );
     expect(material.borderRadius, BorderRadius.circular(AppDimens.cardRadius));
-    expect(
-      material.color,
-      AppThemeTokens.light().colorScheme.surfaceContainerLow,
-    );
+    expect(material.color, AppThemeTokens.light().colorScheme.surfaceBright);
     expect(find.byType(Divider), findsNothing);
     await tester.tap(find.text('Settings'));
     expect(tapped, 1);

@@ -20,7 +20,6 @@ import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chats/chat_row.dart';
 import 'package:resonchat/ui_features/chats/chats_filter_bar.dart';
 import 'package:resonchat/ui_features/chats/search.dart';
@@ -160,7 +159,8 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
                 body: Center(
                   child: Text(
                     l10n.searchFailed('$e'),
-                    style: TextStyle(color: context.appColors.danger),
+                    style: Theme.of(context).textTheme.bodyLarge
+                        ?.copyWith(color: Theme.of(context).colorScheme.error),
                   ),
                 ),
               ),
@@ -213,7 +213,18 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
                 );
               },
               loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('$e')),
+              error: (e, _) => Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    '$e',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
             ),
     );
   }

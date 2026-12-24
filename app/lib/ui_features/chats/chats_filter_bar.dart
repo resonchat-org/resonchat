@@ -33,7 +33,8 @@ class ChatsFilterBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final duration = motionDuration(context, kMotionBase);
     const shape = StadiumBorder();
 
@@ -48,16 +49,18 @@ class ChatsFilterBar extends StatelessWidget {
             onTap: () => onScopeChanged(value),
             child: Container(
               alignment: Alignment.center,
-              constraints: const BoxConstraints(minHeight: 32),
+              constraints: const BoxConstraints(minHeight: 36),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               child: AnimatedDefaultTextStyle(
                 duration: duration,
                 curve: kMotionBaseCurve,
-                style: context.appText.sectionHeader.copyWith(
-                  color: selected
-                      ? colors.onSecondaryContainer
-                      : colors.onSurfaceVariant,
-                ),
+                style: (theme.textTheme.labelLarge ?? const TextStyle())
+                    .copyWith(
+                      color: selected
+                          ? colors.onSecondaryContainer
+                          : colors.onSurfaceVariant,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ),
                 child: Text(label, textAlign: TextAlign.center),
               ),
             ),
@@ -75,7 +78,7 @@ class ChatsFilterBar extends StatelessWidget {
         alignment: AlignmentDirectional.centerStart,
         child: IntrinsicWidth(
           child: Material(
-            color: colors.surfaceContainerHighest.withValues(alpha: 0.65),
+            color: colors.surfaceContainerHigh,
             shape: shape,
             clipBehavior: Clip.antiAlias,
             child: Stack(
@@ -91,7 +94,7 @@ class ChatsFilterBar extends StatelessWidget {
                       widthFactor: 0.5,
                       heightFactor: 1,
                       child: Padding(
-                        padding: const EdgeInsets.all(2),
+                        padding: const EdgeInsets.all(3),
                         child: DecoratedBox(
                           decoration: ShapeDecoration(
                             shape: shape,

@@ -68,8 +68,7 @@ class TrackAdviceBanner extends StatelessWidget {
             Expanded(
               child: Text(
                 advice.localizedMessage(l10n),
-                style: TextStyle(
-                  fontSize: 13,
+                style: theme.textTheme.bodySmall?.copyWith(
                   color: urgent
                       ? theme.colorScheme.onErrorContainer
                       : theme.colorScheme.onSurfaceVariant,
@@ -186,9 +185,8 @@ class _TrackPickerState extends ConsumerState<_TrackPicker> {
                 child: Text(
                   '${resolution.blocked!.localizedConsequence(l10n)} '
                   '${l10n.messagesOnTrackWillAsk(current.label)}',
-                  style: TextStyle(
+                  style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.error,
-                    fontSize: 13,
                   ),
                 ),
               ),

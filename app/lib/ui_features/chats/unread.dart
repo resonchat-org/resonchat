@@ -27,7 +27,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
 
 /// Stable key for the unread divider target (stanza id, or `__row_<id>`).
 String unreadAnchorOf(ChatMessage m) => m.anchor;
@@ -111,8 +110,7 @@ class UnreadDivider extends StatelessWidget {
               child: Text(
                 context.l10n.unreadMessages,
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: AppDimens.timeFontSize,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
                   fontWeight: FontWeight.w600,
                   color: colors.primary,
                 ),

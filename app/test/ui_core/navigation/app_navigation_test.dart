@@ -199,7 +199,7 @@ void main() {
       );
       expect(
         tester.getSize(find.widgetWithText(ListTile, l.actions)).height,
-        lessThanOrEqualTo(44),
+        lessThanOrEqualTo(48),
       );
       expect(
         tester.getCenter(find.byType(AccountQrCode)).dx,

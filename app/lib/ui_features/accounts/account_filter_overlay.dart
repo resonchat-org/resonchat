@@ -35,7 +35,7 @@ class _AccountFilterOverlayState extends State<AccountFilterOverlay>
     with SingleTickerProviderStateMixin {
   late final _controller = AnimationController(
     vsync: this,
-    duration: kMotionSlow,
+    duration: kMotionSpatialSlowDuration,
   );
 
   @override
@@ -51,9 +51,8 @@ class _AccountFilterOverlayState extends State<AccountFilterOverlay>
     final button = IconButton.filledTonal(
       tooltip: context.l10n.accounts,
       style: IconButton.styleFrom(
-        minimumSize: const Size.square(32),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        padding: const EdgeInsets.all(6),
+        minimumSize: const Size.square(44),
+        padding: const EdgeInsets.all(8),
         backgroundColor: selected
             ? scheme.secondaryContainer
             : scheme.surfaceContainerHighest,
@@ -65,7 +64,7 @@ class _AccountFilterOverlayState extends State<AccountFilterOverlay>
       onPressed: _controller.forward,
     );
     final slide = _controller
-        .drive(CurveTween(curve: kMotionSlowCurve))
+        .drive(CurveTween(curve: kMotionSpatialSlow))
         .drive(Tween(begin: const Offset(-1, 0), end: Offset.zero));
     return ClipRect(
       child: AnimatedBuilder(
@@ -80,8 +79,8 @@ class _AccountFilterOverlayState extends State<AccountFilterOverlay>
                   onTap: _controller.reverse,
                   behavior: HitTestBehavior.opaque,
                   child: ColoredBox(
-                    color: Colors.black.withValues(
-                      alpha: 0.32 * _controller.value,
+                    color: scheme.scrim.withValues(
+                      alpha: 0.42 * _controller.value,
                     ),
                   ),
                 ),
@@ -126,16 +125,17 @@ class _AccountDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final tg = context.appColors;
     final l10n = context.l10n;
     // Show disabled accounts too — filtering them out made the drawer look
     // empty after the only account was turned off (and clear-cache cannot
     // re-enable Secure Storage rows).
     return Material(
-      color: scheme.surfaceContainerLow,
-      elevation: 2,
-      shadowColor: Colors.black26,
+      color: scheme.surfaceContainerHigh,
+      elevation: 3,
+      shadowColor: scheme.shadow.withValues(alpha: 0.22),
       borderRadius: const BorderRadiusDirectional.horizontal(
         end: Radius.circular(AppDimens.dialogRadius),
       ),
@@ -150,10 +150,9 @@ class _AccountDrawer extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: Text(
                   l10n.accounts,
-                  style: TextStyle(
-                    fontSize: 16,
+                  style: theme.textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w600,
-                    color: tg.textPrimary,
+                    color: scheme.onSurface,
                   ),
                 ),
               ),
@@ -201,30 +200,42 @@ class _AccountTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tg = context.appColors;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return ListTile(
       enabled: onTap != null,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       leading: CircleAvatar(
         radius: 16,
-        backgroundColor: accent.withValues(alpha: 0.2),
+        backgroundColor: selected
+            ? scheme.onSecondaryContainer.withValues(alpha: 0.14)
+            : scheme.surfaceContainerHighest,
         child: Icon(
           selected ? Icons.check : Icons.person_outline,
           size: 18,
-          color: accent,
+          color: selected ? scheme.onSecondaryContainer : accent,
         ),
       ),
       title: Text(
         title,
-        style: TextStyle(
+        style: theme.textTheme.titleSmall?.copyWith(
           fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-          color: tg.textPrimary,
+          color: selected ? scheme.onSecondaryContainer : scheme.onSurface,
         ),
       ),
       subtitle: subtitle == null
           ? null
-          : Text(subtitle!, style: TextStyle(color: tg.textSecondary)),
+          : Text(
+              subtitle!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: selected
+                    ? scheme.onSecondaryContainer.withValues(alpha: 0.75)
+                    : scheme.onSurfaceVariant,
+              ),
+            ),
       selected: selected,
-      selectedTileColor: tg.accent.withValues(alpha: 0.08),
+      selectedColor: scheme.onSecondaryContainer,
+      selectedTileColor: scheme.secondaryContainer,
       onTap: onTap,
     );
   }

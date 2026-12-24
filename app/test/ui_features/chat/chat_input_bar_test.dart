@@ -17,10 +17,10 @@ import 'package:resonchat/ui_features/chat/chat_input_bar.dart';
 import 'package:resonchat/ui_features/chat/glass_panel.dart';
 
 /// `AppColors.light()` (day) accent — the fill of the send circle.
-final _accent = const AppColors.light().accent;
+final _accent = AppThemeTokens.light().colorScheme.primary;
 
 /// The island's glass fill: the message panel, just short of opaque.
-final _glass = const AppColors.light().pageBackground.withValues(alpha: 0.86);
+final _glass = AppThemeTokens.light().colorScheme.surfaceBright;
 
 Widget wrap(Widget child) => ProviderScope(
   child: MaterialApp(
@@ -73,7 +73,7 @@ void main() {
       ),
     );
     final field = find.byType(TextField);
-    expect(tester.widget<TextField>(field).minLines, 4);
+    expect(tester.widget<TextField>(field).minLines, 1);
     final send = find.widgetWithIcon(IconButton, Icons.send);
     expect(tester.widget<IconButton>(send).onPressed, isNull);
     final panel = find.ancestor(
@@ -137,7 +137,7 @@ void main() {
     tester.view.physicalSize = const Size(800, 480);
     addTearDown(tester.view.reset);
     await tester.pumpWidget(wrap(bar(desktop: true)));
-    expect(tester.widget<TextField>(find.byType(TextField)).minLines, 2);
+    expect(tester.widget<TextField>(find.byType(TextField)).minLines, 1);
   });
 
   testWidgets('is a 12dp island: 7dp in from the sides, 9dp under it', (
@@ -157,8 +157,8 @@ void main() {
     );
     expect(outer.padding, const EdgeInsets.fromLTRB(7, 0, 7, 9));
 
-    // The mobile card keeps the glass fill over a blur of the transcript
-    // (`ChatInputViewsContainer.java:27`, `:79`-`:88`).
+    // The mobile composer is a tonal Material surface, not a blurred glass
+    // overlay.
     final card = tester.widget<GlassPanel>(find.byType(GlassPanel));
     expect(card.radius, AppDimens.cardRadius);
     expect(card.fill, _glass);
@@ -167,7 +167,7 @@ void main() {
         of: find.byType(GlassPanel),
         matching: find.byType(BackdropFilter),
       ),
-      findsOneWidget,
+      findsNothing,
     );
 
     // Every icon slot is still `DEFAULT_HEIGHT` = 44dp.
@@ -195,7 +195,7 @@ void main() {
         tester.widget<Container>(tile).decoration! as BoxDecoration;
     expect(
       decoration.color,
-      const AppColors.light().textPrimary.withValues(alpha: 0.06),
+      AppThemeTokens.light().colorScheme.onSurface.withValues(alpha: 0.06),
     );
     expect(
       decoration.borderRadius,
@@ -257,7 +257,9 @@ void main() {
     final icon = tester.widget<Icon>(find.byIcon(Icons.mic));
     expect(
       icon.color,
-      const AppColors.light().textSecondary.withValues(alpha: 0.5),
+      AppThemeTokens.light().colorScheme.onSurfaceVariant.withValues(
+        alpha: 0.5,
+      ),
     );
     expect(
       find.byIcon(Icons.mic),

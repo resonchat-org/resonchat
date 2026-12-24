@@ -242,7 +242,7 @@ class _TaskDialog extends StatelessWidget {
         ),
         Dialog(
           shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(10)),
+            borderRadius: BorderRadius.all(Radius.circular(28)),
           ),
           insetPadding: const EdgeInsets.all(16),
           clipBehavior: Clip.antiAlias,
@@ -269,29 +269,45 @@ class _TaskDialog extends StatelessWidget {
 
   Widget _titleBar(BuildContext context) {
     final theme = Theme.of(context);
-    return Material(
-      color: theme.colorScheme.surfaceContainerHigh,
-      child: Padding(
-        // Keep the entire close button clear of the rounded corner.
-        padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 10, 4),
-        child: Row(
-          children: [
-            Icon(window.task.icon, size: 18, color: theme.colorScheme.primary),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                window.task.title(context.l10n),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleSmall,
+    final scheme = theme.colorScheme;
+    return SizedBox(
+      height: 40,
+      child: Material(
+        color: scheme.surfaceBright,
+        child: Padding(
+          // Keep the close button clear of the rounded dialog corner.
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 8, 0),
+          child: Row(
+            children: [
+              Icon(window.task.icon, size: 16, color: scheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  window.task.title(context.l10n),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
-            ),
-            IconButton(
-              tooltip: context.l10n.close,
-              icon: const Icon(Icons.close, size: 18),
-              onPressed: close,
-            ),
-          ],
+              IconButton(
+                tooltip: context.l10n.close,
+                icon: const Icon(Icons.close, size: 16),
+                padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(30, 28),
+                  fixedSize: const Size(30, 28),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  foregroundColor: scheme.onSurfaceVariant,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                onPressed: close,
+              ),
+            ],
+          ),
         ),
       ),
     );

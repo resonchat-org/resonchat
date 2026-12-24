@@ -13,7 +13,6 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/xmpp/rooms.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/room/invitee_picker.dart';
 import 'package:resonchat/ui_features/room/room_setup_viewmodel.dart';
@@ -118,7 +117,6 @@ class _InviteMemberSheetState extends ConsumerState<_InviteMemberSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final tg = context.appColors;
     final typed = _jid.text.trim();
     final typedJid = typed.isEmpty ? null : completeJidCandidate(typed);
     final typedOk = typed.isEmpty || typedJid != null;
@@ -155,7 +153,11 @@ class _InviteMemberSheetState extends ConsumerState<_InviteMemberSheet> {
           ),
           if (_error != null) ...[
             const SizedBox(height: 8),
-            Text(_error!, style: TextStyle(color: tg.danger, fontSize: 13)),
+            Text(
+              _error!,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: Theme.of(context).colorScheme.error),
+            ),
           ],
           const SizedBox(height: 16),
           FilledButton(

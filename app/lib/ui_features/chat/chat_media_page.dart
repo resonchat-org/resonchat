@@ -17,6 +17,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/linkified_text.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/chat/media_attachment.dart';
 import 'package:resonchat/ui_features/chat/media_viewer_page.dart';
 
@@ -91,7 +92,10 @@ class ChatMediaPage extends ConsumerWidget {
             return TabBarView(
               children: [
                 images.isEmpty
-                    ? Center(child: Text(l10n.noSharedMedia))
+                    ? ExpressiveEmptyState(
+                        icon: Icons.image_outlined,
+                        title: l10n.noSharedMedia,
+                      )
                     : GridView.builder(
                         padding: const EdgeInsets.all(2),
                         gridDelegate:
@@ -110,7 +114,10 @@ class ChatMediaPage extends ConsumerWidget {
                         ),
                       ),
                 files.isEmpty
-                    ? Center(child: Text(l10n.noSharedMedia))
+                    ? ExpressiveEmptyState(
+                        icon: Icons.folder_outlined,
+                        title: l10n.noSharedMedia,
+                      )
                     : ListView.builder(
                         itemCount: files.length,
                         itemBuilder: (context, index) {
@@ -140,19 +147,27 @@ class ChatMediaPage extends ConsumerWidget {
                         },
                       ),
                 links.isEmpty
-                    ? Center(child: Text(l10n.noSharedLinks))
+                    ? ExpressiveEmptyState(
+                        icon: Icons.link_outlined,
+                        title: l10n.noSharedLinks,
+                      )
                     : ListView.builder(
+                        padding: const EdgeInsets.only(top: 4, bottom: 24),
                         itemCount: links.length,
                         itemBuilder: (context, index) {
                           final url = links[index];
-                          return ListTile(
-                            leading: const Icon(Icons.link),
-                            title: Text(
-                              url,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
+                          return ExpressiveCard(
+                            margin: const EdgeInsets.fromLTRB(12, 3, 12, 3),
+                            padding: EdgeInsets.zero,
+                            child: ListTile(
+                              leading: const Icon(Icons.link),
+                              title: Text(
+                                url,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onTap: () => activateMessageLink(context, url),
                             ),
-                            onTap: () => activateMessageLink(context, url),
                           );
                         },
                       ),

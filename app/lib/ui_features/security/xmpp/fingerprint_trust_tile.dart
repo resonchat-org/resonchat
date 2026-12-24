@@ -89,9 +89,8 @@ class FingerprintTrustTile extends StatelessWidget {
             ),
             SelectableText(
               formatFingerprint(row.shownFingerprint),
-              style: TextStyle(
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 fontFamily: 'monospace',
-                fontSize: 13,
                 color: muted ? tg.textSecondary : tg.textPrimary,
                 height: 1.6,
               ),

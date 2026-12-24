@@ -218,16 +218,7 @@ class _LocationPreviewState extends State<LocationPreview> {
                   )
                 else
                   DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          scheme.primaryContainer,
-                          scheme.secondaryContainer,
-                        ],
-                      ),
-                    ),
+                    decoration: BoxDecoration(color: scheme.primaryContainer),
                     child: Center(
                       child: _loading
                           ? SizedBox(
@@ -274,8 +265,7 @@ class _LocationPreviewState extends State<LocationPreview> {
                       ),
                       child: Text(
                         widget.point.label,
-                        style: TextStyle(
-                          fontSize: 10,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           fontWeight: FontWeight.w600,
                           color: scheme.onSurface,
                         ),

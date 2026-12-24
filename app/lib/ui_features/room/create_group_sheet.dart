@@ -10,7 +10,6 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/room/invitee_picker.dart';
@@ -105,7 +104,6 @@ class _CreatePrivateGroupSheetState
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final tg = context.appColors;
     return AdaptiveDialog(
       title: Text(_matrix ? l10n.matrixCreateGroup : l10n.createPrivateGroup),
       content: Column(
@@ -145,7 +143,11 @@ class _CreatePrivateGroupSheetState
           ),
           if (_error != null) ...[
             const SizedBox(height: 8),
-            Text(_error!, style: TextStyle(color: tg.danger, fontSize: 13)),
+            Text(
+              _error!,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: Theme.of(context).colorScheme.error),
+            ),
           ],
           const SizedBox(height: 16),
           FilledButton(

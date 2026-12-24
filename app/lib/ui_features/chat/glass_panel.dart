@@ -1,25 +1,13 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// The blurred card the current Telegram design floats over the transcript:
-// the chat header's back/menu blobs, its title pill and the composer island
-// are all one of these.
-//
-// The reference draws them with a `BlurredBackgroundDrawable` built by a
-// `BlurredBackgroundDrawableViewFactory` (`ChatActivity.java:4934`, `:4911`),
-// against the transcript rendered behind it. Flutter's equivalent is a
-// backdrop filter, and the Material one — [BackdropGroup] plus
-// [BackdropFilter.grouped] — keeps a single blurred snapshot of the backdrop,
-// so several cards cost one blur between them instead of one blur each.
-
-import 'dart:ui' as ui;
+// Floating tonal card used for the composer island. Kept under its historical
+// name for source compatibility with chat widgets; it is an opaque Material 3
+// Expressive surface, not a blur.
 
 import 'package:material_ui/material_ui.dart';
 
-/// Blur radius of the glass cards.
-const double kGlassSigma = 24;
-
-/// A rounded card that blurs the transcript behind it and tints it with [fill].
+/// A rounded tonal panel that floats above the transcript.
 class GlassPanel extends StatelessWidget {
   const GlassPanel({
     super.key,
@@ -33,32 +21,20 @@ class GlassPanel extends StatelessWidget {
   final Color fill;
   final Widget child;
 
-  /// Whether the card carries its own drop shadow.
+  /// Whether the panel carries a subtle elevation shadow.
   final bool shadow;
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final corners = BorderRadius.circular(radius);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: corners,
-        boxShadow: shadow
-            ? [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.14),
-                  blurRadius: 10,
-                  offset: const Offset(0, 2),
-                ),
-              ]
-            : null,
-      ),
-      child: ClipRRect(
-        borderRadius: corners,
-        child: BackdropFilter.grouped(
-          filter: ui.ImageFilter.blur(sigmaX: kGlassSigma, sigmaY: kGlassSigma),
-          child: ColoredBox(color: fill, child: child),
-        ),
-      ),
+    return Material(
+      color: fill,
+      elevation: shadow ? 2 : 0,
+      shadowColor: colors.shadow.withValues(alpha: 0.22),
+      borderRadius: corners,
+      clipBehavior: Clip.antiAlias,
+      child: child,
     );
   }
 }

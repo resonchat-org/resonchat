@@ -285,10 +285,8 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
                       const SizedBox(height: 10),
                       Text(
                         account.label,
-                        style: const TextStyle(
-                          fontSize: 21,
-                          fontWeight: FontWeight.w700,
-                        ),
+                        style: Theme.of(context).textTheme.headlineSmall
+                            ?.copyWith(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 6),
                       AccountIdentityEditor(

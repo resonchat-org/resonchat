@@ -8,29 +8,38 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/ui_features/resonchat_logo.dart';
 
 class AuthPageScaffold extends StatelessWidget {
-  const AuthPageScaffold({super.key, required this.child, this.title});
+  const AuthPageScaffold({
+    super.key,
+    required this.child,
+    this.title,
+    this.topAligned = false,
+  });
 
   final Widget child;
   final String? title;
+  final bool topAligned;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Theme.of(context).colorScheme.surface,
-    appBar: title == null
-        ? null
-        : AppBar(leading: const BackButton(), title: Text(title!)),
-    body: SafeArea(
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: child,
-          ),
-        ),
+  Widget build(BuildContext context) {
+    final form = SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: child,
       ),
-    ),
-  );
+    );
+    return Scaffold(
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      appBar: title == null
+          ? null
+          : AppBar(leading: const BackButton(), title: Text(title!)),
+      body: SafeArea(
+        child: topAligned
+            ? Align(alignment: Alignment.topCenter, child: form)
+            : Center(child: form),
+      ),
+    );
+  }
 }
 
 class AuthHeader extends StatelessWidget {

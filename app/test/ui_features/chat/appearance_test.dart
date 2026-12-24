@@ -67,21 +67,21 @@ void main() {
     test('rounded and square are what they say', () {
       expect(
         bubbleRadii(BubbleStyle.rounded, true).topLeft,
-        const Radius.circular(14),
+        const Radius.circular(18),
       );
       expect(
         bubbleRadii(BubbleStyle.square, true).topLeft,
-        const Radius.circular(4),
+        const Radius.circular(6),
       );
     });
 
     test('asymmetric points the far corner away from the sender', () {
       final mine = bubbleRadii(BubbleStyle.asymmetric, true);
       final theirs = bubbleRadii(BubbleStyle.asymmetric, false);
-      expect(mine.topLeft, const Radius.circular(4));
-      expect(mine.topRight, const Radius.circular(14));
-      expect(theirs.topLeft, const Radius.circular(14));
-      expect(theirs.topRight, const Radius.circular(4));
+      expect(mine.topLeft, const Radius.circular(6));
+      expect(mine.topRight, const Radius.circular(18));
+      expect(theirs.topLeft, const Radius.circular(18));
+      expect(theirs.topRight, const Radius.circular(6));
     });
 
     test('the two sides are mirror images of each other', () {

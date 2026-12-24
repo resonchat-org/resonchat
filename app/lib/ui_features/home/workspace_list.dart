@@ -93,19 +93,18 @@ class WorkspaceList extends StatelessWidget {
 }
 
 class EmptyWorkspaceList extends StatelessWidget {
-  const EmptyWorkspaceList(this.label, {super.key});
+  const EmptyWorkspaceList(
+    this.label, {
+    super.key,
+    this.icon = Icons.forum_outlined,
+  });
 
   final String label;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(32),
-    child: Center(
-      child: Text(
-        label,
-        textAlign: TextAlign.center,
-        style: TextStyle(color: context.appColors.textSecondary),
-      ),
-    ),
+    padding: const EdgeInsets.symmetric(vertical: 32),
+    child: ExpressiveEmptyState(icon: icon, title: label),
   );
 }

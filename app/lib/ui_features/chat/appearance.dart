@@ -161,14 +161,12 @@ class WallpaperPainter extends CustomPainter {
         }
 
       case Wallpaper.gradient:
+        // Kept for stored appearance compatibility: render as a quiet tonal
+        // band instead of a decorative gradient.
         canvas.drawRect(
-          Offset.zero & size,
+          Rect.fromLTWH(0, 0, size.width, size.height * 0.45),
           Paint()
-            ..shader = LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [accent.withValues(alpha: 0.10), base],
-            ).createShader(Offset.zero & size),
+            ..color = Color.alphaBlend(accent.withValues(alpha: 0.06), base),
         );
 
       case Wallpaper.custom:
@@ -187,8 +185,8 @@ class WallpaperPainter extends CustomPainter {
 
 /// The corner radii for a bubble in [style], for a bubble on [side].
 BorderRadius bubbleRadii(BubbleStyle style, bool mine) {
-  const r = 14.0;
-  const small = 4.0;
+  const r = 18.0;
+  const small = 6.0;
   return switch (style) {
     BubbleStyle.rounded => BorderRadius.circular(r),
     BubbleStyle.square => BorderRadius.circular(small),
@@ -216,7 +214,6 @@ const _patternWallpapers = <Wallpaper>[
   Wallpaper.diagonal,
   Wallpaper.rings,
   Wallpaper.stripes,
-  Wallpaper.gradient,
 ];
 
 /// Picks the wallpaper and bubble shape for one conversation.

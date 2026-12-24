@@ -91,7 +91,7 @@ class ExpressiveCard extends StatelessWidget {
     return Padding(
       padding: margin,
       child: Material(
-        color: color ?? scheme.surfaceContainerLow,
+        color: color ?? scheme.surfaceBright,
         borderRadius: BorderRadius.circular(radius),
         clipBehavior: Clip.antiAlias,
         child: Padding(padding: padding, child: child),
@@ -154,11 +154,10 @@ class ExpressiveSectionLabel extends StatelessWidget {
           Expanded(
             child: Text(
               title,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.2,
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
                 color: scheme.primary,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.1,
               ),
             ),
           ),
@@ -187,15 +186,21 @@ class ExpressiveIconBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final c = color ?? scheme.primary;
+    final ink = color ?? scheme.onSecondaryContainer;
+    final fill = color == null
+        ? scheme.secondaryContainer
+        : Color.alphaBlend(
+            ink.withValues(alpha: 0.14),
+            scheme.surfaceContainerHigh,
+          );
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: c.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(size * 0.32),
+        color: fill,
+        borderRadius: BorderRadius.circular(size * 0.30),
       ),
-      child: Icon(icon, size: iconSize, color: c),
+      child: Icon(icon, size: iconSize, color: ink),
     );
   }
 }
@@ -278,7 +283,8 @@ class ExpressiveEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Center(
       child: SingleChildScrollView(
         primary: false,
@@ -290,7 +296,7 @@ class ExpressiveEmptyState extends StatelessWidget {
               width: 88,
               height: 88,
               decoration: BoxDecoration(
-                color: scheme.primaryContainer.withValues(alpha: 0.7),
+                color: scheme.primaryContainer,
                 shape: BoxShape.circle,
               ),
               child: Icon(icon, size: 40, color: scheme.onPrimaryContainer),
@@ -299,10 +305,9 @@ class ExpressiveEmptyState extends StatelessWidget {
             Text(
               title,
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w600,
+              style: theme.textTheme.titleLarge?.copyWith(
                 color: scheme.onSurface,
+                fontWeight: FontWeight.w600,
               ),
             ),
             if (subtitle != null && subtitle!.trim().isNotEmpty) ...[
@@ -310,8 +315,7 @@ class ExpressiveEmptyState extends StatelessWidget {
               Text(
                 subtitle!,
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 13.5,
+                style: theme.textTheme.bodyMedium?.copyWith(
                   height: 1.4,
                   color: scheme.onSurfaceVariant,
                 ),
@@ -349,14 +353,14 @@ class ExpressiveTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final color = danger ? scheme.error : (iconColor ?? scheme.primary);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final color = danger ? scheme.error : iconColor;
     return ListTile(
       leading: ExpressiveIconBadge(icon: icon, color: color),
       title: Text(
         title,
-        style: TextStyle(
-          fontSize: 15,
+        style: theme.textTheme.titleMedium?.copyWith(
           fontWeight: FontWeight.w500,
           color: danger ? scheme.error : titleColor ?? scheme.onSurface,
         ),
@@ -367,8 +371,7 @@ class ExpressiveTile extends StatelessWidget {
               subtitle!,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12.5,
+              style: theme.textTheme.bodyMedium?.copyWith(
                 height: 1.3,
                 color: danger
                     ? scheme.error.withValues(alpha: 0.85)

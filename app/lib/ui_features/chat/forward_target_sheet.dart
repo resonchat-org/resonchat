@@ -80,10 +80,10 @@ class ForwardTargetSheet extends ConsumerWidget {
                             title: Text(title),
                             subtitle: Text(
                               entry.account.userId,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: accountAccent(entry.account.userId),
-                              ),
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    color: accountAccent(entry.account.userId),
+                                  ),
                             ),
                             onTap: () =>
                                 Navigator.of(context).pop(entry.ref.key),

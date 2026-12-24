@@ -42,8 +42,9 @@ class _ListSearchFieldState extends State<ListSearchField> {
   Widget build(BuildContext context) {
     final query = widget.controller ?? (_local ??= TextEditingController());
     final onOpenSearch = widget.onOpenSearch;
-    final colors = Theme.of(context).colorScheme;
-    final muted = context.appColors.textSecondary;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final muted = colors.onSurfaceVariant;
     final border = OutlineInputBorder(
       borderRadius: BorderRadius.circular(AppDimens.searchRadius),
       borderSide: BorderSide.none,
@@ -60,12 +61,12 @@ class _ListSearchFieldState extends State<ListSearchField> {
         onChanged: widget.onChanged,
         onSubmitted: widget.onSubmitted,
         textInputAction: TextInputAction.search,
-        style: const TextStyle(fontSize: AppDimens.chatSubtitleFontSize),
+        style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurface),
         decoration: InputDecoration(
           isDense: true,
           hintText: widget.hint,
           hintStyle: TextStyle(color: muted),
-          prefixIcon: Icon(Icons.search, size: 18, color: muted),
+          prefixIcon: Icon(Icons.search, size: 20, color: muted),
           suffixIcon: value.text.isEmpty
               ? null
               : IconButton(
@@ -90,7 +91,7 @@ class _ListSearchFieldState extends State<ListSearchField> {
           focusedBorder: onOpenSearch != null
               ? border
               : border.copyWith(
-                  borderSide: BorderSide(color: colors.primary, width: 1.4),
+                  borderSide: BorderSide(color: colors.primary, width: 1.6),
                 ),
         ),
       ),

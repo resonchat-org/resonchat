@@ -294,7 +294,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.settings));
+      await tester.tap(find.byIcon(Icons.settings_outlined));
       await tester.pumpAndSettle();
       final l = tester.element(find.byType(SettingsPage)).l10n;
       expect(observer.layout.value.page, '/settings');

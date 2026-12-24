@@ -10,7 +10,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
 /// Each account remembers the last group topic dismissed in this conversation.
@@ -63,7 +62,6 @@ class _ChatTopicBannerState extends ConsumerState<ChatTopicBanner> {
 
   Future<void> _openDetail() async {
     final l10n = context.l10n;
-    final tg = context.appColors;
     final subject = _subject;
     await showAdaptiveForm<void>(
       context: context,
@@ -71,7 +69,10 @@ class _ChatTopicBannerState extends ConsumerState<ChatTopicBanner> {
         title: Text(l10n.subjectHint),
         content: SelectableText(
           subject,
-          style: TextStyle(fontSize: 15, height: 1.4, color: tg.textPrimary),
+          style: Theme.of(ctx).textTheme.bodyLarge?.copyWith(
+            height: 1.4,
+            color: Theme.of(ctx).colorScheme.onSurface,
+          ),
         ),
         actions: [
           TextButton(
@@ -100,32 +101,32 @@ class _ChatTopicBannerState extends ConsumerState<ChatTopicBanner> {
       return const SizedBox.shrink();
     }
 
-    final tg = context.appColors;
     final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
 
     return Material(
       elevation: 3,
-      shadowColor: Colors.black38,
-      borderRadius: BorderRadius.circular(10),
-      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+      shadowColor: scheme.shadow.withValues(alpha: 0.22),
+      borderRadius: BorderRadius.circular(16),
+      color: scheme.surfaceContainerHigh,
       child: InkWell(
         onTap: _openDetail,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(16),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
             children: [
-              Icon(Icons.campaign_outlined, size: 18, color: tg.accent),
+              Icon(Icons.campaign_outlined, size: 18, color: scheme.primary),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   subject,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     height: 1.25,
-                    color: tg.textPrimary,
+                    color: Theme.of(context).colorScheme.onSurface,
                   ),
                 ),
               ),
@@ -141,7 +142,7 @@ class _ChatTopicBannerState extends ConsumerState<ChatTopicBanner> {
                       child: Icon(
                         Icons.close,
                         size: 16,
-                        color: tg.textSecondary,
+                        color: scheme.onSurfaceVariant,
                       ),
                     ),
                   ),

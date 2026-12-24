@@ -33,17 +33,15 @@ import 'package:resonchat/ui_features/room/xmpp/channel_discovery_page.dart';
 import 'package:resonchat/ui_features/room/xmpp/create_channel_sheet.dart';
 import 'package:resonchat/ui_features/spaces/matrix/spaces_page.dart';
 
-TextStyle _detailStyle(Color color) {
-  return TextStyle(
-    color: color,
-    fontSize: AppDimens.timeFontSize,
-    height: 1.15,
-  );
+TextStyle? _detailStyle(BuildContext context, Color color) {
+  return Theme.of(context).textTheme.labelSmall
+      ?.copyWith(color: color, height: 1.15);
 }
 
 /// Second line of a contact row. [leading] sits on the left (last seen).
 /// When it is absent, [rest] starts at the left of the line.
-Widget? _secondLine({
+Widget? _secondLine(
+  BuildContext context, {
   String? leading,
   required Color leadingColor,
   required List<Widget> rest,
@@ -56,7 +54,7 @@ Widget? _secondLine({
           leading,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: _detailStyle(leadingColor),
+          style: _detailStyle(context, leadingColor),
         ),
       ),
     for (final part in rest) Flexible(child: part),
@@ -166,7 +164,7 @@ class IdleContactsList extends StatelessWidget {
     final rows = <Widget>[
       ..._prefix(context),
       if (contacts.isEmpty && bookmarkCount == 0)
-        EmptyWorkspaceList(l10n.noContactsYet)
+        EmptyWorkspaceList(l10n.noContactsYet, icon: Icons.people_outline)
       else
         ...contacts.map(
           (entry) => ContactRosterTile(
@@ -210,21 +208,12 @@ class ContactActionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tg = context.appColors;
-    return DialogCell(
-      onTap: onTap,
-      leading: _actionAvatar(icon, tg.accent),
-      title: title,
-    );
+    return DialogCell(onTap: onTap, leading: _actionAvatar(icon), title: title);
   }
 }
 
-Widget _actionAvatar(IconData icon, Color accent) {
-  return CircleAvatar(
-    radius: AppDimens.avatarChats / 2,
-    backgroundColor: accent.withValues(alpha: 0.18),
-    child: Icon(icon, color: accent),
-  );
+Widget _actionAvatar(IconData icon) {
+  return ExpressiveIconBadge(icon: icon, size: 44, iconSize: 22);
 }
 
 class SearchSectionHeader extends StatelessWidget {
@@ -244,7 +233,13 @@ class SearchSectionHeader extends StatelessWidget {
         AppDimens.chatsHorizontalPadding,
         4,
       ),
-      child: Text(label, style: context.appText.sectionHeader),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+          color: Theme.of(context).colorScheme.primary,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
     );
   }
 }
@@ -264,16 +259,20 @@ class SearchExpandToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final tg = context.appColors;
+    final scheme = Theme.of(context).colorScheme;
     final label = expanded
         ? l10n.searchShowLess
         : l10n.searchShowMore(hiddenCount);
     return ListTile(
       dense: true,
-      title: Text(label, style: TextStyle(color: tg.accent, fontSize: 14)),
+      title: Text(
+        label,
+        style: Theme.of(context).textTheme.labelLarge
+            ?.copyWith(color: scheme.primary),
+      ),
       trailing: Icon(
         expanded ? Icons.expand_less : Icons.expand_more,
-        color: tg.accent,
+        color: scheme.primary,
       ),
       onTap: onTap,
     );
@@ -294,7 +293,7 @@ class ContactRosterTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tg = context.appColors;
+    final scheme = Theme.of(context).colorScheme;
     final multi =
         showAccountColor && ref.watch(accountHubProvider).accounts.length > 1;
     final accent = accountAccent(entry.account.userId);
@@ -328,16 +327,17 @@ class ContactRosterTile extends ConsumerWidget {
       ),
       title: title,
       subtitle: _secondLine(
+        context,
         leading: seen,
-        leadingColor: tg.textSecondary,
+        leadingColor: scheme.onSurfaceVariant,
         rest: [
-          if (multi) accountViaText(entry.account.userId, accent),
+          if (multi) accountViaText(context, entry.account.userId, accent),
           if (jid != null)
             Text(
               jid,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: _detailStyle(tg.textSecondary),
+              style: _detailStyle(context, scheme.onSurfaceVariant),
             ),
         ],
       ),
@@ -354,18 +354,18 @@ class AddJidTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final tg = context.appColors;
+    final scheme = Theme.of(context).colorScheme;
     return DialogCell(
       onTap: onTap,
-      leading: _actionAvatar(Icons.person_add, tg.accent),
+      leading: _actionAvatar(Icons.person_add),
       title: l10n.addContact,
       subtitle: Text(
         jid,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: _detailStyle(tg.textSecondary),
+        style: _detailStyle(context, scheme.onSurfaceVariant),
       ),
-      trailing: Icon(Icons.arrow_forward, color: tg.accent, size: 20),
+      trailing: Icon(Icons.arrow_forward, color: scheme.primary, size: 20),
     );
   }
 }
@@ -379,18 +379,18 @@ class AddGroupTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final tg = context.appColors;
+    final scheme = Theme.of(context).colorScheme;
     return DialogCell(
       onTap: onTap,
-      leading: _actionAvatar(Icons.group_add_outlined, tg.accent),
+      leading: _actionAvatar(Icons.group_add_outlined),
       title: l10n.joinRoom,
       subtitle: Text(
         jid,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: _detailStyle(tg.textSecondary),
+        style: _detailStyle(context, scheme.onSurfaceVariant),
       ),
-      trailing: Icon(Icons.arrow_forward, color: tg.accent, size: 20),
+      trailing: Icon(Icons.arrow_forward, color: scheme.primary, size: 20),
     );
   }
 }
@@ -460,7 +460,7 @@ class _GroupsBookmarkEntryState extends State<GroupsBookmarkEntry> {
 
   Widget _header([Animation<double>? animation]) {
     final l10n = context.l10n;
-    final tg = context.appColors;
+    final scheme = Theme.of(context).colorScheme;
     final count = widget.inlineGroups?.length ?? widget.count;
     return DialogCell(
       onTap: animation == null ? _openGroups : _controller.toggle,
@@ -468,19 +468,19 @@ class _GroupsBookmarkEntryState extends State<GroupsBookmarkEntry> {
           animation != null &&
           _controller.isExpanded &&
           ContactPreview.maybeOf(context)?.selection == null,
-      leading: _actionAvatar(Icons.groups, tg.accent),
+      leading: _actionAvatar(Icons.groups),
       title: l10n.groupsAndChannels,
       subtitle: Text(
         count == 0 ? l10n.roomBookmarksEmpty : l10n.roomBookmarksCount(count),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: _detailStyle(tg.textSecondary),
+        style: _detailStyle(context, scheme.onSurfaceVariant),
       ),
       trailing: animation == null
-          ? Icon(Icons.chevron_right, color: tg.textSecondary)
+          ? Icon(Icons.chevron_right, color: scheme.onSurfaceVariant)
           : RotationTransition(
               turns: animation.drive(Tween(begin: 0.0, end: 0.5)),
-              child: Icon(Icons.expand_more, color: tg.textSecondary),
+              child: Icon(Icons.expand_more, color: scheme.onSurfaceVariant),
             ),
     );
   }

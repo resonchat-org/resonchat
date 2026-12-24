@@ -38,8 +38,7 @@ class BlockContactTile extends StatelessWidget {
       ),
       subtitle: Text(
         blocked ? l10n.unblockContactSubtitle : l10n.blockContactSubtitle,
-        style: TextStyle(
-          fontSize: 12,
+        style: theme.textTheme.bodySmall?.copyWith(
           color: theme.colorScheme.onSurfaceVariant,
         ),
       ),

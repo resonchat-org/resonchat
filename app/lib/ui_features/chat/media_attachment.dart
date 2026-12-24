@@ -384,26 +384,22 @@ class _FileRow extends StatelessWidget {
                         name,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: AppDimens.messageFontSize,
-                          color: tg.textPrimary,
-                        ),
+                        style: Theme.of(context).textTheme.bodyLarge
+                            ?.copyWith(color: tg.textPrimary),
                       ),
                       if (error != null)
                         Text(
                           error!,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Theme.of(context).colorScheme.error,
-                          ),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
                         )
                       else if (subtitle != null)
                         Text(
                           subtitle!,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: tg.textSecondary,
-                          ),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: tg.textSecondary),
                         ),
                     ],
                   ),

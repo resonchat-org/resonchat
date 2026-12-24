@@ -16,6 +16,7 @@ import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/contacts/desktop_contacts.dart';
 import 'package:resonchat/ui_features/dialog_cell.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 
 class GroupsBookmarksPage extends ConsumerStatefulWidget {
   const GroupsBookmarksPage({super.key, this.initialAccountId});
@@ -40,7 +41,6 @@ class _GroupsBookmarksPageState extends ConsumerState<GroupsBookmarksPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final tg = context.appColors;
     final hub = ref.watch(accountHubProvider);
     final filterId = _accountId;
     if (filterId != null &&
@@ -54,8 +54,8 @@ class _GroupsBookmarksPageState extends ConsumerState<GroupsBookmarksPage> {
 
     final bookmarks = ref.watch(bookmarksProvider);
 
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.groupsAndChannels)),
+    return ExpressiveScaffold(
+      title: l10n.groupsAndChannels,
       body: AccountFilterOverlay(
         accounts: hub.accounts,
         selectedAccountId: _accountId,
@@ -79,14 +79,13 @@ class _GroupsBookmarksPageState extends ConsumerState<GroupsBookmarksPage> {
                 data: (list) {
                   final filtered = _filter(list);
                   if (filtered.isEmpty) {
-                    return Center(
-                      child: Text(
-                        l10n.roomBookmarksEmpty,
-                        style: TextStyle(color: tg.textSecondary),
-                      ),
+                    return ExpressiveEmptyState(
+                      icon: Icons.bookmarks_outlined,
+                      title: l10n.roomBookmarksEmpty,
                     );
                   }
                   return ListView.builder(
+                    padding: const EdgeInsets.only(top: 4, bottom: 32),
                     itemCount: filtered.length,
                     itemBuilder: (context, i) {
                       return GroupBookmarkTile(
@@ -134,11 +133,8 @@ class GroupBookmarkTile extends ConsumerWidget {
     final detail = row.autoJoin
         ? '${row.roomId} · ${l10n.bookmarkAutoJoin}'
         : row.roomId;
-    final detailStyle = TextStyle(
-      color: tg.textSecondary,
-      fontSize: AppDimens.timeFontSize,
-      height: 1.15,
-    );
+    final detailStyle = Theme.of(context).textTheme.labelSmall
+        ?.copyWith(color: tg.textSecondary, height: 1.15);
     final preview = ContactPreview.maybeOf(context);
     final selection = (key: row.ref.key, group: true);
     void open() => openBookmark(context, row);
@@ -162,7 +158,9 @@ class GroupBookmarkTile extends ConsumerWidget {
       subtitle: Row(
         children: [
           if (multi) ...[
-            Flexible(child: accountViaText(row.account.userId, accent)),
+            Flexible(
+              child: accountViaText(context, row.account.userId, accent),
+            ),
             const SizedBox(width: 8),
           ],
           Flexible(

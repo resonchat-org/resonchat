@@ -191,12 +191,12 @@ class _VoiceMessageTileState extends ConsumerState<VoiceMessageTile> {
                                         : l10n.voiceMessage),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: error != null
-                                    ? colors.error
-                                    : tg.textSecondary,
-                              ),
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    color: error != null
+                                        ? colors.error
+                                        : tg.textSecondary,
+                                  ),
                             ),
                           ),
                           const SizedBox(width: 4),
@@ -311,8 +311,7 @@ class _SpeedChip extends StatelessWidget {
           ),
           child: Text(
             formatVoiceSpeed(speed),
-            style: TextStyle(
-              fontSize: 10,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
               fontWeight: FontWeight.w600,
               color: scheme.onSurfaceVariant,
             ),
@@ -467,20 +466,18 @@ class VoiceMiniPlayer extends ConsumerWidget {
                                 state.title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: scheme.onSurface,
-                                ),
+                                style: Theme.of(context).textTheme.labelLarge
+                                    ?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: scheme.onSurface,
+                                    ),
                               ),
                               Text(
                                 state.duration > Duration.zero
                                     ? '${formatVoiceDuration(state.position)} / ${formatVoiceDuration(state.duration)}'
                                     : formatVoiceSpeed(state.speed),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: scheme.onSurfaceVariant,
-                                ),
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(color: scheme.onSurfaceVariant),
                               ),
                             ],
                           ),

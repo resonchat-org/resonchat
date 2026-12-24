@@ -21,7 +21,6 @@ import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
@@ -49,7 +48,8 @@ class ChatRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tg = context.appColors;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final chat = entry.chat;
     final chatKey = entry.ref.key;
     final accent = accountAccent(entry.account.userId);
@@ -93,18 +93,24 @@ class ChatRow extends ConsumerWidget {
         if (ongoing)
           Tooltip(
             message: l10n.callOngoing,
-            child: _Flag(icon: Icons.phone_in_talk, color: tg.accent),
+            child: _Flag(icon: Icons.phone_in_talk, color: scheme.primary),
           ),
-        if (chat.pinned) _Flag(icon: Icons.push_pin, color: tg.textSecondary),
+        if (chat.pinned)
+          _Flag(icon: Icons.push_pin, color: scheme.onSurfaceVariant),
         if (silenced)
-          _Flag(icon: notifyModeIcon(notifyMode), color: tg.textSecondary),
-        if (locked) _Flag(icon: Icons.lock, color: tg.accent),
+          _Flag(
+            icon: notifyModeIcon(notifyMode),
+            color: scheme.onSurfaceVariant,
+          ),
+        if (locked) _Flag(icon: Icons.lock, color: scheme.primary),
       ],
       titleTrailing: Text(
         _timeOf(chat.lastActivity),
-        style: TextStyle(
-          fontSize: AppDimens.timeFontSize,
-          color: hasUnread && !silenced ? tg.accent : tg.textSecondary,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: hasUnread && !silenced
+              ? scheme.primary
+              : scheme.onSurfaceVariant,
+          fontWeight: hasUnread && !silenced ? FontWeight.w600 : null,
         ),
       ),
       subtitle: Column(
@@ -116,8 +122,7 @@ class ChatRow extends ConsumerWidget {
               accountViaLabel(entry.account.userId),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: AppDimens.timeFontSize,
+              style: theme.textTheme.labelSmall?.copyWith(
                 color: accent,
                 fontWeight: FontWeight.w600,
               ),
@@ -139,9 +144,8 @@ class ChatRow extends ConsumerWidget {
                     key: ValueKey(typing ? 'typing' : (preview.value ?? '')),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: AppDimens.chatSubtitleFontSize,
-                      color: typing ? tg.accent : tg.textSecondary,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: typing ? scheme.primary : scheme.onSurfaceVariant,
                       fontWeight: typing ? FontWeight.w600 : null,
                     ),
                   ),
@@ -154,9 +158,8 @@ class ChatRow extends ConsumerWidget {
                     track!.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: AppDimens.timeFontSize,
-                      color: tg.accent,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.primary,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -182,14 +185,14 @@ class ChatRow extends ConsumerWidget {
             (
               label: l10n.unarchive,
               icon: Icons.unarchive_outlined,
-              color: tg.accent,
+              color: scheme.primary,
               run: (ctx) => _apply(ctx, (service) => service.restore(chat.id)),
             )
           else ...[
             (
               label: chat.pinned ? l10n.unpin : l10n.pin,
               icon: chat.pinned ? Icons.push_pin_outlined : Icons.push_pin,
-              color: tg.accent,
+              color: scheme.primary,
               run: (ctx) =>
                   _apply(ctx, (service) => service.pin(chat.id, !chat.pinned)),
             ),
@@ -198,7 +201,7 @@ class ChatRow extends ConsumerWidget {
               icon: fullyMuted
                   ? Icons.notifications_none
                   : Icons.notifications_off,
-              color: tg.textSecondary,
+              color: scheme.onSurfaceVariant,
               run: (ctx) => _apply(
                 ctx,
                 (service) => service.setNotifyMode(
@@ -212,7 +215,7 @@ class ChatRow extends ConsumerWidget {
               icon: hasUnread
                   ? Icons.mark_chat_read_outlined
                   : Icons.mark_chat_unread_outlined,
-              color: tg.barBackground,
+              color: scheme.onSurfaceVariant,
               run: (ctx) => _apply(
                 ctx,
                 (service) => service.setUnread(chat.id, !hasUnread),
@@ -221,7 +224,7 @@ class ChatRow extends ConsumerWidget {
             (
               label: l10n.archive,
               icon: Icons.archive_outlined,
-              color: tg.danger,
+              color: scheme.error,
               run: (ctx) => _apply(
                 ctx,
                 (service) => service.archive(chat.id),
@@ -244,7 +247,7 @@ class ChatRow extends ConsumerWidget {
               for (final (index, action) in actions.indexed)
                 PopupMenuItem(
                   value: index,
-                  height: 38,
+                  height: 40,
                   child: Row(
                     children: [
                       Icon(action.icon, size: 18),
@@ -415,8 +418,7 @@ class _UnreadIndicators extends StatelessWidget {
         heightFactor: 1,
         child: Text(
           label,
-          style: TextStyle(
-            fontSize: AppDimens.timeFontSize,
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
             fontWeight: FontWeight.w700,
             height: 1,
             color: muted ? colors.onSurfaceVariant : colors.onPrimary,

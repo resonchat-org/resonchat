@@ -28,7 +28,7 @@ void main() {
 
     final fields = find.byType(TextField);
     bool canConnect() =>
-        tester.widget<ElevatedButton>(find.byType(ElevatedButton)).onPressed !=
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed !=
         null;
     await show('zh');
     expect(
@@ -102,13 +102,13 @@ void main() {
           findsOneWidget,
         );
         expect(
-          tester.widget<ElevatedButton>(find.byType(ElevatedButton)).onPressed,
+          tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
           isNull,
         );
         await tester.enterText(fields.at(3), 'secret');
         await tester.pumpAndSettle();
         expect(
-          tester.widget<ElevatedButton>(find.byType(ElevatedButton)).onPressed,
+          tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
           isNotNull,
         );
         await tester.pageBack();

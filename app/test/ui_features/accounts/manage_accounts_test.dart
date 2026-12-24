@@ -71,7 +71,7 @@ void main() {
     await tester.pumpWidget(_app(const ManageAccountsPage.me()));
     await tester.pumpAndSettle();
     expect(find.byType(MatrixSettingsTile), findsNothing);
-    expect(find.byIcon(Icons.settings), findsOneWidget);
+    expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
     expect(find.byType(Switch), findsNWidgets(3));
   });
   testWidgets('Matrix account settings stay bound to the selected session', (

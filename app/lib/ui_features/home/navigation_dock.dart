@@ -1,10 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Floating bottom navigation dock, ported from FlClash
-// (https://github.com/chen08209/FlClash, GPL-3.0-or-later), file
-// `lib/widgets/navigation_dock.dart`. Drag, press-swell, and item parallax
-// were dropped; the lens still springs between destinations.
+// Floating Material 3 Expressive bottom navigation dock. The selection
+// indicator springs between destinations with the shared MD3E motion tokens.
 
 import 'dart:math' as math;
 
@@ -33,10 +31,8 @@ const double _labelSize = 10;
 const double _minLabelSize = 9;
 const double _hoverAlpha = 0.08;
 
-/// Stadium shape, matching FlClash's `AppShape.full` (`AppCorner.full = 1000`).
-const _pill = RoundedSuperellipseBorder(
-  borderRadius: BorderRadius.all(Radius.circular(1000)),
-);
+/// Material pill shape used by the dock and its selection indicator.
+const _pill = StadiumBorder();
 
 /// Retargetable spring for the selection and mouse hover highlights.
 ///
@@ -111,23 +107,6 @@ class _Spring extends ChangeNotifier implements ValueListenable<double> {
     _ticker.dispose();
     super.dispose();
   }
-}
-
-// A soft, wide drop in the manner of iOS rather than a Material elevation.
-List<BoxShadow> _dockShadows(ColorScheme colorScheme) {
-  final strength = colorScheme.brightness == Brightness.dark ? 3.0 : 1.0;
-  return [
-    BoxShadow(
-      color: colorScheme.shadow.withValues(alpha: 0.08 * strength),
-      blurRadius: 24,
-      offset: const Offset(0, 8),
-    ),
-    BoxShadow(
-      color: colorScheme.shadow.withValues(alpha: 0.04 * strength),
-      blurRadius: 3,
-      offset: const Offset(0, 1),
-    ),
-  ];
 }
 
 ({double width, double height}) _measureLabel(
@@ -447,83 +426,80 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
       0.0,
       (height, label) => math.max(height, label.height),
     );
-    final bar = DecoratedBox(
-      decoration: ShapeDecoration(
-        shape: _pill,
-        shadows: _dockShadows(colorScheme),
-      ),
-      child: Material(
-        color: colorScheme.surfaceContainerHigh,
-        shape: _pill,
-        child: Listener(
-          behavior: HitTestBehavior.opaque,
-          onPointerDown: _handlePointerDown,
-          onPointerMove: _handlePointerMove,
-          onPointerUp: _handlePointerEnd,
-          onPointerCancel: _handlePointerEnd,
-          child: MouseRegion(
-            onHover: _handleHover,
-            onExit: _handleExit,
-            child: Padding(
-              padding: const EdgeInsets.all(_barPadding),
-              // Above the LayoutBuilder: rebuilding anything under one relays
-              // it out, and that repaint would otherwise reach the whole dock.
-              child: RepaintBoundary(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final extent =
-                        constraints.maxWidth /
-                        math.max(1, widget.destinations.length);
-                    final room = extent - _labelInset * 2;
-                    final labelScale = widest <= room
-                        ? 1.0
-                        : math.max(room / widest, _minLabelSize / _labelSize);
-                    return Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        if (widget.destinations.isNotEmpty)
-                          AnimatedBuilder(
-                            animation: _lens,
-                            builder: (_, _) => _Lens(
-                              position: _lens.value,
-                              extent: extent,
-                              height: constraints.maxHeight,
-                            ),
+    final bar = Material(
+      color: colorScheme.surfaceBright,
+      elevation: 3,
+      shadowColor: colorScheme.shadow.withValues(alpha: 0.18),
+      shape: _pill,
+      clipBehavior: Clip.none,
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: _handlePointerDown,
+        onPointerMove: _handlePointerMove,
+        onPointerUp: _handlePointerEnd,
+        onPointerCancel: _handlePointerEnd,
+        child: MouseRegion(
+          onHover: _handleHover,
+          onExit: _handleExit,
+          child: Padding(
+            padding: const EdgeInsets.all(_barPadding),
+            // Above the LayoutBuilder: rebuilding anything under one relays
+            // it out, and that repaint would otherwise reach the whole dock.
+            child: RepaintBoundary(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final extent =
+                      constraints.maxWidth /
+                      math.max(1, widget.destinations.length);
+                  final room = extent - _labelInset * 2;
+                  final labelScale = widest <= room
+                      ? 1.0
+                      : math.max(room / widest, _minLabelSize / _labelSize);
+                  return Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      if (widget.destinations.isNotEmpty)
+                        AnimatedBuilder(
+                          animation: _lens,
+                          builder: (_, _) => _Lens(
+                            position: _lens.value,
+                            extent: extent,
+                            height: constraints.maxHeight,
                           ),
-                        if (widget.destinations.isNotEmpty)
-                          AnimatedBuilder(
-                            animation: _hoverMotion,
-                            builder: (_, _) => _HoverHighlight(
-                              position: _hover.value,
-                              extent: extent,
-                              opacity: _hoverShow.value,
-                            ),
-                          ),
-                        Row(
-                          children: [
-                            for (final (index, destination)
-                                in widget.destinations.indexed)
-                              Expanded(
-                                child: _FloatingBarItem(
-                                  destination: destination,
-                                  selected: index == _selectedIndex,
-                                  index: index,
-                                  lens: _lens,
-                                  labelStyle: labelStyle?.copyWith(
-                                    fontSize: _labelSize * labelScale,
-                                  ),
-                                  labelHeight: lineHeight,
-                                  labelOverflows:
-                                      labels[index].width * labelScale > room,
-                                  onActivate: () => widget.onSelected(index),
-                                ),
-                              ),
-                          ],
                         ),
-                      ],
-                    );
-                  },
-                ),
+                      if (widget.destinations.isNotEmpty)
+                        AnimatedBuilder(
+                          animation: _hoverMotion,
+                          builder: (_, _) => _HoverHighlight(
+                            position: _hover.value,
+                            extent: extent,
+                            opacity: _hoverShow.value,
+                          ),
+                        ),
+                      Row(
+                        children: [
+                          for (final (index, destination)
+                              in widget.destinations.indexed)
+                            Expanded(
+                              child: _FloatingBarItem(
+                                destination: destination,
+                                selected: index == _selectedIndex,
+                                index: index,
+                                lens: _lens,
+                                labelStyle: labelStyle?.copyWith(
+                                  fontSize: _labelSize * labelScale,
+                                ),
+                                labelHeight: lineHeight,
+                                labelOverflows:
+                                    labels[index].width * labelScale > room,
+                                onActivate: () => widget.onSelected(index),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
           ),
@@ -643,7 +619,7 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
       builder: (context, _) {
         final distance = (widget.lens.value - widget.index).abs();
         final color = Color.lerp(
-          colorScheme.primary,
+          colorScheme.onSecondaryContainer,
           colorScheme.onSurfaceVariant,
           distance.clamp(0.0, 1.0),
         )!;
@@ -697,7 +673,7 @@ class _FloatingBarItemState extends State<_FloatingBarItem> {
                 : Colors.transparent,
             shape: _focused
                 ? _pill.copyWith(
-                    side: BorderSide(color: colorScheme.secondary, width: 2),
+                    side: BorderSide(color: colorScheme.primary, width: 2),
                   )
                 : _pill,
           ),

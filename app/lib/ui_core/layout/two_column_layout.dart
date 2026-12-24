@@ -9,17 +9,11 @@ import 'package:resonchat/ui_core/theme/theme.dart';
 const double kSplitPaneInset = 10;
 
 /// Shared corner radius for split workspace surfaces.
-const double kSplitContentRadius = 16;
+const double kSplitContentRadius = AppDimens.cardRadius;
 
 /// Slightly deepened page background for the list tray in column mode.
-Color listTrayColorOf(BuildContext context) {
-  final page = context.appColors.pageBackground;
-  final dark = page.computeLuminance() < 0.2;
-  return Color.alphaBlend(
-    Colors.black.withValues(alpha: dark ? 0.22 : 0.045),
-    page,
-  );
-}
+Color listTrayColorOf(BuildContext context) =>
+    Theme.of(context).colorScheme.surfaceContainerLow;
 
 /// Resizable master and detail panes for desktop workspaces.
 class TwoColumnLayout extends StatefulWidget {

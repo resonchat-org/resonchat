@@ -179,17 +179,20 @@ class AppColors extends ThemeExtension<AppColors> {
 class AppDimens {
   const AppDimens._();
 
-  static const double bubbleRadius = 12;
+  static const double bubbleRadius = 10;
   static const double bubbleTailSize = 8;
-  static const double bubblePaddingH = 8;
-  static const double bubblePaddingV = 6;
+  static const double bubblePaddingH = 10;
+  static const double bubblePaddingV = 7;
 
   /// Shared radius for form controls (inputs, small chips, ink wells).
-  static const double controlRadius = 8;
-  static const double cardRadius = 12;
-  static const double dialogRadius = 16;
+  static const double controlRadius = 14;
+  static const double inputRadius = 20;
+  static const double cardRadius = 24;
+  static const double dialogRadius = 28;
+  static const double menuRadius = 18;
+  static const double fabRadius = 18;
   static const double actionMenuWidth = 208;
-  static const double actionMenuRowHeight = 36;
+  static const double actionMenuRowHeight = 40;
 
   static const double messageFontSize = 16;
   static const double chatTitleFontSize = 16;
@@ -202,7 +205,7 @@ class AppDimens {
   static const double avatarChats = 44;
   static const double avatarChat = 40;
 
-  static const double chatsRowHeight = 56;
+  static const double chatsRowHeight = 64;
 
   /// Scale the two text lines together, keeping padding and touch targets stable.
   static double twoLineHeight(BuildContext context, double base) {
@@ -215,10 +218,10 @@ class AppDimens {
   static const double chatsAvatarGap = 10;
   static const double chatsTitleGap = 2;
 
-  static const double searchRadius = 16;
+  static const double searchRadius = 24;
   static const EdgeInsets listTilePadding = EdgeInsets.symmetric(
-    horizontal: 14,
-    vertical: 2,
+    horizontal: 16,
+    vertical: 4,
   );
 }
 
@@ -323,60 +326,90 @@ class AppThemeTokens {
     return lightOrDark(tg ?? const AppColors.dark(), Brightness.dark);
   }
 
-  /// Fixed-accent Telegram-like theme (seeded [ColorScheme]).
+  /// Fixed-accent Material 3 Expressive theme (seeded [ColorScheme]).
   static ThemeData lightOrDark(AppColors tg, Brightness brightness) {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: tg.accent,
-      brightness: brightness,
-      dynamicSchemeVariant: DynamicSchemeVariant.tonalSpot,
-    );
-    return _base(
-      tg: tg,
-      brightness: brightness,
-      scheme: scheme,
-      onBar: Colors.white,
+    return _theme(
+      _monetScheme(
+        ColorScheme.fromSeed(
+          seedColor: tg.accent,
+          brightness: brightness,
+          dynamicSchemeVariant: DynamicSchemeVariant.vibrant,
+        ),
+      ),
     );
   }
 
   /// Fallback when Material You is selected but the platform has no palette.
   static ThemeData fromSeed(Color seed, Brightness brightness) {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: seed,
-      brightness: brightness,
-      dynamicSchemeVariant: DynamicSchemeVariant.tonalSpot,
+    return _theme(
+      _monetScheme(
+        ColorScheme.fromSeed(
+          seedColor: seed,
+          brightness: brightness,
+          dynamicSchemeVariant: DynamicSchemeVariant.vibrant,
+        ),
+      ),
     );
-    return fromMaterialYou(scheme);
   }
 
-  /// Material You / Monet: drive chrome from the platform [ColorScheme]
-  /// (TelegramAndroid monet_* themes use system_accent / system_neutral).
-  static ThemeData fromMaterialYou(ColorScheme scheme) {
-    final brightness = scheme.brightness;
-    final base = brightness == Brightness.dark
+  /// Monet-style surface tinting. Seed-derived schemes start nearly gray;
+  /// Android dynamic color gets its tint from the wallpaper, so seeded and
+  /// desktop-accent themes apply the same visible hue wash here.
+  static ColorScheme _monetScheme(ColorScheme scheme) {
+    final dark = scheme.brightness == Brightness.dark;
+    final tint = dark ? scheme.primary : scheme.primaryContainer;
+    Color wash(double alpha) =>
+        Color.alphaBlend(tint.withValues(alpha: alpha), scheme.surface);
+    final surface = wash(dark ? 0.10 : 0.24);
+    return scheme.copyWith(
+      surface: surface,
+      surfaceDim: wash(dark ? 0.04 : 0.40),
+      surfaceBright: wash(dark ? 0.32 : 0.14),
+      surfaceContainerLowest: wash(dark ? 0.06 : 0.12),
+      surfaceContainerLow: wash(dark ? 0.14 : 0.34),
+      surfaceContainer: wash(dark ? 0.18 : 0.46),
+      surfaceContainerHigh: wash(dark ? 0.23 : 0.58),
+      surfaceContainerHighest: wash(dark ? 0.28 : 0.70),
+      surfaceTint: scheme.primary,
+    );
+  }
+
+  /// Material You / Monet: drive every chrome role from the platform scheme,
+  /// with the same visible Monet surface tint on every platform.
+  static ThemeData fromMaterialYou(ColorScheme scheme) =>
+      _theme(_monetScheme(scheme));
+
+  static ThemeData _theme(ColorScheme scheme) {
+    return _base(
+      tg: _colorsForScheme(scheme),
+      brightness: scheme.brightness,
+      scheme: scheme,
+      onBar: scheme.onPrimary,
+    );
+  }
+
+  static AppColors _colorsForScheme(ColorScheme scheme) {
+    final base = scheme.brightness == Brightness.dark
         ? const AppColors.dark()
         : const AppColors.light();
-    // MD3E / Material You: every role is taken from the harmonized dynamic
-    // scheme so bubbles, chrome and system UI stay in one tonal family.
-    final tg = base.copyWith(
+    return base.copyWith(
       barBackground: scheme.primary,
       accent: scheme.primary,
       pageBackground: scheme.surface,
-      peerBubble: scheme.surfaceContainerLow,
-      ownBubble: scheme.primaryContainer,
-      ownBubbleFrom: Color.lerp(scheme.primaryContainer, scheme.primary, 0.12)!,
+      peerBubble: scheme.secondaryContainer,
+      ownBubble: scheme.tertiaryContainer,
+      ownBubbleFrom: Color.lerp(
+        scheme.tertiaryContainer,
+        scheme.tertiary,
+        0.12,
+      )!,
       textPrimary: scheme.onSurface,
       textSecondary: scheme.onSurfaceVariant,
       unreadBadge: scheme.primary,
       online: scheme.tertiary,
       danger: scheme.error,
-      dateSeparator: scheme.surfaceContainerHighest.withValues(alpha: 0.86),
+      dateSeparator: scheme.outlineVariant.withValues(alpha: 0.55),
       dateSeparatorText: scheme.onSurfaceVariant,
-    );
-    return _base(
-      tg: tg,
-      brightness: brightness,
-      scheme: scheme,
-      onBar: scheme.onPrimary,
     );
   }
 
@@ -396,20 +429,33 @@ class AppThemeTokens {
     final dialogShape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppDimens.dialogRadius),
     );
+    final menuShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(AppDimens.menuRadius),
+    );
+    final fabShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(AppDimens.fabRadius),
+    );
+    const pillShape = StadiumBorder();
     const sheetShape = RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(
         top: Radius.circular(AppDimens.dialogRadius),
       ),
     );
     final inputBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(AppDimens.controlRadius),
+      borderRadius: BorderRadius.circular(AppDimens.inputRadius),
       borderSide: BorderSide.none,
+    );
+    final labelStyle = TextStyle(
+      color: scheme.onSurfaceVariant,
+      fontSize: 12.5,
+      fontWeight: FontWeight.w500,
     );
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
       brightness: brightness,
-      scaffoldBackgroundColor: tg.pageBackground,
+      scaffoldBackgroundColor: scheme.surface,
+      canvasColor: scheme.surface,
       // MD3 Expressive tonal top bar: surface-backed, bold title, no tint.
       appBarTheme: AppBarTheme(
         backgroundColor: scheme.surface,
@@ -419,7 +465,7 @@ class AppThemeTokens {
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
         elevation: 0,
-        toolbarHeight: 60,
+        toolbarHeight: 52,
         centerTitle: false,
         titleTextStyle: TextStyle(
           color: scheme.onSurface,
@@ -439,7 +485,7 @@ class AppThemeTokens {
         },
       ),
       cardTheme: CardThemeData(
-        color: scheme.surfaceContainerLow,
+        color: scheme.surfaceBright,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: cardShape,
@@ -449,6 +495,23 @@ class AppThemeTokens {
         fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
         prefixIconColor: scheme.onSurfaceVariant,
         suffixIconColor: scheme.onSurfaceVariant,
+        labelStyle: labelStyle,
+        floatingLabelStyle: WidgetStateTextStyle.resolveWith(
+          (states) => labelStyle.copyWith(
+            color: states.contains(WidgetState.error)
+                ? scheme.error
+                : states.contains(WidgetState.focused)
+                ? scheme.primary
+                : scheme.onSurfaceVariant,
+          ),
+        ),
+        hintStyle: labelStyle.copyWith(fontWeight: FontWeight.w400),
+        helperStyle: TextStyle(
+          color: scheme.onSurfaceVariant,
+          fontSize: 12.5,
+          height: 1.3,
+        ),
+        errorStyle: TextStyle(color: scheme.error, fontSize: 12.5, height: 1.3),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 16,
@@ -456,44 +519,52 @@ class AppThemeTokens {
         border: inputBorder,
         enabledBorder: inputBorder,
         focusedBorder: inputBorder.copyWith(
-          borderSide: BorderSide(color: scheme.primary, width: 1.6),
+          borderSide: BorderSide(color: scheme.primary, width: 1.8),
         ),
         errorBorder: inputBorder.copyWith(
-          borderSide: BorderSide(color: scheme.error, width: 1.2),
+          borderSide: BorderSide(color: scheme.error, width: 1.3),
         ),
         focusedErrorBorder: inputBorder.copyWith(
-          borderSide: BorderSide(color: scheme.error, width: 1.6),
+          borderSide: BorderSide(color: scheme.error, width: 1.8),
         ),
+        disabledBorder: inputBorder,
       ),
       listTileTheme: ListTileThemeData(
         iconColor: scheme.onSurfaceVariant,
         textColor: scheme.onSurface,
         titleTextStyle: TextStyle(
           color: scheme.onSurface,
-          fontSize: 15,
+          fontSize: 16,
           fontWeight: FontWeight.w500,
+          height: 1.25,
         ),
         subtitleTextStyle: TextStyle(
           color: scheme.onSurfaceVariant,
-          fontSize: 12.5,
-          height: 1.3,
+          fontSize: 13.5,
+          height: 1.35,
+        ),
+        leadingAndTrailingTextStyle: TextStyle(
+          color: scheme.onSurfaceVariant,
+          fontSize: 13,
         ),
         shape: controlShape,
-        contentPadding: AppDimens.listTilePadding,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: scheme.surfaceContainerHigh,
+        backgroundColor: scheme.surfaceContainerLow,
+        surfaceTintColor: Colors.transparent,
         elevation: 3,
         shape: dialogShape,
         titleTextStyle: TextStyle(
           color: scheme.onSurface,
-          fontSize: 22,
+          fontSize: 24,
           fontWeight: FontWeight.w600,
+          height: 1.25,
         ),
         contentTextStyle: TextStyle(
           color: scheme.onSurfaceVariant,
           fontSize: 15,
-          height: 1.35,
+          height: 1.45,
         ),
         insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -501,31 +572,40 @@ class AppThemeTokens {
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: scheme.surfaceContainerLow,
         modalBackgroundColor: scheme.surfaceContainerLow,
+        surfaceTintColor: Colors.transparent,
         elevation: 2,
         modalElevation: 2,
         shape: sheetShape,
         clipBehavior: Clip.antiAlias,
         dragHandleColor: scheme.onSurfaceVariant.withValues(alpha: 0.4),
         modalBarrierColor: scheme.scrim.withValues(alpha: 0.42),
+        showDragHandle: true,
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: scheme.surfaceContainerHigh,
+        color: scheme.surfaceBright,
+        surfaceTintColor: Colors.transparent,
         elevation: 3,
-        shape: cardShape,
-        textStyle: TextStyle(color: scheme.onSurface, fontSize: 15),
+        shape: menuShape,
+        textStyle: TextStyle(
+          color: scheme.onSurface,
+          fontSize: 15,
+          fontWeight: FontWeight.w500,
+        ),
       ),
       menuTheme: MenuThemeData(
         style: MenuStyle(
-          backgroundColor: WidgetStatePropertyAll(scheme.surfaceContainerHigh),
+          backgroundColor: WidgetStatePropertyAll(scheme.surfaceBright),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
           elevation: const WidgetStatePropertyAll(3),
-          shape: WidgetStatePropertyAll(cardShape),
+          shape: WidgetStatePropertyAll(menuShape),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: scheme.surfaceContainer,
+        surfaceTintColor: Colors.transparent,
         indicatorColor: scheme.secondaryContainer,
         elevation: 0,
-        height: 68,
+        height: 72,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         iconTheme: WidgetStateProperty.resolveWith(
           (states) => IconThemeData(
@@ -547,7 +627,7 @@ class AppThemeTokens {
         ),
       ),
       navigationRailTheme: NavigationRailThemeData(
-        backgroundColor: scheme.surface,
+        backgroundColor: scheme.surfaceContainerLow,
         indicatorColor: scheme.secondaryContainer,
         selectedIconTheme: IconThemeData(color: scheme.onSecondaryContainer),
         unselectedIconTheme: IconThemeData(color: scheme.onSurfaceVariant),
@@ -564,15 +644,16 @@ class AppThemeTokens {
         focusElevation: 2,
         hoverElevation: 3,
         highlightElevation: 3,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        shape: fabShape,
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
-          shape: WidgetStatePropertyAll(controlShape),
+          shape: const WidgetStatePropertyAll(pillShape),
+          minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
           backgroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.selected)
                 ? scheme.secondaryContainer
-                : scheme.surfaceContainer,
+                : scheme.surfaceContainerHigh,
           ),
           foregroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.selected)
@@ -600,7 +681,9 @@ class AppThemeTokens {
         ),
       ),
       checkboxTheme: CheckboxThemeData(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(4)),
+        ),
         side: BorderSide(color: scheme.outline, width: 1.5),
         fillColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
@@ -628,7 +711,7 @@ class AppThemeTokens {
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
           color: scheme.inverseSurface,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppDimens.controlRadius),
         ),
         textStyle: TextStyle(color: scheme.onInverseSurface, fontSize: 12),
         waitDuration: const Duration(milliseconds: 350),
@@ -641,8 +724,8 @@ class AppThemeTokens {
         ),
       ),
       dividerTheme: DividerThemeData(
-        color: scheme.surfaceContainerHigh,
-        thickness: 1,
+        color: scheme.outlineVariant.withValues(alpha: 0.28),
+        thickness: 0.6,
       ),
       // ExpansionTile otherwise paints a line above and below the open tile.
       expansionTileTheme: ExpansionTileThemeData(
@@ -659,9 +742,23 @@ class AppThemeTokens {
       ),
       chipTheme: ChipThemeData(
         showCheckmark: false,
-        backgroundColor: scheme.surfaceContainer,
+        backgroundColor: scheme.surfaceContainerHigh,
+        selectedColor: scheme.secondaryContainer,
+        secondarySelectedColor: scheme.secondaryContainer,
+        disabledColor: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
         side: BorderSide.none,
-        shape: controlShape,
+        shape: pillShape,
+        labelStyle: TextStyle(
+          color: scheme.onSurfaceVariant,
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+        ),
+        secondaryLabelStyle: TextStyle(
+          color: scheme.onSecondaryContainer,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
@@ -669,6 +766,7 @@ class AppThemeTokens {
         contentTextStyle: TextStyle(
           color: scheme.onInverseSurface,
           fontSize: 14,
+          fontWeight: FontWeight.w500,
         ),
         elevation: 2,
         insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -677,25 +775,39 @@ class AppThemeTokens {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          shape: controlShape,
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          shape: pillShape,
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
+          backgroundColor: scheme.surfaceContainerHigh,
+          foregroundColor: scheme.primary,
           elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          shape: controlShape,
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          shape: pillShape,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          shape: controlShape,
-          side: BorderSide(color: scheme.surfaceContainerHighest),
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          shape: pillShape,
+          side: BorderSide(color: scheme.outlineVariant),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(shape: controlShape),
+        style: TextButton.styleFrom(
+          minimumSize: const Size(0, 40),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          shape: pillShape,
+        ),
       ),
       textSelectionTheme: TextSelectionThemeData(
         selectionColor: scheme.onSurface.withValues(alpha: 0.24),
@@ -736,7 +848,7 @@ class EncBadge extends StatelessWidget {
     final onBar =
         IconTheme.of(context).color ??
         theme.appBarTheme.foregroundColor ??
-        theme.colorScheme.onPrimary;
+        theme.colorScheme.onSurface;
     // Locked: full contrast with other AppBar actions. Open lock: slightly
     // softer so plaintext reads as a weaker state without leaving the bar palette.
     final color = locked ? onBar : onBar.withValues(alpha: 0.72);

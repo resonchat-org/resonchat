@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 
@@ -33,45 +32,57 @@ class SearchScaffold extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      automaticallyImplyLeading: !DesktopWindows.isTaskRoot(context),
-      title: ValueListenableBuilder(
-        valueListenable: query,
-        builder: (context, value, _) => TextField(
-          controller: query,
-          autofocus: autofocus,
-          textInputAction: TextInputAction.search,
-          onSubmitted: onSubmitted,
-          onChanged: onChanged,
-          decoration: InputDecoration(
-            hintText: hint,
-            border: InputBorder.none,
-            hintStyle: TextStyle(color: context.appColors.textSecondary),
-            suffixIcon: value.text.isEmpty
-                ? null
-                : IconButton(
-                    icon: const Icon(Icons.cancel_outlined, size: 18),
-                    tooltip: context.l10n.clear,
-                    onPressed: onClear,
-                  ),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: !DesktopWindows.isTaskRoot(context),
+        titleSpacing: 12,
+        title: ValueListenableBuilder(
+          valueListenable: query,
+          builder: (context, value, _) => TextField(
+            controller: query,
+            autofocus: autofocus,
+            textInputAction: TextInputAction.search,
+            onSubmitted: onSubmitted,
+            onChanged: onChanged,
+            style: theme.textTheme.bodyLarge?.copyWith(color: scheme.onSurface),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: hint,
+              prefixIcon: Icon(
+                Icons.search,
+                size: 20,
+                color: scheme.onSurfaceVariant,
+              ),
+              fillColor: scheme.surfaceContainerHigh,
+              contentPadding: const EdgeInsets.symmetric(vertical: 10),
+              suffixIcon: value.text.isEmpty
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.cancel_outlined, size: 20),
+                      tooltip: context.l10n.clear,
+                      onPressed: onClear,
+                    ),
+            ),
           ),
         ),
+        actions: actions,
       ),
-      actions: actions,
-    ),
-    body: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(spacing: 8, children: filters),
-        ),
-        Expanded(child: child),
-      ],
-    ),
-  );
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: Row(spacing: 8, children: filters),
+          ),
+          Expanded(child: child),
+        ],
+      ),
+    );
+  }
 }
 
 Widget searchScopeChip(IconData icon, String label, VoidCallback onDeleted) =>

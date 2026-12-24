@@ -72,6 +72,8 @@ class AccountTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final l10n = context.l10n;
     final session = hub.session(account.id);
     final state = session?.status ?? ConnectionStatus.disconnected;
@@ -100,13 +102,19 @@ class AccountTile extends StatelessWidget {
       ),
       title: Text(
         account.label,
-        style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
+        style: theme.textTheme.titleMedium?.copyWith(
+          fontWeight: FontWeight.w600,
+          color: scheme.onSurface,
+        ),
       ),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 2),
         child: Text(
           '${account.userId}\n$label',
-          style: const TextStyle(fontSize: 12.5, height: 1.35),
+          style: theme.textTheme.bodySmall?.copyWith(
+            height: 1.35,
+            color: scheme.onSurfaceVariant,
+          ),
         ),
       ),
       isThreeLine: true,

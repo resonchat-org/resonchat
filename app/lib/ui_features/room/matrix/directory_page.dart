@@ -10,6 +10,7 @@ import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/list_search_field.dart';
 import 'package:resonchat/ui_features/room/matrix/directory_viewmodel.dart';
 import 'package:resonchat/ui_features/room/matrix/join_request.dart';
@@ -91,6 +92,7 @@ class _MatrixDirectoryState extends ConsumerState<MatrixDirectory> {
             child: StreamBuilder(
               stream: session.roomChanges,
               builder: (context, _) => ListView.builder(
+                padding: const EdgeInsets.only(top: 2, bottom: 24),
                 itemCount: list.length + 1,
                 itemBuilder: (context, i) {
                   if (i == list.length) {
@@ -101,7 +103,10 @@ class _MatrixDirectoryState extends ConsumerState<MatrixDirectory> {
                       );
                     }
                     return list.isEmpty && !loading
-                        ? Center(child: Text(l10n.noChannelsFound))
+                        ? ExpressiveEmptyState(
+                            icon: Icons.travel_explore_outlined,
+                            title: l10n.noChannelsFound,
+                          )
                         : const SizedBox.shrink();
                   }
                   final room = list[i];
@@ -116,40 +121,49 @@ class _MatrixDirectoryState extends ConsumerState<MatrixDirectory> {
                       membership != mx.Membership.invite &&
                       (room.joinRule == 'knock' ||
                           room.joinRule == 'knock_restricted');
-                  return ListTile(
-                    leading: Icon(
-                      room.roomType == 'm.space'
-                          ? Icons.hub_outlined
-                          : Icons.groups_outlined,
+                  return ExpressiveCard(
+                    margin: const EdgeInsets.fromLTRB(12, 3, 12, 3),
+                    padding: EdgeInsets.zero,
+                    child: ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      leading: ExpressiveIconBadge(
+                        icon: room.roomType == 'm.space'
+                            ? Icons.hub_outlined
+                            : Icons.groups_outlined,
+                        size: 44,
+                        iconSize: 22,
+                      ),
+                      title: Text(
+                        room.name ?? room.canonicalAlias ?? room.roomId,
+                      ),
+                      subtitle: Text(
+                        [
+                          room.canonicalAlias ?? room.roomId,
+                          if (room.topic != null) room.topic!,
+                        ].join('\n'),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: joined
+                          ? const Icon(Icons.chevron_right)
+                          : Text(
+                              pending
+                                  ? l10n.joinRequested
+                                  : knock
+                                  ? l10n.requestJoin
+                                  : l10n.join,
+                            ),
+                      onTap: pending || joining != null
+                          ? null
+                          : joined
+                          ? () => DesktopWindows.finish(
+                              context,
+                              session.rooms.refFor(room.roomId).key,
+                            )
+                          : () => enter(room, knock),
                     ),
-                    title: Text(
-                      room.name ?? room.canonicalAlias ?? room.roomId,
-                    ),
-                    subtitle: Text(
-                      [
-                        room.canonicalAlias ?? room.roomId,
-                        if (room.topic != null) room.topic!,
-                      ].join('\n'),
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: joined
-                        ? const Icon(Icons.chevron_right)
-                        : Text(
-                            pending
-                                ? l10n.joinRequested
-                                : knock
-                                ? l10n.requestJoin
-                                : l10n.join,
-                          ),
-                    onTap: pending || joining != null
-                        ? null
-                        : joined
-                        ? () => DesktopWindows.finish(
-                            context,
-                            session.rooms.refFor(room.roomId).key,
-                          )
-                        : () => enter(room, knock),
                   );
                 },
               ),

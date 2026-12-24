@@ -4,6 +4,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 
 class WorkspacePlaceholder extends StatelessWidget {
   const WorkspacePlaceholder.chat({super.key}) : _chat = true;
@@ -16,15 +17,9 @@ class WorkspacePlaceholder extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Material(
       color: scheme.surface,
-      child: Center(
-        child: Icon(
-          _chat ? Icons.forum_outlined : Icons.people_outline,
-          size: 60,
-          color: scheme.outlineVariant,
-          semanticLabel: _chat
-              ? context.l10n.selectConversation
-              : context.l10n.contacts,
-        ),
+      child: ExpressiveEmptyState(
+        icon: _chat ? Icons.forum_outlined : Icons.people_outline,
+        title: _chat ? context.l10n.selectConversation : context.l10n.contacts,
       ),
     );
   }

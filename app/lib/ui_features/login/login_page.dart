@@ -143,6 +143,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final inWindow = DesktopWindows.isTaskRoot(context);
     return AuthPageScaffold(
       title: widget.addAccountMode && !inWindow ? l10n.addAccount : null,
+      topAligned: inWindow || widget.addAccountMode,
       child: AccountForm(
         protocol: _protocol,
         host: _host,

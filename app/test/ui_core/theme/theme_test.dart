@@ -23,15 +23,22 @@ void main() {
       );
       final theme = AppThemeTokens.fromMaterialYou(scheme);
       final colors = theme.extension<AppColors>()!;
-      expect(colors.barBackground, scheme.primary);
-      expect(colors.accent, scheme.primary);
-      expect(colors.pageBackground, scheme.surface);
-      expect(colors.peerBubble, scheme.surfaceContainerLow);
-      expect(colors.ownBubble, scheme.primaryContainer);
-      expect(colors.textPrimary, scheme.onSurface);
-      expect(colors.textSecondary, scheme.onSurfaceVariant);
-      expect(theme.expansionTileTheme.backgroundColor, scheme.surfaceContainer);
-      expect(theme.expansionTileTheme.backgroundColor, isNot(scheme.surface));
+      final resolved = theme.colorScheme;
+      expect(resolved.primary, scheme.primary);
+      expect(resolved.onSurface, scheme.onSurface);
+      expect(resolved.surfaceTint, scheme.primary);
+      expect(colors.barBackground, resolved.primary);
+      expect(colors.accent, resolved.primary);
+      expect(colors.pageBackground, resolved.surface);
+      expect(colors.peerBubble, resolved.secondaryContainer);
+      expect(colors.ownBubble, resolved.tertiaryContainer);
+      expect(colors.textPrimary, resolved.onSurface);
+      expect(colors.textSecondary, resolved.onSurfaceVariant);
+      expect(
+        theme.expansionTileTheme.backgroundColor,
+        resolved.surfaceContainer,
+      );
+      expect(theme.expansionTileTheme.backgroundColor, isNot(resolved.surface));
       for (final shape in [
         theme.expansionTileTheme.shape,
         theme.expansionTileTheme.collapsedShape,
@@ -39,10 +46,13 @@ void main() {
         expect((shape! as RoundedRectangleBorder).side, BorderSide.none);
       }
       expect(theme.tabBarTheme.dividerHeight, 0);
-      expect(theme.dividerTheme.color, scheme.surfaceContainerHigh);
-      expect(colors.unreadBadge, scheme.primary);
-      expect(colors.danger, scheme.error);
-      expect(theme.colorScheme, scheme);
+      expect(
+        theme.dividerTheme.color,
+        resolved.outlineVariant.withValues(alpha: 0.28),
+      );
+      expect(colors.unreadBadge, resolved.primary);
+      expect(colors.danger, resolved.error);
+      expect(resolved.surface, isNot(scheme.surface));
     }
   });
 
@@ -73,18 +83,21 @@ void main() {
     expect(group().color?.a, 0);
   });
 
-  test('fixed accents seed a Material 3 tonal-spot scheme', () {
+  test('fixed accents seed a vibrant Material 3 Monet scheme', () {
     final light = AppThemeTokens.light();
     final dark = AppThemeTokens.dark();
     expect(light.brightness, Brightness.light);
     expect(dark.brightness, Brightness.dark);
+    final seeded = ColorScheme.fromSeed(
+      seedColor: const AppColors.light().accent,
+      brightness: Brightness.light,
+      dynamicSchemeVariant: DynamicSchemeVariant.vibrant,
+    );
+    expect(light.colorScheme.primary, seeded.primary);
+    expect(light.colorScheme.surface, isNot(seeded.surface));
     expect(
-      light.colorScheme.primary,
-      ColorScheme.fromSeed(
-        seedColor: const AppColors.light().accent,
-        brightness: Brightness.light,
-        dynamicSchemeVariant: DynamicSchemeVariant.tonalSpot,
-      ).primary,
+      light.colorScheme.surfaceContainer,
+      isNot(light.colorScheme.surface),
     );
   });
 
@@ -98,17 +111,17 @@ void main() {
     ]) {
       expect(
         (border! as OutlineInputBorder).borderRadius,
-        BorderRadius.circular(8),
+        BorderRadius.circular(AppDimens.inputRadius),
       );
     }
     final card = theme.cardTheme.shape! as RoundedRectangleBorder;
-    expect(card.borderRadius, BorderRadius.circular(12));
+    expect(card.borderRadius, BorderRadius.circular(AppDimens.cardRadius));
     final dialog = theme.dialogTheme.shape! as RoundedRectangleBorder;
-    expect(dialog.borderRadius, BorderRadius.circular(16));
+    expect(dialog.borderRadius, BorderRadius.circular(AppDimens.dialogRadius));
     final sheet = theme.bottomSheetTheme.shape! as RoundedRectangleBorder;
     expect(
       sheet.borderRadius,
-      const BorderRadius.vertical(top: Radius.circular(16)),
+      const BorderRadius.vertical(top: Radius.circular(AppDimens.dialogRadius)),
     );
     expect(
       theme.floatingActionButtonTheme.shape,

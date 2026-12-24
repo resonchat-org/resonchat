@@ -11,10 +11,10 @@ import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/chat/appearance.dart';
 import 'package:resonchat/ui_features/chats/notify_mode.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/profile/chat_preferences.dart';
 
 /// Display name for a contact or a group chat (Gajim's name row).
@@ -182,12 +182,7 @@ class ChatProfileSectionTitle extends StatelessWidget {
   final String title;
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-      child: Text(title, style: context.appText.sectionHeader),
-    );
-  }
+  Widget build(BuildContext context) => ExpressiveSectionLabel(title);
 }
 
 class ChatNotifySection extends StatelessWidget {

@@ -67,54 +67,59 @@ class DesktopShell extends ConsumerWidget {
         foregroundColor: selected == index
             ? colors.onSecondaryContainer
             : colors.onSurfaceVariant,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: const StadiumBorder(),
       ),
       icon: CountBadge(count: count, child: Icon(icon, size: 21)),
       onPressed: () => select(index),
     );
     final unread = ref.watch(totalUnreadProvider);
-    final rail = Material(
-      color: colors.surfaceContainerLow,
-      child: SizedBox(
-        width: 60,
-        child: LayoutBuilder(
-          builder: (context, box) => SingleChildScrollView(
-            primary: false,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: box.maxHeight),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    children: [
-                      const SizedBox(height: 8),
-                      _AccountMenu(actions),
-                      const SizedBox(height: 12),
-                      destination(
-                        0,
-                        Icons.chat_bubble_outline,
-                        l.tabChats,
-                        count: unread,
-                      ),
-                      destination(1, Icons.people_outline, l.contacts),
-                      if (spaces)
-                        destination(2, Icons.hub_outlined, l.matrixSpaces),
-                    ],
-                  ),
-                  Column(
-                    children: [
-                      PendingRequestsButton(
-                        onPressed: () => actions()?.openPendingRequests(),
-                      ),
-                      IconButton(
-                        tooltip: l.settings,
-                        onPressed: () => actions()?.openSettings(),
-                        icon: const Icon(Icons.settings_outlined),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                  ),
-                ],
+    final rail = Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 0, 8),
+      child: Material(
+        color: colors.surfaceBright,
+        borderRadius: const BorderRadius.all(Radius.circular(24)),
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(
+          width: 64,
+          child: LayoutBuilder(
+            builder: (context, box) => SingleChildScrollView(
+              primary: false,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: box.maxHeight),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
+                      children: [
+                        const SizedBox(height: 8),
+                        _AccountMenu(actions),
+                        const SizedBox(height: 12),
+                        destination(
+                          0,
+                          Icons.chat_bubble_outline,
+                          l.tabChats,
+                          count: unread,
+                        ),
+                        destination(1, Icons.people_outline, l.contacts),
+                        if (spaces)
+                          destination(2, Icons.hub_outlined, l.matrixSpaces),
+                      ],
+                    ),
+                    Column(
+                      children: [
+                        PendingRequestsButton(
+                          onPressed: () => actions()?.openPendingRequests(),
+                        ),
+                        IconButton(
+                          tooltip: l.settings,
+                          onPressed: () => actions()?.openSettings(),
+                          icon: const Icon(Icons.settings_outlined),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

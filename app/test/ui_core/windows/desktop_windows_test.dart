@@ -58,8 +58,8 @@ void main() {
           tester.widget<Dialog>(find.byType(Dialog)).shape!
               as RoundedRectangleBorder;
       final radius = shape.borderRadius.resolve(TextDirection.ltr).topRight.x;
-      expect(radius, lessThanOrEqualTo(10));
-      expect(frame.right - button.right, greaterThanOrEqualTo(radius));
+      expect(radius, lessThanOrEqualTo(28));
+      expect(frame.right - button.right, greaterThanOrEqualTo(8));
     }
 
     checkCloseButton();

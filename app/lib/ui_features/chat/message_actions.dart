@@ -479,7 +479,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
   /// palette.
   Widget _emojiTap(String emoji, {required bool fromMore}) {
     return InkWell(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(AppDimens.controlRadius),
       onTap: () => _pick(MessageMenuReaction(emoji, fromMore: fromMore)),
       child: Center(
         child: FittedBox(
@@ -574,7 +574,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
               Expanded(
                 child: Text(
                   item.label,
-                  style: TextStyle(fontSize: 14, color: color),
+                  style: theme.textTheme.bodyMedium?.copyWith(color: color),
                 ),
               ),
             ],
@@ -602,8 +602,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
                 child: Text(
                   l.retractUnencryptedWarning,
-                  style: TextStyle(
-                    fontSize: AppDimens.timeFontSize,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
@@ -851,7 +850,6 @@ class ReplyPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final tg = context.appColors;
     final l10n = context.l10n;
     return Material(
       color: theme.colorScheme.surfaceContainerHigh,
@@ -861,7 +859,7 @@ class ReplyPreview extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             const SizedBox(width: 12),
-            Icon(Icons.reply, size: 20, color: tg.accent),
+            Icon(Icons.reply, size: 20, color: theme.colorScheme.primary),
             Expanded(
               child: InkWell(
                 onTap: onTap,
@@ -878,11 +876,11 @@ class ReplyPreview extends StatelessWidget {
                             author,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: tg.accent,
-                            ),
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: theme.colorScheme.primary,
+                                ),
                           ),
                         ),
                       if (body.isNotEmpty)
@@ -890,9 +888,8 @@ class ReplyPreview extends StatelessWidget {
                           body,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 14,
-                            height: 1.25,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            height: 1.3,
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
@@ -1043,8 +1040,7 @@ class PlaintextNotice extends StatelessWidget {
             Expanded(
               child: Text(
                 context.l10n.messagesNotEncrypted,
-                style: TextStyle(
-                  fontSize: 12,
+                style: theme.textTheme.labelSmall?.copyWith(
                   color: theme.colorScheme.onErrorContainer,
                 ),
               ),

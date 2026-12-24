@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/encryption/utils/key_verification.dart';
 
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/profile/matrix/profile_actions.dart';
 
 Future<void> showMatrixVerification(
@@ -38,12 +39,13 @@ class _MatrixVerificationPageState extends ConsumerState<MatrixVerificationPage>
   MatrixSession get session => widget.session;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(session.account.label)),
+  Widget build(BuildContext context) => ExpressiveScaffold(
+    title: session.account.label,
     body: ListView(
+      padding: const EdgeInsets.only(top: 4, bottom: 32),
       children: [
         if (busy) const LinearProgressIndicator(),
-        ..._verification(widget.verification),
+        ExpressiveGroup(children: [..._verification(widget.verification)]),
       ],
     ),
   );
@@ -72,7 +74,7 @@ class _MatrixVerificationPageState extends ConsumerState<MatrixVerificationPage>
             emoji
                 ? v.sasEmojis.map((e) => e.emoji).join(' ')
                 : v.sasNumbers.join('  '),
-            style: const TextStyle(fontSize: 23),
+            style: Theme.of(context).textTheme.headlineSmall,
           ),
           subtitle: Text(l10n.matrixCompareHint),
         );

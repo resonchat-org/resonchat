@@ -10,9 +10,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/auto_reply.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/settings/auto_reply_viewmodel.dart';
 
 class AutoReplyRules extends ConsumerStatefulWidget {
@@ -38,7 +38,7 @@ class _AutoReplyRulesState extends ConsumerState<AutoReplyRules> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final tg = context.appColors;
+    final scheme = Theme.of(context).colorScheme;
     final state = ref.watch(autoReplyProvider);
     final config = state.value;
     final rules = config?.rules ?? const <AutoReplyRule>[];
@@ -78,7 +78,8 @@ class _AutoReplyRulesState extends ConsumerState<AutoReplyRules> {
                       child: Text(
                         l10n.autoReplyNone,
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: tg.textSecondary),
+                        style: Theme.of(context).textTheme.bodyLarge
+                            ?.copyWith(color: scheme.onSurfaceVariant),
                       ),
                     ),
                 ],
@@ -88,27 +89,35 @@ class _AutoReplyRulesState extends ConsumerState<AutoReplyRules> {
               onReorderItem: model.reorder,
               itemBuilder: (context, index) {
                 final rule = rules[index];
-                return ListTile(
+                return ExpressiveCard(
                   key: ValueKey(rule.id),
-                  title: Text(
-                    rule.pattern,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 14,
+                  margin: const EdgeInsets.fromLTRB(12, 3, 12, 3),
+                  padding: EdgeInsets.zero,
+                  child: ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20),
                     ),
+                    title: Text(
+                      rule.pattern,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(fontFamily: 'monospace'),
+                    ),
+                    subtitle: Text(
+                      rule.reply,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: ReorderableDragStartListener(
+                      index: index,
+                      child: Icon(
+                        Icons.drag_handle,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    onTap: () => unawaited(_edit(existing: rule)),
                   ),
-                  subtitle: Text(
-                    rule.reply,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: ReorderableDragStartListener(
-                    index: index,
-                    child: Icon(Icons.drag_handle, color: tg.textSecondary),
-                  ),
-                  onTap: () => unawaited(_edit(existing: rule)),
                 );
               },
             ),

@@ -384,10 +384,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
           ),
           child: GlassPanel(
             radius: AppDimens.cardRadius,
-            // The message-panel colour, dropped just short of opaque so the
-            // blurred transcript behind it still reads through.
-            fill: tg.pageBackground.withValues(alpha: 0.86),
-            // Transparent so ink features still paint above the glass.
+            fill: Theme.of(context).colorScheme.surfaceBright,
             child: Material(
               type: MaterialType.transparency,
               child: Padding(
@@ -449,10 +446,12 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
                                   fill: tg.accent,
                                   onTap: widget.onSend,
                                   semanticLabel: l10n.sendMessage,
-                                  icon: const Icon(
+                                  icon: Icon(
                                     Icons.send,
                                     size: _EnterView.glyph,
-                                    color: Colors.white,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onPrimary,
                                   ),
                                 ),
                               )
@@ -475,86 +474,91 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
 
   Widget _desktopComposer(AppColors tg, AppLocalizations l, bool hasText) {
     final colors = Theme.of(context).colorScheme;
-    return Material(
-      color: colors.surfaceContainerLow,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 3, 8, 6),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                if (_recording)
-                  Expanded(child: _recordStatus(tg, l))
-                else ...[
-                  IconButton(
-                    iconSize: 20,
-                    tooltip: l.stickers,
-                    icon: Icon(
-                      widget.stickersOpen
-                          ? Icons.keyboard_outlined
-                          : Icons.emoji_emotions_outlined,
-                    ),
-                    onPressed: widget.onStickers,
-                  ),
-                  Builder(
-                    builder: (anchor) => IconButton(
-                      iconSize: 20,
-                      tooltip: widget.attachEnabled
-                          ? l.attachFile
-                          : l.httpUploadUnavailable,
-                      icon: const Icon(Icons.attach_file),
-                      onPressed: widget.attachEnabled
-                          ? () => widget.onAttach(anchor)
-                          : null,
-                    ),
-                  ),
-                  if (widget.onSchedule != null)
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
+      child: Material(
+        color: colors.surfaceBright,
+        borderRadius: BorderRadius.circular(28),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  if (_recording)
+                    Expanded(child: _recordStatus(tg, l))
+                  else ...[
                     IconButton(
                       iconSize: 20,
-                      tooltip: l.scheduleMessage,
-                      icon: const Icon(Icons.schedule),
-                      onPressed: hasText ? widget.onSchedule : null,
-                    ),
-                  const Spacer(),
-                ],
-                KeyedSubtree(
-                  key: const ValueKey('desktop-mic'),
-                  child: _endSlot(tg, l),
-                ),
-              ],
-            ),
-            if (!_recording)
-              ListenableBuilder(
-                listenable: widget.focusNode,
-                builder: (context, child) => InputDecorator(
-                  isFocused: widget.focusNode.hasFocus,
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                  child: child,
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(child: _field(tg, l)),
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(
-                        end: 4,
-                        bottom: 8,
+                      tooltip: l.stickers,
+                      icon: Icon(
+                        widget.stickersOpen
+                            ? Icons.keyboard_outlined
+                            : Icons.emoji_emotions_outlined,
                       ),
-                      child: IconButton.filled(
-                        tooltip: l.sendMessage,
-                        iconSize: 18,
-                        onPressed: hasText ? widget.onSend : null,
-                        icon: const Icon(Icons.send),
+                      onPressed: widget.onStickers,
+                    ),
+                    Builder(
+                      builder: (anchor) => IconButton(
+                        iconSize: 20,
+                        tooltip: widget.attachEnabled
+                            ? l.attachFile
+                            : l.httpUploadUnavailable,
+                        icon: const Icon(Icons.attach_file),
+                        onPressed: widget.attachEnabled
+                            ? () => widget.onAttach(anchor)
+                            : null,
                       ),
                     ),
+                    if (widget.onSchedule != null)
+                      IconButton(
+                        iconSize: 20,
+                        tooltip: l.scheduleMessage,
+                        icon: const Icon(Icons.schedule),
+                        onPressed: hasText ? widget.onSchedule : null,
+                      ),
+                    const Spacer(),
                   ],
-                ),
+                  KeyedSubtree(
+                    key: const ValueKey('desktop-mic'),
+                    child: _endSlot(tg, l),
+                  ),
+                ],
               ),
-          ],
+              if (!_recording)
+                ListenableBuilder(
+                  listenable: widget.focusNode,
+                  builder: (context, child) => InputDecorator(
+                    isFocused: widget.focusNode.hasFocus,
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    child: child,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(child: _field(tg, l)),
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(
+                          end: 4,
+                          bottom: 8,
+                        ),
+                        child: IconButton.filled(
+                          tooltip: l.sendMessage,
+                          iconSize: 18,
+                          onPressed: hasText ? widget.onSend : null,
+                          icon: const Icon(Icons.send),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -621,7 +625,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
       1,
       _EnterView.maxLines,
     );
-    final minLines = widget.desktop ? (height < 600 ? 2 : 4) : 1;
+    final minLines = 1;
     final field = TextField(
       controller: widget.controller,
       focusNode: widget.focusNode,

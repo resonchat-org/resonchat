@@ -97,8 +97,7 @@ class OccupantCell extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 12,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
                   fontWeight: self ? FontWeight.w700 : FontWeight.w400,
                 ),
               ),

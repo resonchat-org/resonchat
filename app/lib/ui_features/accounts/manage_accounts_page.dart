@@ -9,7 +9,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/accounts/account_tile.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 
@@ -22,7 +21,6 @@ class ManageAccountsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final tg = context.appColors;
     final hub = ref.watch(accountHubProvider);
     final accounts = hub.accounts;
     void enterChatsIfReady() {
@@ -68,10 +66,9 @@ class ManageAccountsPage extends ConsumerWidget {
             index: 1,
             child: ExpressiveGroup(
               children: [
-                ListTile(
-                  leading: Icon(Icons.settings, color: tg.accent),
-                  title: Text(l10n.settings),
-                  trailing: Icon(Icons.chevron_right, color: tg.textSecondary),
+                ExpressiveTile(
+                  icon: Icons.settings_outlined,
+                  title: l10n.settings,
                   onTap: () => AppNavigator.of(context).openSettings(),
                 ),
               ],
@@ -82,15 +79,6 @@ class ManageAccountsPage extends ConsumerWidget {
     );
     return ExpressiveScaffold(
       title: _isMe ? l10n.tabMe : l10n.accounts,
-      actions: _isMe
-          ? [
-              IconButton(
-                tooltip: l10n.settings,
-                icon: const Icon(Icons.settings_outlined),
-                onPressed: () => AppNavigator.of(context).openSettings(),
-              ),
-            ]
-          : null,
       body: body,
       floatingActionButton: addAccount,
     );

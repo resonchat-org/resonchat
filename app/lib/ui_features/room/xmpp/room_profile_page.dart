@@ -342,7 +342,7 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
                       child: Text(
                         heading,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 20),
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
                     ),
                     if (caps?.canConfigureRoom ?? false)
@@ -367,7 +367,8 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
                       child: Text(
                         _roomJid,
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 14, color: tg.textSecondary),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: tg.textSecondary),
                       ),
                     ),
                     IconButton(

@@ -21,6 +21,7 @@ import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/list_search_field.dart';
 import 'package:resonchat/ui_features/room/room_setup_viewmodel.dart';
 import 'package:resonchat/ui_features/room/xmpp/directory_viewmodel.dart';
@@ -125,10 +126,8 @@ class _ChannelDiscoveryPageState extends ConsumerState<ChannelDiscoveryPage> {
             ),
             Text(
               channel.address,
-              style: TextStyle(
-                color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                fontSize: 13,
-              ),
+              style: Theme.of(ctx).textTheme.bodySmall
+                  ?.copyWith(color: Theme.of(ctx).colorScheme.onSurfaceVariant),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -266,69 +265,76 @@ class _ChannelDiscoveryPageState extends ConsumerState<ChannelDiscoveryPage> {
               child: !_ready
                   ? const Center(child: CircularProgressIndicator())
                   : results.isEmpty && !loading
-                  ? Center(
-                      child: Text(
-                        l10n.noChannelsFound,
-                        style: TextStyle(color: tg.textSecondary),
-                      ),
+                  ? ExpressiveEmptyState(
+                      icon: Icons.travel_explore_outlined,
+                      title: l10n.noChannelsFound,
                     )
                   : ListView.builder(
+                      padding: const EdgeInsets.only(top: 2, bottom: 24),
                       itemCount: results.length,
                       itemBuilder: (context, i) {
                         final room = results[i];
                         final lang = room.language?.trim();
                         final langOk = lang != null && lang.length == 2;
-                        return ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: tg.accent.withValues(alpha: 0.15),
-                            child: Icon(Icons.forum_outlined, color: tg.accent),
-                          ),
-                          title: Text(room.displayName),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                room.address,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              if (room.description.isNotEmpty)
+                        return ExpressiveCard(
+                          margin: const EdgeInsets.fromLTRB(12, 3, 12, 3),
+                          padding: EdgeInsets.zero,
+                          child: ListTile(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            leading: ExpressiveIconBadge(
+                              icon: Icons.forum_outlined,
+                              size: 44,
+                              iconSize: 22,
+                            ),
+                            title: Text(room.displayName),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
                                 Text(
-                                  room.description,
-                                  maxLines: 2,
+                                  room.address,
+                                  maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: tg.textSecondary,
-                                    fontSize: 13,
-                                  ),
                                 ),
-                            ],
+                                if (room.description.isNotEmpty)
+                                  Text(
+                                    room.description,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(color: tg.textSecondary),
+                                  ),
+                              ],
+                            ),
+                            isThreeLine: room.description.isNotEmpty,
+                            trailing: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                if (room.numberOfUsers > 0)
+                                  Text(
+                                    '${room.numberOfUsers}',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall
+                                        ?.copyWith(color: tg.textSecondary),
+                                  ),
+                                if (langOk)
+                                  Text(
+                                    lang.toUpperCase(),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall
+                                        ?.copyWith(
+                                          color: tg.accent,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                  ),
+                              ],
+                            ),
+                            onTap: () => unawaited(_join(room)),
                           ),
-                          isThreeLine: room.description.isNotEmpty,
-                          trailing: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              if (room.numberOfUsers > 0)
-                                Text(
-                                  '${room.numberOfUsers}',
-                                  style: TextStyle(
-                                    color: tg.textSecondary,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              if (langOk)
-                                Text(
-                                  lang.toUpperCase(),
-                                  style: TextStyle(
-                                    color: tg.accent,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                            ],
-                          ),
-                          onTap: () => unawaited(_join(room)),
                         );
                       },
                     ),

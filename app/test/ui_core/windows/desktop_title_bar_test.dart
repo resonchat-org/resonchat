@@ -1,0 +1,70 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/desktop_title_bar.dart';
+
+void main() {
+  testWidgets('compact Linux title bar drives the window channel', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    var maximized = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('org.resonchat.resonchat/window'),
+          (call) async {
+            calls.add(call.method);
+            if (call.method == 'toggleMaximize') {
+              maximized = !maximized;
+              return maximized;
+            }
+            if (call.method == 'isMaximized') return maximized;
+            return null;
+          },
+        );
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('org.resonchat.resonchat/window'),
+            null,
+          ),
+    );
+
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeTokens.light(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => DesktopTitleBar(child: child!),
+        home: const Scaffold(body: Text('content')),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('ResonChat'), findsOneWidget);
+    expect(tester.getSize(find.byType(Scaffold)).height, 600 - 38);
+
+    await tester.tap(find.byIcon(Icons.remove));
+    await tester.tap(find.byIcon(Icons.crop_square_rounded));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.filter_none_rounded), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.drag(find.text('ResonChat'), const Offset(40, 20));
+    await tester.pumpAndSettle();
+
+    expect(calls, containsAll(['isMaximized', 'minimize', 'toggleMaximize']));
+    expect(calls.where((m) => m == 'toggleMaximize'), hasLength(1));
+    expect(calls, contains('close'));
+    expect(calls, contains('beginMoveDrag'));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+}

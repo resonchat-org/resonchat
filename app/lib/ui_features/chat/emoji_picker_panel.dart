@@ -312,7 +312,8 @@ class _EmojiPickerPanelState extends State<EmojiPickerPanel>
               child: Text(
                 glyph,
                 maxLines: 1,
-                style: TextStyle(fontSize: 16, color: colors.onSurface),
+                style: Theme.of(context).textTheme.bodyLarge
+                    ?.copyWith(color: colors.onSurface),
               ),
             ),
           ),

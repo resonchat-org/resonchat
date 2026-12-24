@@ -16,7 +16,6 @@ import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/room/matrix/join_request.dart';
@@ -173,7 +172,6 @@ class _JoinRoomSheetState extends ConsumerState<JoinRoomSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final tg = context.appColors;
     final l10n = context.l10n;
     return AdaptiveDialog(
       title: Text(l10n.joinRoom),
@@ -219,7 +217,11 @@ class _JoinRoomSheetState extends ConsumerState<JoinRoomSheet> {
           ],
           if (_error != null) ...[
             const SizedBox(height: 12),
-            Text(_error!, style: TextStyle(color: tg.danger, fontSize: 13)),
+            Text(
+              _error!,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: Theme.of(context).colorScheme.error),
+            ),
           ],
           const SizedBox(height: 16),
           FilledButton(

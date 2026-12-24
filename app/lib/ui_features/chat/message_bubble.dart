@@ -120,12 +120,6 @@ class _BubblePainter extends CustomPainter {
         ..close();
     }
 
-    canvas.drawShadow(
-      path.shift(const Offset(0, 1)),
-      Colors.black26,
-      1.5,
-      true,
-    );
     canvas.drawPath(path, Paint()..color = color);
   }
 
@@ -346,20 +340,21 @@ class MessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final tg = context.appColors;
     final mine = this.mine || side == BubbleSide.outgoing;
     final caption = translation;
     final hasTranslation = caption != null && !caption.isEmpty;
-    final baseColor = mine ? tg.ownBubble : tg.peerBubble;
-    // Soft accent wash when this message @'d us — enough to find it in a
-    // scroll, not a second selection colour fighting [selected].
+    final baseColor = mine
+        ? scheme.primaryContainer
+        : scheme.surfaceContainerHigh;
     final color = mentionsMe && !mine
-        ? Color.alphaBlend(tg.accent.withValues(alpha: 0.14), baseColor)
+        ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.14), baseColor)
         : baseColor;
-    final bodyStyle = TextStyle(
-      fontSize: AppDimens.messageFontSize,
-      color: tg.textPrimary,
-      height: 1.3,
+    final bodyStyle = (theme.textTheme.bodyLarge ?? const TextStyle()).copyWith(
+      color: mine ? scheme.onTertiaryContainer : scheme.onSecondaryContainer,
+      height: 1.32,
     );
     final geo = retracted ? null : GeoPoint.tryParse(text);
 
@@ -527,9 +522,14 @@ class MessageBubble extends StatelessWidget {
                                     ),
                               child: Text(
                                 context.l10n.edited,
-                                style: TextStyle(
-                                  fontSize: AppDimens.timeFontSize - 1,
-                                  color: tg.textSecondary,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: mine
+                                      ? scheme.onTertiaryContainer.withValues(
+                                          alpha: 0.72,
+                                        )
+                                      : scheme.onSecondaryContainer.withValues(
+                                          alpha: 0.76,
+                                        ),
                                 ),
                               ),
                             ),
@@ -585,9 +585,8 @@ class MessageBubble extends StatelessWidget {
                     ],
                     Text(
                       senderName!,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: senderColor ?? tg.accent,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: senderColor ?? scheme.primary,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -874,11 +873,10 @@ class _QuoteChrome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tg = context.appColors;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final l10n = context.l10n;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    // monocles `quote_box_scrim`: #16000000 light / #26FFFFFF dark.
-    final scrim = dark ? const Color(0x26FFFFFF) : const Color(0x16000000);
+    final scrim = scheme.onSurface.withValues(alpha: 0.07);
     final label = kind == _QuoteKind.forward ? l10n.forwardedLabel : l10n.reply;
     final title = author.isEmpty ? label : '$label $author';
     return Material(
@@ -893,7 +891,10 @@ class _QuoteChrome extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // monocles: 5dp accent bar.
-              ColoredBox(color: tg.accent, child: const SizedBox(width: 5)),
+              ColoredBox(
+                color: scheme.primary,
+                child: const SizedBox(width: 5),
+              ),
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
@@ -907,10 +908,9 @@ class _QuoteChrome extends StatelessWidget {
                           title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: tg.accent,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: scheme.primary,
                           ),
                         ),
                       ),
@@ -919,10 +919,9 @@ class _QuoteChrome extends StatelessWidget {
                           body,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 14,
-                            height: 1.25,
-                            color: tg.textSecondary,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            height: 1.3,
+                            color: scheme.onSurfaceVariant,
                           ),
                         ),
                     ],
@@ -997,8 +996,7 @@ class ReactionChip extends StatelessWidget {
                   child: Text(
                     '${reaction.count}',
                     key: ValueKey(reaction.count),
-                    style: TextStyle(
-                      fontSize: AppDimens.timeFontSize,
+                    style: theme.textTheme.labelSmall?.copyWith(
                       fontWeight: FontWeight.w600,
                       color: mine
                           ? scheme.onPrimaryContainer
@@ -1059,7 +1057,8 @@ class _MetaRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tg = context.appColors;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final status = sendStatus;
     final isFailed = status == MessageSendStatus.sendFailed;
     final isDelivered = MessageSendStatus.isDelivered(status);
@@ -1070,19 +1069,18 @@ class _MetaRow extends StatelessWidget {
       delivered: isDelivered,
       sent: status == MessageSendStatus.send,
     );
-    final tickColor = isFailed ? tg.danger : tg.textSecondary;
+    final tickColor = isFailed ? scheme.error : scheme.onSurfaceVariant;
     final warn = encMode.emphasizeWarning;
     // Shape carries OM/O2 × trust; colour only reinforces warning states.
-    final labelColor = warn ? tg.danger : tg.textSecondary;
+    final labelColor = warn ? scheme.error : scheme.onSurfaceVariant;
     final l10n = context.l10n;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
           _timeText,
-          style: TextStyle(
-            fontSize: AppDimens.timeFontSize,
-            color: isFailed ? tg.danger : tg.textSecondary,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: isFailed ? scheme.error : scheme.onSurfaceVariant,
           ),
         ),
         if (ticks != null) ...[
@@ -1116,8 +1114,7 @@ class _MetaRow extends StatelessWidget {
               const SizedBox(width: 2),
               Text(
                 encMode.label,
-                style: TextStyle(
-                  fontSize: AppDimens.timeFontSize - 1,
+                style: theme.textTheme.labelSmall?.copyWith(
                   fontWeight: FontWeight.w500,
                   letterSpacing: 0.3,
                   color: labelColor,
@@ -1149,23 +1146,25 @@ class DateSeparator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tg = context.appColors;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final l10n = context.l10n;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Center(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: tg.dateSeparator,
-            borderRadius: BorderRadius.circular(10),
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            color: scheme.surfaceContainerHigh,
+            shape: const StadiumBorder(),
           ),
-          child: Text(
-            _label(l10n),
-            style: TextStyle(
-              fontSize: AppDimens.timeFontSize,
-              color: tg.dateSeparatorText,
-              fontWeight: FontWeight.w500,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            child: Text(
+              _label(l10n),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
         ),
@@ -1190,11 +1189,11 @@ class RetractedNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tg = context.appColors;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final l10n = context.l10n;
-    final style = TextStyle(
-      fontSize: AppDimens.timeFontSize,
-      color: tg.textSecondary,
+    final style = theme.textTheme.labelSmall?.copyWith(
+      color: scheme.onSurfaceVariant,
     );
     final maxText = MediaQuery.sizeOf(context).width - 80;
     return Padding(
@@ -1222,8 +1221,8 @@ class RetractedNotice extends StatelessWidget {
                   padding: const EdgeInsets.all(2),
                   child: Icon(
                     Icons.visibility_outlined,
-                    size: 12,
-                    color: tg.textSecondary,
+                    size: 14,
+                    color: scheme.onSurfaceVariant,
                   ),
                 ),
               ),
@@ -1273,16 +1272,19 @@ class _TranslationCaption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tg = context.appColors;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final marker = translation.marker;
     final body = translation.text.trimRight();
-    final bodyStyle = TextStyle(
-      fontSize: AppDimens.captionFontSize,
-      color: tg.textSecondary,
+    final bodyStyle = theme.textTheme.bodySmall?.copyWith(
+      color: scheme.onSurfaceVariant,
       fontStyle: FontStyle.italic,
-      height: 1.25,
+      height: 1.3,
     );
-    final markStyle = context.appText.caption.copyWith(height: 1.25);
+    final markStyle = theme.textTheme.labelSmall?.copyWith(
+      color: scheme.onSurfaceVariant,
+      height: 1.3,
+    );
     if (marker.isEmpty) {
       return Text(body, style: bodyStyle);
     }
@@ -1351,7 +1353,7 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
   @override
   Widget build(BuildContext context) {
     if (!widget.enabled) return widget.child;
-    final tg = context.appColors;
+    final scheme = Theme.of(context).colorScheme;
     final progress = (_drag / _trigger).clamp(0.0, 1.0);
     return GestureDetector(
       onHorizontalDragStart: _onStart,
@@ -1369,7 +1371,11 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
                 opacity: progress,
                 child: Transform.scale(
                   scale: 0.7 + 0.3 * progress,
-                  child: Icon(Icons.reply_rounded, color: tg.accent, size: 22),
+                  child: Icon(
+                    Icons.reply_rounded,
+                    color: scheme.primary,
+                    size: 22,
+                  ),
                 ),
               ),
             ),

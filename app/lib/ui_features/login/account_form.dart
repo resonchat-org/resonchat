@@ -54,7 +54,7 @@ class _AccountFormState extends State<AccountForm> {
     final proxy = appNetwork.config;
     final submit = widget.busy ? null : widget.submit;
     return ExpressiveCard(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
       child: AbsorbPointer(
         absorbing: widget.busy,
         child: Column(
@@ -114,11 +114,7 @@ class _AccountFormState extends State<AccountForm> {
                 padding: const EdgeInsets.only(bottom: 12),
                 child: _AuthErrorBanner(message: error),
               ),
-            ElevatedButton(
-              onPressed: submit,
-              style: _primaryButtonStyle(context),
-              child: Text(widget.label),
-            ),
+            FilledButton(onPressed: submit, child: Text(widget.label)),
             if (widget.footer case final footer?) ...[
               const SizedBox(height: 8),
               footer,
@@ -198,22 +194,6 @@ InputDecoration authInputDecoration({
   );
 }
 
-ButtonStyle _primaryButtonStyle(BuildContext context) {
-  final scheme = Theme.of(context).colorScheme;
-  return ElevatedButton.styleFrom(
-    backgroundColor: scheme.primary,
-    foregroundColor: scheme.onPrimary,
-    disabledBackgroundColor: scheme.onSurface.withValues(alpha: 0.12),
-    disabledForegroundColor: scheme.onSurface.withValues(alpha: 0.38),
-    elevation: 0,
-    minimumSize: const Size.fromHeight(52),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppDimens.controlRadius),
-    ),
-    textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-  );
-}
-
 class _AuthErrorBanner extends StatelessWidget {
   const _AuthErrorBanner({required this.message});
 
@@ -221,24 +201,24 @@ class _AuthErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: scheme.errorContainer,
-        borderRadius: BorderRadius.circular(AppDimens.controlRadius),
+        borderRadius: BorderRadius.circular(AppDimens.inputRadius),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.error_outline, size: 18, color: scheme.onErrorContainer),
-          const SizedBox(width: 8),
+          Icon(Icons.error_outline, size: 20, color: scheme.onErrorContainer),
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
               message,
-              style: TextStyle(
-                fontSize: AppDimens.helperFontSize,
-                height: 1.3,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                height: 1.35,
                 color: scheme.onErrorContainer,
               ),
             ),

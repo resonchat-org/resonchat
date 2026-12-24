@@ -11,6 +11,7 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/matrix_link.dart';
 import 'package:resonchat/ui_features/contacts/matrix/block_dialog.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/profile/matrix/profile_actions.dart';
 import 'package:resonchat/ui_features/security/matrix/verification_page.dart';
 import 'package:resonchat/ui_features/settings/matrix/account_settings_viewmodel.dart';
@@ -53,18 +54,25 @@ class _MatrixSettingsPageState extends ConsumerState<MatrixSettingsPage>
         session.client.isLogged();
     return Scaffold(
       appBar: widget.embedded ? null : AppBar(title: Text(l10n.matrixSettings)),
-      body: ListView(
-        children: [
-          if (busy) const LinearProgressIndicator(),
-          ListTile(
-            leading: const Icon(Icons.person_outline),
-            title: SelectableText(session.account.userId),
-          ),
-          if (active)
-            ..._settings(ref.watch(matrixSettingsProvider(session)))
-          else
-            ListTile(title: Text(l10n.matrixReconnect)),
-        ],
+      body: ExpressiveBackdrop(
+        child: ListView(
+          padding: const EdgeInsets.only(top: 4, bottom: 32),
+          children: [
+            if (busy) const LinearProgressIndicator(),
+            ExpressiveGroup(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.person_outline),
+                  title: SelectableText(session.account.userId),
+                ),
+                if (active)
+                  ..._settings(ref.watch(matrixSettingsProvider(session)))
+                else
+                  ListTile(title: Text(l10n.matrixReconnect)),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

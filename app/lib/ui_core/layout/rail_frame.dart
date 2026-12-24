@@ -8,7 +8,6 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/home/count_badge.dart';
 import 'package:resonchat/ui_features/home/shell_actions.dart';
 
@@ -31,7 +30,7 @@ class RailFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tg = context.appColors;
+    final scheme = Theme.of(context).colorScheme;
     // Main content keeps a left-edge radius beside the rail. Same page
     // background as the rail so the corner crescents read cleanly.
     const contentRadius = BorderRadius.only(
@@ -39,7 +38,7 @@ class RailFrame extends StatelessWidget {
       bottomLeft: Radius.circular(kSplitContentRadius),
     );
     return ColoredBox(
-      color: tg.pageBackground,
+      color: scheme.surface,
       child: Row(
         children: [
           IgnorePointer(
@@ -76,7 +75,8 @@ class _WorkspaceRail extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final tg = context.appColors;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
 
     final unread = ref.watch(totalUnreadProvider);
     Widget chatsIcon(IconData icon) =>
@@ -85,15 +85,23 @@ class _WorkspaceRail extends ConsumerWidget {
       selectedIndex: tab,
       onDestinationSelected: onSelect,
       labelType: NavigationRailLabelType.all,
-      backgroundColor: tg.pageBackground,
-      indicatorColor: tg.accent.withValues(alpha: 0.09),
-      selectedIconTheme: IconThemeData(color: tg.accent, size: 24),
-      unselectedIconTheme: IconThemeData(color: tg.textPrimary, size: 24),
-      selectedLabelTextStyle: context.appText.sectionHeader.copyWith(
-        color: tg.accent,
+      backgroundColor: scheme.surface,
+      indicatorColor: scheme.secondaryContainer,
+      indicatorShape: const StadiumBorder(),
+      selectedIconTheme: IconThemeData(
+        color: scheme.onSecondaryContainer,
+        size: 24,
       ),
-      unselectedLabelTextStyle: context.appText.helper.copyWith(
-        color: tg.textPrimary,
+      unselectedIconTheme: IconThemeData(
+        color: scheme.onSurfaceVariant,
+        size: 24,
+      ),
+      selectedLabelTextStyle: theme.textTheme.labelMedium?.copyWith(
+        color: scheme.onSurface,
+        fontWeight: FontWeight.w600,
+      ),
+      unselectedLabelTextStyle: theme.textTheme.labelMedium?.copyWith(
+        color: scheme.onSurfaceVariant,
       ),
       scrollable: true,
       trailingAtBottom: true,
@@ -104,7 +112,7 @@ class _WorkspaceRail extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             PendingRequestsButton(
-              color: tg.textPrimary,
+              color: scheme.onSurfaceVariant,
               onPressed: () {
                 final nav = navigatorKey.currentState;
                 if (nav != null) AppNavigator(nav).openPendingRequests();
@@ -112,8 +120,8 @@ class _WorkspaceRail extends ConsumerWidget {
             ),
             IconButton(
               tooltip: l10n.settings,
-              icon: const Icon(Icons.settings),
-              color: tg.textPrimary,
+              icon: const Icon(Icons.settings_outlined),
+              color: scheme.onSurfaceVariant,
               onPressed: () {
                 final nav = navigatorKey.currentState;
                 if (nav != null) AppNavigator(nav).openSettings();

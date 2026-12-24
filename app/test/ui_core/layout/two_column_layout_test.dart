@@ -163,6 +163,7 @@ void main() {
       late Color page;
       await tester.pumpWidget(
         MaterialApp(
+          key: ValueKey(brightness),
           theme: brightness == Brightness.light
               ? AppThemeTokens.light()
               : AppThemeTokens.dark(),
@@ -176,7 +177,11 @@ void main() {
         ),
       );
       expect(tray, isNot(page));
-      expect(tray.computeLuminance(), lessThan(page.computeLuminance()));
+      if (brightness == Brightness.light) {
+        expect(tray.computeLuminance(), lessThan(page.computeLuminance()));
+      } else {
+        expect(tray.computeLuminance(), greaterThan(page.computeLuminance()));
+      }
     }
   });
 }

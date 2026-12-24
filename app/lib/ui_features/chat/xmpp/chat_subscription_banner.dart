@@ -97,7 +97,8 @@ class _ChatSubscriptionBannerState
             Expanded(
               child: Text(
                 text,
-                style: TextStyle(fontSize: 13, color: tg.textPrimary),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: tg.textPrimary),
               ),
             ),
             if (incoming)
