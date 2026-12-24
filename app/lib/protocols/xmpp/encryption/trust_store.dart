@@ -112,6 +112,15 @@ class FingerprintTrustStore {
     return OmemoTrust.parse(row.trust);
   }
 
+  /// Delete one stored identity row (monocles remove inactive device).
+  Future<void> deleteIdentity(String jid, String fingerprint) async {
+    final bare = jid.toLowerCase();
+    final fp = normalize(fingerprint);
+    await (_db.delete(
+      _db.omemoIdentities,
+    )..where((t) => t.bareJid.equals(bare) & t.fingerprint.equals(fp))).go();
+  }
+
   Future<void> setTrust(
     String jid,
     String fingerprint,

@@ -35,6 +35,8 @@ class SecurityPage extends ConsumerStatefulWidget {
 }
 
 class _SecurityPageState extends ConsumerState<SecurityPage> {
+  bool _cameraHintShown = false;
+
   Future<void> _copyFingerprint(String fingerprint) async {
     final clean = fingerprint.replaceAll(RegExp(r'\s+'), '').toLowerCase();
     if (clean.isEmpty) return;
@@ -44,14 +46,32 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
         .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
   }
 
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _scanQr() async {
+    final current = ref.read(securityViewModelProvider(widget.chatJid));
+    if (current.peerLoading || current.peerRefreshing || current.saving) {
+      _snack(context.l10n.pleaseWaitForKeysToBeFetched);
+      return;
+    }
     final raw = await Navigator.of(context)
         .push<String>(MaterialPageRoute(builder: (_) => const QrScanPage()));
     if (raw == null || raw.trim().isEmpty || !mounted) return;
     final accountId = resolveChatKey(widget.chatJid).session.account.id;
     await handleQrScanResult(context, raw, accountId: accountId);
-    if (mounted) {
-      await ref.read(securityViewModelProvider(widget.chatJid).notifier).load();
+    if (!mounted) return;
+    await ref.read(securityViewModelProvider(widget.chatJid).notifier).load();
+    if (!mounted) return;
+    final next = ref.read(securityViewModelProvider(widget.chatJid));
+    final rows = next.peerRows ?? const <PeerFingerprintRow>[];
+    if (rows.isNotEmpty &&
+        rows.every((row) => row.trust == FingerprintTrust.verified)) {
+      _snack(context.l10n.allOmemo2KeysHaveBeenVerified);
+      Navigator.of(context).maybePop();
     }
   }
 
@@ -84,10 +104,32 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
         .setPeerTrust(row, FingerprintTrust.untrusted);
   }
 
+  Future<void> _confirmRemoveOwnDevice(PeerFingerprintRow row) async {
+    final l10n = context.l10n;
+    if (row.trust == FingerprintTrust.verified) {
+      _snack(l10n.removeOmemoDeviceVerified);
+      return;
+    }
+    final ok = await showConfirmationDialog(
+      context,
+      title: l10n.removeDevice,
+      body: l10n.removeDeviceConfirm,
+      actionLabel: l10n.removeDevice,
+      destructive: true,
+    );
+    if (ok != true || !mounted) return;
+    final removed = await ref
+        .read(securityViewModelProvider(widget.chatJid).notifier)
+        .removeOwnDevice(row);
+    if (!mounted) return;
+    if (!removed) _snack(l10n.operationFailed);
+  }
+
   Future<void> _showRowMenu(
     BuildContext rowContext,
-    PeerFingerprintRow row,
-  ) async {
+    PeerFingerprintRow row, {
+    bool allowRemove = false,
+  }) async {
     final l10n = context.l10n;
     final box = rowContext.findRenderObject() as RenderBox?;
     final overlay =
@@ -138,6 +180,24 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
               ],
             ),
           ),
+        if (allowRemove && !row.active)
+          PopupMenuItem(
+            value: 'remove',
+            child: Row(
+              children: [
+                Icon(
+                  Icons.delete_outline,
+                  size: 18,
+                  color: Theme.of(context).colorScheme.error,
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  l10n.removeDevice,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+            ),
+          ),
       ],
     );
     if (!mounted || choice == null) return;
@@ -145,6 +205,8 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
       await _copyFingerprint(row.shownFingerprint);
     } else if (choice == 'distrust') {
       await _confirmDistrust(row);
+    } else if (choice == 'remove') {
+      await _confirmRemoveOwnDevice(row);
     }
   }
 
@@ -155,19 +217,41 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     final ok = await notifier.commitTrusts();
     if (!mounted) return;
     if (!ok) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.operationFailed)));
+      _snack(context.l10n.operationFailed);
       return;
     }
     Navigator.of(context).maybePop();
   }
+
+  static bool _rowTrusted(PeerFingerprintRow row) =>
+      row.trust == FingerprintTrust.blind ||
+      row.trust == FingerprintTrust.verified;
+
+  static bool _accepted(Set<String> accepted, String jid) =>
+      accepted.any((entry) => entry.toLowerCase() == jid.toLowerCase());
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final ui = ref.watch(securityViewModelProvider(widget.chatJid));
+    final provider = securityViewModelProvider(widget.chatJid);
+    final ui = ref.watch(provider);
+    ref.listen(provider, (previous, next) {
+      if (!mounted) return;
+      if (previous?.peerError == null && next.peerError != null) {
+        _snack(l10n.errorFetchingOmemoKey);
+      }
+      if (previous?.peerRefreshing == true &&
+          !next.peerRefreshing &&
+          next.peerError == null &&
+          (previous?.peerRows?.isEmpty ?? false) &&
+          (next.peerRows?.isNotEmpty ?? false)) {
+        if (next.peerRows!.any((row) => row.trust == FingerprintTrust.blind)) {
+          _snack(l10n.blindlyTrustedOmemoKeys);
+        }
+      }
+    });
     ref.watch(chatTrackProvider(widget.chatJid));
     final track =
         ref.read(chatTrackProvider(widget.chatJid)).value ?? Track.standard;
@@ -175,52 +259,99 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
         ? l10n.trustOmemo2Fingerprints
         : l10n.trustLegacyOmemoFingerprints;
     final rows = ui.peerRows ?? const <PeerFingerprintRow>[];
+    final ownRows = ui.ownRows ?? const <PeerFingerprintRow>[];
     final rowsByPeer = <String, List<PeerFingerprintRow>>{};
     for (final row in rows) {
-      rowsByPeer.putIfAbsent(row.peerJid, () => []).add(row);
+      rowsByPeer.putIfAbsent(row.peerJid.toLowerCase(), () => []).add(row);
     }
+    String peerTitle(String key) =>
+        rowsByPeer[key]?.first.peerJid ??
+        ui.groupMembers.firstWhere(
+          (m) => m.toLowerCase() == key,
+          orElse: () => key,
+        );
+    final keylessMembers = ui.isGroup
+        ? [
+            for (final member in ui.groupMembers)
+              if (!rowsByPeer.containsKey(member.toLowerCase())) member,
+          ]
+        : const <String>[];
     final hasOwnKeys =
-        ui.hybridFingerprint != null || ui.legacyFingerprint != null;
-    final hasKeys = hasOwnKeys || rows.isNotEmpty;
+        ui.hybridFingerprint != null ||
+        ui.legacyFingerprint != null ||
+        ownRows.isNotEmpty;
+    final hasKeys = hasOwnKeys || rows.isNotEmpty || keylessMembers.isNotEmpty;
     final busy = ui.peerLoading || ui.peerRefreshing || ui.saving;
-    final canCommit = !busy && _canCommit(ui, rowsByPeer);
     final peerBare = resolveChatKey(widget.chatJid).jid;
+    final canCommit = !busy && _canCommit(ui, rowsByPeer, peerBare);
     final showError =
-        !ui.peerLoading && !ui.peerRefreshing && rowsByPeer.isEmpty;
-    final notifier = ref.read(
-      securityViewModelProvider(widget.chatJid).notifier,
-    );
+        !ui.peerLoading &&
+        !ui.peerRefreshing &&
+        rowsByPeer.isEmpty &&
+        !(ui.isGroup && ui.groupMembers.isNotEmpty);
+    final notifier = ref.read(provider.notifier);
 
-    Widget ownRow(String fingerprint, String keyType) => _KeyRow(
+    if (supportsQrScan && hasKeys && !_cameraHintShown && !busy) {
+      _cameraHintShown = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _snack(l10n.useCameraIconToScanBarcode);
+      });
+    }
+
+    Widget ownCopyRow(String fingerprint, String keyType) => _KeyRow(
       fingerprint: fingerprint,
       keyType: keyType,
       onCopy: () => unawaited(_copyFingerprint(fingerprint)),
     );
 
-    Widget peerCard(
-      String peerJid,
-      List<PeerFingerprintRow> peerRows,
-    ) => _KeysCard(
-      title: peerJid,
-      children: [
-        for (final row in peerRows)
-          _PeerKeyRow(
-            row: row,
-            onTrustChanged: (trust) => notifier.setPeerTrust(row, trust),
-            onMenu: (rowContext) => unawaited(_showRowMenu(rowContext, row)),
-            onTapVerified: () => ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  '${l10n.thisDeviceHasBeenVerified} ${l10n.longPressToDistrust}',
-                ),
-              ),
-            ),
-            onTapInactive: () => ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(l10n.thisDeviceIsNoLongerInUse)),
-            ),
-          ),
-      ],
+    Widget ownTrustRow(PeerFingerprintRow row) => _PeerKeyRow(
+      row: row,
+      onTrustChanged: (trust) => notifier.setPeerTrust(row, trust),
+      onMenu: (rowContext) =>
+          unawaited(_showRowMenu(rowContext, row, allowRemove: true)),
+      onTapVerified: () => _snack(
+        '${l10n.thisDeviceHasBeenVerified} ${l10n.longPressToDistrust}',
+      ),
+      onTapInactive: () => _snack(l10n.thisDeviceIsNoLongerInUse),
+      onRemove: !row.active && row.trust != FingerprintTrust.verified
+          ? () => unawaited(_confirmRemoveOwnDevice(row))
+          : null,
     );
+
+    Widget keylessCheckbox(String jid) => CheckboxListTile(
+      contentPadding: const EdgeInsets.fromLTRB(8, 0, 16, 8),
+      controlAffinity: ListTileControlAffinity.leading,
+      value: _accepted(ui.acceptedKeyless, jid),
+      onChanged: busy
+          ? null
+          : (value) => notifier.setKeylessAccepted(jid, value ?? false),
+      title: Text(
+        l10n.sendWithoutThisParticipant,
+        style: theme.textTheme.bodyMedium?.copyWith(height: 1.35),
+      ),
+    );
+
+    Widget peerCard(String key) {
+      final peerRows = rowsByPeer[key]!;
+      final jid = peerTitle(key);
+      final trusted = peerRows.any(_rowTrusted);
+      return _KeysCard(
+        title: jid,
+        children: [
+          for (final row in peerRows)
+            _PeerKeyRow(
+              row: row,
+              onTrustChanged: (trust) => notifier.setPeerTrust(row, trust),
+              onMenu: (rowContext) => unawaited(_showRowMenu(rowContext, row)),
+              onTapVerified: () => _snack(
+                '${l10n.thisDeviceHasBeenVerified} ${l10n.longPressToDistrust}',
+              ),
+              onTapInactive: () => _snack(l10n.thisDeviceIsNoLongerInUse),
+            ),
+          if (ui.isGroup && !trusted && !busy) keylessCheckbox(jid),
+        ],
+      );
+    }
 
     return ExpressiveScaffold(
       title: title,
@@ -245,9 +376,13 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
                     title: l10n.trustKeysErrorTitle,
                     error: ui.peerError != null
                         ? l10n.trustKeysErrorBundle
-                        : l10n.trustKeysErrorPresence,
+                        : (ui.peerMutualPresence
+                              ? l10n.trustKeysErrorServer
+                              : l10n.trustKeysErrorPresence),
                     general: l10n.trustKeysErrorGeneral(l10n.appName, peerBare),
-                    hint: l10n.trustKeysErrorMutualHint,
+                    hint: ui.peerMutualPresence
+                        ? null
+                        : l10n.trustKeysErrorMutualHint,
                     onDisable: track == Track.none
                         ? null
                         : () => unawaited(_disableEncryption()),
@@ -257,19 +392,38 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
                     title: ui.ownJid ?? l10n.appName,
                     children: [
                       if (ui.hybridFingerprint != null)
-                        ownRow(
+                        ownCopyRow(
                           ui.hybridFingerprint!,
                           l10n.omemoFingerprint(l10n.pqOmemoName),
                         ),
                       if (ui.legacyFingerprint != null)
-                        ownRow(
+                        ownCopyRow(
                           ui.legacyFingerprint!,
                           l10n.omemoFingerprint(l10n.legacyOmemoName),
                         ),
+                      for (final row in ownRows) ownTrustRow(row),
                     ],
                   ),
-                for (final entry in rowsByPeer.entries)
-                  peerCard(entry.key, entry.value),
+                for (final key in rowsByPeer.keys) peerCard(key),
+                for (final member in keylessMembers)
+                  _KeysCard(
+                    title: member,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+                        child: Text(
+                          ui.peerMutualPresence
+                              ? l10n.trustKeysErrorServer
+                              : l10n.trustKeysErrorPresence,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                      keylessCheckbox(member),
+                    ],
+                  ),
                 if (!showError && rowsByPeer.isNotEmpty && ui.peerError != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(24, 6, 24, 0),
@@ -315,17 +469,25 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
   bool _canCommit(
     SecurityUiState ui,
     Map<String, List<PeerFingerprintRow>> rowsByPeer,
+    String peerBare,
   ) {
-    if (rowsByPeer.isEmpty) return false;
-    for (final rows in rowsByPeer.values) {
-      final trusted = rows.any(
-        (row) =>
-            row.trust == FingerprintTrust.blind ||
-            row.trust == FingerprintTrust.verified,
-      );
-      if (!trusted) return false;
+    bool trustedOf(String jid) {
+      final rows = rowsByPeer[jid.toLowerCase()] ?? const [];
+      return rows.any(_rowTrusted);
     }
-    return true;
+
+    if (!ui.isGroup) return trustedOf(peerBare);
+    if (ui.groupMembers.isEmpty) return false;
+    var included = false;
+    for (final jid in ui.groupMembers) {
+      if (trustedOf(jid)) {
+        included = true;
+        continue;
+      }
+      if (_accepted(ui.acceptedKeyless, jid)) continue;
+      return false;
+    }
+    return included;
   }
 }
 
@@ -456,6 +618,7 @@ class _PeerKeyRow extends StatelessWidget {
     required this.onMenu,
     required this.onTapVerified,
     required this.onTapInactive,
+    this.onRemove,
   });
 
   final PeerFingerprintRow row;
@@ -463,6 +626,7 @@ class _PeerKeyRow extends StatelessWidget {
   final ValueChanged<BuildContext> onMenu;
   final VoidCallback onTapVerified;
   final VoidCallback onTapInactive;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -471,15 +635,10 @@ class _PeerKeyRow extends StatelessWidget {
     final scheme = theme.colorScheme;
     final verified = row.trust == FingerprintTrust.verified;
     final inactive = !row.active;
-    final keyType = inactive
-        ? l10n.omemoFingerprintInactive(
-            l10n.omemoFingerprint(
-              row.omemo2 ? l10n.pqOmemoName : l10n.legacyOmemoName,
-            ),
-          )
-        : l10n.omemoFingerprint(
-            row.omemo2 ? l10n.pqOmemoName : l10n.legacyOmemoName,
-          );
+    final label = l10n.omemoFingerprint(
+      row.omemo2 ? l10n.pqOmemoName : l10n.legacyOmemoName,
+    );
+    final keyType = inactive ? l10n.omemoFingerprintInactive(label) : label;
     final Widget action;
     if (verified) {
       action = Icon(
@@ -490,7 +649,14 @@ class _PeerKeyRow extends StatelessWidget {
             : scheme.primary,
       );
     } else if (inactive) {
-      action = Switch(value: false, onChanged: null);
+      action = onRemove == null
+          ? Switch(value: false, onChanged: null)
+          : IconButton(
+              tooltip: l10n.removeDevice,
+              onPressed: onRemove,
+              iconSize: 20,
+              icon: const Icon(Icons.delete_outline),
+            );
     } else {
       action = Switch(
         value: row.trust == FingerprintTrust.blind,
@@ -525,7 +691,7 @@ class _ErrorCard extends StatelessWidget {
   final String title;
   final String error;
   final String general;
-  final String hint;
+  final String? hint;
   final VoidCallback? onDisable;
 
   @override
@@ -534,7 +700,7 @@ class _ErrorCard extends StatelessWidget {
     final scheme = theme.colorScheme;
     return ExpressiveCard(
       margin: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-      padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -554,14 +720,16 @@ class _ErrorCard extends StatelessWidget {
               height: 1.4,
             ),
           ),
-          const SizedBox(height: 8),
-          Text(
-            hint,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: scheme.onSurfaceVariant,
-              height: 1.4,
+          if (hint case final hint?) ...[
+            const SizedBox(height: 8),
+            Text(
+              hint,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+                height: 1.4,
+              ),
             ),
-          ),
+          ],
           if (onDisable != null)
             Align(
               alignment: AlignmentDirectional.centerEnd,

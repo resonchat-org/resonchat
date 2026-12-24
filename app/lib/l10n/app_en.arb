@@ -1229,6 +1229,14 @@
   "distrustOmemoKey": "Distrust device",
   "distrustOmemoKeyText": "Are you sure you want to remove the verification of this device?\nThis device and messages from it will be marked as “Untrusted”.",
   "omemoKeyNoLongerPresent": "This key is no longer stored on this device, so there is nothing left to distrust.",
+  "blindlyTrustedOmemoKeys": "Blindly trusted PQ OMEMO2 keys, meaning they could be someone else or someone could have tapped in.",
+  "allOmemo2KeysHaveBeenVerified": "You have verified all the PQ OMEMO2 keys in your possession",
+  "errorFetchingOmemoKey": "Error fetching OMEMO key!",
+  "useCameraIconToScanBarcode": "Use the camera to scan a contact’s barcode",
+  "pleaseWaitForKeysToBeFetched": "Please wait for keys to be fetched",
+  "removeDevice": "Remove device",
+  "removeOmemoDeviceVerified": "Distrust this device first. Removing a verified device would discard your verification of it.",
+  "removeDeviceConfirm": "Remove this device from the list? It will no longer be used for encryption here.",
   "notDelivered": "Not delivered: {reason}",
   "@notDelivered": {
     "placeholders": {

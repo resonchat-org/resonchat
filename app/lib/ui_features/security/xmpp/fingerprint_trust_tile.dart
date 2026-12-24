@@ -22,6 +22,7 @@ class FingerprintTrustTile extends StatelessWidget {
     required this.onTrustChanged,
     this.showPeerJid = false,
     this.enabled = true,
+    this.onRemove,
     this.margin = const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
   });
 
@@ -30,6 +31,7 @@ class FingerprintTrustTile extends StatelessWidget {
   final ValueChanged<FingerprintTrust> onTrustChanged;
   final bool showPeerJid;
   final bool enabled;
+  final VoidCallback? onRemove;
   final EdgeInsetsGeometry margin;
 
   @override
@@ -73,8 +75,11 @@ class FingerprintTrustTile extends StatelessWidget {
                 ].join('\n'),
                 style: context.appText.caption,
               ),
-              trailing: enabled
-                  ? OptionButton<FingerprintTrust>(
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (enabled)
+                    OptionButton<FingerprintTrust>(
                       title: l10n.setFingerprintTrust,
                       onSelected: onTrustChanged,
                       options: const [
@@ -85,7 +90,17 @@ class FingerprintTrustTile extends StatelessWidget {
                       label: (t) => trustLabel(l10n, t),
                       child: trustChip,
                     )
-                  : trustChip,
+                  else
+                    trustChip,
+                  if (onRemove != null && !row.active)
+                    IconButton(
+                      tooltip: l10n.removeDevice,
+                      onPressed: onRemove,
+                      iconSize: 20,
+                      icon: const Icon(Icons.delete_outline),
+                    ),
+                ],
+              ),
             ),
             SelectableText(
               formatFingerprint(row.shownFingerprint),

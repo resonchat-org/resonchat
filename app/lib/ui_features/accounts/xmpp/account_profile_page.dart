@@ -15,10 +15,12 @@ import 'package:moxxmpp/moxxmpp.dart' show PresenceShow;
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/protocols/xmpp/account_share_uri.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
+import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
@@ -199,6 +201,32 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
         content: Text(ok ? l10n.avatarPublished : l10n.avatarPublishFailed),
       ),
     );
+  }
+
+  Future<void> _removeOtherDevice(PeerFingerprintRow row) async {
+    final l10n = context.l10n;
+    if (row.trust == FingerprintTrust.verified) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l10n.removeOmemoDeviceVerified)));
+      }
+      return;
+    }
+    final ok = await showConfirmationDialog(
+      context,
+      title: l10n.removeDevice,
+      body: l10n.removeDeviceConfirm,
+      actionLabel: l10n.removeDevice,
+      destructive: true,
+    );
+    if (ok != true || !mounted) return;
+    final removed = await _model.removeOtherDevice(row);
+    if (!mounted) return;
+    if (!removed) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.operationFailed)));
+    }
   }
 
   Future<void> _saveStatus() async {
@@ -494,6 +522,7 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
                         row: row,
                         margin: EdgeInsets.zero,
                         enabled: !ui.busy,
+                        onRemove: () => unawaited(_removeOtherDevice(row)),
                         onCopy: () =>
                             unawaited(_copyFingerprint(row.shownFingerprint)),
                         onTrustChanged: (v) =>

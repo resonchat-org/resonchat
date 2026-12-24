@@ -224,6 +224,31 @@ class AccountProfileViewModel extends Notifier<AccountProfileUiState> {
     await session.db.setOwnPresenceShowWire(show.wire ?? 'online');
   }
 
+  Future<bool> removeOtherDevice(PeerFingerprintRow row) async {
+    final session = _session;
+    if (session == null) return false;
+    try {
+      await session.xmpp.removePeerFingerprint(
+        bareJid: row.peerJid,
+        fingerprint: row.fingerprint,
+      );
+      if (ref.mounted) {
+        state = state.copyWith(
+          otherDevices: [
+            for (final r in state.otherDevices)
+              if (r.fingerprint != row.fingerprint ||
+                  r.omemo2 != row.omemo2 ||
+                  r.deviceId != row.deviceId)
+                r,
+          ],
+        );
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Gajim AccountOmemoTrustGroup: trust for other devices on our bare JID.
   Future<void> setOtherDeviceTrust(
     PeerFingerprintRow row,

@@ -6,6 +6,7 @@
 // omemo_dart; this class owns lifecycle and event fan-out.
 
 import 'dart:async';
+import 'dart:convert' show jsonDecode;
 import 'dart:math' show min;
 
 import 'package:logging/logging.dart';
@@ -1503,7 +1504,36 @@ class XmppService {
 
   Future<List<String>> _groupCryptoTargets(String roomJid) async {
     final occupants = await roomCryptoMembers(roomJid);
-    return mucCryptoTargets(occupants: occupants, ourBareJid: myJid);
+    final targets = mucCryptoTargets(occupants: occupants, ourBareJid: myJid);
+    final db = accountDb;
+    final trust = fingerprintTrust;
+    if (db == null || trust == null) return targets;
+    try {
+      final raw = await db.metaValue('keyless_excluded:$roomJid');
+      if (raw == null || raw.isEmpty) return targets;
+      final excluded = {
+        for (final jid in jsonDecode(raw) as List<dynamic>)
+          jid.toString().toLowerCase(),
+      };
+      if (excluded.isEmpty) return targets;
+      final out = <String>[];
+      for (final jid in targets) {
+        if (!excluded.contains(jid.toLowerCase())) {
+          out.add(jid);
+          continue;
+        }
+        // Exclusion only holds while the member is actually keyless. Once a
+        // trusted key appears they are a normal recipient again.
+        final rows = await trust.identitiesFor(jid);
+        final trusted = rows.any(
+          (r) => r.active && OmemoTrust.parse(r.trust).allowsEncrypt,
+        );
+        if (trusted) out.add(jid);
+      }
+      return out;
+    } catch (_) {
+      return targets;
+    }
   }
 
   /// Groupchat send: plaintext, standard OMEMO, or PQ to member real JIDs.
@@ -3268,6 +3298,24 @@ class XmppService {
     final bare = JID.fromString(bareJid).toBare().toString();
     await store.setTrust(bare, fingerprint, trust);
     // Refresh the classic encrypt target cache with the new trust filter.
+    final om = _omemo;
+    if (om != null) {
+      final filtered =
+          await _fetchDeviceListDialectAware(bare) ?? const <int>[];
+      await om.onDeviceListUpdate(bare, filtered);
+    }
+  }
+
+  /// Delete one stored fingerprint, e.g. an inactive own device the user
+  /// explicitly removed. Verified devices must be distrusted first in the UI.
+  Future<void> removePeerFingerprint({
+    required String bareJid,
+    required String fingerprint,
+  }) async {
+    final store = fingerprintTrust;
+    if (store == null) return;
+    final bare = JID.fromString(bareJid).toBare().toString();
+    await store.deleteIdentity(bare, fingerprint);
     final om = _omemo;
     if (om != null) {
       final filtered =
