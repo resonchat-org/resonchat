@@ -16,6 +16,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/save_destination.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 
 Future<void> openChatImage(
   BuildContext context,
@@ -23,21 +24,24 @@ Future<void> openChatImage(
   Uint8List bytes, {
   String heroTag = '',
 }) {
+  Widget viewer(BuildContext context) => MediaViewerPage(
+    bytes: bytes,
+    title: m.mediaName,
+    heroTag: heroTag,
+    onSave: () => mediaStore.copyToPublic(
+      m.localPath,
+      mime: m.mediaMime,
+      preferredName: m.mediaName.isNotEmpty ? m.mediaName : 'image',
+    ),
+  );
+  final windows = DesktopWindows.maybeOf(context);
+  if (windows != null) return windows.showTask(DesktopTask.viewer, viewer);
   final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
   return Navigator.of(context).push<void>(
     PageRouteBuilder<void>(
       transitionDuration: reduceMotion ? Duration.zero : kMotionSlow,
       reverseTransitionDuration: reduceMotion ? Duration.zero : kMotionBase,
-      pageBuilder: (context, animation, secondaryAnimation) => MediaViewerPage(
-        bytes: bytes,
-        title: m.mediaName,
-        heroTag: heroTag,
-        onSave: () => mediaStore.copyToPublic(
-          m.localPath,
-          mime: m.mediaMime,
-          preferredName: m.mediaName.isNotEmpty ? m.mediaName : 'image',
-        ),
-      ),
+      pageBuilder: (context, animation, secondaryAnimation) => viewer(context),
       transitionsBuilder: (context, animation, secondaryAnimation, child) {
         return FadeTransition(
           opacity: CurvedAnimation(
@@ -174,7 +178,11 @@ class _MediaViewerPageState extends State<MediaViewerPage>
     if (_scale > 1.05) return;
     final velocity = d.velocity.pixelsPerSecond.dy;
     if (_drag.abs() > 110 || velocity.abs() > 750) {
-      Navigator.of(context).maybePop();
+      if (DesktopWindows.isTaskRoot(context)) {
+        DesktopWindows.finish(context);
+      } else {
+        Navigator.of(context).maybePop();
+      }
       return;
     }
     _dragStart = _drag;

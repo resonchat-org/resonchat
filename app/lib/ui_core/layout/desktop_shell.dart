@@ -11,6 +11,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 import 'package:resonchat/ui_features/accounts/account_tile.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/home/count_badge.dart';
@@ -59,18 +60,20 @@ class DesktopShell extends ConsumerWidget {
       IconData icon,
       String label, {
       int count = 0,
-    }) => IconButton(
-      tooltip: label,
-      isSelected: selected == index,
-      style: IconButton.styleFrom(
-        backgroundColor: selected == index ? colors.secondaryContainer : null,
-        foregroundColor: selected == index
-            ? colors.onSecondaryContainer
-            : colors.onSurfaceVariant,
-        shape: const StadiumBorder(),
+    }) => RailTooltip(
+      message: label,
+      child: IconButton(
+        isSelected: selected == index,
+        style: IconButton.styleFrom(
+          backgroundColor: selected == index ? colors.secondaryContainer : null,
+          foregroundColor: selected == index
+              ? colors.onSecondaryContainer
+              : colors.onSurfaceVariant,
+          shape: const StadiumBorder(),
+        ),
+        icon: CountBadge(count: count, child: Icon(icon, size: 21)),
+        onPressed: () => select(index),
       ),
-      icon: CountBadge(count: count, child: Icon(icon, size: 21)),
-      onPressed: () => select(index),
     );
     final unread = ref.watch(totalUnreadProvider);
     final rail = Padding(
@@ -110,10 +113,12 @@ class DesktopShell extends ConsumerWidget {
                         PendingRequestsButton(
                           onPressed: () => actions()?.openPendingRequests(),
                         ),
-                        IconButton(
-                          tooltip: l.settings,
-                          onPressed: () => actions()?.openSettings(),
-                          icon: const Icon(Icons.settings_outlined),
+                        RailTooltip(
+                          message: l.settings,
+                          child: IconButton(
+                            onPressed: () => actions()?.openSettings(),
+                            icon: const Icon(Icons.settings_outlined),
+                          ),
                         ),
                         const SizedBox(height: 8),
                       ],
@@ -186,16 +191,35 @@ class _AccountMenu extends ConsumerWidget {
       title: a.label,
       radius: radius,
     );
+    // Keep space for the tip inside each button so ink reaches the menu outline.
+    const itemStyle = ButtonStyle(
+      padding: WidgetStatePropertyAll(EdgeInsets.fromLTRB(23, 6, 16, 6)),
+      shape: WidgetStatePropertyAll(RoundedRectangleBorder()),
+      visualDensity: VisualDensity.standard,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
     return MenuAnchor(
+      clipBehavior: Clip.antiAlias,
       consumeOutsideTap: true,
-      style: const MenuStyle(
-        alignment: AlignmentDirectional.topEnd,
-        minimumSize: WidgetStatePropertyAll(Size(272, 0)),
+      style: MenuStyle(
+        alignment: Alignment.topRight,
+        minimumSize: const WidgetStatePropertyAll(Size(288, 0)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+        shape: const WidgetStatePropertyAll(RailBubbleBorder(tipOffset: 22)),
+        side: WidgetStatePropertyAll(
+          BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+        ),
+        backgroundColor: WidgetStatePropertyAll(
+          Theme.of(context).colorScheme.surfaceContainerHigh,
+        ),
+        elevation: const WidgetStatePropertyAll(5),
       ),
-      alignmentOffset: const Offset(8, 0),
+      alignmentOffset: const Offset(5, 0),
       menuChildren: [
         for (final account in accounts)
           MenuItemButton(
+            requestFocusOnHover: false,
+            style: itemStyle,
             leadingIcon: avatar(account, radius: 19),
             onPressed: () {
               final nav = actions();
@@ -203,32 +227,31 @@ class _AccountMenu extends ConsumerWidget {
             },
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 250),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    account.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (!account.enabled || account.label != account.userId)
                     Text(
-                      account.label,
+                      account.enabled
+                          ? account.userId
+                          : '${l.accountDisabled} · ${account.userId}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
                     ),
-                    if (!account.enabled || account.label != account.userId)
-                      Text(
-                        account.enabled
-                            ? account.userId
-                            : '${l.accountDisabled} · ${account.userId}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                  ],
-                ),
+                ],
               ),
             ),
           ),
         MenuItemButton(
+          requestFocusOnHover: false,
+          style: itemStyle,
           leadingIcon: const SizedBox(
             width: 38,
             child: Icon(Icons.person_add_alt_1),
@@ -237,14 +260,16 @@ class _AccountMenu extends ConsumerWidget {
           child: Text(l.addAccount),
         ),
       ],
-      builder: (context, controller, _) => IconButton(
-        tooltip: l.accounts,
-        onPressed: controller.isOpen
-            ? controller.close
-            : () => controller.open(),
-        icon: first == null
-            ? const Icon(Icons.account_circle_outlined)
-            : avatar(first),
+      builder: (context, controller, _) => RailTooltip(
+        message: l.accounts,
+        child: IconButton(
+          onPressed: controller.isOpen
+              ? controller.close
+              : () => controller.open(),
+          icon: first == null
+              ? const Icon(Icons.account_circle_outlined)
+              : avatar(first),
+        ),
       ),
     );
   }

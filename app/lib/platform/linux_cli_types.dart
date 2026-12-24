@@ -3,6 +3,9 @@
 //
 // Shared types for Linux host-CLI probes (no dart:io — safe for web stubs).
 
+/// Stop the active recording and return its output path.
+typedef StopCapture = Future<String?> Function();
+
 /// Thrown when a required host CLI is absent. UI shows a SnackBar and continues.
 class MissingLinuxCli implements Exception {
   MissingLinuxCli(this.tools);

@@ -15,7 +15,7 @@ void main() {
       expect(Track.fromEme(null), Track.none);
     });
 
-    test('our post-quantum namespace maps to OMEMO2', () {
+    test('our post-quantum namespace maps to PQ-OMEMO', () {
       expect(Track.fromEme(ExplicitEncryptionType.pomemo0), Track.pq);
       expect(Track.pq.emeNamespace, 'urn:monocles:omemo-pq:1');
     });
@@ -93,7 +93,7 @@ void main() {
           Track.pq,
           trust: FingerprintTrust.untrusted,
         ).security.label,
-        'O2',
+        'PQ',
       );
     });
 

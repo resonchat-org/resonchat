@@ -66,7 +66,7 @@ person can have different histories because each has its own room ID.
     | Indicator | What it means |
     | --- | --- |
     | `OM` | Classic OMEMO, compatible with Conversations |
-    | `O2` | Experimental PQ-OMEMO, which requires compatible devices |
+    | `PQ` | Experimental PQ-OMEMO, which requires compatible devices |
     | `NO` | Messages are sent without end-to-end encryption |
 
     Classic OMEMO and PQ-OMEMO use separate device lists. If encrypted sending stops, check that
@@ -77,7 +77,8 @@ person can have different histories because each has its own room ID.
     If you see **Send without encryption?**, cancel to keep the message private.
   </TabItem>
   <TabItem label="Matrix">
-    Check encryption in room details. Everyone in the room shares the room's
+    The `OLM` badge indicates a room encrypted with Megolm. Check encryption in room
+    details. Everyone in the room shares the room's
     encryption setting. Enabling encryption is permanent.
 
     To verify a new device, open the Matrix account settings and start verification

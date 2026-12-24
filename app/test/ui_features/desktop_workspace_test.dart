@@ -17,7 +17,8 @@ import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/state/chat_selection.dart';
-import 'package:resonchat/state/providers.dart' show bookmarksProvider;
+import 'package:resonchat/state/providers.dart'
+    show bookmarksProvider, archivedChatsProvider, chatsProvider;
 import 'package:resonchat/ui_core/layout/shell_overlay.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
@@ -43,6 +44,7 @@ void main() {
     WidgetTester tester,
     Widget child, {
     List<AccountBookmark>? bookmarks,
+    AccountChat? archived,
   }) async {
     final hub = AccountHub(protocols: []);
     installAccountHub(hub);
@@ -52,6 +54,10 @@ void main() {
     addTearDown(prefs.close);
     final container = ProviderContainer(
       overrides: [
+        if (archived != null) ...[
+          chatsProvider.overrideWith((_) => Stream.value([])),
+          archivedChatsProvider.overrideWith((_) => Stream.value([archived])),
+        ],
         if (bookmarks != null)
           bookmarksProvider.overrideWith((_) => Stream.value(bookmarks)),
       ],
@@ -74,6 +80,37 @@ void main() {
     await tester.pumpAndSettle();
     return container;
   }
+
+  testWidgets('global search selects and clears an archived room', (
+    tester,
+  ) async {
+    final archived = AccountChat(
+      account: account,
+      chat: Conversation(
+        id: 'room@example.org',
+        conversationName: 'Weekend club',
+        lastActivity: DateTime(2026),
+        isGroup: true,
+        archived: true,
+      ),
+    );
+    await mount(tester, const SearchPage(), archived: archived);
+    final l = tester.element(find.byType(SearchPage)).l10n;
+    await tester.tap(find.text(l.filterConversation));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'ROOM@');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Weekend club'));
+    await tester.pumpAndSettle();
+    expect(find.text(l.searchInChat), findsOneWidget);
+    expect(find.text('Weekend club'), findsOneWidget);
+    expect(find.text(l.filterSender), findsOneWidget);
+    tester
+        .widget<InputChip>(find.widgetWithText(InputChip, 'Weekend club'))
+        .onDeleted!();
+    await tester.pumpAndSettle();
+    expect(find.text(l.filterConversation), findsOneWidget);
+  }, variant: desktop);
 
   testWidgets(
     'directory search clears the query and refreshes without changing height',

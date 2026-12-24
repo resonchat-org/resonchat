@@ -60,6 +60,7 @@ if command -v ldd >/dev/null; then
         [[ $details == *libsecret-1.so* ]] && packages+=(libsecret-1-0)
         [[ $details == *libgstreamer-1.0.so* || $details == *libgstbase-1.0.so* ]] && packages+=(libgstreamer1.0-0)
         [[ $details == *libgstapp-1.0.so* ]] && packages+=(libgstreamer-plugins-base1.0-0)
+        [[ $details == *libpulse*.so* ]] && packages+=(libpulse0)
         [[ $details == *libgbm.so* ]] && packages+=(libgbm1)
         [[ $details == *libdrm.so* ]] && packages+=(libdrm2)
         [[ $details == *libepoxy.so* ]] && packages+=(libepoxy0)
@@ -73,5 +74,4 @@ if command -v ldd >/dev/null; then
 fi
 
 export LD_LIBRARY_PATH="$libs"
-export PATH="$root/helpers${PATH:+:$PATH}"
 exec "$root/resonchat" "$@"

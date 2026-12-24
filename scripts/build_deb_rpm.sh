@@ -80,7 +80,6 @@ DESKTOP_SRC="linux/packaging/org.resonchat.resonchat.desktop"
 METAINFO_SRC="linux/packaging/org.resonchat.resonchat.metainfo.xml"
 ICON_SRC="assets/icons/app_icon.png"
 WRAPPER_SRC="linux/packaging/resonchat-wrapper.sh"
-PARECORD_SHIM_SRC="linux/packaging/parecord-shim.sh"
 
 for f in "$DESKTOP_SRC" "$METAINFO_SRC" "$ICON_SRC" "$WRAPPER_SRC"; do
   if [ ! -e "$f" ]; then
@@ -112,8 +111,6 @@ mkdir -p \
 
 cp -a "${BUNDLE}/." "$STAGE/usr/lib/resonchat/"
 install -m 0755 "$WRAPPER_SRC" "$STAGE/usr/bin/resonchat"
-install -d "$STAGE/usr/lib/resonchat/helpers"
-install -m 0755 "$PARECORD_SHIM_SRC" "$STAGE/usr/lib/resonchat/helpers/parecord"
 install -m 0644 "$DESKTOP_SRC" "$STAGE/usr/share/applications/org.resonchat.resonchat.desktop"
 install -m 0644 "$METAINFO_SRC" \
   "$STAGE/usr/share/metainfo/org.resonchat.resonchat.metainfo.xml"
@@ -140,7 +137,7 @@ done
   echo "Homepage: https://github.com/resonchat-org/resonchat"
   echo
   echo "Voice playback requires GStreamer base, good and libav plugins."
-  echo "External tools: pw-record, wpctl, ffmpeg, xdg-open."
+  echo "External tools: pw-record/wpctl or parecord/pactl, plus ffmpeg and xdg-open."
 } > "$STAGE/usr/share/doc/resonchat/README"
 if [ -f "$REPO/LICENSE" ]; then
   install -m 0644 "$REPO/LICENSE" "$STAGE/usr/share/doc/resonchat/copyright"
@@ -198,7 +195,7 @@ Description: XMPP client with dual-track OMEMO
  ResonChat is a Flutter XMPP messenger with standard OMEMO and an optional
  post-quantum track. This package installs the Linux desktop build.
  .
- Voice messages use GStreamer for playback and PipeWire for recording.
+ Voice messages use GStreamer for playback and PipeWire or PulseAudio for recording.
 EOF
 
   local size_kb
@@ -254,7 +251,7 @@ ResonChat is a Flutter XMPP messenger with standard OMEMO and an optional
 post-quantum track. This package installs the Linux desktop build.
 
 Linked libraries come from rpm AutoReq. Extra Requires are CLI tools
-(pipewire-utils, wireplumber, ffmpeg-free/ffmpeg, xdg-utils) that ELF scanners miss.
+(PipeWire or PulseAudio tools, FFmpeg, xdg-utils) that ELF scanners miss.
 
 %prep
 %setup -c -n resonchat-${VERSION}

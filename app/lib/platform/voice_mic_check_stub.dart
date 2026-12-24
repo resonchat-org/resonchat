@@ -6,5 +6,3 @@
 import 'package:resonchat/platform/linux_cli_types.dart';
 
 Future<MicMuteProbe> probeDefaultMicMute() async => const MicMuteProbe();
-
-Future<bool?> isDefaultMicMuted() async => null;

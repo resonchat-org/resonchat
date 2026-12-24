@@ -20,6 +20,7 @@ import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/domain/profile/status_message.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/local_cache.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/history_sync.dart';
 import 'package:resonchat/protocols/xmpp/chat/peertrans_manager.dart';
@@ -229,6 +230,9 @@ class XmppService {
   /// Current bookmark cache (seeded from local DB, then refreshed by PEP).
   List<ConferenceBookmark> get cachedBookmarks =>
       _bookmarks?.bookmarks ?? const [];
+
+  ConferenceBookmark? conferenceBookmark(String roomJid) =>
+      _bookmarks?.bookmarkFor(roomJid);
 
   /// Loads last-known bookmarks into memory before the network fetch.
   void seedBookmarks(List<ConferenceBookmark> bookmarks) {
@@ -603,12 +607,12 @@ class XmppService {
   Future<List<ConferenceBookmark>> fetchBookmarks() async {
     final bm = _bookmarks;
     if (bm == null) return const [];
-    final result = await bm.fetch();
+    // Login awaits the database update before joining rooms.
+    final result = await bm.fetch(notify: false);
     if (result.isType<PubSubError>()) {
       _log.info('fetchBookmarks failed: ${result.get<PubSubError>()}');
       return bm.bookmarks;
     }
-    if (!_bookmarksChanges.isClosed) _bookmarksChanges.add(null);
     return result.get<List<ConferenceBookmark>>();
   }
 
@@ -617,25 +621,19 @@ class XmppService {
     required String roomJid,
     String? name,
     String? nick,
-    String? password,
     bool autoJoin = true,
   }) async {
     final bm = _bookmarks;
     if (bm == null) return false;
+    final existing =
+        bm.bookmarkFor(roomJid) ?? ConferenceBookmark(jid: roomJid);
     final result = await bm.publish(
-      ConferenceBookmark(
-        jid: roomJid,
-        name: name,
-        nick: nick,
-        password: password,
-        autoJoin: autoJoin,
-      ),
+      existing.copyWith(name: name, nick: nick, autoJoin: autoJoin),
     );
     if (result.isType<PubSubError>()) {
       _log.info('publishBookmark failed: ${result.get<PubSubError>()}');
       return false;
     }
-    if (!_bookmarksChanges.isClosed) _bookmarksChanges.add(null);
     return true;
   }
 
@@ -648,7 +646,6 @@ class XmppService {
       _log.info('retractBookmark failed: ${result.get<PubSubError>()}');
       return false;
     }
-    if (!_bookmarksChanges.isClosed) _bookmarksChanges.add(null);
     return true;
   }
 
@@ -792,11 +789,17 @@ class XmppService {
     await manager.setSubject(JID.fromString(roomJid).toBare(), subject);
   }
 
+  final _cards = SessionCache<String, app_vcard.VCard?>();
+
   /// Loads both public card formats independently. A missing PEP node or a
   /// server without vCard-temp support must not hide the other card.
   Future<app_vcard.VCard?> fetchVCard(JID jid) async {
     final bare = jid.toBare();
     if (blockedJids.contains(bare.toString())) return null;
+    return _cards.read(bare.toString(), () => _loadVCard(bare));
+  }
+
+  Future<app_vcard.VCard?> _loadVCard(JID bare) async {
     Future<app_vcard.VCard?> legacy() async {
       try {
         final node = await vcard
@@ -2543,6 +2546,14 @@ class XmppService {
     }());
   }
 
+  Future<void> _refreshAnnotations() async {
+    try {
+      await annotations?.fetch();
+    } catch (_) {
+      // Private storage is optional. Keep the disk copy and retry on demand.
+    }
+  }
+
   /// Each connection has fresh local carbons and discovery managers.
   /// Only the existing PEP subscriptions survive a resumed stream unchanged.
   Future<void> _afterStreamReady({
@@ -2550,6 +2561,7 @@ class XmppService {
     required int epoch,
   }) async {
     if (epoch != _connectionEpoch) return;
+    if (!resumed) unawaited(_refreshAnnotations());
     // Carbons, the MAM disco probe and the own-PEP subscribes do not depend on
     // each other. Start all before awaiting any, and bound each one so a
     // single silent PEP IQ cannot delay the MAM probe's result.
@@ -4322,6 +4334,7 @@ class XmppService {
     } else if (event is MucInvitationReceivedEvent) {
       if (!_roomInvites.isClosed) _roomInvites.add(event.invitation);
     } else if (event is VCardAvatarUpdatedEvent) {
+      if (event.jid.resource.isEmpty) _cards.invalidate(event.jid.toString());
       // Bare-JID hashes are the contact's own XEP-0153 advertisement. Those
       // faces are loaded with XEP-0084. Only `room/nick` needs a refetch,
       // and only when the hash actually changed (the manager drops repeats).
@@ -4342,6 +4355,8 @@ class XmppService {
       if (!_blocklistChanges.isClosed) {
         _blocklistChanges.add(const BlocklistCleared());
       }
+    } else if (event is AnnotationsUpdatedEvent) {
+      unawaited(accountDb?.cacheContactNotes(event.notes));
     } else if (event is BookmarksUpdatedEvent) {
       if (!_bookmarksChanges.isClosed) _bookmarksChanges.add(null);
     } else if (event is PubSubNotificationEvent) {

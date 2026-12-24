@@ -4,7 +4,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/ui_core/layout/app_layout.dart';
+import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 
 /// Pass the trigger's context, not the surrounding page's context.
 Future<T?> pickOption<T extends Object>(
@@ -54,10 +56,17 @@ Future<T?> pickOption<T extends Object>(
     );
   }
 
+  final anchor = _anchor(context, globalAnchor);
   return showMenu<T>(
     context: context,
     semanticLabel: title,
-    positionBuilder: _position(context, globalAnchor: globalAnchor),
+    positionBuilder: (_, constraints) {
+      final rect = anchor();
+      return RelativeRect.fromSize(
+        Rect.fromPoints(rect.bottomLeft, rect.bottomRight),
+        constraints.biggest,
+      );
+    },
     constraints: BoxConstraints.tightFor(
       width: subtitle == null && hint == null ? 248 : 340,
     ),
@@ -75,51 +84,27 @@ Future<T?> pickOption<T extends Object>(
   );
 }
 
-PopupMenuPositionBuilder _position(
-  BuildContext context, {
-  Rect? globalAnchor,
-  double? sideWidth,
-}) {
+Rect Function() _anchor(BuildContext context, Rect? globalAnchor) {
   final trigger = context.findRenderObject()! as RenderBox;
   final overlay =
       Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
-  RelativeRect position() {
-    final bounds = Offset.zero & overlay.size;
-    final anchor = globalAnchor == null
-        ? Rect.fromPoints(
-            trigger.localToGlobal(Offset.zero, ancestor: overlay),
-            trigger.localToGlobal(
-              trigger.size.bottomRight(Offset.zero),
-              ancestor: overlay,
-            ),
-          )
-        : Rect.fromPoints(
-            overlay.globalToLocal(globalAnchor.topLeft),
-            overlay.globalToLocal(globalAnchor.bottomRight),
-          );
-    if (sideWidth != null) {
-      const gap = 4.0;
-      final left = anchor.left;
-      final right = bounds.width - anchor.right;
-      if (left >= sideWidth + gap + 8 || right >= sideWidth + gap + 8) {
-        final x = left > right
-            ? anchor.left - gap - sideWidth
-            : anchor.right + gap;
-        return RelativeRect.fromRect(
-          Rect.fromLTWH(x, anchor.top, sideWidth, 0),
-          bounds,
+  Rect position() => globalAnchor == null
+      ? Rect.fromPoints(
+          trigger.localToGlobal(Offset.zero, ancestor: overlay),
+          trigger.localToGlobal(
+            trigger.size.bottomRight(Offset.zero),
+            ancestor: overlay,
+          ),
+        )
+      : Rect.fromPoints(
+          overlay.globalToLocal(globalAnchor.topLeft),
+          overlay.globalToLocal(globalAnchor.bottomRight),
         );
-      }
-    }
-    return RelativeRect.fromRect(
-      Rect.fromPoints(anchor.bottomLeft, anchor.bottomRight),
-      bounds,
-    );
-  }
-
   var last = position();
-  return (_, _) {
-    if (trigger.attached && trigger.hasSize) last = position();
+  return () {
+    if (trigger.attached && trigger.hasSize && overlay.attached) {
+      last = position();
+    }
     return last;
   };
 }
@@ -148,29 +133,39 @@ Future<T?> showAnchoredPanel<T>({
   bool preferSide = false,
   double width = 340,
 }) {
-  return showMenu<T>(
-    context: context,
-    semanticLabel: title,
-    positionBuilder: _position(context, sideWidth: preferSide ? width : null),
-    constraints: BoxConstraints.tightFor(width: width),
-    items: [_PanelEntry<T>(builder)],
+  final anchor = _anchor(context, null);
+  final themes = InheritedTheme.capture(
+    from: context,
+    to: Navigator.of(context).context,
   );
-}
-
-class _PanelEntry<T> extends PopupMenuEntry<T> {
-  const _PanelEntry(this.builder);
-  final WidgetBuilder builder;
-  @override
-  double get height => 0;
-  @override
-  bool represents(T? value) => false;
-  @override
-  State<_PanelEntry<T>> createState() => _PanelEntryState<T>();
-}
-
-class _PanelEntryState<T> extends State<_PanelEntry<T>> {
-  @override
-  Widget build(BuildContext context) => widget.builder(context);
+  return showGeneralDialog<T>(
+    context: context,
+    useRootNavigator: false,
+    barrierDismissible: true,
+    barrierColor: Colors.transparent,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    transitionDuration: motionDuration(context, kMotionFast),
+    transitionBuilder: (_, _, _, child) => child,
+    pageBuilder: (_, animation, _) => themes.wrap(
+      LayoutBuilder(
+        builder: (_, _) => AnchoredPanel(
+          anchor: anchor(),
+          animation: animation.drive(CurveTween(curve: kMotionEnter)),
+          width: width,
+          preferSide: preferSide,
+          child: Semantics(
+            namesRoute: true,
+            label: title,
+            child: SingleChildScrollView(
+              primary: false,
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Builder(builder: builder),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// A field inside a form, or a whole settings row when decoration is omitted.
@@ -185,6 +180,7 @@ class OptionField<T extends Object> extends StatelessWidget {
     this.decoration,
     this.hint,
     this.leading,
+    this.tileIcon,
   });
   final String title;
   final T? value;
@@ -194,6 +190,7 @@ class OptionField<T extends Object> extends StatelessWidget {
   final InputDecoration? decoration;
   final String? hint;
   final Widget Function(T)? leading;
+  final IconData? tileIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -217,6 +214,7 @@ class OptionField<T extends Object> extends StatelessWidget {
     const arrow = Icon(Icons.arrow_drop_down);
     if (decoration == null) {
       return ListTile(
+        leading: tileIcon == null ? null : Icon(tileIcon),
         enabled: enabled,
         title: Text(title),
         subtitle: Text(text),

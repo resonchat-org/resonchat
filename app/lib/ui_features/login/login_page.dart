@@ -13,6 +13,7 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
+import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/login/account_form.dart';
 import 'package:resonchat/ui_features/login/auth_layout.dart';
@@ -115,16 +116,16 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 
   Future<void> _createAccount() async {
-    final result = await Navigator.of(context).push<RegisteredAccount>(
-      MaterialPageRoute(
-        builder: (_) => RegisterPage(
-          protocol: _protocol,
-          addAccountMode: widget.addAccountMode,
-          initialHost: _host.text,
-          initialAddress: _validId ? _userId.text.trim() : null,
-        ),
-      ),
-    );
+    final result = await AppNavigator.of(context)
+        .openTaskForResult<RegisteredAccount>(
+          DesktopTask.register,
+          (_) => RegisterPage(
+            protocol: _protocol,
+            addAccountMode: widget.addAccountMode,
+            initialHost: _host.text,
+            initialAddress: _validId ? _userId.text.trim() : null,
+          ),
+        );
     if (!mounted || result == null) return;
     _userId.text = result.userId;
     _password.text = result.password;

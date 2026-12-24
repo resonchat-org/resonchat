@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/local_cache.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
 class _NoteConflict implements Exception {}
@@ -14,54 +16,83 @@ typedef _Target = (AnnotationsManager, String);
 
 final _note = FutureProvider.autoDispose.family<String, _Target>(
   (ref, target) => target.$1.load(JID.fromString(target.$2)),
+  // Refresh on login or explicit retry. A timeout should leave the disk copy visible.
+  retry: (_, _) => null,
 );
+
+final _cachedNote = FutureProvider.autoDispose
+    .family<String?, (AppDatabase, String)>(
+      (ref, target) => target.$1.cachedContactNote(target.$2),
+    );
 
 /// Edits a contact annotation on the signed-in account's server.
 class ContactNoteTile extends ConsumerWidget {
-  const ContactNoteTile(this.notes, this.peer, {super.key});
-  final AnnotationsManager notes;
+  const ContactNoteTile(this.notes, this.peer, {this.db, super.key});
+  final AppDatabase? db;
+  final AnnotationsManager? notes;
   final String peer;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
-    final provider = _note((notes, peer));
+    final manager = notes;
+    String? cached() {
+      final database = db;
+      if (database == null || manager?.notes != null) return null;
+      return ref.watch(_cachedNote((database, peer))).value;
+    }
+
+    Widget tile(Widget subtitle, {Widget? trailing, VoidCallback? onTap}) =>
+        ListTile(
+          leading: const Icon(Icons.edit_note_outlined),
+          title: Text(l.contactNote),
+          subtitle: subtitle,
+          trailing: trailing,
+          onTap: onTap,
+        );
+    Widget text(String value) => Text(
+      value.isEmpty ? l.contactNoteEmpty : value,
+      maxLines: 3,
+      overflow: TextOverflow.ellipsis,
+    );
+
+    if (manager == null) {
+      final value = cached();
+      return value == null || value.isEmpty
+          ? const SizedBox.shrink()
+          : tile(text(value));
+    }
+    final provider = _note((manager, peer));
     final state = ref.watch(provider);
-    final value = state.value;
-    return ListTile(
-      leading: const Icon(Icons.edit_note_outlined),
-      title: Text(l.contactNote),
-      subtitle: state.isLoading
-          ? const LinearProgressIndicator()
-          : Text(
-              state.hasError
-                  ? l.contactNoteUnavailable
-                  : value == null || value.isEmpty
-                  ? l.contactNoteEmpty
-                  : value,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-            ),
-      trailing: state.hasError
-          ? IconButton(
-              tooltip: l.retry,
-              icon: const Icon(Icons.refresh),
-              onPressed: () => ref.invalidate(provider),
-            )
-          : const Icon(Icons.edit_outlined),
-      onTap: state.isLoading
-          ? null
-          : () async {
-              if (state.hasError || value == null) {
-                ref.invalidate(provider);
-                return;
-              }
-              await showAdaptiveForm<void>(
-                context: context,
-                builder: (_) => _Editor(notes, peer, value),
-              );
-              if (context.mounted) ref.invalidate(provider);
-            },
+    void refresh() => ref.invalidate(provider);
+    return state.when(
+      skipLoadingOnRefresh: false,
+      loading: () {
+        final value = state.value ?? cached();
+        return tile(
+          value == null ? const LinearProgressIndicator() : text(value),
+        );
+      },
+      error: (_, _) => tile(
+        text(state.value ?? cached() ?? l.contactNoteUnavailable),
+        trailing: IconButton(
+          tooltip: l.retry,
+          icon: const Icon(Icons.refresh),
+          onPressed: refresh,
+        ),
+        onTap: refresh,
+      ),
+      data: (value) => tile(
+        text(value),
+        trailing: const Icon(Icons.edit_outlined),
+        onTap: () async {
+          await showAdaptiveForm<void>(
+            context: context,
+            builder: (_) => _Editor(manager, peer, value),
+          );
+          if (context.mounted) refresh();
+        },
+      ),
     );
   }
 }

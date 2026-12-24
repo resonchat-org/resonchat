@@ -23,6 +23,7 @@ import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
@@ -376,11 +377,10 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
                       onTap: ui.busy
                           ? null
                           : () {
-                              Navigator.of(context).push<void>(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => BlockedContactsPage(
-                                    accountId: widget.accountId,
-                                  ),
+                              AppNavigator.of(context).openTaskForResult<void>(
+                                DesktopTask.blocked,
+                                (_) => BlockedContactsPage(
+                                  accountId: widget.accountId,
                                 ),
                               );
                             },

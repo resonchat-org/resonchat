@@ -102,7 +102,7 @@ jobs:
           apt-get install -y --no-install-recommends \
             ca-certificates file git curl wget jq zip unzip xz-utils zstd \
             build-essential clang cmake ninja-build pkg-config libssl-dev \
-            libgtk-3-dev liblzma-dev libsecret-1-dev libgbm-dev libdrm-dev \
+            libgtk-3-dev liblzma-dev libsecret-1-dev libpulse-dev libgbm-dev libdrm-dev \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             ffmpeg protobuf-compiler libprotobuf-dev dpkg-dev rpm
           curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path

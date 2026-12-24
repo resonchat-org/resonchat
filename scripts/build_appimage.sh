@@ -109,9 +109,6 @@ cp "$DESKTOP_SRC" "$APPDIR/usr/share/applications/org.resonchat.resonchat.deskto
 mkdir -p "$APPDIR/usr/share/metainfo"
 cp "$METAINFO_SRC" "$APPDIR/usr/share/metainfo/org.resonchat.resonchat.metainfo.xml"
 
-mkdir -p "$APPDIR/helpers"
-install -m 0755 "linux/packaging/parecord-shim.sh" "$APPDIR/helpers/parecord"
-
 install -m 0755 linux/packaging/resonchat-wrapper.sh "$APPDIR/AppRun"
 
 # appimagetool expects Exec= to match a file inside AppDir; Flutter already

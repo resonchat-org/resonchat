@@ -197,8 +197,11 @@ class XmppContactProfilePage extends ConsumerWidget {
                   isRoom: false,
                 ),
 
-                if (connected && xmpp.annotations != null)
-                  ContactNoteTile(xmpp.annotations!, peer),
+                ContactNoteTile(
+                  connected ? xmpp.annotations : null,
+                  peer,
+                  db: resolved.session.db,
+                ),
                 if (groups != null)
                   ListTile(
                     leading: const Icon(Icons.folder_outlined),

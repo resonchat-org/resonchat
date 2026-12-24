@@ -35,11 +35,11 @@ import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/accent_theme.dart';
 import 'package:resonchat/ui_core/theme/text_scale.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/archive/archive_page.dart';
 import 'package:resonchat/ui_features/calls/call_settings.dart';
+import 'package:resonchat/ui_features/chat/chat_preferences.dart';
 import 'package:resonchat/ui_features/chat/map_prefs.dart';
-import 'package:resonchat/ui_features/chat/send_shortcut_prefs.dart';
-import 'package:resonchat/ui_features/chat/thread_prefs.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
 import 'package:resonchat/ui_features/expressive.dart';
@@ -338,6 +338,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final hasXmpp = ref.watch(
       accountHubProvider.select((hub) => hub.xmppSessions.isNotEmpty),
     );
+    final showThreads = hasXmpp && ref.watch(showThreadFeatureProvider);
     final localeOverride = ref.watch(localeOverrideProvider);
     final vm = ref.read(settingsViewModelProvider.notifier);
 
@@ -493,11 +494,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           Icons.chat_bubble_outline,
           ExpressiveGroup(
             children: [
-              ExpressiveTile(
-                icon: Icons.inventory_2_outlined,
-                title: l10n.archivedConversations,
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const ArchivePage()),
+              ListTile(
+                leading: const Icon(Icons.inventory_2_outlined),
+                title: Text(l10n.archivedConversations),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => AppNavigator.of(context).openTaskForResult<void>(
+                  DesktopTask.archive,
+                  (_) => const ArchivePage(),
                 ),
               ),
 
@@ -565,12 +568,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   secondary: const Icon(Icons.tag),
                   title: Text(l10n.messageThreads),
                   subtitle: Text(l10n.messageThreadsSummary),
-                  value: ref.watch(showThreadFeatureProvider),
+                  value: showThreads,
                   onChanged: (v) => unawaited(
                     ref.read(showThreadFeatureProvider.notifier).setEnabled(v),
                   ),
                 ),
-                if (ref.watch(showThreadFeatureProvider))
+                if (showThreads)
                   SwitchListTile(
                     secondary: const Icon(Icons.alt_route),
                     title: Text(l10n.followThreadInRoom),

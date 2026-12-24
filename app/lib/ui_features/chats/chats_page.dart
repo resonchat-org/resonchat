@@ -66,12 +66,11 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
     });
   }
 
-  Future<void> _openHit(SearchHit hit) async {
+  void _openHit(SearchHit hit) {
     unawaited(appPrefs.rememberQuery(_needle));
-    final key = hit.chatKey;
     openChat(
       context,
-      key,
+      hit.chatKey,
       onSelect: widget.onSelect,
       focusMessageAnchor: hit.messageAnchor,
     );
@@ -85,17 +84,14 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
     void openSearch() =>
         AppNavigator.of(context)
             .openSearch(accountId: _accountId, initial: _query.text);
-    final searching = !desktop && _needle.isNotEmpty;
-    final results = searching
-        ? ref.watch(
-            historySearchProvider((
-              needle: _needle,
-              key: null,
-              account: _accountId,
-              filter: noFilter,
-            )),
-          )
-        : null;
+    final results = desktop
+        ? null
+        : historyResults(
+            ref,
+            needle: _needle,
+            account: _accountId,
+            onOpen: _openHit,
+          );
 
     final hub = ref.watch(accountHubProvider);
     // If the filtered account was disabled, drop the filter so we do not
@@ -133,38 +129,8 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
         _query.clear();
         setState(() => _needle = '');
       },
-      child: searching
-          ? results!.when(
-              data: (messages) {
-                final titles = _chatTitles(ref);
-                final hits = [
-                  for (final m in messages) SearchHit.fromMatch(m, titles),
-                ];
-                return _filteredScroll(
-                  body: SearchResults(
-                    hits: hits,
-                    running: false,
-                    onOpen: _openHit,
-                  ),
-                );
-              },
-              loading: () => _filteredScroll(
-                body: SearchResults(
-                  hits: const [],
-                  running: true,
-                  onOpen: (_) {},
-                ),
-              ),
-              error: (e, _) => _filteredScroll(
-                body: Center(
-                  child: Text(
-                    l10n.searchFailed('$e'),
-                    style: Theme.of(context).textTheme.bodyLarge
-                        ?.copyWith(color: Theme.of(context).colorScheme.error),
-                  ),
-                ),
-              ),
-            )
+      child: results != null
+          ? _filteredScroll(body: results)
           : chats.when(
               data: (list) {
                 final filtered = _applyFilters(list);
@@ -271,11 +237,6 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
     };
     _seenRowKeys.addAll(fresh);
     return fresh;
-  }
-
-  Map<String, String> _chatTitles(WidgetRef ref) {
-    final list = ref.read(chatsProvider).asData?.value ?? const [];
-    return {for (final c in list) c.ref.key: c.chat.conversationName};
   }
 }
 

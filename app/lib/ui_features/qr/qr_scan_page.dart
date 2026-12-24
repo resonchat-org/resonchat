@@ -15,6 +15,7 @@ import 'package:qr_code_scanner_plus/qr_code_scanner_plus.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 
 /// Camera QR scan is offered on phone/tablet builds only (not desktop/web).
 bool get supportsQrScan {
@@ -49,7 +50,7 @@ class _QrScanPageState extends State<QrScanPage> {
         return;
       }
       _handled = true;
-      Navigator.pop(context, value);
+      DesktopWindows.finish(context, value);
     });
   }
 
@@ -64,7 +65,9 @@ class _QrScanPageState extends State<QrScanPage> {
     final l10n = context.l10n;
     final tg = context.appColors;
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.scanQrCode)),
+      appBar: DesktopWindows.isTaskRoot(context)
+          ? null
+          : AppBar(title: Text(l10n.scanQrCode)),
       body: _permissionDenied
           ? Center(
               child: Padding(

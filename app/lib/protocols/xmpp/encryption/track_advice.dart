@@ -4,7 +4,7 @@
 // Noticing that a contact's capabilities changed, without acting on it.
 //
 // The rule: **never change the setting.** A client's messages silently
-// switching between PO and OM for the same person looks like a bug, and the
+// switching between PQ and OM for the same person looks like a bug, and the
 // user has no way to tell whether their choice was overridden or the other
 // party changed. So this only ever produces a piece of advice, and the UI
 // decides when to show it.

@@ -58,8 +58,8 @@ import 'package:resonchat/platform/linux_cli_types.dart';
 import 'package:resonchat/platform/voice_recorder.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_features/chat/chat_preferences.dart';
 import 'package:resonchat/ui_features/chat/glass_panel.dart';
-import 'package:resonchat/ui_features/chat/send_shortcut_prefs.dart';
 
 /// Metrics read off the reference (`ChatActivityEnterView.java`).
 class _EnterView {
@@ -193,6 +193,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     _tick?.cancel();
     _dotBlink.dispose();
     final recorder = _recorder;
+    recorder?.cancelStart();
     if (!_starting && !_stopping && recorder != null) {
       final wasRecording = _recording;
       unawaited(
@@ -204,21 +205,23 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     super.dispose();
   }
 
-  void _startTick() {
-    _tick?.cancel();
+  void _startTick(VoiceRecorder recorder) {
     _tick = Timer.periodic(const Duration(milliseconds: 200), (_) {
-      if (!mounted || !_recording) return;
-      setState(() => _elapsed = _recorder!.elapsed);
+      setState(() => _elapsed = recorder.elapsed);
     });
   }
 
+  bool get _holdingMic => mounted && _micPointer != null;
+
   Future<void> _beginRecord() async {
-    if (_recording || _starting) return;
     if (calls.current != null || calls.recording) return;
     final l10n = context.l10n;
+    void notice(String text) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    }
+
     if (!widget.attachEnabled) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.httpUploadUnavailable)));
+      notice(l10n.httpUploadUnavailable);
       return;
     }
     _starting = true;
@@ -226,28 +229,22 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     final recorder = _recorder ??= VoiceRecorder();
     try {
       final ok = await recorder.ensurePermission();
-      if (!mounted || _micPointer == null) return;
+      if (!_holdingMic) return;
       if (!ok) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.voicePermissionDenied)));
+        notice(l10n.voicePermissionDenied);
         return;
       }
       final probe = await VoiceRecorder.probeSystemMicMute();
-      if (!mounted || _micPointer == null) return;
+      if (!_holdingMic) return;
       if (probe.missingCli.isNotEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(l10n.linuxCliMissing(probe.missingCli.join(', '))),
-          ),
-        );
+        notice(l10n.linuxCliMissing(probe.missingCli.join(', ')));
       }
       if (probe.muted == true) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.voiceMicMuted)));
+        notice(l10n.voiceMicMuted);
         return;
       }
       await recorder.start();
-      if (!mounted || _micPointer == null) {
+      if (!_holdingMic) {
         await recorder.stop(send: false);
         return;
       }
@@ -258,18 +255,11 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
         _elapsed = Duration.zero;
       });
       _dotBlink.repeat(reverse: true);
-      _startTick();
+      _startTick(recorder);
     } on MissingLinuxCli catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.linuxCliMissing(e.toolsJoined))),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.uploadFailed('$e'))));
-      }
+      if (_holdingMic) notice(l10n.linuxCliMissing(e.toolsJoined));
+    } catch (_) {
+      if (_holdingMic) notice(l10n.voiceRecordingFailed);
     } finally {
       if (!mounted) await recorder.dispose();
       _starting = false;
@@ -279,11 +269,12 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
 
   Future<void> _endRecord({required bool send}) async {
     _micPointer = null;
-    final recorder = _recorder;
-    if (recorder == null || !_recording || _stopping) {
-      _pointerOrigin = null;
+    _pointerOrigin = null;
+    if (!_recording) {
+      _recorder?.cancelStart();
       return;
     }
+    final recorder = _recorder!;
     _tick?.cancel();
     _stopping = true;
     VoiceClip? clip;
@@ -304,7 +295,6 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     setState(() {
       _recording = false;
       _cancelArmed = false;
-      _pointerOrigin = null;
       _elapsed = Duration.zero;
     });
     if (!send) return;

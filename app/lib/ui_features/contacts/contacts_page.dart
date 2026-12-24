@@ -26,6 +26,7 @@ import 'package:resonchat/ui_core/navigation/matrix_link.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/contacts/contacts_match.dart';
 import 'package:resonchat/ui_features/contacts/contacts_tiles.dart';
@@ -100,8 +101,8 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
   }
 
   Future<void> _scanQr() async {
-    final raw = await Navigator.of(context)
-        .push<String>(MaterialPageRoute(builder: (_) => const QrScanPage()));
+    final raw = await AppNavigator.of(context)
+        .openTaskForResult<String>(DesktopTask.scan, (_) => const QrScanPage());
     if (raw == null || raw.isEmpty || !mounted) return;
     final link = parseMatrixLink(raw);
     if (link != null && (link.event != null || link.via.isNotEmpty)) {

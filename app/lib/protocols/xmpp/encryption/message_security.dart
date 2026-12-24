@@ -7,7 +7,7 @@ import 'package:resonchat/protocols/xmpp/encryption/trust.dart';
 
 /// The token stored in `messages.enc_mode`.
 ///
-/// Wire: [Track.stored], optional `:{trust}` (`OM:verified`, `O2:blind`, …).
+/// Wire: [Track.stored], optional `:{trust}` (`OM:verified`, `PQ:blind`, …).
 class EncModeToken {
   MessageSecurity get security => switch (track) {
     null => const MessageSecurity.failed(),

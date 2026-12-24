@@ -11,7 +11,7 @@ import 'package:resonchat/ui_features/security/xmpp/track_presentation.dart';
 void main() {
   group('labels', () {
     test('each track has a distinct two-letter code', () {
-      expect(Track.pq.label, 'O2');
+      expect(Track.pq.label, 'PQ');
       expect(Track.standard.label, 'OM');
       expect(Track.none.label, 'NO');
       expect(

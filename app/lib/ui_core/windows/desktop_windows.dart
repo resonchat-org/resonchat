@@ -13,6 +13,20 @@ const _searchSize = Size(760, 600);
 const _profileSize = Size(760, 620);
 
 enum DesktopTask {
+  archive(Icons.inventory_2_outlined, _profileSize),
+  matrixSettings(Icons.settings_outlined, _profileSize),
+  blocked(Icons.block, _profileSize),
+  verification(Icons.verified_user_outlined, _profileSize),
+  spaces(Icons.hub_outlined, _profileSize),
+  register(Icons.person_add_alt, _profileSize),
+  viewer(Icons.image_outlined, Size(960, 720)),
+  media(Icons.photo_library_outlined, _profileSize),
+  scan(Icons.qr_code_scanner, _profileSize),
+  groups(Icons.groups_outlined, _profileSize),
+  roomConfig(Icons.settings_outlined, _profileSize),
+  outcasts(Icons.block, _profileSize),
+  polls(Icons.poll_outlined, _profileSize),
+  security(Icons.fingerprint, _profileSize),
   addAccount(Icons.person_add_alt_1, Size(520, 620)),
   publicDirectory(Icons.travel_explore_outlined, _searchSize),
   channelDiscovery(Icons.travel_explore_outlined, _searchSize),
@@ -30,6 +44,20 @@ enum DesktopTask {
   final Size size;
 
   String title(AppLocalizations l) => switch (this) {
+    archive => l.archivedConversations,
+    matrixSettings => l.matrixSettings,
+    blocked => l.blockedContacts,
+    verification => l.matrixVerifications,
+    spaces => l.matrixSpaces,
+    register => l.createAccount,
+    viewer => l.media,
+    media => l.sharedMedia,
+    scan => l.scanQrCode,
+    groups => l.groupsAndChannels,
+    roomConfig => l.roomSettings,
+    outcasts => l.roomOutcasts,
+    polls => l.pollList,
+    security => l.encryptionDetails,
     addAccount => l.addAccount,
     publicDirectory => l.publicDirectory,
     channelDiscovery => l.discoverChannels,
@@ -126,7 +154,10 @@ class DesktopWindowsState extends State<DesktopWindows> {
     DesktopTask task,
     WidgetBuilder content,
   ) async {
-    if (_windows.any((w) => w.task == task)) return null;
+    // A space can open a child space or navigate to its parent.
+    if (task != DesktopTask.spaces && _windows.any((w) => w.task == task)) {
+      return null;
+    }
     final window = _Window(task, content);
     await _present(window);
     return window.result as T?;

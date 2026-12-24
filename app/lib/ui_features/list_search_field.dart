@@ -17,6 +17,7 @@ class ListSearchField extends StatefulWidget {
     this.onOpenSearch,
     this.onClear,
     this.enabled = true,
+    this.autofocus = false,
   });
 
   final TextEditingController? controller;
@@ -24,6 +25,7 @@ class ListSearchField extends StatefulWidget {
   final ValueChanged<String>? onChanged, onSubmitted;
   final VoidCallback? onOpenSearch, onClear;
   final bool enabled;
+  final bool autofocus;
 
   @override
   State<ListSearchField> createState() => _ListSearchFieldState();
@@ -54,6 +56,7 @@ class _ListSearchFieldState extends State<ListSearchField> {
       builder: (context, value, _) => TextField(
         controller: query,
         enabled: widget.enabled,
+        autofocus: widget.autofocus,
         readOnly: onOpenSearch != null,
         enableInteractiveSelection: onOpenSearch == null,
         onTap: onOpenSearch,

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/theme/timed_label.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
 /// Returns the selected message ID to the existing conversation.
@@ -68,8 +69,9 @@ class PinnedSheet extends ConsumerWidget {
           overflow: TextOverflow.ellipsis,
         ),
         subtitle: message != null
-            ? Text(
-                '${message.sender} · ${TimeOfDay.fromDateTime(message.timestamp).format(context)}',
+            ? TimedLabel(
+                message.sender,
+                TimeOfDay.fromDateTime(message.timestamp).format(context),
               )
             : null,
         trailing: IconButton(

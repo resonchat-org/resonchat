@@ -18,6 +18,7 @@ import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 import 'package:resonchat/ui_features/chat/emoji_picker_panel.dart';
 import 'package:resonchat/ui_features/chat/reaction_recents.dart';
 
@@ -331,11 +332,6 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     parent: _entrance,
     curve: kMotionEnter,
   );
-  late final Animation<Offset> _entranceSlide = Tween<Offset>(
-    begin: const Offset(0, 0.025),
-    end: Offset.zero,
-  ).animate(_entranceFade);
-
   bool _moreReactions = false;
   bool _closing = false;
 
@@ -615,98 +611,45 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
 
   Widget _menuSurface(BuildContext context) {
     final duration = motionDuration(context, kMotionBase);
-    return Material(
-      elevation: 8,
-      color: Theme.of(context).colorScheme.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(AppDimens.cardRadius),
-      clipBehavior: Clip.antiAlias,
-      child: AnimatedSize(
+    return AnimatedSize(
+      duration: duration,
+      curve: kMotionBaseCurve,
+      alignment: Alignment.topLeft,
+      child: AnimatedSwitcher(
         duration: duration,
-        curve: kMotionBaseCurve,
-        alignment: Alignment.topLeft,
-        child: AnimatedSwitcher(
-          duration: duration,
-          switchInCurve: kMotionEnter,
-          switchOutCurve: kMotionExit,
-          layoutBuilder: switcherLayout(alignment: Alignment.topLeft),
-          transitionBuilder: (child, animation) => FadeTransition(
-            opacity: animation,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, 0.02),
-                end: Offset.zero,
-              ).animate(animation),
-              child: child,
-            ),
+        switchInCurve: kMotionEnter,
+        switchOutCurve: kMotionExit,
+        layoutBuilder: switcherLayout(alignment: Alignment.topLeft),
+        transitionBuilder: (child, animation) => FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.02),
+              end: Offset.zero,
+            ).animate(animation),
+            child: child,
           ),
-          child: _moreReactions ? _pickerCard(context) : _actionCard(context),
         ),
+        child: _moreReactions ? _pickerCard(context) : _actionCard(context),
       ),
     );
   }
 
   @override
-  Widget build(BuildContext context) {
-    final insets =
-        MediaQuery.paddingOf(context) +
-        MediaQuery.viewInsetsOf(context) +
-        const EdgeInsets.all(8);
-    return FadeTransition(
-      opacity: _entranceFade,
-      child: SlideTransition(
-        position: _entranceSlide,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: _MenuBarrier(
-                hole: widget.anchor.inflate(28),
-                onDismiss: () => _pick(null),
-              ),
-            ),
-            Positioned.fill(
-              child: Padding(
-                padding: insets,
-                child: CustomSingleChildLayout(
-                  delegate: _BubbleMenuLayout(
-                    widget.anchor.translate(-insets.left, -insets.top),
-                  ),
-                  child: _menuSurface(context),
-                ),
-              ),
-            ),
-          ],
-        ),
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      _MenuBarrier(
+        hole: widget.anchor.inflate(28),
+        onDismiss: () => _pick(null),
       ),
-    );
-  }
-}
-
-/// Position the measured card, including wrapped labels and warnings, inside
-/// the safe area left by the keyboard. The anchor is local to this area.
-class _BubbleMenuLayout extends SingleChildLayoutDelegate {
-  const _BubbleMenuLayout(this.anchor);
-  final Rect anchor;
-
-  @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      constraints.loosen();
-
-  @override
-  Offset getPositionForChild(Size size, Size childSize) {
-    final left = anchor.center.dx < size.width / 2
-        ? anchor.left
-        : anchor.right - childSize.width;
-    final above = anchor.top - childSize.height - 8;
-    final top = above >= 0 ? above : anchor.bottom + 8;
-    return Offset(
-      left.clamp(0.0, size.width - childSize.width),
-      top.clamp(0.0, size.height - childSize.height),
-    );
-  }
-
-  @override
-  bool shouldRelayout(_BubbleMenuLayout oldDelegate) =>
-      anchor != oldDelegate.anchor;
+      AnchoredPanel(
+        anchor: widget.anchor,
+        animation: _entranceFade,
+        child: _menuSurface(context),
+      ),
+    ],
+  );
 }
 
 /// Full-screen tap target with a hole over the bubble.

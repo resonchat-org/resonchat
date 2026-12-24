@@ -71,7 +71,7 @@ void main() {
     expect(out, contains('Chat: Bob'));
     expect(out, contains('Peer: bob@example.org'));
     expect(out, contains('Messages: 4'));
-    expect(out, contains('[2026-01-02 10:05:03] Me (O2):\nhello'));
+    expect(out, contains('[2026-01-02 10:05:03] Me (PQ):\nhello'));
     expect(out, contains('[2026-01-02 10:06:00] Them (edited):\nedited body'));
     expect(out, contains('[file: photo.png]'));
     expect(out, contains('[message deleted]'));

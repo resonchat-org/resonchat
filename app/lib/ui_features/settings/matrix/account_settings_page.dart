@@ -8,7 +8,9 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/matrix_link.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/contacts/matrix/block_dialog.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
 import 'package:resonchat/ui_features/expressive.dart';
@@ -26,8 +28,9 @@ class MatrixSettingsTile extends StatelessWidget {
     leading: const Icon(Icons.admin_panel_settings_outlined),
     title: Text(context.l10n.matrixSettings),
     trailing: const Icon(Icons.chevron_right),
-    onTap: () => Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => MatrixSettingsPage(session)),
+    onTap: () => AppNavigator.of(context).openTaskForResult<void>(
+      DesktopTask.matrixSettings,
+      (_) => MatrixSettingsPage(session),
     ),
   );
 }
@@ -53,7 +56,9 @@ class _MatrixSettingsPageState extends ConsumerState<MatrixSettingsPage>
         ref.watch(accountSessionProvider(session.account.id)) == session &&
         session.client.isLogged();
     return Scaffold(
-      appBar: widget.embedded ? null : AppBar(title: Text(l10n.matrixSettings)),
+      appBar: widget.embedded || DesktopWindows.isTaskRoot(context)
+          ? null
+          : AppBar(title: Text(l10n.matrixSettings)),
       body: ExpressiveBackdrop(
         child: ListView(
           padding: const EdgeInsets.only(top: 4, bottom: 32),

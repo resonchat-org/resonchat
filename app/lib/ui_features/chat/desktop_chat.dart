@@ -97,10 +97,10 @@ class DesktopChatColumns extends ConsumerWidget {
               child: conversation(
                 available
                     ? IconButton(
-                        tooltip: l.members,
-                        isSelected: visible,
-                        icon: const Icon(Icons.people_outline),
-                        selectedIcon: const Icon(Icons.people),
+                        tooltip: visible ? l.hideMembers : l.showMembers,
+                        icon: Icon(
+                          visible ? Icons.chevron_right : Icons.chevron_left,
+                        ),
                         onPressed: toggle,
                       )
                     : null,
@@ -129,27 +129,16 @@ class DesktopChatColumns extends ConsumerWidget {
                     children: [
                       SizedBox(
                         height: desktopChatToolbarHeight(context),
-                        child: Padding(
-                          padding: const EdgeInsetsDirectional.only(
-                            start: 16,
-                            end: 6,
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  l.members,
-                                  style: Theme.of(context).textTheme.titleSmall,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: l.close,
-                                icon: const Icon(Icons.close, size: 18),
-                                onPressed: toggle,
-                              ),
-                            ],
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: Text(
+                              l.members,
+                              style: Theme.of(context).textTheme.titleSmall,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ),
                       ),

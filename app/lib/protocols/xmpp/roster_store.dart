@@ -6,7 +6,8 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:moxxmpp/moxxmpp.dart' show ConferenceBookmark, XmppRosterItem;
+import 'package:moxxmpp/moxxmpp.dart'
+    show ConferenceBookmark, XMLNode, XmppRosterItem;
 
 import 'package:resonchat/persistence/database.dart';
 
@@ -68,6 +69,11 @@ class XmppRosterStore {
                 ? item['password'] as String
                 : null,
             autoJoin: item['autoJoin'] == true,
+            extensions: [
+              if (item['extensions'] case final List extensions)
+                for (final xml in extensions.whereType<String>())
+                  XMLNode.fromString(xml),
+            ],
           ),
         );
       }
@@ -87,6 +93,8 @@ class XmppRosterStore {
           if (b.password != null && b.password!.isNotEmpty)
             'password': b.password,
           'autoJoin': b.autoJoin,
+          if (b.extensions.isNotEmpty)
+            'extensions': [for (final node in b.extensions) node.toXml()],
         },
     ];
     await _db.setMetaValue(_conferenceBookmarksMetaKey, jsonEncode(payload));

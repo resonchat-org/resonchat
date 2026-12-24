@@ -15,8 +15,10 @@ import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
@@ -427,11 +429,9 @@ class _GroupsBookmarkEntryState extends State<GroupsBookmarkEntry> {
     super.dispose();
   }
 
-  void _openGroups() => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) =>
-          GroupsBookmarksPage(initialAccountId: widget.filterAccountId),
-    ),
+  void _openGroups() => AppNavigator.of(context).openTaskForResult<void>(
+    DesktopTask.groups,
+    (_) => GroupsBookmarksPage(initialAccountId: widget.filterAccountId),
   );
 
   @override

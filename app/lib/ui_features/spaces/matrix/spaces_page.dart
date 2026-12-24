@@ -14,9 +14,9 @@ import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/avatar/matrix/avatar.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/room/matrix/join_request.dart';
 import 'package:resonchat/ui_features/room/matrix/room_profile_page.dart';
 import 'package:resonchat/ui_features/spaces/matrix/spaces_viewmodel.dart';
@@ -26,9 +26,9 @@ void showMatrixSpaces(
   MatrixSession session, [
   String? id,
 ]) {
-  Navigator.push<void>(
-    context,
-    MaterialPageRoute(builder: (_) => MatrixSpacesPage(session, id)),
+  AppNavigator.of(context).openTaskForResult<void>(
+    DesktopTask.spaces,
+    (_) => MatrixSpacesPage(session, id),
   );
 }
 
@@ -331,7 +331,7 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
                           if (left == true &&
                               context.mounted &&
                               ModalRoute.isCurrentOf(context) == true) {
-                            Navigator.pop(context);
+                            DesktopWindows.finish(context);
                           }
                         },
                 ),

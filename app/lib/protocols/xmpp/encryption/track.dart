@@ -5,7 +5,7 @@
 //
 // A message's label must reflect the track it *actually* used, never the one
 // that was merely intended. Keeping that rule in one place is what stops the
-// worst possible outcome: a bubble marked `O2` that was actually sent as
+// worst possible outcome: a bubble marked `PQ` that was actually sent as
 // standard OMEMO, or worse, as plaintext.
 //
 // See docs/src/content/docs/development/encryption.mdx.

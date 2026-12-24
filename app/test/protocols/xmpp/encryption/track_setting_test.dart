@@ -34,7 +34,7 @@ void main() {
       expect(Track.fromStored(''), isNull);
       // Trailing whitespace is a real thing a hand-edit produces, and it must
       // not resolve to "the strongest available" by accident either.
-      expect(Track.fromStored('O2 '), isNull);
+      expect(Track.fromStored('PQ '), isNull);
     });
   });
 

@@ -9,7 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart' as mx;
-import 'package:moxxmpp/moxxmpp.dart' show ConferenceBookmark;
+import 'package:moxxmpp/moxxmpp.dart' show ConferenceBookmark, XMLNode;
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/account/outbox.dart';
@@ -293,12 +293,18 @@ void main() {
         xmpp: XmppService(),
       );
       addTearDown(session.dispose);
-      const group = ConferenceBookmark(
+      final group = ConferenceBookmark(
         jid: 'group@conference.example.org',
         nick: 'Ali',
         autoJoin: true,
+        extensions: [
+          XMLNode.xmlns(tag: 'label', xmlns: 'urn:test', text: 'A & B'),
+        ],
       );
       await session.roster.saveConferenceBookmarks([group]);
+      final saved = (await session.roster.loadConferenceBookmarks()).single;
+      expect(saved.extensions.single.xmlns, 'urn:test');
+      expect(saved.extensions.single.innerText(), 'A & B');
       final bookmarks = session.contacts.watchBookmarks();
       final row = (await bookmarks.first).single;
       expect(row.autoJoin, isTrue);

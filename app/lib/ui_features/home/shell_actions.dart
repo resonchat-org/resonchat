@@ -12,6 +12,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/pending.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 import 'package:resonchat/ui_features/home/count_badge.dart';
 import 'package:resonchat/ui_features/pending/pending_requests_page.dart';
 
@@ -42,13 +43,17 @@ class PendingRequestsButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final count = ref.watch(actionablePendingCountProvider);
-    return IconButton(
-      tooltip: l10n.pendingRequests,
+    final rail = AppLayout.of(context).split;
+    final button = IconButton(
+      tooltip: rail ? null : l10n.pendingRequests,
       color: color,
       onPressed:
           onPressed ?? () => AppNavigator.of(context).openPendingRequests(),
       icon: CountBadge(count: count, child: const Icon(Icons.person_add_alt)),
     );
+    return rail
+        ? RailTooltip(message: l10n.pendingRequests, child: button)
+        : button;
   }
 }
 

@@ -9,6 +9,7 @@ import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/migration/codec.dart';
 import 'package:resonchat/migration/history_store.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
 /// Only consume account-scoped history. Foreign key stores and passwords
 /// never enter the target database. Paths are opaque IDs, never opened.
@@ -72,9 +73,9 @@ Future<int> importCeb(
         incoming ? 1 : 0,
         importedSendStatus(status),
         switch ('${v['encryption']}') {
-          '5' => 'OM',
-          '8' => 'O2',
-          _ => 'NO',
+          '5' => Track.standard.stored,
+          '8' => Track.pq.stored,
+          _ => Track.none.stored,
         },
         local,
         path?.split('/').last ?? '',

@@ -17,7 +17,7 @@ const _audioChannel = MethodChannel('org.resonchat.resonchat/audio');
 
 /// Soft-mute probe. Never throws.
 Future<MicMuteProbe> probeDefaultMicMute() async {
-  if (Platform.isLinux) return _linuxProbe();
+  if (Platform.isLinux) return probeLinuxMicMute();
   // Android: AudioManager.isMicrophoneMute.
   // Windows: WASAPI default capture mute / 0% volume (runner/audio_mute.cpp).
   if (Platform.isAndroid || Platform.isWindows) {
@@ -27,73 +27,62 @@ Future<MicMuteProbe> probeDefaultMicMute() async {
   return const MicMuteProbe();
 }
 
-/// Convenience: mute flag only (`null` = skip / unknown).
-Future<bool?> isDefaultMicMuted() async => (await probeDefaultMicMute()).muted;
-
-Future<MicMuteProbe> _linuxProbe() async {
-  final hasWpctl = await linuxCliExists('wpctl');
-  final hasPactl = await linuxCliExists('pactl');
-
-  if (hasWpctl) {
-    final muted = await _linuxWpctlInputDisabled();
+Future<MicMuteProbe> probeLinuxMicMute({
+  Future<String?> Function(String) lookup = linuxCliPath,
+}) async {
+  final wpctl = await lookup('wpctl');
+  if (wpctl != null) {
+    final muted = await _query(
+      wpctl,
+      'get-volume',
+      '@DEFAULT_AUDIO_SOURCE@',
+      parseWpctlVolumeStdout,
+    );
     if (muted != null) return MicMuteProbe(muted: muted);
   }
-  if (hasPactl) {
-    final muted = await _linuxPactlInputDisabled();
-    if (muted != null) return MicMuteProbe(muted: muted);
+
+  final pactl = await lookup('pactl');
+  if (pactl == null) {
+    // An installed but unreachable server leaves the state unknown.
+    return wpctl == null
+        ? const MicMuteProbe(missingCli: ['wpctl', 'pactl'])
+        : const MicMuteProbe();
   }
-
-  final missing = <String>[if (!hasWpctl) 'wpctl', if (!hasPactl) 'pactl'];
-  // Tools present but unreadable → unknown, no "missing" snackbar.
-  return MicMuteProbe(missingCli: missing);
+  const source = '@DEFAULT_SOURCE@';
+  final muted = await _query(
+    pactl,
+    'get-source-mute',
+    source,
+    parsePactlMuteStdout,
+  );
+  if (muted == true) return const MicMuteProbe(muted: true);
+  final silent = await _query(
+    pactl,
+    'get-source-volume',
+    source,
+    parsePactlVolumeSilentStdout,
+  );
+  return MicMuteProbe(muted: silent ?? muted);
 }
 
-Future<bool?> _linuxWpctlInputDisabled() async {
+Future<bool?> _query(
+  String binary,
+  String command,
+  String source,
+  bool? Function(String) parse,
+) async {
   try {
-    final r = await Process.run(
-      'wpctl',
-      ['get-volume', '@DEFAULT_AUDIO_SOURCE@'],
+    final result = await Process.run(
+      binary,
+      [command, source],
       environment: {'LC_ALL': 'C'},
     );
-    if (r.exitCode != 0) return null;
-    return parseWpctlVolumeStdout(r.stdout as String);
-  } catch (_) {}
-  return null;
-}
-
-Future<bool?> _linuxPactlInputDisabled() async {
-  final muted = await _linuxPactlSourceMuted();
-  if (muted == true) return true;
-  final silentVol = await _linuxPactlSourceVolumeSilent();
-  if (silentVol == true) return true;
-  if (muted == false && silentVol == false) return false;
-  if (muted == false || silentVol == false) return false;
-  return null;
-}
-
-Future<bool?> _linuxPactlSourceMuted() async {
-  try {
-    final r = await Process.run(
-      'pactl',
-      ['get-source-mute', '@DEFAULT_SOURCE@'],
-      environment: {'LC_ALL': 'C'},
-    );
-    if (r.exitCode != 0) return null;
-    return parsePactlMuteStdout(r.stdout as String);
-  } catch (_) {}
-  return null;
-}
-
-Future<bool?> _linuxPactlSourceVolumeSilent() async {
-  try {
-    final r = await Process.run(
-      'pactl',
-      ['get-source-volume', '@DEFAULT_SOURCE@'],
-      environment: {'LC_ALL': 'C'},
-    );
-    if (r.exitCode != 0) return null;
-    return parsePactlVolumeSilentStdout(r.stdout as String);
-  } catch (_) {}
+    if (result.exitCode == 0) return parse(result.stdout as String);
+  } on ProcessException {
+    // The command may be installed without a running audio server.
+  } on FormatException {
+    // Ignore malformed command output.
+  }
   return null;
 }
 

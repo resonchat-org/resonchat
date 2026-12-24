@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/local_cache.dart';
 import 'package:resonchat/protocols/matrix/permissions.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
 
@@ -81,8 +82,13 @@ class DirectoryVisibility extends StatefulWidget {
 
 class _DirectoryVisibilityState extends State<DirectoryVisibility> {
   mx.Room get room => widget.room;
-  late Future<mx.Visibility?> visibility = room.client
-      .getRoomVisibilityOnDirectory(room.id);
+  static final _cache = Expando<SessionCache<String, mx.Visibility?>>();
+  SessionCache<String, mx.Visibility?> get cache =>
+      _cache[room.client] ??= SessionCache();
+  late Future<mx.Visibility?> visibility = cache.read(
+    room.id,
+    () => room.client.getRoomVisibilityOnDirectory(room.id),
+  );
   bool saving = false;
   @override
   Widget build(BuildContext context) => FutureBuilder(
@@ -106,7 +112,8 @@ class _DirectoryVisibilityState extends State<DirectoryVisibility> {
                     room.id,
                     visibility: next,
                   );
-                  visibility = Future.value(next);
+                  cache.invalidate(room.id);
+                  visibility = cache.read(room.id, () async => next);
                 } catch (_) {
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(

@@ -1,13 +1,5 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//
-// Search UI: the results list, the empty states, and jumping to a hit.
-//
-// One thing this file is careful about: the same text is used for a *search*
-// box and an *open chat by JID* box, and they are not the same action. Opening
-// a chat the user typed a fragment of is how a search becomes "it opened a
-// conversation I did not ask for", so a query with a space in it is treated as
-// a search and never as a JID.
 
 import 'dart:async';
 
@@ -20,142 +12,101 @@ import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/persistence/recent_searches.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
+import 'package:resonchat/ui_core/theme/timed_label.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/chats/conversation_picker.dart';
 import 'package:resonchat/ui_features/chats/history_calendar.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
 import 'package:resonchat/ui_features/search_scaffold.dart';
 
-/// One hit in a search result list.
-class SearchHit {
-  const SearchHit({
-    required this.chatKey,
-    required this.chatTitle,
-    required this.body,
-    required this.time,
-    required this.incoming,
-    required this.messageAnchor,
-  });
+/// Only the destination crosses the search window boundary.
+typedef SearchHit = ({String chatKey, String messageAnchor});
 
-  factory SearchHit.fromMatch(MessageMatch m, Map<String, String> titles) =>
-      SearchHit(
-        chatKey: m.ref.key,
-        chatTitle: titles[m.ref.key] ?? m.ref.conversationId,
-        body: m.body,
-        time: m.timestamp.toLocal(),
-        incoming: m.incoming,
-        messageAnchor: m.anchor,
-      );
-  final String chatKey;
-  final String chatTitle;
-  final String body;
-  final DateTime time;
-  final bool incoming;
-
-  /// Stable id for scrolling to this message in [ChatPage] ([unreadAnchorOf]).
-  final String messageAnchor;
-}
-
-/// The list of results, with the empty states that make it usable.
-///
-/// Three distinct states, not one "nothing found": a search that has not been
-/// typed, a search that found nothing, and a search that is running. Collapsing
-/// them leaves the user unsure whether the app is broken or the query was bad.
-class SearchResults extends StatelessWidget {
-  const SearchResults({
-    super.key,
-    required this.hits,
-    required this.running,
-    required this.onOpen,
-  });
-
-  final List<SearchHit> hits;
-  final bool running;
-  final void Function(SearchHit hit) onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final l10n = context.l10n;
-    if (hits.isEmpty) {
-      return Center(
-        child: Text(
-          running ? l10n.searching : l10n.noMessagesFound,
-          style: theme.textTheme.bodyLarge?.copyWith(
-            color: scheme.onSurfaceVariant,
-          ),
-        ),
-      );
-    }
-    return ListView.builder(
-      itemCount: hits.length,
-      itemBuilder: (context, i) {
-        final hit = hits[i];
-        return ListTile(
-          leading: CircleAvatar(
-            backgroundColor: scheme.secondaryContainer,
-            foregroundColor: scheme.onSecondaryContainer,
-            child: Text(
-              hit.chatTitle.isEmpty
-                  ? '?'
-                  : hit.chatTitle.characters.first.toUpperCase(),
-            ),
-          ),
-          title: Text(
-            hit.body,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: scheme.onSurface,
-            ),
-          ),
-          subtitle: Text(
-            '${hit.chatTitle} · ${_clock(hit.time)}',
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-          onTap: () => onOpen(hit),
-        );
-      },
-    );
-  }
-
-  static String _clock(DateTime t) {
-    final h = t.hour.toString().padLeft(2, '0');
-    final m = t.minute.toString().padLeft(2, '0');
-    return '$h:$m';
-  }
-}
-
-/// Highlights [needle] inside [text], as a styled span.
-TextSpan highlightNeedle(
-  String text,
-  String needle, {
-  required TextStyle base,
-  required TextStyle match,
+/// The full search page and the compact inbox share the same query and result
+/// states. With no query each host displays its own initial content.
+Widget? historyResults(
+  WidgetRef ref, {
+  required String needle,
+  required String? account,
+  required ValueChanged<SearchHit> onOpen,
+  String? key,
+  HistoryFilter filter = noFilter,
 }) {
-  final trimmed = needle.trim();
-  if (trimmed.isEmpty) return TextSpan(text: text, style: base);
-  final lowerText = text.toLowerCase();
-  final lowerNeedle = trimmed.toLowerCase();
-  final spans = <TextSpan>[];
-  var cursor = 0;
-  while (true) {
-    final at = lowerText.indexOf(lowerNeedle, cursor);
-    if (at < 0) break;
-    if (at > cursor) {
-      spans.add(TextSpan(text: text.substring(cursor, at), style: base));
-    }
-    spans.add(
-      TextSpan(text: text.substring(at, at + lowerNeedle.length), style: match),
-    );
-    cursor = at + lowerNeedle.length;
-  }
-  if (cursor < text.length) {
-    spans.add(TextSpan(text: text.substring(cursor), style: base));
-  }
-  return TextSpan(children: spans);
+  if (needle.isEmpty && filter == noFilter) return null;
+  final context = ref.context;
+  final theme = Theme.of(context);
+  final scheme = theme.colorScheme;
+  final l = context.l10n;
+  final results = ref.watch(
+    historySearchProvider((
+      needle: needle,
+      key: key,
+      account: account,
+      filter: filter,
+    )),
+  );
+  void open(MessageMatch m) =>
+      onOpen((chatKey: m.ref.key, messageAnchor: m.anchor));
+  Widget status(String text) => Center(
+    child: Text(
+      text,
+      style: theme.textTheme.bodyLarge?.copyWith(
+        color: scheme.onSurfaceVariant,
+      ),
+    ),
+  );
+  return results.when(
+    loading: () => status(l.searching),
+    error: (e, _) => Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          l.searchFailed('$e'),
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyLarge?.copyWith(color: scheme.error),
+        ),
+      ),
+    ),
+    data: (messages) {
+      if (filter.calendar) return HistoryCalendar(messages, open);
+      if (messages.isEmpty) return status(l.noMessagesFound);
+      final chats = ref.watch(searchableChatsProvider);
+      return ListView.builder(
+        itemCount: messages.length,
+        itemBuilder: (context, i) {
+          final hit = messages[i];
+          final title =
+              chats[hit.ref.key]?.chat.conversationName ??
+              hit.ref.conversationId;
+          return ListTile(
+            leading: CircleAvatar(
+              backgroundColor: scheme.secondaryContainer,
+              foregroundColor: scheme.onSecondaryContainer,
+              child: Text(
+                title.isEmpty ? '?' : title.characters.first.toUpperCase(),
+              ),
+            ),
+            title: Text(
+              hit.body,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurface,
+              ),
+            ),
+            subtitle: TimedLabel(
+              title,
+              TimeOfDay.fromDateTime(hit.timestamp.toLocal()).format(context),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            onTap: () => open(hit),
+          );
+        },
+      );
+    },
+  );
 }
 
 /// The search page: a field, and the results.
@@ -180,7 +131,7 @@ class SearchPage extends ConsumerStatefulWidget {
 
 class _SearchPageState extends ConsumerState<SearchPage> {
   late final _query = TextEditingController(text: widget.initial);
-  late String _needle = widget.initial;
+  late String _needle = widget.initial.trim();
   late bool calendar = widget.calendar;
   late String? _chatKey = widget.chatJid;
   late String? _accountId = widget.accountId;
@@ -224,25 +175,22 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     super.dispose();
   }
 
-  Future<void> _openHit(SearchHit hit) async {
+  void _openHit(SearchHit hit) {
     unawaited(_save());
     // The caller owns the transcript, even after the scope chip was cleared.
     if (widget.chatJid != null) {
       DesktopWindows.finish(context, hit);
       return;
     }
-    final key = hit.chatKey;
-    openChat(context, key, focusMessageAnchor: hit.messageAnchor);
+    openChat(context, hit.chatKey, focusMessageAnchor: hit.messageAnchor);
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final l10n = context.l10n;
     final inWindow = DesktopWindows.isTaskRoot(context);
     final chatKey = _chatKey;
-    final accountId = _accountId;
+
     final filter = (
       sender: sender,
       start: dates?.start,
@@ -250,13 +198,13 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       type: type,
       calendar: calendar,
     );
-    final results = ref.watch(
-      historySearchProvider((
-        needle: _needle,
-        key: chatKey,
-        account: accountId,
-        filter: filter,
-      )),
+    final results = historyResults(
+      ref,
+      needle: _needle,
+      key: chatKey,
+      account: _accountId,
+      filter: filter,
+      onOpen: _openHit,
     );
     final labels = {
       HistoryType.any: l10n.filterAny,
@@ -293,24 +241,40 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           ),
       ],
       filters: [
-        if (inWindow && chatKey != null)
-          searchScopeChip(
-            Icons.chat_bubble_outline,
-            ref.watch(conversationProvider(chatKey))?.conversationName ??
-                l10n.searchInChat,
-            () => setState(() {
-              _chatKey = null;
-              calendar = false;
-            }),
+        if (inWindow || widget.chatJid == null)
+          searchFilterChip(
+            chatKey == null
+                ? l10n.filterConversation
+                : ref.watch(
+                        searchableChatsProvider.select(
+                          (chats) => chats[chatKey]?.chat.conversationName,
+                        ),
+                      ) ??
+                      l10n.searchInChat,
+            onPressed: () async {
+              final chat = await pickConversation(
+                context,
+                accountId: _accountId,
+              );
+              if (mounted && chat != null) {
+                setState(() => _chatKey = chat.ref.key);
+              }
+            },
+            onDeleted: chatKey == null
+                ? null
+                : () => setState(() {
+                    _chatKey = null;
+                    calendar = false;
+                  }),
           ),
-        if (inWindow && (chatKey == null || accountId != null))
+        if (inWindow && (chatKey == null || _accountId != null))
           ?searchAccountFilter(
             ref,
-            accountId,
+            _accountId,
             (id) => setState(() => _accountId = id),
           ),
-        InputChip(
-          label: Text(sender.isEmpty ? l10n.filterSender : sender),
+        searchFilterChip(
+          sender.isEmpty ? l10n.filterSender : sender,
           onDeleted: sender.isEmpty ? null : () => setState(() => sender = ''),
           onPressed: () async {
             final value = await showTextInputDialog(
@@ -323,12 +287,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             }
           },
         ),
-        InputChip(
-          label: Text(
-            dates == null
-                ? l10n.filterDate
-                : '${datesLabel(dates!.start)} – ${datesLabel(dates!.end)}',
-          ),
+        searchFilterChip(
+          dates == null
+              ? l10n.filterDate
+              : '${datesLabel(dates!.start)} – ${datesLabel(dates!.end)}',
           onDeleted: dates == null ? null : () => setState(() => dates = null),
           onPressed: () async {
             final value = await showDateRangePicker(
@@ -347,75 +309,37 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           onChanged: (t) => setState(() => type = t),
         ),
       ],
-      child: _needle.isEmpty && filter == noFilter
-          ? ListView(
-              children: [
-                SwitchListTile(
-                  title: Text(l10n.rememberQueries),
-                  value: remember,
-                  onChanged: (v) async {
-                    await appPrefs.enableSearches(v);
-                    await _history();
-                  },
-                ),
-                if (recent.isNotEmpty)
-                  ListTile(
-                    title: Text(l10n.recentQueries),
-                    trailing: TextButton(
-                      onPressed: () async {
-                        await appPrefs.remove('recent_queries');
-                        await _history();
-                      },
-                      child: Text(l10n.clear),
-                    ),
-                  ),
-                for (final text in recent)
-                  ListTile(
-                    leading: const Icon(Icons.history),
-                    title: Text(text),
-                    onTap: () => _setQuery(text),
-                  ),
-              ],
-            )
-          : results.when(
-              data: (messages) {
-                final titles = _titles(ref);
-                if (calendar) {
-                  return HistoryCalendar(
-                    messages,
-                    (m) => _openHit(SearchHit.fromMatch(m, titles)),
-                  );
-                }
-                final hits = [
-                  for (final m in messages) SearchHit.fromMatch(m, titles),
-                ];
-                return SearchResults(
-                  hits: hits,
-                  running: false,
-                  onOpen: _openHit,
-                );
-              },
-              loading: () =>
-                  SearchResults(hits: const [], running: true, onOpen: (_) {}),
-              error: (e, _) => Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(
-                    l10n.searchFailed('$e'),
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      color: scheme.error,
-                    ),
-                  ),
-                ),
+      child:
+          results ??
+          ListView(
+            children: [
+              SwitchListTile(
+                title: Text(l10n.rememberQueries),
+                value: remember,
+                onChanged: (v) async {
+                  await appPrefs.enableSearches(v);
+                  await _history();
+                },
               ),
-            ),
+              if (recent.isNotEmpty)
+                ListTile(
+                  title: Text(l10n.recentQueries),
+                  trailing: TextButton(
+                    onPressed: () async {
+                      await appPrefs.remove('recent_queries');
+                      await _history();
+                    },
+                    child: Text(l10n.clear),
+                  ),
+                ),
+              for (final text in recent)
+                ListTile(
+                  leading: const Icon(Icons.history),
+                  title: Text(text),
+                  onTap: () => _setQuery(text),
+                ),
+            ],
+          ),
     );
-  }
-
-  Map<String, String> _titles(WidgetRef ref) {
-    final chats = ref.watch(chatsProvider).value;
-    if (chats == null) return const {};
-    return {for (final c in chats) c.ref.key: c.chat.conversationName};
   }
 }

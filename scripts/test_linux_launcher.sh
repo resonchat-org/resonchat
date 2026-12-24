@@ -57,6 +57,8 @@ check_failure() {
   [[ ${tried:-none} == "${2:-startup-error}" ]]
   if [[ ${3:-shown} == shown ]]; then grep -Fq "$1" dialog; else [[ ! -s dialog ]]; fi
 }
+check_failure 'libpulse-simple.so.0 => not found'
+grep -Fq 'sudo apt install libpulse0' dialog
 check_failure 'libgstapp-1.0.so.0 => not found'
 grep -Fq 'sudo apt install libgstreamer-plugins-base1.0-0' dialog
 check_failure 'libm.so.6: version GLIBC_2.43 not found (required by liblivekit_client_plugin.so)'

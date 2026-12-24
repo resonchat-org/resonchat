@@ -50,6 +50,7 @@ import 'package:resonchat/ui_features/chat/appearance.dart';
 import 'package:resonchat/ui_features/chat/chat_input_bar.dart';
 import 'package:resonchat/ui_features/chat/chat_message_list.dart';
 import 'package:resonchat/ui_features/chat/chat_nicks.dart';
+import 'package:resonchat/ui_features/chat/chat_preferences.dart';
 import 'package:resonchat/ui_features/chat/chat_scroll.dart';
 import 'package:resonchat/ui_features/chat/chat_status_banner.dart';
 import 'package:resonchat/ui_features/chat/chat_topic_banner.dart';
@@ -73,10 +74,8 @@ import 'package:resonchat/ui_features/chat/quoted_transcript.dart';
 import 'package:resonchat/ui_features/chat/reaction_recents.dart';
 import 'package:resonchat/ui_features/chat/sticker_panel.dart';
 import 'package:resonchat/ui_features/chat/thread_identicon.dart';
-import 'package:resonchat/ui_features/chat/thread_prefs.dart';
 import 'package:resonchat/ui_features/chat/tracking_dialog.dart';
 import 'package:resonchat/ui_features/chat/transcript_rows.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/chat/voice_message.dart';
 import 'package:resonchat/ui_features/chat/voice_playback.dart';
 import 'package:resonchat/ui_features/chat/voice_preview.dart';
@@ -86,6 +85,7 @@ import 'package:resonchat/ui_features/chats/search.dart';
 import 'package:resonchat/ui_features/chats/unread.dart';
 import 'package:resonchat/ui_features/contacts/last_seen.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/subscription.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/profile/chat_preferences.dart';
 import 'package:resonchat/ui_features/room/join_room_sheet.dart';
 import 'package:resonchat/ui_features/security/xmpp/track_dialogs.dart';
@@ -2292,7 +2292,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
         () => _openInChatSearch(calendar: true),
       ),
       (Icons.push_pin_outlined, l10n.pinnedMessages, _showPinned),
-      (Icons.more_vert, l10n.details, _openChatProfile),
     ];
     // Use the remaining pane width after resizing the list.
     final toolbarHeight = desktop
@@ -2405,7 +2404,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                   label: track?.label ?? '',
                   locked: track?.enabled ?? false,
                   onTap: _vm.xmpp == null
-                      ? _openChatProfile
+                      ? null
                       : () => showTrackPicker(context, ref, widget.chatJid),
                 ),
               if (desktop)
@@ -2414,22 +2413,24 @@ class _ChatPageState extends ConsumerState<ChatPage>
                   icon: const Icon(Icons.search),
                   onPressed: _openInChatSearch,
                 ),
+              if (!compact)
+                for (final (icon, label, run) in tools)
+                  IconButton(icon: Icon(icon), tooltip: label, onPressed: run),
               ?membersToggle,
               if (compact)
                 PopupMenuButton<VoidCallback>(
                   icon: const Icon(Icons.more_vert),
                   onSelected: (action) => action(),
                   itemBuilder: (context) => [
-                    for (final (icon, label, run) in tools)
+                    for (final (icon, label, run) in [
+                      ...tools,
+                      (Icons.info_outline, l10n.details, _openChatProfile),
+                    ])
                       PopupMenuItem(
                         value: run,
                         child: Row(
                           children: [
-                            Icon(
-                              icon == Icons.more_vert
-                                  ? Icons.info_outline
-                                  : icon,
-                            ),
+                            Icon(icon),
                             const SizedBox(width: 12),
                             Flexible(child: Text(label)),
                           ],
@@ -2438,8 +2439,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
                   ],
                 )
               else
-                for (final (icon, label, run) in tools)
-                  IconButton(icon: Icon(icon), tooltip: label, onPressed: run),
+                IconButton(
+                  icon: const Icon(Icons.more_vert),
+                  tooltip: l10n.details,
+                  onPressed: _openChatProfile,
+                ),
             ],
     );
     // Telegram ChatAction mode: back clears selection. Monocles: back also

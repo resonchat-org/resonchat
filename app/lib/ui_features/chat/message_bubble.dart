@@ -29,6 +29,7 @@ import 'package:resonchat/ui_features/chat/media_attachment.dart';
 import 'package:resonchat/ui_features/chat/message_details.dart';
 import 'package:resonchat/ui_features/chat/message_security.dart';
 import 'package:resonchat/ui_features/chat/read_ring.dart';
+import 'package:resonchat/ui_features/chat/transcript_notice.dart';
 
 enum BubbleSide { incoming, outgoing }
 
@@ -1071,7 +1072,7 @@ class _MetaRow extends StatelessWidget {
     );
     final tickColor = isFailed ? scheme.error : scheme.onSurfaceVariant;
     final warn = encMode.emphasizeWarning;
-    // Shape carries OM/O2 × trust; colour only reinforces warning states.
+    // Shape carries OM/PQ × trust; colour only reinforces warning states.
     final labelColor = warn ? scheme.error : scheme.onSurfaceVariant;
     final l10n = context.l10n;
     return Row(
@@ -1188,50 +1189,8 @@ class RetractedNotice extends StatelessWidget {
   final String label;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final l10n = context.l10n;
-    final style = theme.textTheme.labelSmall?.copyWith(
-      color: scheme.onSurfaceVariant,
-    );
-    final maxText = MediaQuery.sizeOf(context).width - 80;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Center(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: maxText),
-              child: Text(
-                label,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: style,
-              ),
-            ),
-            Tooltip(
-              message: l10n.viewRetractedMessage,
-              child: InkWell(
-                onTap: () => _showOriginal(context),
-                customBorder: const CircleBorder(),
-                child: Padding(
-                  padding: const EdgeInsets.all(2),
-                  child: Icon(
-                    Icons.visibility_outlined,
-                    size: 14,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      TranscriptNotice(label, onView: () => _showOriginal(context));
 
   void _showOriginal(BuildContext context) {
     final l10n = context.l10n;

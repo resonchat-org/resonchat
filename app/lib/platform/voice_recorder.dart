@@ -4,14 +4,13 @@
 // Hold-to-talk mic capture (Telegram ChatActivityEnterView / MediaController).
 // Native: AAC (.m4a). Web: Opus/WebM when available, else WAV.
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:record/record.dart';
 
-import 'package:resonchat/platform/linux_cli_io.dart'
-    if (dart.library.js_interop) 'package:resonchat/platform/linux_cli_stub.dart';
 import 'package:resonchat/platform/linux_cli_types.dart';
 import 'package:resonchat/platform/voice_mic_check_io.dart'
     if (dart.library.js_interop) 'package:resonchat/platform/voice_mic_check_stub.dart';
@@ -52,16 +51,10 @@ class VoiceRecorder {
   VoiceRecorder() : _rec = AudioRecorder();
 
   final AudioRecorder _rec;
-  String? _path;
-  DateTime? _started;
-  _Codec? _codec;
-  var _active = false;
+  ({StopCapture stop, String path, _Codec codec, Stopwatch clock})? _take;
+  Completer<void>? _cancelStart;
 
-  Duration get elapsed {
-    final start = _started;
-    if (start == null) return Duration.zero;
-    return DateTime.now().difference(start);
-  }
+  Duration get elapsed => _take?.clock.elapsed ?? Duration.zero;
 
   Future<bool> ensurePermission() => _rec.hasPermission();
 
@@ -91,75 +84,72 @@ class VoiceRecorder {
     );
   }
 
+  void cancelStart() {
+    final pending = _cancelStart;
+    if (pending != null && !pending.isCompleted) pending.complete();
+  }
+
   Future<void> start() async {
-    if (_active) return;
-    // Host CLIs only (AppImage does not bundle them). No-op off Linux.
-    await ensureLinuxVoiceCaptureCli();
-    final codec = await _pickCodec();
-    final path = await prepareRecordingPath(codec.extension);
+    if (_take != null || _cancelStart != null) return;
+    final cancel = _cancelStart = Completer<void>();
+    String? path;
     try {
-      await _rec.start(
-        RecordConfig(
-          encoder: codec.encoder,
-          bitRate: 64000,
-          sampleRate: 44100,
-          numChannels: 1,
-        ),
+      final codec = await _pickCodec();
+      path = await prepareRecordingPath(codec.extension);
+      if (cancel.isCompleted) return;
+      final config = RecordConfig(
+        encoder: codec.encoder,
+        bitRate: 64000,
+        sampleRate: 44100,
+        numChannels: 1,
+      );
+      final stopLinux = await startLinuxVoiceCapture(
+        config,
+        path,
+        cancelled: cancel.future,
+      );
+      if (stopLinux == null) await _rec.start(config, path: path);
+      _take = (
+        stop: stopLinux ?? _rec.stop,
         path: path,
+        codec: codec,
+        clock: Stopwatch()..start(),
       );
     } catch (_) {
-      await discardRecordingPath(path);
-      rethrow;
+      if (path != null) await discardRecordingPath(path);
+      if (!cancel.isCompleted) rethrow;
+    } finally {
+      _cancelStart = null;
     }
-    _path = path;
-    _codec = codec;
-    _started = DateTime.now();
-    _active = true;
   }
 
   /// Stops and returns a clip, or null when cancelled / too short / empty.
   Future<VoiceClip?> stop({required bool send}) async {
-    if (!_active) return null;
-    _active = false;
-    final started = _started;
-    final codec = _codec;
-    _started = null;
-    _codec = null;
-    final pathHint = _path;
-    _path = null;
-
-    String? stoppedPath;
+    final take = _take;
+    if (take == null) return null;
+    _take = null;
+    // Encoder shutdown and file I/O do not count towards the minimum hold.
+    final duration = take.clock.elapsed;
+    var path = take.path;
     try {
-      stoppedPath = await _rec.stop();
-    } catch (_) {
-      if (pathHint != null) await discardRecordingPath(pathHint);
-      rethrow;
+      // Web returns the blob URL here. Native plugins can reuse the input path.
+      final output = await take.stop();
+      if (output != null && output.isNotEmpty) path = output;
+      if (!send || duration.inMilliseconds < kMinVoiceMs || path.isEmpty) {
+        return null;
+      }
+      final bytes = await readRecordingBytes(path);
+      if (bytes == null || bytes.isEmpty) return null;
+      return VoiceClip(
+        bytes: bytes,
+        fileName:
+            'voice_${DateTime.now().millisecondsSinceEpoch}.${take.codec.extension}',
+        mime: take.codec.mime,
+        duration: duration,
+      );
+    } finally {
+      await discardRecordingPath(path);
     }
-    // Web ignores the start path and returns a blob: URL from stop().
-    final filePath = (stoppedPath != null && stoppedPath.isNotEmpty)
-        ? stoppedPath
-        : pathHint;
-    if (filePath == null || filePath.isEmpty) return null;
-
-    final duration = started == null
-        ? Duration.zero
-        : DateTime.now().difference(started);
-    if (!send || duration.inMilliseconds < kMinVoiceMs) {
-      await discardRecordingPath(filePath);
-      return null;
-    }
-
-    final bytes = await takeRecordingBytes(filePath);
-    if (bytes == null || bytes.isEmpty) return null;
-
-    final ext = codec?.extension ?? 'm4a';
-    final mime = codec?.mime ?? 'audio/mp4';
-    return VoiceClip(
-      bytes: bytes,
-      fileName: 'voice_${DateTime.now().millisecondsSinceEpoch}.$ext',
-      mime: mime,
-      duration: duration,
-    );
   }
 
   Future<void> dispose() async {

@@ -1,12 +1,17 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
+
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/local_cache.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/contact_note_tile.dart';
 
@@ -15,7 +20,14 @@ class _Notes extends AnnotationsManager {
   bool reject = false;
 
   @override
-  Future<String> load(JID jid) async => text;
+  Future<String> load(JID jid) async {
+    reads++;
+    if (offline) throw TimeoutException('offline');
+    return text;
+  }
+
+  int reads = 0;
+  bool offline = false;
 
   @override
   Future<void> update(JID jid, String Function(String current) change) async {
@@ -25,6 +37,55 @@ class _Notes extends AnnotationsManager {
 }
 
 void main() {
+  testWidgets('offline notes are readable but cannot be edited', (
+    tester,
+  ) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.cacheContactNotes({'alice@test': 'Offline note'});
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: ContactNoteTile(null, 'alice@test', db: db)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Offline note'), findsOneWidget);
+    expect(tester.widget<ListTile>(find.byType(ListTile)).onTap, isNull);
+  });
+
+  testWidgets('a timeout keeps the disk note until explicit retry', (
+    tester,
+  ) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.cacheContactNotes({'alice@test': 'Offline note'});
+    final notes = _Notes()..offline = true;
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: ContactNoteTile(notes, 'alice@test', db: db)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+    expect(notes.reads, 1);
+    expect(find.text('Offline note'), findsOneWidget);
+    notes
+      ..offline = false
+      ..text = 'Current note';
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pumpAndSettle();
+    expect(notes.reads, 2);
+    expect(find.text('Current note'), findsOneWidget);
+  });
+
   testWidgets('edit, retry, prevent a stale overwrite and remove a note', (
     tester,
   ) async {

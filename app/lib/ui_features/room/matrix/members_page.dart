@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/local_cache.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_features/avatar/matrix/avatar.dart';
@@ -37,13 +38,17 @@ class _MatrixMembersState extends State<MatrixMembers> {
 
   // requestParticipants loads stored users into room state before its
   // network request completes. Show those users even if the request fails.
-  late final _load = widget.room.requestParticipants(
-    filter,
-    true,
-    true,
-    !widget.compact ||
-        filter.contains(mx.Membership.knock) ||
-        filter.contains(mx.Membership.ban),
+  static final _cache = Expando<SessionCache<bool, bool>>();
+  late final _force =
+      !widget.compact ||
+      filter.contains(mx.Membership.knock) ||
+      filter.contains(mx.Membership.ban);
+  late final _load = (_cache[widget.room] ??= SessionCache()).read(
+    _force,
+    () async {
+      await widget.room.requestParticipants(filter, true, true, _force);
+      return true;
+    },
   );
   late final _states = widget.session.client.onRoomState.stream.where(
     (event) =>

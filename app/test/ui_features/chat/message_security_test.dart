@@ -25,6 +25,7 @@ void main() {
   test('Megolm distinguishes a decrypted message from a missing key', () {
     const encrypted = MessageSecurity.encrypted(EncryptionScheme.megolm);
     const missingKey = MessageSecurity.failed(EncryptionScheme.megolm);
+    expect(encrypted.label, 'OLM');
     expect(encrypted.icon, Icons.lock);
     expect(encrypted.emphasizeWarning, isFalse);
     expect(missingKey.icon, Icons.lock_reset);

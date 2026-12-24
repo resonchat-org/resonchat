@@ -130,10 +130,11 @@ final bookmarksProvider = StreamProvider<List<AccountBookmark>>((ref) {
 /// snapshot once so a chat doesn't open a second full-list query.
 final _conversationsByKey = Provider((ref) {
   final rows = ref.watch(chatsProvider).value ?? const <AccountChat>[];
-  return {for (final row in rows) row.ref.key: row.chat};
+  return {for (final row in rows) row.ref.key: row};
 });
 final conversationProvider = Provider.autoDispose.family<Conversation?, String>(
-  (ref, key) => ref.watch(_conversationsByKey.select((rows) => rows[key])),
+  (ref, key) =>
+      ref.watch(_conversationsByKey.select((rows) => rows[key]?.chat)),
 );
 
 /// Local metadata, shared by appearance and profile controls.
@@ -185,8 +186,7 @@ typedef HistoryQuery = ({
 final historySearchProvider = StreamProvider.autoDispose
     .family<List<MessageMatch>, HistoryQuery>((ref, q) {
       final chat = q.key == null ? null : ChatRef.tryParse(q.key!);
-      if (q.key != null && chat == null ||
-          q.needle.trim().isEmpty && q.filter == noFilter) {
+      if (q.key != null && chat == null) {
         return Stream.value([]);
       }
       final id = chat?.accountId ?? q.account;
@@ -205,7 +205,6 @@ final historySearchProvider = StreamProvider.autoDispose
       ).map((rows) => q.filter.calendar ? rows : rows.take(200).toList());
     });
 
-/// Archived conversations across accounts.
 /// Global unread badge for the Chats destination (muted chats excluded).
 final totalUnreadProvider = Provider<int>((ref) {
   try {
@@ -217,8 +216,17 @@ final totalUnreadProvider = Provider<int>((ref) {
   }
 });
 
+/// Archived conversations across accounts.
 final archivedChatsProvider = StreamProvider<List<AccountChat>>((ref) {
   return accountHub.watchMergedChats(archivedOnly: true);
+});
+
+/// One index for conversation pickers and search hits, including archived rooms.
+final searchableChatsProvider = Provider.autoDispose((ref) {
+  final active = ref.watch(_conversationsByKey);
+  final archived = ref.watch(archivedChatsProvider).value;
+  if (archived == null || archived.isEmpty) return active;
+  return {...active, for (final row in archived) row.ref.key: row};
 });
 
 /// Local originals and incoming translations for a conversation.

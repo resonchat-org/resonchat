@@ -15,6 +15,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/muc/room_config_translator.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/room/xmpp/room_config_viewmodel.dart';
 
@@ -119,7 +120,7 @@ class _RoomConfigPageState extends ConsumerState<RoomConfigPage> {
     );
     if (ok) {
       _formLoaded = false;
-      Navigator.of(context).pop(true);
+      DesktopWindows.finish(context);
     }
   }
 

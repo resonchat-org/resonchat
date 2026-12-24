@@ -8,6 +8,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 import 'package:resonchat/ui_features/home/count_badge.dart';
 import 'package:resonchat/ui_features/home/shell_actions.dart';
 
@@ -118,14 +119,16 @@ class _WorkspaceRail extends ConsumerWidget {
                 if (nav != null) AppNavigator(nav).openPendingRequests();
               },
             ),
-            IconButton(
-              tooltip: l10n.settings,
-              icon: const Icon(Icons.settings_outlined),
-              color: scheme.onSurfaceVariant,
-              onPressed: () {
-                final nav = navigatorKey.currentState;
-                if (nav != null) AppNavigator(nav).openSettings();
-              },
+            RailTooltip(
+              message: l10n.settings,
+              child: IconButton(
+                icon: const Icon(Icons.settings_outlined),
+                color: scheme.onSurfaceVariant,
+                onPressed: () {
+                  final nav = navigatorKey.currentState;
+                  if (nav != null) AppNavigator(nav).openSettings();
+                },
+              ),
             ),
           ],
         ),

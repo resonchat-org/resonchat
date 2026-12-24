@@ -55,13 +55,17 @@ Run the commands for your target from the repository root.
     GTK, secret storage and GStreamer packages.
 
     ```bash
-    sudo apt install clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev \
+    sudo apt install clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev libpulse-dev \
       libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-      gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+      gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav ffmpeg
     ```
 
-    Voice playback uses system plugins. Check the runtime package list in
-    `scripts/linux_pkg_deps.sh` when media works on one machine only.
+    For voice messages, install `pipewire-bin` and `wireplumber` or
+    `pulseaudio-utils`. The app tries `pw-record` first, then `parecord`
+    if PipeWire cannot start delivering samples. FFmpeg encodes the recording.
+    WebRTC system audio capture uses libpulse, which also works with
+    `pipewire-pulse`. AppImage users need the host's libpulse runtime (`libpulse0`
+    on Debian). See `scripts/linux_pkg_deps.sh` for the playback dependencies.
   </TabItem>
   <TabItem label="Android">
     Install JDK 21, the Android SDK (API 36 or later) and NDK.

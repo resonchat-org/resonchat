@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 
 /// Flat expressive page surface. Earlier tonal gradients/blobs were too busy;
 /// keep the canvas quiet so cards and content carry the hierarchy.
@@ -46,20 +47,28 @@ class ExpressiveScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final inWindow = DesktopWindows.isTaskRoot(context);
     return Scaffold(
       backgroundColor: scheme.surface,
       floatingActionButton: floatingActionButton,
       body: ExpressiveBackdrop(
         child: Column(
           children: [
-            AppBar(
-              title: Text(title),
-              actions: actions,
-              leading: leading,
-              backgroundColor: Colors.transparent,
-              surfaceTintColor: Colors.transparent,
-              scrolledUnderElevation: 0,
-            ),
+            if (inWindow && leading == null) ...[
+              if (actions != null)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: actions!,
+                ),
+            ] else
+              AppBar(
+                title: Text(title),
+                actions: actions,
+                leading: leading,
+                backgroundColor: Colors.transparent,
+                surfaceTintColor: Colors.transparent,
+                scrolledUnderElevation: 0,
+              ),
             Expanded(child: body),
           ],
         ),

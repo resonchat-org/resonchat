@@ -119,7 +119,10 @@ void main() {
       final card = tester.getRect(
         find.byKey(const ValueKey('message-actions')),
       );
-      expect(card.width, 208);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('message-actions'))).width,
+        208,
+      );
       expect(card.bottom, lessThanOrEqualTo(232));
       await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
       await tester.pumpAndSettle();

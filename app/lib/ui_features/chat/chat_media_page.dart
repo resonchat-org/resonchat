@@ -16,10 +16,11 @@ import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/chat/linkified_text.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/chat/media_attachment.dart';
 import 'package:resonchat/ui_features/chat/media_viewer_page.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 
 class ChatMediaPage extends ConsumerWidget {
   const ChatMediaPage({super.key, required this.chatJid, this.messagesStream});
@@ -40,7 +41,10 @@ class ChatMediaPage extends ConsumerWidget {
       length: 3,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(l10n.sharedMedia),
+          toolbarHeight: DesktopWindows.isTaskRoot(context) ? 0 : null,
+          title: DesktopWindows.isTaskRoot(context)
+              ? null
+              : Text(l10n.sharedMedia),
           bottom: TabBar(
             labelColor: onBar,
             unselectedLabelColor: onBar.withValues(alpha: 0.7),

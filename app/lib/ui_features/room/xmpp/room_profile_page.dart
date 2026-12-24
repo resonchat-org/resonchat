@@ -24,6 +24,7 @@ import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/rooms.dart';
+import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_qr_code.dart';
@@ -506,10 +507,9 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
               title: Text(l10n.roomSettings),
               trailing: const Icon(Icons.chevron_right),
               onTap: () {
-                Navigator.of(context).push<void>(
-                  MaterialPageRoute<void>(
-                    builder: (_) => RoomConfigPage(chatKey: widget.chatJid),
-                  ),
+                AppNavigator.of(context).openTaskForResult<void>(
+                  DesktopTask.roomConfig,
+                  (_) => RoomConfigPage(chatKey: widget.chatJid),
                 );
               },
             ),
@@ -520,10 +520,9 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
               subtitle: Text(l10n.roomOutcastsSummary),
               trailing: const Icon(Icons.chevron_right),
               onTap: () {
-                Navigator.of(context).push<void>(
-                  MaterialPageRoute<void>(
-                    builder: (_) => RoomOutcastsPage(chatKey: widget.chatJid),
-                  ),
+                AppNavigator.of(context).openTaskForResult<void>(
+                  DesktopTask.outcasts,
+                  (_) => RoomOutcastsPage(chatKey: widget.chatJid),
                 );
               },
             ),

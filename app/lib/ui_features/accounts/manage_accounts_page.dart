@@ -30,10 +30,7 @@ class ManageAccountsPage extends ConsumerWidget {
     }
 
     final addAccount = FloatingActionButton.extended(
-      onPressed: () => Navigator.of(context).pushNamed(
-        '/login',
-        arguments: true, // add-account mode
-      ),
+      onPressed: () => AppNavigator.of(context).addAccount(),
       icon: const Icon(Icons.person_add_alt_1),
       label: Text(l10n.addAccount),
     );

@@ -85,16 +85,19 @@ class SearchScaffold extends StatelessWidget {
   }
 }
 
-Widget searchScopeChip(IconData icon, String label, VoidCallback onDeleted) =>
-    InputChip(
-      avatar: Icon(icon, size: 16),
-      label: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 180),
-        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-      ),
-      tooltip: label,
-      onDeleted: onDeleted,
-    );
+Widget searchFilterChip(
+  String label, {
+  VoidCallback? onPressed,
+  VoidCallback? onDeleted,
+}) => InputChip(
+  label: ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 180),
+    child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+  ),
+  tooltip: label,
+  onPressed: onPressed,
+  onDeleted: onDeleted,
+);
 
 Widget? searchAccountFilter(
   WidgetRef ref,
@@ -104,11 +107,10 @@ Widget? searchAccountFilter(
   final context = ref.context;
   final accounts = ref.watch(accountHubProvider).accounts;
   if (accountId != null) {
-    return searchScopeChip(
-      Icons.account_circle_outlined,
+    return searchFilterChip(
       accounts.where((a) => a.id == accountId).firstOrNull?.label ??
           context.l10n.account,
-      () => onChanged(null),
+      onDeleted: () => onChanged(null),
     );
   }
   final enabled = accounts.where((a) => a.enabled);

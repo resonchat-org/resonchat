@@ -124,12 +124,12 @@ void main() {
       await tester.pumpWidget(app(group: false));
       await tester.pumpAndSettle();
       expect(find.byKey(panel), findsNothing);
-      expect(find.byIcon(Icons.people_outline), findsNothing);
+      expect(find.byIcon(Icons.chevron_left), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(app());
       await tester.pumpAndSettle();
       expect(find.byKey(panel), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.close));
+      await tester.tap(find.byIcon(Icons.chevron_right));
       await tester.pumpAndSettle();
       expect(find.byKey(panel), findsNothing);
       tester.view.physicalSize = const Size(900, 600);
@@ -137,14 +137,14 @@ void main() {
       tester.view.physicalSize = const Size(1160, 640);
       await tester.pumpAndSettle();
       expect(find.byKey(panel), findsNothing);
-      await tester.tap(find.byIcon(Icons.people_outline));
+      await tester.tap(find.byIcon(Icons.chevron_left));
       await tester.pumpAndSettle();
       expect(find.byKey(panel), findsOneWidget);
       await tester.drag(right, const Offset(-60, 0));
       await tester.pumpAndSettle();
       final customWidth = tester.getSize(find.byKey(panel)).width;
       expect(customWidth, greaterThan(originalWidth));
-      await tester.tap(find.byIcon(Icons.people));
+      await tester.tap(find.byIcon(Icons.chevron_right));
       await tester.pumpAndSettle();
       expect(find.byKey(panel), findsNothing);
       await tester.pumpWidget(app(chat: 'B'));
@@ -157,10 +157,10 @@ void main() {
       await tester.pumpWidget(app());
       await tester.pumpAndSettle();
       expect(find.byKey(panel), findsNothing);
-      await tester.tap(find.byIcon(Icons.people_outline));
+      await tester.tap(find.byIcon(Icons.chevron_left));
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byKey(panel)).width, customWidth);
-      await tester.tap(find.byIcon(Icons.close));
+      await tester.tap(find.byIcon(Icons.chevron_right));
       await tester.pumpAndSettle();
       // A new root scope represents an app restart.
       await tester.pumpWidget(const SizedBox.shrink());
@@ -222,7 +222,7 @@ void main() {
       addTearDown(hub.dispose);
       const draft = ValueKey('draft');
       const chat = ChatRef(accountId: 'a', conversationId: 'peer');
-      late HistoryQuery query;
+      final queries = <HistoryQuery>[];
       SearchHit? selected;
       await tester.pumpWidget(
         ProviderScope(
@@ -231,7 +231,7 @@ void main() {
             conversationProvider.overrideWith((ref, key) => null),
             chatsProvider.overrideWith((ref) => Stream.value([])),
             historySearchProvider.overrideWith((ref, q) {
-              query = q;
+              queries.add(q);
               return Stream.value([
                 MessageMatch(
                   ref: chat,
@@ -274,7 +274,7 @@ void main() {
       await shortcut(LogicalKeyboardKey.keyF);
       expect(tester.getSize(find.byKey(draft)).width, 900);
       expect(find.byType(Dialog), findsOneWidget);
-      expect(query.key, chat.key);
+      expect(queries, isEmpty);
       final field = find.descendant(
         of: find.byType(SearchPage),
         matching: find.byType(TextField),
@@ -285,26 +285,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byKey(draft)).width, 540);
       expect(find.text('search'), findsOneWidget);
-      final chip = find.widgetWithIcon(InputChip, Icons.chat_bubble_outline);
+      expect(queries.last.key, chat.key);
+      final chip = find.widgetWithText(
+        InputChip,
+        tester.element(field).l10n.searchInChat,
+      );
+      expect(tester.widget<InputChip>(chip).avatar, isNull);
       tester.widget<InputChip>(chip).onDeleted!();
       await tester.pumpAndSettle();
-      expect(query.key, isNull);
-      expect(query.needle, 'search');
+      expect(queries.last.key, isNull);
+      expect(queries.last.needle, 'search');
       expect(find.byIcon(Icons.calendar_month), findsNothing);
       final l = tester.element(field).l10n;
       await tester.tap(find.widgetWithText(Chip, l.account));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Alice'));
       await tester.pumpAndSettle();
-      expect(query.account, 'a');
-      final accountChip = find.widgetWithIcon(
-        InputChip,
-        Icons.account_circle_outlined,
-      );
+      expect(queries.last.account, 'a');
+      final accountChip = find.widgetWithText(InputChip, 'Alice');
+      expect(tester.widget<InputChip>(accountChip).avatar, isNull);
       tester.widget<InputChip>(accountChip).onDeleted!();
       await tester.pumpAndSettle();
-      expect(query.account, isNull);
-      expect(query.needle, 'search');
+      expect(queries.last.account, isNull);
+      expect(queries.last.needle, 'search');
       await tester.tap(find.text('found'));
       await tester.pumpAndSettle();
       expect(selected?.messageAnchor, 'm1');

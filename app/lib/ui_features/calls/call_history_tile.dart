@@ -8,6 +8,7 @@ import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/call_history.dart';
+import 'package:resonchat/ui_core/theme/timed_label.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 
 String formatCallDuration(int seconds) =>
@@ -49,14 +50,21 @@ class CallHistoryTile extends ConsumerWidget {
     final duration = entry.duration;
     final title = duration == null
         ? callOutcome(l, entry.reason, incoming)
-        : '${entry.video ? l.callVideo : l.callVoice} · ${formatCallDuration(duration)}';
+        : entry.video
+        ? l.callVideo
+        : l.callVoice;
     final time =
         '${MaterialLocalizations.of(context).formatShortDate(date)} ${TimeOfDay.fromDateTime(date).format(context)}';
     final avatar = Icon(
       incoming ? Icons.call_received : Icons.call_made,
       size: 16,
     );
-    final label = Text('$title · $time');
+    final label = TimedLabel(
+      title,
+      time,
+      duration: duration == null ? null : formatCallDuration(duration),
+      center: true,
+    );
     return Center(
       child: action == null || !action.available
           ? Chip(avatar: avatar, label: label)

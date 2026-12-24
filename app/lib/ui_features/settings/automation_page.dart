@@ -6,14 +6,15 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/message_schedule.dart';
 import 'package:resonchat/account/session.dart';
-import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/theme/timed_label.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/chat/tracking_dialog.dart';
+import 'package:resonchat/ui_features/chats/conversation_picker.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/security/xmpp/track_dialogs.dart';
 import 'package:resonchat/ui_features/settings/auto_reply_rules.dart';
@@ -149,66 +150,7 @@ class _Schedules extends ConsumerWidget {
   const _Schedules();
 
   Future<void> _add(BuildContext context, WidgetRef ref) async {
-    final target = await showAdaptiveForm<AccountChat>(
-      size: FormSize.large,
-      context: context,
-      builder: (ctx) => Consumer(
-        builder: (context, ref, _) {
-          final active = ref.watch(chatsProvider);
-          final archived = ref.watch(archivedChatsProvider);
-          final chats = {
-            for (final row in [...?active.value, ...?archived.value])
-              row.ref: row,
-          }.values.toList();
-          final l = context.l10n;
-          return AdaptiveDialog(
-            scrollable: false,
-            title: Text(l.selectConversation),
-            content: SizedBox(
-              width: 440,
-              height: 380,
-              child: chats.isEmpty
-                  ? Center(
-                      child: active.isLoading || archived.isLoading
-                          ? const CircularProgressIndicator()
-                          : active.hasError || archived.hasError
-                          ? TextButton(
-                              onPressed: () {
-                                if (active.hasError) {
-                                  ref.invalidate(chatsProvider);
-                                }
-                                if (archived.hasError) {
-                                  ref.invalidate(archivedChatsProvider);
-                                }
-                              },
-                              child: Text(l.retry),
-                            )
-                          : Text(l.noConversationsYet),
-                    )
-                  : ListView.builder(
-                      itemCount: chats.length,
-                      itemBuilder: (context, index) {
-                        final row = chats[index];
-                        return ListTile(
-                          title: Text(
-                            row.chat.conversationName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            '${row.account.userId} · ${row.chat.id}',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          onTap: () => Navigator.pop(ctx, row),
-                        );
-                      },
-                    ),
-            ),
-          );
-        },
-      ),
-    );
+    final target = await pickConversation(context);
     if (target == null || !context.mounted) return;
     final session = ref.read(accountSessionProvider(target.account.id));
     if (session == null) {
@@ -289,8 +231,11 @@ class _Schedules extends ConsumerWidget {
                         ? Icons.schedule
                         : Icons.repeat,
                   ),
-                  title: Text(
-                    '${m.needsConfirmation ? l.schedulePending : _repeatLabel(l, m.repeat)} · ${_date(context, m.at)}',
+                  title: TimedLabel(
+                    m.needsConfirmation
+                        ? l.schedulePending
+                        : _repeatLabel(l, m.repeat),
+                    _date(context, m.at),
                   ),
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

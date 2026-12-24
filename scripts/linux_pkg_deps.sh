@@ -11,21 +11,15 @@
 # Command-line tools and dynamically loaded GStreamer elements are invisible
 # to ELF scanners. audioplayers uses playbin (base), audiopanorama,
 # autoaudiosink and the MP4 demuxer (good). Native voice notes use AAC (libav).
-# Evidence (app + plugins, Linux desktop; deb/rpm declare PipeWire only):
-#   wpctl     — lib/platform/voice_mic_check_io.dart (wireplumber)
-#   pw-record — record_linux via linux/packaging/parecord-shim.sh
-#   ffmpeg    — record_linux CapturePipeline (encode capture → file)
-#   xdg-open  — open_filex (default linuxDesktopName = "xdg")
-#
-# AppImage may fall back to host PulseAudio (pactl / real parecord); that is
-# not a deb/rpm Depends.
+# Voice capture and mute detection prefer pw-record/wpctl, then parecord/pactl.
+# Both paths encode with ffmpeg. open_filex needs xdg-open.
 
 DEBIAN_RUNTIME=(
   gstreamer1.0-plugins-base
   gstreamer1.0-plugins-good
   gstreamer1.0-libav
-  pipewire-bin # /usr/bin/pw-record (pulled by pipewire; explicit for clarity)
-  wireplumber  # /usr/bin/wpctl
+  'pipewire-bin | pulseaudio-utils'
+  'wireplumber | pulseaudio-utils'
   ffmpeg       # /usr/bin/ffmpeg
   xdg-utils    # /usr/bin/xdg-open
 )
@@ -36,8 +30,7 @@ RPM_RUNTIME=(
   gstreamer1-plugins-base
   gstreamer1-plugins-good
   gstreamer1-plugin-libav
-  pipewire-utils
-  wireplumber
+  '((pipewire-utils and wireplumber) or pulseaudio-utils)'
   '(ffmpeg-free or ffmpeg)'
   xdg-utils
 )

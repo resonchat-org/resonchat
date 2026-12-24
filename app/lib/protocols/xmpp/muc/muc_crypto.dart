@@ -475,7 +475,7 @@ TrackResolution _privateResolution({
   required bool audienceKnown,
 }) {
   // The same two exceptions as the room path, in the same order, so that
-  // "what does this client do with NO and PO in a room" has one answer
+  // "what does this client do with NO and PQ in a room" has one answer
   // whichever entry point it came in through.
   if (requested == Track.none) {
     return const TrackResolution(track: Track.none, blocked: null);

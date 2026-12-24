@@ -9,9 +9,11 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/polls.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_features/expressive.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 
 Future<void> openPolls(
   BuildContext context,
@@ -21,8 +23,9 @@ Future<void> openPolls(
   final session = sessionForChat(key);
   if (session is! MatrixSession) return;
   final polls = RoomPolls(session, localChat(key).id);
-  await Navigator.of(context)
-      .push(MaterialPageRoute<void>(builder: (_) => _PollsPage(polls, focus)));
+  await AppNavigator.of(
+    context,
+  ).openTaskForResult<void>(DesktopTask.polls, (_) => _PollsPage(polls, focus));
 }
 
 class _PollsPage extends StatefulWidget {
@@ -72,7 +75,7 @@ class _PollsPageState extends State<_PollsPage> {
     final l = context.l10n;
     return Scaffold(
       appBar: AppBar(
-        title: Text(l.pollList),
+        title: DesktopWindows.isTaskRoot(context) ? null : Text(l.pollList),
         actions: [
           IconButton(
             tooltip: l.refresh,

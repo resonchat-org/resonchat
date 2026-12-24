@@ -1,6 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 
 import 'package:drift/native.dart';
@@ -22,6 +23,7 @@ import 'package:resonchat/ui_core/layout/shell_chrome.dart';
 import 'package:resonchat/ui_core/layout/shell_overlay.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/routes.dart';
+import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_qr_code.dart';
 import 'package:resonchat/ui_features/accounts/xmpp/account_profile_page.dart';
@@ -134,6 +136,62 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.linux),
   );
+
+  testWidgets('rail hints and account menu point toward their icons', (
+    tester,
+  ) async {
+    await mountDesktop(tester, accounts: _OfflineHub());
+    final l = key.currentContext!.l10n;
+    final hint = tester.widget<Tooltip>(
+      find.byWidgetPredicate((w) => w is Tooltip && w.message == l.contacts),
+    );
+    final shape = (hint.decoration! as ShapeDecoration).shape;
+    final path = shape.getOuterPath(const Rect.fromLTWH(0, 0, 100, 30));
+    expect(path.contains(const Offset(3, 15)), isTrue);
+    expect(path.contains(const Offset(3, 4)), isFalse);
+
+    final avatar = find.byTooltip(l.accounts);
+    await tester.tap(avatar);
+    await tester.pumpAndSettle();
+    final menu = find.byWidgetPredicate(
+      (w) => w is Material && w.shape is RailBubbleBorder,
+    );
+    final y = tester.getCenter(avatar).dy - tester.getTopLeft(menu).dy;
+    final outline = tester
+        .widget<Material>(menu)
+        .shape!
+        .getOuterPath(Offset.zero & tester.getSize(menu));
+    expect(outline.contains(Offset(4, y)), isTrue);
+    expect(outline.contains(Offset(4, y + 14)), isFalse);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('account hover fills the menu and releases on exit', (
+    tester,
+  ) async {
+    await mountDesktop(tester, accounts: _OfflineHub());
+    await tester.tap(find.byTooltip(key.currentContext!.l10n.accounts));
+    await tester.pumpAndSettle();
+    final menu = find.byWidgetPredicate(
+      (w) => w is Material && w.shape is RailBubbleBorder,
+    );
+    final buttons = find.descendant(
+      of: menu,
+      matching: find.byType(TextButton),
+    );
+    expect(tester.getTopLeft(buttons.first), tester.getTopLeft(menu));
+    expect(tester.getBottomRight(buttons.last), tester.getBottomRight(menu));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(buttons.first));
+    await tester.pumpAndSettle();
+    await mouse.moveTo(Offset.zero);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextButton>(buttons.first).focusNode!.hasFocus,
+      isFalse,
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('avatar menu opens account details and login in separate tasks', (
     tester,
@@ -321,6 +379,15 @@ void main() {
     expect(tester.state(find.byType(SettingsPage)), same(settings));
     await tester.tap(find.text(l.messages));
     await tester.pumpAndSettle();
+    expect(find.text(l.sendWithEnter), findsOneWidget);
+    await tester.tap(find.text(l.archivedConversations));
+    await tester.pumpAndSettle();
+    expect(find.text(l.noArchivedConversations), findsOneWidget);
+    expect(find.byType(SettingsPage), findsNothing);
+    expect(key.currentState!.canPop(), isFalse);
+    await tester.tap(find.byTooltip(l.close).last);
+    await tester.pumpAndSettle();
+    expect(tester.state(find.byType(SettingsPage)), same(settings));
     await tester.ensureVisible(find.text(l.automatedSending));
     await tester.pumpAndSettle();
     await tester.tap(find.text(l.automatedSending));

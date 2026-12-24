@@ -8,8 +8,8 @@ enum FingerprintTrust { untrusted, undecided, blind, verified }
 enum EncryptionScheme {
   plaintext('NO'),
   omemo('OM'),
-  pqOmemo('O2'),
-  megolm('Megolm'),
+  pqOmemo('PQ'),
+  megolm('OLM'),
   unknown('ERR');
 
   const EncryptionScheme(this.label);

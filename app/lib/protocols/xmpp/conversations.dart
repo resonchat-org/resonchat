@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:mime/mime.dart';
-import 'package:moxxmpp/moxxmpp.dart' show ConferenceBookmark, JID;
+import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
@@ -112,15 +112,8 @@ class XmppConversations implements ConversationService {
     await db.markChatRead(id);
 
     if (chat.isGroup) {
-      final bookmark = _bookmarkFor(id);
-      if (syncBookmarks && bookmark != null && bookmark.autoJoin) {
-        await xmpp.publishConferenceBookmark(
-          roomJid: id,
-          name: bookmark.name,
-          nick: bookmark.nick,
-          password: bookmark.password,
-          autoJoin: false,
-        );
+      if (syncBookmarks && xmpp.conferenceBookmark(id)?.autoJoin == true) {
+        await xmpp.publishConferenceBookmark(roomJid: id, autoJoin: false);
       }
       await xmpp.leaveGroupChat(id);
       // An empty nick prevents rejoining the room on reconnect.
@@ -148,29 +141,15 @@ class XmppConversations implements ConversationService {
     await db.setChatFlag(id, archived: false);
     if (!chat.isGroup) return;
 
-    final bookmark = _bookmarkFor(id);
+    final bookmark = xmpp.conferenceBookmark(id);
     final nick = [
       bookmark?.nick?.trim(),
       chat.mucNick.trim(),
       _defaultNick,
     ].nonNulls.firstWhere((value) => value.isNotEmpty, orElse: () => '');
     if (nick.isEmpty) return;
-    await xmpp.publishConferenceBookmark(
-      roomJid: id,
-      name: bookmark?.name,
-      nick: nick,
-      password: bookmark?.password,
-      autoJoin: true,
-    );
+    await xmpp.publishConferenceBookmark(roomJid: id, nick: nick);
     await db.upsertChat(id, isGroup: true, mucNick: nick);
     await xmpp.joinGroupChat(id, nick);
-  }
-
-  ConferenceBookmark? _bookmarkFor(String roomJid) {
-    final bare = JID.fromString(roomJid).toBare().toString();
-    for (final b in xmpp.cachedBookmarks) {
-      if (JID.fromString(b.jid).toBare().toString() == bare) return b;
-    }
-    return null;
   }
 }

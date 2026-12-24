@@ -112,10 +112,12 @@ class _PrivacyControlsState extends State<PrivacyControls> {
     final l = context.l10n;
     Widget setting(
       String key,
+      IconData icon,
       String title,
       bool value,
       ValueChanged<bool> update,
     ) => SwitchListTile(
+      secondary: Icon(icon),
       title: Text(title),
       value: value,
       onChanged: (v) async {
@@ -131,6 +133,7 @@ class _PrivacyControlsState extends State<PrivacyControls> {
             final lock = AppLock.instance;
             if (!lock.enabled) return const SizedBox.shrink();
             return OptionField<int>(
+              tileIcon: Icons.timer_outlined,
               title: l.lockDelay,
               value: lock.seconds,
               options: AppLock.delays,
@@ -162,6 +165,7 @@ class _PrivacyControlsState extends State<PrivacyControls> {
             },
           ),
         OptionField<StrangerMessages>(
+          tileIcon: Icons.mark_chat_unread_outlined,
           title: l.strangerMessages,
           value: messages,
           options: StrangerMessages.values,
@@ -172,9 +176,27 @@ class _PrivacyControlsState extends State<PrivacyControls> {
             if (mounted) setState(() => messages = v);
           },
         ),
-        setting('invites', l.strangerInvites, invites, (v) => invites = v),
-        setting('calls', l.strangerCalls, calls, (v) => calls = v),
-        setting('alerts', l.strangerAlerts, alerts, (v) => alerts = v),
+        setting(
+          'invites',
+          Icons.group_add_outlined,
+          l.strangerInvites,
+          invites,
+          (v) => invites = v,
+        ),
+        setting(
+          'calls',
+          Icons.call_outlined,
+          l.strangerCalls,
+          calls,
+          (v) => calls = v,
+        ),
+        setting(
+          'alerts',
+          Icons.notifications_outlined,
+          l.strangerAlerts,
+          alerts,
+          (v) => alerts = v,
+        ),
       ],
     );
   }

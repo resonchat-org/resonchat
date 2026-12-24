@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_features/chat/transcript_notice.dart';
 
 class RoomActivityTile extends StatelessWidget {
   const RoomActivityTile(this.event, {super.key});
@@ -54,24 +55,6 @@ class RoomActivityTile extends StatelessWidget {
       RoomActivityKind.destroyed => l.destroyRoomSucceeded,
     };
     final time = TimeOfDay.fromDateTime(event.at).format(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 6),
-      child: Center(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            child: Text(
-              '$label · $time',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.labelMedium,
-            ),
-          ),
-        ),
-      ),
-    );
+    return TranscriptNotice(label, time: time);
   }
 }

@@ -7,6 +7,9 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+export 'package:resonchat/platform/linux_voice_capture.dart'
+    show startLinuxVoiceCapture;
+
 Future<String> prepareRecordingPath(String extension) async {
   final dir = await getTemporaryDirectory();
   return p.join(
@@ -15,20 +18,18 @@ Future<String> prepareRecordingPath(String extension) async {
   );
 }
 
-Future<Uint8List?> takeRecordingBytes(String path) async {
-  final file = File(path);
-  if (!await file.exists()) return null;
+Future<Uint8List?> readRecordingBytes(String path) async {
   try {
-    final bytes = await file.readAsBytes();
-    return bytes.isEmpty ? null : bytes;
-  } finally {
-    await discardRecordingPath(path);
+    return await File(path).readAsBytes();
+  } on PathNotFoundException {
+    return null;
   }
 }
 
 Future<void> discardRecordingPath(String path) async {
   try {
-    final file = File(path);
-    if (await file.exists()) await file.delete();
-  } catch (_) {}
+    await File(path).delete();
+  } on FileSystemException {
+    // Best effort, including when capture failed before creating a file.
+  }
 }
