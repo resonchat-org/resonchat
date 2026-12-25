@@ -13,6 +13,8 @@ import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/login/account_type_page.dart';
+import 'package:resonchat/ui_features/login/login_page.dart';
+import 'package:resonchat/ui_features/login/monocles_restore.dart';
 import 'package:resonchat/ui_features/resonchat_logo.dart';
 
 class WelcomePage extends StatefulWidget {
@@ -67,6 +69,21 @@ class _WelcomePageState extends State<WelcomePage> {
       Navigator.of(context)
           .push(AppPageRoute<void>(builder: (_) => const AccountTypePage()));
 
+  Future<void> _restoreBackup() async {
+    final restore = await pickMonoclesBackup(context);
+    if (restore == null) return;
+    if (!mounted) {
+      await restore.close();
+      return;
+    }
+    await Navigator.of(context).push(
+      AppPageRoute<void>(
+        builder: (_) =>
+            LoginPage(initialUserId: restore.jid, pendingRestore: restore),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -108,6 +125,7 @@ class _WelcomePageState extends State<WelcomePage> {
                   onNext: _next,
                   onCreateAccount: _createAccount,
                   onSignIn: _signIn,
+                  onRestoreBackup: _restoreBackup,
                 ),
               ],
             ),
@@ -441,6 +459,7 @@ class _ActionPanel extends StatelessWidget {
     required this.onNext,
     required this.onCreateAccount,
     required this.onSignIn,
+    required this.onRestoreBackup,
   });
 
   final int page;
@@ -449,6 +468,7 @@ class _ActionPanel extends StatelessWidget {
   final VoidCallback onNext;
   final VoidCallback onCreateAccount;
   final VoidCallback onSignIn;
+  final VoidCallback onRestoreBackup;
 
   @override
   Widget build(BuildContext context) {
@@ -510,30 +530,38 @@ class _ActionPanel extends StatelessWidget {
                     ),
                     curve: motionCurve(context, Md3Motion.fastSpatial),
                     alignment: Alignment.topCenter,
-                    child: last
-                        ? Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              FilledButton(
-                                style: buttonStyle,
-                                onPressed: onCreateAccount,
-                                child: Text(l10n.createAccount),
-                              ),
-                              const SizedBox(height: 10),
-                              OutlinedButton(
-                                style: OutlinedButton.styleFrom(
-                                  minimumSize: const Size.fromHeight(50),
-                                ),
-                                onPressed: onSignIn,
-                                child: Text(l10n.onboardingSignIn),
-                              ),
-                            ],
-                          )
-                        : FilledButton(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (last) ...[
+                          FilledButton(
+                            style: buttonStyle,
+                            onPressed: onCreateAccount,
+                            child: Text(l10n.createAccount),
+                          ),
+                          const SizedBox(height: 10),
+                          OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(50),
+                            ),
+                            onPressed: onSignIn,
+                            child: Text(l10n.onboardingSignIn),
+                          ),
+                        ] else
+                          FilledButton(
                             style: buttonStyle,
                             onPressed: onNext,
                             child: Text(l10n.nextAction),
                           ),
+                        const SizedBox(height: 2),
+                        TextButton.icon(
+                          key: const ValueKey('restore-monocles-backup'),
+                          onPressed: onRestoreBackup,
+                          icon: const Icon(Icons.restore),
+                          label: Text(l10n.restoreMonoclesBackup),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),

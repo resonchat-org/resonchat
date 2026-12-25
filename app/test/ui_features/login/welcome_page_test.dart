@@ -44,6 +44,10 @@ void main() {
 
     expect(find.text('Welcome to ResonChat'), findsOneWidget);
     expect(find.bySemanticsLabel('Page 1 of 3'), findsOneWidget);
+    expect(
+      find.widgetWithText(TextButton, 'Restore monocles backup'),
+      findsOneWidget,
+    );
     await tester.tap(find.widgetWithText(FilledButton, 'Next'));
     await tester.pumpAndSettle();
 
@@ -56,6 +60,10 @@ void main() {
     expect(find.bySemanticsLabel('Page 3 of 3'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Create account'), findsOneWidget);
     expect(find.widgetWithText(OutlinedButton, 'Sign in'), findsOneWidget);
+    expect(
+      find.widgetWithText(TextButton, 'Restore monocles backup'),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
@@ -146,6 +154,10 @@ void main() {
         findsOneWidget,
       );
       expect(find.widgetWithText(OutlinedButton, 'Sign in'), findsOneWidget);
+      expect(
+        find.widgetWithText(TextButton, 'Restore monocles backup'),
+        findsOneWidget,
+      );
     });
   }
 }

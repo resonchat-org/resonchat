@@ -212,7 +212,7 @@ Stream<Json> cebRows(Stream<Uint8List> source, String password) async* {
       ),
     );
     await text();
-    final jid = await text();
+    final jid = (await text()).trim().toLowerCase();
     await reader.read(8);
     final nonce = await reader.read(12);
     final salt = await reader.read(16);
@@ -250,8 +250,10 @@ Stream<Json> cebRows(Stream<Uint8List> source, String password) async* {
       await for (final row in staged.read()) {
         if (first) {
           final account = row['values'] as Json;
-          if (row['table'] != 'accounts' ||
-              '${account['username']}@${account['server']}' != jid) {
+          final accountJid = '${account['username']}@${account['server']}'
+              .trim()
+              .toLowerCase();
+          if (row['table'] != 'accounts' || accountJid != jid) {
             throw const FormatException();
           }
           first = false;
