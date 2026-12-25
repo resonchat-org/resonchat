@@ -8,6 +8,8 @@ root=/usr/lib/resonchat
 if [[ ${0##*/} == AppRun ]]; then
   root=$(dirname "$(readlink -f "$0")")
   export XDG_DATA_DIRS="$root/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+elif [[ -d /app/lib/resonchat ]]; then
+  root=/app/lib/resonchat
 fi
 cd "$root"
 libs="$root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"

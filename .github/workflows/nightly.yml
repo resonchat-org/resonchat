@@ -1,0 +1,155 @@
+# Build a nightly pre-release when main gained non-documentation changes since
+# the previous nightly tag. Linux nightly artifacts are AppImage + Flatpak only;
+# Android (arm64/x86_64) and Windows are built as well. macOS and Web stay on
+# the regular CD workflow.
+#
+# Schedule: 22:00 Asia/Shanghai (14:00 UTC) every day.
+# Manual:   gh workflow run Nightly
+
+name: Nightly
+
+on:
+  schedule:
+    - cron: '0 14 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Check commits and version
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.plan.outputs.should_build }}
+      tag: ${{ steps.plan.outputs.tag }}
+      title: ${{ steps.plan.outputs.title }}
+      version: ${{ steps.plan.outputs.version }}
+      build_number: ${{ steps.plan.outputs.build_number }}
+      notes: ${{ steps.plan.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Decide nightly build
+        id: plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          export TZ=Asia/Shanghai
+
+          date_tag="$(date +%Y%m%d)"
+          date_display="$(date +%Y-%m-%d)"
+          tag="nightly-${date_tag}"
+          title="Nightly ${date_display}"
+
+          base_version="$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' app/pubspec.yaml | head -1)"
+          if [[ -z "$base_version" ]]; then
+            echo "could not read version from app/pubspec.yaml" >&2
+            exit 1
+          fi
+          version="${base_version}-nightly.${date_tag}"
+          # Days since 2020-01-01 plus 20000: monotonic, > pubspec build codes,
+          # and fits the 16-bit Windows FILEVERSION component until 2143.
+          day_index=$(( ($(date -d "${date_display} 00:00:00" +%s) - $(date -d '2020-01-01 00:00:00' +%s)) / 86400 ))
+          build_number=$((20000 + day_index))
+
+          head_sha="$(git rev-parse HEAD)"
+          short_sha="${head_sha:0:7}"
+
+          previous_tag=""
+          for candidate in $(git tag --list 'nightly-*' --sort=-version:refname); do
+            if git merge-base --is-ancestor "${candidate}^{commit}" "$head_sha"; then
+              previous_tag="$candidate"
+              break
+            fi
+          done
+
+          baseline_ref=""
+          baseline_kind="repository start"
+          if [[ -n "$previous_tag" ]]; then
+            baseline_ref="$(git rev-list -n 1 "$previous_tag")"
+            baseline_kind="previous nightly ${previous_tag}"
+          else
+            for candidate in $(git tag --list '[0-9]*' --sort=-version:refname); do
+              if [[ "$candidate" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+~-].*)?$ ]] &&
+                git merge-base --is-ancestor "${candidate}^{commit}" "$head_sha"; then
+                baseline_ref="$(git rev-list -n 1 "$candidate")"
+                baseline_kind="latest release ${candidate}"
+                break
+              fi
+            done
+          fi
+
+          should_build=true
+          reason="new code commits since ${baseline_kind}"
+          if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
+            should_build=false
+            reason="nightly tag ${tag} already exists"
+          elif [[ -n "$baseline_ref" ]]; then
+            if [[ "$baseline_ref" == "$head_sha" ]]; then
+              should_build=false
+              reason="no new commits since ${baseline_kind}"
+            else
+              code_changes="$(
+                git diff --name-only "$baseline_ref" "$head_sha" |
+                  grep -Ev '^(docs/|.*\.md$|LICENSE$)' || true
+              )"
+              if [[ -z "$code_changes" ]]; then
+                should_build=false
+                reason="only documentation changes since ${baseline_kind}"
+              fi
+            fi
+          fi
+
+          if [[ -n "$baseline_ref" ]]; then
+            commits="$(git log --format='- `%h` %s' "${baseline_ref}..${head_sha}")"
+          else
+            commits="$(git log -20 --format='- `%h` %s' "$head_sha")"
+          fi
+          if [[ -z "$commits" ]]; then
+            commits="- No commit details available."
+          fi
+
+          notes="Automated nightly test build for ${date_display} from \`main\` at \`${short_sha}\`.
+
+          This pre-release is for testing and may be unstable. Android APKs use the debug signing key; Windows installers and Flatpak bundles are unsigned.
+
+          ### Changes since ${baseline_kind}
+          ${commits}"
+
+          {
+            echo "should_build=${should_build}"
+            echo "tag=${tag}"
+            echo "title=${title}"
+            echo "version=${version}"
+            echo "build_number=${build_number}"
+            echo "notes<<RESONCHAT_NIGHTLY_NOTES"
+            printf '%s\n' "$notes"
+            echo "RESONCHAT_NIGHTLY_NOTES"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "- should_build: \`${should_build}\` (${reason})" >> "$GITHUB_STEP_SUMMARY"
+          echo "- tag: \`${tag}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- version: \`${version}\` (build ${build_number})" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build nightly release
+    needs: prepare
+    if: ${{ needs.prepare.outputs.should_build == 'true' }}
+    uses: ./.github/workflows/cd.yml
+    with:
+      tag: ${{ needs.prepare.outputs.tag }}
+      nightly: true
+      version: ${{ needs.prepare.outputs.version }}
+      build_number: ${{ needs.prepare.outputs.build_number }}
+      release_name: ${{ needs.prepare.outputs.title }}
+      release_notes: ${{ needs.prepare.outputs.notes }}

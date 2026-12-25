@@ -27,6 +27,37 @@ on:
         description: Existing tag whose Release should receive the artifacts
         required: true
         type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: Existing tag or nightly tag that should receive the artifacts
+        required: true
+        type: string
+      nightly:
+        description: Build and publish a nightly pre-release instead of stable assets
+        required: false
+        default: false
+        type: boolean
+      version:
+        description: Nightly application version (for example 0.0.7-nightly.20261225)
+        required: false
+        default: ''
+        type: string
+      build_number:
+        description: Nightly numeric build number used by platform metadata
+        required: false
+        default: ''
+        type: string
+      release_name:
+        description: Title for a newly created nightly pre-release
+        required: false
+        default: ''
+        type: string
+      release_notes:
+        description: Body for a newly created nightly pre-release
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -37,6 +68,8 @@ concurrency:
 
 env:
   TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  RESONCHAT_BUILD_NAME: ${{ inputs.version || '' }}
+  RESONCHAT_BUILD_NUMBER: ${{ inputs.build_number || '' }}
 
 jobs:
   build-apk:
@@ -88,6 +121,7 @@ jobs:
     name: Build Linux
     runs-on: ubuntu-latest
     # Keep the release ABI independent of the hosted runner's glibc.
+    # Nightly Linux builds ship AppImage + Flatpak only; stable CD also packages deb/rpm.
     container: ubuntu:22.04
     defaults:
       run:
@@ -133,7 +167,7 @@ jobs:
           mv app/build/resonchat-*-x86_64.AppImage "dist/resonchat-${TAG}-x86_64.AppImage"
 
       - name: Package and check Deb
-        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        if: ${{ !inputs.nightly && !cancelled() && steps.bundle.outcome == 'success' }}
         run: |
           ./scripts/build_deb_rpm.sh --skip-build --deb-only
           apt-get --simulate --no-install-recommends install ./app/build/resonchat_*.deb
@@ -145,7 +179,7 @@ jobs:
           mv app/build/resonchat_*.deb "dist/resonchat-${TAG}-x86_64.deb"
 
       - name: Package and check RPM
-        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        if: ${{ !inputs.nightly && !cancelled() && steps.bundle.outcome == 'success' }}
         run: |
           ./scripts/build_deb_rpm.sh --skip-build --rpm-only
           source scripts/linux_pkg_deps.sh
@@ -197,6 +231,7 @@ jobs:
 
   build-macos:
     name: Build macOS (${{ matrix.name }})
+    if: ${{ !inputs.nightly }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -253,6 +288,7 @@ jobs:
 
   build-web:
     name: Build Web
+    if: ${{ !inputs.nightly }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -277,11 +313,47 @@ jobs:
           source: app/build/web.tar.gz
           suffix: wasm.tar.gz
 
+  build-flatpak:
+    name: Build Flatpak
+    if: ${{ inputs.nightly == true }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Flatpak builder and GNOME runtime
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive -y flathub \
+            org.gnome.Platform/x86_64/50 org.gnome.Sdk/x86_64/50
+
+      - name: Prepare Flutter app
+        uses: ./.github/actions/prepare-app
+        with:
+          rust-cache-key: linux-flatpak
+          ubuntu-packages: >-
+            clang cmake ninja-build pkg-config unzip
+            libgtk-3-dev liblzma-dev libsecret-1-dev libpulse-dev libgbm-dev libdrm-dev
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+
+      - name: Build Flatpak
+        run: ./scripts/build_flatpak.sh
+
+      - uses: ./.github/actions/upload-package
+        with:
+          name: flatpak
+          source: app/build/resonchat-*-x86_64.flatpak
+          suffix: x86_64.flatpak
+
   upload-release:
     name: Attach to GitHub Release
     # A failed platform or matrix entry must not block the other assets.
     if: ${{ !cancelled() }}
-    needs: [build-apk, build-linux, build-windows, build-macos, build-web]
+    needs: [build-apk, build-linux, build-windows, build-macos, build-web, build-flatpak]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -290,9 +362,22 @@ jobs:
           merge-multiple: true
 
       - name: Upload available assets to release
-        if: ${{ hashFiles('dist/resonchat-*') != '' }}
+        if: ${{ inputs.nightly != true && hashFiles('dist/resonchat-*') != '' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
+          files: dist/resonchat-*
+          fail_on_unmatched_files: true
+
+      - name: Publish nightly pre-release
+        if: ${{ inputs.nightly == true && hashFiles('dist/resonchat-*') != '' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: ${{ inputs.release_name }}
+          body: ${{ inputs.release_notes }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          make_latest: 'false'
           files: dist/resonchat-*
           fail_on_unmatched_files: true

@@ -18,6 +18,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
 APP="$(cd "$REPO/app" && pwd)"
+# shellcheck source=version.sh
+source "$HERE/version.sh"
 cd "$APP"
 
 SKIP_BUILD=0
@@ -45,7 +47,7 @@ case "$ARCH" in
     ;;
 esac
 
-VERSION="$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml | head -1)"
+VERSION="$(resonchat_app_version pubspec.yaml)"
 if [ -z "$VERSION" ]; then
   echo "could not read version from pubspec.yaml" >&2
   exit 1
@@ -75,11 +77,20 @@ if [ ! -f "$METAINFO_SRC" ]; then
   exit 1
 fi
 
+FLUTTER_VERSION_ARGS=()
+if [[ -n "${RESONCHAT_BUILD_NAME:-}" ]]; then
+  FLUTTER_VERSION_ARGS+=(--build-name "$RESONCHAT_BUILD_NAME")
+fi
+if [[ -n "${RESONCHAT_BUILD_NUMBER:-}" ]]; then
+  FLUTTER_VERSION_ARGS+=(--build-number "$RESONCHAT_BUILD_NUMBER")
+fi
+
 if [ "$SKIP_BUILD" -eq 0 ]; then
   python3 tool/generate_emoji.py
   echo "==> flutter build linux --release (${FLUTTER_ARCH})"
   flutter config --enable-linux-desktop >/dev/null 2>&1 || true
-  flutter build linux --release --target-platform "linux-${FLUTTER_ARCH}"
+  flutter build linux --release --target-platform "linux-${FLUTTER_ARCH}" \
+    ${FLUTTER_VERSION_ARGS[@]+"${FLUTTER_VERSION_ARGS[@]}"}
 fi
 
 if [ ! -x "${BUNDLE}/resonchat" ]; then

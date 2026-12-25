@@ -27,6 +27,7 @@ Set-Location $App
 function Get-AppVersion {
   param([string]$Fallback)
   if ($Fallback) { return $Fallback }
+  if ($env:RESONCHAT_BUILD_NAME) { return $env:RESONCHAT_BUILD_NAME.Trim() }
   $line = Get-Content -Path (Join-Path $App "pubspec.yaml") |
     Where-Object { $_ -match '^version:\s*' } |
     Select-Object -First 1
@@ -49,7 +50,14 @@ if (-not $SkipBuild) {
   }
   Write-Host "==> flutter build windows --release"
   flutter config --enable-windows-desktop | Out-Null
-  flutter build windows --release
+  $FlutterArgs = @("build", "windows", "--release")
+  if ($env:RESONCHAT_BUILD_NAME) {
+    $FlutterArgs += "--build-name=$($env:RESONCHAT_BUILD_NAME)"
+  }
+  if ($env:RESONCHAT_BUILD_NUMBER) {
+    $FlutterArgs += "--build-number=$($env:RESONCHAT_BUILD_NUMBER)"
+  }
+  & flutter @FlutterArgs
   if ($LASTEXITCODE -ne 0) {
     throw "flutter build windows failed with exit $LASTEXITCODE"
   }

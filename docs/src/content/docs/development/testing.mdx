@@ -151,10 +151,16 @@ Run the wrapper for your host at the repository root.
 | --- | --- |
 | Android | `./scripts/build_android.sh --release --abi arm` or use `--abi x86` |
 | Linux | `./scripts/build_appimage.sh` then `./scripts/build_deb_rpm.sh --skip-build` |
+| Linux (Flatpak) | `./scripts/build_flatpak.sh` |
 | Windows | `.\\scripts\\build_windows.ps1` in PowerShell |
 | macOS | `./scripts/build_macos.sh` on each target architecture |
 | iOS | `./scripts/build_ios.sh` with local Xcode signing |
 | Web | `./scripts/build_web.sh` then `./scripts/check_web_build.sh` |
+
+Flatpak packaging requires `flatpak-builder` plus
+`org.gnome.Platform//50` and `org.gnome.Sdk//50` from Flathub. The bundle is
+unsigned; test it locally with
+`flatpak install --user --reinstall --bundle app/build/resonchat-*-x86_64.flatpak`.
 
 Linux release jobs use an Ubuntu 22.04 baseline. Install `dpkg-dev` and `rpm`
 to package the same bundle locally. Run `scripts/test_linux_launcher.sh` against
@@ -176,3 +182,18 @@ A failed job can leave a partial set of assets. Check each platform and the
 [release notices](../../reference/licensing/#release-checklist). A manual CD run
 builds the selected branch and attaches files to the specified existing release.
 Record the actual build commit if it differs from the tag.
+
+### Nightly builds
+
+The [Nightly workflow](https://github.com/resonchat-org/resonchat/blob/main/.github/workflows/nightly.yml)
+runs at 22:00 Asia/Shanghai (14:00 UTC) and can also be started manually with
+`gh workflow run Nightly`. It checks `main` against the previous `nightly-*`
+tag; if there are no non-documentation changes, or today's tag already exists,
+it exits without creating a release.
+
+A nightly run publishes a pre-release tagged `nightly-YYYYMMDD` with version
+`0.0.7-nightly.YYYYMMDD` built from the checked commit. Only Android APKs
+(arm64 and x86_64), the Linux AppImage and unsigned Flatpak bundle, and the
+Windows installer are produced. macOS and Web continue to ship from regular
+releases. The prerelease notes record the commit and changes since the previous
+nightly or latest release.

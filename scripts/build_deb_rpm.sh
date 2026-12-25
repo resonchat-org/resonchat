@@ -25,6 +25,8 @@ REPO="$(cd "$HERE/.." && pwd)"
 APP="$(cd "$REPO/app" && pwd)"
 # shellcheck source=linux_pkg_deps.sh
 source "$HERE/linux_pkg_deps.sh"
+# shellcheck source=version.sh
+source "$HERE/version.sh"
 cd "$APP"
 
 SKIP_BUILD=0
@@ -66,12 +68,16 @@ case "$HOST_ARCH" in
     ;;
 esac
 
-VERSION="$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml | head -1)"
+VERSION="$(resonchat_app_version pubspec.yaml)"
 if [ -z "$VERSION" ]; then
   echo "could not read version from pubspec.yaml" >&2
   exit 1
 fi
 VERSION="${VERSION#v}"
+# Debian and RPM versions cannot contain a hyphen in the upstream version.
+# Nightly builds (0.0.7-nightly.YYYYMMDD) map the separator to '~', which also
+# sorts before the matching stable release.
+PKG_VERSION="${VERSION//-/\~}"
 
 BUNDLE="build/linux/${FLUTTER_ARCH}/release/bundle"
 OUT_DIR="build"
@@ -88,11 +94,20 @@ for f in "$DESKTOP_SRC" "$METAINFO_SRC" "$ICON_SRC" "$WRAPPER_SRC"; do
   fi
 done
 
+FLUTTER_VERSION_ARGS=()
+if [[ -n "${RESONCHAT_BUILD_NAME:-}" ]]; then
+  FLUTTER_VERSION_ARGS+=(--build-name "$RESONCHAT_BUILD_NAME")
+fi
+if [[ -n "${RESONCHAT_BUILD_NUMBER:-}" ]]; then
+  FLUTTER_VERSION_ARGS+=(--build-number "$RESONCHAT_BUILD_NUMBER")
+fi
+
 if [ "$SKIP_BUILD" -eq 0 ]; then
   python3 tool/generate_emoji.py
   echo "==> flutter build linux --release (${FLUTTER_ARCH})"
   flutter config --enable-linux-desktop >/dev/null 2>&1 || true
-  flutter build linux --release --target-platform "linux-${FLUTTER_ARCH}"
+  flutter build linux --release --target-platform "linux-${FLUTTER_ARCH}" \
+    ${FLUTTER_VERSION_ARGS[@]+"${FLUTTER_VERSION_ARGS[@]}"}
 fi
 
 if [ ! -x "${BUNDLE}/resonchat" ]; then
@@ -147,7 +162,7 @@ build_deb() {
   local deb_root deb_name shlib_depends depends
   local work="${OUT_DIR}/deb-root"
   deb_root="$work/debian/resonchat"
-  deb_name="resonchat_${VERSION}_${PKG_ARCH}.deb"
+  deb_name="resonchat_${PKG_VERSION}_${PKG_ARCH}.deb"
   echo "==> building ${deb_name}"
   rm -rf "$deb_root"
   mkdir -p "$deb_root/DEBIAN"
@@ -183,7 +198,7 @@ EOF
 
   cat > "$deb_root/DEBIAN/control" <<EOF
 Package: resonchat
-Version: ${VERSION}
+Version: ${PKG_VERSION}
 Section: net
 Priority: optional
 Architecture: ${DEB_ARCH}
@@ -214,23 +229,23 @@ build_rpm() {
 
   local rpm_top spec rpm_name
   rpm_top="${OUT_DIR}/rpmbuild"
-  rpm_name="resonchat-${VERSION}-1.${PKG_ARCH}.rpm"
+  rpm_name="resonchat-${PKG_VERSION}-1.${PKG_ARCH}.rpm"
   echo "==> building ${rpm_name}"
   rm -rf "$rpm_top"
   mkdir -p "$rpm_top"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
 
-  tar -C "$STAGE" -czf "$rpm_top/SOURCES/resonchat-${VERSION}.tar.gz" .
+  tar -C "$STAGE" -czf "$rpm_top/SOURCES/resonchat-${PKG_VERSION}.tar.gz" .
 
   spec="$rpm_top/SPECS/resonchat.spec"
   {
     cat <<EOF
 Name:           ResonChat
-Version:        ${VERSION}
+Version:        ${PKG_VERSION}
 Release:        1%{?dist}
 Summary:        XMPP client with dual-track OMEMO
 License:        AGPL-3.0-or-later
 URL:            https://github.com/resonchat-org/resonchat
-Source0:        resonchat-${VERSION}.tar.gz
+Source0:        resonchat-${PKG_VERSION}.tar.gz
 BuildArch:      ${PKG_ARCH}
 # Scan plugin dependencies too. Exclude bundled Flutter SONAMEs and JNI.
 AutoReq:        yes
@@ -254,7 +269,7 @@ Linked libraries come from rpm AutoReq. Extra Requires are CLI tools
 (PipeWire or PulseAudio tools, FFmpeg, xdg-utils) that ELF scanners miss.
 
 %prep
-%setup -c -n resonchat-${VERSION}
+%setup -c -n resonchat-${PKG_VERSION}
 
 %install
 rm -rf %{buildroot}
@@ -270,7 +285,7 @@ cp -a . %{buildroot}/
 /usr/share/doc/resonchat
 
 %changelog
-* $(LC_ALL=C date -u '+%a %b %d %Y') ResonChat contributors <noreply@resonchat.org> - ${VERSION}-1
+* $(LC_ALL=C date -u '+%a %b %d %Y') ResonChat contributors <noreply@resonchat.org> - ${PKG_VERSION}-1
 - Packaged Flutter Linux release bundle.
 EOF
   } > "$spec"
