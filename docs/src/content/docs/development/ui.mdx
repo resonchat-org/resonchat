@@ -35,6 +35,20 @@ network chooser before registration and hands the new credentials to the
 prefilled sign-in form. Adding an account from Manage Accounts still opens the
 existing login flow directly.
 
+## Blogs (XEP-0277)
+
+The **Blogs** tab is available for XMPP accounts on desktop and mobile. Follow
+mutual contacts from the suggestion strip or the contact profile's **Follow
+blog** switch; following subscribes to the contact's `urn:xmpp:microblog:0`
+PEP node and refreshes the feed. Posts are collapsed to three summary lines;
+tapping a card expands its Markdown body, link, image/file attachment, hashtag
+chips, like/comment/share actions and comments node. Own posts can be edited or
+retracted, and own comments can be retracted. The composer supports title,
+content, an optional link, image or file upload, and shows monocles' notice
+that blog posts are not end-to-end encrypted. Wire parsing/building and
+XEP-0472 payload-less announcements live in `vendor/moxxmpp` (`xep_0277.dart`
+and `PubSubManager`); persistence, policy and UI live in the app.
+
 ## Responsive layout
 
 `ui_core/layout/app_layout.dart` resolves layout before feature views render.

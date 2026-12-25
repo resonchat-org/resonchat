@@ -18,11 +18,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID, formatOffset;
 
 import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/domain/blog/blog_store.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/protocols/xmpp/roster/vcard.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/state/blog_providers.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
@@ -268,6 +271,12 @@ class XmppContactProfilePage extends ConsumerWidget {
                           child: Text(l10n.askAgain),
                         ),
                 ),
+                if (contact?.inRoster == true && !blocked)
+                  _FollowBlogTile(
+                    session: resolved.session,
+                    jid: peer,
+                    connected: connected,
+                  ),
               ],
             ),
           ),
@@ -432,6 +441,69 @@ class _VCardDetails extends StatelessWidget {
             },
           ),
       ],
+    );
+  }
+}
+
+class _FollowBlogTile extends ConsumerStatefulWidget {
+  const _FollowBlogTile({
+    required this.session,
+    required this.jid,
+    required this.connected,
+  });
+
+  final XmppSession session;
+  final String jid;
+  final bool connected;
+
+  @override
+  ConsumerState<_FollowBlogTile> createState() => _FollowBlogTileState();
+}
+
+class _FollowBlogTileState extends ConsumerState<_FollowBlogTile> {
+  bool _busy = false;
+
+  Future<void> _toggle(bool follow) async {
+    if (_busy) return;
+    final l10n = context.l10n;
+    setState(() => _busy = true);
+    final ok = await widget.session.blog.setFollowing(widget.jid, follow);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            follow
+                ? l10n.errorSubscribingToFeed
+                : l10n.errorUnsubscribingFromFeed,
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final accountId = widget.session.account.id;
+    final follows =
+        ref.watch(blogFollowingProvider(accountId)).value ?? const <String>{};
+    final key = normalizeBlogJid(widget.jid);
+    final value = key != null && follows.contains(key);
+    return SwitchListTile(
+      secondary: _busy
+          ? const SizedBox.square(
+              dimension: 22,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.rss_feed_outlined),
+      title: Text(l10n.followBlog),
+      subtitle: Text(l10n.blogFollowSummary),
+      value: value,
+      onChanged: widget.connected && !_busy
+          ? (next) => unawaited(_toggle(next))
+          : null,
     );
   }
 }

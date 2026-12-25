@@ -42,7 +42,7 @@ class DesktopShell extends ConsumerWidget {
     final colors = Theme.of(context).colorScheme;
     final spaces = ref.watch(spaceSessionsProvider).isNotEmpty;
     final tab = ref.watch(homeTabIndexProvider);
-    final selected = tab == 2 && !spaces ? 0 : tab;
+    final selected = tab == 3 && !spaces ? 0 : tab;
     AppNavigator? actions() {
       final nav = navigatorKey.currentState;
       return nav == null ? null : AppNavigator(nav);
@@ -100,9 +100,11 @@ class DesktopShell extends ConsumerWidget {
                     ),
                     const SizedBox(height: 8),
                     destination(1, Icons.people_outline, l.contacts),
+                    const SizedBox(height: 8),
+                    destination(2, Icons.rss_feed_outlined, l.blogs),
                     if (spaces) ...[
                       const SizedBox(height: 8),
-                      destination(2, Icons.hub_outlined, l.matrixSpaces),
+                      destination(3, Icons.hub_outlined, l.matrixSpaces),
                     ],
                   ],
                 ),
@@ -137,8 +139,9 @@ class DesktopShell extends ConsumerWidget {
             : {
                 shortcut(LogicalKeyboardKey.digit1): () => select(0),
                 shortcut(LogicalKeyboardKey.digit2): () => select(1),
+                shortcut(LogicalKeyboardKey.digit3): () => select(2),
                 if (spaces)
-                  shortcut(LogicalKeyboardKey.digit3): () => select(2),
+                  shortcut(LogicalKeyboardKey.digit4): () => select(3),
                 shortcut(LogicalKeyboardKey.keyK): () =>
                     actions()?.openSearch(),
                 shortcut(LogicalKeyboardKey.comma): () =>

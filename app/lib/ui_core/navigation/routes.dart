@@ -10,6 +10,7 @@ import 'package:resonchat/ui_core/layout/mobile_shell.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_features/accounts/manage_accounts_page.dart';
+import 'package:resonchat/ui_features/blog/blogs_page.dart';
 import 'package:resonchat/ui_features/chat/chat_page.dart';
 import 'package:resonchat/ui_features/chats/chats_page.dart';
 import 'package:resonchat/ui_features/contacts/contacts_page.dart';
@@ -44,6 +45,12 @@ Route<dynamic>? buildAppRoute(RouteSettings settings) {
         settings: settings,
         fadeThrough: true,
         builder: (_) => const ContactsPage(),
+      );
+    case '/blogs':
+      return AppPageRoute<void>(
+        settings: settings,
+        fadeThrough: true,
+        builder: (_) => const BlogsPage(),
       );
     case '/me':
       return AppPageRoute<void>(

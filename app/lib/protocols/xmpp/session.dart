@@ -19,6 +19,7 @@ import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/protocols/protocol.dart';
+import 'package:resonchat/protocols/xmpp/blog.dart';
 import 'package:resonchat/protocols/xmpp/calls.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_pack_service.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
@@ -63,6 +64,7 @@ class XmppSession implements AccountSession {
        roster = XmppRosterStore(db) {
     // A bounce can arrive long after the conversation page has closed.
     calls = XmppCalls(this);
+    blog = XmppBlog(this);
     subs.add(xmpp.deliveryFailures.listen(_recordFailure));
   }
 
@@ -106,6 +108,9 @@ class XmppSession implements AccountSession {
 
   /// XEP-0449 packs and verified sticker source cache for this account.
   late final StickerPackService stickerPacks = StickerPackService(db, xmpp);
+
+  /// XEP-0277 microblog feed, publishing and comments for this account.
+  late final XmppBlog blog;
 
   @override
   Future<void> setSharing(StatusSharing setting, bool enabled) async {
@@ -176,6 +181,7 @@ class XmppSession implements AccountSession {
   Future<void> dispose() async {
     outbox.close();
     await calls.dispose();
+    await blog.dispose();
     owner._detach(this);
     for (final sub in subs) {
       await sub.cancel();

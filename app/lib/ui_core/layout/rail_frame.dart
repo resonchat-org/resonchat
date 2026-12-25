@@ -146,6 +146,11 @@ class _WorkspaceRail extends ConsumerWidget {
           label: Text(l10n.contacts),
         ),
         NavigationRailDestination(
+          icon: const Icon(Icons.rss_feed_outlined),
+          selectedIcon: const Icon(Icons.rss_feed),
+          label: Text(l10n.blogs),
+        ),
+        NavigationRailDestination(
           icon: const Icon(Icons.person_outline),
           selectedIcon: const Icon(Icons.person),
           label: Text(l10n.tabMe),

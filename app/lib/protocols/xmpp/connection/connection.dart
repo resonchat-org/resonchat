@@ -2066,6 +2066,25 @@ class XmppService {
   /// fetches its device list and bundles through it.
   PubSubManager? get pubsub => _pubsub;
 
+  /// PubSub notifications carrying a payload, including microblogs and
+  /// comments. Other managers also receive these through the regular Event
+  /// pipeline; this broadcast stream is for the XEP-0277 service.
+  Stream<PubSubNotificationEvent> get pubsubNotifications =>
+      _pubsubNotifications.stream;
+  final _pubsubNotifications =
+      StreamController<PubSubNotificationEvent>.broadcast();
+
+  /// Payload-less PubSub announcements (XEP-0472 / Movim feeds): fetch the
+  /// announced item id to obtain its entry.
+  Stream<PubSubAnnouncementEvent> get pubsubAnnouncements =>
+      _pubsubAnnouncements.stream;
+  final _pubsubAnnouncements =
+      StreamController<PubSubAnnouncementEvent>.broadcast();
+
+  /// PubSub retraction notifications (posts, comments and likes).
+  Stream<PubSubRetractEvent> get pubsubRetracts => _pubsubRetracts.stream;
+  final _pubsubRetracts = StreamController<PubSubRetractEvent>.broadcast();
+
   /// The underlying connection, for callers that need a manager this class
   /// does not wrap (roster edits, presence, diagnostics).
   XmppConnection? get connection => _connection;
@@ -2499,6 +2518,10 @@ class XmppService {
       '$omemoDefactoDevicesNode+notify',
       for (final node in omemoSpecDevicesNodes) '$node+notify',
       '${pqo.omemo2DevicesNode}+notify',
+      microblogNode,
+      '$microblogNode+notify',
+      pubsubSocialFeedNamespace,
+      '$pubsubSocialFeedNamespace+notify',
     ]);
 
     final eventEpoch = _connectionEpoch;
@@ -4442,6 +4465,11 @@ class XmppService {
       if (!_bookmarksChanges.isClosed) _bookmarksChanges.add(null);
     } else if (event is PubSubNotificationEvent) {
       _onPepNotification(event);
+      if (!_pubsubNotifications.isClosed) _pubsubNotifications.add(event);
+    } else if (event is PubSubAnnouncementEvent) {
+      if (!_pubsubAnnouncements.isClosed) _pubsubAnnouncements.add(event);
+    } else if (event is PubSubRetractEvent) {
+      if (!_pubsubRetracts.isClosed) _pubsubRetracts.add(event);
     } else if (event is PresenceReceivedEvent) {
       // MUC occupant presence is consumed by MUCManager (higher priority).
       // What reaches here is roster / 1:1 availability (RFC 6121 §4).

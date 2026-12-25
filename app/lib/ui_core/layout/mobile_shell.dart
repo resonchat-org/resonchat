@@ -31,7 +31,8 @@ class MobileShell extends StatelessWidget {
       '/chats' => 0,
       '/chat' when expanded => 0,
       '/contacts' => 1,
-      '/me' => 2,
+      '/blogs' => 2,
+      '/me' => 3,
       _ => null,
     };
     if (tab == null) return child;
@@ -43,7 +44,11 @@ class MobileShell extends StatelessWidget {
         nav.maybePop();
         return;
       }
-      final name = index == 1 ? '/contacts' : '/me';
+      final name = switch (index) {
+        1 => '/contacts',
+        2 => '/blogs',
+        _ => '/me',
+      };
       if (tab == 0) {
         nav.pushNamed(name);
       } else {

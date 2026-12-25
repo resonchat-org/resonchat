@@ -55,6 +55,7 @@ class XmppContacts implements ContactService {
               account: session.account,
               userId: row.jid,
               name: row.name,
+              mutual: row.subscription == 'both',
               ref: ChatRef(
                 accountId: session.account.id,
                 conversationId: row.jid,

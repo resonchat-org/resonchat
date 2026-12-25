@@ -95,6 +95,7 @@ void main() {
               detail: Scaffold(body: TextField(key: ValueKey('draft'))),
             ),
             '/contacts': (_) => const Scaffold(body: Text('contact page')),
+            '/blogs': (_) => const Scaffold(body: Text('blogs page')),
             '/me': (_) => const Scaffold(body: Text('accounts page')),
           },
           onGenerateRoute: (route) => route.name == '/settings'
@@ -495,6 +496,9 @@ void main() {
     tester,
   ) async {
     await mount(tester);
+    await tester.tap(find.byIcon(Icons.rss_feed));
+    await tester.pumpAndSettle();
+    expect(find.text('blogs page'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.people));
     await tester.pumpAndSettle();
     expect(find.text('contact page'), findsOneWidget);

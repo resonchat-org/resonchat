@@ -58,8 +58,9 @@ class _FakePubSub extends Fake implements PubSubManager {
   Future<Result<PubSubError, bool>> retract(
     JID host,
     String node,
-    String itemId,
-  ) async {
+    String itemId, {
+    bool notify = false,
+  }) async {
     retracted.add('${host.toBare()}|$node|$itemId');
     return const Result<PubSubError, bool>(true);
   }

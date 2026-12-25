@@ -10,11 +10,16 @@ class AccountContact {
     required this.userId,
     required this.name,
     required this.ref,
+    this.mutual = false,
   });
   final Account account;
   final String userId;
   final String name;
   final ChatRef ref;
+
+  /// Both sides have a roster subscription (RFC 6121 `subscription='both'`).
+  /// Blog follow suggestions are limited to these contacts.
+  final bool mutual;
   String get displayName => name.trim().isEmpty ? userId : name.trim();
 }
 

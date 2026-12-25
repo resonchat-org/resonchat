@@ -12,6 +12,7 @@ import 'package:resonchat/ui_core/layout/mobile_shell.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/external_input.dart';
+import 'package:resonchat/ui_features/blog/blogs_page.dart';
 import 'package:resonchat/ui_features/chat/chat_page.dart';
 import 'package:resonchat/ui_features/chats/chats_page.dart';
 import 'package:resonchat/ui_features/contacts/contacts_page.dart';
@@ -51,7 +52,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final chat = ref.watch(selectedChatArgsProvider);
     final tab = ref.watch(homeTabIndexProvider);
     final sessions = ref.watch(spaceSessionsProvider);
-    final index = tab == 2 && sessions.isEmpty ? 0 : tab;
+    final index = tab == 3 && sessions.isEmpty ? 0 : tab;
     Widget workspace(int position, Widget content) => TickerMode(
       enabled: index == position,
       child: ExcludeFocus(excluding: index != position, child: content),
@@ -71,7 +72,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           ),
         ),
         workspace(1, const ContactsPage()),
-        if (sessions.isNotEmpty && index == 2)
+        workspace(2, const BlogsPage()),
+        if (sessions.isNotEmpty && index == 3)
           if (sessions.length == 1)
             MatrixSpacesPage(
               sessions.single,

@@ -66,6 +66,10 @@ class CompactHome extends ConsumerWidget {
                         label: l10n.contacts,
                       ),
                       NavigationDockDestination(
+                        icon: Icons.rss_feed,
+                        label: l10n.blogs,
+                      ),
+                      NavigationDockDestination(
                         icon: Icons.person,
                         label: l10n.tabMe,
                       ),
