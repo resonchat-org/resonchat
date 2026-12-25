@@ -8,7 +8,6 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
-import 'package:animations/animations.dart';
 import 'package:cross_file/cross_file.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
@@ -46,6 +45,7 @@ import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_core/windows/context_menu.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/chat/appearance.dart';
@@ -65,6 +65,7 @@ import 'package:resonchat/ui_features/chat/conference_mention.dart';
 import 'package:resonchat/ui_features/chat/conversation_profile.dart';
 import 'package:resonchat/ui_features/chat/desktop_chat.dart';
 import 'package:resonchat/ui_features/chat/forward_target_sheet.dart';
+import 'package:resonchat/ui_features/chat/glass_panel.dart';
 import 'package:resonchat/ui_features/chat/matrix/event_context.dart';
 import 'package:resonchat/ui_features/chat/matrix/message_actions.dart';
 import 'package:resonchat/ui_features/chat/matrix/polls_page.dart';
@@ -2791,7 +2792,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
         ? desktopChatToolbarHeight(context)
         : AppDimens.twoLineHeight(context, 60);
     Widget mobileHeader() {
-      final capsule = scheme.surfaceContainerLow;
+      final dark = theme.brightness == Brightness.dark;
+      final glassFill = scheme.surfaceContainerHigh.withValues(
+        alpha: dark ? 0.85 : 0.85,
+      );
       final entries = <({IconData icon, String label, VoidCallback run})>[
         if (callEntry != null)
           (
@@ -2846,10 +2850,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
         leading: Padding(
           padding: const EdgeInsetsDirectional.only(start: 10),
           child: Center(
-            child: Material(
-              color: capsule,
-              shape: const CircleBorder(),
-              clipBehavior: Clip.antiAlias,
+            child: GlassPanel(
+              radius: 21,
+              fill: glassFill,
               child: IconButton(
                 style: IconButton.styleFrom(
                   minimumSize: const Size(42, 42),
@@ -2865,23 +2868,22 @@ class _ChatPageState extends ConsumerState<ChatPage>
           ),
         ),
         titleSpacing: 4,
-        title: Material(
-          color: capsule,
-          shape: const StadiumBorder(),
-          clipBehavior: Clip.antiAlias,
+        title: GlassPanel(
+          radius: 23,
+          fill: glassFill,
           child: InkWell(
             onTap: () => unawaited(_openChatProfile()),
             child: SizedBox(
               height: 46,
               child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(6, 0, 10, 0),
+                padding: const EdgeInsetsDirectional.fromSTEB(8, 0, 12, 0),
                 child: Row(
                   children: [
                     ContactAvatar(
                       jid: _peerJid,
                       chatKey: widget.chatJid,
                       title: title,
-                      radius: 16,
+                      radius: 20,
                       hero: true,
                       showPresence: !ui.isGroup,
                       presence: presence?.show,
@@ -2896,8 +2898,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
                             title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w600,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              fontSize: 17.5,
+                              fontWeight: FontWeight.w700,
+                              height: 1.12,
                               color: scheme.onSurface,
                             ),
                           ),
@@ -2905,8 +2909,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
                             subtitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontSize: 13.5,
                               fontWeight: FontWeight.w400,
+                              height: 1.15,
                               color: scheme.onSurfaceVariant,
                               fontStyle: peerTyping != TypingState.inactive
                                   ? FontStyle.italic
@@ -2926,23 +2932,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
           Padding(
             padding: const EdgeInsetsDirectional.only(end: 8),
             child: Center(
-              child: MenuAnchor(
-                style: const MenuStyle(
-                  alignment: AlignmentDirectional.bottomEnd,
-                ),
-                alignmentOffset: const Offset(-4, 6),
-                menuChildren: [
-                  for (final entry in entries)
-                    MenuItemButton(
-                      leadingIcon: Icon(entry.icon, size: 20),
-                      onPressed: entry.run,
-                      child: Text(entry.label),
-                    ),
-                ],
-                builder: (context, controller, _) => Material(
-                  color: capsule,
-                  shape: const CircleBorder(),
-                  clipBehavior: Clip.antiAlias,
+              child: Builder(
+                builder: (anchorContext) => GlassPanel(
+                  radius: 21,
+                  fill: glassFill,
                   child: IconButton(
                     style: IconButton.styleFrom(
                       minimumSize: const Size(42, 42),
@@ -2952,9 +2945,37 @@ class _ChatPageState extends ConsumerState<ChatPage>
                     ),
                     icon: const Icon(Icons.more_vert, size: 22),
                     tooltip: MaterialLocalizations.of(context).showMenuTooltip,
-                    onPressed: () => controller.isOpen
-                        ? controller.close()
-                        : controller.open(),
+                    onPressed: () {
+                      final trigger =
+                          anchorContext.findRenderObject() as RenderBox?;
+                      final overlay =
+                          Overlay.of(context).context.findRenderObject()
+                              as RenderBox?;
+                      if (trigger == null || overlay == null) return;
+                      final anchor = Rect.fromPoints(
+                        trigger.localToGlobal(Offset.zero, ancestor: overlay),
+                        trigger.localToGlobal(
+                          trigger.size.bottomRight(Offset.zero),
+                          ancestor: overlay,
+                        ),
+                      );
+                      unawaited(() async {
+                        final picked = await showAppContextMenu<VoidCallback>(
+                          context,
+                          anchor: anchor,
+                          semanticLabel: l10n.details,
+                          entries: [
+                            for (final entry in entries)
+                              AppMenuEntry<VoidCallback>(
+                                value: entry.run,
+                                label: entry.label,
+                                icon: entry.icon,
+                              ),
+                          ],
+                        );
+                        picked?.call();
+                      }());
+                    },
                   ),
                 ),
               ),
@@ -3141,6 +3162,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       child: Stack(
         children: [
           Scaffold(
+            extendBodyBehindAppBar: !desktop,
             appBar: PreferredSize(
               preferredSize: Size.fromHeight(toolbarHeight),
               child: LayoutBuilder(
@@ -3168,6 +3190,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
                     child: const SizedBox.expand(),
                   ),
                   Positioned.fill(
+                    top: !desktop
+                        ? toolbarHeight + MediaQuery.paddingOf(context).top
+                        : 0,
                     child: Column(
                       children: [
                         OutboxBanner(
@@ -3340,31 +3365,12 @@ class _ChatPageState extends ConsumerState<ChatPage>
                               Positioned(
                                 right: 16,
                                 bottom: 12,
-                                child: PageTransitionSwitcher(
-                                  duration: motionDuration(
-                                    context,
-                                    kMotionFast,
-                                  ),
-                                  layoutBuilder: pageTransitionLayout(
-                                    alignment: Alignment.center,
-                                  ),
-                                  transitionBuilder:
-                                      (child, primary, secondary) =>
-                                          FadeThroughTransition(
-                                            animation: primary,
-                                            secondaryAnimation: secondary,
-                                            fillColor: Colors.transparent,
-                                            child: child,
-                                          ),
-                                  child: !_selectionMode && !_atBottom
-                                      ? _scrollButton(
-                                          tg,
-                                          chatRow?.unreadCount ?? 0,
-                                        )
-                                      : const SizedBox.shrink(
-                                          key: ValueKey('scroll-button-hidden'),
-                                        ),
-                                ),
+                                child: !_selectionMode && !_atBottom
+                                    ? _scrollButton(
+                                        tg,
+                                        chatRow?.unreadCount ?? 0,
+                                      )
+                                    : const SizedBox.shrink(),
                               ),
                             ],
                           ),
@@ -3468,62 +3474,49 @@ class _ChatPageState extends ConsumerState<ChatPage>
                           duration: motionDuration(context, kMotionBase),
                           curve: kMotionBaseCurve,
                           alignment: Alignment.bottomCenter,
-                          child: PageTransitionSwitcher(
-                            duration: motionDuration(context, kMotionBase),
-                            layoutBuilder: pageTransitionLayout(
-                              alignment: Alignment.bottomCenter,
-                            ),
-                            transitionBuilder: (child, primary, secondary) =>
-                                FadeThroughTransition(
-                                  animation: primary,
-                                  secondaryAnimation: secondary,
-                                  fillColor: Colors.transparent,
-                                  child: child,
+                          child: _selectionMode
+                              ? const SizedBox.shrink(
+                                  key: ValueKey('selection-composer'),
+                                )
+                              : _editingId != null
+                              ? EditComposer(
+                                  key: const ValueKey('edit-composer'),
+                                  desktop: desktop,
+                                  initialText: _editingBody,
+                                  onSubmit: _submitCorrection,
+                                  onCancel: () => setState(() {
+                                    _editingId = null;
+                                    _editingBody = '';
+                                  }),
+                                )
+                              : ChatInputBar(
+                                  key: const ValueKey('message-composer'),
+                                  desktop: desktop,
+                                  availableHeight:
+                                      visibleHeight -
+                                      (_stickersOpen ? stickerHeight : 0),
+                                  controller: _input,
+                                  focusNode: _focus,
+                                  onChanged: _vm.onInputChanged,
+                                  onSend: _send,
+                                  onSchedule:
+                                      _replyingTo == null &&
+                                          ui.mucPmNick == null &&
+                                          !(_threadsEnabled &&
+                                              _currentThreadId.isNotEmpty)
+                                      ? _schedule
+                                      : null,
+                                  onAttach: (anchor) =>
+                                      unawaited(_showAttachMenu(anchor)),
+                                  onVoice: _sendVoice,
+                                  onPaste: () => _paste(textFallback: true),
+                                  onStickers: _toggleStickers,
+                                  stickersOpen: _stickersOpen,
+                                  attachEnabled: attachEnabled,
+                                  onEditLast: _editLastMessage,
+                                  onReplyCycle: _cycleReply,
+                                  onEscape: _onComposerEscape,
                                 ),
-                            child: _selectionMode
-                                ? const SizedBox.shrink(
-                                    key: ValueKey('selection-composer'),
-                                  )
-                                : _editingId != null
-                                ? EditComposer(
-                                    key: const ValueKey('edit-composer'),
-                                    desktop: desktop,
-                                    initialText: _editingBody,
-                                    onSubmit: _submitCorrection,
-                                    onCancel: () => setState(() {
-                                      _editingId = null;
-                                      _editingBody = '';
-                                    }),
-                                  )
-                                : ChatInputBar(
-                                    key: const ValueKey('message-composer'),
-                                    desktop: desktop,
-                                    availableHeight:
-                                        visibleHeight -
-                                        (_stickersOpen ? stickerHeight : 0),
-                                    controller: _input,
-                                    focusNode: _focus,
-                                    onChanged: _vm.onInputChanged,
-                                    onSend: _send,
-                                    onSchedule:
-                                        _replyingTo == null &&
-                                            ui.mucPmNick == null &&
-                                            !(_threadsEnabled &&
-                                                _currentThreadId.isNotEmpty)
-                                        ? _schedule
-                                        : null,
-                                    onAttach: (anchor) =>
-                                        unawaited(_showAttachMenu(anchor)),
-                                    onVoice: _sendVoice,
-                                    onPaste: () => _paste(textFallback: true),
-                                    onStickers: _toggleStickers,
-                                    stickersOpen: _stickersOpen,
-                                    attachEnabled: attachEnabled,
-                                    onEditLast: _editLastMessage,
-                                    onReplyCycle: _cycleReply,
-                                    onEscape: _onComposerEscape,
-                                  ),
-                          ),
                         ),
                         MotionCollapse(
                           visible:

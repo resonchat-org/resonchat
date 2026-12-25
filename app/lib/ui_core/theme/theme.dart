@@ -586,9 +586,9 @@ class AppThemeTokens {
         builders: <TargetPlatform, PageTransitionsBuilder>{
           TargetPlatform.android: AppPageTransitionsBuilder(),
           TargetPlatform.iOS: AppPageTransitionsBuilder(),
-          TargetPlatform.linux: AppPageTransitionsBuilder(),
-          TargetPlatform.macOS: AppPageTransitionsBuilder(),
-          TargetPlatform.windows: AppPageTransitionsBuilder(),
+          TargetPlatform.linux: InstantPageTransitionsBuilder(),
+          TargetPlatform.macOS: InstantPageTransitionsBuilder(),
+          TargetPlatform.windows: InstantPageTransitionsBuilder(),
           TargetPlatform.fuchsia: AppPageTransitionsBuilder(),
         },
       ),

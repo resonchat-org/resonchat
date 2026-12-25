@@ -14,7 +14,6 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
-import 'package:animations/animations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,6 +24,7 @@ import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 import 'package:resonchat/ui_core/windows/context_menu.dart';
+import 'package:resonchat/ui_core/windows/glass_surface.dart';
 import 'package:resonchat/ui_features/chat/chat_preferences.dart';
 import 'package:resonchat/ui_features/chat/emoji_picker_panel.dart';
 import 'package:resonchat/ui_features/chat/reaction_recents.dart';
@@ -300,6 +300,11 @@ enum MessageAction {
   addStickerPack,
 }
 
+double _easeOutCirc(double t) {
+  final x = t.clamp(0.0, 1.0);
+  return math.sqrt(1 - (x - 1) * (x - 1));
+}
+
 /// One row in the menu.
 class _MenuItem {
   const _MenuItem({
@@ -327,10 +332,10 @@ void dismissActiveMessageMenu() {
 
 /// Shows the menu beside [anchor] and returns what the user picked, or null.
 ///
-/// [anchor] is the bubble in global coordinates. Taps outside the bubble and
-/// the menu dismiss it; taps on the bubble pass through so a text selection
-/// can be adjusted. At most one menu is open; [dismissActiveMessageMenu]
-/// closes it from the caller's side.
+/// [anchor] is the bubble in global coordinates. Any press outside the menu
+/// dismisses it, matching Nagram/Telegram Desktop; back and Escape also close
+/// it. At most one menu is open; [dismissActiveMessageMenu] closes it from the
+/// caller's side.
 Future<MessageMenuResult?> showMessageMenu(
   BuildContext context, {
   required MessageActions actions,
@@ -351,6 +356,7 @@ Future<MessageMenuResult?> showMessageMenu(
           overlayBox.globalToLocal(anchor.bottomRight),
         );
   final completer = Completer<MessageMenuResult?>();
+  final menuKey = GlobalKey<_AnchoredMessageMenuState>();
   late final OverlayEntry entry;
   late final LocalHistoryEntry history;
   late final VoidCallback dismissThis;
@@ -365,11 +371,19 @@ Future<MessageMenuResult?> showMessageMenu(
     entry.dispose();
   }
 
-  dismissThis = () => finish(null);
+  dismissThis = () {
+    final state = menuKey.currentState;
+    if (state != null && state.mounted) {
+      state._pick(null);
+    } else {
+      finish(null);
+    }
+  };
   _dismissActiveMessageMenu = dismissThis;
 
   entry = OverlayEntry(
     builder: (context) => _AnchoredMessageMenu(
+      key: menuKey,
       anchor: localAnchor,
       actions: actions,
       quickReactions: quickReactions,
@@ -401,6 +415,7 @@ Future<MessageMenuResult?> showMessageMenu(
 /// not force the reader to choose between emoji and commands.
 class _AnchoredMessageMenu extends StatefulWidget {
   const _AnchoredMessageMenu({
+    super.key,
     required this.anchor,
     required this.actions,
     required this.quickReactions,
@@ -422,8 +437,10 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     vsync: this,
     duration: menuRevealDuration,
   );
+  final _focusNode = FocusNode(debugLabel: 'message-menu');
   bool _moreReactions = false;
   bool _closing = false;
+  int _selected = -1;
 
   List<String> get _quick =>
       widget.quickReactions.take(kQuickReactionSlots).toList(growable: false);
@@ -431,13 +448,29 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
   bool _entranceStarted = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focusNode.requestFocus();
+    });
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_entranceStarted) return;
     _entranceStarted = true;
-    final duration = motionDuration(context, menuRevealDuration);
-    _entrance.duration = duration;
-    if (duration == Duration.zero) {
+    final desktop = AppLayout.of(context) == AppLayout.desktop;
+    final count = _actionEntries(context.l10n).length;
+    final enter = desktop
+        ? const Duration(milliseconds: 150)
+        : Duration(milliseconds: 150 + 16 * count);
+    final exit = desktop
+        ? const Duration(milliseconds: 150)
+        : const Duration(milliseconds: 220);
+    _entrance.duration = motionDuration(context, enter);
+    _entrance.reverseDuration = motionDuration(context, exit);
+    if (_entrance.duration == Duration.zero) {
       _entrance.value = 1;
     } else {
       _entrance.forward();
@@ -446,6 +479,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
 
   @override
   void dispose() {
+    _focusNode.dispose();
     _entrance.dispose();
     super.dispose();
   }
@@ -733,83 +767,110 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     final metrics = AppMenuMetrics.of(context);
     final slot = metrics.reactionSlot;
     final circle = slot - 2;
-    return Material(
-      elevation: 6,
-      color: Colors.transparent,
-      clipBehavior: Clip.antiAlias,
-      shape: StadiumBorder(
-        side: metrics.desktop
-            ? BorderSide.none
-            : BorderSide(
-                color: scheme.surfaceBright.withValues(
-                  alpha: dark ? 0.16 : 0.42,
-                ),
-                width: 0.7,
-              ),
-      ),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: ColoredBox(
-          color: scheme.surfaceContainerHigh.withValues(
-            alpha: dark ? 0.85 : 0.825,
+    final pillHeight = metrics.reactionHeight;
+    final totalHeight = metrics.desktop ? pillHeight : pillHeight + 14;
+    final fill = scheme.surfaceContainerHigh.withValues(
+      alpha: dark ? 0.85 : 0.825,
+    );
+    Path shape(Size size) => metrics.desktop
+        ? (Path()..addRRect(
+            RRect.fromRectAndRadius(
+              Offset.zero & size,
+              Radius.circular(size.height / 2),
+            ),
+          ))
+        : reactionGlassPath(size, pillHeight);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        boxShadow: [
+          BoxShadow(
+            color: dark
+                ? Colors.transparent
+                : Colors.black.withValues(alpha: 0x38 / 255),
+            blurRadius: 6,
           ),
-          child: SizedBox(
-            height: metrics.reactionHeight,
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: metrics.reactionPadding,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final (index, emoji) in _quick.indexed) ...[
-                    if (index > 0) const SizedBox(width: 2),
-                    SizedBox(
-                      width: slot,
-                      height: metrics.reactionHeight,
-                      child: Center(
-                        child: SizedBox.square(
-                          dimension: circle.toDouble(),
-                          child: _emojiTap(emoji, fromMore: false),
-                        ),
+        ],
+      ),
+      child: ClipPath(
+        clipper: GlassPathClipper(shape),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: kGlassBlurSigma,
+            sigmaY: kGlassBlurSigma,
+          ),
+          child: CustomPaint(
+            foregroundPainter: metrics.desktop
+                ? null
+                : nagramMenuRim(pillHeight / 2, pathBuilder: shape),
+            child: ColoredBox(
+              color: fill,
+              child: SizedBox(
+                height: totalHeight,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: SizedBox(
+                    height: pillHeight,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: metrics.reactionPadding,
                       ),
-                    ),
-                  ],
-                  if (_quick.isNotEmpty) const SizedBox(width: 2),
-                  SizedBox(
-                    width: slot,
-                    height: metrics.reactionHeight,
-                    child: Center(
-                      child: SizedBox.square(
-                        dimension: circle.toDouble(),
-                        child: Tooltip(
-                          message: l10n.react,
-                          child: Material(
-                            color: Colors.transparent,
-                            shape: const CircleBorder(),
-                            clipBehavior: Clip.antiAlias,
-                            child: InkWell(
-                              customBorder: const CircleBorder(),
-                              hoverColor: scheme.onSurface.withValues(
-                                alpha: 0.10,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final (index, emoji) in _quick.indexed) ...[
+                            if (index > 0) const SizedBox(width: 2),
+                            SizedBox(
+                              width: slot,
+                              height: pillHeight,
+                              child: Center(
+                                child: SizedBox.square(
+                                  dimension: circle,
+                                  child: _emojiTap(emoji, fromMore: false),
+                                ),
                               ),
-                              splashColor: scheme.onSurface.withValues(
-                                alpha: 0.12,
-                              ),
-                              onTap: () =>
-                                  setState(() => _moreReactions = true),
-                              child: Icon(
-                                Icons.keyboard_arrow_down,
-                                size: metrics.desktop ? 20 : 24,
-                                color: scheme.onSurfaceVariant,
+                            ),
+                          ],
+                          if (_quick.isNotEmpty) const SizedBox(width: 2),
+                          SizedBox(
+                            width: slot,
+                            height: pillHeight,
+                            child: Center(
+                              child: SizedBox.square(
+                                dimension: circle,
+                                child: Tooltip(
+                                  message: l10n.react,
+                                  child: Material(
+                                    color: Colors.transparent,
+                                    shape: const CircleBorder(),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: InkWell(
+                                      customBorder: const CircleBorder(),
+                                      hoverColor: scheme.onSurface.withValues(
+                                        alpha: 0.10,
+                                      ),
+                                      splashColor: scheme.onSurface.withValues(
+                                        alpha: 0.12,
+                                      ),
+                                      onTap: () => setState(() {
+                                        _moreReactions = true;
+                                        _selected = -1;
+                                      }),
+                                      child: Icon(
+                                        Icons.keyboard_arrow_down,
+                                        size: metrics.desktop ? 20 : 24,
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -844,13 +905,11 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     );
   }
 
-  Widget _actionCard(BuildContext context) {
-    final l = context.l10n;
+  List<AppMenuEntry<MessageMenuResult>> _actionEntries(AppLocalizations l10n) {
     final entries = <AppMenuEntry<MessageMenuResult>>[];
-    final groups = _itemGroups(l);
-    for (var g = 0; g < groups.length; g++) {
-      for (var i = 0; i < groups[g].length; i++) {
-        final item = groups[g][i];
+    final groups = _itemGroups(l10n);
+    for (final group in groups) {
+      for (final item in group) {
         entries.add(
           AppMenuEntry<MessageMenuResult>(
             value: MessageMenuAction(item.action),
@@ -862,23 +921,80 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
         );
       }
     }
+    return entries;
+  }
+
+  Widget _actionCard(BuildContext context) {
+    final entries = _actionEntries(context.l10n);
+    final metrics = AppMenuMetrics.of(context);
     return SingleChildScrollView(
       primary: false,
       child: AppMenuList<MessageMenuResult>(
         entries: entries,
+        selectedIndex: _selected >= 0 && _selected < entries.length
+            ? _selected
+            : null,
+        reveal: metrics.desktop ? null : _entrance,
         onSelected: (result) => _pick(result),
       ),
     );
   }
 
-  Widget _menuSurface(BuildContext context) {
+  void _moveSelection(int delta, int count) {
+    if (count <= 0) return;
+    setState(() {
+      if (_selected < 0 || _selected >= count) {
+        _selected = delta > 0 ? 0 : count - 1;
+      } else {
+        _selected = (_selected + delta) % count;
+        if (_selected < 0) _selected += count;
+      }
+    });
+  }
+
+  Widget _menuSurface(BuildContext context, double actionWidth) {
     final l = context.l10n;
-    final duration = motionDuration(context, kMotionBase);
     final metrics = AppMenuMetrics.of(context);
-    final actionWidth = metrics.widthFor(
-      context,
-      _itemGroups(l).expand((group) => group).map((item) => item.label),
+    final duration = motionDuration(context, kMotionBase);
+    Widget actionCard = AppMenuCard(
+      key: const ValueKey('message-actions'),
+      width: actionWidth,
+      child: _actionCard(context),
     );
+    if (!metrics.desktop) {
+      actionCard = AnimatedBuilder(
+        animation: _entrance,
+        child: actionCard,
+        builder: (context, child) {
+          if (_entrance.status == AnimationStatus.reverse) return child!;
+          final curve = Curves.easeInOut.transform(_entrance.value);
+          return Opacity(
+            opacity: curve,
+            child: Transform.scale(
+              scaleY: curve,
+              alignment: Alignment.topRight,
+              child: child,
+            ),
+          );
+        },
+      );
+    }
+    Widget reactionBar = _reactionBar(context, l);
+    if (!metrics.desktop) {
+      reactionBar = AnimatedBuilder(
+        animation: _entrance,
+        child: reactionBar,
+        builder: (context, child) {
+          if (_entrance.status == AnimationStatus.reverse) return child!;
+          final scale = Curves.easeOutBack.transform(_entrance.value);
+          return Transform.scale(
+            scale: scale,
+            alignment: const Alignment(0.8, 0.5),
+            child: child,
+          );
+        },
+      );
+    }
     final content = _moreReactions
         ? KeyedSubtree(
             key: const ValueKey('picker-mode'),
@@ -895,35 +1011,55 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
               children: [
                 if (widget.actions.canReact)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 2),
-                    child: _reactionBar(context, l),
+                    padding: EdgeInsets.only(bottom: metrics.desktop ? 2 : 0),
+                    child: reactionBar,
                   ),
-                Flexible(
-                  fit: FlexFit.loose,
-                  child: AppMenuCard(
-                    key: const ValueKey('message-actions'),
-                    width: actionWidth,
-                    child: _actionCard(context),
-                  ),
-                ),
+                Flexible(fit: FlexFit.loose, child: actionCard),
               ],
             ),
           );
-    return AnimatedSize(
+    final animated = AnimatedSize(
       duration: duration,
       curve: kMotionBaseCurve,
       alignment: Alignment.topLeft,
-      child: PageTransitionSwitcher(
-        duration: duration,
-        layoutBuilder: pageTransitionLayout(alignment: Alignment.topLeft),
-        transitionBuilder: (child, primary, secondary) => FadeThroughTransition(
-          animation: primary,
-          secondaryAnimation: secondary,
-          fillColor: Colors.transparent,
-          child: child,
-        ),
-        child: content,
-      ),
+      child: content,
+    );
+    final screen = MediaQuery.sizeOf(context);
+    final sideRight = widget.anchor.center.dx > screen.width / 2;
+    final sideBottom = widget.anchor.center.dy > screen.height / 2;
+    return AnimatedBuilder(
+      animation: _entrance,
+      child: animated,
+      builder: (context, child) {
+        final t = _entrance.value.clamp(0.0, 1.0);
+        if (metrics.desktop) {
+          if (_entrance.status == AnimationStatus.reverse) {
+            return Opacity(opacity: t, child: child);
+          }
+          final alpha = _easeOutCirc((t / 0.3).clamp(0.0, 1.0));
+          final widthProgress = _easeOutCirc((t / 0.6).clamp(0.0, 1.0));
+          final heightProgress = _easeOutCirc((t / 0.9).clamp(0.0, 1.0));
+          return Opacity(
+            opacity: alpha,
+            child: Transform.scale(
+              scaleX: 0.5 + 0.5 * widthProgress,
+              scaleY: 0.3 + 0.7 * heightProgress,
+              alignment: Alignment(sideRight ? 1 : -1, sideBottom ? 1 : -1),
+              child: child,
+            ),
+          );
+        }
+        if (_entrance.status == AnimationStatus.reverse) {
+          return Opacity(
+            opacity: t,
+            child: Transform.translate(
+              offset: Offset(0, -5 * (1 - t)),
+              child: child,
+            ),
+          );
+        }
+        return child!;
+      },
     );
   }
 
@@ -932,63 +1068,104 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     final desktop = AppLayout.of(context) == AppLayout.desktop;
     final scheme = Theme.of(context).colorScheme;
     final metrics = AppMenuMetrics.of(context);
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        if (!desktop)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: ColoredBox(color: scheme.scrim.withValues(alpha: 0.32)),
+    final actionWidth = metrics.widthFor(
+      context,
+      _actionEntries(context.l10n).map((entry) => entry.label),
+    );
+    final quickCount = _quick.length;
+    final reactionWidth =
+        widget.actions.canReact && !_moreReactions && quickCount > 0
+        ? metrics.reactionSlot * (quickCount + 1) +
+              quickCount * 2 +
+              metrics.reactionPadding * 2
+        : 0.0;
+    final panelWidth = _moreReactions
+        ? 360.0
+        : math.max(actionWidth, reactionWidth);
+    return Focus(
+      focusNode: _focusNode,
+      autofocus: true,
+      onKeyEvent: (node, event) {
+        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        if (_moreReactions) {
+          if (event.logicalKey == LogicalKeyboardKey.escape) {
+            _closePalette();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        }
+        final key = event.logicalKey;
+        if (key == LogicalKeyboardKey.escape) {
+          _pick(null);
+          return KeyEventResult.handled;
+        }
+        final entries = _actionEntries(context.l10n);
+        if (key == LogicalKeyboardKey.arrowDown) {
+          _moveSelection(1, entries.length);
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.arrowUp) {
+          _moveSelection(-1, entries.length);
+          return KeyEventResult.handled;
+        }
+        if ((key == LogicalKeyboardKey.enter ||
+                key == LogicalKeyboardKey.numpadEnter) &&
+            _selected >= 0 &&
+            _selected < entries.length) {
+          _pick(entries[_selected].value);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (!desktop)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ColoredBox(color: scheme.scrim.withValues(alpha: 0.32)),
+              ),
             ),
+          _MenuBarrier(onDismiss: () => _pick(null)),
+          AnchoredPanel(
+            anchor: widget.anchor,
+            animation: kAlwaysCompleteAnimation,
+            showTip: false,
+            card: false,
+            preferSide: desktop,
+            alignSideStart: desktop,
+            width: panelWidth,
+            gap: desktop ? 9 : 8,
+            sideGap: 13,
+            child: _menuSurface(context, actionWidth),
           ),
-        _MenuBarrier(
-          hole: widget.anchor.inflate(28),
-          onDismiss: () => _pick(null),
-        ),
-        AnchoredPanel(
-          anchor: widget.anchor,
-          animation: _entrance,
-          showTip: false,
-          card: false,
-          gap: metrics.desktop ? 9 : 8,
-          child: _menuSurface(context),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-/// Full-screen tap target with a hole over the bubble.
+/// Full-screen dismiss target behind the menu: any press outside closes it.
 class _MenuBarrier extends LeafRenderObjectWidget {
-  const _MenuBarrier({required this.hole, required this.onDismiss});
+  const _MenuBarrier({required this.onDismiss});
 
-  final Rect hole;
   final VoidCallback onDismiss;
 
   @override
   RenderObject createRenderObject(BuildContext context) {
-    return _MenuBarrierBox(hole: hole, onDismiss: onDismiss);
+    return _MenuBarrierBox(onDismiss: onDismiss);
   }
 
   @override
   void updateRenderObject(BuildContext context, _MenuBarrierBox renderObject) {
-    renderObject
-      ..hole = hole
-      ..onDismiss = onDismiss;
+    renderObject.onDismiss = onDismiss;
   }
 }
 
 class _MenuBarrierBox extends RenderBox {
-  _MenuBarrierBox({required this._hole, required this._onDismiss});
+  _MenuBarrierBox({required this._onDismiss});
 
-  Rect _hole;
   VoidCallback _onDismiss;
-
-  set hole(Rect value) {
-    if (_hole == value) return;
-    _hole = value;
-    markNeedsPaint();
-  }
 
   set onDismiss(VoidCallback value) => _onDismiss = value;
 
@@ -1000,7 +1177,6 @@ class _MenuBarrierBox extends RenderBox {
 
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
-    if (_hole.contains(position)) return false;
     result.add(BoxHitTestEntry(this, position));
     return true;
   }

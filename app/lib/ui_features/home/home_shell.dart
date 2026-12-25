@@ -12,7 +12,6 @@ import 'package:resonchat/ui_core/layout/mobile_shell.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/external_input.dart';
-import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_features/chat/chat_page.dart';
 import 'package:resonchat/ui_features/chats/chats_page.dart';
 import 'package:resonchat/ui_features/contacts/contacts_page.dart';
@@ -57,7 +56,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       enabled: index == position,
       child: ExcludeFocus(excluding: index != position, child: content),
     );
-    return FadeThroughIndexedStack(
+    return IndexedStack(
       index: index,
       sizing: StackFit.expand,
       children: [

@@ -12,15 +12,37 @@ import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 
 void main() {
-  test('every platform uses the shared animations package page transition', () {
-    final theme = AppThemeTokens.light();
-    expect(theme.pageTransitionsTheme.builders, isNotEmpty);
-    for (final builder in theme.pageTransitionsTheme.builders.values) {
-      expect(builder, isA<AppPageTransitionsBuilder>());
-      expect(builder.transitionDuration, kPageTransitionDuration);
-      expect(builder.reverseTransitionDuration, kPageReverseTransitionDuration);
-    }
-  });
+  test(
+    'desktop switches instantly; mobile uses the shared page transition',
+    () {
+      final theme = AppThemeTokens.light();
+      final builders = theme.pageTransitionsTheme.builders;
+      expect(builders, isNotEmpty);
+      for (final platform in [
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+        TargetPlatform.fuchsia,
+      ]) {
+        final builder = builders[platform]!;
+        expect(builder, isA<AppPageTransitionsBuilder>());
+        expect(builder.transitionDuration, kPageTransitionDuration);
+        expect(
+          builder.reverseTransitionDuration,
+          kPageReverseTransitionDuration,
+        );
+      }
+      for (final platform in [
+        TargetPlatform.linux,
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+      ]) {
+        final builder = builders[platform]!;
+        expect(builder, isA<InstantPageTransitionsBuilder>());
+        expect(builder.transitionDuration, Duration.zero);
+        expect(builder.reverseTransitionDuration, Duration.zero);
+      }
+    },
+  );
 
   test('MD3E motion tokens use spring specs and durations', () {
     expect(kMotionFast, const Duration(milliseconds: 150));

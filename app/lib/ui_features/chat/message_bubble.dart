@@ -9,7 +9,6 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
-import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
@@ -385,22 +384,10 @@ class MessageBubble extends StatelessWidget {
     final checkbox = selectionMode
         ? Padding(
             padding: const EdgeInsets.only(right: 8, bottom: 2),
-            child: PageTransitionSwitcher(
-              duration: motionDuration(context, kMotionFast),
-              layoutBuilder: pageTransitionLayout(alignment: Alignment.center),
-              transitionBuilder: (child, primary, secondary) =>
-                  FadeThroughTransition(
-                    animation: primary,
-                    secondaryAnimation: secondary,
-                    fillColor: Colors.transparent,
-                    child: child,
-                  ),
-              child: Icon(
-                selected ? Icons.check_circle : Icons.circle_outlined,
-                key: ValueKey(selected),
-                size: 22,
-                color: selected ? tg.accent : tg.textSecondary,
-              ),
+            child: Icon(
+              selected ? Icons.check_circle : Icons.circle_outlined,
+              size: 22,
+              color: selected ? tg.accent : tg.textSecondary,
             ),
           )
         : null;
@@ -1020,27 +1007,13 @@ class ReactionChip extends StatelessWidget {
               Text(reaction.emoji, style: emojiTextStyle(fontSize: 14)),
               if (reaction.count > 1) ...[
                 const SizedBox(width: 4),
-                PageTransitionSwitcher(
-                  duration: duration,
-                  layoutBuilder: pageTransitionLayout(
-                    alignment: Alignment.center,
-                  ),
-                  transitionBuilder: (child, primary, secondary) =>
-                      FadeThroughTransition(
-                        animation: primary,
-                        secondaryAnimation: secondary,
-                        fillColor: Colors.transparent,
-                        child: child,
-                      ),
-                  child: Text(
-                    '${reaction.count}',
-                    key: ValueKey(reaction.count),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: mine
-                          ? scheme.onPrimaryContainer
-                          : scheme.onSurfaceVariant,
-                    ),
+                Text(
+                  '${reaction.count}',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: mine
+                        ? scheme.onPrimaryContainer
+                        : scheme.onSurfaceVariant,
                   ),
                 ),
               ],
@@ -1124,23 +1097,7 @@ class _MetaRow extends StatelessWidget {
         ),
         if (ticks != null) ...[
           const SizedBox(width: 3),
-          PageTransitionSwitcher(
-            duration: motionDuration(context, kMotionFast),
-            layoutBuilder: pageTransitionLayout(alignment: Alignment.center),
-            transitionBuilder: (child, primary, secondary) =>
-                FadeThroughTransition(
-                  animation: primary,
-                  secondaryAnimation: secondary,
-                  fillColor: Colors.transparent,
-                  child: child,
-                ),
-            child: Icon(
-              ticks,
-              key: ValueKey(ticks),
-              size: 14,
-              color: tickColor,
-            ),
-          ),
+          Icon(ticks, size: 14, color: tickColor),
         ],
         const SizedBox(width: 5),
         Tooltip(

@@ -16,6 +16,8 @@ import 'dart:math' as math;
 import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/ui_core/layout/app_layout.dart';
+
 /// Closed-form spring curve with MD3 Expressive physics.
 class Md3SpringCurve extends Curve {
   const Md3SpringCurve({
@@ -249,6 +251,26 @@ class MotionCollapse extends StatelessWidget {
 const Duration kPageTransitionDuration = Duration(milliseconds: 300);
 const Duration kPageReverseTransitionDuration = Duration(milliseconds: 250);
 
+/// Desktop apps switch pages and tasks without transition animations.
+class InstantPageTransitionsBuilder extends PageTransitionsBuilder {
+  const InstantPageTransitionsBuilder();
+
+  @override
+  Duration get transitionDuration => Duration.zero;
+
+  @override
+  Duration get reverseTransitionDuration => Duration.zero;
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => child;
+}
+
 class AppPageTransitionsBuilder extends PageTransitionsBuilder {
   const AppPageTransitionsBuilder({
     this.transitionType = SharedAxisTransitionType.horizontal,
@@ -314,7 +336,10 @@ class AppPageRoute<T> extends MaterialPageRoute<T> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return child;
+    if (MediaQuery.maybeDisableAnimationsOf(context) ??
+        false || AppLayout.of(context) == AppLayout.desktop) {
+      return child;
+    }
     if (fadeThrough) {
       return FadeThroughTransition(
         animation: animation,
@@ -444,7 +469,8 @@ class _MotionEntranceState extends State<MotionEntrance>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+    if ((MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
+        AppLayout.of(context) == AppLayout.desktop) {
       if (!_controller.isCompleted) _controller.value = 1;
       return;
     }
@@ -463,7 +489,9 @@ class _MotionEntranceState extends State<MotionEntrance>
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.animate) return widget.child;
+    if (!widget.animate || AppLayout.of(context) == AppLayout.desktop) {
+      return widget.child;
+    }
     return SharedAxisTransition(
       animation: _animation,
       secondaryAnimation: kAlwaysDismissedAnimation,

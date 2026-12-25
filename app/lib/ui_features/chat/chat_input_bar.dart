@@ -49,7 +49,6 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
-import 'package:animations/animations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -57,7 +56,6 @@ import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/platform/linux_cli_types.dart';
 import 'package:resonchat/platform/voice_recorder.dart';
-import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/chat_preferences.dart';
 import 'package:resonchat/ui_features/chat/glass_panel.dart';
@@ -369,6 +367,11 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
       builder: (context, value, _) {
         final hasText = value.text.trim().isNotEmpty;
         if (widget.desktop) return _desktopComposer(tg, l10n, hasText);
+        final scheme = Theme.of(context).colorScheme;
+        final dark = Theme.of(context).brightness == Brightness.dark;
+        final glassFill = scheme.surfaceContainerHigh.withValues(
+          alpha: dark ? 0.85 : 0.847,
+        );
         return Padding(
           // The island: 7dp in from the sides, 9dp above the system inset.
           padding: const EdgeInsets.fromLTRB(
@@ -378,9 +381,9 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
             _EnterView.islandBottom,
           ),
           child: GlassPanel(
-            radius: 28,
-            fill: Theme.of(context).colorScheme.surfaceContainerHigh,
-            shadow: false,
+            radius: 22,
+            fill: glassFill,
+            shadow: true,
             child: Material(
               type: MaterialType.transparency,
               child: Padding(
@@ -418,40 +421,27 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
                         ),
                       ),
                     if (!_recording)
-                      PageTransitionSwitcher(
-                        duration: motionDuration(context, kMotionFast),
-                        layoutBuilder: pageTransitionLayout(
-                          alignment: Alignment.center,
-                        ),
-                        transitionBuilder: (child, primary, secondary) =>
-                            FadeThroughTransition(
-                              animation: primary,
-                              secondaryAnimation: secondary,
-                              fillColor: Colors.transparent,
-                              child: child,
-                            ),
-                        child: hasText
-                            ? KeyedSubtree(
-                                key: const ValueKey('send'),
-                                child: _circleButton(
-                                  tg,
-                                  fill: tg.accent,
-                                  onTap: widget.onSend,
-                                  semanticLabel: l10n.sendMessage,
-                                  icon: Icon(
-                                    Icons.send,
-                                    size: _EnterView.glyph,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onPrimary,
-                                  ),
+                      hasText
+                          ? KeyedSubtree(
+                              key: const ValueKey('send'),
+                              child: _circleButton(
+                                tg,
+                                fill: tg.accent,
+                                onTap: widget.onSend,
+                                semanticLabel: l10n.sendMessage,
+                                icon: Icon(
+                                  Icons.send,
+                                  size: _EnterView.glyph,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onPrimary,
                                 ),
-                              )
-                            : KeyedSubtree(
-                                key: const ValueKey('microphone'),
-                                child: _endSlot(tg, l10n),
                               ),
-                      )
+                            )
+                          : KeyedSubtree(
+                              key: const ValueKey('microphone'),
+                              child: _endSlot(tg, l10n),
+                            )
                     else
                       _endSlot(tg, l10n),
                   ],

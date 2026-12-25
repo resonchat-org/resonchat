@@ -4,7 +4,6 @@
 // Sliding account filter panel shared by Chats / Contacts / Groups.
 // Display-only: chooses which account’s rows the list shows.
 
-import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
@@ -107,10 +106,18 @@ class _AccountFilterOverlayState extends State<AccountFilterOverlay>
               ),
               Align(
                 alignment: AlignmentDirectional.centerStart,
-                child: FadeThroughTransition(
-                  animation: _controller,
-                  secondaryAnimation: kAlwaysDismissedAnimation,
-                  fillColor: Colors.transparent,
+                child: SlideTransition(
+                  position:
+                      Tween<Offset>(
+                        begin: const Offset(-1, 0),
+                        end: Offset.zero,
+                      ).animate(
+                        CurvedAnimation(
+                          parent: _controller,
+                          curve: kMotionBaseCurve,
+                          reverseCurve: kMotionBaseCurve.flipped,
+                        ),
+                      ),
                   child: _AccountDrawer(
                     accounts: widget.accounts,
                     selectedAccountId: widget.selectedAccountId,

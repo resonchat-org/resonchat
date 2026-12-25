@@ -32,6 +32,14 @@
 - Make visual emphasis reflect task priority. Reserve strong contrast for
   primary actions and important states. Group related controls with spacing
   and subtle tonal surfaces. Use dividers only where grouping remains unclear.
+- Follow Nagram on mobile and Telegram Desktop on desktop for motion. Animate
+  only natural movement/expansion (menus, drawers, collapse/expand, dock,
+  call minimize/restore); switching tabs, pages, tasks or in-place content is
+  instant. Menu animations live in `PanelMenuReveal`/`AnchoredPanel` because
+  the reference behavior differs from Flutter's stock transitions. Keep
+  `Md3Motion` springs for interactive physics such as the navigation dock.
+  Honor `MediaQuery.disableAnimations`, keep animations interruptible and
+  never use a spatial spring on opacity.
 
 ## Testing
 

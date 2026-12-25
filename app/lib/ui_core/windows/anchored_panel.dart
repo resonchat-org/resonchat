@@ -20,6 +20,8 @@ class AnchoredPanel extends StatelessWidget {
     this.showTip = true,
     this.card = true,
     this.gap = 12,
+    this.sideGap,
+    this.alignSideStart = false,
   });
 
   final Rect anchor;
@@ -35,6 +37,12 @@ class AnchoredPanel extends StatelessWidget {
   /// the action card.
   final bool card;
   final double gap;
+
+  /// Horizontal gap when opening beside the anchor; defaults to [gap].
+  final double? sideGap;
+
+  /// Align a side-anchored panel with the top of the anchor.
+  final bool alignSideStart;
 
   @override
   Widget build(BuildContext context) {
@@ -54,10 +62,11 @@ class AnchoredPanel extends StatelessWidget {
           final right = bounds.width - target.right;
           final above = target.top;
           final below = bounds.height - target.bottom;
+          final gapSide = sideGap ?? gap;
           final horizontal =
               preferSide &&
               width != null &&
-              math.max(left, right) >= width! + gap;
+              math.max(left, right) >= width! + gapSide;
           final space = horizontal
               ? math.max(left, right)
               : math.max(above, below);
@@ -66,7 +75,9 @@ class AnchoredPanel extends StatelessWidget {
           final attached =
               space >= 144 && target.overlaps(Offset.zero & bounds);
           final offset = attached
-              ? (horizontal ? bounds.width : bounds.height) - space + gap
+              ? (horizontal ? bounds.width : bounds.height) -
+                    space +
+                    (horizontal ? gapSide : gap)
               : 0.0;
           final edge = horizontal
               ? (left > right ? AxisDirection.right : AxisDirection.left)
@@ -85,9 +96,10 @@ class AnchoredPanel extends StatelessWidget {
                       : target.center.dx / bounds.width)
                   .clamp(0.0, 1.0);
           final along = fraction * 2 - 1;
+          final sideAlong = horizontal && alignSideStart ? -1.0 : along;
           final alignment = switch (edge) {
-            AxisDirection.left => Alignment(-1, along),
-            AxisDirection.right => Alignment(1, along),
+            AxisDirection.left => Alignment(-1, sideAlong),
+            AxisDirection.right => Alignment(1, sideAlong),
             AxisDirection.up => Alignment(along, -1),
             AxisDirection.down => Alignment(along, 1),
           };

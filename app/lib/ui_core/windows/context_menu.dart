@@ -3,6 +3,7 @@
 //
 // Shared Telegram Desktop / Nagram-style context menu surface.
 
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +12,7 @@ import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/anchored_panel.dart';
+import 'package:resonchat/ui_core/windows/glass_surface.dart';
 
 /// Standard Material fade-scale transition used by menus and anchored panels.
 const menuRevealDuration = Duration(milliseconds: 150);
@@ -146,32 +148,43 @@ class AppMenuCard extends StatelessWidget {
     final scheme = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
     final metrics = AppMenuMetrics.of(context);
-    return Material(
-      elevation: metrics.desktop ? 6 : 8,
-      color: Colors.transparent,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(metrics.radius),
-        side: metrics.desktop
-            ? BorderSide.none
-            : BorderSide(
-                color: scheme.surfaceBright.withValues(
-                  alpha: dark ? 0.16 : 0.42,
-                ),
-                width: 0.7,
-              ),
-      ),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: ColoredBox(
-          color: scheme.surfaceContainerHigh.withValues(
-            alpha: dark ? 0.85 : 0.825,
+    final radius = metrics.radius;
+    final corners = BorderRadius.circular(radius);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: corners,
+        boxShadow: [
+          BoxShadow(
+            color: dark
+                ? Colors.transparent
+                : Colors.black.withValues(alpha: 0x38 / 255),
+            blurRadius: 6,
           ),
-          child: SizedBox(
-            width: width,
-            child: Padding(
-              padding: padding ?? metrics.cardPadding,
-              child: child,
+        ],
+      ),
+      child: Material(
+        elevation: 0,
+        color: Colors.transparent,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(borderRadius: corners),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: kGlassBlurSigma,
+            sigmaY: kGlassBlurSigma,
+          ),
+          child: CustomPaint(
+            foregroundPainter: dark ? null : nagramMenuRim(radius),
+            child: ColoredBox(
+              color: scheme.surfaceContainerHigh.withValues(
+                alpha: dark ? 0.85 : 0.825,
+              ),
+              child: SizedBox(
+                width: width,
+                child: Padding(
+                  padding: padding ?? metrics.cardPadding,
+                  child: child,
+                ),
+              ),
             ),
           ),
         ),
@@ -213,12 +226,14 @@ class AppMenuRow<T> extends StatelessWidget {
     required this.onSelected,
     this.first = false,
     this.last = false,
+    this.selected = false,
   });
 
   final AppMenuEntry<T> entry;
   final ValueChanged<T>? onSelected;
   final bool first;
   final bool last;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
@@ -269,20 +284,26 @@ class AppMenuRow<T> extends StatelessWidget {
           );
     return Material(
       color: Colors.transparent,
-      child: InkWell(
-        borderRadius: radius,
-        hoverColor: selector,
-        splashColor: selector,
-        highlightColor: selector,
-        onTap: onSelected == null ? null : () => onSelected!(entry.value),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: metrics.rowMinHeight),
-          child: metrics.desktop
-              ? Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: content,
-                )
-              : content,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: selected ? selector : Colors.transparent,
+          borderRadius: radius,
+        ),
+        child: InkWell(
+          borderRadius: radius,
+          hoverColor: selected ? Colors.transparent : selector,
+          splashColor: selector,
+          highlightColor: selected ? Colors.transparent : selector,
+          onTap: onSelected == null ? null : () => onSelected!(entry.value),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: metrics.rowMinHeight),
+            child: metrics.desktop
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: content,
+                  )
+                : content,
+          ),
         ),
       ),
     );
@@ -294,27 +315,142 @@ class AppMenuList<T> extends StatelessWidget {
     super.key,
     required this.entries,
     required this.onSelected,
+    this.selectedIndex,
+    this.reveal,
   });
 
   final List<AppMenuEntry<T>> entries;
   final ValueChanged<T>? onSelected;
+  final int? selectedIndex;
+
+  /// Nagram item cascade driver (0..1) for the message menu.
+  final Animation<double>? reveal;
+
+  static double _cascade(double t, int index, int count) {
+    if (count <= 0) return t;
+    final waveDuration = 1 / count * math.min(4, count);
+    final waveOffset = index / count * (1 - waveDuration);
+    return ((t - waveOffset) / waveDuration).clamp(0.0, 1.0);
+  }
+
+  Widget _column(BuildContext context, double? t) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < entries.length; i++) ...[
+          if (entries[i].dividerBefore) const AppMenuDivider(),
+          if (t == null)
+            AppMenuRow<T>(
+              entry: entries[i],
+              onSelected: onSelected,
+              first: i == 0,
+              last: i == entries.length - 1,
+              selected: selectedIndex == i,
+            )
+          else
+            Builder(
+              builder: (_) {
+                final curve = Curves.easeInOut.transform(t);
+                final at = _cascade(curve, i, entries.length);
+                return Opacity(
+                  opacity: at,
+                  child: Transform.translate(
+                    offset: Offset(0, -6 * (1 - at)),
+                    child: AppMenuRow<T>(
+                      entry: entries[i],
+                      onSelected: onSelected,
+                      first: i == 0,
+                      last: i == entries.length - 1,
+                      selected: selectedIndex == i,
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+      ],
+    );
+  }
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      for (var i = 0; i < entries.length; i++) ...[
-        if (entries[i].dividerBefore) const AppMenuDivider(),
-        AppMenuRow<T>(
-          entry: entries[i],
-          onSelected: onSelected,
-          first: i == 0,
-          last: i == entries.length - 1,
-        ),
-      ],
-    ],
-  );
+  Widget build(BuildContext context) {
+    final animation = reveal;
+    if (animation == null) return _column(context, null);
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (context, _) => _column(context, animation.value),
+    );
+  }
+}
+
+double _menuEaseOutCirc(double t) {
+  final x = t.clamp(0.0, 1.0);
+  return math.sqrt(1 - (x - 1) * (x - 1));
+}
+
+/// PanelAnimation for Telegram Desktop menus, Nagram scaleY/cascade on mobile.
+class PanelMenuReveal extends StatelessWidget {
+  const PanelMenuReveal({
+    super.key,
+    required this.animation,
+    required this.desktop,
+    required this.alignment,
+    required this.child,
+  });
+
+  final Animation<double> animation;
+  final bool desktop;
+  final Alignment alignment;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: animation,
+      child: child,
+      builder: (context, child) {
+        final t = animation.value.clamp(0.0, 1.0);
+        if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+          return child!;
+        }
+        final reverse = animation.status == AnimationStatus.reverse;
+        if (desktop) {
+          if (reverse) return Opacity(opacity: t, child: child);
+          final alpha = _menuEaseOutCirc((t / 0.3).clamp(0.0, 1.0));
+          final w = _menuEaseOutCirc((t / 0.6).clamp(0.0, 1.0));
+          final h = _menuEaseOutCirc((t / 0.9).clamp(0.0, 1.0));
+          return Opacity(
+            opacity: alpha,
+            child: Transform.scale(
+              scaleX: 0.5 + 0.5 * w,
+              scaleY: 0.3 + 0.7 * h,
+              alignment: alignment,
+              child: child,
+            ),
+          );
+        }
+        if (reverse) {
+          return Opacity(
+            opacity: t,
+            child: Transform.translate(
+              offset: Offset(0, -5 * (1 - t)),
+              child: child,
+            ),
+          );
+        }
+        final curve = Curves.easeInOut.transform(t);
+        return Opacity(
+          opacity: curve,
+          child: Transform.scale(
+            scaleY: curve,
+            alignment: Alignment.topRight,
+            child: child,
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// Shows a rounded context menu anchored at an overlay-local [anchor].
@@ -326,10 +462,14 @@ Future<T?> showAppContextMenu<T>(
   String? semanticLabel,
 }) {
   if (entries.isEmpty) return Future<T?>.value();
+  final desktop = AppLayout.of(context) == AppLayout.desktop;
   final menuWidth =
       width ??
       AppMenuMetrics.of(context)
           .widthFor(context, entries.map((entry) => entry.label));
+  final transition = desktop
+      ? menuRevealDuration
+      : Duration(milliseconds: 150 + 16 * entries.length);
   final themes = InheritedTheme.capture(
     from: context,
     to: Navigator.of(context).context,
@@ -342,27 +482,41 @@ Future<T?> showAppContextMenu<T>(
     barrierLabel:
         semanticLabel ??
         MaterialLocalizations.of(context).modalBarrierDismissLabel,
-    transitionDuration: motionDuration(context, menuRevealDuration),
+    transitionDuration: motionDuration(context, transition),
     transitionBuilder: (_, _, _, child) => child,
     pageBuilder: (dialogContext, animation, _) => themes.wrap(
       Builder(
-        builder: (context) => AnchoredPanel(
-          anchor: anchor,
-          animation: animation,
-          showTip: false,
-          card: false,
-          gap: 6,
-          child: AppMenuCard(
-            width: menuWidth,
-            child: SingleChildScrollView(
-              primary: false,
-              child: AppMenuList<T>(
-                entries: entries,
-                onSelected: (value) => Navigator.of(dialogContext).pop(value),
+        builder: (context) {
+          final screen = MediaQuery.sizeOf(context);
+          final alignment = Alignment(
+            anchor.center.dx > screen.width / 2 ? 1 : -1,
+            anchor.center.dy > screen.height / 2 ? 1 : -1,
+          );
+          return AnchoredPanel(
+            anchor: anchor,
+            animation: kAlwaysCompleteAnimation,
+            showTip: false,
+            card: false,
+            gap: 6,
+            child: PanelMenuReveal(
+              animation: animation,
+              desktop: desktop,
+              alignment: alignment,
+              child: AppMenuCard(
+                width: menuWidth,
+                child: SingleChildScrollView(
+                  primary: false,
+                  child: AppMenuList<T>(
+                    entries: entries,
+                    reveal: desktop ? null : animation,
+                    onSelected: (value) =>
+                        Navigator.of(dialogContext).pop(value),
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     ),
   );

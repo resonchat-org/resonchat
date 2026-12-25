@@ -8,7 +8,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:animations/animations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -238,7 +237,6 @@ class _PlayDisc extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return Tooltip(
       message: tooltip,
       child: Semantics(
@@ -254,37 +252,22 @@ class _PlayDisc extends StatelessWidget {
               width: 36,
               height: 36,
               child: Center(
-                child: PageTransitionSwitcher(
-                  duration: reduceMotion ? Duration.zero : kMotionFast,
-                  layoutBuilder: pageTransitionLayout(
-                    alignment: Alignment.center,
-                  ),
-                  transitionBuilder: (child, primary, secondary) =>
-                      FadeThroughTransition(
-                        animation: primary,
-                        secondaryAnimation: secondary,
-                        fillColor: Colors.transparent,
-                        child: child,
-                      ),
-                  child: loading
-                      ? SizedBox(
-                          key: const ValueKey('loading'),
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: onColor,
-                          ),
-                        )
-                      : Icon(
-                          playing
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                          key: ValueKey(playing ? 'pause' : 'play'),
+                child: loading
+                    ? SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
                           color: onColor,
-                          size: 24,
                         ),
-                ),
+                      )
+                    : Icon(
+                        playing
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                        color: onColor,
+                        size: 24,
+                      ),
               ),
             ),
           ),
@@ -426,7 +409,6 @@ class VoiceMiniPlayer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.read(voicePlaybackControllerProvider);
     final scheme = Theme.of(context).colorScheme;
-    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
     return Consumer(
       builder: (context, ref, _) {
@@ -514,27 +496,11 @@ class VoiceMiniPlayer extends ConsumerWidget {
                                     ),
                                   );
                                 },
-                          icon: PageTransitionSwitcher(
-                            duration: reduceMotion
-                                ? Duration.zero
-                                : kMotionFast,
-                            layoutBuilder: pageTransitionLayout(
-                              alignment: Alignment.center,
-                            ),
-                            transitionBuilder: (child, primary, secondary) =>
-                                FadeThroughTransition(
-                                  animation: primary,
-                                  secondaryAnimation: secondary,
-                                  fillColor: Colors.transparent,
-                                  child: child,
-                                ),
-                            child: Icon(
-                              state.playing
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              key: ValueKey(state.playing ? 'pause' : 'play'),
-                              color: scheme.primary,
-                            ),
+                          icon: Icon(
+                            state.playing
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                            color: scheme.primary,
                           ),
                         ),
                         IconButton(

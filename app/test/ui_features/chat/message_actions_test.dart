@@ -6,6 +6,8 @@
 // picker; picking there is reported as `fromMore` so the caller can promote it
 // into the front row.
 
+import 'package:flutter/services.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -366,5 +368,49 @@ void main() {
         )
         .firstWhere((m) => m.borderRadius != null);
     expect(material.borderRadius, BorderRadius.circular(AppDimens.inputRadius));
+  });
+
+  testWidgets('escape and any outside press close the message menu', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final results = <MessageMenuResult?>[];
+    await tester.pumpWidget(host(results.add));
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    expect(find.text('回复'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('回复'), findsNothing);
+    expect(results, [null]);
+
+    results.clear();
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    // The press lands on the message bubble area, which still closes the menu.
+    await tester.tapAt(const Offset(210, 410));
+    await tester.pumpAndSettle();
+    expect(find.text('回复'), findsNothing);
+    expect(results, [null]);
+  });
+
+  testWidgets('arrow keys select and enter activates a menu action', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    MessageMenuResult? result;
+    await tester.pumpWidget(host((picked) => result = picked));
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(result, isA<MessageMenuAction>());
+    expect((result! as MessageMenuAction).action, MessageAction.reply);
   });
 }

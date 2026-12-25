@@ -21,7 +21,7 @@ Read this page before changing the theme or shared controls. The
 | Color and theme roles | `app/lib/ui_core/theme/theme.dart`, `accent_theme.dart` | Read `Theme.of(context).colorScheme`; do not hard-code hex values in widgets |
 | Typography | `ThemeData.textTheme` and shared styles in `theme.dart` | Use semantic text styles; do not add one-off `fontSize` or `fontWeight` values |
 | Shape and spacing | `AppDimens`, `ThemeData` component themes | Use the shared shape tokens; do not pass arbitrary radii per screen |
-| Motion | `app/lib/ui_core/theme/motion.dart` | Use `package:animations` transitions (SharedAxis, FadeThrough, FadeScale, PageTransitionSwitcher) and shared motion tokens; do not hand-roll route/menu/tab transitions |
+| Motion | `app/lib/ui_core/theme/motion.dart` | Animate only natural movement/expansion (menus, drawers, collapse/expand, dock, call minimize); content and task switches are instant. Follow Nagram on mobile and Telegram Desktop on desktop; use shared motion tokens and honor reduced motion |
 | Shared expressive widgets | `app/lib/ui_features/expressive.dart` | Reuse `ExpressiveScaffold`, `ExpressiveCard`, `ExpressiveGroup`, `ExpressiveTile`, `ExpressiveEmptyState` and related primitives |
 | Layout | `app/lib/ui_core/layout/app_layout.dart` | Resolve desktop, tablet and phone layout before feature views render |
 
@@ -155,33 +155,41 @@ choosing the right role, weight and spacing—not from ad-hoc sizes.
 
 ## Motion
 
-`app/lib/ui_core/theme/motion.dart` is the motion source of truth. UI
-transitions use the official Flutter [`animations`](https://pub.dev/packages/animations)
-components instead of hand-rolled scale/slide/fade stacks:
+`app/lib/ui_core/theme/motion.dart` is the motion source of truth. Follow
+Nagram on mobile and Telegram Desktop on desktop. **Only natural movement and
+expansion are animated**; switching tabs, pages, tasks or in-place content is
+instant.
 
-- **Pages:** `SharedAxisTransition` horizontal for navigational pushes and
-  `FadeThroughTransition` for peer tab switches. `AppPageTransitionsBuilder`
-  and `AppPageRoute` select the standard component and shared durations.
-- **Menus and anchored panels:** `FadeScaleTransition` via `AnchoredPanel`.
-  Context menus, pickers and desktop task dialogs share the same fade-scale
-  enter and fade exit.
-- **In-place content switches:** `PageTransitionSwitcher` with
-  `FadeThroughTransition` for composer controls, menu palette changes, call
-  minimize/restore and desktop workspace tabs.
-- **Entrances:** `MotionEntrance` wraps `SharedAxisTransition` vertical for
-  chat rows, messages and grouped settings; stagger only with a short delay.
-- **Drawers and overlays:** `FadeThroughTransition` or `SharedAxisTransition`
-  driven by a controller; do not write a custom slide/scale curve for them.
+- **Pages and tasks:** desktop pushes and task windows switch instantly via
+  `InstantPageTransitionsBuilder` and the desktop check in `AppPageRoute`.
+  Mobile pushes keep the shared-axis route transition. Tabs use a plain
+  `IndexedStack`.
+- **Context menus and anchored panels:** follow the reference apps. Desktop
+  uses Telegram Desktop's panel animation (width and height expand separately
+  with `easeOutCirc`, opacity fades in and closing fades out); mobile uses
+  Nagram's top-right `scaleY` expansion with opacity, staggered rows and a
+  spring reaction bar. `PanelMenuReveal` and `AnchoredPanel` own this instead
+  of a generic fade-scale. Outside press, Escape/back and item taps animate
+  closed before removing the overlay.
+- **Expansion and movement:** `MotionCollapse` and `AnimatedSize` animate
+  disclosure height; drawers slide from their edge; the floating navigation
+  dock keeps its `Md3Motion` spring; call minimize/restore keeps its
+  expand/restore transition.
+- **No switch animations:** do not use `PageTransitionSwitcher`,
+  `FadeThroughTransition` or `SharedAxisTransition` to swap in-place content
+  such as send/mic buttons, play/pause icons, unread badges, typing previews,
+  reaction counts, delivery ticks, composer modes, menu palettes or desktop
+  workspace tabs. Swap the child directly; keep only the surrounding natural
+  size/position change when content grows or shrinks.
 
-Keep `Md3Motion` spring tokens for interactive physics that the `animations`
-package does not cover (for example the floating navigation dock lens and
-media drag settle). Use `motionDuration(context, ...)` and
-`motionCurve(context, ...)` so `MediaQuery.disableAnimations` is honored and
-reduced motion lands directly on the final state.
+Use `motionDuration(context, ...)` and `motionCurve(context, ...)` so
+`MediaQuery.disableAnimations` is honored and reduced motion lands directly on
+the final state.
 
 - Never use a spatial spring on opacity or color, where overshoot is invalid.
-- Animations must be interruptible and settle predictably. Rapidly switching
-  tabs or dialogs must not throw, leave non-finite values or strand a transition.
+- Animations must be interruptible and settle predictably. Rapidly opening or
+  closing menus and dialogs must not throw, leave non-finite values or strand a
+  transition.
 - Keep decorative motion out of scrolling lists and background loops. Route
   transitions should preserve scroll position, draft text and focus.
 - Do not copy UIKit springs, iOS sheet detents or elastic/goo lens effects into

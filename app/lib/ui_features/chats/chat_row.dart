@@ -11,7 +11,6 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
-import 'package:animations/animations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,7 +23,6 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
-import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/context_menu.dart';
@@ -246,27 +244,13 @@ class ChatRow extends ConsumerWidget {
           Row(
             children: [
               Expanded(
-                child: PageTransitionSwitcher(
-                  duration: motionDuration(context, kMotionFast),
-                  layoutBuilder: pageTransitionLayout(
-                    alignment: AlignmentDirectional.centerStart,
-                  ),
-                  transitionBuilder: (child, primary, secondary) =>
-                      FadeThroughTransition(
-                        animation: primary,
-                        secondaryAnimation: secondary,
-                        fillColor: Colors.transparent,
-                        child: child,
-                      ),
-                  child: ColoredEmojiText(
-                    typing ? l10n.typingIndicator : preview,
-                    key: ValueKey(typing ? 'typing' : preview),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: typing ? scheme.primary : scheme.onSurfaceVariant,
-                      fontWeight: typing ? FontWeight.w600 : null,
-                    ),
+                child: ColoredEmojiText(
+                  typing ? l10n.typingIndicator : preview,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: typing ? scheme.primary : scheme.onSurfaceVariant,
+                    fontWeight: typing ? FontWeight.w600 : null,
                   ),
                 ),
               ),
@@ -540,29 +524,17 @@ class _UnreadIndicators extends StatelessWidget {
       ),
     );
 
-    return PageTransitionSwitcher(
-      duration: motionDuration(context, kMotionFast),
-      layoutBuilder: pageTransitionLayout(alignment: Alignment.center),
-      transitionBuilder: (child, primary, secondary) => FadeThroughTransition(
-        animation: primary,
-        secondaryAnimation: secondary,
-        fillColor: Colors.transparent,
-        child: child,
+    if (!chat.hasUnread) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
+        children: [
+          if (mentioned) badge('@'),
+          if (count > 0) badge(count > 99 ? '99+' : '$count'),
+        ],
       ),
-      child: !chat.hasUnread
-          ? const SizedBox.shrink()
-          : Padding(
-              key: ValueKey((mentioned, count)),
-              padding: const EdgeInsetsDirectional.only(start: 4),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 4,
-                children: [
-                  if (mentioned) badge('@'),
-                  if (count > 0) badge(count > 99 ? '99+' : '$count'),
-                ],
-              ),
-            ),
     );
   }
 }

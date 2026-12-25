@@ -25,7 +25,8 @@ import 'package:resonchat/ui_features/chat/glass_panel.dart';
 final _accent = AppThemeTokens.light().colorScheme.primary;
 
 /// The island's glass fill: the message panel, just short of opaque.
-final _glass = AppThemeTokens.light().colorScheme.surfaceContainerHigh;
+final _glass = AppThemeTokens.light().colorScheme.surfaceContainerHigh
+    .withValues(alpha: 0.847);
 
 Widget wrap(Widget child) => ProviderScope(
   child: MaterialApp(
@@ -302,17 +303,16 @@ void main() {
     );
     expect(outer.padding, const EdgeInsets.fromLTRB(7, 0, 7, 9));
 
-    // The mobile composer is a tonal Material surface, not a blurred glass
-    // overlay.
+    // The mobile composer is Nagram's translucent blurred glass island.
     final card = tester.widget<GlassPanel>(find.byType(GlassPanel));
-    expect(card.radius, 28);
+    expect(card.radius, 22);
     expect(card.fill, _glass);
     expect(
       find.descendant(
         of: find.byType(GlassPanel),
         matching: find.byType(BackdropFilter),
       ),
-      findsNothing,
+      findsOneWidget,
     );
 
     // Every icon slot is still `DEFAULT_HEIGHT` = 44dp.
