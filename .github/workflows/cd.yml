@@ -78,11 +78,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: arm64
-            abi: arm
-          - name: x86_64
-            abi: x86
+        # Nightly test builds publish only the arm64 APK; stable releases keep
+        # both arm64 and x86_64 so emulators still have a package.
+        include: ${{ fromJSON(inputs.nightly && '[{"name":"arm64","abi":"arm"}]' || '[{"name":"arm64","abi":"arm"},{"name":"x86_64","abi":"x86"}]') }}
     steps:
       - uses: actions/checkout@v4
         with:

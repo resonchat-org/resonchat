@@ -1,7 +1,7 @@
 # Build a nightly pre-release when main gained non-documentation changes since
 # the previous nightly tag. Linux nightly artifacts are AppImage + Flatpak only;
-# Android (arm64/x86_64) and Windows are built as well. macOS and Web stay on
-# the regular CD workflow.
+# Android (arm64) and Windows are built as well. macOS and Web stay on the
+# regular CD workflow.
 #
 # Schedule: 22:00 Asia/Shanghai (14:00 UTC) every day.
 # Manual:   gh workflow run Nightly
