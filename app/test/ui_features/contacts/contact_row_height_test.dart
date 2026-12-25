@@ -96,6 +96,7 @@ void main() {
     expect(heights, hasLength(4));
     expect(heights.toSet(), {AppDimens.chatsRowHeight});
   });
+
   testWidgets('list rows are flat full-width items, not rounded cards', (
     tester,
   ) async {

@@ -45,6 +45,7 @@ void main() {
     expect(find.text('chat'), findsOneWidget);
     expect(find.byType(BottomSheet), findsNothing);
   });
+
   testWidgets('instant lookup replaces progress before the first frame', (
     tester,
   ) async {

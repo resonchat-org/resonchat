@@ -28,6 +28,7 @@ class _SlowAudioCall extends TestCall {
 
 void main() {
   tearDown(() => calls.configure(false, false));
+
   test('concurrent hangups wait for a single release', () async {
     calls.configure(true, false);
     final call = TestCall('a')..releasing = Completer();
@@ -95,6 +96,7 @@ void main() {
       expect(call.hardwareMuted, true);
     },
   );
+
   test(
     'disable during answer invalidates old callbacks across re-enable',
     () async {
@@ -112,6 +114,7 @@ void main() {
       expect(calls.current, isNull);
     },
   );
+
   test('a recording reserves the microphone across accounts', () async {
     calls.configure(true, false);
     calls.recording = true;

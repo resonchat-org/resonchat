@@ -380,6 +380,7 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
   testWidgets('peer translations only write to the selected XMPP account', (
     tester,
   ) async {

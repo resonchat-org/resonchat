@@ -5,6 +5,7 @@
 // Telegram Desktop's calm, centered intro before handing off to sign-in or
 // account creation.
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
@@ -13,18 +14,19 @@ import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/login/account_type_page.dart';
+import 'package:resonchat/ui_features/login/auth_layout.dart';
+import 'package:resonchat/ui_features/login/backup_restore.dart';
 import 'package:resonchat/ui_features/login/login_page.dart';
-import 'package:resonchat/ui_features/login/monocles_restore.dart';
-import 'package:resonchat/ui_features/resonchat_logo.dart';
 
-class WelcomePage extends StatefulWidget {
+class WelcomePage extends ConsumerStatefulWidget {
   const WelcomePage({super.key});
 
   @override
-  State<WelcomePage> createState() => _WelcomePageState();
+  ConsumerState<WelcomePage> createState() => _WelcomePageState();
 }
 
-class _WelcomePageState extends State<WelcomePage> {
+class _WelcomePageState extends ConsumerState<WelcomePage>
+    with BackupRestoreAction {
   static const _pageCount = 3;
   final _controller = PageController();
   int _page = 0;
@@ -35,23 +37,8 @@ class _WelcomePageState extends State<WelcomePage> {
     super.dispose();
   }
 
-  void _next() {
-    if (_page >= _pageCount - 1) return;
-    final target = _page + 1;
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
-      _controller.jumpToPage(target);
-      return;
-    }
-    _controller.animateToPage(
-      target,
-      duration: kPageTransitionDuration,
-      curve: Curves.easeOutCubic,
-    );
-  }
-
-  void _previous() {
-    if (_page <= 0) return;
-    final target = _page - 1;
+  void _goToPage(int target) {
+    if (target < 0 || target >= _pageCount) return;
     if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
       _controller.jumpToPage(target);
       return;
@@ -69,21 +56,6 @@ class _WelcomePageState extends State<WelcomePage> {
       Navigator.of(context)
           .push(AppPageRoute<void>(builder: (_) => const AccountTypePage()));
 
-  Future<void> _restoreBackup() async {
-    final restore = await pickMonoclesBackup(context);
-    if (restore == null) return;
-    if (!mounted) {
-      await restore.close();
-      return;
-    }
-    await Navigator.of(context).push(
-      AppPageRoute<void>(
-        builder: (_) =>
-            LoginPage(initialUserId: restore.jid, pendingRestore: restore),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -91,7 +63,7 @@ class _WelcomePageState extends State<WelcomePage> {
     return PopScope(
       canPop: _page == 0,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _previous();
+        if (!didPop) _goToPage(_page - 1);
       },
       child: Scaffold(
         backgroundColor: scheme.surface,
@@ -122,10 +94,19 @@ class _WelcomePageState extends State<WelcomePage> {
                   page: _page,
                   pageCount: _pageCount,
                   desktop: desktop,
-                  onNext: _next,
-                  onCreateAccount: _createAccount,
-                  onSignIn: _signIn,
-                  onRestoreBackup: _restoreBackup,
+                  onNext: () => _goToPage(_page + 1),
+                  onCreateAccount: importingBackup ? null : _createAccount,
+                  onSignIn: importingBackup ? null : _signIn,
+                  restoreButton: restoreBackupButton(
+                    onImported: () =>
+                        Navigator.of(context)
+                            .pushNamedAndRemoveUntil('/chats', (_) => false),
+                    onPending: (restore) => Navigator.of(context).push(
+                      AppPageRoute<void>(
+                        builder: (_) => LoginPage(pendingRestore: restore),
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -133,7 +114,7 @@ class _WelcomePageState extends State<WelcomePage> {
               SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.all(8),
-                  child: BackButton(onPressed: _previous),
+                  child: BackButton(onPressed: () => _goToPage(_page - 1)),
                 ),
               ),
           ],
@@ -178,16 +159,7 @@ class _WelcomeSlide extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 128,
-            height: 128,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: scheme.primaryContainer,
-              shape: BoxShape.circle,
-            ),
-            child: const ResonChatLogo(size: 84),
-          ),
+          const AuthBrandMark(),
           const SizedBox(height: 24),
           Text(
             l10n.onboardingWelcomeTitle,
@@ -418,16 +390,7 @@ class _ReadySlide extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 112,
-            height: 112,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: scheme.primaryContainer,
-              shape: BoxShape.circle,
-            ),
-            child: const ResonChatLogo(size: 72),
-          ),
+          const AuthBrandMark(size: 112, logoSize: 72),
           const SizedBox(height: 24),
           Text(
             l10n.onboardingReadyTitle,
@@ -459,16 +422,16 @@ class _ActionPanel extends StatelessWidget {
     required this.onNext,
     required this.onCreateAccount,
     required this.onSignIn,
-    required this.onRestoreBackup,
+    required this.restoreButton,
   });
 
   final int page;
   final int pageCount;
   final bool desktop;
   final VoidCallback onNext;
-  final VoidCallback onCreateAccount;
-  final VoidCallback onSignIn;
-  final VoidCallback onRestoreBackup;
+  final VoidCallback? onCreateAccount;
+  final VoidCallback? onSignIn;
+  final Widget restoreButton;
 
   @override
   Widget build(BuildContext context) {
@@ -482,6 +445,33 @@ class _ActionPanel extends StatelessWidget {
     final last = page == pageCount - 1;
     final buttonStyle = FilledButton.styleFrom(
       minimumSize: const Size.fromHeight(50),
+    );
+    final actions = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (last) ...[
+          FilledButton(
+            style: buttonStyle,
+            onPressed: onCreateAccount,
+            child: Text(l10n.createAccount),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(50),
+            ),
+            onPressed: onSignIn,
+            child: Text(l10n.onboardingSignIn),
+          ),
+        ] else
+          FilledButton(
+            style: buttonStyle,
+            onPressed: onNext,
+            child: Text(l10n.nextAction),
+          ),
+        const SizedBox(height: 2),
+        restoreButton,
+      ],
     );
     return Material(
       color: desktop ? scheme.surface : scheme.primaryContainer,
@@ -523,46 +513,15 @@ class _ActionPanel extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  AnimatedSize(
-                    duration: motionDuration(
-                      context,
-                      Md3Motion.fastSpatialDuration,
+                  if (MediaQuery.maybeDisableAnimationsOf(context) ?? false)
+                    actions
+                  else
+                    AnimatedSize(
+                      duration: Md3Motion.fastSpatialDuration,
+                      curve: Md3Motion.fastSpatial,
+                      alignment: Alignment.topCenter,
+                      child: actions,
                     ),
-                    curve: motionCurve(context, Md3Motion.fastSpatial),
-                    alignment: Alignment.topCenter,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (last) ...[
-                          FilledButton(
-                            style: buttonStyle,
-                            onPressed: onCreateAccount,
-                            child: Text(l10n.createAccount),
-                          ),
-                          const SizedBox(height: 10),
-                          OutlinedButton(
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size.fromHeight(50),
-                            ),
-                            onPressed: onSignIn,
-                            child: Text(l10n.onboardingSignIn),
-                          ),
-                        ] else
-                          FilledButton(
-                            style: buttonStyle,
-                            onPressed: onNext,
-                            child: Text(l10n.nextAction),
-                          ),
-                        const SizedBox(height: 2),
-                        TextButton.icon(
-                          key: const ValueKey('restore-monocles-backup'),
-                          onPressed: onRestoreBackup,
-                          icon: const Icon(Icons.restore),
-                          label: Text(l10n.restoreMonoclesBackup),
-                        ),
-                      ],
-                    ),
-                  ),
                 ],
               ),
             ),

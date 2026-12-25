@@ -11,6 +11,7 @@ import 'package:resonchat/ui_core/windows/settings_window.dart';
 
 const _searchSize = Size(760, 600);
 const _profileSize = Size(760, 620);
+const _authSize = Size(520, 620);
 
 enum DesktopTask {
   archive(Icons.inventory_2_outlined, _profileSize),
@@ -18,7 +19,7 @@ enum DesktopTask {
   blocked(Icons.block, _profileSize),
   verification(Icons.verified_user_outlined, _profileSize),
   spaces(Icons.hub_outlined, _profileSize),
-  register(Icons.person_add_alt, _profileSize),
+  register(Icons.person_add_alt, _authSize),
   blogCompose(Icons.edit_outlined, Size(560, 700)),
   viewer(Icons.image_outlined, Size(960, 720)),
   media(Icons.photo_library_outlined, _profileSize),
@@ -28,7 +29,7 @@ enum DesktopTask {
   outcasts(Icons.block, _profileSize),
   polls(Icons.poll_outlined, _profileSize),
   security(Icons.fingerprint, _profileSize),
-  addAccount(Icons.person_add_alt_1, Size(520, 620)),
+  addAccount(Icons.person_add_alt_1, _authSize),
   publicDirectory(Icons.travel_explore_outlined, _searchSize),
   channelDiscovery(Icons.travel_explore_outlined, _searchSize),
   contactSearch(Icons.person_search_outlined, _searchSize),

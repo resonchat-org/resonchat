@@ -5,7 +5,30 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/resonchat_logo.dart';
+
+/// Circular brand mark used on welcome and account forms.
+class AuthBrandMark extends StatelessWidget {
+  const AuthBrandMark({super.key, this.size = 128, this.logoSize = 84});
+
+  final double size;
+  final double logoSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.primaryContainer,
+        shape: BoxShape.circle,
+      ),
+      child: ResonChatLogo(size: logoSize),
+    );
+  }
+}
 
 class AuthPageScaffold extends StatelessWidget {
   const AuthPageScaffold({
@@ -29,8 +52,12 @@ class AuthPageScaffold extends StatelessWidget {
       ),
     );
     final canPop = ModalRoute.of(context)?.canPop ?? false;
+    final scheme = Theme.of(context).colorScheme;
+    final background = DesktopWindows.containsTask(context)
+        ? scheme.surfaceBright
+        : scheme.surface;
     return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
+      backgroundColor: background,
       appBar: title == null && !canPop
           ? null
           : AppBar(
@@ -48,9 +75,9 @@ class AuthPageScaffold extends StatelessWidget {
 }
 
 class AuthHeader extends StatelessWidget {
-  const AuthHeader({super.key, this.welcome, required this.subtitle});
+  const AuthHeader({super.key, required this.title, required this.subtitle});
 
-  final String? welcome;
+  final String title;
   final String subtitle;
 
   @override
@@ -58,16 +85,14 @@ class AuthHeader extends StatelessWidget {
     final theme = Theme.of(context);
     return Column(
       children: [
-        if (welcome case final title?) ...[
-          const ResonChatLogo(size: 64),
-          const SizedBox(height: 16),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 6),
-        ],
+        const AuthBrandMark(),
+        const SizedBox(height: 16),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.headlineSmall,
+        ),
+        const SizedBox(height: 6),
         Text(
           subtitle,
           textAlign: TextAlign.center,

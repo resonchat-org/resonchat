@@ -85,6 +85,7 @@ void main() {
       expect(await timeline.allowsAutomaticPreviews(event), isFalse);
     },
   );
+
   test('XMPP public or unknown rooms cannot inherit DM trust or own-message exceptions', () async {
     const room = 'room@muc.test';
     final db = AppDatabase(NativeDatabase.memory());
@@ -104,6 +105,7 @@ void main() {
     expect(privateRoomForPreviews(['muc_open']), isFalse);
     expect(privateRoomForPreviews([]), isFalse);
   });
+
   test(
     'Matrix requires joined, invite-only rooms and correct DM sender',
     () async {
@@ -130,6 +132,7 @@ void main() {
       expect(await timeline.allowsAutomaticPreviews(event), isFalse);
     },
   );
+
   test(
     'streaming cap stops oversized downloads without draining excess data',
     () async {

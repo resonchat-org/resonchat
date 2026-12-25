@@ -141,6 +141,7 @@ void main() {
     },
     variant: mobile,
   );
+
   testWidgets('selection mode shows a check and toggles instead of opening', (
     tester,
   ) async {

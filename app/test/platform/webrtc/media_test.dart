@@ -164,6 +164,7 @@ void main() {
     await expectLater(media.connect({}), throwsStateError);
     await expectLater(media.microphone(), throwsStateError);
   });
+
   test('relay-only never falls back to STUN', () async {
     calls.configure(true, true);
     final call = TestCall('a');
@@ -181,6 +182,7 @@ void main() {
     );
     await call.reject();
   });
+
   test(
     'ringing never prompts for a microphone or creates an ICE connection',
     () async {

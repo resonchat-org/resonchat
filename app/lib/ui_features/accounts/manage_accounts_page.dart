@@ -71,6 +71,7 @@ class ManageAccountsPage extends ConsumerWidget {
     );
     return ExpressiveScaffold(
       title: _isMe ? l10n.tabMe : l10n.accounts,
+      automaticallyImplyLeading: !_isMe,
       body: body,
       actions: [
         IconButton(

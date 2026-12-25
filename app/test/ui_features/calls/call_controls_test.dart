@@ -112,6 +112,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
   testWidgets(
     'incoming call answers or declines from the Nagram-style screen',
     (tester) async {

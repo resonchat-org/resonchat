@@ -32,6 +32,7 @@ void main() {
     bytes[3] = 255;
     expect(() => stripMediaTags(bytes), throwsFormatException);
   });
+
   test('does not erase required HEIF item metadata', () {
     final bytes = Uint8List.fromList([
       0,
@@ -99,6 +100,7 @@ void main() {
     expect(clean.sublist(26), wav.sublist(26));
     expect(stripMediaTags(clean), isNull);
   });
+
   test('original stays byte-identical, cover is opaque after rotation', () {
     final input = img.Image(width: 30, height: 20, numChannels: 4)
       ..clear(img.ColorRgba8(240, 210, 120, 255));

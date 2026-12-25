@@ -27,6 +27,7 @@ void main() {
       expect((await loadAutoReply(db)).toJson(), config.toJson());
     },
   );
+
   test('invalid settings never enable replies and a damaged rule does not hide valid rules', () async {
     for (final value in ['', '{', '[]', '{"enabled":"true"}']) {
       await db.setString(autoReplyPrefKey, value);

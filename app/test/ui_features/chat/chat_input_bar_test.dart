@@ -276,6 +276,7 @@ void main() {
       },
     );
   }
+
   testWidgets('desktop composer leaves space for messages in short windows', (
     tester,
   ) async {

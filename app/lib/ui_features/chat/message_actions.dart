@@ -785,9 +785,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     final circle = slot - 2;
     final pillHeight = metrics.reactionHeight;
     final totalHeight = metrics.desktop ? pillHeight : pillHeight + 30;
-    final fill = scheme.surfaceContainerHigh.withValues(
-      alpha: dark ? 0.85 : 0.825,
-    );
+    final fill = menuSurfaceColor(context);
     Path shape(Size size) => metrics.desktop
         ? (Path()..addRRect(
             RRect.fromRectAndRadius(
@@ -796,16 +794,12 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
             ),
           ))
         : reactionGlassPath(size, pillHeight, bubbleProgress: bubbleProgress);
-    final shadowColor = dark
-        ? Colors.transparent
-        : Colors.black.withValues(alpha: 0x38 / 255);
     return CustomPaint(
-      painter: metrics.desktop
+      painter: dark
           ? null
           : GlassShapeShadowPainter(
               pathBuilder: shape,
-              color: shadowColor,
-              blurRadius: 6,
+              shadow: metrics.cardShadow,
             ),
       child: ClipPath(
         clipper: GlassPathClipper(shape),
@@ -984,6 +978,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     Widget actionCard = AppMenuCard(
       key: const ValueKey('message-actions'),
       width: actionWidth,
+      shadow: true,
       child: _actionCard(context),
     );
     if (!metrics.desktop) {
@@ -1057,6 +1052,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
             key: const ValueKey('picker-mode'),
             child: AppMenuCard(
               padding: EdgeInsets.zero,
+              shadow: true,
               child: _pickerCard(context),
             ),
           )
@@ -1075,6 +1071,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
               ],
             ),
           );
+    if (duration == Duration.zero) return content;
     final animated = AnimatedSize(
       duration: duration,
       curve: kMotionBaseCurve,
@@ -1185,6 +1182,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
                     animation: _entrance,
                     desktop: true,
                     alignment: placement,
+                    shadow: false,
                     child: child,
                   )
                 : null,

@@ -5,6 +5,7 @@
 
 import 'dart:math' as math;
 
+import 'package:animations/animations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -100,4 +101,58 @@ void main() {
       reason: 'a vertical collapse must not stretch the child to full width',
     );
   });
+
+  testWidgets(
+    'desktop routes skip shared-axis movement even with motion enabled',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 800);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppThemeTokens.dark(),
+          home: const Scaffold(body: Text('chats')),
+        ),
+      );
+      tester
+          .state<NavigatorState>(find.byType(Navigator))
+          .push(
+            AppPageRoute<void>(
+              builder: (_) => const Scaffold(body: Text('contacts')),
+            ),
+          );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(find.byType(SharedAxisTransition), findsNothing);
+      expect(find.text('contacts'), findsOneWidget);
+      await tester.pumpAndSettle();
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets('mobile page routes slide on the shared horizontal axis', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 800);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeTokens.light(),
+        home: const Scaffold(body: Text('chats')),
+      ),
+    );
+    tester
+        .state<NavigatorState>(find.byType(Navigator))
+        .push(
+          AppPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('contacts')),
+          ),
+        );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byType(SharedAxisTransition), findsWidgets);
+    expect(find.byType(FadeThroughTransition), findsNothing);
+    expect(find.text('contacts'), findsOneWidget);
+  }, variant: TargetPlatformVariant.mobile());
 }

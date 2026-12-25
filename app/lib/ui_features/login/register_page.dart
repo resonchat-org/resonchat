@@ -238,7 +238,7 @@ class _RegisterPageState extends State<RegisterPage> {
               ),
         fields: [
           AuthHeader(
-            welcome: l10n.createAccount,
+            title: l10n.createAccount,
             subtitle: _matrix
                 ? l10n.onboardingMatrixBody
                 : l10n.registerSubtitle,

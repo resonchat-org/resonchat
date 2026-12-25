@@ -123,32 +123,28 @@ class GlassPathClipper extends CustomClipper<Path> {
 class GlassShapeShadowPainter extends CustomPainter {
   const GlassShapeShadowPainter({
     required this.pathBuilder,
-    required this.color,
-    this.blurRadius = 6,
+    required this.shadow,
   });
 
   final Path Function(Size size) pathBuilder;
-  final Color color;
-  final double blurRadius;
+  final BoxShadow shadow;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.isEmpty || color.a == 0) return;
+    if (size.isEmpty || shadow.color.a == 0) return;
     final path = pathBuilder(size);
     final bounds = path.getBounds();
-    final sigma = blurRadius * 0.57735 + 0.5;
-    final paint = Paint()
-      ..color = color
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, sigma);
-    canvas.saveLayer(bounds.inflate(blurRadius * 2 + 2), Paint());
-    canvas.drawPath(path, paint);
+    if (bounds.isEmpty) return;
+    canvas.saveLayer(
+      bounds.inflate(shadow.blurRadius * 2 + 2).shift(shadow.offset),
+      Paint(),
+    );
+    canvas.drawPath(path.shift(shadow.offset), shadow.toPaint());
     canvas.drawPath(path, Paint()..blendMode = BlendMode.clear);
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(GlassShapeShadowPainter oldDelegate) =>
-      oldDelegate.pathBuilder != pathBuilder ||
-      oldDelegate.color != color ||
-      oldDelegate.blurRadius != blurRadius;
+      oldDelegate.pathBuilder != pathBuilder || oldDelegate.shadow != shadow;
 }

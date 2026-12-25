@@ -1,7 +1,7 @@
 name: resonchat
 description: Flutter messaging client for XMPP and Matrix.
 publish_to: none
-version: 0.0.7
+version: 0.0.8
 
 environment:
   sdk: ^3.13.4

@@ -43,19 +43,16 @@ Route<dynamic>? buildAppRoute(RouteSettings settings) {
     case '/contacts':
       return AppPageRoute<void>(
         settings: settings,
-        fadeThrough: true,
         builder: (_) => const ContactsPage(),
       );
     case '/blogs':
       return AppPageRoute<void>(
         settings: settings,
-        fadeThrough: true,
         builder: (_) => const BlogsPage(),
       );
     case '/me':
       return AppPageRoute<void>(
         settings: settings,
-        fadeThrough: true,
         builder: (_) => const ManageAccountsPage.me(),
       );
     case '/chat':

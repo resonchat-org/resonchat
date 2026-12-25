@@ -74,6 +74,35 @@ void main() {
     expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
     expect(find.byType(Switch), findsNWidgets(3));
   });
+
+  testWidgets('Me tab does not draw a back arrow', (tester) async {
+    await tester.pumpWidget(_app(const Scaffold(body: Text('chats'))));
+    tester
+        .state<NavigatorState>(find.byType(Navigator))
+        .push(
+          MaterialPageRoute<void>(
+            builder: (_) => const ManageAccountsPage.me(),
+          ),
+        );
+    await tester.pumpAndSettle();
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(ManageAccountsPage)),
+    );
+    expect(find.text(l10n.tabMe), findsOneWidget);
+    expect(find.byType(BackButton), findsNothing);
+  });
+
+  testWidgets('account management still draws a back arrow', (tester) async {
+    await tester.pumpWidget(_app(const Scaffold(body: Text('chats'))));
+    tester
+        .state<NavigatorState>(find.byType(Navigator))
+        .push(
+          MaterialPageRoute<void>(builder: (_) => const ManageAccountsPage()),
+        );
+    await tester.pumpAndSettle();
+    expect(find.byType(BackButton), findsOneWidget);
+  });
+
   testWidgets('Matrix account settings stay bound to the selected session', (
     tester,
   ) async {
@@ -88,6 +117,7 @@ void main() {
       findsOneWidget,
     );
   });
+
   testWidgets(
     'startup account management enters chats when an account is enabled',
     (tester) async {

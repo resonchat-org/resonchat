@@ -22,6 +22,7 @@ void main() {
       isNull,
     );
   });
+
   test('reject ambiguous or invalid destinations', () {
     for (final uri in [
       'matrix:u/a:b.org/e/foo',

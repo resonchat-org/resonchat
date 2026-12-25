@@ -1,14 +1,20 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/expressive.dart';
+import 'package:resonchat/ui_features/login/auth_layout.dart';
 import 'package:resonchat/ui_features/login/login_page.dart';
 import 'package:resonchat/ui_features/login/login_viewmodel.dart';
+import 'package:resonchat/ui_features/login/register_page.dart';
 
 void main() {
   testWidgets('both protocols allow an empty host and localize the form', (
@@ -33,6 +39,10 @@ void main() {
         tester.widget<FilledButton>(find.byType(FilledButton)).onPressed !=
         null;
     await show('zh');
+    expect(find.byType(AuthBrandMark), findsOneWidget);
+    expect(find.byType(ExpressiveCard), findsOneWidget);
+    expect(find.text('欢迎回来'), findsOneWidget);
+    expect(find.text('使用 XMPP 或 Matrix 账号登录'), findsOneWidget);
     expect(
       tester.widget<TextField>(fields.first).decoration?.hintText,
       'alice@example.org',
@@ -62,6 +72,9 @@ void main() {
     );
     await show('en');
     expect(find.text('Add account'), findsOneWidget);
+    expect(find.byType(AuthBrandMark), findsOneWidget);
+    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Sign in with XMPP or Matrix'), findsOneWidget);
     expect(find.text('Matrix user ID'), findsOneWidget);
     expect(find.text('Host (optional)'), findsOneWidget);
     await tester.enterText(fields.last, '');
@@ -88,6 +101,7 @@ void main() {
           await tester.tap(find.text('Matrix'));
           await tester.pumpAndSettle();
         }
+        await tester.ensureVisible(find.text('Create account'));
         await tester.tap(find.text('Create account'));
         await tester.pumpAndSettle();
         final fields = find.byType(TextField);
@@ -117,6 +131,93 @@ void main() {
         await tester.pumpAndSettle();
       }
     },
+  );
+
+  testWidgets(
+    'desktop auth dialogs share the login size and omit the inner card',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 800);
+      addTearDown(tester.view.reset);
+      late DesktopWindowsState windows;
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: DesktopWindows(
+              child: Builder(
+                builder: (context) {
+                  windows = DesktopWindows.maybeOf(context)!;
+                  return const Scaffold(body: SizedBox.expand());
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(DesktopTask.register.size, DesktopTask.addAccount.size);
+
+      unawaited(
+        windows.showTask(
+          DesktopTask.addAccount,
+          (_) => const LoginPage(addAccountMode: true),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginPage), findsOneWidget);
+      expect(find.byType(ExpressiveCard), findsNothing);
+      expect(
+        tester.widget<Dialog>(find.byType(Dialog)).constraints,
+        BoxConstraints.tight(DesktopTask.addAccount.size),
+      );
+      expect(
+        tester.getSize(find.byType(LoginPage)).width,
+        DesktopTask.addAccount.size.width,
+      );
+      expect(
+        tester
+            .widget<Scaffold>(
+              find.descendant(
+                of: find.byType(LoginPage),
+                matching: find.byType(Scaffold),
+              ),
+            )
+            .backgroundColor,
+        Theme.of(tester.element(find.byType(LoginPage)))
+            .colorScheme
+            .surfaceBright,
+      );
+
+      await tester.ensureVisible(find.text('Create account'));
+      await tester.tap(find.text('Create account'));
+      await tester.pumpAndSettle();
+      expect(find.byType(RegisterPage), findsOneWidget);
+      expect(find.byType(ExpressiveCard), findsNothing);
+      expect(
+        tester.widget<Dialog>(find.byType(Dialog)).constraints,
+        BoxConstraints.tight(DesktopTask.addAccount.size),
+      );
+      expect(
+        tester.getSize(find.byType(RegisterPage)).width,
+        DesktopTask.addAccount.size.width,
+      );
+      expect(
+        tester
+            .widget<Scaffold>(
+              find.descendant(
+                of: find.byType(RegisterPage),
+                matching: find.byType(Scaffold),
+              ),
+            )
+            .backgroundColor,
+        Theme.of(tester.element(find.byType(RegisterPage)))
+            .colorScheme
+            .surfaceBright,
+      );
+    },
+    variant: TargetPlatformVariant.desktop(),
   );
 
   testWidgets('a login opened from onboarding can return to welcome', (

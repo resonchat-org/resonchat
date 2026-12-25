@@ -1,6 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,22 +15,27 @@ void main() {
   Widget app({
     Locale locale = const Locale('en'),
     double textScale = 1,
+    bool reducedMotion = false,
     ThemeMode themeMode = ThemeMode.light,
   }) {
-    return MaterialApp(
-      locale: locale,
-      theme: ThemeData(),
-      darkTheme: ThemeData(brightness: Brightness.dark),
-      themeMode: themeMode,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context)
-            .copyWith(textScaler: TextScaler.linear(textScale)),
-        child: child!,
+    return ProviderScope(
+      child: MaterialApp(
+        locale: locale,
+        theme: ThemeData(),
+        darkTheme: ThemeData(brightness: Brightness.dark),
+        themeMode: themeMode,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(textScale),
+            disableAnimations: reducedMotion,
+          ),
+          child: child!,
+        ),
+        routes: {'/login': (_) => const Scaffold(body: Text('login route'))},
+        home: const WelcomePage(),
       ),
-      routes: {'/login': (_) => const Scaffold(body: Text('login route'))},
-      home: const WelcomePage(),
     );
   }
 
@@ -45,7 +51,7 @@ void main() {
     expect(find.text('Welcome to ResonChat'), findsOneWidget);
     expect(find.bySemanticsLabel('Page 1 of 3'), findsOneWidget);
     expect(
-      find.widgetWithText(TextButton, 'Restore monocles backup'),
+      find.widgetWithText(TextButton, 'Restore from backup'),
       findsOneWidget,
     );
     await tester.tap(find.widgetWithText(FilledButton, 'Next'));
@@ -61,7 +67,7 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Create account'), findsOneWidget);
     expect(find.widgetWithText(OutlinedButton, 'Sign in'), findsOneWidget);
     expect(
-      find.widgetWithText(TextButton, 'Restore monocles backup'),
+      find.widgetWithText(TextButton, 'Restore from backup'),
       findsOneWidget,
     );
 
@@ -138,6 +144,7 @@ void main() {
       await tester.pumpWidget(
         app(
           textScale: scale,
+          reducedMotion: scale > 1,
           themeMode: dark ? ThemeMode.dark : ThemeMode.light,
         ),
       );
@@ -155,7 +162,7 @@ void main() {
       );
       expect(find.widgetWithText(OutlinedButton, 'Sign in'), findsOneWidget);
       expect(
-        find.widgetWithText(TextButton, 'Restore monocles backup'),
+        find.widgetWithText(TextButton, 'Restore from backup'),
         findsOneWidget,
       );
     });

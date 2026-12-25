@@ -74,6 +74,7 @@ void main() {
       }
     },
   );
+
   test(
     'offline restart shows stored room photos and hides unverified occupants',
     () async {
@@ -115,6 +116,7 @@ void main() {
       expect(await session.db.cachedAvatar(room), isNull);
     },
   );
+
   testWidgets(
     'avatar requests retain the owning account and protocol address',
     (tester) async {
@@ -167,6 +169,7 @@ void main() {
       expect(find.text('P'), findsNWidgets(3));
     },
   );
+
   test('initials use the first letter across scripts before falling back to the JID', () {
     for (final (name, expected) in [
       ('Alex Chen', 'A'),

@@ -73,6 +73,7 @@ void main() {
     expect(filtered.to, original.to);
     expect(original.children, hasLength(5));
   });
+
   test(
     'queued time responses respect a later opt-out without blocking queries',
     () async {
@@ -97,6 +98,7 @@ void main() {
       }
     },
   );
+
   test(
     'queued replies recheck the roster and the setting after lookup',
     () async {

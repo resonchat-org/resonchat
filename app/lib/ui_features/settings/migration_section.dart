@@ -2,26 +2,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'dart:async';
-import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
-
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/migration/codec.dart';
 import 'package:resonchat/migration/migration.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/encrypted_stream.dart';
 import 'package:resonchat/platform/migration_file_io.dart'
     if (dart.library.js_interop) 'package:resonchat/platform/migration_file_web.dart';
-import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/settings/migration_dialog.dart';
+import 'package:resonchat/ui_features/settings/migration_import.dart';
 
 class MigrationSection extends ConsumerStatefulWidget {
   const MigrationSection({super.key});
@@ -137,111 +130,12 @@ class _MigrationSectionState extends ConsumerState<MigrationSection>
   }
 
   Future<void> _import() async {
-    final l = context.l10n;
     final hub = ref.read(accountHubProvider);
     if (hub.sessions.isEmpty) {
-      _message(l.migrationNoMatch);
+      _message(context.l10n.migrationNoMatch);
       return;
     }
-    ByteReader? input;
-    MigrationInput? migration;
-    StagedRows? keys;
-    try {
-      final picked = await FilePicker.pickFile(
-        webOptions: migrationPickerOptions,
-      );
-      if (picked == null || !mounted) return;
-      final reader = input = ByteReader(picked.readAsByteStream());
-      final prefix = await reader.read(10);
-      final format = detect(prefix);
-      Stream<Uint8List> source() async* {
-        yield prefix;
-        yield* reader.remaining();
-      }
-
-      if (!mounted) return;
-      final credentials = format == MigrationFormat.fluffy
-          ? null
-          : await migrationDialog(context, const []);
-      if (format != MigrationFormat.fluffy && credentials == null) return;
-      final password = credentials?.password ?? '';
-      late final Json data;
-      if (format == MigrationFormat.megolm) {
-        keys = await StagedRows.megolm(source(), password);
-        data = {'protocol': 'matrix'};
-      } else {
-        migration = await MigrationInput.open(
-          source(),
-          password,
-          format: format,
-        );
-        data = migration.header;
-      }
-      if (!mounted) return;
-      final accounts = hub.accounts
-          .where(
-            (a) =>
-                a.enabled &&
-                hub.session(a.id) != null &&
-                a.protocol.name == data['protocol'] &&
-                (format == MigrationFormat.megolm || a.userId == data['user']),
-          )
-          .toList();
-      if (accounts.isEmpty) {
-        _message(l.migrationNoMatch);
-        return;
-      }
-      final target = await showAdaptiveForm<StoredAccount>(
-        size: FormSize.large,
-        context: context,
-        builder: (ctx) => AdaptiveDialog(
-          title: Text(l.migrationImportTitle),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  format == MigrationFormat.megolm
-                      ? l.migrationKeys
-                      : data['identity'] == true
-                      ? l.migrationReplace
-                      : l.migrationMerge,
-                ),
-                for (final account in accounts)
-                  ListTile(
-                    title: Text(account.userId),
-                    subtitle: Text(account.protocol.name),
-                    onTap: () => Navigator.pop(ctx, account),
-                  ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(l.cancel),
-            ),
-          ],
-        ),
-      );
-      if (target == null || !mounted) return;
-      final count = format == MigrationFormat.megolm
-          ? await importMegolm(
-              (hub.session(target.id) as MatrixSession).client,
-              keys!.read,
-            )
-          : await hub.migrateOffline(
-              target,
-              (db) => migration!.restore(db, target),
-            );
-      _message(l.migrationImportDone(count));
-    } catch (_) {
-      _message(l.migrationImportFailed(l.migrationError));
-    } finally {
-      await keys?.close();
-      await migration?.close();
-      await input?.cancel();
-    }
+    await importBackup(context, hub: hub);
   }
 
   @override

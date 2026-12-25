@@ -21,13 +21,36 @@ const _magic = 'ResonChat\x02';
 const _megolm = '-----BEGIN MEGOLM SESSION DATA-----';
 const _end = '-----END MEGOLM SESSION DATA-----';
 
-enum MigrationFormat { native, ceb, fluffy, megolm }
+enum MigrationFormat {
+  native,
+  ceb,
+  fluffy,
+  megolm;
 
-MigrationFormat detect(Uint8List data) {
+  bool get requiresPassword => this != MigrationFormat.fluffy;
+
+  /// Megolm key exports contain room keys only.
+  bool get hasAccountIdentity => this != MigrationFormat.megolm;
+}
+
+/// Read enough for the longest signature, then replay it to the decoder.
+Future<({MigrationFormat format, Stream<Uint8List> bytes})> readMigrationSource(
+  ByteReader reader,
+) async {
+  final prefix = await reader.read(_megolm.length);
+  Stream<Uint8List> bytes() async* {
+    yield prefix;
+    yield* reader.remaining();
+  }
+
+  return (format: _detectFormat(prefix), bytes: bytes());
+}
+
+MigrationFormat _detectFormat(Uint8List data) {
   if (data.isEmpty) {
     throw const FormatException();
   }
-  final prefix = latin1.decode(data.take(64).toList());
+  final prefix = latin1.decode(data);
   if (prefix.startsWith(_magic)) return MigrationFormat.native;
   if (prefix.startsWith(_megolm)) return MigrationFormat.megolm;
   if (prefix.trimLeft().startsWith('{')) return MigrationFormat.fluffy;
@@ -113,7 +136,9 @@ Stream<Object> openMigration(Stream<Uint8List> source, String password) async* {
   final reader = ByteReader(source);
   try {
     final header = await reader.read(_magic.length + 16);
-    if (detect(header) != MigrationFormat.native) throw const FormatException();
+    if (_detectFormat(header) != MigrationFormat.native) {
+      throw const FormatException();
+    }
     final key = await _derive((password, header.sublist(_magic.length)));
     final parts = BytesBuilder(copy: false);
     await for (final block in openBlocks(reader, key, header)) {
@@ -165,6 +190,25 @@ String _modifiedUtf(Uint8List bytes) {
   return String.fromCharCodes(units);
 }
 
+/// Protect temporary copies of unencrypted exports, including Matrix session data.
+Future<({Stream<Uint8List> Function() read, Future<void> Function() delete})>
+stageEncryptedMigration(Stream<Uint8List> plain) async {
+  final key = SecretKeyData.random(length: 32);
+  final file = await stageMigration(
+    sealBlocks(splitBlocks(plain), key, const []),
+  );
+  Stream<Uint8List> open() async* {
+    final reader = ByteReader(file.read());
+    try {
+      yield* openBlocks(reader, key, const []);
+    } finally {
+      await reader.cancel();
+    }
+  }
+
+  return (read: open, delete: file.delete);
+}
+
 // Single-tag imports cannot be parsed until the entire ciphertext has been
 // authenticated. Stage encrypted chunks with an ephemeral key, never plaintext.
 class StagedRows {
@@ -176,22 +220,12 @@ class StagedRows {
     Stream<Uint8List> plain, {
     bool gzip = false,
   }) async {
-    final key = SecretKeyData.random(length: 32);
-    final file = await stageMigration(
-      sealBlocks(splitBlocks(plain), key, const []),
-    );
-    Stream<Uint8List> open() async* {
-      final reader = ByteReader(file.read());
-      try {
-        yield* openBlocks(reader, key, const []);
-      } finally {
-        await reader.cancel();
-      }
-    }
-
+    final file = await stageEncryptedMigration(plain);
     return StagedRows._(
       () => JsonStream(
-        gzip ? inflateMigration(splitBlocks(open(), size: 4096)) : open(),
+        gzip
+            ? inflateMigration(splitBlocks(file.read(), size: 4096))
+            : file.read(),
       ).array(),
       file.delete,
     );

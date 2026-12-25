@@ -43,6 +43,7 @@ void main() {
       false,
     );
   });
+
   test('conference recipients use full Matrix identities and exclude blocked and departed devices', () {
     MatrixRtcCallMember member(String user, String id) =>
         MatrixRtcCallMember.fromJson({
@@ -73,6 +74,7 @@ void main() {
     expect(resolve(null).keys, ['$alice:B']);
     expect(resolve(bob), isEmpty);
   });
+
   testWidgets(
     'group layout shows every participant on a narrow device without clipping controls',
     (tester) async {

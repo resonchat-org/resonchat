@@ -310,18 +310,16 @@ PageTransitionSwitcherLayoutBuilder pageTransitionLayout({
 }) =>
     (entries) => Stack(alignment: alignment, children: entries);
 
-/// Page route with an explicit animations-package transition. Top-level tabs
-/// use fade-through; detail pages use shared-axis horizontal.
+/// Page route with an explicit animations-package transition. Mobile pages,
+/// including top-level tabs, use shared-axis horizontal.
 class AppPageRoute<T> extends MaterialPageRoute<T> {
   AppPageRoute({
     required super.builder,
     super.settings,
     this.transitionType = SharedAxisTransitionType.horizontal,
-    this.fadeThrough = false,
   });
 
   final SharedAxisTransitionType transitionType;
-  final bool fadeThrough;
 
   @override
   Duration get transitionDuration => kPageTransitionDuration;
@@ -336,93 +334,9 @@ class AppPageRoute<T> extends MaterialPageRoute<T> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    if (MediaQuery.maybeDisableAnimationsOf(context) ??
-        false || AppLayout.of(context) == AppLayout.desktop) {
-      return child;
-    }
-    if (fadeThrough) {
-      return FadeThroughTransition(
-        animation: animation,
-        secondaryAnimation: secondaryAnimation,
-        fillColor: Theme.of(context).colorScheme.surface,
-        child: child,
-      );
-    }
-    return SharedAxisTransition(
-      animation: animation,
-      secondaryAnimation: secondaryAnimation,
-      transitionType: transitionType,
-      fillColor: Theme.of(context).colorScheme.surface,
-      child: child,
-    );
-  }
-}
-
-/// Keeps an [IndexedStack]'s tab state alive while applying the standard
-/// fade-through transition when the selected index changes.
-class FadeThroughIndexedStack extends StatefulWidget {
-  const FadeThroughIndexedStack({
-    super.key,
-    required this.index,
-    required this.children,
-    this.sizing = StackFit.loose,
-  });
-
-  final int index;
-  final List<Widget> children;
-  final StackFit sizing;
-
-  @override
-  State<FadeThroughIndexedStack> createState() =>
-      _FadeThroughIndexedStackState();
-}
-
-class _FadeThroughIndexedStackState extends State<FadeThroughIndexedStack>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: kMotionBase,
-    value: 1,
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _controller.duration = motionDuration(context, kMotionBase);
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
-      _controller.value = 1;
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant FadeThroughIndexedStack oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.index == widget.index) return;
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
-      _controller.value = 1;
-    } else {
-      _controller.forward(from: 0);
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return FadeThroughTransition(
-      animation: _controller,
-      secondaryAnimation: kAlwaysDismissedAnimation,
-      fillColor: Theme.of(context).colorScheme.surface,
-      child: IndexedStack(
-        index: widget.index,
-        sizing: widget.sizing,
-        children: widget.children,
-      ),
-    );
+    if (AppLayout.of(context) == AppLayout.desktop) return child;
+    return AppPageTransitionsBuilder(transitionType: transitionType)
+        .buildTransitions(this, context, animation, secondaryAnimation, child);
   }
 }
 

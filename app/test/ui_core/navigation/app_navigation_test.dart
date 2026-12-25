@@ -221,7 +221,6 @@ void main() {
       isTrue,
     );
     expect(find.text(l.addAccount), findsOneWidget);
-    expect(key.currentState!.canPop(), isFalse);
     await tester.tap(find.byTooltip(l.close));
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);

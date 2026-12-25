@@ -14,11 +14,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/context_menu.dart';
 import 'package:resonchat/ui_features/chat/message_actions.dart';
 
-Widget wrap(Widget child) => MaterialApp(
+Widget wrap(Widget child, {bool accessible = false}) => MaterialApp(
   debugShowCheckedModeBanner: false,
-  theme: AppThemeTokens.light(),
+  theme: accessible ? AppThemeTokens.dark() : AppThemeTokens.light(),
+  builder: (context, content) => accessible
+      ? MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: const TextScaler.linear(1.3),
+            disableAnimations: true,
+          ),
+          child: content!,
+        )
+      : content!,
   localizationsDelegates: AppLocalizations.localizationsDelegates,
   supportedLocales: AppLocalizations.supportedLocales,
   locale: const Locale('zh'),
@@ -38,6 +48,7 @@ Widget host(
   void Function(MessageMenuResult? result) onResult, {
   List<String>? quickReactions,
   MessageActions? actions,
+  bool accessible = false,
 }) {
   return wrap(
     Scaffold(
@@ -58,6 +69,7 @@ Widget host(
         ),
       ),
     ),
+    accessible: accessible,
   );
 }
 
@@ -395,6 +407,61 @@ void main() {
     expect(find.text('回复'), findsNothing);
     expect(results, [null]);
   });
+
+  testWidgets('large dark menus open and dismiss with reduced motion', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final width in [390.0, 1280.0]) {
+      tester.view.physicalSize = Size(width, 800);
+      await tester.pumpWidget(host((_) {}, accessible: true));
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      final card = find.byKey(const ValueKey('message-actions'));
+      expect(card, findsOneWidget);
+      expect(tester.getRect(card).left, greaterThanOrEqualTo(0));
+      expect(tester.getRect(card).right, lessThanOrEqualTo(width));
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pumpAndSettle();
+      expect(card, findsNothing);
+      expect(tester.takeException(), isNull);
+    }
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets('desktop message menu shadows each card', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(host((_) {}));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<PanelMenuReveal>(find.byType(PanelMenuReveal)).shadow,
+      isFalse,
+    );
+    expect(
+      tester
+          .widget<AppMenuCard>(find.byKey(const ValueKey('message-actions')))
+          .shadow,
+      isTrue,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('message-actions')),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is DecoratedBox &&
+              widget.decoration is BoxDecoration &&
+              ((widget.decoration as BoxDecoration).boxShadow?.isNotEmpty ??
+                  false),
+        ),
+      ),
+      findsOneWidget,
+    );
+  }, variant: TargetPlatformVariant.desktop());
 
   testWidgets('arrow keys select and enter activates a menu action', (
     tester,

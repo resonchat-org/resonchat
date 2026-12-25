@@ -35,12 +35,14 @@ class ExpressiveScaffold extends StatelessWidget {
     required this.body,
     this.actions,
     this.leading,
+    this.automaticallyImplyLeading = true,
   });
 
   final String title;
   final Widget body;
   final List<Widget>? actions;
   final Widget? leading;
+  final bool automaticallyImplyLeading;
 
   @override
   Widget build(BuildContext context) {
@@ -62,6 +64,7 @@ class ExpressiveScaffold extends StatelessWidget {
                 title: Text(title),
                 actions: actions,
                 leading: leading,
+                automaticallyImplyLeading: automaticallyImplyLeading,
                 backgroundColor: Colors.transparent,
                 surfaceTintColor: Colors.transparent,
                 scrolledUnderElevation: 0,

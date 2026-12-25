@@ -89,12 +89,18 @@ void main() {
     expect(clip.width, lessThan(200));
     expect(clip.height, lessThan(300));
 
+    final panel = find.byKey(const ValueKey('panel'));
+    final element = tester.element(panel);
     controller.value = 1;
     await tester.pump();
-    final settled = tester.widget<ClipRect>(find.byType(ClipRect)).clipper!;
     expect(
-      settled.getClip(const Size(200, 300)),
-      const Rect.fromLTWH(0, 0, 200, 300),
+      tester.widget<ClipRect>(find.byType(ClipRect)).clipBehavior,
+      Clip.none,
     );
+    expect(tester.element(panel), same(element));
+    controller.reverse();
+    await tester.pump();
+    expect(tester.element(panel), same(element));
+    await tester.pumpAndSettle();
   });
 }

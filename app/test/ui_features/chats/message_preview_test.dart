@@ -182,6 +182,7 @@ void main() {
       'https://example.org',
     );
   });
+
   test('file names take priority over URLs and local paths', () {
     expect(
       messagePreview(
@@ -218,6 +219,7 @@ void main() {
       'cat',
     );
   });
+
   test('preserve ordinary links and hide retracted or unreadable content', () {
     const url = 'https://example.org/news?item=4';
     expect(messagePreview(body: url, own: false, mediaUrl: url).label(l), url);

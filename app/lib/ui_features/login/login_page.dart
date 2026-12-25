@@ -13,16 +13,16 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/migration/backup_restore.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
-import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/login/account_form.dart';
 import 'package:resonchat/ui_features/login/auth_layout.dart';
+import 'package:resonchat/ui_features/login/backup_restore.dart';
 import 'package:resonchat/ui_features/login/login_viewmodel.dart';
-import 'package:resonchat/ui_features/login/monocles_restore.dart';
 import 'package:resonchat/ui_features/login/register_page.dart';
 
 /// Parsed `--dart-define` credentials, or null when unset.
@@ -60,34 +60,30 @@ class LoginPage extends ConsumerStatefulWidget {
   /// Runs the first sign-in automatically after onboarding registration.
   final bool autoConnect;
 
-  /// A monocles backup validated from onboarding and awaiting sign-in.
-  final PendingMonoclesRestore? pendingRestore;
+  /// A backup validated from onboarding and awaiting sign-in.
+  final PendingBackupRestore? pendingRestore;
 
   @override
   ConsumerState<LoginPage> createState() => _LoginPageState();
 }
 
-class _LoginPageState extends ConsumerState<LoginPage> {
+class _LoginPageState extends ConsumerState<LoginPage>
+    with BackupRestoreAction {
   final _userId = TextEditingController();
   final _password = TextEditingController();
   final _host = TextEditingController();
-  bool _busy = false;
-  bool _smokeRan = false;
+  bool _connecting = false;
+  bool get _busy => _connecting || importingBackup;
   LoginResult? _error;
-  PendingMonoclesRestore? _pendingRestore;
+  PendingBackupRestore? _pendingRestore;
 
   @override
   void initState() {
     super.initState();
     _pendingRestore = widget.pendingRestore;
-    _protocol = _pendingRestore != null
-        ? ProtocolId.xmpp
-        : widget.initialProtocol ?? ProtocolId.xmpp;
-    if (widget.initialUserId case final userId?) {
-      _userId.text = userId;
-    } else if (_pendingRestore case final restore?) {
-      _userId.text = restore.jid;
-    }
+    _protocol =
+        _pendingRestore?.protocol ?? widget.initialProtocol ?? ProtocolId.xmpp;
+    _userId.text = _pendingRestore?.userId ?? widget.initialUserId ?? '';
     if (widget.initialPassword case final password?) {
       _password.text = password;
     }
@@ -95,25 +91,16 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     _userId.addListener(_credentialsChanged);
     _password.addListener(_credentialsChanged);
     _host.addListener(_credentialsChanged);
-    if (widget.addAccountMode) return;
-    if (widget.autoConnect) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _smokeRan) return;
-        _smokeRan = true;
-        _connect(fromRegistration: true);
-      });
-      return;
-    }
-    final smoke = smokeCredentials();
-    if (smoke != null) {
+    if (widget.addAccountMode || _pendingRestore != null) return;
+    if (!widget.autoConnect) {
+      final smoke = smokeCredentials();
+      if (smoke == null) return;
       _userId.text = smoke.jid;
       _password.text = smoke.password;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _smokeRan) return;
-        _smokeRan = true;
-        _connect();
-      });
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _connect(fromRegistration: widget.autoConnect);
+    });
   }
 
   void _credentialsChanged() => setState(() => _error = null);
@@ -125,7 +112,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       : completeJidCandidate(_userId.text) != null;
   bool get _matchesRestore =>
       _pendingRestore == null ||
-      (!_matrix && XmppConfig.normalize(_userId.text) == _pendingRestore!.jid);
+      _pendingRestore!.matches(_protocol, _userId.text);
   bool get _canConnect =>
       !_busy &&
       _validId &&
@@ -148,7 +135,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     if (!_canConnect) return;
     final pending = _pendingRestore;
     setState(() {
-      _busy = true;
+      _connecting = true;
       _error = null;
     });
     final result = await ref
@@ -159,16 +146,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           password: _password.text,
           host: _host.text,
         );
-    if (!mounted) {
-      if (pending != null) {
-        _pendingRestore = null;
-        await pending.close();
-      }
-      return;
-    }
+    if (!mounted) return;
     if (!result.success) {
       setState(() {
-        _busy = false;
+        _connecting = false;
         _error = result;
       });
       if (fromRegistration) {
@@ -183,7 +164,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       final l10n = context.l10n;
       final hub = ref.read(accountHubProvider);
       final account = hub.accounts
-          .where((a) => a.identity == (ProtocolId.xmpp, pending.jid))
+          .where((a) => a.enabled && pending.matches(a.protocol, a.userId))
           .firstOrNull;
       try {
         if (account == null) throw StateError('Account unavailable');
@@ -206,7 +187,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       }
       if (!mounted) return;
     }
-    setState(() => _busy = false);
+    setState(() => _connecting = false);
+    _finish();
+  }
+
+  void _finish() {
     if (widget.addAccountMode) {
       DesktopWindows.finish(context);
     } else {
@@ -214,26 +199,19 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
-  Future<void> _restoreBackup() async {
-    if (_busy) return;
-    final pending = await pickMonoclesBackup(context);
-    if (pending == null) return;
-    if (!mounted) {
-      await pending.close();
-      return;
-    }
+  void _prepareRestore(PendingBackupRestore pending) {
     final previous = _pendingRestore;
     if (previous != null) unawaited(previous.close());
     setState(() {
       _pendingRestore = pending;
-      _protocol = ProtocolId.xmpp;
+      _protocol = pending.protocol;
       _error = null;
     });
-    _userId.text = pending.jid;
+    _userId.text = pending.userId;
     _password.clear();
     _host.clear();
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(context.l10n.restoreBackupReady(pending.jid))),
+      SnackBar(content: Text(context.l10n.restoreBackupReady(pending.userId))),
     );
   }
 
@@ -275,7 +253,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         busy: _busy,
         addAccountMode: widget.addAccountMode,
         error: _error?.message(l10n),
-        label: _busy ? l10n.connecting : l10n.connect,
+        label: _connecting ? l10n.connecting : l10n.connect,
         submit: _canConnect ? _connect : null,
         footer: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -284,28 +262,27 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               onPressed: _busy ? null : _createAccount,
               child: Text(l10n.createAccount),
             ),
-            TextButton.icon(
-              key: const ValueKey('restore-monocles-backup'),
-              onPressed: _busy ? null : _restoreBackup,
-              icon: const Icon(Icons.restore),
-              label: Text(l10n.restoreMonoclesBackup),
+            restoreBackupButton(
+              enabled: !_connecting,
+              onPending: _prepareRestore,
+              onImported: _finish,
             ),
           ],
         ),
         fields: [
-          if (!inWindow)
-            AuthHeader(
-              welcome: widget.addAccountMode ? null : l10n.loginWelcome,
-              subtitle: l10n.loginSubtitle,
-            ),
+          if (!inWindow || widget.addAccountMode)
+            AuthHeader(title: l10n.loginWelcome, subtitle: l10n.loginSubtitle),
           if (_pendingRestore case final pending?)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: ListTile(
-                key: const ValueKey('pending-monocles-restore'),
+                key: const ValueKey('pending-backup-restore'),
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.restore),
-                title: Text(l10n.restoreBackupPending(pending.jid)),
+                title: Text(l10n.restoreBackupPending(pending.userId)),
+                subtitle: pending.replacesIdentity
+                    ? Text(l10n.migrationReplace)
+                    : null,
                 trailing: IconButton(
                   tooltip: l10n.cancel,
                   onPressed: _busy ? null : _clearPendingRestore,
@@ -328,15 +305,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             onSelectionChanged: _busy
                 ? null
                 : (value) {
-                    final previous = _pendingRestore;
-                    if (previous != null && value.single != ProtocolId.xmpp) {
-                      unawaited(previous.close());
-                    }
+                    if (value.single == _protocol) return;
+                    _clearPendingRestore();
                     setState(() {
                       _protocol = value.single;
-                      if (value.single != ProtocolId.xmpp) {
-                        _pendingRestore = null;
-                      }
                       _userId.clear();
                       _password.clear();
                       _host.clear();
@@ -354,11 +326,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               hintText: _matrix ? l10n.matrixIdHint : l10n.jidHint,
               errorText: _userId.text.trim().isNotEmpty && !_validId
                   ? (_matrix ? l10n.matrixInvalidId : l10n.invalidJid)
-                  : !_matrix &&
-                        _pendingRestore != null &&
-                        _validId &&
-                        !_matchesRestore
-                  ? l10n.restoreBackupMismatch(_pendingRestore!.jid)
+                  : _pendingRestore != null && _validId && !_matchesRestore
+                  ? l10n.restoreBackupMismatch(_pendingRestore!.userId)
                   : null,
             ),
             textInputAction: TextInputAction.next,

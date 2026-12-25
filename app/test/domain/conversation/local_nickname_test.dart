@@ -7,6 +7,7 @@ import 'package:resonchat/domain/conversation/local_nickname.dart';
 
 void main() {
   const jid = 'alex@example.org';
+
   test('storage preserves trimmed names and counts Unicode scalar values', () {
     for (final name in ['Alex Chen', '👨‍👩‍👧‍👦', '😀' * 64]) {
       final nick = LocalNickname.tryParse('  $name\u00a0')!;

@@ -43,6 +43,7 @@ void main() {
     await db.setCallPolicy(true, true);
     expect(await db.callPolicy(), (true, true));
   });
+
   test('invalid quiet hours fall back independently without losing the enabled flag', () async {
     final db = PrefsDatabase(NativeDatabase.memory());
     addTearDown(db.close);

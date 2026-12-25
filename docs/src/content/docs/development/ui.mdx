@@ -33,10 +33,12 @@ account** and **Sign in**. On phones the dots and primary action sit in a
 with Telegram Desktop's narrow width. Creating an account opens the XMPP/Matrix
 network chooser before registration and hands the new credentials to the
 prefilled sign-in form. Adding an account from Manage Accounts still opens the
-existing login flow directly. Both welcome and sign-in expose **Restore monocles
-backup**: picking a `.ceb` file asks for its backup password or v5 recovery key,
-prefills the embedded XMPP address, and imports matching history and attachments
-once that account signs in.
+existing login flow directly. Both welcome and sign-in expose **Restore from
+backup**, which uses the same import flow as Settings for files that include
+an account identity: ResonChat, Conversations, monocles and FluffyChat.
+Megolm key exports stay in Settings because they have no account to sign in
+with. If the matching account is not signed in yet, the login form is
+prefilled and the backup is imported after that account connects.
 
 ## Blogs (XEP-0277)
 

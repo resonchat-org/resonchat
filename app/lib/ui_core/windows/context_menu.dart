@@ -81,6 +81,18 @@ class AppMenuMetrics {
     reactionPadding: 8,
   );
 
+  static const desktopShadow = BoxShadow(
+    color: Color.fromRGBO(0, 0, 0, 0.25),
+    blurRadius: 5,
+    offset: Offset(0, 1),
+  );
+  static const _mobileShadow = BoxShadow(
+    color: Color(0x38000000),
+    blurRadius: 6,
+  );
+
+  BoxShadow get cardShadow => desktop ? desktopShadow : _mobileShadow;
+
   final bool desktop;
   final double radius;
   final EdgeInsets cardPadding;
@@ -143,16 +155,25 @@ class AppMenuEntry<T> {
 /// Frosted tonal menu card: Nagram's glass on mobile, Telegram Desktop's
 /// 8 px card on desktop. Both are blurred and translucent over the chat.
 class AppMenuCard extends StatelessWidget {
-  const AppMenuCard({super.key, required this.child, this.width, this.padding});
+  const AppMenuCard({
+    super.key,
+    required this.child,
+    this.width,
+    this.padding,
+    this.shadow,
+  });
 
   final Widget child;
   final double? width;
   final EdgeInsetsGeometry? padding;
 
+  /// When set, overrides the default: mobile cards draw their own shadow, and
+  /// desktop cards rely on the animated panel frame.
+  final bool? shadow;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
     final metrics = AppMenuMetrics.of(context);
     final radius = metrics.radius;
@@ -170,9 +191,7 @@ class AppMenuCard extends StatelessWidget {
         child: CustomPaint(
           foregroundPainter: dark ? null : nagramMenuRim(radius),
           child: ColoredBox(
-            color: scheme.surfaceContainerHigh.withValues(
-              alpha: dark ? 0.85 : 0.825,
-            ),
+            color: menuSurfaceColor(context),
             child: SizedBox(
               width: width,
               child: Padding(
@@ -184,19 +203,12 @@ class AppMenuCard extends StatelessWidget {
         ),
       ),
     );
-    // Telegram Desktop paints its box shadow around the animated panel frame.
-    if (metrics.desktop) return card;
+    // Single-card desktop menus keep the Telegram Desktop frame shadow.
+    if (dark || !(shadow ?? !metrics.desktop)) return card;
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: corners,
-        boxShadow: [
-          BoxShadow(
-            color: dark
-                ? Colors.transparent
-                : Colors.black.withValues(alpha: 0x38 / 255),
-            blurRadius: 6,
-          ),
-        ],
+        boxShadow: [metrics.cardShadow],
       ),
       child: card,
     );
@@ -420,12 +432,16 @@ class PanelMenuReveal extends StatelessWidget {
     required this.desktop,
     required this.alignment,
     required this.child,
+    this.shadow = true,
   });
 
   final Animation<double> animation;
   final bool desktop;
   final Alignment alignment;
   final Widget child;
+
+  /// Whether to paint the desktop frame shadow around the animated panel.
+  final bool shadow;
 
   @override
   Widget build(BuildContext context) {
@@ -434,19 +450,19 @@ class PanelMenuReveal extends StatelessWidget {
       child: child,
       builder: (context, child) {
         final t = animation.value.clamp(0.0, 1.0);
-        if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
-          return child!;
-        }
+        final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
         final reverse = animation.status == AnimationStatus.reverse;
         if (desktop) {
           return _DesktopPanelReveal(
-            animation: t,
-            reverse: reverse,
+            animation: reduced ? 1 : t,
+            reverse: !reduced && reverse,
             origin: alignment,
-            menuBackground: _desktopMenuBackground(context),
+            menuBackground: menuSurfaceColor(context),
+            shadow: shadow,
             child: child!,
           );
         }
+        if (reduced) return child!;
         if (reverse) {
           final curved = androidAccelerateDecelerate(1 - t);
           return Opacity(
@@ -471,7 +487,7 @@ class PanelMenuReveal extends StatelessWidget {
   }
 }
 
-Color _desktopMenuBackground(BuildContext context) {
+Color menuSurfaceColor(BuildContext context) {
   final theme = Theme.of(context);
   final dark = theme.brightness == Brightness.dark;
   return theme.colorScheme.surfaceContainerHigh.withValues(
@@ -485,6 +501,7 @@ class _DesktopPanelReveal extends StatelessWidget {
     required this.reverse,
     required this.origin,
     required this.menuBackground,
+    required this.shadow,
     required this.child,
   });
 
@@ -492,54 +509,56 @@ class _DesktopPanelReveal extends StatelessWidget {
   final bool reverse;
   final Alignment origin;
   final Color menuBackground;
+  final bool shadow;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final radius = AppMenuMetrics.desktopMetrics.radius;
-    if (reverse) {
-      return Opacity(
-        opacity: animation,
-        child: CustomPaint(
-          painter: _DesktopPanelShadowPainter(
-            origin: origin,
-            widthFactor: 1,
-            heightFactor: 1,
-            radius: radius,
-          ),
-          child: child,
-        ),
-      );
-    }
-    final t = animation;
-    final alpha = _menuEaseOutCirc((t / 0.3).clamp(0.0, 1.0));
+    final t = reverse ? 1.0 : animation;
+    final alpha = reverse
+        ? animation
+        : _menuEaseOutCirc((t / 0.3).clamp(0.0, 1.0));
     final widthProgress = _menuEaseOutCirc((t / 0.6).clamp(0.0, 1.0));
     final heightProgress = _menuEaseOutCirc((t / 0.9).clamp(0.0, 1.0));
     final fade = _menuEaseOutCirc(t);
     final widthFactor = 0.5 + 0.5 * widthProgress;
     final heightFactor = 0.3 + 0.7 * heightProgress;
+    final settled = t >= 0.9;
     return Opacity(
       opacity: alpha,
       child: CustomPaint(
-        painter: _DesktopPanelShadowPainter(
-          origin: origin,
-          widthFactor: widthFactor,
-          heightFactor: heightFactor,
-          radius: radius,
-        ),
-        foregroundPainter: _DesktopPanelFadePainter(
-          origin: origin,
-          widthFactor: widthFactor,
-          heightFactor: heightFactor,
-          fade: fade,
-          background: menuBackground,
-        ),
+        painter: shadow
+            ? GlassShapeShadowPainter(
+                shadow: AppMenuMetrics.desktopShadow,
+                pathBuilder: (size) => Path()
+                  ..addRRect(
+                    RRect.fromRectAndRadius(
+                      _originRect(size, origin, widthFactor, heightFactor),
+                      Radius.circular(radius),
+                    ),
+                  ),
+              )
+            : null,
+        foregroundPainter: settled
+            ? null
+            : _DesktopPanelFadePainter(
+                origin: origin,
+                widthFactor: widthFactor,
+                heightFactor: heightFactor,
+                fade: fade,
+                background: menuBackground,
+              ),
+        // Keep the same element tree so focus and scroll state survive reveal.
         child: ClipRect(
-          clipper: _OriginRectClipper(
-            origin: origin,
-            widthFactor: widthFactor,
-            heightFactor: heightFactor,
-          ),
+          clipBehavior: settled ? Clip.none : Clip.hardEdge,
+          clipper: settled
+              ? null
+              : _OriginRectClipper(
+                  origin: origin,
+                  widthFactor: widthFactor,
+                  heightFactor: heightFactor,
+                ),
           child: child,
         ),
       ),
@@ -588,47 +607,6 @@ class _OriginRectClipper extends CustomClipper<Rect> {
       oldClipper.origin != origin ||
       oldClipper.widthFactor != widthFactor ||
       oldClipper.heightFactor != heightFactor;
-}
-
-/// TG Desktop `defaultBoxShadow`: blur 5 px, offset (0, 1), opacity 0.25.
-class _DesktopPanelShadowPainter extends CustomPainter {
-  const _DesktopPanelShadowPainter({
-    required this.origin,
-    required this.widthFactor,
-    required this.heightFactor,
-    required this.radius,
-  });
-
-  final Alignment origin;
-  final double widthFactor;
-  final double heightFactor;
-  final double radius;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = _originRect(size, origin, widthFactor, heightFactor);
-    if (rect.isEmpty) return;
-    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
-    final path = Path()..addRRect(rrect);
-    final sigma = 5 * 0.57735 + 0.5;
-    final paint = Paint()
-      ..color = const Color.fromRGBO(0, 0, 0, 0.25)
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, sigma);
-    canvas.saveLayer(rect.inflate(20).shift(const Offset(0, 1)), Paint());
-    canvas.save();
-    canvas.translate(0, 1);
-    canvas.drawPath(path, paint);
-    canvas.restore();
-    canvas.drawPath(path, Paint()..blendMode = BlendMode.clear);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_DesktopPanelShadowPainter oldDelegate) =>
-      oldDelegate.origin != origin ||
-      oldDelegate.widthFactor != widthFactor ||
-      oldDelegate.heightFactor != heightFactor ||
-      oldDelegate.radius != radius;
 }
 
 /// TG Desktop `PanelAnimation` 20% fade mask into the menu background.

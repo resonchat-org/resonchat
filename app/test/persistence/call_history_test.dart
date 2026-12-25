@@ -50,6 +50,7 @@ void _recordCallTests() {
       recent.map((c) => c.id),
     );
   });
+
   test('an active call does not appear in history', () async {
     final call = TestCall('a')..connectedAt = DateTime.now();
     await db.recordCall(call);

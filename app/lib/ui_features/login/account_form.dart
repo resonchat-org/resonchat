@@ -10,6 +10,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/settings/socks5_proxy_sheet.dart';
 
@@ -53,76 +54,77 @@ class _AccountFormState extends State<AccountForm> {
     final l10n = context.l10n;
     final proxy = appNetwork.config;
     final submit = widget.busy ? null : widget.submit;
-    return ExpressiveCard(
-      padding: const EdgeInsets.all(24),
-      child: AbsorbPointer(
-        absorbing: widget.busy,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ...widget.fields,
-            const SizedBox(height: 12),
-            TextField(
-              controller: widget.host,
-              enabled: !widget.busy,
-              autocorrect: false,
-              keyboardType: TextInputType.url,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => submit?.call(),
-              decoration: authInputDecoration(
-                icon: Icons.dns_outlined,
-                labelText: l10n.hostOptional,
-                errorText: invalidHost(widget.protocol, widget.host.text)
-                    ? l10n.matrixInvalidHost
-                    : null,
-                helperText: kIsWeb && widget.protocol == ProtocolId.xmpp
-                    ? l10n.hostOptionalWebHint
-                    : null,
-              ),
+    final form = AbsorbPointer(
+      absorbing: widget.busy,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ...widget.fields,
+          const SizedBox(height: 12),
+          TextField(
+            controller: widget.host,
+            enabled: !widget.busy,
+            autocorrect: false,
+            keyboardType: TextInputType.url,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => submit?.call(),
+            decoration: authInputDecoration(
+              icon: Icons.dns_outlined,
+              labelText: l10n.hostOptional,
+              errorText: invalidHost(widget.protocol, widget.host.text)
+                  ? l10n.matrixInvalidHost
+                  : null,
+              helperText: kIsWeb && widget.protocol == ProtocolId.xmpp
+                  ? l10n.hostOptionalWebHint
+                  : null,
             ),
-            if (!widget.addAccountMode && !kIsWeb) ...[
-              const SizedBox(height: 8),
-              ListTile(
-                leading: Icon(
-                  Icons.vpn_key_outlined,
-                  size: 20,
-                  color: proxy.enabled
-                      ? Theme.of(context).colorScheme.primary
-                      : null,
-                ),
-                minLeadingWidth: 20,
-                horizontalTitleGap: 12,
-                title: Text(l10n.socks5Proxy),
-                subtitle: Text(
-                  proxy.enabled
-                      ? '${proxy.host}:${proxy.port}'
-                      : l10n.socks5ProxySummary,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () async {
-                  await showSocks5ProxySheet(context);
-                  if (mounted) setState(() {});
-                },
+          ),
+          if (!widget.addAccountMode && !kIsWeb) ...[
+            const SizedBox(height: 8),
+            ListTile(
+              leading: Icon(
+                Icons.vpn_key_outlined,
+                size: 20,
+                color: proxy.enabled
+                    ? Theme.of(context).colorScheme.primary
+                    : null,
               ),
-            ],
-            const SizedBox(height: 16),
-            if (widget.error case final error?)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _AuthErrorBanner(message: error),
+              minLeadingWidth: 20,
+              horizontalTitleGap: 12,
+              title: Text(l10n.socks5Proxy),
+              subtitle: Text(
+                proxy.enabled
+                    ? '${proxy.host}:${proxy.port}'
+                    : l10n.socks5ProxySummary,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
-            FilledButton(onPressed: submit, child: Text(widget.label)),
-            if (widget.footer case final footer?) ...[
-              const SizedBox(height: 8),
-              footer,
-            ],
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                await showSocks5ProxySheet(context);
+                if (mounted) setState(() {});
+              },
+            ),
           ],
-        ),
+          const SizedBox(height: 16),
+          if (widget.error case final error?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _AuthErrorBanner(message: error),
+            ),
+          FilledButton(onPressed: submit, child: Text(widget.label)),
+          if (widget.footer case final footer?) ...[
+            const SizedBox(height: 8),
+            footer,
+          ],
+        ],
       ),
     );
+    if (DesktopWindows.containsTask(context)) {
+      return Padding(padding: const EdgeInsets.all(24), child: form);
+    }
+    return ExpressiveCard(padding: const EdgeInsets.all(24), child: form);
   }
 }
 

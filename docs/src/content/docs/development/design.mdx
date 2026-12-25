@@ -157,13 +157,13 @@ choosing the right role, weight and spacing—not from ad-hoc sizes.
 
 `app/lib/ui_core/theme/motion.dart` is the motion source of truth. Follow
 Nagram on mobile and Telegram Desktop on desktop. **Only natural movement and
-expansion are animated**; switching tabs, pages, tasks or in-place content is
-instant.
+expansion are animated.** Desktop tab, page and task switches stay instant;
+mobile page and tab pushes use the shared-axis route transition.
 
 - **Pages and tasks:** desktop pushes and task windows switch instantly via
   `InstantPageTransitionsBuilder` and the desktop check in `AppPageRoute`.
-  Mobile pushes keep the shared-axis route transition. Tabs use a plain
-  `IndexedStack`.
+  Mobile pushes, including top-level tabs, keep the shared-axis route
+  transition. Desktop tabs use a plain `IndexedStack`.
 - **Context menus and anchored panels:** match the reference animations
   exactly. `PanelMenuReveal` and `AnchoredPanel` own this instead of a generic
   fade-scale. Outside press, Escape/back and item taps animate closed before

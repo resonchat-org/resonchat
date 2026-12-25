@@ -110,6 +110,7 @@ void main() {
     );
     expect(selectFocus([], focus), isNull);
   });
+
   test('MatrixRTC voice membership uses a room-scoped LiveKit focus', () {
     final member = MatrixRtcCallMember.fromJson({
       'application': 'm.call',
@@ -134,6 +135,7 @@ void main() {
     expect(member.fociPreferred.single.livekitAlias, '!a:host');
     expect(member.toJson()['m.call.intent'], 'voice');
   });
+
   test(
     'only a decline referencing the current notification cancels ringing',
     () {

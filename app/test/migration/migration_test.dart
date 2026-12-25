@@ -71,6 +71,7 @@ void main() {
       expect(msg.body, '你好');
     });
   }
+
   test(
     'single-tag imports reject unverified data before exposing rows',
     () async {
@@ -105,6 +106,7 @@ void main() {
       expect(await staged.read().toList(), isEmpty);
     });
   }
+
   test('private devices are opt-in and re-sealed on the target', () async {
     await OmemoPq.init();
     FlutterSecureStorage.setMockInitialValues({});
@@ -155,6 +157,7 @@ void main() {
       throwsA(anything),
     );
   }, timeout: const Timeout(Duration(minutes: 3)));
+
   test('media only opt-in, duplicate import and mismatched account', () async {
     FlutterSecureStorage.setMockInitialValues({});
     final temp = await Directory.systemTemp.createTemp();
@@ -224,6 +227,7 @@ void main() {
     final repaired = await to.select(to.messages).getSingle();
     expect(await cache.readBytes(repaired.localPath), [1, 2, 3]);
   });
+
   test('Matrix attachment import repairs a stale path and preserves existing files', () async {
     FlutterSecureStorage.setMockInitialValues({});
     const account = StoredAccount(
@@ -264,6 +268,7 @@ void main() {
     expect(await cache.readBytes(path), [7, 8, 9]);
     expect(await restore(), path);
   });
+
   test('multiple pages and a record spanning compressed blocks', () async {
     final db = database(), to = database();
     await db.customStatement("INSERT INTO chats(jid) VALUES ('peer')");
@@ -284,6 +289,7 @@ void main() {
     expect(rows.map((m) => m.body), contains(large));
   });
   const library = 'build/linux/x64/release/bundle/lib/';
+
   test('FluffyChat dump restores identity and events, wrong server and malformed boxes roll back', () async {
     await vod.init(libraryPath: '${Directory(library).absolute.path}/');
     const account = StoredAccount(

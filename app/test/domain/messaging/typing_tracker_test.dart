@@ -7,6 +7,7 @@ import 'package:resonchat/domain/messaging/typing.dart';
 
 void main() {
   const interval = Duration(seconds: 12);
+
   testWidgets('refresh extends expiry for the inbox and a newly opened chat', (
     tester,
   ) async {
