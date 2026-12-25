@@ -4,7 +4,9 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Intent
+import android.graphics.Bitmap
 import android.media.AudioManager
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -15,6 +17,7 @@ import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 import java.io.File
 
 class MainActivity : FlutterActivity() {
@@ -71,9 +74,42 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
     }
 
+    private fun videoCover(file: File): ByteArray? {
+        val reader = MediaMetadataRetriever()
+        try {
+            file.inputStream().use { reader.setDataSource(it.fd) }
+            val frame = if (Build.VERSION.SDK_INT >= 27) {
+                reader.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 480)
+            } else {
+                reader.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            } ?: return null
+            try {
+                val output = ByteArrayOutputStream()
+                if (!frame.compress(Bitmap.CompressFormat.JPEG, 85, output)) return null
+                return output.toByteArray()
+            } finally {
+                frame.recycle()
+            }
+        } finally {
+            reader.release()
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         instance = this
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.resonchat.resonchat/video_cover")
+            .setMethodCallHandler { call, result ->
+                val path = call.arguments as? String
+                if (call.method != "frame" || path == null) {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                Thread {
+                    val bytes = runCatching { videoCover(File(path)) }.getOrNull()
+                    runOnUiThread { result.success(bytes) }
+                }.start()
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.resonchat.resonchat/migration")
             .setMethodCallHandler { call, result ->
                 if (call.method != "save") {

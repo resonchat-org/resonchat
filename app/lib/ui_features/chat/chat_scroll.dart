@@ -5,17 +5,109 @@
 //
 // Off-screen children have no RenderObject, so a [GlobalKey] alone cannot jump
 // to a reply or unread divider. Approximate by ascending row index, then
-// [bringKeyedIntoView] once the key mounts. Never force a center alignment:
+// use the nearest visible edge once the key mounts. Never force a center alignment:
 // a message already at the bottom must stay at the bottom.
 
-import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show precisionErrorTolerance;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:resonchat/ui_core/theme/motion.dart';
+
+/// Keep the first visible row in place when newer rows change height or
+/// move. The delegate must identify rows with stable keys and an index lookup.
+class TranscriptList extends ListView {
+  TranscriptList({
+    super.key,
+    required TranscriptScrollController controller,
+    required super.itemCount,
+    required super.itemBuilder,
+    required super.findChildIndexCallback,
+    super.padding,
+    ScrollPhysics? physics,
+  }) : _scroll = controller,
+       super.builder(
+         controller: controller,
+         reverse: true,
+         physics: const AlwaysScrollableScrollPhysics().applyTo(physics),
+       );
+
+  final TranscriptScrollController _scroll;
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerSignal: _scroll._handleEdgeWheel,
+    child: NotificationListener<ScrollNotification>(
+      onNotification: _scroll._handleNotification,
+      child: super.build(context),
+    ),
+  );
+
+  @override
+  Widget buildChildLayout(BuildContext context) =>
+      _TranscriptSliver(key: _scroll._sliverKey, delegate: childrenDelegate);
+}
+
+class _TranscriptSliver extends SliverList {
+  const _TranscriptSliver({required super.key, required super.delegate});
+
+  @override
+  RenderSliverList createRenderObject(BuildContext context) =>
+      _RenderTranscript(childManager: context as SliverMultiBoxAdaptorElement);
+}
+
+class _RenderTranscript extends RenderSliverList {
+  _RenderTranscript({required super.childManager});
+
+  final _visible = <RenderBox, double>{};
+
+  /// Indices include the cache on both sides of the viewport.
+  ({int first, int last})? get laidOutRange {
+    if (firstChild == null) return null;
+    return (first: indexOf(firstChild!), last: indexOf(lastChild!));
+  }
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final start = constraints.scrollOffset;
+    if (geometry!.scrollOffsetCorrection != null || start <= 0) {
+      _visible.clear();
+      return;
+    }
+
+    // Compare content offsets, never screen coordinates or estimated total
+    // height. A wheel delta in this same layout must pass through unchanged.
+    for (final entry in _visible.entries) {
+      final row = entry.key;
+      if (row.parent != this ||
+          (row.parentData! as SliverMultiBoxAdaptorParentData).keptAlive) {
+        continue;
+      }
+      final shift = childScrollOffset(row)! - entry.value;
+      if (shift.abs() > precisionErrorTolerance) {
+        geometry = SliverGeometry(
+          scrollOffsetCorrection: math.max(-start, shift),
+        );
+        _visible.clear();
+        return;
+      }
+      break;
+    }
+
+    _visible.clear();
+    final end = start + constraints.remainingPaintExtent;
+    for (var row = firstChild; row != null; row = childAfter(row)) {
+      final offset = childScrollOffset(row)!;
+      if (offset >= end) break;
+      if (offset + paintExtentOf(row) > start) _visible[row] = offset;
+    }
+  }
+}
 
 /// Coordinates automatic jumps and user input on the reversed transcript.
 class TranscriptScrollController extends ScrollController {
@@ -27,11 +119,83 @@ class TranscriptScrollController extends ScrollController {
   final VoidCallback onManualScroll;
   final VoidCallback onOlder;
   int _generation = 0;
+  final _sliverKey = GlobalKey();
 
   bool get _hasLayout => hasClients && position.hasContentDimensions;
 
   /// The read marker and the jump button use the same distance threshold.
-  bool get nearLatest => _hasLayout && position.extentBefore < 80;
+  bool get nearLatest => _hasLayout && _atLatest;
+  bool get _atLatest => position.extentBefore < 80;
+  double? get readingOffset => _hasLayout && !_atLatest ? offset : null;
+
+  /// Every explicit destination uses the same bounds, animation and
+  /// cancellation rules. Long jumps should not build all intervening rows.
+  Future<void> _moveTo(double target, {required bool animate}) async {
+    final p = position;
+    final next = target.clamp(p.minScrollExtent, p.maxScrollExtent);
+    final distance = (next - p.pixels).abs();
+    if (distance <= 0.5) return;
+    if (!animate || distance > p.viewportDimension * 1.5) {
+      p.jumpTo(next);
+      return;
+    }
+    await p.animateTo(
+      next,
+      duration: Duration(
+        milliseconds: (160 + distance * 0.2).clamp(160, 280).round(),
+      ),
+      curve: kMotionBaseCurve,
+    );
+  }
+
+  /// Without a saved reading offset the destination is the newest row.
+  void scrollToPosition({
+    double? savedOffset,
+    bool animate = true,
+    VoidCallback? onDone,
+  }) {
+    final isCurrent = beginJump();
+    _afterLayout(() async {
+      if (!isCurrent() || !_hasLayout) return;
+      await _moveTo(savedOffset ?? position.minScrollExtent, animate: animate);
+      if (isCurrent()) onDone?.call();
+    });
+  }
+
+  /// Finds the target in the current layout on each pass. History, activity
+  /// rows and unread markers can all change while a target is off screen.
+  void scrollToRow({
+    required GlobalKey key,
+    required ({int? index, int count}) Function() locate,
+    bool animate = true,
+    int maxAttempts = 32,
+    VoidCallback? onDone,
+  }) {
+    final isCurrent = beginJump();
+    final search = _RowSearch();
+    Future<void> place(int attempt) async {
+      if (!isCurrent() || !_hasLayout) return;
+      final (:index, :count) = locate();
+      if (index == null || count == 0) return;
+      final target = _revealOffset(key, offset);
+      if (target != null) {
+        await _moveTo(target, animate: animate && attempt <= 1);
+        if (isCurrent()) onDone?.call();
+        return;
+      }
+      if (attempt >= maxAttempts) return;
+      final sliver =
+          _sliverKey.currentContext?.findRenderObject() as _RenderTranscript?;
+      final range = sliver?.laidOutRange;
+      if (range == null) return;
+      final next = search.nextOffset(position, count - 1 - index, count, range);
+      if (next == null) return;
+      jumpTo(next);
+      _afterLayout(() => place(attempt + 1));
+    }
+
+    _afterLayout(() => place(0));
+  }
 
   /// A new target, user gesture or disposal invalidates all pending frames.
   bool Function() beginJump() {
@@ -39,16 +203,35 @@ class TranscriptScrollController extends ScrollController {
     return () => generation == _generation;
   }
 
+  // Scrollable emits no update when a wheel is already at the limit.
+  // Let nested scrollables that can consume the event take it first.
+  void _handleEdgeWheel(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent ||
+        event.scrollDelta.dy >= 0 ||
+        !_hasLayout ||
+        position.extentAfter > 0) {
+      return;
+    }
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+      _manualScroll();
+      onOlder();
+    });
+  }
+
+  void _manualScroll() {
+    _generation++;
+    onManualScroll();
+  }
+
   /// Only user-driven motion can request history. A jump to the unread
   /// divider can hit the oldest edge while estimating a variable-height row.
-  bool handleNotification(ScrollNotification notification) {
+  bool _handleNotification(ScrollNotification notification) {
     if (notification.depth != 0 || !hasClients) return false;
     if ((notification is ScrollStartNotification &&
             notification.dragDetails != null) ||
         (notification is UserScrollNotification &&
             notification.direction != ScrollDirection.idle)) {
-      _generation++;
-      onManualScroll();
+      _manualScroll();
     }
     final metrics = notification.metrics;
     if (metrics.pixels < metrics.maxScrollExtent - 48) return false;
@@ -86,139 +269,62 @@ void _afterLayout(VoidCallback callback) {
   scheduler.ensureVisualUpdate();
 }
 
-/// Scrolls the least amount so [key] is fully visible.
-///
-/// Uses leading/trailing [RenderAbstractViewport.getOffsetToReveal] rather
-/// than a fixed mid-viewport alignment (which pulled bottom rows into the
-/// center). Returns false when [key] has no layout yet.
-bool bringKeyedIntoView(
-  ScrollController controller,
-  GlobalKey key, {
-  bool animate = true,
-  Duration duration = kMotionBase,
-}) {
-  final target = key.currentContext;
-  if (target == null || !controller.hasClients) return false;
-  final renderObject = target.findRenderObject();
-  if (renderObject == null || !renderObject.attached) return false;
-  final viewport = RenderAbstractViewport.maybeOf(renderObject);
-  if (viewport == null) return false;
-
-  final leading = viewport.getOffsetToReveal(renderObject, 0.0).offset;
-  final trailing = viewport.getOffsetToReveal(renderObject, 1.0).offset;
-  final minEdge = math.min(leading, trailing);
-  final maxEdge = math.max(leading, trailing);
-  final position = controller.position;
-  final current = position.pixels;
-
-  // Already fully visible in the scroll range that keeps the child on screen.
-  if (current >= minEdge - 0.5 && current <= maxEdge + 0.5) {
-    return true;
-  }
-
-  // Pick the nearest edge so we never drag a bottom row up into the center.
-  final targetOffset = (current - minEdge).abs() <= (current - maxEdge).abs()
-      ? minEdge
-      : maxEdge;
-  final offset = targetOffset.clamp(
-    position.minScrollExtent,
-    position.maxScrollExtent,
+/// Clamp to the range of positions that reveal the target. A row already
+/// visible (or taller than the viewport and covering it) stays in place.
+double? _revealOffset(GlobalKey key, double current) {
+  final row = key.currentContext?.findRenderObject();
+  if (row == null || !row.attached) return null;
+  final viewport = RenderAbstractViewport.maybeOf(row);
+  if (viewport == null) return null;
+  final leading = viewport.getOffsetToReveal(row, 0).offset;
+  final trailing = viewport.getOffsetToReveal(row, 1).offset;
+  return current.clamp(
+    math.min(leading, trailing),
+    math.max(leading, trailing),
   );
-  if ((offset - current).abs() <= 0.5) return true;
-
-  if (animate && (offset - current).abs() < _shortAnimatePx(position)) {
-    unawaited(
-      controller.animateTo(offset, duration: duration, curve: kMotionBaseCurve),
-    );
-  } else {
-    controller.jumpTo(offset);
-  }
-  return true;
 }
 
-double _shortAnimatePx(ScrollPosition position) {
-  final viewport = position.viewportDimension;
-  if (viewport <= 0) return 600;
-  return viewport * 1.5;
-}
+/// Start with a proportional jump. Clusters of short and tall messages
+/// can put that estimate many screens away, so bisect the remaining range
+/// using the actual rows mounted after each jump.
+class _RowSearch {
+  int? _target;
+  double? _lower, _upper;
 
-/// Ascending row 0 (oldest) → near max; last row (newest) → near min.
-double _estimatedRowOffset({
-  required ScrollController controller,
-  required int rowIndex,
-  required int rowCount,
-}) {
-  if (!controller.hasClients) return 0;
-  final position = controller.position;
-  final min = position.minScrollExtent;
-  final max = position.maxScrollExtent;
-  if (rowCount <= 1) return min;
-  final fraction = (rowIndex / (rowCount - 1)).clamp(0.0, 1.0);
-  return (max - (max - min) * fraction).clamp(min, max);
-}
-
-/// Finds the target in the current layout on each pass. History, activity
-/// rows and unread markers can all change while a target is off screen.
-void scrollToRow({
-  required TranscriptScrollController controller,
-  required GlobalKey key,
-  required ({int? index, int count}) Function() locate,
-  bool animate = true,
-  int maxAttempts = 32,
-  VoidCallback? onDone,
-}) {
-  final isCurrent = controller.beginJump();
-  void place(int attempt) {
-    if (!isCurrent() || !controller._hasLayout) return;
-    final (:index, :count) = locate();
-    if (index == null ||
-        count == 0 ||
-        bringKeyedIntoView(controller, key, animate: animate && attempt <= 1)) {
-      onDone?.call();
-      return;
+  double? nextOffset(
+    ScrollPosition position,
+    int target,
+    int count,
+    ({int first, int last}) range,
+  ) {
+    if (count <= 1 || target < 0 || target >= count) return null;
+    final firstEstimate = _target != target;
+    if (firstEstimate) {
+      _target = target;
+      _lower = _upper = null;
     }
-    final next = _estimatedRowOffset(
-      controller: controller,
-      rowIndex: index,
-      rowCount: count,
-    );
-    // Do not leave an unchanged estimate queued for an unrelated rebuild.
-    if (attempt >= maxAttempts || (controller.offset - next).abs() <= 0.5) {
-      onDone?.call();
-      return;
+    final current = position.pixels;
+    if (target < range.first) {
+      _upper = current;
+    } else if (target > range.last) {
+      _lower = current;
+    } else {
+      return null;
     }
-    controller.jumpTo(next);
-    _afterLayout(() => place(attempt + 1));
-  }
-
-  _afterLayout(() => place(0));
-}
-
-/// The newest end of a reverse list stays at the minimum extent as rows
-/// arrive. A single move after layout is sufficient, including after sends.
-void scrollToLatest({
-  required TranscriptScrollController controller,
-  bool animate = true,
-  VoidCallback? onDone,
-}) {
-  final isCurrent = controller.beginJump();
-  _afterLayout(() async {
-    if (!isCurrent() || !controller._hasLayout) return;
-    final position = controller.position;
-    final distance = position.extentBefore;
-    if (distance > 0.5) {
-      if (animate && distance <= _shortAnimatePx(position)) {
-        await position.animateTo(
-          position.minScrollExtent,
-          duration: Duration(
-            milliseconds: (160 + distance * 0.2).clamp(160, 280).round(),
-          ),
-          curve: kMotionBaseCurve,
-        );
-      } else {
-        position.jumpTo(position.minScrollExtent);
+    final min = _lower ?? position.minScrollExtent;
+    final max = math.min(_upper ?? double.infinity, position.maxScrollExtent);
+    if (max - min <= 0.5) return null;
+    if (firstEstimate) {
+      final fraction = target / (count - 1);
+      final estimate =
+          position.minScrollExtent +
+          (position.maxScrollExtent - position.minScrollExtent) * fraction;
+      if (estimate >= min &&
+          estimate <= max &&
+          (current - estimate).abs() > 0.5) {
+        return estimate;
       }
     }
-    if (isCurrent()) onDone?.call();
-  });
+    return (min + max) / 2;
+  }
 }

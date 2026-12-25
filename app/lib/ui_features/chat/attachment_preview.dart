@@ -1,0 +1,215 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'package:flutter/foundation.dart';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:mime/mime.dart';
+
+import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_features/chat/photo_editor.dart';
+
+typedef PendingAttachment = ({String name, Future<Uint8List> Function() read});
+
+bool canEditPhoto(String name, [Uint8List? bytes]) => const {
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+}.contains(lookupMimeType(name, headerBytes: bytes));
+
+class AttachmentPreview extends StatefulWidget {
+  const AttachmentPreview(this.files, {super.key, this.single});
+  final List<PendingAttachment> files;
+  final PreparedPhoto? single;
+
+  @override
+  State<AttachmentPreview> createState() => _AttachmentPreviewState();
+}
+
+class _AttachmentPreviewState extends State<AttachmentPreview> {
+  static const _qualityKey = 'photo_quality';
+  final _edited = <int, PreparedPhoto>{};
+  PhotoQuality? _quality;
+  bool _qualityChanged = false;
+  bool _busy = false, _failed = false;
+  late final _photos = {
+    for (final (i, file) in widget.files.indexed)
+      if (canEditPhoto(file.name, widget.single?.bytes)) i,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    if (_photos.isEmpty) return;
+    appPrefs.getString(_qualityKey).then((saved) {
+      if (mounted && _quality == null && !_busy) {
+        setState(
+          () => _quality = PhotoQuality.values
+              .where((q) => q.name == saved)
+              .firstOrNull,
+        );
+      }
+    });
+  }
+
+  // A dismissed sheet stays mounted during its exit transition.
+  bool get _isCurrent => ModalRoute.isCurrentOf(context) == true;
+
+  Future<void> _edit(int index) async {
+    final file = widget.files[index];
+    var source = _edited[index] ?? widget.single;
+    if (source == null) {
+      setState(() {
+        _busy = true;
+        _failed = false;
+      });
+      try {
+        source = (name: file.name, bytes: await file.read());
+      } catch (_) {
+        _failed = true;
+        return;
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
+    }
+    if (!mounted || !_isCurrent) return;
+    final result = await showAdaptiveForm<PreparedPhoto>(
+      context: context,
+      size: FormSize.large,
+      builder: (_) => PhotoEditor(source!),
+    );
+    if (mounted && result != null) {
+      setState(() {
+        _edited[index] = result;
+        _failed = false;
+      });
+    }
+  }
+
+  Future<void> _send() async {
+    final quality = _quality ?? PhotoQuality.original;
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    try {
+      final files = widget.files.toList();
+      for (final index in _photos) {
+        final file = files[index];
+        var photo = _edited[index] ?? widget.single;
+        if (quality != PhotoQuality.original) {
+          photo ??= (name: file.name, bytes: await file.read());
+          if (!mounted || !_isCurrent) return;
+          photo = await compute(renderPhoto, (photo, <PhotoEdit>[], quality));
+          if (!mounted || !_isCurrent) return;
+        }
+        if (photo != null) {
+          final ready = photo;
+          files[index] = (name: ready.name, read: () async => ready.bytes);
+        }
+      }
+      if (_qualityChanged) {
+        await appPrefs.setString(_qualityKey, quality.name);
+      }
+      if (mounted && _isCurrent) Navigator.pop(context, files);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _failed = true;
+          _busy = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final single = _edited[0] ?? widget.single;
+    final showImage = widget.single != null && _photos.contains(0);
+    return AdaptiveDialog(
+      title: Text(
+        showImage ? single!.name : l.sendDroppedFiles,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      scrollable: false,
+      content: ListView.builder(
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
+        itemCount: widget.files.length + 1,
+        itemBuilder: (context, i) {
+          if (i == widget.files.length) {
+            return Column(
+              children: [
+                if (_photos.isNotEmpty)
+                  OptionField<PhotoQuality>(
+                    title: l.photoQuality,
+                    value: _quality ?? PhotoQuality.original,
+                    options: PhotoQuality.values,
+                    label: (q) =>
+                        [l.photoOriginal, l.photoHigh, l.photoSmall][q.index],
+                    onChanged: _busy
+                        ? null
+                        : (q) => setState(() {
+                            _quality = q;
+                            _qualityChanged = true;
+                          }),
+                  ),
+                if (_busy) const LinearProgressIndicator(),
+                if (_failed) Text(l.photoError),
+              ],
+            );
+          }
+          if (showImage) {
+            return Image.memory(
+              single!.bytes,
+              cacheWidth: 1000,
+              fit: BoxFit.contain,
+              height: MediaQuery.sizeOf(context).height * .42,
+              errorBuilder: (_, _, _) => const Icon(Icons.broken_image),
+            );
+          }
+          final edited = _edited[i];
+          return ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: edited == null
+                ? const Icon(Icons.insert_drive_file_outlined)
+                : Image.memory(edited.bytes, cacheWidth: 96, width: 48),
+            title: Text(
+              edited?.name ?? widget.files[i].name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: _photos.contains(i)
+                ? IconButton(
+                    tooltip: l.edit,
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: _busy ? null : () => _edit(i),
+                  )
+                : null,
+          );
+        },
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l.cancel),
+        ),
+        if (showImage)
+          TextButton.icon(
+            onPressed: _busy ? null : () => _edit(0),
+            icon: const Icon(Icons.edit_outlined),
+            label: Text(l.edit),
+          ),
+        FilledButton(
+          onPressed: _busy ? null : _send,
+          child: Text(l.sendAction),
+        ),
+      ],
+    );
+  }
+}

@@ -10,13 +10,13 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:mime/mime.dart';
 import 'package:open_filex/open_filex.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/media/file_preview.dart';
+import 'package:resonchat/media/video_cover.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/linux_cli_io.dart'
     if (dart.library.js_interop) 'package:resonchat/platform/linux_cli_stub.dart';
@@ -26,19 +26,7 @@ import 'package:resonchat/ui_features/chat/media_viewer_page.dart';
 import 'package:resonchat/ui_features/chat/upload_progress.dart';
 import 'package:resonchat/ui_features/chat/voice_message.dart';
 
-bool isImageMime(String mime, String pathOrName) {
-  if (mime.toLowerCase().startsWith('image/')) return true;
-  final guessed = lookupMimeType(pathOrName) ?? '';
-  return guessed.toLowerCase().startsWith('image/');
-}
-
-bool isAudioMime(String mime, String pathOrName) {
-  if (mime.toLowerCase().startsWith('audio/')) return true;
-  final guessed = lookupMimeType(pathOrName) ?? '';
-  return guessed.toLowerCase().startsWith('audio/');
-}
-
-/// Renders a downloaded image or a download affordance for a file message.
+/// Local media previews and the download action for remote attachments.
 class MediaAttachment extends ConsumerStatefulWidget {
   const MediaAttachment({
     super.key,
@@ -92,7 +80,8 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
       _imageBytes = null;
       unawaited(_loadImageBytes());
       unawaited(_maybeAutoDownload());
-    } else if (oldWidget.message.localPath != m.localPath) {
+    } else if (oldWidget.message.localPath != m.localPath ||
+        oldWidget.message.attachmentMime != m.attachmentMime) {
       _imageBytes = null;
       unawaited(_loadImageBytes());
     }
@@ -103,7 +92,7 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
       if (_imageBytes != null) setState(() => _imageBytes = null);
       return;
     }
-    if (!isImageMime(m.mediaMime, m.localPath)) return;
+    if (!m.attachmentMime.startsWith('image/')) return;
     final path = m.localPath;
     final bytes = await mediaStore.readBytes(path);
     if (!mounted || path != m.localPath) return;
@@ -207,16 +196,29 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
         m.eventId,
       )),
     );
-    final pathOrName = m.localPath.isNotEmpty ? m.localPath : m.mediaName;
-    final image = isImageMime(m.mediaMime, pathOrName);
-    final audio = isAudioMime(m.mediaMime, pathOrName);
+    final hasLocal = _hasLocal;
+    final mime = m.attachmentMime;
+    final image = mime.startsWith('image/');
+    final video = mime.startsWith('video/');
+    final audio = mime.startsWith('audio/');
     final name = audio
         ? l10n.voiceMessage
         : (m.mediaName.isNotEmpty
               ? m.mediaName
               : (m.mediaUrl.isNotEmpty ? l10n.file : ''));
 
-    if (_hasLocal && audio) {
+    if (hasLocal && video) {
+      return _withUploadProgress(
+        progress,
+        VideoPreview(
+          cover: VideoCover(m.localPath, mime),
+          name: name,
+          onOpen: _openLocal,
+        ),
+      );
+    }
+
+    if (hasLocal && audio) {
       return _withUploadProgress(
         progress,
         VoiceMessageTile(
@@ -226,7 +228,7 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
       );
     }
 
-    if (_hasLocal && image && _imageBytes != null) {
+    if (hasLocal && image && _imageBytes != null) {
       return _withUploadProgress(
         progress,
         Material(
@@ -256,7 +258,7 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
       );
     }
 
-    if (_hasLocal) {
+    if (hasLocal) {
       return _withUploadProgress(
         progress,
         _FileRow(
@@ -265,7 +267,6 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
           error: _error,
           subtitle: kIsWeb ? l10n.saveFile : l10n.tapToOpen,
           onTap: _openLocal,
-          audio: audio,
         ),
       );
     }
@@ -278,7 +279,11 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
         error: _error,
         subtitle: _tooBig ? l10n.autoDownloadSizeExceeded : l10n.tapToDownload,
         onTap: _busy ? null : () => _download(),
-        audio: audio,
+        icon: video
+            ? Icons.videocam_outlined
+            : audio
+            ? Icons.mic
+            : Icons.insert_drive_file_outlined,
       ),
     );
   }
@@ -328,6 +333,96 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
   }
 }
 
+class VideoPreview extends StatelessWidget {
+  const VideoPreview({
+    super.key,
+    required this.cover,
+    required this.name,
+    required this.onOpen,
+  });
+
+  final ImageProvider cover;
+  final String name;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final l = context.l10n;
+    final action = kIsWeb ? l.saveFile : l.tapToOpen;
+    final scrim = colors.scrim.withValues(alpha: .62);
+    return SizedBox(
+      width: 220,
+      child: Semantics(
+        button: true,
+        label: '${l.previewVideo} $name',
+        hint: action,
+        onTap: onOpen,
+        excludeSemantics: true,
+        child: Material(
+          color: colors.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(AppDimens.controlRadius),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              AspectRatio(
+                aspectRatio: 16 / 9,
+                child: Image(
+                  image: cover,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const SizedBox.expand(),
+                ),
+              ),
+              DecoratedBox(
+                decoration: BoxDecoration(shape: BoxShape.circle, color: scrim),
+                child: const SizedBox.square(
+                  dimension: kMinInteractiveDimension,
+                  child: Icon(
+                    Icons.play_arrow_rounded,
+                    size: 32,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              if (name.isNotEmpty)
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  child: ColoredBox(
+                    color: scrim,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              Positioned.fill(
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(onTap: onOpen),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _FileRow extends StatelessWidget {
   const _FileRow({
     required this.name,
@@ -335,7 +430,7 @@ class _FileRow extends StatelessWidget {
     required this.error,
     this.subtitle,
     this.onTap,
-    this.audio = false,
+    this.icon = Icons.insert_drive_file_outlined,
   });
 
   final String name;
@@ -343,7 +438,7 @@ class _FileRow extends StatelessWidget {
   final String? error;
   final String? subtitle;
   final VoidCallback? onTap;
-  final bool audio;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -372,10 +467,7 @@ class _FileRow extends StatelessWidget {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 else
-                  Icon(
-                    audio ? Icons.mic : Icons.insert_drive_file_outlined,
-                    color: tg.textSecondary,
-                  ),
+                  Icon(icon, color: tg.textSecondary),
                 const SizedBox(width: 8),
                 Flexible(
                   child: Column(

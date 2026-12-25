@@ -1,6 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -22,26 +23,136 @@ void main() {
 
   Widget transcript({
     int count = 40,
+    int newest = 0,
+    double extraHeight = 0,
     bool loading = false,
     GlobalKey? target,
   }) => Directionality(
     textDirection: TextDirection.ltr,
-    child: NotificationListener<ScrollNotification>(
-      onNotification: scroll.handleNotification,
-      child: ListView.builder(
-        controller: scroll,
-        reverse: true,
-        physics: const ClampingScrollPhysics(),
-        itemCount: count + (loading ? 1 : 0),
-        itemBuilder: (_, i) => SizedBox(
+    child: TranscriptList(
+      controller: scroll,
+      physics: const ClampingScrollPhysics(),
+      itemCount: count - newest + (loading ? 1 : 0),
+      findChildIndexCallback: (key) {
+        if (key is! ValueKey<String> || key.value == 'spinner') return null;
+        return int.parse(key.value.substring('message-'.length)) - newest;
+      },
+      itemBuilder: (_, index) {
+        final i = index + newest;
+        return SizedBox(
           key: i == 30 && target != null
               ? target
               : ValueKey(i == count ? 'spinner' : 'message-$i'),
-          height: i == count ? 48 : (i.isEven ? 40 : 80),
-        ),
-      ),
+          height: i == count
+              ? 48
+              : (i.isEven ? 40 : 80) + (i == 0 ? extraHeight : 0),
+        );
+      },
     ),
   );
+
+  testWidgets('resizing a newer row preserves the wheel delta', (tester) async {
+    await tester.pumpWidget(transcript());
+    scroll.position.pointerScroll(200);
+    await tester.pump();
+    final row = find.byKey(const ValueKey('message-6'));
+    final y = tester.getTopLeft(row).dy;
+    scroll.position.pointerScroll(-30);
+    await tester.pumpWidget(transcript(extraHeight: 100));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(row).dy, y - 30);
+    scroll.position.pointerScroll(-30);
+    await tester.pumpWidget(transcript());
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(row).dy, y - 60);
+  });
+
+  testWidgets('new rows preserve reading position but follow at zero', (
+    tester,
+  ) async {
+    await tester.pumpWidget(transcript());
+    scroll.position.pointerScroll(200);
+    await tester.pump();
+    final row = find.byKey(const ValueKey('message-6'));
+    final y = tester.getTopLeft(row).dy;
+    await tester.pumpWidget(transcript(newest: -1));
+    expect(tester.getTopLeft(row).dy, y);
+    scroll.position.pointerScroll(-1000);
+    await tester.pumpWidget(transcript(newest: -2));
+    expect(scroll.offset, 0);
+  });
+
+  testWidgets('scrolling back through newly inserted rows never reverses', (
+    tester,
+  ) async {
+    await tester.pumpWidget(transcript());
+    scroll.position.pointerScroll(960);
+    await tester.pump();
+    final row = find.byKey(const ValueKey('message-18'));
+    final y = tester.getTopLeft(row).dy;
+    scroll.position.pointerScroll(-35);
+    await tester.pumpWidget(transcript(newest: -2));
+    expect(tester.getTopLeft(row).dy, y - 35);
+    for (var i = 0; i < 29; i++) {
+      final before = scroll.offset;
+      scroll.position.pointerScroll(-35);
+      await tester.pump();
+      expect(scroll.offset, lessThan(before));
+    }
+    expect(scroll.offset, 30);
+  });
+
+  testWidgets('reply jumps cross clusters of tall and short messages', (
+    tester,
+  ) async {
+    final target = GlobalKey();
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: TranscriptList(
+          controller: scroll,
+          itemCount: 300,
+          findChildIndexCallback: (_) => null,
+          itemBuilder: (_, index) => SizedBox(
+            key: index == 150 ? target : ValueKey(index),
+            height: index < 100 ? 220 : 40,
+          ),
+        ),
+      ),
+    );
+    scroll.scrollToRow(
+      key: target,
+      locate: () => (index: 149, count: 300),
+      animate: false,
+    );
+    await tester.pumpAndSettle();
+    final viewport = tester.getRect(find.byType(TranscriptList));
+    expect(find.byKey(target), findsOneWidget);
+    expect(viewport.contains(tester.getCenter(find.byKey(target))), isTrue);
+  });
+
+  testWidgets('a scroll cancels completion of an animated row reveal', (
+    tester,
+  ) async {
+    final target = GlobalKey();
+    await tester.pumpWidget(transcript(target: target));
+    scroll.jumpTo(1100);
+    await tester.pump();
+    expect(target.currentContext, isNotNull);
+    var completed = false;
+    scroll.scrollToRow(
+      key: target,
+      locate: () => (index: 9, count: 40),
+      onDone: () => completed = true,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    scroll.position.pointerScroll(-80);
+    final offset = scroll.offset;
+    await tester.pumpAndSettle();
+    expect(scroll.offset, offset);
+    expect(completed, isFalse);
+  });
 
   testWidgets('late history pages preserve the row reached during loading', (
     tester,
@@ -72,8 +183,7 @@ void main() {
     var count = 40;
     await tester.pumpWidget(transcript(count: count, target: target));
     expect(target.currentContext, isNull);
-    scrollToRow(
-      controller: scroll,
+    scroll.scrollToRow(
       key: target,
       locate: () => (index: count - 31, count: count),
       animate: false,
@@ -81,7 +191,7 @@ void main() {
     count = 90;
     await tester.pumpWidget(transcript(count: count, target: target));
     await tester.pumpAndSettle();
-    final viewport = tester.getRect(find.byType(ListView));
+    final viewport = tester.getRect(find.byType(TranscriptList));
     final row = tester.getRect(find.byKey(target));
     expect(row.top, greaterThanOrEqualTo(viewport.top));
     expect(row.bottom, lessThanOrEqualTo(viewport.bottom));
@@ -91,8 +201,7 @@ void main() {
   testWidgets('queued placement cannot follow a detached list', (tester) async {
     await tester.pumpWidget(transcript());
     var calls = 0;
-    scrollToRow(
-      controller: scroll,
+    scroll.scrollToRow(
       key: GlobalKey(),
       locate: () {
         calls++;
@@ -111,8 +220,7 @@ void main() {
   ) async {
     await tester.pumpWidget(transcript());
     int? index = 0;
-    scrollToRow(
-      controller: scroll,
+    scroll.scrollToRow(
       key: GlobalKey(),
       locate: () => (index: index, count: 40),
       animate: false,
@@ -134,8 +242,7 @@ void main() {
     await tester.pumpWidget(transcript());
     expect(scroll.nearLatest, isTrue);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      scrollToRow(
-        controller: scroll,
+      scroll.scrollToRow(
         key: GlobalKey(),
         locate: () => (index: 0, count: 40),
         animate: false,
@@ -151,8 +258,7 @@ void main() {
   testWidgets('a drag interrupts pending unread row estimates', (tester) async {
     await tester.pumpWidget(transcript());
     var completed = false;
-    scrollToRow(
-      controller: scroll,
+    scroll.scrollToRow(
       key: GlobalKey(),
       locate: () => (index: 0, count: 40),
       animate: false,
@@ -179,11 +285,11 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(transcript());
-    scrollToLatest(controller: scroll, animate: false);
+    scroll.scrollToPosition(animate: false);
     scroll.position.pointerScroll(220);
     await tester.pump();
     expect(scroll.offset, 220);
-    scrollToLatest(controller: scroll, animate: false);
+    scroll.scrollToPosition(animate: false);
     await tester.pumpAndSettle();
     expect(scroll.offset, 0);
   });
@@ -194,7 +300,7 @@ void main() {
     await tester.pumpWidget(transcript());
     scroll.jumpTo(360);
     var completed = false;
-    scrollToLatest(controller: scroll, onDone: () => completed = true);
+    scroll.scrollToPosition(onDone: () => completed = true);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 40));
     scroll.position.pointerScroll(150);
@@ -208,19 +314,50 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(transcript());
-    scrollToRow(
-      controller: scroll,
+    scroll.scrollToRow(
       key: GlobalKey(),
       locate: () => (index: 0, count: 40),
       animate: false,
     );
     await tester.pump();
-    scrollToLatest(controller: scroll, animate: false);
+    scroll.scrollToPosition(animate: false);
     await tester.pumpWidget(transcript(count: 80));
     await tester.pumpAndSettle();
     expect(scroll.offset, 0);
     expect(loads, 0);
   });
+
+  testWidgets('a short transcript accepts a pull for older messages', (
+    tester,
+  ) async {
+    await tester.pumpWidget(transcript(count: 3));
+    expect(scroll.position.maxScrollExtent, 0);
+    await tester.drag(find.byType(TranscriptList), const Offset(0, 100));
+    expect(loads, greaterThan(0));
+  });
+
+  testWidgets(
+    'wheel at the oldest edge can retry after an empty history page',
+    (tester) async {
+      await tester.pumpWidget(transcript());
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      final position = tester.getCenter(find.byType(TranscriptList));
+      Future<void> wheel(double delta) async {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(position: position, scrollDelta: Offset(0, delta)),
+        );
+        await tester.pump();
+      }
+
+      await wheel(-80);
+      expect(loads, 1);
+      await wheel(-80);
+      expect(loads, 2);
+      await wheel(80);
+      expect(loads, 2);
+    },
+  );
 
   testWidgets('dragging at the clamped oldest edge still requests history', (
     tester,
@@ -229,7 +366,7 @@ void main() {
     scroll.jumpTo(scroll.position.maxScrollExtent);
     await tester.pump();
     expect(loads, 0);
-    await tester.drag(find.byType(ListView), const Offset(0, 120));
+    await tester.drag(find.byType(TranscriptList), const Offset(0, 120));
     expect(loads, greaterThan(0));
   });
 }

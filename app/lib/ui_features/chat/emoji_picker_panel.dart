@@ -222,7 +222,6 @@ class _EmojiPickerPanelState extends State<EmojiPickerPanel>
     final bar = LayoutBuilder(
       builder: (context, constraints) {
         final scrollable =
-            _faces ||
             constraints.maxWidth < sections.length * kMinInteractiveDimension;
         return TabBar(
           controller: tabs,
@@ -233,7 +232,9 @@ class _EmojiPickerPanelState extends State<EmojiPickerPanel>
           labelColor: colors.onSecondaryContainer,
           unselectedLabelColor: colors.onSurfaceVariant,
           labelStyle: theme.textTheme.labelLarge,
-          labelPadding: EdgeInsets.symmetric(horizontal: _faces ? 12 : 0),
+          labelPadding: EdgeInsets.symmetric(
+            horizontal: _faces && scrollable ? 12 : 0,
+          ),
           indicatorSize: TabBarIndicatorSize.tab,
           tabs: [
             for (final section in sections)
@@ -242,7 +243,12 @@ class _EmojiPickerPanelState extends State<EmojiPickerPanel>
                 child: Tab(
                   height: kMinInteractiveDimension,
                   child: _faces
-                      ? Text(section.title)
+                      ? Text(
+                          section.title,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        )
                       : SizedBox(
                           width: kMinInteractiveDimension,
                           child: Icon(

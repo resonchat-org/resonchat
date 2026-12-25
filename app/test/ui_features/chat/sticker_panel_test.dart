@@ -14,6 +14,7 @@ import 'package:resonchat/persistence/sticker_library.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_image.dart';
 import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_features/chat/crop_selection.dart';
 import 'package:resonchat/ui_features/chat/photo_editor.dart';
 import 'package:resonchat/ui_features/chat/sticker_album_dialogs.dart';
 import 'package:resonchat/ui_features/chat/sticker_panel.dart';
@@ -73,46 +74,54 @@ void main() {
       final crop = renderStickerCrop((bytes, const Rect.fromLTRB(.5, 0, 1, 1)));
       expect(inspectStickerImage(crop.bytes)!.ready, isTrue);
       expect(img.decodePng(crop.bytes)!.getPixel(0, 0).r, 255);
+      final full = renderStickerCrop((bytes, CropSelection.full));
+      expect(inspectStickerImage(full.bytes)!.ready, isTrue);
+      final padded = img.decodePng(full.bytes)!;
+      expect(padded.width, 20);
+      expect(padded.getPixel(0, 0).a, 0);
+      expect(padded.getPixel(0, 5).a, 255);
+      expect(padded.getPixel(19, 14).r, 255);
       expect(img.decodePng(bytes)!.width, 20);
     },
   );
 
-  testWidgets('square editor shows the centered crop and supports cancelling', (
-    tester,
-  ) async {
-    final bytes = img.encodePng(img.Image(width: 20, height: 10));
-    await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('en'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(body: StickerCropEditor(bytes)),
-      ),
-    );
-    for (
-      var i = 0;
-      i < 20 && find.byType(InteractiveViewer).evaluate().isEmpty;
-      i++
-    ) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+  testWidgets(
+    'sticker selection starts with the whole image and waits for Apply',
+    (tester) async {
+      final bytes = img.encodePng(img.Image(width: 20, height: 10));
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: StickerCropEditor(bytes)),
+        ),
       );
-      await tester.pump();
-    }
-    final viewer = tester.widget<InteractiveViewer>(
-      find.byType(InteractiveViewer),
-    );
-    final side = tester.getSize(find.byType(InteractiveViewer)).width;
-    expect(
-      viewer.transformationController!.toScene(Offset.zero).dx,
-      closeTo(side / 2, 0.01),
-    );
-    expect(find.text('Save as sticker'), findsOneWidget);
-    expect(find.text('Cancel'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(Duration.zero);
-  });
+      await tester.runAsync(
+        () => precacheImage(
+          ResizeImage(MemoryImage(bytes), width: 1000),
+          tester.element(find.byType(StickerCropEditor)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final frame = find.byType(CropSelection);
+      expect(tester.widget<CropSelection>(frame).selection, CropSelection.full);
+      expect(tester.getSize(frame).aspectRatio, closeTo(2, .01));
+      await tester.dragFrom(
+        tester.getTopLeft(frame) + const Offset(2, 2),
+        const Offset(80, 50),
+      );
+      await tester.pumpAndSettle();
+      final selected = tester.widget<CropSelection>(frame).selection;
+      expect(selected.left, greaterThan(0));
+      expect(selected.top, greaterThan(0));
+      expect(find.text('Apply'), findsOneWidget);
+      expect(find.text('Cancel'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
 
   for (final desktop in [false, true]) {
     testWidgets(

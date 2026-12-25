@@ -16,6 +16,7 @@ ChatMessage media({
   required String mime,
   required String name,
   String url = '',
+  String localPath = '',
   bool retracted = false,
 }) => ChatMessage(
   id: id,
@@ -28,6 +29,7 @@ ChatMessage media({
   sendStatus: 3,
   retracted: retracted,
   mediaMime: mime,
+  localPath: localPath,
   mediaName: name,
   mediaUrl: url.isEmpty ? 'https://files.example/$id' : url,
 );
@@ -46,8 +48,14 @@ void main() {
     tester,
   ) async {
     final messages = [
-      media(id: '1', mime: 'image/png', name: 'photo.png'),
+      media(
+        id: '1',
+        mime: 'application/octet-stream',
+        name: 'photo.png',
+        localPath: 'opaque-cache-key',
+      ),
       media(id: '2', mime: 'application/pdf', name: 'doc.pdf'),
+      media(id: '5', mime: 'video/mp4', name: 'movie.jpg'),
       media(id: '3', mime: 'audio/mp4', name: 'voice.m4a'),
       media(id: '4', mime: 'image/png', name: 'gone.png', retracted: true),
     ];
@@ -69,6 +77,8 @@ void main() {
     await tester.tap(find.text('Files'));
     await tester.pumpAndSettle();
     expect(find.text('doc.pdf'), findsOneWidget);
+    expect(find.text('movie.jpg'), findsOneWidget);
+    expect(find.byIcon(Icons.videocam_outlined), findsOneWidget);
     expect(find.text('Voice message'), findsOneWidget);
     expect(find.text('photo.png'), findsNothing);
   });

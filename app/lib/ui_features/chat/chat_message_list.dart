@@ -20,6 +20,7 @@ import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/calls/call_history_tile.dart';
 import 'package:resonchat/ui_features/chat/appearance.dart';
 import 'package:resonchat/ui_features/chat/chat_nicks.dart';
+import 'package:resonchat/ui_features/chat/chat_scroll.dart';
 import 'package:resonchat/ui_features/chat/matrix/polls_page.dart';
 import 'package:resonchat/ui_features/chat/message_bubble.dart';
 import 'package:resonchat/ui_features/chat/message_merge.dart';
@@ -35,9 +36,7 @@ class ChatMessageList extends StatefulWidget {
   const ChatMessageList({
     super.key,
     required this.chatKey,
-    required this.rows,
-    required this.messages,
-    this.quoteSources,
+    required this.transcript,
     required this.scroll,
     required this.onRetryDecrypt,
     required this.onReact,
@@ -72,10 +71,9 @@ class ChatMessageList extends StatefulWidget {
     this.onSwipeReply,
   });
 
-  final List<TranscriptRow> rows;
+  final Transcript transcript;
   final String chatKey;
-  final List<ChatMessage> messages;
-  final List<ChatMessage>? quoteSources;
+  List<ChatMessage> get messages => transcript.messages;
 
   /// When true, show Github-style thread identicons on bubbles that have a
   /// RFC 6121 `<thread/>` id (monocles `show_thread_feature`).
@@ -86,7 +84,7 @@ class ChatMessageList extends StatefulWidget {
 
   /// Swipe-right reply callback: (message, reply body).
   final void Function(ChatMessage message, String body)? onSwipeReply;
-  final ScrollController scroll;
+  final TranscriptScrollController scroll;
   final VoidCallback onRetryDecrypt;
 
   /// Toggling one emoji on one message. Takes the addressable id, because that
@@ -255,6 +253,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
       }
       return;
     }
+    if (identical(oldWidget.messages, widget.messages)) return;
     if (!_seeded) {
       if (widget.messages.isEmpty) {
         _seeded = true;
@@ -291,44 +290,33 @@ class _ChatMessageListState extends State<ChatMessageList> {
 
   @override
   Widget build(BuildContext context) {
-    final messages = widget.messages;
-    final rows = widget.rows;
-
-    // Reply cards name the quoted message, so keep the rows we can resolve by
-    // the id `replyTo` points at (origin-id or, for older rows, the room id).
-    final quotedById = <String, ChatMessage>{};
-    final sources = widget.quoteSources;
-    for (final m in sources == null ? messages : sources.followedBy(messages)) {
-      if (m.eventId.isNotEmpty) quotedById[m.eventId] = m;
-      if (m.serverId.isNotEmpty) quotedById[m.serverId] = m;
-    }
-
+    final transcript = widget.transcript;
+    final rows = transcript.rows;
     final selfLabel = widget.selfNick.isNotEmpty
         ? widget.selfNick
         : context.l10n.you;
 
     // reverse: index 0 = newest (visual bottom). Ascending [rows] are mapped
     // with length-1-i so open paints from the latest end immediately.
-    return ListView.builder(
+    return TranscriptList(
       controller: widget.scroll,
-      reverse: true,
+      findChildIndexCallback: (key) =>
+          transcript.indexOf((key as ValueKey<Object>).value),
       padding: const EdgeInsets.symmetric(vertical: 8),
       itemCount: rows.length,
       itemBuilder: (context, index) {
         final ascendingIndex = rows.length - 1 - index;
         final row = rows[ascendingIndex];
-        switch (row.kind) {
-          case TranscriptRowKind.activity:
-            return RoomActivityTile(row.activity!);
-          case TranscriptRowKind.call:
-            return CallHistoryTile(
+        return KeyedSubtree(
+          key: ValueKey<Object>(transcript.keyAt(index)),
+          child: switch (row.kind) {
+            TranscriptRowKind.activity => RoomActivityTile(row.activity!),
+            TranscriptRowKind.call => CallHistoryTile(
               row.call!,
               chatKey: widget.chatKey,
               group: widget.isGroup,
-            );
-          case TranscriptRowKind.loadingOlder:
-            return const Padding(
-              key: ValueKey('transcript-loading-older'),
+            ),
+            TranscriptRowKind.loadingOlder => const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
               child: Center(
                 child: SizedBox(
@@ -337,29 +325,20 @@ class _ChatMessageListState extends State<ChatMessageList> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
               ),
-            );
-          case TranscriptRowKind.date:
-            return DateSeparator(
-              key: ValueKey('date-${row.date!.toIso8601String()}'),
-              date: row.date!,
-            );
-          case TranscriptRowKind.unread:
-            return UnreadDivider(key: widget.unreadDividerKey);
-          case TranscriptRowKind.message:
-            final m = row.message!;
-            return KeyedSubtree(
-              key: ValueKey(
-                m.eventId.isNotEmpty ? 'msg-${m.eventId}' : 'msg-db-${m.id}',
-              ),
-              child: _buildMessageRow(
-                context,
-                m: m,
-                previousBubble: _previousBubbleForMerge(rows, ascendingIndex),
-                quotedById: quotedById,
-                selfLabel: selfLabel,
-              ),
-            );
-        }
+            ),
+            TranscriptRowKind.date => DateSeparator(date: row.date!),
+            TranscriptRowKind.unread => UnreadDivider(
+              key: widget.unreadDividerKey,
+            ),
+            TranscriptRowKind.message => _buildMessageRow(
+              context,
+              m: row.message!,
+              previousBubble: _previousBubbleForMerge(rows, ascendingIndex),
+              quotedById: transcript.quotedById,
+              selfLabel: selfLabel,
+            ),
+          },
+        );
       },
     );
   }

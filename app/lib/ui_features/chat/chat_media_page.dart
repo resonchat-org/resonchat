@@ -60,31 +60,17 @@ class ChatMediaPage extends ConsumerWidget {
           stream: stream,
           builder: (context, snapshot) {
             final all = snapshot.data ?? const <ChatMessage>[];
-            final media = all
-                .where(
-                  (m) =>
-                      !m.retracted &&
-                      (m.mediaUrl.isNotEmpty || m.localPath.isNotEmpty),
-                )
-                .toList()
-                .reversed
-                .toList(growable: false);
-            final images = media
-                .where((m) {
-                  final name = m.localPath.isNotEmpty
-                      ? m.localPath
-                      : m.mediaName;
-                  return isImageMime(m.mediaMime, name);
-                })
-                .toList(growable: false);
-            final files = media
-                .where((m) {
-                  final name = m.localPath.isNotEmpty
-                      ? m.localPath
-                      : m.mediaName;
-                  return !isImageMime(m.mediaMime, name);
-                })
-                .toList(growable: false);
+            final images = <ChatMessage>[];
+            final files = <ChatMessage>[];
+            for (final m in all.reversed) {
+              if (m.retracted || (m.mediaUrl.isEmpty && m.localPath.isEmpty)) {
+                continue;
+              }
+              final group = m.attachmentMime.startsWith('image/')
+                  ? images
+                  : files;
+              group.add(m);
+            }
             final links = extractMessageLinks(
               all.where((m) => !m.retracted).map((m) => m.body),
             );

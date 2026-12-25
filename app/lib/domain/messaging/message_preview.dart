@@ -38,6 +38,16 @@ String _fileName(String value) {
   }
 }
 
+String attachmentMimeType(
+  String declared,
+  String name, {
+  String fallback = '',
+}) {
+  final mime = declared.split(';').first.trim().toLowerCase();
+  if (mime.isNotEmpty && mime != 'application/octet-stream') return mime;
+  return lookupMimeType(name) ?? lookupMimeType(fallback) ?? '';
+}
+
 MessagePreview messagePreview({
   required String body,
   required bool own,
@@ -81,20 +91,16 @@ MessagePreview messagePreview({
     _lineBreaks,
     ' ',
   );
-  final mime = mediaMime.split(';').first.trim().toLowerCase();
-  final inferred = lookupMimeType(name);
-  final type = mime.isEmpty || mime == 'application/octet-stream'
-      ? inferred
-      : mime;
+  final type = attachmentMimeType(mediaMime, name);
   // An XMPP text message containing only a web link can also have a media URL.
   if (attachment == null &&
       mediaName.isEmpty &&
-      mime.isEmpty &&
+      mediaMime.trim().isEmpty &&
       !mediaUrl.toLowerCase().startsWith('aesgcm://') &&
-      (inferred == null || inferred == 'text/html')) {
+      (type.isEmpty || type == 'text/html')) {
     return preview(PreviewKind.text, body);
   }
-  final kind = switch (type?.split('/').first) {
+  final kind = switch (type.split('/').first) {
     'image' => PreviewKind.image,
     'audio' => PreviewKind.audio,
     'video' => PreviewKind.video,

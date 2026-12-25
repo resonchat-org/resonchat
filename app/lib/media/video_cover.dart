@@ -1,0 +1,47 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
+
+import 'package:synchronized/synchronized.dart';
+
+import 'package:resonchat/persistence/media_store.dart';
+import 'package:resonchat/platform/video_cover_io.dart'
+    if (dart.library.js_interop) 'package:resonchat/platform/video_cover_web.dart';
+
+/// Let Flutter's image cache coalesce requests and reuse the decoded frame
+/// when a message scrolls back into view.
+class VideoCover extends ImageProvider<VideoCover> {
+  const VideoCover(this.path, this.mime);
+  final String path;
+  final String mime;
+
+  static final _decoder = Lock();
+
+  @override
+  Future<VideoCover> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(VideoCover key, ImageDecoderCallback decode) =>
+      MultiFrameImageStreamCompleter(codec: key._load(decode), scale: 1);
+
+  Future<ui.Codec> _load(ImageDecoderCallback decode) async {
+    final bytes = await _decoder.synchronized(
+      () => extractVideoCover(mediaStore.openRead(path), mime),
+    );
+    if (bytes == null || bytes.isEmpty) {
+      throw const FormatException('Video frame unavailable');
+    }
+    return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is VideoCover && path == other.path && mime == other.mime;
+  @override
+  int get hashCode => Object.hash(path, mime);
+}

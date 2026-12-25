@@ -224,7 +224,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
   /// [ChatSendResult.queued] is true (row already in the local DB).
   Future<ChatSendResult> sendText(
     String text, {
-    required String draft,
+    required String? draft,
     required ChatTrackConfirm confirm,
     required AppLocalizations l10n,
     ChatReplyTarget? reply,
@@ -240,6 +240,10 @@ class ChatViewModel extends Notifier<ChatUiState> {
       _set((s) => s.copyWith(sending: false));
     }
 
+    void clearSubmittedDraft() {
+      if (draft != null) unawaited(_db.clearSentDraft(conversationId, draft));
+    }
+
     try {
       final recipient = state.mucPmNick;
       final messaging = _messaging(confirm);
@@ -253,11 +257,13 @@ class ChatViewModel extends Notifier<ChatUiState> {
           reply: reply,
           pm: recipient,
         );
-        unawaited(_db.clearSentDraft(conversationId, draft));
+        clearSubmittedDraft();
         return const ChatSendResult(queued: true);
       }
       if (!ref.mounted) return const ChatSendResult();
-      unawaited(publishComposerChatState(composerEmpty: true));
+      if (draft != null) {
+        unawaited(publishComposerChatState(composerEmpty: true));
+      }
       final result = await messaging.sendText(
         text,
         l10n: l10n,
@@ -267,7 +273,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
         threadParent: threadParent,
       );
       if (result.queued || result.sent) {
-        unawaited(_db.clearSentDraft(conversationId, draft));
+        clearSubmittedDraft();
       }
       return result;
     } catch (_) {

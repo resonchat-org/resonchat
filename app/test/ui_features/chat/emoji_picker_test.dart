@@ -94,10 +94,24 @@ void main() {
             expect(tester.takeException(), isNull);
           }
 
-          checkFooter(find.byType(TabBar));
+          void checkCategories() {
+            final bar = find.byType(TabBar);
+            checkFooter(bar);
+            final tabs = tester.widget<TabBar>(bar);
+            expect(tabs.isScrollable, width == 320);
+            if (!tabs.isScrollable) {
+              final last = find.byType(Tab).last;
+              expect(
+                tester.getCenter(last).dx,
+                closeTo(width - width / (2 * tabs.tabs.length), 1),
+              );
+            }
+          }
+
+          checkCategories();
           await tester.tap(find.text('Kaomoji'));
           await tester.pumpAndSettle();
-          checkFooter(find.byType(TabBar));
+          checkCategories();
           await tester.tap(find.text('Stickers'));
           await tester.pumpAndSettle();
           checkFooter(find.text('Saved'));

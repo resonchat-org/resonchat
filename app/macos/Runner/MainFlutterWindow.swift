@@ -1,3 +1,4 @@
+import AVFoundation
 import Cocoa
 import FlutterMacOS
 
@@ -9,6 +10,26 @@ class MainFlutterWindow: NSWindow {
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+
+    let videoCover = FlutterMethodChannel(
+      name: "org.resonchat.resonchat/video_cover",
+      binaryMessenger: flutterViewController.engine.binaryMessenger)
+    videoCover.setMethodCallHandler { call, result in
+      guard call.method == "frame", let path = call.arguments as? String else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      DispatchQueue.global(qos: .userInitiated).async {
+        let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 480, height: 480)
+        let data = (try? generator.copyCGImage(at: .zero, actualTime: nil)).flatMap { frame in
+          NSBitmapImageRep(cgImage: frame).representation(using: .jpeg, properties: [.compressionFactor: 0.85])
+        }
+        DispatchQueue.main.async { result(data.map { FlutterStandardTypedData(bytes: $0) }) }
+      }
+    }
 
     let files = FlutterMethodChannel(
       name: "org.resonchat.resonchat/files",

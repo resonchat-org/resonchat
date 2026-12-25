@@ -79,6 +79,9 @@ class ChatMessage {
   final bool mentionsMe;
   final bool isPoll;
 
+  String get attachmentMime =>
+      attachmentMimeType(mediaMime, mediaName, fallback: localPath);
+
   String get anchor => eventId.isEmpty ? '__row_$id' : eventId;
   bool addresses(String target) =>
       target.isNotEmpty && (target == eventId || target == serverId);

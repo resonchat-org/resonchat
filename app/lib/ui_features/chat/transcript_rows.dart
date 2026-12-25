@@ -12,6 +12,87 @@ import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/call_history.dart';
 import 'package:resonchat/ui_features/chats/unread.dart';
 
+/// A provider emission replaces its list. Compare these inputs by identity
+/// so unrelated page rebuilds can reuse the entire transcript.
+typedef TranscriptSource = ({
+  List<ChatMessage> messages,
+  String? thread,
+  List<CallHistoryEntry> history,
+  List<RoomActivity> activities,
+  DateTime? readAt,
+  int unreadCount,
+  bool loadingOlder,
+});
+
+/// A single snapshot for painting, reply previews and scroll targets.
+class Transcript {
+  Transcript(this.source, this.messages);
+
+  final TranscriptSource source;
+  final List<ChatMessage> messages;
+
+  late final rows = buildTranscriptRows(
+    messages,
+    history: source.history,
+    activities: source.activities,
+    readAt: source.readAt,
+    unreadCount: source.unreadCount,
+    loadingOlder: source.loadingOlder,
+  );
+
+  late final unreadIndex = unreadDividerIndexIn(rows);
+  late final quotedById = _indexQuotes();
+
+  Map<String, ChatMessage> _indexQuotes() {
+    final quotes = <String, ChatMessage>{};
+    final sources = source.thread == null
+        ? messages
+        : source.messages.followedBy(messages);
+    for (final m in sources) {
+      if (m.eventId.isNotEmpty) quotes[m.eventId] = m;
+      if (m.serverId.isNotEmpty) quotes[m.serverId] = m;
+    }
+    return quotes;
+  }
+
+  ({int? index, int count}) locate(String? focus) => (
+    index: focus == null ? unreadIndex : focusRowIndexIn(rows, focus),
+    count: rows.length,
+  );
+
+  /// Search hits and replies can point outside the currently open thread.
+  ChatMessage? messageForFocus(String anchor) {
+    final index = focusRowIndexIn(rows, anchor);
+    if (index != null) return rows[index].message;
+    if (source.thread == null) return null;
+    for (final m in source.messages) {
+      if (matchesFocusAnchor(m, anchor)) return m;
+    }
+    return null;
+  }
+
+  // Use reverse-list indices for both sides of Flutter's child lookup.
+  // Identical membership events can share a timestamp and have no server id.
+  late final _index = _indexRows();
+
+  ({List<Object> keys, Map<Object, int> indices}) _indexRows() {
+    final indices = <Object, int>{};
+    final duplicates = <Object, int>{};
+    final keys = List<Object>.generate(rows.length, (index) {
+      final id = rows[rows.length - 1 - index].identity;
+      final key = indices.containsKey(id)
+          ? (id, duplicates.update(id, (n) => n + 1, ifAbsent: () => 1))
+          : id;
+      indices[key] = index;
+      return key;
+    });
+    return (keys: keys, indices: indices);
+  }
+
+  Object keyAt(int index) => _index.keys[index];
+  int? indexOf(Object key) => _index.indices[key];
+}
+
 /// One slot in the chat transcript [ListView].
 enum TranscriptRowKind { loadingOlder, date, unread, call, activity, message }
 
@@ -46,6 +127,19 @@ class TranscriptRow {
   final TranscriptRowKind kind;
   final ChatMessage? message;
   final DateTime? date;
+
+  Object get identity => switch (kind) {
+    TranscriptRowKind.message => (kind, message!.id),
+    TranscriptRowKind.call => (kind, call!.id),
+    TranscriptRowKind.date => (kind, date!),
+    TranscriptRowKind.activity => (
+      activity!.kind,
+      activity!.at,
+      activity!.name,
+      activity!.value,
+    ),
+    TranscriptRowKind.unread || TranscriptRowKind.loadingOlder => kind,
+  };
 }
 
 /// Same shape as [ChatMessageList]: spinner, then per message date → unread → body.
@@ -69,7 +163,7 @@ List<TranscriptRow> buildTranscriptRows(
   void markDay(DateTime timestamp) {
     final day = DateTime(timestamp.year, timestamp.month, timestamp.day);
     if (lastDay == null || day != lastDay) {
-      rows.add(TranscriptRow.date(timestamp));
+      rows.add(TranscriptRow.date(day));
       lastDay = day;
     }
   }

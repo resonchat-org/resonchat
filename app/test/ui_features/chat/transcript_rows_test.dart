@@ -50,6 +50,71 @@ void main() {
       .then((rows) => rows.map(mapXmppMessage).toList());
 
   test(
+    'a thread resolves outside replies without adding them to its rows',
+    () async {
+      await seed('outside', 1);
+      await seed('inside', 2);
+      final list = await messages();
+      final thread = Transcript(
+        (
+          messages: list,
+          thread: 'root',
+          history: const [],
+          activities: const [],
+          readAt: null,
+          unreadCount: 0,
+          loadingOlder: false,
+        ),
+        [list.last],
+      );
+      expect(thread.locate('outside').index, isNull);
+      expect(thread.messageForFocus('outside'), list.first);
+      expect(thread.quotedById['outside'], list.first);
+      expect(thread.messageForFocus('inside'), list.last);
+      expect(thread.locate('inside').index, 1);
+    },
+  );
+
+  test('keys survive history, repeated events and unread changes', () async {
+    await seed('m1', 3);
+    Transcript snapshot(List<ChatMessage> list, DateTime readAt) => Transcript((
+      messages: list,
+      thread: null,
+      history: [
+        CallHistoryEntry(
+          id: list.last.id,
+          date: at(4),
+          incoming: true,
+          video: false,
+        ),
+      ],
+      activities: [
+        RoomActivity(RoomActivityKind.joined, at(2)),
+        RoomActivity(RoomActivityKind.joined, at(2)),
+      ],
+      readAt: readAt,
+      unreadCount: 0,
+      loadingOlder: false,
+    ), list);
+    final before = snapshot(await messages(), at(1));
+    final unread = before.unreadIndex!;
+    await seed('older', 0);
+    final after = snapshot(await messages(), at(5));
+    expect(after.unreadIndex, isNull);
+    for (final (i, row) in before.rows.indexed) {
+      final key = before.keyAt(before.rows.length - 1 - i);
+      expect(before.indexOf(key), before.rows.length - 1 - i);
+      final index = after.indexOf(key);
+      if (i == unread) {
+        expect(index, isNull);
+      } else {
+        expect(after.rows.reversed.elementAt(index!).identity, row.identity);
+      }
+    }
+    expect(after.quotedById['m1'], after.messages.last);
+  });
+
+  test(
     'room events share the transcript without changing unread anchors',
     () async {
       await seed('m', 3);

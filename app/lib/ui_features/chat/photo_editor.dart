@@ -9,11 +9,10 @@ import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/stickers.dart'
     show kStickerSendMaxBytes;
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_features/chat/crop_selection.dart';
 
 enum PhotoQuality { original, high, small }
 
@@ -56,33 +55,23 @@ PreparedPhoto _render(
       case PhotoTool.crop:
       case PhotoTool.cover:
         final rect = Rect.fromPoints(points.first, points.last);
-        final left = x(rect.topLeft),
-            top = y(rect.topLeft),
-            right = x(rect.bottomRight),
-            bottom = y(rect.bottomRight);
         if (edit.tool == PhotoTool.crop) {
+          final left = (rect.left * w).round().clamp(0, w - 1);
+          final top = (rect.top * h).round().clamp(0, h - 1);
           image = img.copyCrop(
             image,
             x: left,
             y: top,
-            width:
-                (sticker
-                    ? math.min(right - left, bottom - top)
-                    : right - left) +
-                1,
-            height:
-                (sticker
-                    ? math.min(right - left, bottom - top)
-                    : bottom - top) +
-                1,
+            width: (rect.right * w).round().clamp(left + 1, w) - left,
+            height: (rect.bottom * h).round().clamp(top + 1, h) - top,
           );
         } else {
           img.fillRect(
             image,
-            x1: left,
-            y1: top,
-            x2: right,
-            y2: bottom,
+            x1: x(rect.topLeft),
+            y1: y(rect.topLeft),
+            x2: x(rect.bottomRight),
+            y2: y(rect.bottomRight),
             color: img.ColorRgba8(0, 0, 0, 255),
           );
         }
@@ -114,12 +103,19 @@ PreparedPhoto _render(
       interpolation: img.Interpolation.average,
     );
   }
+  final side = math.max(image.width, image.height);
   final clean = img.Image(
-    width: image.width,
-    height: image.height,
-    numChannels: image.hasAlpha ? 4 : 3,
+    width: sticker ? side : image.width,
+    height: sticker ? side : image.height,
+    numChannels: sticker || image.hasAlpha ? 4 : 3,
   );
-  img.compositeImage(clean, image, blend: img.BlendMode.direct);
+  img.compositeImage(
+    clean,
+    image,
+    dstX: (clean.width - image.width) ~/ 2,
+    dstY: (clean.height - image.height) ~/ 2,
+    blend: img.BlendMode.direct,
+  );
   if (sticker) {
     var square = clean;
     while (true) {
@@ -154,26 +150,12 @@ class PhotoEditor extends StatefulWidget {
 class _PhotoEditorState extends State<PhotoEditor> {
   final edits = <PhotoEdit>[];
   late PreparedPhoto preview = widget.source;
-  PhotoQuality quality = PhotoQuality.original;
   PhotoTool tool = PhotoTool.cover;
   List<Offset> points = [];
+  Rect? selection;
   bool busy = false, failed = false;
-  static const keyName = 'photo_quality';
-  @override
-  void initState() {
-    super.initState();
-    appPrefs.getString(keyName).then((s) {
-      if (mounted && s != null && !busy) {
-        setState(
-          () => quality =
-              PhotoQuality.values.where((v) => v.name == s).firstOrNull ??
-              quality,
-        );
-      }
-    });
-  }
 
-  Future<void> apply({PhotoEdit? edit, bool send = false}) async {
+  Future<void> apply(PhotoEdit edit) async {
     if (busy) return;
     setState(() {
       busy = true;
@@ -183,20 +165,16 @@ class _PhotoEditorState extends State<PhotoEditor> {
     try {
       final result = await compute(renderPhoto, (
         widget.source,
-        [...edits, ?edit],
-        send ? quality : PhotoQuality.original,
+        [...edits, edit],
+        PhotoQuality.original,
       ));
       if (!mounted) return;
-      if (send) {
-        await appPrefs.setString(keyName, quality.name);
-        if (mounted) Navigator.pop(context, result);
-      } else {
-        setState(() {
-          edits.add(edit!);
-          preview = result;
-          busy = false;
-        });
-      }
+      setState(() {
+        edits.add(edit);
+        preview = result;
+        selection = null;
+        busy = false;
+      });
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -224,11 +202,14 @@ class _PhotoEditorState extends State<PhotoEditor> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(context).height * .42,
-                ),
-                child: GestureDetector(
+              if (selection != null) Text(l.photoCropHint),
+              _PhotoCanvas(
+                bytes: preview.bytes,
+                selection: selection,
+                onChanged: (rect) => setState(() => selection = rect),
+                overlay: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+
                   onPanStart: (d) => setState(() => points = [d.localPosition]),
                   onPanUpdate: (d) =>
                       setState(() => points = [...points, d.localPosition]),
@@ -243,73 +224,89 @@ class _PhotoEditorState extends State<PhotoEditor> {
                           ),
                         )
                         .toList();
-                    apply(edit: (tool: tool, points: normalized));
+                    apply((tool: tool, points: normalized));
                   },
                   onPanCancel: () => setState(() => points = []),
                   child: CustomPaint(
                     key: canvas,
                     foregroundPainter: _Stroke(tool, points),
-                    child: Image.memory(
-                      preview.bytes,
-                      cacheWidth: 1000,
-                      errorBuilder: (_, _, _) => const Icon(Icons.broken_image),
-                    ),
                   ),
                 ),
               ),
               if (busy) const LinearProgressIndicator(),
               if (failed) Text(l.photoError),
-              Wrap(
-                children: [
-                  for (final item in [
-                    (PhotoTool.crop, l.photoCrop, Icons.crop),
-                    (PhotoTool.draw, l.photoDraw, Icons.draw),
-                    (PhotoTool.cover, l.photoCover, Icons.rectangle),
-                  ])
+              if (selection == null)
+                Wrap(
+                  children: [
+                    for (final item in [
+                      (PhotoTool.crop, l.photoCrop, Icons.crop),
+                      (PhotoTool.draw, l.photoDraw, Icons.draw),
+                      (PhotoTool.cover, l.photoCover, Icons.rectangle),
+                    ])
+                      IconButton(
+                        isSelected: tool == item.$1,
+                        tooltip: item.$2,
+                        onPressed: () => setState(() {
+                          if (item.$1 == PhotoTool.crop) {
+                            selection = CropSelection.full;
+                          } else {
+                            tool = item.$1;
+                          }
+                        }),
+                        icon: Icon(item.$3),
+                      ),
                     IconButton(
-                      isSelected: tool == item.$1,
-                      tooltip: item.$2,
-                      onPressed: () => setState(() => tool = item.$1),
-                      icon: Icon(item.$3),
+                      tooltip: l.photoRotate,
+                      onPressed: () =>
+                          apply((tool: PhotoTool.rotate, points: const [])),
+                      icon: const Icon(Icons.rotate_right),
                     ),
-                  IconButton(
-                    tooltip: l.photoRotate,
-                    onPressed: () =>
-                        apply(edit: (tool: PhotoTool.rotate, points: const [])),
-                    icon: const Icon(Icons.rotate_right),
-                  ),
-                  IconButton(
-                    tooltip: l.photoReset,
-                    onPressed: () => setState(() {
-                      edits.clear();
-                      preview = widget.source;
-                      failed = false;
-                    }),
-                    icon: const Icon(Icons.restore),
-                  ),
-                ],
-              ),
-              OptionField<PhotoQuality>(
-                title: l.photoQuality,
-                value: quality,
-                options: PhotoQuality.values,
-                label: (q) =>
-                    [l.photoOriginal, l.photoHigh, l.photoSmall][q.index],
-                onChanged: (q) => setState(() => quality = q),
-              ),
+                    IconButton(
+                      tooltip: l.photoReset,
+                      onPressed: () => setState(() {
+                        edits.clear();
+                        preview = widget.source;
+                        failed = false;
+                      }),
+                      icon: const Icon(Icons.restore),
+                    ),
+                  ],
+                ),
             ],
           ),
         ),
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: busy
+              ? null
+              : () {
+                  if (selection != null) {
+                    setState(() => selection = null);
+                  } else {
+                    Navigator.pop(context);
+                  }
+                },
           child: Text(l.cancel),
         ),
-        FilledButton(
-          onPressed: busy ? null : () => apply(send: true),
-          child: Text(l.sendAction),
-        ),
+        if (selection case final rect?)
+          FilledButton(
+            onPressed: busy
+                ? null
+                : () {
+                    if (rect == CropSelection.full) {
+                      setState(() => selection = null);
+                    } else {
+                      apply(_crop(rect));
+                    }
+                  },
+            child: Text(l.photoApply),
+          )
+        else
+          FilledButton(
+            onPressed: busy ? null : () => Navigator.pop(context, preview),
+            child: Text(l.done),
+          ),
       ],
     );
   }
@@ -344,16 +341,112 @@ class _Stroke extends CustomPainter {
   }
 }
 
+PhotoEdit _crop(Rect rect) =>
+    (tool: PhotoTool.crop, points: [rect.topLeft, rect.bottomRight]);
+
+class _PhotoCanvas extends StatefulWidget {
+  const _PhotoCanvas({
+    required this.bytes,
+    required this.selection,
+    required this.onChanged,
+    this.overlay,
+  });
+  final Uint8List bytes;
+  final Rect? selection;
+  final ValueChanged<Rect> onChanged;
+  final Widget? overlay;
+
+  @override
+  State<_PhotoCanvas> createState() => _PhotoCanvasState();
+}
+
+class _PhotoCanvasState extends State<_PhotoCanvas> {
+  late final _listener = ImageStreamListener(
+    _loaded,
+    onError: (_, _) => setState(() => _failed = true),
+  );
+  late ImageStream _stream;
+  ImageInfo? _image;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(_PhotoCanvas oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.bytes != widget.bytes) {
+      _release();
+      _resolve();
+    }
+  }
+
+  void _resolve() {
+    _failed = false;
+    _stream = ResizeImage(
+      MemoryImage(widget.bytes),
+      width: 1000,
+    ).resolve(ImageConfiguration.empty);
+    _stream.addListener(_listener);
+  }
+
+  void _loaded(ImageInfo info, bool synchronous) {
+    setState(() {
+      _image?.dispose();
+      _image = info;
+    });
+  }
+
+  void _release() {
+    _stream.removeListener(_listener);
+    _image?.dispose();
+    _image = null;
+  }
+
+  @override
+  void dispose() {
+    _release();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_failed) return const Icon(Icons.broken_image);
+    final image = _image?.image;
+    if (image == null) return const LinearProgressIndicator();
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * .42,
+        ),
+        child: AspectRatio(
+          aspectRatio: image.width / image.height,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              RawImage(image: image, fit: BoxFit.contain),
+              if (widget.selection case final rect?)
+                CropSelection(selection: rect, onChanged: widget.onChanged)
+              else
+                widget.overlay!,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 PreparedPhoto renderStickerCrop((Uint8List, Rect) job) => _render(
   (bytes: job.$1, name: 'sticker.png'),
-  [
-    (tool: PhotoTool.crop, points: [job.$2.topLeft, job.$2.bottomRight]),
-  ],
+  [if (job.$2 != CropSelection.full) _crop(job.$2)],
   PhotoQuality.high,
   sticker: true,
 );
 
-/// A square viewport over the original. Only Save renders the selected area.
 class StickerCropEditor extends StatefulWidget {
   const StickerCropEditor(this.bytes, {super.key});
   final Uint8List bytes;
@@ -362,54 +455,19 @@ class StickerCropEditor extends StatefulWidget {
 }
 
 class _StickerCropEditorState extends State<StickerCropEditor> {
-  final transform = TransformationController();
-  Size? source;
+  Rect selection = CropSelection.full;
   bool busy = false, failed = false;
-  double? lastSide;
-
-  @override
-  void initState() {
-    super.initState();
-    _readSize();
-  }
-
-  Future<void> _readSize() async {
-    try {
-      final image = await decodeImageFromList(widget.bytes);
-      final size = Size(image.width.toDouble(), image.height.toDouble());
-      image.dispose();
-      if (mounted) setState(() => source = size);
-    } catch (_) {
-      if (mounted) setState(() => failed = true);
-    }
-  }
-
-  @override
-  void dispose() {
-    transform.dispose();
-    super.dispose();
-  }
 
   Future<void> _save() async {
-    final size = source!;
-    final side = lastSide!;
-    final scale = side / size.shortestSide;
-    Offset sample(Offset point) {
-      final p = transform.toScene(point);
-      return Offset(p.dx / (size.width * scale), p.dy / (size.height * scale));
-    }
-
-    final rect = Rect.fromPoints(
-      sample(Offset.zero),
-      sample(Offset(side, side)),
-    );
     setState(() {
       busy = true;
       failed = false;
     });
     try {
-      final photo = await compute(renderStickerCrop, (widget.bytes, rect));
-      if (mounted) Navigator.pop(context, photo.bytes);
+      final photo = await compute(renderStickerCrop, (widget.bytes, selection));
+      if (mounted && ModalRoute.isCurrentOf(context) == true) {
+        Navigator.pop(context, photo.bytes);
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -428,53 +486,28 @@ class _StickerCropEditorState extends State<StickerCropEditor> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(l.stickerCropHint),
+          Text(l.photoCropHint),
           const SizedBox(height: 12),
-          if (source case final size?)
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final side = math.min(
-                  constraints.maxWidth,
-                  MediaQuery.sizeOf(context).height * .42,
-                );
-                final target = size * (side / size.shortestSide);
-                if (lastSide != side) {
-                  lastSide = side;
-                  transform.value = Matrix4.translationValues(
-                    (side - target.width) / 2,
-                    (side - target.height) / 2,
-                    0,
-                  );
-                }
-                return SizedBox.square(
-                  dimension: side,
-                  child: InteractiveViewer(
-                    transformationController: transform,
-                    constrained: false,
-                    child: Image.memory(
-                      widget.bytes,
-                      width: target.width,
-                      height: target.height,
-                      fit: BoxFit.fill,
-                    ),
-                  ),
-                );
-              },
+          AbsorbPointer(
+            absorbing: busy,
+            child: _PhotoCanvas(
+              bytes: widget.bytes,
+              selection: selection,
+              onChanged: (rect) => setState(() => selection = rect),
             ),
-          if (busy || (source == null && !failed))
-            const LinearProgressIndicator(),
+          ),
+          const SizedBox(height: 12),
+          Text(l.stickerCropHint),
+          if (busy) const LinearProgressIndicator(),
           if (failed) Text(l.photoError),
         ],
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: busy ? null : () => Navigator.pop(context),
           child: Text(l.cancel),
         ),
-        FilledButton(
-          onPressed: busy || source == null ? null : _save,
-          child: Text(l.stickerSaveCrop),
-        ),
+        FilledButton(onPressed: busy ? null : _save, child: Text(l.photoApply)),
       ],
     );
   }
