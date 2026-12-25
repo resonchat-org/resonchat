@@ -57,6 +57,21 @@ ResonChat 是用 Flutter 开发的多账号聊天客户端。你可以同时登�
 
 </details>
 
+每夜测试版使用 `nightly-YYYYMMDD` 预发布标签，目前只提供 arm64 APK。可以在 Obtainium 中单独添加每夜测试版源：
+
+[![Get nightly ResonChat on Obtainium](https://img.shields.io/badge/Get_Nightly_on-Obtainium-3DDC84?logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.resonchat.resonchat.nightly%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fresonchat-org%2Fresonchat%22%2C%22author%22%3A%22resonchat-org%22%2C%22name%22%3A%22ResonChat%20Nightly%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22autoApkFilterByArch%5C%22%3Atrue%2C%5C%22filterReleaseTitlesByRegEx%5C%22%3A%5C%22%5E%28Nightly%20%7Cnightly-%29%5C%22%2C%5C%22sortMethodChoice%5C%22%3A%5C%22date%5C%22%7D%22%7D)
+
+<details>
+<summary>链接内置的每夜版配置，以及手动添加方式</summary>
+
+```json
+{"id":"org.resonchat.resonchat.nightly","url":"https://github.com/resonchat-org/resonchat","author":"resonchat-org","name":"ResonChat Nightly","additionalSettings":"{\"includePrereleases\":true,\"fallbackToOlderReleases\":true,\"autoApkFilterByArch\":true,\"filterReleaseTitlesByRegEx\":\"^(Nightly |nightly-)\",\"sortMethodChoice\":\"date\"}"}
+```
+
+手动添加同一仓库为单独的 Obtainium 应用，将 **按发布标题正则表达式筛选**（Filter release titles by regular expression）设为 `^(Nightly |nightly-)`，并打开 **含预发布（Include pre-releases）** 与 **按架构自动选择（Auto-select by architecture）** 即可。
+
+</details>
+
 预览版 APK 使用 debug 密钥签名。签名不一致时 Android 会拒绝覆盖安装。**卸载会删除本地数据**，请先确认能恢复所需的密钥和记录。
 
 ## 开始使用

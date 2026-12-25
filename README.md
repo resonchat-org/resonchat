@@ -57,6 +57,21 @@ Adding `https://github.com/resonchat-org/resonchat` as an Obtainium source by ha
 
 </details>
 
+Nightly builds are published as `nightly-YYYYMMDD` pre-releases and currently provide only the arm64 APK. Use a separate Obtainium source to follow nightly builds:
+
+[![Get nightly ResonChat on Obtainium](https://img.shields.io/badge/Get_Nightly_on-Obtainium-3DDC84?logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.resonchat.resonchat.nightly%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fresonchat-org%2Fresonchat%22%2C%22author%22%3A%22resonchat-org%22%2C%22name%22%3A%22ResonChat%20Nightly%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22autoApkFilterByArch%5C%22%3Atrue%2C%5C%22filterReleaseTitlesByRegEx%5C%22%3A%5C%22%5E%28Nightly%20%7Cnightly-%29%5C%22%2C%5C%22sortMethodChoice%5C%22%3A%5C%22date%5C%22%7D%22%7D)
+
+<details>
+<summary>Nightly config the link adds</summary>
+
+```json
+{"id":"org.resonchat.resonchat.nightly","url":"https://github.com/resonchat-org/resonchat","author":"resonchat-org","name":"ResonChat Nightly","additionalSettings":"{\"includePrereleases\":true,\"fallbackToOlderReleases\":true,\"autoApkFilterByArch\":true,\"filterReleaseTitlesByRegEx\":\"^(Nightly |nightly-)\",\"sortMethodChoice\":\"date\"}"}
+```
+
+By hand, add the same repository as a separate Obtainium app, set **Filter release titles by regular expression** to `^(Nightly |nightly-)`, and turn on **Include pre-releases** and **Auto-select by architecture**.
+
+</details>
+
 Preview APKs use debug signing keys. Android rejects updates signed with a different key. **Uninstalling deletes local data.** Check that you can recover the keys and history you need first.
 
 ## Get started
