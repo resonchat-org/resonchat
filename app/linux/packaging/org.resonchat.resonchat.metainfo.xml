@@ -15,7 +15,7 @@
     </p>
   </description>
   <launchable type="desktop-id">org.resonchat.resonchat.desktop</launchable>
-  <icon type="stock">resonchat</icon>
+  <icon type="stock">org.resonchat.resonchat</icon>
   <url type="homepage">https://github.com/resonchat-org/resonchat</url>
   <categories>
     <category>Network</category>
