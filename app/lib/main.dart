@@ -327,6 +327,12 @@ void _openChatFromNotification(String chatKey) {
   openChat(nav.context, ref.key);
 }
 
+/// Initial route for a fresh install, returning user or disabled-account state.
+String initialAppRoute({
+  required bool hasAccounts,
+  required bool hasEnabledAccounts,
+}) => !hasAccounts ? '/welcome' : (hasEnabledAccounts ? '/chats' : '/accounts');
+
 /// Builds the application shell and routes the initial account or notification
 /// target.
 class App extends ConsumerStatefulWidget {
@@ -434,9 +440,10 @@ class _AppState extends ConsumerState<App> {
               ),
             );
           },
-          initialRoute: !widget.hasAccounts
-              ? '/login'
-              : (widget.hasEnabledAccounts ? '/chats' : '/accounts'),
+          initialRoute: initialAppRoute(
+            hasAccounts: widget.hasAccounts,
+            hasEnabledAccounts: widget.hasEnabledAccounts,
+          ),
           onGenerateRoute: buildAppRoute,
         );
       },

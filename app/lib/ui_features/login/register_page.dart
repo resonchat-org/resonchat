@@ -217,7 +217,6 @@ class _RegisterPageState extends State<RegisterPage> {
         _password.text.isNotEmpty &&
         _password.text == _confirm.text;
     return AuthPageScaffold(
-      title: l10n.createAccount,
       child: AccountForm(
         protocol: widget.protocol,
         host: _host,
@@ -239,7 +238,10 @@ class _RegisterPageState extends State<RegisterPage> {
               ),
         fields: [
           AuthHeader(
-            subtitle: _matrix ? l10n.protocolMatrix : l10n.registerSubtitle,
+            welcome: l10n.createAccount,
+            subtitle: _matrix
+                ? l10n.onboardingMatrixBody
+                : l10n.registerSubtitle,
           ),
           TextField(
             controller: _server,

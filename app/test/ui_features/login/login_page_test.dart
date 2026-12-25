@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_features/login/login_page.dart';
+import 'package:resonchat/ui_features/login/login_viewmodel.dart';
 
 void main() {
   testWidgets('both protocols allow an empty host and localize the form', (
@@ -116,4 +118,88 @@ void main() {
       }
     },
   );
+
+  testWidgets('a login opened from onboarding can return to welcome', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const LoginPage()),
+              ),
+              child: const Text('open login'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open login'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BackButton), findsOneWidget);
+    expect(find.text('Welcome back'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('open login'), findsOneWidget);
+  });
+
+  testWidgets('registration handoff prefills credentials and opens chats', (
+    tester,
+  ) async {
+    final fake = _FakeLoginViewModel();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [loginViewModelProvider.overrideWith(() => fake)],
+        child: MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routes: {'/chats': (_) => const Scaffold(body: Text('chats'))},
+          home: const LoginPage(
+            initialProtocol: ProtocolId.matrix,
+            initialUserId: '@alice:example.org',
+            initialPassword: 'secret',
+            initialHost: 'https://matrix.example.org',
+            autoConnect: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(fake.calls, 1);
+    expect(fake.protocol, ProtocolId.matrix);
+    expect(fake.jid, '@alice:example.org');
+    expect(fake.password, 'secret');
+    expect(fake.host, 'https://matrix.example.org');
+    expect(find.text('chats'), findsOneWidget);
+  });
+}
+
+class _FakeLoginViewModel extends LoginViewModel {
+  int calls = 0;
+  ProtocolId? protocol;
+  String? jid;
+  String? password;
+  String? host;
+
+  @override
+  Future<LoginResult> connect({
+    ProtocolId protocol = ProtocolId.xmpp,
+    required String jid,
+    required String password,
+    String? host,
+  }) async {
+    calls++;
+    this.protocol = protocol;
+    this.jid = jid;
+    this.password = password;
+    this.host = host;
+    return const LoginResult.ok();
+  }
 }

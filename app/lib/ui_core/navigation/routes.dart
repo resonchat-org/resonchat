@@ -16,12 +16,18 @@ import 'package:resonchat/ui_features/contacts/contacts_page.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/contact_profile_page.dart';
 import 'package:resonchat/ui_features/home/home_shell.dart';
 import 'package:resonchat/ui_features/login/login_page.dart';
+import 'package:resonchat/ui_features/login/welcome_page.dart';
 import 'package:resonchat/ui_features/room/xmpp/room_profile_page.dart';
 import 'package:resonchat/ui_features/security/xmpp/security_page.dart';
 import 'package:resonchat/ui_features/settings/settings_page.dart';
 
 Route<dynamic>? buildAppRoute(RouteSettings settings) {
   switch (settings.name) {
+    case '/welcome':
+      return AppPageRoute<void>(
+        settings: settings,
+        builder: (_) => const WelcomePage(),
+      );
     case '/login':
       final addAccount = settings.arguments == true;
       return AppPageRoute<void>(

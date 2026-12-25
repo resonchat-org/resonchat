@@ -23,6 +23,18 @@ Use the shared navigation stack for notification links, back actions and room
 transitions. Keep protocol decisions in the [adapter](../messaging/). A message
 bubble reads its own security state even after the user changes sending mode.
 
+## Fresh-install onboarding
+
+When no account is stored, start at `/welcome` instead of the login form. Follow
+monocles chat's swipeable welcome slides and Telegram Desktop's centered intro:
+three pages with dots, Next/back navigation, and a final choice between **Create
+account** and **Sign in**. On phones the dots and primary action sit in a
+`primaryContainer` band; on desktop the same column stays centered on `surface`
+with Telegram Desktop's narrow width. Creating an account opens the XMPP/Matrix
+network chooser before registration and hands the new credentials to the
+prefilled sign-in form. Adding an account from Manage Accounts still opens the
+existing login flow directly.
+
 ## Responsive layout
 
 `ui_core/layout/app_layout.dart` resolves layout before feature views render.

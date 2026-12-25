@@ -31,10 +31,28 @@ import 'package:resonchat/ui_features/login/register_page.dart';
 }
 
 class LoginPage extends ConsumerStatefulWidget {
-  const LoginPage({super.key, this.addAccountMode = false});
+  const LoginPage({
+    super.key,
+    this.addAccountMode = false,
+    this.initialProtocol,
+    this.initialUserId,
+    this.initialPassword,
+    this.initialHost,
+    this.autoConnect = false,
+  });
 
   /// When true, opened from Manage Accounts → Add account.
   final bool addAccountMode;
+
+  /// Prefills used after onboarding creates an account so the user can
+  /// continue straight into the first sign-in.
+  final ProtocolId? initialProtocol;
+  final String? initialUserId;
+  final String? initialPassword;
+  final String? initialHost;
+
+  /// Runs the first sign-in automatically after onboarding registration.
+  final bool autoConnect;
 
   @override
   ConsumerState<LoginPage> createState() => _LoginPageState();
@@ -51,10 +69,24 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   @override
   void initState() {
     super.initState();
+    _protocol = widget.initialProtocol ?? ProtocolId.xmpp;
+    if (widget.initialUserId case final userId?) _userId.text = userId;
+    if (widget.initialPassword case final password?) {
+      _password.text = password;
+    }
+    if (widget.initialHost case final host?) _host.text = host;
     _userId.addListener(_credentialsChanged);
     _password.addListener(_credentialsChanged);
     _host.addListener(_credentialsChanged);
     if (widget.addAccountMode) return;
+    if (widget.autoConnect) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _smokeRan) return;
+        _smokeRan = true;
+        _connect(fromRegistration: true);
+      });
+      return;
+    }
     final smoke = smokeCredentials();
     if (smoke != null) {
       _userId.text = smoke.jid;
@@ -88,7 +120,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     super.dispose();
   }
 
-  Future<void> _connect() async {
+  Future<void> _connect({bool fromRegistration = false}) async {
     if (!_canConnect) return;
     setState(() {
       _busy = true;
@@ -107,11 +139,18 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       _busy = false;
       if (!result.success) _error = result;
     });
-    if (!result.success) return;
+    if (!result.success) {
+      if (fromRegistration) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.registrationCreated)),
+        );
+      }
+      return;
+    }
     if (widget.addAccountMode) {
       DesktopWindows.finish(context);
     } else {
-      Navigator.of(context).pushReplacementNamed('/chats');
+      Navigator.of(context).pushNamedAndRemoveUntil('/chats', (_) => false);
     }
   }
 
@@ -130,12 +169,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     _userId.text = result.userId;
     _password.text = result.password;
     _host.text = result.host;
-    await _connect();
-    if (mounted && _error != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.registrationCreated)));
-    }
+    await _connect(fromRegistration: true);
   }
 
   @override

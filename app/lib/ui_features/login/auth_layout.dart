@@ -28,11 +28,16 @@ class AuthPageScaffold extends StatelessWidget {
         child: child,
       ),
     );
+    final canPop = ModalRoute.of(context)?.canPop ?? false;
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
-      appBar: title == null
+      appBar: title == null && !canPop
           ? null
-          : AppBar(leading: const BackButton(), title: Text(title!)),
+          : AppBar(
+              leading: canPop ? const BackButton() : null,
+              automaticallyImplyLeading: false,
+              title: title == null ? null : Text(title!),
+            ),
       body: SafeArea(
         child: topAligned
             ? Align(alignment: Alignment.topCenter, child: form)

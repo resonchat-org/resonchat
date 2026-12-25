@@ -25,6 +25,21 @@ Future<StartupResult> _failingBoot() async {
 }
 
 void main() {
+  test('fresh installs start with onboarding instead of the login form', () {
+    expect(
+      initialAppRoute(hasAccounts: false, hasEnabledAccounts: false),
+      '/welcome',
+    );
+    expect(
+      initialAppRoute(hasAccounts: true, hasEnabledAccounts: true),
+      '/chats',
+    );
+    expect(
+      initialAppRoute(hasAccounts: true, hasEnabledAccounts: false),
+      '/accounts',
+    );
+  });
+
   testWidgets('a startup failure is explained on screen, not swallowed', (
     tester,
   ) async {
