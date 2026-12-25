@@ -32,7 +32,7 @@ void main() {
               children: [
                 ContactActionTile(
                   icon: Icons.person_add_outlined,
-                  title: '添加联系人',
+                  title: 'Add contact',
                   onTap: () {},
                 ),
                 const GroupsBookmarkEntry(count: 2),
@@ -77,7 +77,7 @@ void main() {
           children: [
             ContactActionTile(
               icon: Icons.person_add_outlined,
-              title: '添加联系人',
+              title: 'Add contact',
               onTap: () {},
             ),
             AddJidTile(jid: 'alice@example.com', onTap: () {}),

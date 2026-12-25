@@ -155,6 +155,7 @@ class Outbox {
     String text,
     AppLocalizations l, {
     ChatReplyTarget? reply,
+    String? submittedDraft,
     String thread = '',
     String parent = '',
     String? pm,
@@ -185,6 +186,7 @@ class Outbox {
       }
       final entries = decode(await db.metaValue(key(id)))..add(entry);
       await db.setMetaValue(key(id), jsonEncode(entries));
+      if (submittedDraft != null) await db.clearSentDraft(id, submittedDraft);
     });
     if (online) unawaited(drain());
   }

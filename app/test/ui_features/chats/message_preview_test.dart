@@ -1,11 +1,10 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'dart:ui';
-
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as mx;
 import 'package:moxxmpp/moxxmpp.dart' as xmpp;
 
@@ -16,10 +15,78 @@ import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/matrix/store.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_mapper.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chats/message_preview.dart';
+
+extension on MessagePreview {
+  String label(AppLocalizations l) =>
+      span(l).toPlainText(includePlaceholders: false);
+}
 
 void main() {
   final l = lookupAppLocalizations(const Locale('en'));
+  for (final (kind, icon) in [
+    (PreviewKind.image, Icons.image_outlined),
+    (PreviewKind.video, Icons.videocam_outlined),
+    (PreviewKind.audio, Icons.audio_file_outlined),
+    (PreviewKind.file, Icons.insert_drive_file_outlined),
+    (PreviewKind.sticker, Icons.sticky_note_2_outlined),
+  ]) {
+    test('named $kind has one leading icon and no type suffix', () {
+      final preview = (kind: kind, text: 'example', own: false);
+      final span = preview.span(l);
+      final leading = span.children!.first as WidgetSpan;
+      final image = (leading.child as Padding).child! as Icon;
+      expect(image.icon, icon);
+      expect(image.semanticLabel, isNotEmpty);
+      expect(preview.label(l), 'example');
+    });
+  }
+
+  for (final width in [320.0, 1200.0]) {
+    testWidgets('long names keep the attachment icon visible at $width', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 700);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final zh = lookupAppLocalizations(const Locale('zh'));
+      final preview = (
+        kind: PreviewKind.image,
+        text: '${'long-name' * 80}.png',
+        own: true,
+      );
+      final theme = width == 320
+          ? AppThemeTokens.light()
+          : AppThemeTokens.dark();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: Text.rich(
+              preview.span(zh, style: theme.textTheme.bodyMedium),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+      );
+      final icon = find.byIcon(Icons.image_outlined);
+      expect(icon, findsOneWidget);
+      expect(tester.getTopLeft(icon).dx, greaterThan(0));
+      expect(tester.getTopRight(icon).dx, lessThan(100));
+      expect(preview.label(zh), '你：${preview.text}');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   test('XMPP distinguishes explicit file transfers from plain URLs', () {
     const url = 'https://files.example.org/notes?token=hidden';
     String label(String body, {required bool oob}) {
@@ -45,8 +112,8 @@ void main() {
     }
 
     expect(label(url, oob: false), url);
-    expect(label(url, oob: true), 'notes (File)');
-    expect(label('drawing.png', oob: true), 'drawing.png (Image)');
+    expect(label(url, oob: true), 'notes');
+    expect(label('drawing.png', oob: true), 'drawing.png');
   });
 
   test('XMPP and Matrix show the same image name and type', () async {
@@ -67,7 +134,7 @@ void main() {
       ),
     );
     final xmpp = (await db.watchLastMessage(jid).first)!;
-    expect(xmpp.label(l), 'My cat.png (Image)');
+    expect(xmpp.label(l), 'My cat.png');
 
     final client = mx.Client(
       'preview',
@@ -108,7 +175,7 @@ void main() {
         'body': 'song.ogg',
         'url': 'mxc://example.org/opaque',
       }).label(l),
-      'song.ogg (Audio)',
+      'song.ogg',
     );
     expect(
       matrix({'msgtype': 'm.text', 'body': 'https://example.org'}).label(l),
@@ -123,7 +190,7 @@ void main() {
         mediaName: r'C:\docs\report.pdf',
         mediaUrl: 'https://example.org/id?token=hidden',
       ).label(l),
-      'You: report.pdf (File)',
+      'You: report.pdf',
     );
     expect(
       messagePreview(
@@ -131,7 +198,7 @@ void main() {
         own: false,
         mediaUrl: 'https://example.org/clip.mp4?token=a#b',
       ).label(l),
-      'clip.mp4 (Video)',
+      'clip.mp4',
     );
     expect(
       messagePreview(
@@ -140,7 +207,7 @@ void main() {
         mediaName: 'photo',
         mediaMime: 'image/jpeg',
       ).label(l),
-      'photo (Image)',
+      'photo',
     );
     expect(
       messagePreview(
@@ -148,7 +215,7 @@ void main() {
         own: false,
         mediaName: const StickerMessageMeta(description: 'cat').encode(),
       ).label(l),
-      'cat (Sticker)',
+      'cat',
     );
   });
   test('preserve ordinary links and hide retracted or unreadable content', () {

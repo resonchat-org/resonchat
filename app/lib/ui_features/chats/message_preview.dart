@@ -1,26 +1,50 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:material_ui/material_ui.dart';
+
 import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
 
 extension MessagePreviewLabel on MessagePreview {
-  String label(AppLocalizations l) {
-    final type = switch (kind) {
-      PreviewKind.text => null,
-      PreviewKind.image => l.stickerModeImage,
-      PreviewKind.audio => l.audio,
-      PreviewKind.video => l.previewVideo,
-      PreviewKind.sticker => l.stickerModeSticker,
-      PreviewKind.file => l.file,
-      PreviewKind.retracted => l.previewRetracted,
-      PreviewKind.decryptionFailed => l.unableToDecrypt,
-    };
-    final line = type == null
-        ? text
-        : text.isEmpty
-        ? type
-        : l.previewAttachment(text, type);
-    return own && line.isNotEmpty ? l.previewOwnMessage(line) : line;
+  (IconData?, String) _type(AppLocalizations l) => switch (kind) {
+    PreviewKind.image => (Icons.image_outlined, l.stickerModeImage),
+    PreviewKind.audio => (Icons.audio_file_outlined, l.audio),
+    PreviewKind.video => (Icons.videocam_outlined, l.previewVideo),
+    PreviewKind.sticker => (Icons.sticky_note_2_outlined, l.stickerModeSticker),
+    PreviewKind.file => (Icons.insert_drive_file_outlined, l.file),
+    PreviewKind.retracted => (null, l.previewRetracted),
+    PreviewKind.decryptionFailed => (null, l.unableToDecrypt),
+    PreviewKind.text => (null, text),
+  };
+
+  TextSpan span(AppLocalizations l, {TextStyle? style}) {
+    final (icon, type) = _type(l);
+    if (icon == null || text.isEmpty) {
+      return colorEmojiSpan(
+        own && type.isNotEmpty ? l.previewOwnMessage(type) : type,
+        style: style,
+      );
+    }
+    return TextSpan(
+      style: style,
+      text: own ? l.previewOwnMessage('') : null,
+      children: [
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(end: 4),
+            child: Icon(
+              icon,
+              size: 16,
+              color: style?.color,
+              semanticLabel: type,
+            ),
+          ),
+        ),
+        ...colorEmojiSpans(text, style: style),
+      ],
+    );
   }
 }

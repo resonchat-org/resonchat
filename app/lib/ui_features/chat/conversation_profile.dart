@@ -79,6 +79,10 @@ Future<void> openConversationProfile(
         );
       }
       leave();
+    case ChatMemberEffectKind.syncFailed:
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.bookmarkSyncFailed)));
     case ChatMemberEffectKind.destroyFailed:
       ScaffoldMessenger.of(
         context,

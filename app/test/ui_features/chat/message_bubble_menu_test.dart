@@ -29,7 +29,7 @@ void main() {
     await tester.pumpWidget(
       wrap(
         MessageBubble(
-          text: '你好',
+          text: 'Hello',
           time: DateTime(2026, 10, 24),
           side: BubbleSide.incoming,
           onMenu: (rect) => anchor = rect,
@@ -38,7 +38,7 @@ void main() {
     );
 
     await tester.tapAt(
-      tester.getCenter(find.text('你好')),
+      tester.getCenter(find.text('Hello')),
       kind: PointerDeviceKind.mouse,
       buttons: kSecondaryMouseButton,
     );
@@ -48,7 +48,7 @@ void main() {
     // The menu anchors to the bubble, not the full-width row: a row rect would
     // span the whole test surface and put the card in the middle of the pane.
     expect(anchor!.width, lessThan(300));
-    expect(anchor!.contains(tester.getCenter(find.text('你好'))), isTrue);
+    expect(anchor!.contains(tester.getCenter(find.text('Hello'))), isTrue);
   });
 
   testWidgets('long-press still opens the menu on touch', (tester) async {
@@ -56,7 +56,7 @@ void main() {
     await tester.pumpWidget(
       wrap(
         MessageBubble(
-          text: '你好',
+          text: 'Hello',
           time: DateTime(2026, 10, 24),
           side: BubbleSide.incoming,
           onMenu: (rect) => anchor = rect,
@@ -64,7 +64,7 @@ void main() {
       ),
     );
 
-    await tester.longPress(find.text('你好'));
+    await tester.longPress(find.text('Hello'));
     await tester.pump();
 
     expect(anchor, isNotNull);
@@ -78,7 +78,7 @@ void main() {
       await tester.pumpWidget(
         wrap(
           MessageBubble(
-            text: '选中我',
+            text: 'Select me',
             time: DateTime(2026, 10, 24),
             side: BubbleSide.incoming,
             selectionMode: true,
@@ -89,7 +89,7 @@ void main() {
       );
 
       await tester.tapAt(
-        tester.getCenter(find.text('选中我')),
+        tester.getCenter(find.text('Select me')),
         kind: PointerDeviceKind.mouse,
         buttons: kSecondaryMouseButton,
       );
@@ -98,7 +98,7 @@ void main() {
       expect(longPresses, 0);
 
       secondary = null;
-      await tester.longPress(find.text('选中我'));
+      await tester.longPress(find.text('Select me'));
       await tester.pump();
       expect(longPresses, 1);
       expect(secondary, isNull);

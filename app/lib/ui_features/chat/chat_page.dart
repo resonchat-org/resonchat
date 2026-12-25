@@ -122,7 +122,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
   /// what needs a `BuildContext` or a widget controller.
   late ChatViewModel _vm;
   StreamSubscription<String>? _failureNoticeSub;
-  StreamSubscription<String>? _noticeSub;
 
   /// Transient send/connection notice shown above the composer.
   ///
@@ -470,11 +469,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _updateThreadFromLastMessage();
-      // A message left on the clock by an earlier disconnected send must not
-      // stay there forever now that the app is running again.
-      unawaited(
-        _vm.reconcileStaleWaiting(reason: context.l10n.notConnectedTryAgain),
-      );
     });
   }
 
@@ -539,9 +533,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     _draftReady = _restoreDraft(_vm);
     _stickerPacks = _vm.watchStickerPacks();
     _failureNoticeSub?.cancel();
-    _noticeSub?.cancel();
     _failureNoticeSub = _vm.failureNotices.listen(_onFailureNotice);
-    _noticeSub = _vm.notices.listen(_showNotice);
   }
 
   @override
@@ -675,7 +667,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
     WidgetsBinding.instance.removeObserver(this);
     _stopTyping();
     _failureNoticeSub?.cancel();
-    _noticeSub?.cancel();
     _noticeTimer?.cancel();
     _focus.removeListener(_onComposerFocus);
     _scroll
@@ -871,6 +862,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   /// A late disk read must never overwrite input or follow a chat switch.
   late Future<void> _draftReady;
+  int _submissionRevision = 0;
   void _checkShare() {
     if (sharedDraft.value?.key != widget.chatJid) return;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -902,8 +894,13 @@ class _ChatPageState extends ConsumerState<ChatPage>
   }
 
   Future<void> _restoreDraft(ChatViewModel owner) async {
+    final revision = _submissionRevision;
     final draft = await owner.loadDraft();
-    if (!mounted || owner != _vm || _input.text.isNotEmpty || draft == null) {
+    if (!mounted ||
+        owner != _vm ||
+        revision != _submissionRevision ||
+        _input.text.isNotEmpty ||
+        draft == null) {
       return;
     }
     _input.text = draft;
@@ -1288,7 +1285,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   Future<bool> _canUpload() async {
     final owner = _vm;
-    if (_ui.sending || _ui.pickingFile) return false;
+    if (_ui.needsRoomJoin || _ui.sending || _ui.pickingFile) return false;
     final available = await owner.isUploadAvailable();
     if (!mounted || owner != _vm || _ui.sending || _ui.pickingFile) {
       return false;
@@ -1654,10 +1651,19 @@ class _ChatPageState extends ConsumerState<ChatPage>
         .showSnackBar(SnackBar(content: Text(context.l10n.messageScheduled)));
   }
 
+  Future<void> _joinRoom() async {
+    final vm = _vm;
+    final failure = await vm.xmpp!.joinRoom();
+    if (mounted && vm == _vm && failure != null) {
+      _showNotice(describeRoomJoinError(context.l10n, failure));
+    }
+  }
+
   Future<void> _send({GeoPoint? location}) async {
-    if (_ui.sending) return;
+    if (_ui.sending || _ui.needsRoomJoin) return;
     final submission = _input.takeMessage(location: location);
     if (submission == null) return;
+    if (submission.draft != null) _submissionRevision++;
     final reply = _replyingTo;
     if (reply != null) setState(() => _replyingTo = null);
 
@@ -2791,6 +2797,22 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final toolbarHeight = desktop
         ? desktopChatToolbarHeight(context)
         : AppDimens.twoLineHeight(context, 60);
+    final subtitle = ui.needsRoomJoin
+        ? (ui.joiningRoom ? l10n.joining : l10n.notJoined)
+        : ui.isGroup
+        ? (peerTyping == TypingState.composing
+              ? l10n.typingIndicator
+              : ui.room?.subtitle(l10n) ?? l10n.joining)
+        : _peerStatusSubtitle(
+            context,
+            title,
+            peerTyping,
+            status: contactStatus(
+              l10n,
+              presence,
+              fallback: _vm.isMatrix ? ui.room?.subtitle(l10n) : null,
+            ),
+          );
     Widget mobileHeader() {
       final dark = theme.brightness == Brightness.dark;
       final glassFill = scheme.surfaceContainerHigh.withValues(
@@ -2825,20 +2847,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
           (icon: icon, label: label, run: run),
         (icon: Icons.info_outline, label: l10n.details, run: _openChatProfile),
       ];
-      final subtitle = ui.isGroup
-          ? (peerTyping == TypingState.composing
-                ? l10n.typingIndicator
-                : ui.room?.subtitle(l10n) ?? l10n.joining)
-          : _peerStatusSubtitle(
-              context,
-              title,
-              peerTyping,
-              status: contactStatus(
-                l10n,
-                presence,
-                fallback: _vm.isMatrix ? ui.room?.subtitle(l10n) : null,
-              ),
-            );
       return AppBar(
         toolbarHeight: toolbarHeight,
         backgroundColor: Colors.transparent,
@@ -3038,22 +3046,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
-                            ui.isGroup
-                                ? (peerTyping == TypingState.composing
-                                      ? l10n.typingIndicator
-                                      : ui.room?.subtitle(l10n) ?? l10n.joining)
-                                : _peerStatusSubtitle(
-                                    context,
-                                    title,
-                                    peerTyping,
-                                    status: contactStatus(
-                                      l10n,
-                                      presence,
-                                      fallback: _vm.isMatrix
-                                          ? ui.room?.subtitle(l10n)
-                                          : null,
-                                    ),
-                                  ),
+                            subtitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.labelSmall?.copyWith(
@@ -3171,7 +3164,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
             ),
             body: DropTarget(
               onDragEntered: (_) {
-                if (_draggingFile) return;
+                if (ui.needsRoomJoin || _draggingFile) return;
                 setState(() => _draggingFile = true);
               },
               onDragExited: (_) {
@@ -3478,6 +3471,23 @@ class _ChatPageState extends ConsumerState<ChatPage>
                               ? const SizedBox.shrink(
                                   key: ValueKey('selection-composer'),
                                 )
+                              : ui.needsRoomJoin
+                              ? Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: SizedBox(
+                                    width: double.infinity,
+                                    child: FilledButton(
+                                      onPressed: ui.joiningRoom
+                                          ? null
+                                          : _joinRoom,
+                                      child: Text(
+                                        ui.joiningRoom
+                                            ? l10n.joining
+                                            : l10n.join,
+                                      ),
+                                    ),
+                                  ),
+                                )
                               : _editingId != null
                               ? EditComposer(
                                   key: const ValueKey('edit-composer'),
@@ -3521,6 +3531,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                         MotionCollapse(
                           visible:
                               _stickersOpen &&
+                              !ui.needsRoomJoin &&
                               !_selectionMode &&
                               _editingId == null,
                           child: SizedBox(

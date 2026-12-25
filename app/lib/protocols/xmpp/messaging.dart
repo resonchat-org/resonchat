@@ -166,12 +166,11 @@ class XmppMessaging implements MessagingService {
       final alternative =
           resolution.alternative ??
           (mucEncryptable || !isGroup ? Track.standard : Track.none);
-      if (_disposed) return null;
-      // Asked once per conversation, not once per message.
+      // An already approved send can finish after the composer closes.
       final db = _db;
       final acknowledged = await db.plaintextAcknowledged(peerStr);
-      if (_disposed) return null;
       if (!acknowledged) {
+        if (_disposed) return null;
         final agreed = await confirm.confirmPlaintext(
           contact: peerStr,
           alternative: alternative,
@@ -207,6 +206,7 @@ class XmppMessaging implements MessagingService {
     String body, {
     required AppLocalizations l10n,
     required void Function() onQueued,
+    String? submittedDraft,
     ChatReplyTarget? reply,
     String threadId = '',
     String threadParent = '',
@@ -257,15 +257,8 @@ class XmppMessaging implements MessagingService {
         threadParent: Value(threadParent),
       ),
       privateRecipient: mucPm ? pmNick : null,
+      submittedDraft: submittedDraft,
     );
-    if (_disposed) {
-      // The page is gone, so the send below would be abandoned anyway
-      // ([resolveTrackForSend] answers "cancelled" once disposed). Leaving the
-      // placeholder behind would park a message on the clock forever.
-      await _db.deleteOutgoingByStanzaId(peerStr, stanzaId);
-      return const ChatSendResult();
-    }
-
     // The row is local, so the composer may take the next message: holding the
     // re-entrancy guard across the whole resolution is what made a second send
     // wait on the first one's round-trips.
@@ -283,10 +276,16 @@ class XmppMessaging implements MessagingService {
       return _failQueued(peerStr, stanzaId, xmpp, l10n);
     }
     if (resolved == null) {
+      if (_disposed) return _failQueued(peerStr, stanzaId, xmpp, l10n);
       // Cancelled at a track dialog. The row was only ever a placeholder, so
       // drop it: a message the user chose not to send must not linger as a
       // failed bubble.
-      await _db.deleteOutgoingByStanzaId(peerStr, stanzaId);
+      await _db.transaction(() async {
+        await _db.deleteOutgoingByStanzaId(peerStr, stanzaId);
+        if (submittedDraft != null) {
+          await _db.restoreUnsentDraft(peerStr, submittedDraft);
+        }
+      });
       return const ChatSendResult();
     }
 
@@ -371,7 +370,7 @@ class XmppMessaging implements MessagingService {
       );
     }
 
-    // Accepted onto the socket — one tick until 0184 / MUC reflection.
+    // Server acknowledgement (or socket write without stream management).
     await _db.updateSendStatus(peerStr, stanzaId, MessageSendStatus.send);
     return ChatSendResult(queued: true, sent: outcome.sent);
   }
@@ -846,6 +845,7 @@ class XmppMessaging implements MessagingService {
     final pmNick = options.mucPmNick;
     final mucPm = isGroup && pmNick != null && pmNick.isNotEmpty;
     final plainRoom = isGroup && (!mucEncryptable || mucPm);
+    String? placedId;
     try {
       final selected = plainRoom
           ? Track.none
@@ -930,6 +930,7 @@ class XmppMessaging implements MessagingService {
         ),
         privateRecipient: mucPm ? pmNick : null,
       );
+      placedId = stanzaId;
       final outcome = await xmpp.sendOnTrack(
         sendTo,
         body,
@@ -954,7 +955,16 @@ class XmppMessaging implements MessagingService {
       await _db.updateSendStatus(peerStr, stanzaId, MessageSendStatus.send);
       return const ChatAttachResult(sent: true, queued: true);
     } catch (e) {
-      return ChatAttachResult(error: '$e');
+      final id = placedId;
+      if (id != null) {
+        await _db.updateSendStatus(
+          peerStr,
+          id,
+          MessageSendStatus.sendFailed,
+          deliveryError: '$e',
+        );
+      }
+      return ChatAttachResult(queued: id != null, error: '$e');
     }
   }
 }

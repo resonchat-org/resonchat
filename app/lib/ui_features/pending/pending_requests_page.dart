@@ -247,8 +247,13 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
       title: jid,
       subtitle: StreamBuilder<MessagePreview?>(
         stream: row.session.db.watchLastMessage(jid),
-        builder: (_, snapshot) => Text(
-          '${account.label} · ${snapshot.data?.label(l) ?? l.messageRequestHint}',
+        builder: (_, snapshot) => Text.rich(
+          TextSpan(
+            text: '${account.label} · ',
+            children: [
+              snapshot.data?.span(l) ?? TextSpan(text: l.messageRequestHint),
+            ],
+          ),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),

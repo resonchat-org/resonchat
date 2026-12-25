@@ -696,3 +696,7 @@ diffOccupants(List<Occupant> before, List<Occupant> after) {
   }
   return changes;
 }
+
+class BookmarkSyncFailed implements MUCError {
+  const BookmarkSyncFailed();
+}

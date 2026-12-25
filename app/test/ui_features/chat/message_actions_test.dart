@@ -53,7 +53,7 @@ Widget host(
               );
               onResult(result);
             },
-            child: const Text('打开'),
+            child: const Text('Open'),
           ),
         ),
       ),
@@ -62,7 +62,7 @@ Widget host(
 }
 
 Future<void> openPicker(WidgetTester tester) async {
-  await tester.tap(find.text('打开'));
+  await tester.tap(find.text('Open'));
   await tester.pumpAndSettle();
   await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
   await tester.pumpAndSettle();
@@ -74,7 +74,7 @@ void main() {
   ) async {
     final results = <MessageMenuResult?>[];
     await tester.pumpWidget(host(results.add));
-    await tester.tap(find.text('打开'));
+    await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
     expect(find.text('回复'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -94,14 +94,14 @@ void main() {
           closed++;
         }),
       );
-      await tester.tap(find.text('打开'));
+      await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(closed, 1);
       expect(find.text('回复'), findsNothing);
-      expect(find.text('打开').hitTestable(), findsOneWidget);
-      expect(Navigator.of(tester.element(find.text('打开'))).canPop(), isFalse);
+      expect(find.text('Open').hitTestable(), findsOneWidget);
+      expect(Navigator.of(tester.element(find.text('Open'))).canPop(), isFalse);
     },
   );
 
@@ -114,7 +114,7 @@ void main() {
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       addTearDown(tester.view.reset);
       await tester.pumpWidget(host((_) {}));
-      await tester.tap(find.text('打开'));
+      await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       await tester.pumpAndSettle();
@@ -151,7 +151,7 @@ void main() {
 
     MessageMenuResult? result;
     await tester.pumpWidget(host((picked) => result = picked));
-    await tester.tap(find.text('打开'));
+    await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
 
     // The row and the action list are in the same card, and every default is
@@ -196,9 +196,9 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('打开'));
+    await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    final l = tester.element(find.text('打开')).l10n;
+    final l = tester.element(find.text('Open')).l10n;
     expect(find.text(l.copySelectedMessages), findsOneWidget);
     expect(find.text(l.forwardSelectedMessages), findsOneWidget);
     expect(find.text(l.pinSelectedMessages), findsOneWidget);
@@ -226,9 +226,9 @@ void main() {
         actions: MessageActions.forSelectionTarget(canSelectUpTo: true),
       ),
     );
-    await tester.tap(find.text('打开'));
+    await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    final l = tester.element(find.text('打开')).l10n;
+    final l = tester.element(find.text('Open')).l10n;
     expect(find.text(l.select), findsOneWidget);
     expect(find.text(l.selectUpToMessage), findsOneWidget);
     expect(find.text(l.copyText), findsNothing);
@@ -245,7 +245,7 @@ void main() {
 
     MessageMenuResult? result;
     await tester.pumpWidget(host((picked) => result = picked));
-    await tester.tap(find.text('打开'));
+    await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('复制文本'));
@@ -378,7 +378,7 @@ void main() {
     addTearDown(tester.view.reset);
     final results = <MessageMenuResult?>[];
     await tester.pumpWidget(host(results.add));
-    await tester.tap(find.text('打开'));
+    await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
     expect(find.text('回复'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -387,7 +387,7 @@ void main() {
     expect(results, [null]);
 
     results.clear();
-    await tester.tap(find.text('打开'));
+    await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
     // The press lands on the message bubble area, which still closes the menu.
     await tester.tapAt(const Offset(210, 410));
@@ -404,7 +404,7 @@ void main() {
     addTearDown(tester.view.reset);
     MessageMenuResult? result;
     await tester.pumpWidget(host((picked) => result = picked));
-    await tester.tap(find.text('打开'));
+    await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump();

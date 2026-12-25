@@ -29,6 +29,7 @@ import 'package:resonchat/protocols/xmpp/chat/sticker_inbound.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_pack_xml.dart';
 import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 import 'package:resonchat/protocols/xmpp/connection/connect_failure.dart';
+import 'package:resonchat/protocols/xmpp/connection/message_confirmation.dart';
 import 'package:resonchat/protocols/xmpp/connection/reconnect_backoff.dart';
 import 'package:resonchat/protocols/xmpp/connection/reconnect_policy.dart';
 import 'package:resonchat/protocols/xmpp/connection/socket/xmpp_socket.dart';
@@ -267,11 +268,6 @@ class XmppService {
 
   ConferenceBookmark? conferenceBookmark(String roomJid) =>
       _bookmarks?.bookmarkFor(roomJid);
-
-  /// Loads last-known bookmarks into memory before the network fetch.
-  void seedBookmarks(List<ConferenceBookmark> bookmarks) {
-    _bookmarks?.seedCache(bookmarks);
-  }
 
   /// HTTP PUT/GET + aesgcm on top of registered [HttpFileUploadManager].
   late final HttpFileService httpFiles = HttpFileService(() => _connection);
@@ -631,20 +627,6 @@ class XmppService {
     } catch (e) {
       _log.warning('could not moderate $stanzaId in $room: $e');
       return false;
-    }
-  }
-
-  /// Rejoins stored MODE_MULTI rooms after login (Conversations
-  /// `connectMultiModeConversations`).
-  Future<void> rejoinGroupChats(
-    Iterable<({String roomJid, String nick})> rooms,
-  ) async {
-    for (final room in rooms) {
-      if (room.nick.isEmpty) continue;
-      final err = await joinGroupChat(room.roomJid, room.nick);
-      if (err != null) {
-        _log.info('rejoin ${room.roomJid} failed: $err');
-      }
     }
   }
 
@@ -1713,6 +1695,17 @@ class XmppService {
     return null;
   }
 
+  MessageConfirmation? get _confirmation => _connection
+      ?.getManagerById<MessageConfirmation>(MessageConfirmation.managerId);
+
+  Future<String> _sendMessage(String id, Future<void> Function() enqueue) {
+    final confirmation = _confirmation;
+    if (confirmation == null || state != ConnectionStatus.connected) {
+      throw StateError('not connected');
+    }
+    return confirmation.send(id, enqueue);
+  }
+
   /// PQ groupchat to [roomBare], keys for every PQ device of [recipientJids].
   Future<String?> sendGroupPqMessage(
     JID roomBare,
@@ -1762,22 +1755,24 @@ class XmppService {
     // monocles generateOmemo2Chat: everything but routing lives inside the
     // SCE envelope. shouldEncrypt:false keeps classic OMEMO from wrapping
     // the fallback body.
-    await mm.sendMessage(
-      roomBare,
-      TypedMap<StanzaHandlerExtension>.fromList([
-        const MessageBodyData(pqo.omemo2FallbackBody),
-        MessageIdData(id),
-        StableIdData(id, const []),
-        const EmeData(Track.pq, name: pqo.omemo2EmeName),
-        PqEncryptedData(encrypted),
-        if (sendReadReceipts &&
-            (_privateNonAnonymous[roomBare.toBare().toString()] ?? false))
-          const MarkableData(true),
-      ]),
-      type: 'groupchat',
-      shouldEncrypt: false,
+    return await _sendMessage(
+      id,
+      () => mm.sendMessage(
+        roomBare,
+        TypedMap<StanzaHandlerExtension>.fromList([
+          const MessageBodyData(pqo.omemo2FallbackBody),
+          MessageIdData(id),
+          StableIdData(id, const []),
+          const EmeData(Track.pq, name: pqo.omemo2EmeName),
+          PqEncryptedData(encrypted),
+          if (sendReadReceipts &&
+              (_privateNonAnonymous[roomBare.toBare().toString()] ?? false))
+            const MarkableData(true),
+        ]),
+        type: 'groupchat',
+        shouldEncrypt: false,
+      ),
     );
-    return id;
   }
 
   /// OMEMO groupchat to [roomBare], keys for [recipientJids] (member real JIDs).
@@ -1812,20 +1807,22 @@ class XmppService {
         const MarkableData(true).toXML(),
     ];
     try {
-      await connection.sendStanza(
-        StanzaDetails(
-          Stanza.message(
-            to: roomBare.toString(),
-            id: id,
-            type: 'groupchat',
-            children: children,
+      return await _sendMessage(
+        id,
+        () => connection.sendStanza(
+          StanzaDetails(
+            Stanza.message(
+              to: roomBare.toString(),
+              id: id,
+              type: 'groupchat',
+              children: children,
+            ),
+            awaitable: false,
+            forceEncryption: true,
+            omemoRecipientJids: recipientJids,
           ),
-          awaitable: false,
-          forceEncryption: true,
-          omemoRecipientJids: recipientJids,
         ),
       );
-      return id;
     } catch (e) {
       _log.warning('OMEMO groupchat to $roomBare failed: $e');
       return null;
@@ -1838,8 +1835,8 @@ class XmppService {
   /// dozen ordinary reasons — name taken, room full, password required,
   /// banned — and each needs a different sentence in front of the user.
   ///
-  /// Concurrent joins for the same bare room (hub rejoin vs open-chat
-  /// [loadRoom]) share one in-flight future so we do not send a second join
+  /// Concurrent joins for the same bare room share one in-flight future
+  /// so we do not send a second join
   /// presence while the first is still completing.
   Future<MUCError?> joinGroupChat(
     String roomJid,
@@ -2268,6 +2265,7 @@ class XmppService {
     String? host,
     int? port,
     BaseRosterStateManager? rosterState,
+    List<ConferenceBookmark> bookmarks = const [],
   }) async {
     await disconnect();
     final connectEpoch = ++_connectionEpoch;
@@ -2335,7 +2333,8 @@ class XmppService {
 
     _carbons = CarbonsManager();
     _pubsub = PubSubManager();
-    _bookmarks = BookmarksManager();
+    // A resumed stream can deliver a single bookmark change before any fetch.
+    _bookmarks = BookmarksManager()..seedCache(bookmarks);
     final messageManager = MessageManager();
     // The B track rides along as a stanza extension, and moxxmpp only knows
     // how to serialise the ones it ships with. Without this callback the PQ
@@ -2347,6 +2346,7 @@ class XmppService {
     messageManager.registerMessageSendingCallback(stickerSendingCallback);
     await connection.registerManagers([
       ?sm,
+      MessageConfirmation(() => sm?.isStreamManagementEnabled() ?? false),
       PresenceManager(),
       // XEP-0319 idle timestamp on presence (parsed in moxxmpp).
       IdleManager(),
@@ -3771,23 +3771,25 @@ class XmppService {
     // element are inside the SCE envelope; outside is only routing, the
     // receipt request, markable, origin-id, the store hint and EME. Without
     // shouldEncrypt:false the OmemoManager re-wraps the fallback body.
-    await mm.sendMessage(
-      to,
-      TypedMap<StanzaHandlerExtension>.fromList([
-        const MessageBodyData(pqo.omemo2FallbackBody),
-        MessageIdData(id),
-        StableIdData(id, const []),
-        if (requestReceipt && sendDeliveryReceipts && !withSelf)
-          const MessageDeliveryReceiptData(true),
-        // XEP-0333: peers may answer with <displayed/> (Conversations markable).
-        if (sendReadReceipts) const MarkableData(true),
-        const EmeData(Track.pq, name: pqo.omemo2EmeName),
-        PqEncryptedData(encrypted),
-      ]),
-      type: 'chat',
-      shouldEncrypt: false,
+    return await _sendMessage(
+      id,
+      () => mm.sendMessage(
+        to,
+        TypedMap<StanzaHandlerExtension>.fromList([
+          const MessageBodyData(pqo.omemo2FallbackBody),
+          MessageIdData(id),
+          StableIdData(id, const []),
+          if (requestReceipt && sendDeliveryReceipts && !withSelf)
+            const MessageDeliveryReceiptData(true),
+          // XEP-0333: peers may answer with <displayed/> (Conversations markable).
+          if (sendReadReceipts) const MarkableData(true),
+          const EmeData(Track.pq, name: pqo.omemo2EmeName),
+          PqEncryptedData(encrypted),
+        ]),
+        type: 'chat',
+        shouldEncrypt: false,
+      ),
     );
-    return id;
   }
 
   /// Sends on the standard OMEMO track.
@@ -3816,31 +3818,33 @@ class XmppService {
     if (mm == null) throw StateError('not connected');
     final id = originId ?? _nextStanzaId();
     final thread = _threadExt(threadId, threadParent);
-    await mm.sendMessage(
-      to,
-      TypedMap<StanzaHandlerExtension>.fromList([
-        MessageBodyData(body),
-        MessageIdData(id),
-        StableIdData(id, const []),
-        if (correctionId != null) LastMessageCorrectionData(correctionId),
-        if (replyTo != null && replyFallback != null)
-          ReplyData(
-            replyTo,
-            body: body,
-            start: replyFallback.start,
-            end: replyFallback.end,
-          ),
-        ?thread,
-        if (requestReceipt && sendDeliveryReceipts)
-          const MessageDeliveryReceiptData(true),
-        if (sendReadReceipts) const MarkableData(true),
-        if (stickerNodes.isNotEmpty)
-          OutboundStickerData(_stickerNodesXml(stickerNodes)),
-      ]),
-      forceEncryption: true,
-      type: 'chat',
+    return await _sendMessage(
+      id,
+      () => mm.sendMessage(
+        to,
+        TypedMap<StanzaHandlerExtension>.fromList([
+          MessageBodyData(body),
+          MessageIdData(id),
+          StableIdData(id, const []),
+          if (correctionId != null) LastMessageCorrectionData(correctionId),
+          if (replyTo != null && replyFallback != null)
+            ReplyData(
+              replyTo,
+              body: body,
+              start: replyFallback.start,
+              end: replyFallback.end,
+            ),
+          ?thread,
+          if (requestReceipt && sendDeliveryReceipts)
+            const MessageDeliveryReceiptData(true),
+          if (sendReadReceipts) const MarkableData(true),
+          if (stickerNodes.isNotEmpty)
+            OutboundStickerData(_stickerNodesXml(stickerNodes)),
+        ]),
+        forceEncryption: true,
+        type: 'chat',
+      ),
     );
-    return id;
   }
 
   /// Sends a plaintext XEP-0297 user forward to [to].
@@ -3870,19 +3874,21 @@ class XmppService {
           (!isGroup || (_privateNonAnonymous[to.toBare().toString()] ?? false)))
         const MarkableData(true).toXML(),
     ];
-    await connection.sendStanza(
-      StanzaDetails(
-        Stanza.message(
-          to: to.toString(),
-          id: id,
-          type: messageType,
-          children: children,
+    return await _sendMessage(
+      id,
+      () => connection.sendStanza(
+        StanzaDetails(
+          Stanza.message(
+            to: to.toString(),
+            id: id,
+            type: messageType,
+            children: children,
+          ),
+          awaitable: false,
+          shouldEncrypt: false,
         ),
-        awaitable: false,
-        shouldEncrypt: false,
       ),
     );
-    return id;
   }
 
   Future<String?> sendUnencryptedMessage(
@@ -3934,19 +3940,21 @@ class XmppService {
           (!isGroup || (_privateNonAnonymous[to.toBare().toString()] ?? false)))
         const MarkableData(true).toXML(),
     ];
-    await connection.sendStanza(
-      StanzaDetails(
-        Stanza.message(
-          to: to.toString(),
-          id: id,
-          type: messageType,
-          children: children,
+    return await _sendMessage(
+      id,
+      () => connection.sendStanza(
+        StanzaDetails(
+          Stanza.message(
+            to: to.toString(),
+            id: id,
+            type: messageType,
+            children: children,
+          ),
+          awaitable: false,
+          shouldEncrypt: false,
         ),
-        awaitable: false,
-        shouldEncrypt: false,
       ),
     );
-    return id;
   }
 
   /// Publishes our typing state to [to] (XEP-0085).
@@ -4044,6 +4052,7 @@ class XmppService {
   }
 
   Future<void> disconnect() async {
+    _confirmation?.interrupt();
     _streamReadyHandled = false;
     // Invalidate in-flight post-login work before tearing down the managers it
     // reads.

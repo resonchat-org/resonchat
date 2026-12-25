@@ -142,32 +142,17 @@ class _JoinRoomSheetState extends ConsumerState<JoinRoomSheet> {
       if (result.key case final key?) {
         Navigator.pop(context, key);
       } else if (result.error case final failure?) {
-        _error = _describe(l10n, failure);
+        _error = describeRoomJoinError(l10n, failure);
       } else {
         _error = matrix ? l10n.matrixInvalidAddress : l10n.noAccountReady;
       }
     } catch (e) {
-      _error = matrix ? l10n.matrixActionFailed : _describe(l10n, e);
+      _error = matrix
+          ? l10n.matrixActionFailed
+          : describeRoomJoinError(l10n, e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  /// One sentence per refusal.
-  ///
-  /// Matched on the error *type* rather than on its text: moxxmpp's own
-  /// `toString()` is not a contract, and a message that has to be rewritten
-  /// every time it changes is a message that will be wrong for one release.
-  static String _describe(AppLocalizations l10n, Object error) {
-    if (error is NicknameTakenError) return l10n.nicknameTaken;
-    if (error is PasswordRequiredError) return l10n.roomNeedsPassword;
-    if (error is BannedFromRoomError) return l10n.bannedFromRoom;
-    if (error is RoomFullError) return l10n.roomFull;
-    if (error is JoinForbiddenError) return l10n.joinForbidden;
-    if (error is NoNicknameSpecified) return l10n.nicknameRequired;
-    if (error is RoomNotFoundError) return l10n.roomNotFound;
-    if (error is MucServiceUnresponsive) return l10n.mucUnresponsive;
-    return l10n.joinRoomFailed('$error');
   }
 
   @override
@@ -244,4 +229,22 @@ class _JoinRoomSheetState extends ConsumerState<JoinRoomSheet> {
       ),
     );
   }
+}
+
+/// One sentence per refusal.
+///
+/// Matched on the error *type* rather than on its text: moxxmpp's own
+/// `toString()` is not a contract, and a message that has to be rewritten
+/// every time it changes is a message that will be wrong for one release.
+String describeRoomJoinError(AppLocalizations l10n, Object error) {
+  if (error is BookmarkSyncFailed) return l10n.bookmarkSyncFailed;
+  if (error is NicknameTakenError) return l10n.nicknameTaken;
+  if (error is PasswordRequiredError) return l10n.roomNeedsPassword;
+  if (error is BannedFromRoomError) return l10n.bannedFromRoom;
+  if (error is RoomFullError) return l10n.roomFull;
+  if (error is JoinForbiddenError) return l10n.joinForbidden;
+  if (error is NoNicknameSpecified) return l10n.nicknameRequired;
+  if (error is RoomNotFoundError) return l10n.roomNotFound;
+  if (error is MucServiceUnresponsive) return l10n.mucUnresponsive;
+  return l10n.joinRoomFailed('$error');
 }

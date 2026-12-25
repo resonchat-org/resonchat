@@ -147,8 +147,12 @@ class XmppMessageStore {
   Future<void> insertMessage(
     MessagesCompanion message, {
     String? privateRecipient,
+    String? submittedDraft,
   }) => _db.transaction(() async {
     await _insertMessage(message);
+    if (submittedDraft != null) {
+      await _db.clearSentDraft(message.chatJid.value, submittedDraft);
+    }
     if (privateRecipient != null) {
       await _db.setMetaValue('pm:${message.stanzaId.value}', privateRecipient);
     }

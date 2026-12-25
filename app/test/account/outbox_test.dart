@@ -66,6 +66,7 @@ class _Sender extends Fake implements MessagingService {
     String text, {
     required AppLocalizations l10n,
     required void Function() onQueued,
+    String? submittedDraft,
     ChatReplyTarget? reply,
     String threadId = '',
     String threadParent = '',
@@ -433,6 +434,22 @@ void main() {
         expect(await box.schedule.watch().first, isEmpty);
       },
     );
+  });
+
+  test('offline enqueue consumes only the submitted composer text', () async {
+    final outbox = Outbox(_Session(), db);
+    addTearDown(outbox.close);
+    final l = lookupAppLocalizations(const Locale('en'));
+    await db.setDraft(id, 'original');
+    await outbox.enqueue(id, 'cleaned', l, submittedDraft: 'original');
+    expect(await db.draft(id), isNull);
+    expect(
+      Outbox.decode(await db.metaValue(Outbox.key(id))).single['text'],
+      'cleaned',
+    );
+    await db.setDraft(id, 'next');
+    await outbox.enqueue(id, 'previous', l, submittedDraft: 'previous');
+    expect(await db.draft(id), 'next');
   });
 
   test('a damaged queue is preserved and does not block other chats', () async {

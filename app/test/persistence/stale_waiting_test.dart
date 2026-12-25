@@ -1,10 +1,5 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//
-// A `waiting` outgoing row only exists between the local insert and the socket
-// write. If the process dies in that window, nothing is left to move it on and
-// the bubble shows a clock forever. Reconciliation must fail exactly those
-// stale rows, and never a send that is still resolving.
 
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
@@ -49,33 +44,17 @@ void main() {
     return row.sendStatus;
   }
 
-  test('only an old waiting row is failed', () async {
+  test('session startup recovers even recent interrupted sends and accepts late receipts', () async {
     final now = DateTime.now();
-    await seed(
-      'old-waiting',
-      at: now.subtract(const Duration(minutes: 5)),
-      status: MessageSendStatus.waiting,
-    );
-    await seed(
-      'fresh-waiting',
-      at: now.subtract(const Duration(seconds: 10)),
-      status: MessageSendStatus.waiting,
-    );
-    await seed(
-      'old-sent',
-      at: now.subtract(const Duration(minutes: 5)),
-      status: MessageSendStatus.send,
-    );
-
-    final changed = await db.failStaleOutgoingWaiting(
-      'a@example.org',
-      before: now.subtract(const Duration(minutes: 2)),
-      reason: 'not connected',
-    );
-
-    expect(changed, 1);
-    expect(await statusOf('old-waiting'), MessageSendStatus.sendFailed);
-    expect(await statusOf('fresh-waiting'), MessageSendStatus.waiting);
-    expect(await statusOf('old-sent'), MessageSendStatus.send);
+    await seed('queued', at: now, status: MessageSendStatus.waiting);
+    await seed('pending', at: now, status: MessageSendStatus.unsend);
+    await seed('sent', at: now, status: MessageSendStatus.send);
+    expect(await db.failInterruptedSends(), 2);
+    expect(await statusOf('queued'), MessageSendStatus.sendFailed);
+    expect(await statusOf('pending'), MessageSendStatus.sendFailed);
+    expect(await statusOf('sent'), MessageSendStatus.send);
+    expect(await db.failInterruptedSends(), 0);
+    await db.markDelivered('a@example.org', 'pending');
+    expect(await statusOf('pending'), MessageSendStatus.sendReceived);
   });
 }

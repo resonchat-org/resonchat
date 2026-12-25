@@ -68,13 +68,13 @@ abstract interface class SendOptions {}
 abstract interface class MessagingService {
   /// Sends [text] with optional reply and thread context.
   ///
-  /// Use [onQueued] to release the composer while the send finishes. Check
-  /// [ChatSendResult.queued] before clearing a draft. Neither signal confirms
-  /// delivery to the recipient.
+  /// Consume [submittedDraft] with the local echo and call [onQueued] to
+  /// release the composer. A queued message may still fail delivery.
   Future<ChatSendResult> sendText(
     String text, {
     required AppLocalizations l10n,
     required void Function() onQueued,
+    String? submittedDraft,
     ChatReplyTarget? reply,
     String threadId = '',
     String threadParent = '',

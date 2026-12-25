@@ -38,6 +38,26 @@ String _fileName(String value) {
   }
 }
 
+String attachmentDisplayName({
+  required String mediaName,
+  required String mediaUrl,
+  required String body,
+}) {
+  // Some OOB senders put the original filename in the body and a
+  // generated storage ID in the URL. Preserve a recognizable filename.
+  final bodyIsName =
+      mediaName.isEmpty &&
+      mediaUrl.isNotEmpty &&
+      !_separators.hasMatch(body) &&
+      !_lineBreaks.hasMatch(body) &&
+      lookupMimeType(body.trim()) != null;
+  final declared = _fileName(bodyIsName ? body : mediaName);
+  return (declared.isEmpty ? _fileName(mediaUrl) : declared).replaceAll(
+    _lineBreaks,
+    ' ',
+  );
+}
+
 String attachmentMimeType(
   String declared,
   String name, {
@@ -78,18 +98,10 @@ MessagePreview messagePreview({
           : description,
     );
   }
-  // Some OOB senders put the original filename in the body and a
-  // generated storage ID in the URL. Preserve a recognizable filename.
-  final bodyIsName =
-      mediaName.isEmpty &&
-      mediaUrl.isNotEmpty &&
-      !_separators.hasMatch(body) &&
-      !_lineBreaks.hasMatch(body) &&
-      lookupMimeType(body.trim()) != null;
-  final declared = _fileName(bodyIsName ? body : mediaName);
-  final name = (declared.isEmpty ? _fileName(mediaUrl) : declared).replaceAll(
-    _lineBreaks,
-    ' ',
+  final name = attachmentDisplayName(
+    mediaName: mediaName,
+    mediaUrl: mediaUrl,
+    body: body,
   );
   final type = attachmentMimeType(mediaMime, name);
   // An XMPP text message containing only a web link can also have a media URL.

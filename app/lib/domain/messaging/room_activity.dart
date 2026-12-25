@@ -4,6 +4,8 @@
 enum RoomActivityKind {
   joined,
   left,
+  online,
+  offline,
   invited,
   inviteRevoked,
   inviteDeclined,
@@ -17,7 +19,6 @@ enum RoomActivityKind {
   owner,
   admin,
   member,
-  unaffiliated,
   moderator,
   participant,
   visitor,

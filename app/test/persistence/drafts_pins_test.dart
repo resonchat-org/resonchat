@@ -49,6 +49,36 @@ void main() {
       expect(await db.draft(chat), isNull);
     });
 
+    test(
+      'navigation sees no submitted draft and rollback preserves newer input',
+      () async {
+        const chat = 'a@example.org';
+        await db.setDraft(chat, 'submitted');
+        await db.clearSentDraft(chat, 'submitted');
+        expect(await db.draft(chat), isNull);
+        await db.restoreUnsentDraft(chat, 'submitted');
+        expect(await db.draft(chat), 'submitted');
+        await db.setDraft(chat, 'next');
+        await db.restoreUnsentDraft(chat, 'submitted');
+        expect(await db.draft(chat), 'next');
+      },
+    );
+
+    test(
+      'a later submission finishing first cannot release an older draft',
+      () async {
+        const chat = 'a@example.org';
+        await db.setDraft(chat, 'first');
+        final first = db.beginDraftHandoff(chat);
+        final second = db.beginDraftHandoff(chat);
+        second();
+        final reopened = db.draft(chat);
+        await db.clearSentDraft(chat, 'first');
+        first();
+        expect(await reopened, isNull);
+      },
+    );
+
     test('a missing chat cannot acquire a shared draft', () async {
       await db.setDraft('', 'wrong chat');
       expect(await db.metaValue('draft:'), isNull);

@@ -12,6 +12,7 @@ import 'package:resonchat/protocols/xmpp/chat/group_read.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_pack_service.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
+import 'package:resonchat/protocols/xmpp/muc/room_activity.dart';
 
 ChatMessage mapXmppMessage(Message row) => ChatMessage(
   id: row.id.toString(),
@@ -62,7 +63,8 @@ class XmppTimeline implements Timeline {
       .watchMessages(id)
       .map((rows) => List.unmodifiable(rows.map(mapXmppMessage)));
   @override
-  Stream<List<RoomActivity>> watchRoomActivity() => db.watchRoomActivity(id);
+  Stream<List<RoomActivity>> watchRoomActivity() =>
+      visibleRoomActivity(db.watchRoomActivity(id));
 
   @override
   Stream<MessagePreview?> watchPreview() => db.watchLastMessage(id);

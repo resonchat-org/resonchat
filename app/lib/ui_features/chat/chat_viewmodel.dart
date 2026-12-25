@@ -73,7 +73,6 @@ class ChatViewModel extends Notifier<ChatUiState> {
   XmppChatActions? xmpp;
   MatrixChatActions? matrix;
   final _failureCtl = StreamController<String>.broadcast();
-  final _noticeCtl = StreamController<String>.broadcast();
 
   /// Conversations TYPING_TIMEOUT — seconds of idle before `paused`.
   static const int _typingTimeoutSecs = 8;
@@ -90,9 +89,6 @@ class ChatViewModel extends Notifier<ChatUiState> {
   /// Reasons for messages the server refused in *this* conversation, after the
   /// stored row was marked. The page shows the snackbar.
   Stream<String> get failureNotices => _failureCtl.stream;
-
-  /// Plain notices the page should surface (e.g. a MUC join error).
-  Stream<String> get notices => _noticeCtl.stream;
 
   @override
   ChatUiState build() {
@@ -116,7 +112,6 @@ class ChatViewModel extends Notifier<ChatUiState> {
         () => state,
         (value) => state = value,
         _failureCtl,
-        _noticeCtl,
       )..bind();
     }
     ref.onDispose(() {
@@ -124,7 +119,6 @@ class ChatViewModel extends Notifier<ChatUiState> {
       _typingRefresh?.cancel();
       xmpp?.dispose();
       _failureCtl.close();
-      _noticeCtl.close();
     });
 
     return initial;
@@ -220,8 +214,8 @@ class ChatViewModel extends Notifier<ChatUiState> {
   // --- Sending --------------------------------------------------------------
 
   /// Sends [text] on the conversation's track, asking via [confirm] when it
-  /// cannot be used. The page owns the composer: it clears the input when
-  /// [ChatSendResult.queued] is true (row already in the local DB).
+  /// cannot be used. Transfer the draft before any local echo can appear.
+  /// A retained bubble owns the message even when delivery fails.
   Future<ChatSendResult> sendText(
     String text, {
     required String? draft,
@@ -231,19 +225,20 @@ class ChatViewModel extends Notifier<ChatUiState> {
     String threadId = '',
     String threadParent = '',
   }) async {
-    if (state.sending) return const ChatSendResult();
+    if (state.sending || state.needsRoomJoin) return const ChatSendResult();
     _set((s) => s.copyWith(sending: true));
+    final db = _db;
+    final id = conversationId;
+    final finishHandoff = draft == null ? null : db.beginDraftHandoff(id);
     var released = false;
     void releaseComposer() {
       if (released) return;
       released = true;
+      finishHandoff?.call();
       _set((s) => s.copyWith(sending: false));
     }
 
-    void clearSubmittedDraft() {
-      if (draft != null) unawaited(_db.clearSentDraft(conversationId, draft));
-    }
-
+    var retained = false;
     try {
       final recipient = state.mucPmNick;
       final messaging = _messaging(confirm);
@@ -256,8 +251,9 @@ class ChatViewModel extends Notifier<ChatUiState> {
           parent: threadParent,
           reply: reply,
           pm: recipient,
+          submittedDraft: draft,
         );
-        clearSubmittedDraft();
+        retained = true;
         return const ChatSendResult(queued: true);
       }
       if (!ref.mounted) return const ChatSendResult();
@@ -269,37 +265,30 @@ class ChatViewModel extends Notifier<ChatUiState> {
         l10n: l10n,
         reply: reply,
         onQueued: releaseComposer,
+        submittedDraft: draft,
         threadId: threadId,
         threadParent: threadParent,
       );
-      if (result.queued || result.sent) {
-        clearSubmittedDraft();
-      }
+      retained = result.queued || result.sent;
       return result;
     } catch (_) {
+      retained = released;
       return ChatSendResult(
-        queued: released,
+        queued: retained,
         failureReason: l10n.notConnectedTryAgain,
       );
     } finally {
-      releaseComposer();
+      try {
+        // After onQueued, only the adapter may remove its local echo and
+        // restore the corresponding draft in the same transaction.
+        if (!released && !retained && draft != null) {
+          await db.restoreUnsentDraft(id, draft);
+        }
+      } finally {
+        releaseComposer();
+      }
     }
   }
-
-  /// Fails any outgoing row still `waiting` from a previous run.
-  ///
-  /// Rows are inserted before the track/socket work, so a crash or a send
-  /// path that threw outside its own handler leaves one on the clock with
-  /// nothing left to advance it. Anything older than [staleAfter] cannot
-  /// belong to an in-flight send in this process.
-  Future<int> reconcileStaleWaiting({
-    required String reason,
-    Duration staleAfter = const Duration(minutes: 2),
-  }) => _db.failStaleOutgoingWaiting(
-    conversationId,
-    before: DateTime.now().subtract(staleAfter),
-    reason: reason,
-  );
 
   /// Whether the server offers XEP-0363 upload.
   Future<bool> isUploadAvailable() async =>
@@ -323,7 +312,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
     required AppLocalizations l10n,
     String? mimeOverride,
   }) async {
-    if (state.sending) return const ChatAttachResult();
+    if (state.sending || state.needsRoomJoin) return const ChatAttachResult();
     _set((s) => s.copyWith(sending: true));
     final key = chatKey;
     try {
@@ -371,7 +360,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
     required ChatTrackConfirm confirm,
     required AppLocalizations l10n,
   }) async {
-    if (state.sending) return const ChatAttachResult();
+    if (state.sending || state.needsRoomJoin) return const ChatAttachResult();
     _set((s) => s.copyWith(sending: true));
     try {
       final recipient = state.mucPmNick;

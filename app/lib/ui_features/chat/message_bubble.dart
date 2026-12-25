@@ -46,9 +46,9 @@ bool _shouldHideUrlBody(ChatMessage? message, String text) {
           trimmed.split('\n').first.trim() == message.mediaUrl.trim())) {
     return true;
   }
-  return message.localPath.isNotEmpty &&
-      message.mediaName.isNotEmpty &&
-      trimmed == message.mediaName.trim();
+  return _showsAttachment(message) &&
+      (trimmed == message.mediaName.trim() ||
+          trimmed == message.attachmentName);
 }
 
 bool _showsAttachment(ChatMessage? message) {
@@ -396,7 +396,11 @@ class MessageBubble extends StatelessWidget {
     // full-width row puts it in the middle of the chat pane on desktop, far
     // from the message the user clicked.
     BuildContext? bubbleContext;
-    final bubble = Builder(
+    const bubblePadding = EdgeInsets.symmetric(
+      horizontal: AppDimens.bubblePaddingH + 4,
+      vertical: AppDimens.bubblePaddingV,
+    );
+    Widget bubble(double availableWidth) => Builder(
       builder: (context) {
         bubbleContext = context;
         return CustomPaint(
@@ -408,12 +412,7 @@ class MessageBubble extends StatelessWidget {
             style: bubbleStyle,
           ),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppDimens.bubblePaddingH + 4,
-              AppDimens.bubblePaddingV,
-              AppDimens.bubblePaddingH + 4,
-              AppDimens.bubblePaddingV,
-            ),
+            padding: bubblePadding,
             // Width comes only from body / media / meta. The reply card reports
             // zero intrinsic width and then stretches to that sibling width, so a
             // long quote never widens the bubble (monocles in-bubble card).
@@ -468,6 +467,7 @@ class MessageBubble extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.only(bottom: 4),
                       child: MediaAttachment(
+                        availableWidth: availableWidth,
                         message: message!,
                         chatKey: chatKey,
                       ),
@@ -576,11 +576,12 @@ class MessageBubble extends StatelessWidget {
       builder: (context, constraints) {
         const ringSlot = 15.0 + 4.0;
         final hasRing = mine && readFraction != null;
+        final bounds = constraints.loosen().deflate(
+          EdgeInsets.only(left: hasRing ? ringSlot : 0),
+        );
         final bubbleCap = ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: constraints.maxWidth - (hasRing ? ringSlot : 0),
-          ),
-          child: bubble,
+          constraints: bounds,
+          child: bubble(bounds.deflate(bubblePadding).maxWidth),
         );
         return Column(
           crossAxisAlignment: mine

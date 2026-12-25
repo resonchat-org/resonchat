@@ -84,15 +84,17 @@ class ChatRow extends ConsumerWidget {
     final track = ref.watch(
       conversationEncryptionProvider((chatKey, chat.canEncrypt)),
     );
-    final preview =
-        ref.watch(lastMessageProvider(chatKey)).value?.label(context.l10n) ??
-        '';
+    final preview = ref.watch(lastMessageProvider(chatKey)).value;
     final ongoing = ref.watch(
       callEntryProvider(entry.ref).select((value) => value?.active == true),
     );
     final typing =
         ref.watch(contactTypingProvider(chatKey)).value ==
         TypingState.composing;
+    final previewStyle = theme.textTheme.bodyMedium?.copyWith(
+      color: typing ? scheme.primary : scheme.onSurfaceVariant,
+      fontWeight: typing ? FontWeight.w600 : null,
+    );
     final locked = track?.enabled ?? false;
     final notifyMode = chat.notifyMode;
     final silenced = notifyMode.isSilenced;
@@ -244,14 +246,16 @@ class ChatRow extends ConsumerWidget {
           Row(
             children: [
               Expanded(
-                child: ColoredEmojiText(
-                  typing ? l10n.typingIndicator : preview,
+                child: Text.rich(
+                  typing
+                      ? colorEmojiSpan(
+                          l10n.typingIndicator,
+                          style: previewStyle,
+                        )
+                      : preview?.span(l10n, style: previewStyle) ??
+                            const TextSpan(),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: typing ? scheme.primary : scheme.onSurfaceVariant,
-                    fontWeight: typing ? FontWeight.w600 : null,
-                  ),
                 ),
               ),
               if (locked)

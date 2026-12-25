@@ -109,7 +109,7 @@ void main() {
 
     test('SCE content elements reach the stanza (reply, peertrans)', () async {
       final m = _manager(
-        (_, _, _) async => _content('早上好', [
+        (_, _, _) async => _content('Good morning', [
           "<reply xmlns='urn:xmpp:reply:0' id='orig'/>",
           "<peertrans xmlns='urn:resonchat:peertrans:0' priority='3'/>",
         ]),

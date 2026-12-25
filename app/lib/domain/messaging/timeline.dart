@@ -79,6 +79,12 @@ class ChatMessage {
   final bool mentionsMe;
   final bool isPoll;
 
+  String get attachmentName => attachmentDisplayName(
+    mediaName: mediaName,
+    mediaUrl: mediaUrl,
+    body: body,
+  );
+
   String get attachmentMime =>
       attachmentMimeType(mediaMime, mediaName, fallback: localPath);
 

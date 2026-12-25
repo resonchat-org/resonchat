@@ -4,9 +4,11 @@
 // File / image attachment inside a chat bubble (HTTP File Upload download).
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/rendering.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,6 +23,7 @@ import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/linux_cli_io.dart'
     if (dart.library.js_interop) 'package:resonchat/platform/linux_cli_stub.dart';
 import 'package:resonchat/platform/linux_cli_types.dart';
+import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/media_viewer_page.dart';
 import 'package:resonchat/ui_features/chat/upload_progress.dart';
@@ -32,10 +35,14 @@ class MediaAttachment extends ConsumerStatefulWidget {
     super.key,
     required this.message,
     this.chatKey,
+    this.availableWidth,
     this.autoDownload = true,
   });
 
   final ChatMessage message;
+
+  /// Width inside the bubble before its intrinsic content is measured.
+  final double? availableWidth;
 
   /// Without an owning conversation key, no download is allowed.
   final String? chatKey;
@@ -201,19 +208,24 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
     final image = mime.startsWith('image/');
     final video = mime.startsWith('video/');
     final audio = mime.startsWith('audio/');
-    final name = audio
-        ? l10n.voiceMessage
-        : (m.mediaName.isNotEmpty
-              ? m.mediaName
-              : (m.mediaUrl.isNotEmpty ? l10n.file : ''));
+    final name = audio ? l10n.voiceMessage : m.attachmentName;
 
-    if (hasLocal && video) {
+    if (hasLocal && (video || image)) {
+      final bytes = _imageBytes;
       return _withUploadProgress(
         progress,
-        VideoPreview(
-          cover: VideoCover(m.localPath, mime),
+        MediaPreview(
+          availableWidth: widget.availableWidth,
+          cover: video
+              ? VideoCover(m.localPath, mime)
+              : bytes == null
+              ? null
+              : MemoryImage(bytes),
           name: name,
-          onOpen: _openLocal,
+          video: video,
+          heroTag: video ? null : _heroTag,
+          onOpen: video ? _openLocal : () => _openInApp(context),
+          onErrorOpen: _openLocal,
         ),
       );
     }
@@ -224,36 +236,6 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
         VoiceMessageTile(
           message: m,
           chatKey: widget.chatKey ?? m.conversationId,
-        ),
-      );
-    }
-
-    if (hasLocal && image && _imageBytes != null) {
-      return _withUploadProgress(
-        progress,
-        Material(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: () => _openInApp(context),
-            borderRadius: BorderRadius.circular(8),
-            child: Hero(
-              tag: _heroTag,
-              child: Image.memory(
-                _imageBytes!,
-                width: 220,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) => _FileRow(
-                  name: name,
-                  busy: false,
-                  error: _error ?? l10n.fileOpenFailed,
-                  subtitle: kIsWeb ? l10n.saveFile : l10n.tapToOpen,
-                  onTap: _openLocal,
-                ),
-              ),
-            ),
-          ),
         ),
       );
     }
@@ -333,73 +315,188 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
   }
 }
 
-class VideoPreview extends StatelessWidget {
-  const VideoPreview({
+/// Images and video covers share the same bounds and hover controls.
+class MediaPreview extends StatelessWidget {
+  const MediaPreview({
     super.key,
     required this.cover,
     required this.name,
+    required this.video,
     required this.onOpen,
+    this.onErrorOpen,
+    this.availableWidth,
+    this.heroTag,
   });
 
-  final ImageProvider cover;
+  final ImageProvider? cover;
   final String name;
+  final bool video;
   final VoidCallback onOpen;
+  final VoidCallback? onErrorOpen;
+  final double? availableWidth;
+  final String? heroTag;
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
+    final side = math.min(400.0, (availableWidth ?? screen.width) * .84);
+    final height = math.min(side, screen.height * .56);
+    final bounds = BoxConstraints(
+      minWidth: math.min(side, 112),
+      minHeight: math.min(height, 80),
+      maxWidth: side,
+      maxHeight: height,
+    );
+    final placeholderSize = Size(side, math.min(height, side * 9 / 16));
+    final placeholder = SizedBox.fromSize(size: placeholderSize);
+    Widget surface(Widget child, {bool failed = false}) {
+      final tag = heroTag;
+      return _PreviewSurface(
+        name: name,
+        video: video,
+        onOpen: failed ? onErrorOpen ?? onOpen : onOpen,
+        child: _PreviewBounds(
+          constraints: bounds,
+          child: tag == null || failed ? child : Hero(tag: tag, child: child),
+        ),
+      );
+    }
+
+    final provider = cover;
+    return Align(
+      widthFactor: 1,
+      heightFactor: 1,
+      child: provider == null
+          ? surface(
+              SizedBox.fromSize(
+                size: placeholderSize,
+                child: const Icon(Icons.image_outlined),
+              ),
+              failed: true,
+            )
+          : Image(
+              image: provider,
+              fit: BoxFit.contain,
+              frameBuilder: (_, child, frame, _) =>
+                  surface(frame == null ? placeholder : child),
+              errorBuilder: (_, _, _) => surface(
+                video
+                    ? placeholder
+                    : SizedBox.fromSize(
+                        size: placeholderSize,
+                        child: const Icon(Icons.broken_image_outlined),
+                      ),
+                failed: true,
+              ),
+            ),
+    );
+  }
+}
+
+// IntrinsicWidth in the bubble asks for width before layout. Include the
+// height cap in that measurement so portrait media doesn't leave side gutters.
+class _PreviewBounds extends ConstrainedBox {
+  _PreviewBounds({required super.constraints, required super.child});
+
+  @override
+  RenderConstrainedBox createRenderObject(BuildContext context) =>
+      _RenderPreviewBounds(additionalConstraints: constraints);
+}
+
+class _RenderPreviewBounds extends RenderConstrainedBox {
+  _RenderPreviewBounds({required super.additionalConstraints});
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      child!.getDryLayout(additionalConstraints).width;
+}
+
+class _PreviewSurface extends StatefulWidget {
+  const _PreviewSurface({
+    required this.child,
+    required this.name,
+    required this.video,
+    required this.onOpen,
+  });
+  final Widget child;
+  final String name;
+  final bool video;
+  final VoidCallback onOpen;
+
+  @override
+  State<_PreviewSurface> createState() => _PreviewSurfaceState();
+}
+
+class _PreviewSurfaceState extends State<_PreviewSurface> {
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l = context.l10n;
-    final action = kIsWeb ? l.saveFile : l.tapToOpen;
     final scrim = colors.scrim.withValues(alpha: .62);
-    return SizedBox(
-      width: 220,
-      child: Semantics(
-        button: true,
-        label: '${l.previewVideo} $name',
-        hint: action,
-        onTap: onOpen,
-        excludeSemantics: true,
-        child: Material(
-          color: colors.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(AppDimens.controlRadius),
-          clipBehavior: Clip.antiAlias,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              AspectRatio(
-                aspectRatio: 16 / 9,
-                child: Image(
-                  image: cover,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => const SizedBox.expand(),
-                ),
-              ),
-              DecoratedBox(
-                decoration: BoxDecoration(shape: BoxShape.circle, color: scrim),
-                child: const SizedBox.square(
-                  dimension: kMinInteractiveDimension,
-                  child: Icon(
-                    Icons.play_arrow_rounded,
-                    size: 32,
-                    color: Colors.white,
+    return Semantics(
+      button: true,
+      label:
+          '${widget.video ? l.previewVideo : l.stickerModeImage} ${widget.name}'
+              .trim(),
+      hint: widget.video && kIsWeb ? l.saveFile : l.tapToOpen,
+      onTap: widget.onOpen,
+      excludeSemantics: true,
+      child: Material(
+        color: widget.video
+            ? colors.surfaceContainerHighest
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(AppDimens.controlRadius),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            widget.child,
+            if (widget.video)
+              Positioned.fill(
+                child: Center(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: scrim,
+                    ),
+                    child: const SizedBox.square(
+                      dimension: kMinInteractiveDimension,
+                      child: Icon(
+                        Icons.play_arrow_rounded,
+                        size: 32,
+                        color: Colors.white,
+                      ),
+                    ),
                   ),
                 ),
               ),
-              if (name.isNotEmpty)
-                Positioned(
-                  bottom: 0,
-                  left: 0,
-                  right: 0,
+            if (widget.name.isNotEmpty)
+              Positioned(
+                bottom: 0,
+                left: 0,
+                right: 0,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(end: _hovered ? 0 : 1),
+                  duration: motionDuration(context, kMotionFast),
+                  curve: motionCurve(context, kMotionFastCurve),
+                  builder: (_, offset, child) => offset == 1
+                      ? const SizedBox.shrink()
+                      : FractionalTranslation(
+                          translation: Offset(0, offset),
+                          child: child,
+                        ),
                   child: ColoredBox(
                     color: scrim,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
-                        vertical: 3,
+                        vertical: 4,
                       ),
                       child: Text(
-                        name,
+                        widget.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelMedium?.copyWith(
@@ -409,14 +506,19 @@ class VideoPreview extends StatelessWidget {
                     ),
                   ),
                 ),
-              Positioned.fill(
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: InkWell(onTap: onOpen),
+              ),
+            Positioned.fill(
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onHover: widget.name.isEmpty
+                      ? null
+                      : (value) => setState(() => _hovered = value),
+                  onTap: widget.onOpen,
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

@@ -20,6 +20,10 @@ class DriftStreamManagementManager extends StreamManagementManager {
   final _log = Logger('DriftStreamManagementManager');
 
   @override
+  bool shouldTriggerAckedEvent(Stanza stanza) =>
+      stanza.tag == 'message' && stanza.id != null;
+
+  @override
   Future<void> commitState() async {
     final s = state;
     if (s.streamResumptionId == null || (s.resource ?? '').isEmpty) {

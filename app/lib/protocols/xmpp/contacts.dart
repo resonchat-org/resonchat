@@ -41,18 +41,7 @@ class XmppContacts implements ContactService {
                 displayName: b.displayName,
                 autoJoin: b.autoJoin,
                 remove: () => session.xmpp.retractConferenceBookmark(b.jid),
-                open: () async {
-                  final nick = b.nick?.trim() ?? '';
-                  final name = b.name?.trim() ?? '';
-                  await session.db.upsertChat(
-                    b.jid,
-                    title: name.isEmpty ? null : name,
-                    isGroup: true,
-                    mucNick: nick.isEmpty
-                        ? session.account.userId.split('@').first
-                        : nick,
-                  );
-                },
+                open: () => session.rooms.openBookmark(b),
               ),
         ];
       });
@@ -177,7 +166,7 @@ class XmppContacts implements ContactService {
     GroupInvitation invite, {
     required String nick,
   }) async {
-    final failure = await session.rooms.join(invite.roomId, nick);
+    final failure = await session.rooms.join(invite.roomId, nick: nick);
     if (failure != null) return AcceptInviteResult.failed('$failure');
     await session.db.removeRoomInvitation(invite.roomId);
     return AcceptInviteResult.joined(session.rooms.refFor(invite.roomId).key);

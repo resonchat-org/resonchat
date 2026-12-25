@@ -5,6 +5,7 @@
 //   native → SQLCipher / SQLite file (`database_connection_io.dart`)
 //   web    → sqlite3.wasm over OPFS / IndexedDB (`database_connection_web.dart`)
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -1101,7 +1102,20 @@ class AppDatabase extends _$AppDatabase {
   // XMPP presence is ephemeral. Keep a bounded local log outside messages.
   static const _activityPrefix = 'roomActivity:';
 
-  static final _activityKinds = RoomActivityKind.values.asNameMap();
+  // Older XMPP logs used joined/left for presence and member/unaffiliated
+  // for membership. Keep those records readable across log rewrites.
+  static String _activityKey(RoomActivityKind kind) => switch (kind) {
+    RoomActivityKind.joined => 'member',
+    RoomActivityKind.left => 'unaffiliated',
+    RoomActivityKind.member => 'regularMember',
+    _ => kind.name,
+  };
+
+  static final _activityKinds = {
+    for (final kind in RoomActivityKind.values) _activityKey(kind): kind,
+    'joined': RoomActivityKind.online,
+    'left': RoomActivityKind.offline,
+  };
 
   List<RoomActivity> _activities(String? raw) {
     if (raw == null) return [];
@@ -1136,19 +1150,27 @@ class AppDatabase extends _$AppDatabase {
           key,
           jsonEncode([
             for (final e in entries)
-              [e.kind.name, e.at.millisecondsSinceEpoch, e.name, e.value],
+              [
+                _activityKey(e.kind),
+                e.at.millisecondsSinceEpoch,
+                e.name,
+                e.value,
+              ],
           ]),
         );
 
   Stream<List<RoomActivity>> watchRoomActivity(String room) =>
       watchMetaValue('$_activityPrefix$room').map(_activities);
 
-  Future<void> recordRoomActivity(String room, RoomActivity entry) =>
+  Future<void> recordRoomActivity(String room, List<RoomActivity> events) =>
       transaction(() async {
         final key = '$_activityPrefix$room';
         final entries = _activities(await metaValue(key));
-        final index = entries.indexWhere((e) => e.at.isAfter(entry.at));
-        entries.insert(index < 0 ? entries.length : index, entry);
+        // Keep same-time events in stanza order in one timeline update.
+        for (final event in events) {
+          final index = entries.indexWhere((e) => e.at.isAfter(event.at));
+          entries.insert(index < 0 ? entries.length : index, event);
+        }
         if (entries.length > 100) entries.removeRange(0, entries.length - 100);
         await _saveActivities(key, entries);
       });
@@ -1782,6 +1804,21 @@ class AppDatabase extends _$AppDatabase {
         .go();
   }
 
+  // The page can reopen while the original composer is still handing off
+  // its draft. Wait for the local transaction, never for XMPP delivery.
+  final _draftHandoffs = <String, Set<Completer<void>>>{};
+
+  void Function() beginDraftHandoff(String chatJid) {
+    final done = Completer<void>();
+    final pending = _draftHandoffs.putIfAbsent(chatJid, () => {});
+    pending.add(done);
+    return () {
+      if (!pending.remove(done)) return;
+      if (pending.isEmpty) _draftHandoffs.remove(chatJid);
+      done.complete();
+    };
+  }
+
   /// The draft for [chatJid], or null when the box is empty.
   ///
   /// Kept in the database rather than in the text field's controller: the field
@@ -1789,6 +1826,9 @@ class AppDatabase extends _$AppDatabase {
   /// leaving and coming back.
   Future<String?> draft(String chatJid) async {
     if (chatJid.trim().isEmpty) return null;
+    while (_draftHandoffs.containsKey(chatJid)) {
+      await _draftHandoffs[chatJid]!.first.future;
+    }
     final value = await metaValue('draft:$chatJid');
     return value == null || value.isEmpty ? null : value;
   }
@@ -1806,6 +1846,15 @@ class AppDatabase extends _$AppDatabase {
     await (delete(meta)
           ..where((m) => m.key.equals('draft:$chatJid') & m.value.equals(sent)))
         .go();
+  }
+
+  /// A cancelled submission must never replace a newer draft.
+  Future<void> restoreUnsentDraft(String chatJid, String text) async {
+    if (chatJid.trim().isEmpty || text.trim().isEmpty) return;
+    await into(meta).insert(
+      MetaCompanion(key: Value('draft:$chatJid'), value: Value(text)),
+      mode: InsertMode.insertOrIgnore,
+    );
   }
 
   /// Last group topic dismissed by this account.
@@ -2226,6 +2275,25 @@ class AppDatabase extends _$AppDatabase {
   Future<Chat?> getChat(String jid) =>
       (select(chats)..where((c) => c.jid.equals(jid))).getSingleOrNull();
 
+  /// Claim the leave once, even when a local action races its server echo.
+  Future<bool> clearRoomNick(String jid) async =>
+      await (update(chats)..where(
+            (c) =>
+                c.jid.equals(jid) &
+                c.isGroup.equals(true) &
+                c.mucNick.equals('').not(),
+          ))
+          .write(const ChatsCompanion(mucNick: Value(''))) >
+      0;
+
+  Stream<String> watchRoomNick(String jid) =>
+      (selectOnly(chats)
+            ..addColumns([chats.mucNick])
+            ..where(chats.jid.equals(jid)))
+          .watchSingleOrNull()
+          .map((row) => row?.read(chats.mucNick) ?? '')
+          .distinct();
+
   /// Rooms with a nick to rejoin after login (Conversations connectMultiMode).
   Future<List<Chat>> groupChatsForJoin() => (select(
     chats,
@@ -2405,7 +2473,10 @@ class AppDatabase extends _$AppDatabase {
                   MessageSendStatus.unsend,
                   MessageSendStatus.waiting,
                   MessageSendStatus.send,
-                  if (delivered) MessageSendStatus.sendReceived,
+                  if (delivered) ...[
+                    MessageSendStatus.sendReceived,
+                    MessageSendStatus.sendFailed,
+                  ],
                 ]);
           }
           return outgoing;
@@ -2418,29 +2489,20 @@ class AppDatabase extends _$AppDatabase {
         );
   }
 
-  /// Fails outgoing rows that have been `waiting` for longer than [before].
-  ///
-  /// A `waiting` row only exists between the local insert and the socket
-  /// write. If the process dies, or a send throws outside the paths that call
-  /// [updateSendStatus], nothing remains to move that row on — it would show a
-  /// clock forever. Reconciliation is deliberately time-bounded so a send
-  /// that is genuinely still resolving is never mistaken for a stranded one.
-  Future<int> failStaleOutgoingWaiting(
-    String chatJid, {
-    required DateTime before,
-    String reason = '',
-  }) =>
+  /// Called once before an XMPP account starts sending. Its previous
+  /// in-memory transport queue cannot survive a process restart.
+  Future<int> failInterruptedSends() =>
       (update(messages)..where(
             (m) =>
-                m.chatJid.equals(chatJid) &
                 m.incoming.equals(false) &
-                m.sendStatus.equals(MessageSendStatus.waiting) &
-                m.timestamp.isSmallerThanValue(before),
+                m.sendStatus.isIn([
+                  MessageSendStatus.waiting,
+                  MessageSendStatus.unsend,
+                ]),
           ))
           .write(
-            MessagesCompanion(
-              sendStatus: const Value(MessageSendStatus.sendFailed),
-              deliveryError: Value(reason),
+            const MessagesCompanion(
+              sendStatus: Value(MessageSendStatus.sendFailed),
             ),
           );
 

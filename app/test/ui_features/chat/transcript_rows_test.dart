@@ -142,14 +142,52 @@ void main() {
   );
 
   test(
+    'older XMPP logs distinguish occupancy from membership after a rewrite',
+    () async {
+      const room = 'room@example.org';
+      await db.setMetaValue(
+        'roomActivity:$room',
+        '[["joined",1,"a",""],["left",2,"a",""],["member",3,"b",""],["unaffiliated",4,"b",""]]',
+      );
+      await db.recordRoomActivity(room, [
+        RoomActivity(RoomActivityKind.member, at(1)),
+      ]);
+      final events = await db.watchRoomActivity(room).first;
+      expect(events.map((e) => e.kind), [
+        RoomActivityKind.online,
+        RoomActivityKind.offline,
+        RoomActivityKind.joined,
+        RoomActivityKind.left,
+        RoomActivityKind.member,
+      ]);
+    },
+  );
+
+  test(
+    'a simultaneous join and admin grant stay in order in the transcript',
+    () async {
+      const room = 'room@example.org';
+      await db.recordRoomActivity(room, [
+        RoomActivity(RoomActivityKind.joined, at(1), name: 'Alice'),
+        RoomActivity(RoomActivityKind.admin, at(1), name: 'Alice'),
+      ]);
+      final events = await db.watchRoomActivity(room).first;
+      final rows = buildTranscriptRows([], activities: events);
+      expect(rows.map((row) => row.activity?.kind).nonNulls, [
+        RoomActivityKind.joined,
+        RoomActivityKind.admin,
+      ]);
+    },
+  );
+
+  test(
     'room activity is bounded, expires and clears even without messages',
     () async {
       const room = 'room@example.org';
       for (var i = 0; i < 101; i++) {
-        await db.recordRoomActivity(
-          room,
+        await db.recordRoomActivity(room, [
           RoomActivity(RoomActivityKind.joined, at(i), name: 'nick$i'),
-        );
+        ]);
       }
       final events = await db.watchRoomActivity(room).first;
       expect(events, hasLength(100));

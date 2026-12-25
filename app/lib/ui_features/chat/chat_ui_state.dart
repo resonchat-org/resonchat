@@ -9,6 +9,7 @@ const Object _keep = Object();
 class ChatUiState {
   const ChatUiState({
     this.isGroup = false,
+    this.joiningRoom = false,
     this.mucNick = '',
     this.mucEncryptable = false,
     this.canModerate = false,
@@ -22,6 +23,8 @@ class ChatUiState {
   /// Conversations MODE_MULTI — from the chat row, never from parsing the JID.
   final bool isGroup;
   final String mucNick;
+  final bool joiningRoom;
+  bool get needsRoomJoin => isGroup && mucNick.isEmpty;
 
   /// Conversations `isPrivateAndNonAnonymous` — OMEMO allowed only then.
   final bool mucEncryptable;
@@ -48,6 +51,7 @@ class ChatUiState {
   /// by whatever is passed, including an explicit `null`; omit to keep.
   ChatUiState copyWith({
     bool? isGroup,
+    bool? joiningRoom,
     String? mucNick,
     bool? mucEncryptable,
     bool? canModerate,
@@ -59,6 +63,7 @@ class ChatUiState {
   }) {
     return ChatUiState(
       isGroup: isGroup ?? this.isGroup,
+      joiningRoom: joiningRoom ?? this.joiningRoom,
       mucNick: mucNick ?? this.mucNick,
       mucEncryptable: mucEncryptable ?? this.mucEncryptable,
       canModerate: canModerate ?? this.canModerate,

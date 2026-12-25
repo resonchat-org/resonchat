@@ -1,6 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:drift/drift.dart' show Value;
@@ -21,6 +22,7 @@ import 'package:resonchat/protocols/xmpp/session.dart';
 class _Service extends Fake implements XmppService {
   @override
   Set<String> blockedJids = {};
+  Completer<void>? pending;
   final corrections = <(String, String, Track, String?)>[];
   @override
   Future<SendOutcome> sendOnTrack(
@@ -40,6 +42,7 @@ class _Service extends Fake implements XmppService {
     StickerSendShape? sticker,
   }) async {
     corrections.add((to.toString(), messageType, track, correctionId));
+    await pending?.future;
     return SendOutcome(stanzaId: 'new', track: track);
   }
 }
@@ -61,6 +64,97 @@ void main() {
     await db.upsertChat(id);
   });
   tearDown(() => db.close());
+
+  test(
+    'reopening a chat during handoff shows only the pending bubble',
+    () async {
+      final session = _Session()..db = db;
+      final pending = session.xmpp.pending = Completer<void>();
+      await db.acknowledgePlaintext(id);
+      const draft = '  original draft  ';
+      await db.setDraft(id, draft);
+      var disposed = false;
+      final finish = db.beginDraftHandoff(id);
+      final reopened = db.draft(id);
+      final service = XmppMessaging(
+        session,
+        id,
+        XmppSendOptions(
+          originId: 'pending',
+          isDisposed: () => disposed,
+          pinnedTrack: Track.none,
+          confirm: ChatTrackConfirm(
+            confirmPlaintext: ({
+              required contact,
+              required alternative,
+            }) async => false,
+            askTrackSubstitute: ({
+              required blocked,
+              required alternative,
+            }) async => null,
+          ),
+        ),
+      );
+      final sending = service.sendText(
+        'cleaned',
+        l10n: lookupAppLocalizations(const Locale('en')),
+        onQueued: () {
+          disposed = true;
+          finish();
+        },
+        submittedDraft: draft,
+      );
+      expect(await reopened, isNull);
+      final row = await db.messageWithStanzaId(id, 'pending');
+      expect(row?.body, 'cleaned');
+      expect(row?.sendStatus, MessageSendStatus.waiting);
+      await db.setDraft(id, draft);
+      pending.complete();
+      expect((await sending).sent, isTrue);
+      expect(
+        (await db.messageWithStanzaId(id, 'pending'))?.sendStatus,
+        MessageSendStatus.send,
+      );
+      expect(await db.draft(id), draft);
+    },
+  );
+
+  test(
+    'cancelling a prompt removes the placeholder and restores the raw draft',
+    () async {
+      final session = _Session()..db = db;
+      const draft = '  original  ';
+      await db.setDraft(id, draft);
+      final service = XmppMessaging(
+        session,
+        id,
+        XmppSendOptions(
+          originId: 'cancelled',
+          pinnedTrack: Track.none,
+          confirm: ChatTrackConfirm(
+            confirmPlaintext: ({required contact, required alternative}) async {
+              expect(await db.draft(id), isNull);
+              expect(await db.messageWithStanzaId(id, 'cancelled'), isNotNull);
+              return false;
+            },
+            askTrackSubstitute: ({
+              required blocked,
+              required alternative,
+            }) async => null,
+          ),
+        ),
+      );
+      final result = await service.sendText(
+        'cleaned',
+        l10n: lookupAppLocalizations(const Locale('en')),
+        submittedDraft: draft,
+        onQueued: () {},
+      );
+      expect(result.queued, isFalse);
+      expect(await db.draft(id), draft);
+      expect(await db.messageWithStanzaId(id, 'cancelled'), isNull);
+    },
+  );
 
   test('edits retain the room, private recipient and original track', () async {
     final session = _Session()..db = db;

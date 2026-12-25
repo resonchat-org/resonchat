@@ -59,6 +59,7 @@ enum ChatMemberEffectKind {
   openChat,
   privateMessage,
   destroyFailed,
+  syncFailed,
   none,
 }
 
@@ -76,16 +77,6 @@ class ChatMemberEffect {
 class XmppRoomActions {
   const XmppRoomActions(this.session);
   final XmppSession session;
-
-  /// Leaves [roomJid] and clears the nick so connect does not auto-rejoin
-  /// until the user joins again. Navigation stays in the page.
-  Future<void> leaveRoom(String roomJid) async {
-    await session.xmpp.leaveGroupChat(roomJid);
-    // Keep isGroup; clear nick. Retract the PEP bookmark so other devices
-    // (and the next login) do not auto-rejoin a room we just left.
-    await session.db.upsertChat(roomJid, isGroup: true, mucNick: '');
-    await session.xmpp.retractConferenceBookmark(roomJid);
-  }
 
   /// Conversations `destroyRoom`: tear down on the server, then drop local chat.
   ///
@@ -116,7 +107,9 @@ class XmppRoomActions {
       return const ChatMemberEffect(ChatMemberEffectKind.left);
     }
     if (leaving) {
-      await leaveRoom(roomJid);
+      if (!await session.conversations.leaveRoom(roomJid)) {
+        return const ChatMemberEffect(ChatMemberEffectKind.syncFailed);
+      }
       return const ChatMemberEffect(ChatMemberEffectKind.left);
     }
     // Non-anonymous → bare JID 1:1.
@@ -157,14 +150,13 @@ class XmppChatActions {
     this.readState,
     this.update,
     this._failureCtl,
-    this._noticeCtl,
   );
   final XmppSession session;
   final String chatKey;
   final Ref ref;
   final ChatUiState Function() readState;
   final void Function(ChatUiState) update;
-  final StreamController<String> _failureCtl, _noticeCtl;
+  final StreamController<String> _failureCtl;
   bool _disposed = false;
   ChatUiState get state => readState();
   set state(ChatUiState value) {
@@ -176,6 +168,7 @@ class XmppChatActions {
   AppDatabase get _db => session.db;
   StreamSubscription<DeliveryFailure>? _failureSub;
   StreamSubscription<GroupChat?>? _roomSub;
+  StreamSubscription<String>? _nickSub;
   StreamSubscription<TrackAdvice>? _adviceSub;
 
   void bind() {
@@ -195,6 +188,7 @@ class XmppChatActions {
     _failureSub?.cancel();
     _adviceSub?.cancel();
     _roomSub?.cancel();
+    _nickSub?.cancel();
   }
   // --- Room (MODE_MULTI) ----------------------------------------------------
 
@@ -208,29 +202,38 @@ class XmppChatActions {
       row = await session.db.getChat(peerJid);
     }
     if (_disposed || row == null || !row.isGroup) return;
-    state = state.copyWith(
-      isGroup: true,
-      mucNick: row.mucNick,
-      mucEncryptable: row.mucPrivateNonAnonymous,
-    );
-    // Local roster first (same resolveRoomRoster path as members UI).
-    final local = session.xmpp.localRoomChat(peerJid, nick: row.mucNick);
-    if (local != null) {
-      state = state.copyWith(room: XmppRoomPresentation(chatKey, local));
-    }
-    await _roomSub?.cancel();
-    // Stream already emits resolveRoomRoster results — apply as-is.
-    _roomSub = session.xmpp.roomOccupants(peerJid).listen((chat) {
-      if (_disposed || chat == null) return;
+    final encryptable = row.mucPrivateNonAnonymous;
+    _roomSub = _xmpp.roomOccupants(peerJid).listen((chat) {
+      if (_disposed || chat == null || state.mucNick.isEmpty) return;
       state = state.copyWith(room: XmppRoomPresentation(chatKey, chat));
-
       unawaited(refreshCanModerate());
     });
-    // Network catch-up after local paint — do not block open on disco/join.
-    unawaited(() async {
-      await loadRoom();
-      await refreshRoomEncryptable();
-    }());
+    _nickSub = _db.watchRoomNick(peerJid).listen((nick) {
+      if (_disposed) return;
+      final local = nick.isEmpty
+          ? null
+          : _xmpp.localRoomChat(peerJid, nick: nick);
+      state = state.copyWith(
+        isGroup: true,
+        mucNick: nick,
+        mucEncryptable: state.isGroup ? state.mucEncryptable : encryptable,
+        canModerate: false,
+        room: local == null ? null : XmppRoomPresentation(chatKey, local),
+      );
+      if (nick.isNotEmpty) unawaited(refreshRoomEncryptable());
+    });
+  }
+
+  Future<Object?> joinRoom() async {
+    if (state.joiningRoom || !state.needsRoomJoin) return null;
+    state = state.copyWith(joiningRoom: true);
+    try {
+      return await session.rooms.join(peerJid);
+    } catch (error) {
+      return error;
+    } finally {
+      if (!_disposed) state = state.copyWith(joiningRoom: false);
+    }
   }
 
   /// Moderator role plus the room advertising XEP-0425.
@@ -246,18 +249,10 @@ class XmppChatActions {
   Future<void> refreshRoomEncryptable() async {
     if (!state.isGroup) return;
     final jid = peerJid;
-    final xmpp = _xmpp;
-    final info = await xmpp.queryRoomInformation(jid);
-    final features = info?.features ?? const <String>[];
-    final encryptable = isPrivateAndNonAnonymous(features);
-    final nonAnonymous = isNonAnonymousRoom(features);
-    await xmpp.refreshRoomMembership(
-      jid,
-      privateNonAnonymous: encryptable,
-      nonAnonymous: nonAnonymous,
-    );
-    final discoName = info?.name.trim();
-    final titleUpdate = await _roomTitleFromDisco(jid, discoName);
+    final info = await session.rooms.refreshMembership(jid);
+    if (_disposed || state.needsRoomJoin || info == null) return;
+    final encryptable = info.encryptable;
+    final titleUpdate = await _roomTitleFromDisco(jid, info.name);
     await _db.upsertChat(
       jid,
       title: titleUpdate,
@@ -275,15 +270,14 @@ class XmppChatActions {
     // Affiliation fetch may have added offline members — reload the list.
     ref.invalidate(roomStateProvider(chatKey));
     final chat = await ref.read(roomStateProvider(chatKey).future);
-    if (_disposed || chat == null) return;
+    if (_disposed || state.needsRoomJoin || chat == null) return;
     state = state.copyWith(room: XmppRoomPresentation(chatKey, chat));
 
     await refreshCanModerate();
   }
 
   /// Disco / bookmark name when the stored title is still a JID placeholder.
-  Future<String?> _roomTitleFromDisco(String jid, String? discoName) async {
-    final name = discoName?.trim() ?? '';
+  Future<String?> _roomTitleFromDisco(String jid, String name) async {
     if (name.isEmpty) return null;
     final row = await _db.getChat(jid);
     final current = row?.title.trim() ?? '';
@@ -293,32 +287,6 @@ class XmppChatActions {
     if (!placeholder) return null;
     if (current == name) return null;
     return name;
-  }
-
-  Future<void> loadRoom() async {
-    if (!state.isGroup) return;
-    final jid = peerJid;
-    var nick = state.mucNick;
-    if (nick.isEmpty) {
-      final row = await _db.getChat(jid);
-      nick = row?.mucNick ?? '';
-      if (nick.isNotEmpty && !_disposed) {
-        state = state.copyWith(mucNick: nick);
-      }
-    }
-    if (_disposed) return;
-    var chat = await ref.read(roomStateProvider(chatKey).future);
-    // Join with the stored nick when the MUC cache has nothing yet
-    // (Conversations joinMuc on open / connect).
-    if ((chat == null || !chat.joined) && nick.isNotEmpty) {
-      final err = await _xmpp.joinGroupChat(jid, nick);
-      if (_disposed) return;
-      if (err != null) _noticeCtl.add('$err');
-      ref.invalidate(roomStateProvider(chatKey));
-      chat = await ref.read(roomStateProvider(chatKey).future);
-    }
-    if (_disposed || chat == null) return;
-    state = state.copyWith(room: XmppRoomPresentation(chatKey, chat));
   }
 
   SendOptions options(ChatTrackConfirm? confirm) => XmppSendOptions(

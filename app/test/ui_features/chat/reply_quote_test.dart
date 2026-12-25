@@ -52,9 +52,9 @@ ChatMessage _msg({
 void main() {
   group('splitting the leading quote block', () {
     test('separates a one-line quote from the reply', () {
-      final split = splitLeadingQuote('> 999\n后量子测试收到')!;
+      final split = splitLeadingQuote('> 999\nProbe received')!;
       expect(split.quote, '999');
-      expect(split.body, '后量子测试收到');
+      expect(split.body, 'Probe received');
     });
 
     test('keeps a multi-line quote together', () {
@@ -78,9 +78,9 @@ void main() {
   group('resolving a reply card', () {
     test('a legacy row gets the quote back and loses it from the bubble', () {
       final message = _msg(
-        body: '> 999\n后量子测试收到',
+        body: '> 999\nProbe received',
         replyTo: 'target',
-        replyBody: '后量子测试收到',
+        replyBody: 'Probe received',
         replyAuthor: 'fkumffku@anoxinon.me',
       );
       final target = _msg(eventId: 'target', body: '999', incoming: false);
@@ -89,12 +89,12 @@ void main() {
         quoted: target,
         isGroup: false,
         peerName: 'fkumffku',
-        selfLabel: '你',
+        selfLabel: 'You',
       );
-      expect(reply.body, '后量子测试收到');
+      expect(reply.body, 'Probe received');
       expect(reply.quote, '999');
       // The target is ours, so the quote is ours, not the replying peer.
-      expect(reply.author, '你');
+      expect(reply.author, 'You');
     });
 
     test('names the peer when the quoted message is theirs', () {
@@ -110,7 +110,7 @@ void main() {
         isGroup: false,
         // No roster name: monocles falls back to the local part, not the JID.
         peerName: 'fkumffku@anoxinon.me',
-        selfLabel: '你',
+        selfLabel: 'You',
       );
       expect(reply.quote, 'quoted');
       expect(reply.author, 'fkumffku');
@@ -148,7 +148,7 @@ void main() {
         quoted: null,
         isGroup: false,
         peerName: 'fkumffku',
-        selfLabel: '你',
+        selfLabel: 'You',
       );
       expect(reply.quote, 'the original');
       // A stored bare JID is not a display name.
@@ -167,7 +167,7 @@ void main() {
         quoted: target,
         isGroup: false,
         peerName: 'fkumffku',
-        selfLabel: '你',
+        selfLabel: 'You',
       );
       expect(reply.quote, 'the original');
       expect(reply.body, 'my answer');

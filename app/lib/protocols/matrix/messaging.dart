@@ -92,6 +92,7 @@ class MatrixMessaging implements MessagingService {
     String text, {
     required AppLocalizations l10n,
     required void Function() onQueued,
+    String? submittedDraft,
     ChatReplyTarget? reply,
     String threadId = '',
     String threadParent = '',
@@ -120,6 +121,10 @@ class MatrixMessaging implements MessagingService {
         return ChatSendResult(failureReason: l10n.notConnectedTryAgain);
       }
       token = transactionId ?? session.client.generateUniqueTransactionId();
+      // The SDK publishes its own local echo during sendTextEvent.
+      if (submittedDraft != null) {
+        await session.store.db.clearSentDraft(id, submittedDraft);
+      }
       final sent = await room.sendTextEvent(
         prepared.text,
         txid: token,

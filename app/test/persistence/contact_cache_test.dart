@@ -15,11 +15,11 @@ void main() {
     addTearDown(() => directory.delete(recursive: true));
     final file = File('${directory.path}/account.sqlite');
     final first = AppDatabase(NativeDatabase(file));
-    await first.cacheContactNotes({'alice@test': '你好', 'bob@test': 'keep'});
+    await first.cacheContactNotes({'alice@test': 'Hello', 'bob@test': 'keep'});
     await first.close();
     final db = AppDatabase(NativeDatabase(file));
     addTearDown(db.close);
-    expect(await db.cachedContactNote('Alice@test'), '你好');
+    expect(await db.cachedContactNote('Alice@test'), 'Hello');
     await db.cacheContactNotes({'bob@test': 'keep'});
     expect(await db.cachedContactNote('alice@test'), isEmpty);
     await db.setMetaValue('unrelated', 'ok');

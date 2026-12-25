@@ -286,6 +286,7 @@ class XmppProtocol implements Protocol {
   ) async {
     await _initializeCrypto;
 
+    await db.failInterruptedSends();
     final xmpp = _buildXmpp(db, account.id);
     xmpp.restoreRoomMembers(await db.roomMemberBlobs());
     final session = XmppSession(
@@ -303,7 +304,7 @@ class XmppProtocol implements Protocol {
     }
     session.subs.add(
       session.xmpp.bookmarksChanges.listen((_) {
-        unawaited(_applyBookmarksToDb(session));
+        unawaited(session.rooms.syncBookmarks());
       }),
     );
     // TCP drop flips xmpp.state; controller reconnects — keep hub/UI in sync.
@@ -374,6 +375,7 @@ class XmppProtocol implements Protocol {
       password: a.password,
       host: a.host,
       rosterState: DriftRosterStateManager(session.db),
+      bookmarks: await session.roster.loadConferenceBookmarks(),
     );
     if (!ok) {
       lastConnectFailure = session.xmpp.lastFailure;
@@ -477,25 +479,18 @@ class XmppProtocol implements Protocol {
       }
       if (!resumed) {
         final items = await xmpp.requestRoster();
+        await xmpp.fetchBookmarks();
         final knownRoomJids = await db.groupChatJids();
         for (final item in items) {
           // Never materialise a MUC as a 1:1 chat row from the roster.
-          if (knownRoomJids.contains(item.jid)) {
+          if (knownRoomJids.contains(item.jid) ||
+              xmpp.conferenceBookmark(item.jid) != null) {
             await xmpp.removeFromRosterIfPresent(item.jid);
             continue;
           }
           await db.upsertChat(item.jid, title: item.name ?? item.jid);
         }
-        // XEP-0402 / legacy bookmarks → local group rows, then rejoin autojoin.
-        // Seed from disk so the UI is non-empty and legacy rewrites see the
-        // full set if the fetch is slow or fails.
-        xmpp.seedBookmarks(await session.roster.loadConferenceBookmarks());
-        await xmpp.fetchBookmarks();
-        await _applyBookmarksToDb(session);
-        final rooms = await db.groupChatsForJoin();
-        await xmpp.rejoinGroupChats([
-          for (final c in rooms) (roomJid: c.jid, nick: c.mucNick),
-        ]);
+        await session.rooms.syncBookmarks(onLogin: true);
       } else {
         _log.info('SM resumed for $label; skipped roster/bookmarks/MUC rejoin');
       }
@@ -552,51 +547,6 @@ class XmppProtocol implements Protocol {
   /// Last failure from [addAndConnect], if any. The UI renders it in its own
   /// (localized) words — see `connectFailureLabel`.
   XmppConnectFailure? lastConnectFailure;
-
-  /// Persist bookmark rooms locally so rejoin / UI see them without mixing
-  /// into the roster.
-  Future<void> _applyBookmarksToDb(XmppSession session) async {
-    final db = session.db;
-    final bookmarks = session.xmpp.cachedBookmarks;
-    // Disk snapshot for cold start (Contacts count before the next PEP fetch).
-    await session.roster.saveConferenceBookmarks(bookmarks);
-    final fallbackNick = session.account.userId.split('@').first;
-    for (final b in bookmarks) {
-      final nick = (b.nick != null && b.nick!.trim().isNotEmpty)
-          ? b.nick!.trim()
-          : fallbackNick;
-      // autojoin → store nick so [groupChatsForJoin] rejoins; otherwise keep
-      // the row but clear nick so connect does not force presence.
-      // Only write a title when the bookmark carries a real name — otherwise
-      // leave disco-filled / previously-set names alone (localpart fallback
-      // would wipe them on every sync).
-      final bookmarkName = b.name?.trim();
-      // Snapshot before upsert. Conversations only archives when PEP says
-      // autoJoin=false *and* the conference is still in the active list
-      // (`service.find`). Our stand-in for "active" is a non-empty mucNick
-      // (joined / would rejoin). Bookmark stubs with autoJoin already false
-      // must not be swept into the archive on every bookmarksChanges — that
-      // misfired after we archived one room and the full list re-applied.
-      final prior = await db.getChat(b.jid);
-      await db.upsertChat(
-        b.jid,
-        title: (bookmarkName != null && bookmarkName.isNotEmpty)
-            ? bookmarkName
-            : null,
-        isGroup: true,
-        mucNick: b.autoJoin ? nick : '',
-      );
-      await session.xmpp.removeFromRosterIfPresent(b.jid);
-      if (!b.autoJoin &&
-          prior != null &&
-          prior.isGroup &&
-          !prior.archived &&
-          prior.mucNick.isNotEmpty) {
-        await session.conversations.archive(b.jid, syncBookmarks: false);
-      }
-    }
-    session.changed();
-  }
 
   void _detach(XmppSession session) {
     final id = session.account.id;

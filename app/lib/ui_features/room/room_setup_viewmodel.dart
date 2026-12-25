@@ -71,7 +71,7 @@ class RoomSetupViewModel {
       return (key: result.chatKey, error: null);
     }
     if (session is! XmppSession) return (key: null, error: null);
-    final failure = await session.rooms.join(address, nick, title: title);
+    final failure = await session.rooms.join(address, nick: nick, title: title);
     return (
       key: failure == null ? session.rooms.refFor(address).key : null,
       error: failure,

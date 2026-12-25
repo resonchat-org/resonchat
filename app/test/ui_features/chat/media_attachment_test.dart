@@ -4,6 +4,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -16,6 +18,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/media/video_cover.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/media_attachment.dart';
+import 'package:resonchat/ui_features/chat/message_bubble.dart';
 
 void main() {
   test('video inference respects explicit audio and opaque cache names', () {
@@ -35,41 +38,42 @@ void main() {
     expect(attachmentMimeType('audio/mp4', 'recording.mp4'), 'audio/mp4');
   });
 
-  testWidgets('remote video stays a download until a local file is available', (
+  testWidgets('only remote media show a download row with a filename', (
     tester,
   ) async {
     final dir = Directory.systemTemp.createTempSync();
     addTearDown(() => dir.deleteSync(recursive: true));
     final path = (File('${dir.path}/clip.mp4')..createSync()).path;
-    Widget attachment(String localPath) => ProviderScope(
-      child: MaterialApp(
-        theme: AppThemeTokens.light(),
-        locale: const Locale('en'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(
-          body: MediaAttachment(
-            autoDownload: false,
-            message: ChatMessage(
-              id: 'video',
-              conversationId: 'chat',
-              body: '',
-              sender: 'sender',
-              timestamp: DateTime(2026),
-              security: const MessageSecurity.plaintext(),
-              incoming: true,
-              sendStatus: 3,
-              mediaName: 'clip.mp4',
-              mediaUrl: 'https://example.org/clip.mp4',
-              localPath: localPath,
+    Widget attachment(String localPath, [String name = 'clip.mp4']) =>
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppThemeTokens.light(),
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: MediaAttachment(
+                autoDownload: false,
+                message: ChatMessage(
+                  id: 'video',
+                  conversationId: 'chat',
+                  body: '',
+                  sender: 'sender',
+                  timestamp: DateTime(2026),
+                  security: const MessageSecurity.plaintext(),
+                  incoming: true,
+                  sendStatus: 3,
+                  mediaName: name,
+                  mediaUrl: 'https://example.org/$name',
+                  localPath: localPath,
+                ),
+              ),
             ),
           ),
-        ),
-      ),
-    );
+        );
     await tester.pumpWidget(attachment(''));
     expect(find.byIcon(Icons.videocam_outlined), findsOneWidget);
-    expect(find.byType(VideoPreview), findsNothing);
+    expect(find.byType(MediaPreview), findsNothing);
     final frame = (await tester.runAsync(createTestImage))!;
     final cover = VideoCover(path, 'video/mp4');
     imageCache.putIfAbsent(
@@ -78,11 +82,148 @@ void main() {
     );
     await tester.pumpWidget(attachment(path));
     await tester.pumpAndSettle();
-    expect(tester.widget<VideoPreview>(find.byType(VideoPreview)).cover, cover);
+    expect(tester.widget<MediaPreview>(find.byType(MediaPreview)).cover, cover);
     expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
     await tester.pumpWidget(attachment(''));
-    expect(find.byType(VideoPreview), findsNothing);
+    expect(find.byType(MediaPreview), findsNothing);
+    final photo = (File('${dir.path}/photo.jpg')..createSync()).path;
+    await tester.pumpWidget(attachment(photo, 'photo.jpg'));
+    expect(find.byType(MediaPreview), findsOneWidget);
+    expect(find.text('photo.jpg'), findsNothing);
   });
+
+  testWidgets(
+    'video follows the chat pane when resized and hides the filename body',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync();
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = (File('${dir.path}/movie.mp4')..createSync()).path;
+      final frame = (await tester.runAsync(
+        () => createTestImage(width: 900, height: 600),
+      ))!;
+      imageCache.putIfAbsent(
+        VideoCover(path, 'video/mp4'),
+        () =>
+            OneFrameImageStreamCompleter(Future.value(ImageInfo(image: frame))),
+      );
+      final message = ChatMessage(
+        id: 'movie',
+        conversationId: 'room',
+        sender: 'sender',
+        timestamp: DateTime(2026),
+        body: 'movie.mp4',
+        mediaUrl: 'https://example.org/movie.mp4?token=private',
+        localPath: path,
+        mediaMime: 'video/mp4',
+        security: const MessageSecurity.plaintext(),
+        incoming: true,
+        sendStatus: 3,
+      );
+      Future<Size> resize(double width) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: AppThemeTokens.light(),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                body: SizedBox(
+                  width: width,
+                  child: MessageBubble(
+                    message: message,
+                    time: message.timestamp,
+                    text: message.body,
+                    side: BubbleSide.incoming,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('movie.mp4', findRichText: true), findsNothing);
+        expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        return tester.getSize(find.byType(RawImage));
+      }
+
+      final narrow = await resize(320);
+      final wide = await resize(750);
+      expect(narrow.width, lessThan(wide.width));
+      expect(wide.width, lessThanOrEqualTo(400));
+      expect(wide.aspectRatio, closeTo(1.5, .01));
+      expect(narrow.aspectRatio, closeTo(1.5, .01));
+    },
+  );
+
+  for (final video in [false, true]) {
+    testWidgets(
+      'portrait preview fits its bubble and hover preserves layout, video=$video',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(video ? 1200 : 360, 700);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final cover = MemoryImage(Uint8List(1));
+        final frame = (await tester.runAsync(
+          () => createTestImage(width: 450, height: 900),
+        ))!;
+        imageCache.putIfAbsent(
+          cover,
+          () => OneFrameImageStreamCompleter(
+            Future.value(ImageInfo(image: frame)),
+          ),
+        );
+        var taps = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: video ? AppThemeTokens.dark() : AppThemeTokens.light(),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Center(
+                child: IntrinsicWidth(
+                  child: MediaPreview(
+                    video: video,
+                    cover: cover,
+                    name: 'portrait',
+                    heroTag: video ? null : 'photo',
+                    onOpen: () => taps++,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final preview = find.byType(MediaPreview);
+        final before = tester.getRect(preview);
+        expect(before.height, lessThanOrEqualTo(392.01));
+        expect(before.width / before.height, closeTo(.5, .01));
+        expect(find.text('portrait'), findsNothing);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer();
+        addTearDown(mouse.removePointer);
+        await mouse.moveTo(before.center);
+        await tester.pumpAndSettle();
+        expect(taps, 0);
+        expect(find.text('portrait'), findsOneWidget);
+        expect(tester.getRect(preview), before);
+        expect(
+          tester.getBottomLeft(find.text('portrait')).dy,
+          lessThanOrEqualTo(before.bottom),
+        );
+        await tester.tapAt(tester.getCenter(find.text('portrait')));
+        expect(taps, 1);
+        await mouse.moveTo(Offset.zero);
+        await tester.pumpAndSettle();
+        expect(find.text('portrait'), findsNothing);
+        expect(tester.getRect(preview), before);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   for (final available in [true, false]) {
     testWidgets(
@@ -112,7 +253,8 @@ void main() {
             supportedLocales: AppLocalizations.supportedLocales,
             home: Scaffold(
               body: Center(
-                child: VideoPreview(
+                child: MediaPreview(
+                  video: true,
                   cover: cover,
                   name: 'clip.mp4',
                   onOpen: () => opened++,
@@ -124,7 +266,7 @@ void main() {
         await tester.runAsync(
           () => precacheImage(
             cover,
-            tester.element(find.byType(VideoPreview)),
+            tester.element(find.byType(MediaPreview)),
             onError: (_, _) {},
           ),
         );
@@ -133,6 +275,12 @@ void main() {
           find.byType(RawImage),
           available ? findsOneWidget : findsNothing,
         );
+        expect(find.text('clip.mp4'), findsNothing);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer();
+        addTearDown(mouse.removePointer);
+        await mouse.moveTo(tester.getCenter(find.byType(MediaPreview)));
+        await tester.pumpAndSettle();
         expect(find.text('clip.mp4'), findsOneWidget);
         expect(opened, 0);
         await tester.tapAt(

@@ -36,7 +36,7 @@ Widget app() => MaterialApp(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
             MessageBubble(
-              text: '这是一条被右键的消息',
+              text: 'Right-click this message',
               time: DateTime(2026, 10, 24, 9, 40),
               side: BubbleSide.outgoing,
               mine: true,
@@ -109,14 +109,14 @@ void main() {
     await tester.pumpWidget(app());
 
     await tester.tapAt(
-      tester.getCenter(find.text('这是一条被右键的消息')),
+      tester.getCenter(find.text('Right-click this message')),
       kind: PointerDeviceKind.mouse,
       buttons: kSecondaryMouseButton,
     );
     await tester.pumpAndSettle();
 
     expect(find.text('回复'), findsOneWidget);
-    final bubble = tester.getRect(find.text('这是一条被右键的消息'));
+    final bubble = tester.getRect(find.text('Right-click this message'));
     final card = tester.getRect(find.byType(SingleChildScrollView));
     // The row spans 1200 and its centre is 600. Anchoring to it would put the
     // card ~450 from a right-hand bubble.

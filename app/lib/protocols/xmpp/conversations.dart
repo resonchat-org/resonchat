@@ -16,11 +16,10 @@ import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 class XmppConversations implements ConversationService {
   XmppConversations(Account account, this.db, this.xmpp)
     : accountId = account.id,
-      _owner = account.userId,
-      _defaultNick = account.userId.split('@').first;
+      _owner = account.userId;
 
   final String accountId;
-  final String _owner, _defaultNick;
+  final String _owner;
   final AppDatabase db;
   final XmppService xmpp;
 
@@ -99,11 +98,20 @@ class XmppConversations implements ConversationService {
         ];
       });
 
-  /// A bookmark update from the server must not publish the same change back.
+  Future<bool> leaveRoom(String id) async {
+    if (xmpp.conferenceBookmark(id)?.autoJoin == true &&
+        !await xmpp.publishConferenceBookmark(roomJid: id, autoJoin: false)) {
+      return false;
+    }
+    // A push from our own publish can already have applied the change.
+    if (await db.clearRoomNick(id)) await xmpp.leaveGroupChat(id);
+    return true;
+  }
+
   @override
-  Future<void> archive(String id, {bool syncBookmarks = true}) async {
+  Future<void> archive(String id) async {
     final chat = await db.getChat(id);
-    if (chat == null) return;
+    if (chat == null || (chat.isGroup && !await leaveRoom(id))) return;
     await AppNotifications.instance.cancelChat(
       accountId: accountId,
       chatJid: id,
@@ -111,14 +119,7 @@ class XmppConversations implements ConversationService {
     await db.setDraft(id, null);
     await db.markChatRead(id);
 
-    if (chat.isGroup) {
-      if (syncBookmarks && xmpp.conferenceBookmark(id)?.autoJoin == true) {
-        await xmpp.publishConferenceBookmark(roomJid: id, autoJoin: false);
-      }
-      await xmpp.leaveGroupChat(id);
-      // An empty nick prevents rejoining the room on reconnect.
-      await db.upsertChat(id, isGroup: true, mucNick: '');
-    } else if (await db.hasIncomingSubscriptionRequest(id)) {
+    if (!chat.isGroup && await db.hasIncomingSubscriptionRequest(id)) {
       await xmpp.rejectSubscription(JID.fromString(id));
       await db.resolveRequest(id, outgoing: false);
     }
@@ -139,17 +140,5 @@ class XmppConversations implements ConversationService {
     final chat = await db.getChat(id);
     if (chat == null || !chat.archived) return;
     await db.setChatFlag(id, archived: false);
-    if (!chat.isGroup) return;
-
-    final bookmark = xmpp.conferenceBookmark(id);
-    final nick = [
-      bookmark?.nick?.trim(),
-      chat.mucNick.trim(),
-      _defaultNick,
-    ].nonNulls.firstWhere((value) => value.isNotEmpty, orElse: () => '');
-    if (nick.isEmpty) return;
-    await xmpp.publishConferenceBookmark(roomJid: id, nick: nick);
-    await db.upsertChat(id, isGroup: true, mucNick: nick);
-    await xmpp.joinGroupChat(id, nick);
   }
 }
