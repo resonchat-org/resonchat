@@ -42,33 +42,33 @@ ResonChat 是用 Flutter 开发的多账号聊天客户端。你可以同时登�
 
 [Obtainium](https://github.com/ImranR98/Obtainium) 可以从 GitHub Releases 安装应用并自动检查更新。
 
-[![Get it on Obtainium](https://img.shields.io/badge/Get_it_on-Obtainium-3DDC84?logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.resonchat.resonchat%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fresonchat-org%2Fresonchat%22%2C%22author%22%3A%22resonchat-org%22%2C%22name%22%3A%22ResonChat%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22autoApkFilterByArch%5C%22%3Atrue%7D%22%7D)
+[![Get it on Obtainium](https://img.shields.io/badge/Get_it_on-Obtainium-3DDC84?logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.resonchat.resonchat%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fresonchat-org%2Fresonchat%22%2C%22author%22%3A%22resonchat-org%22%2C%22name%22%3A%22ResonChat%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22autoApkFilterByArch%5C%22%3Atrue%2C%5C%22filterReleaseTitlesByRegEx%5C%22%3A%5C%22%5E%28Nightly%20%7Cnightly-%29%5C%22%2C%5C%22invertReleaseTitlesFilter%5C%22%3Atrue%7D%22%7D)
 
-此配置包含预发布版本。Obtainium 会自动选择适合设备的 APK。
+此配置包含预发布版本，但排除每夜测试版。Obtainium 会自动选择适合设备的 APK。
 
 <details>
 <summary>链接内置的配置，以及手动添加方式</summary>
 
 ```json
-{"id":"org.resonchat.resonchat","url":"https://github.com/resonchat-org/resonchat","author":"resonchat-org","name":"ResonChat","additionalSettings":"{\"includePrereleases\":true,\"fallbackToOlderReleases\":true,\"autoApkFilterByArch\":true}"}
+{"id":"org.resonchat.resonchat","url":"https://github.com/resonchat-org/resonchat","author":"resonchat-org","name":"ResonChat","additionalSettings":"{\"includePrereleases\":true,\"fallbackToOlderReleases\":true,\"autoApkFilterByArch\":true,\"filterReleaseTitlesByRegEx\":\"^(Nightly |nightly-)\",\"invertReleaseTitlesFilter\":true}"}
 ```
 
-在 Obtainium 中手动添加源 `https://github.com/resonchat-org/resonchat`，并打开 **含预发布（Include pre-releases）** 与 **按架构自动选择（Auto-select by architecture）**，效果相同。
+在 Obtainium 中手动添加源 `https://github.com/resonchat-org/resonchat`，打开 **含预发布（Include pre-releases）** 与 **按架构自动选择（Auto-select by architecture）**，并排除匹配 `^(Nightly |nightly-)` 的发布标题，效果相同。
 
 </details>
 
-每夜测试版使用 `nightly-YYYYMMDD` 预发布标签，目前只提供 arm64 APK。可以在 Obtainium 中单独添加每夜测试版源：
+每夜测试版使用 `nightly-YYYYMMDD` 预发布标签，目前只提供 arm64 APK。它与稳定版使用相同的应用 ID（`org.resonchat.resonchat`），因此这个按钮会把已有的 ResonChat Obtainium 条目切换到每夜测试版，而不是创建一个没有图标的重复条目：
 
-[![Get nightly ResonChat on Obtainium](https://img.shields.io/badge/Get_Nightly_on-Obtainium-3DDC84?logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.resonchat.resonchat.nightly%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fresonchat-org%2Fresonchat%22%2C%22author%22%3A%22resonchat-org%22%2C%22name%22%3A%22ResonChat%20Nightly%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22autoApkFilterByArch%5C%22%3Atrue%2C%5C%22filterReleaseTitlesByRegEx%5C%22%3A%5C%22%5E%28Nightly%20%7Cnightly-%29%5C%22%2C%5C%22sortMethodChoice%5C%22%3A%5C%22date%5C%22%7D%22%7D)
+[![Get nightly ResonChat on Obtainium](https://img.shields.io/badge/Get_Nightly_on-Obtainium-3DDC84?logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.resonchat.resonchat%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fresonchat-org%2Fresonchat%22%2C%22author%22%3A%22resonchat-org%22%2C%22name%22%3A%22ResonChat%20Nightly%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22autoApkFilterByArch%5C%22%3Atrue%2C%5C%22filterReleaseTitlesByRegEx%5C%22%3A%5C%22%5E%28Nightly%20%7Cnightly-%29%5C%22%2C%5C%22sortMethodChoice%5C%22%3A%5C%22date%5C%22%7D%22%7D)
 
 <details>
 <summary>链接内置的每夜版配置，以及手动添加方式</summary>
 
 ```json
-{"id":"org.resonchat.resonchat.nightly","url":"https://github.com/resonchat-org/resonchat","author":"resonchat-org","name":"ResonChat Nightly","additionalSettings":"{\"includePrereleases\":true,\"fallbackToOlderReleases\":true,\"autoApkFilterByArch\":true,\"filterReleaseTitlesByRegEx\":\"^(Nightly |nightly-)\",\"sortMethodChoice\":\"date\"}"}
+{"id":"org.resonchat.resonchat","url":"https://github.com/resonchat-org/resonchat","author":"resonchat-org","name":"ResonChat Nightly","additionalSettings":"{\"includePrereleases\":true,\"fallbackToOlderReleases\":true,\"autoApkFilterByArch\":true,\"filterReleaseTitlesByRegEx\":\"^(Nightly |nightly-)\",\"sortMethodChoice\":\"date\"}"}
 ```
 
-手动添加同一仓库为单独的 Obtainium 应用，将 **按发布标题正则表达式筛选**（Filter release titles by regular expression）设为 `^(Nightly |nightly-)`，并打开 **含预发布（Include pre-releases）** 与 **按架构自动选择（Auto-select by architecture）** 即可。
+手动方式是在已有的 Obtainium 条目中，将 **按发布标题正则表达式筛选**（Filter release titles by regular expression）设为 `^(Nightly |nightly-)`，并打开 **含预发布（Include pre-releases）** 与 **按架构自动选择（Auto-select by architecture）**。点击上方的稳定版按钮可将同一条目切回稳定版。
 
 </details>
 
