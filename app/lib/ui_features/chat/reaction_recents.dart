@@ -14,7 +14,7 @@ import 'package:resonchat/ui_features/chat/emoji_data.dart';
 const String _prefQuickReactionsKey = 'pref_quick_reactions';
 
 /// How many emoji the menu's front row holds.
-const int kQuickReactionSlots = 6;
+const int kQuickReactionSlots = 7;
 
 /// U+2764 is text-presentation by default: Linux draws it as a black glyph
 /// beside the coloured emoji. Prefs and promotions keep it off the row.

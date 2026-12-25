@@ -300,11 +300,6 @@ enum MessageAction {
   addStickerPack,
 }
 
-double _easeOutCirc(double t) {
-  final x = t.clamp(0.0, 1.0);
-  return math.sqrt(1 - (x - 1) * (x - 1));
-}
-
 /// One row in the menu.
 class _MenuItem {
   const _MenuItem({
@@ -432,10 +427,14 @@ class _AnchoredMessageMenu extends StatefulWidget {
 }
 
 class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _entrance = AnimationController(
     vsync: this,
     duration: menuRevealDuration,
+  );
+  late final AnimationController _scrim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 320),
   );
   final _focusNode = FocusNode(debugLabel: 'message-menu');
   bool _moreReactions = false;
@@ -461,15 +460,19 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     if (_entranceStarted) return;
     _entranceStarted = true;
     final desktop = AppLayout.of(context) == AppLayout.desktop;
-    final count = _actionEntries(context.l10n).length;
     final enter = desktop
-        ? const Duration(milliseconds: 150)
-        : Duration(milliseconds: 150 + 16 * count);
-    final exit = desktop
-        ? const Duration(milliseconds: 150)
-        : const Duration(milliseconds: 220);
+        ? desktopMenuShowDuration
+        : widget.actions.canReact
+        ? const Duration(milliseconds: 250)
+        : const Duration(milliseconds: 200);
+    final exit = desktop ? desktopMenuHideDuration : mobileMenuDismissDuration;
     _entrance.duration = motionDuration(context, enter);
     _entrance.reverseDuration = motionDuration(context, exit);
+    if (desktop || (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
+      _scrim.value = 1;
+    } else {
+      _scrim.forward();
+    }
     if (_entrance.duration == Duration.zero) {
       _entrance.value = 1;
     } else {
@@ -481,6 +484,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
   void dispose() {
     _focusNode.dispose();
     _entrance.dispose();
+    _scrim.dispose();
     super.dispose();
   }
 
@@ -490,10 +494,18 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     if (_closing) return;
     _closing = true;
     if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _scrim.value = 0;
       widget.onPick(result);
       return;
     }
-    _entrance.reverse().whenComplete(() => widget.onPick(result));
+    final scrimReverse = _scrim.reverse();
+    _entrance.reverse().whenComplete(() {
+      if (_scrim.isAnimating) {
+        scrimReverse.whenComplete(() => widget.onPick(result));
+      } else {
+        widget.onPick(result);
+      }
+    });
   }
 
   void _closePalette() {
@@ -761,14 +773,18 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     );
   }
 
-  Widget _reactionBar(BuildContext context, AppLocalizations l10n) {
+  Widget _reactionBar(
+    BuildContext context,
+    AppLocalizations l10n, {
+    double bubbleProgress = 1,
+  }) {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final metrics = AppMenuMetrics.of(context);
     final slot = metrics.reactionSlot;
     final circle = slot - 2;
     final pillHeight = metrics.reactionHeight;
-    final totalHeight = metrics.desktop ? pillHeight : pillHeight + 14;
+    final totalHeight = metrics.desktop ? pillHeight : pillHeight + 30;
     final fill = scheme.surfaceContainerHigh.withValues(
       alpha: dark ? 0.85 : 0.825,
     );
@@ -779,18 +795,18 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
               Radius.circular(size.height / 2),
             ),
           ))
-        : reactionGlassPath(size, pillHeight);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        boxShadow: [
-          BoxShadow(
-            color: dark
-                ? Colors.transparent
-                : Colors.black.withValues(alpha: 0x38 / 255),
-            blurRadius: 6,
-          ),
-        ],
-      ),
+        : reactionGlassPath(size, pillHeight, bubbleProgress: bubbleProgress);
+    final shadowColor = dark
+        ? Colors.transparent
+        : Colors.black.withValues(alpha: 0x38 / 255);
+    return CustomPaint(
+      painter: metrics.desktop
+          ? null
+          : GlassShapeShadowPainter(
+              pathBuilder: shape,
+              color: shadowColor,
+              blurRadius: 6,
+            ),
       child: ClipPath(
         clipper: GlassPathClipper(shape),
         child: BackdropFilter(
@@ -814,59 +830,70 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
                       padding: EdgeInsets.symmetric(
                         horizontal: metrics.reactionPadding,
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (final (index, emoji) in _quick.indexed) ...[
-                            if (index > 0) const SizedBox(width: 2),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.center,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final (index, emoji) in _quick.indexed) ...[
+                              if (index > 0) const SizedBox(width: 2),
+                              SizedBox(
+                                width: slot,
+                                height: pillHeight,
+                                child: Center(
+                                  child: SizedBox.square(
+                                    dimension: circle,
+                                    child: _emojiTap(emoji, fromMore: false),
+                                  ),
+                                ),
+                              ),
+                            ],
+                            if (_quick.isNotEmpty) const SizedBox(width: 2),
                             SizedBox(
                               width: slot,
                               height: pillHeight,
                               child: Center(
                                 child: SizedBox.square(
-                                  dimension: circle,
-                                  child: _emojiTap(emoji, fromMore: false),
-                                ),
-                              ),
-                            ),
-                          ],
-                          if (_quick.isNotEmpty) const SizedBox(width: 2),
-                          SizedBox(
-                            width: slot,
-                            height: pillHeight,
-                            child: Center(
-                              child: SizedBox.square(
-                                dimension: circle,
-                                child: Tooltip(
-                                  message: l10n.react,
-                                  child: Material(
-                                    color: Colors.transparent,
-                                    shape: const CircleBorder(),
-                                    clipBehavior: Clip.antiAlias,
-                                    child: InkWell(
-                                      customBorder: const CircleBorder(),
-                                      hoverColor: scheme.onSurface.withValues(
-                                        alpha: 0.10,
-                                      ),
-                                      splashColor: scheme.onSurface.withValues(
-                                        alpha: 0.12,
-                                      ),
-                                      onTap: () => setState(() {
-                                        _moreReactions = true;
-                                        _selected = -1;
-                                      }),
-                                      child: Icon(
-                                        Icons.keyboard_arrow_down,
-                                        size: metrics.desktop ? 20 : 24,
-                                        color: scheme.onSurfaceVariant,
+                                  dimension: metrics.desktop ? circle : 30,
+                                  child: Tooltip(
+                                    message: l10n.react,
+                                    child: Material(
+                                      color: metrics.desktop
+                                          ? Colors.transparent
+                                          : Color.lerp(
+                                              scheme.onSurfaceVariant,
+                                              scheme.surface,
+                                              0.7,
+                                            ),
+                                      shape: const CircleBorder(),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: InkWell(
+                                        customBorder: const CircleBorder(),
+                                        hoverColor: scheme.onSurface.withValues(
+                                          alpha: 0.10,
+                                        ),
+                                        splashColor: scheme.onSurface
+                                            .withValues(alpha: 0.12),
+                                        onTap: () => setState(() {
+                                          _moreReactions = true;
+                                          _selected = -1;
+                                        }),
+                                        child: Icon(
+                                          Icons.keyboard_arrow_down,
+                                          size: metrics.desktop ? 20 : 18,
+                                          color: metrics.desktop
+                                              ? scheme.onSurfaceVariant
+                                              : scheme.surface,
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -926,7 +953,6 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
 
   Widget _actionCard(BuildContext context) {
     final entries = _actionEntries(context.l10n);
-    final metrics = AppMenuMetrics.of(context);
     return SingleChildScrollView(
       primary: false,
       child: AppMenuList<MessageMenuResult>(
@@ -934,7 +960,6 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
         selectedIndex: _selected >= 0 && _selected < entries.length
             ? _selected
             : null,
-        reveal: metrics.desktop ? null : _entrance,
         onSelected: (result) => _pick(result),
       ),
     );
@@ -962,35 +987,67 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
       child: _actionCard(context),
     );
     if (!metrics.desktop) {
+      final card = actionCard;
       actionCard = AnimatedBuilder(
         animation: _entrance,
-        child: actionCard,
+        child: card,
         builder: (context, child) {
-          if (_entrance.status == AnimationStatus.reverse) return child!;
-          final curve = Curves.easeInOut.transform(_entrance.value);
+          if (_entrance.status == AnimationStatus.reverse ||
+              (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
+            return child!;
+          }
+          final t = _entrance.value.clamp(0.0, 1.0);
+          if (widget.actions.canReact) {
+            final progress = androidOvershoot(t, 0.5);
+            return Opacity(
+              opacity: progress.clamp(0.0, 1.0),
+              child: Transform.scale(
+                scale: 0.5 + 0.5 * progress,
+                alignment: Alignment.topRight,
+                child: child,
+              ),
+            );
+          }
+          final alphaT = (t * 200 / 150).clamp(0.0, 1.0);
+          final alpha = androidAccelerateDecelerate(alphaT);
+          final scale = 0.95 + 0.05 * androidOvershoot(t, 2.0);
           return Opacity(
-            opacity: curve,
+            opacity: alpha,
             child: Transform.scale(
-              scaleY: curve,
-              alignment: Alignment.topRight,
+              scale: scale,
+              alignment: Alignment.bottomRight,
               child: child,
             ),
           );
         },
       );
+      if (widget.actions.canReact) {
+        actionCard = Padding(
+          padding: const EdgeInsets.only(right: 20),
+          child: actionCard,
+        );
+      }
     }
-    Widget reactionBar = _reactionBar(context, l);
-    if (!metrics.desktop) {
+    var reactionBar = _reactionBar(context, l);
+    if (!metrics.desktop && widget.actions.canReact) {
       reactionBar = AnimatedBuilder(
         animation: _entrance,
-        child: reactionBar,
-        builder: (context, child) {
-          if (_entrance.status == AnimationStatus.reverse) return child!;
-          final scale = Curves.easeOutBack.transform(_entrance.value);
+        builder: (context, _) {
+          if (_entrance.status == AnimationStatus.reverse ||
+              (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
+            return _reactionBar(context, l);
+          }
+          final progress = androidOvershoot(_entrance.value, 0.5);
+          final clamped = progress.clamp(0.0, 1.0);
+          final visible = math.max(0.25, clamped);
+          final bubbles = ((visible - 0.25) / 0.75).clamp(0.0, 1.0);
           return Transform.scale(
-            scale: scale,
-            alignment: const Alignment(0.8, 0.5),
-            child: child,
+            scale: progress,
+            alignment: const Alignment(0.75, 0),
+            child: ClipRect(
+              clipper: _RightFractionClipper(visible),
+              child: _reactionBar(context, l, bubbleProgress: bubbles),
+            ),
           );
         },
       );
@@ -1024,41 +1081,24 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
       alignment: Alignment.topLeft,
       child: content,
     );
-    final screen = MediaQuery.sizeOf(context);
-    final sideRight = widget.anchor.center.dx > screen.width / 2;
-    final sideBottom = widget.anchor.center.dy > screen.height / 2;
     return AnimatedBuilder(
       animation: _entrance,
       child: animated,
       builder: (context, child) {
+        if (metrics.desktop ||
+            _entrance.status != AnimationStatus.reverse ||
+            (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
+          return child!;
+        }
         final t = _entrance.value.clamp(0.0, 1.0);
-        if (metrics.desktop) {
-          if (_entrance.status == AnimationStatus.reverse) {
-            return Opacity(opacity: t, child: child);
-          }
-          final alpha = _easeOutCirc((t / 0.3).clamp(0.0, 1.0));
-          final widthProgress = _easeOutCirc((t / 0.6).clamp(0.0, 1.0));
-          final heightProgress = _easeOutCirc((t / 0.9).clamp(0.0, 1.0));
-          return Opacity(
-            opacity: alpha,
-            child: Transform.scale(
-              scaleX: 0.5 + 0.5 * widthProgress,
-              scaleY: 0.3 + 0.7 * heightProgress,
-              alignment: Alignment(sideRight ? 1 : -1, sideBottom ? 1 : -1),
-              child: child,
-            ),
-          );
-        }
-        if (_entrance.status == AnimationStatus.reverse) {
-          return Opacity(
-            opacity: t,
-            child: Transform.translate(
-              offset: Offset(0, -5 * (1 - t)),
-              child: child,
-            ),
-          );
-        }
-        return child!;
+        final curved = androidAccelerateDecelerate(1 - t);
+        return Opacity(
+          opacity: 1 - curved,
+          child: Transform.translate(
+            offset: Offset(0, -5 * curved),
+            child: child,
+          ),
+        );
       },
     );
   }
@@ -1123,7 +1163,10 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
           if (!desktop)
             Positioned.fill(
               child: IgnorePointer(
-                child: ColoredBox(color: scheme.scrim.withValues(alpha: 0.32)),
+                child: FadeTransition(
+                  opacity: _scrim,
+                  child: ColoredBox(color: scheme.scrim.withValues(alpha: 0.2)),
+                ),
               ),
             ),
           _MenuBarrier(onDismiss: () => _pick(null)),
@@ -1137,12 +1180,34 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
             width: panelWidth,
             gap: desktop ? 9 : 8,
             sideGap: 13,
+            revealBuilder: desktop
+                ? (context, placement, child) => PanelMenuReveal(
+                    animation: _entrance,
+                    desktop: true,
+                    alignment: placement,
+                    child: child,
+                  )
+                : null,
             child: _menuSurface(context, actionWidth),
           ),
         ],
       ),
     );
   }
+}
+
+class _RightFractionClipper extends CustomClipper<Rect> {
+  const _RightFractionClipper(this.fraction);
+
+  final double fraction;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(size.width * (1 - fraction), 0, size.width, size.height);
+
+  @override
+  bool shouldReclip(_RightFractionClipper oldClipper) =>
+      oldClipper.fraction != fraction;
 }
 
 /// Full-screen dismiss target behind the menu: any press outside closes it.

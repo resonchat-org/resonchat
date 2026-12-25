@@ -7,7 +7,7 @@
 /// used: without U+FE0F, Linux draws it as a black glyph beside the coloured
 /// ones, so the heart slot is 💗 (U+1F497). The full reaction set still follows
 /// Gajim (`isReactionEmoji`): flags and multi-code-point sequences are allowed.
-const kQuickReactions = <String>['👍', '💗', '😂', '😮', '😢', '🙏'];
+const kQuickReactions = <String>['👍', '💗', '😂', '😮', '😢', '🔥', '🙏'];
 
 /// One emoji and the people who chose it, as the UI needs it.
 class ReactionGroup {

@@ -8,6 +8,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/ui_core/theme/theme.dart';
 
+typedef AnchoredPanelRevealBuilder = Widget Function(
+  BuildContext context,
+  Alignment alignment,
+  Widget child,
+);
+
 /// Places scrollable content next to a trigger in overlay coordinates.
 class AnchoredPanel extends StatelessWidget {
   const AnchoredPanel({
@@ -22,6 +28,7 @@ class AnchoredPanel extends StatelessWidget {
     this.gap = 12,
     this.sideGap,
     this.alignSideStart = false,
+    this.revealBuilder,
   });
 
   final Rect anchor;
@@ -43,6 +50,9 @@ class AnchoredPanel extends StatelessWidget {
 
   /// Align a side-anchored panel with the top of the anchor.
   final bool alignSideStart;
+
+  /// Overrides the default fade-scale reveal with the placement alignment.
+  final AnchoredPanelRevealBuilder? revealBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -118,12 +128,12 @@ class AnchoredPanel extends StatelessWidget {
                   ),
                 )
               : SizedBox(width: width, child: child);
+          final revealed =
+              revealBuilder?.call(context, alignment, panel) ??
+              FadeScaleTransition(animation: animation, child: panel);
           return Padding(
             padding: padding,
-            child: Align(
-              alignment: alignment,
-              child: FadeScaleTransition(animation: animation, child: panel),
-            ),
+            child: Align(alignment: alignment, child: revealed),
           );
         },
       ),

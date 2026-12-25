@@ -70,7 +70,11 @@ GlassRimPainter nagramMenuRim(
 }
 
 /// Nagram reaction bar silhouette with its two bubbles under the right side.
-Path reactionGlassPath(Size size, double pillHeight) {
+Path reactionGlassPath(
+  Size size,
+  double pillHeight, {
+  double bubbleProgress = 1,
+}) {
   final width = size.width;
   final pill = Path()
     ..addRRect(
@@ -79,19 +83,27 @@ Path reactionGlassPath(Size size, double pillHeight) {
         Radius.circular(pillHeight / 2),
       ),
     );
-  final big = Path()
-    ..addOval(
-      Rect.fromCircle(center: Offset(width - 36, pillHeight), radius: 8),
-    );
-  final small = Path()
-    ..addOval(
-      Rect.fromCircle(center: Offset(width - 28, pillHeight + 10), radius: 4),
-    );
-  return Path.combine(
-    PathOperation.union,
-    Path.combine(PathOperation.union, pill, big),
-    small,
-  );
+  var result = pill;
+  final progress = bubbleProgress.clamp(0.0, 1.0);
+  if (progress > 0) {
+    final big = Path()
+      ..addOval(
+        Rect.fromCircle(
+          center: Offset(width - 36, pillHeight),
+          radius: 8 * progress,
+        ),
+      );
+    final small = Path()
+      ..addOval(
+        Rect.fromCircle(
+          center: Offset(width - 28, pillHeight + 15),
+          radius: 4 * progress,
+        ),
+      );
+    result = Path.combine(PathOperation.union, result, big);
+    result = Path.combine(PathOperation.union, result, small);
+  }
+  return result;
 }
 
 /// Clips a child to an arbitrary glass silhouette path.
@@ -105,4 +117,38 @@ class GlassPathClipper extends CustomClipper<Path> {
   @override
   bool shouldReclip(GlassPathClipper oldClipper) =>
       oldClipper.builder != builder;
+}
+
+/// Animates a soft shadow around an arbitrary glass silhouette.
+class GlassShapeShadowPainter extends CustomPainter {
+  const GlassShapeShadowPainter({
+    required this.pathBuilder,
+    required this.color,
+    this.blurRadius = 6,
+  });
+
+  final Path Function(Size size) pathBuilder;
+  final Color color;
+  final double blurRadius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty || color.a == 0) return;
+    final path = pathBuilder(size);
+    final bounds = path.getBounds();
+    final sigma = blurRadius * 0.57735 + 0.5;
+    final paint = Paint()
+      ..color = color
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, sigma);
+    canvas.saveLayer(bounds.inflate(blurRadius * 2 + 2), Paint());
+    canvas.drawPath(path, paint);
+    canvas.drawPath(path, Paint()..blendMode = BlendMode.clear);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(GlassShapeShadowPainter oldDelegate) =>
+      oldDelegate.pathBuilder != pathBuilder ||
+      oldDelegate.color != color ||
+      oldDelegate.blurRadius != blurRadius;
 }

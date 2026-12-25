@@ -164,13 +164,28 @@ instant.
   `InstantPageTransitionsBuilder` and the desktop check in `AppPageRoute`.
   Mobile pushes keep the shared-axis route transition. Tabs use a plain
   `IndexedStack`.
-- **Context menus and anchored panels:** follow the reference apps. Desktop
-  uses Telegram Desktop's panel animation (width and height expand separately
-  with `easeOutCirc`, opacity fades in and closing fades out); mobile uses
-  Nagram's top-right `scaleY` expansion with opacity, staggered rows and a
-  spring reaction bar. `PanelMenuReveal` and `AnchoredPanel` own this instead
-  of a generic fade-scale. Outside press, Escape/back and item taps animate
-  closed before removing the overlay.
+- **Context menus and anchored panels:** match the reference animations
+  exactly. `PanelMenuReveal` and `AnchoredPanel` own this instead of a generic
+  fade-scale. Outside press, Escape/back and item taps animate closed before
+  removing the overlay.
+  - **Desktop (Telegram Desktop `PanelAnimation`):** show `200 ms`; clip the
+    final-sized content from the placement corner (never squash text with a
+    transform) with width `0.5→1` over `0.6`, height `0.3→1` over `0.9`,
+    opacity over `0.3`, all `easeOutCirc`; draw a `20%` fade mask into the
+    menu background and the `blur 5, offset (0, 1), 25%` box shadow around
+    the animated frame. Hide fades out over `150 ms`.
+  - **Mobile (Nagram):** long-press message menus with reactions open over
+    `250 ms` with Android `OvershootInterpolator(0.5)`: the action card scales
+    `0.5→1` from its top-right corner with alpha, while the reaction pill
+    scales around `87.5%` width with a right-anchored reveal and expanding
+    bubbles. Menus without reactions follow Nagram's context popup: alpha
+    over `150 ms` with `AccelerateDecelerateInterpolator`, scale `0.95→1`
+    over `200 ms` with `OvershootInterpolator(2.0)` from bottom-right. Dismiss
+    is `220 ms` `translateY -5` plus fade with
+    `AccelerateDecelerateInterpolator`. Generic anchored menus use Nagram's
+    top-right `scaleY` + cascade over `150 ms + 16 ms` per visible row and
+    dismiss over `150 ms`. Use the exact Android cosine/decelerate/overshoot
+    curves, not Flutter's approximate Material curves.
 - **Expansion and movement:** `MotionCollapse` and `AnimatedSize` animate
   disclosure height; drawers slide from their edge; the floating navigation
   dock keeps its `Md3Motion` spring; call minimize/restore keeps its
