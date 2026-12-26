@@ -1,21 +1,24 @@
 # Copyright (C) 2026 ResonChat contributors.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Build the Windows x86_64 Inno Setup installer from the Flutter release tree.
+# Build the Windows x86_64 installer and self-extracting EXE from one Flutter release tree.
 #
 # Usage (from repo root, on Windows):
-#   .\scripts\build_windows.ps1              # flutter build + setup.exe
+#   .\scripts\build_windows.ps1              # flutter build + setup.exe + portable.exe
 #   .\scripts\build_windows.ps1 -SkipBuild   # pack an existing Release tree
+#   .\scripts\build_windows.ps1 -PortableOnly # skip Inno Setup
 #
-# Requires: Visual Studio C++ desktop toolchain, Inno Setup 6 (ISCC.exe).
+# Requires: Visual Studio C++ desktop toolchain, NSIS 3, Inno Setup 6 (unless -PortableOnly).
 #
 # Output:
 #   app/build/windows/installer/resonchat-<version>-x86_64-setup.exe
+#   app/build/windows/installer/resonchat-<version>-x86_64-portable.exe
 
 [CmdletBinding()]
 param(
   [switch]$SkipBuild,
-  [string]$Version = ""
+  [string]$Version = "",
+  [switch]$PortableOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -35,6 +38,15 @@ function Get-AppVersion {
   $v = ($line -replace '^version:\s*', '' -replace '\+.*$', '').Trim()
   if (-not $v) { throw "empty version in pubspec.yaml" }
   return $v
+}
+
+function Find-PackagingTool {
+  param([string]$Folder, [string]$Executable)
+  foreach ($Root in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+    $Path = Join-Path $Root "$Folder\$Executable"
+    if (Test-Path -LiteralPath $Path -PathType Leaf) { return $Path }
+  }
+  return (Get-Command $Executable -CommandType Application -ErrorAction Stop).Source
 }
 
 $Ver = Get-AppVersion -Fallback $Version
@@ -66,21 +78,21 @@ if (-not $SkipBuild) {
 if (-not (Test-Path (Join-Path $ReleaseDir "resonchat.exe"))) {
   throw "missing $ReleaseDir\resonchat.exe — run without -SkipBuild first"
 }
+New-Item -ItemType Directory -Force -Path $InstallerDir | Out-Null
+$PortableExe = Join-Path $InstallerDir "resonchat-$Ver-x86_64-portable.exe"
+$Nsi = Join-Path $App "windows\packaging\portable.nsi"
+$MakeNsis = Find-PackagingTool "NSIS" "makensis.exe"
+
+Write-Host "==> NSIS → $PortableExe"
+& $MakeNsis /INPUTCHARSET UTF8 "/DRELEASE_DIR=$ReleaseDir" "/DOUTPUT_EXE=$PortableExe" $Nsi
+if ($LASTEXITCODE -ne 0) { throw "NSIS failed with exit $LASTEXITCODE" }
+if (-not (Test-Path $PortableExe)) { throw "portable package not produced: $PortableExe" }
+if ($PortableOnly) { return }
+
 if (-not (Test-Path $Iss)) { throw "missing Inno script: $Iss" }
 
-$iscc = @(
-  "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-  "${env:ProgramFiles}\Inno Setup 6\ISCC.exe",
-  "ISCC.exe"
-) | Where-Object {
-  $_ -eq "ISCC.exe" -or (Test-Path $_)
-} | Select-Object -First 1
+$iscc = Find-PackagingTool "Inno Setup 6" "ISCC.exe"
 
-if (-not $iscc) {
-  throw "Inno Setup 6 (ISCC.exe) not found — install with: choco install innosetup"
-}
-
-New-Item -ItemType Directory -Force -Path $InstallerDir | Out-Null
 Write-Host "==> Inno Setup → $SetupExe"
 & $iscc $Iss "/DMyAppVersion=$Ver"
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit $LASTEXITCODE" }
@@ -88,3 +100,4 @@ if (-not (Test-Path $SetupExe)) { throw "installer not produced: $SetupExe" }
 
 Write-Host "done."
 Write-Host "  setup: $SetupExe"
+Write-Host "  portable: $PortableExe"

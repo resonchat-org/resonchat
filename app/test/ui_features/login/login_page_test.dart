@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/login/auth_layout.dart';
@@ -139,10 +140,12 @@ void main() {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1280, 800);
       addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       late DesktopWindowsState windows;
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
+            theme: AppThemeTokens.light(),
             locale: const Locale('en'),
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
@@ -190,7 +193,21 @@ void main() {
             .surfaceBright,
       );
 
-      await tester.ensureVisible(find.text('Create account'));
+      final scroll = find
+          .descendant(
+            of: find.byType(SingleChildScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      expect(tester.state<ScrollableState>(scroll).position.maxScrollExtent, 0);
+      final mark = tester.getSize(find.byType(AuthBrandMark));
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(AuthBrandMark)), mark);
+      final restore = find.byKey(const ValueKey('restore-from-backup'));
+      await tester.ensureVisible(restore);
+      await tester.pumpAndSettle();
+      expect(restore.hitTestable(), findsOneWidget);
       await tester.tap(find.text('Create account'));
       await tester.pumpAndSettle();
       expect(find.byType(RegisterPage), findsOneWidget);

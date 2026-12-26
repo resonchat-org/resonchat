@@ -400,7 +400,10 @@ Future<bool> editScheduledMessage(
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(Icons.schedule),
                         title: Text(l.scheduleTime),
-                        subtitle: Text(_date(context, at)),
+                        subtitle: SettingSubtitle(
+                          l.scheduleTimeSummary,
+                          value: _date(context, at),
+                        ),
                         onTap: busy ? null : pick,
                       ),
                       OptionField<ScheduleRepeat>(
@@ -410,12 +413,12 @@ Future<bool> editScheduledMessage(
                         label: (option) => _repeatLabel(l, option),
                         decoration: InputDecoration(
                           helperText: switch (repeat) {
-                            ScheduleRepeat.once => null,
+                            ScheduleRepeat.once => l.scheduleOnceSummary,
                             ScheduleRepeat.monthly =>
                               '${l.scheduleMonthlyHint} ${l.scheduleIndependent}',
                             _ => l.scheduleIndependent,
                           },
-                          helperMaxLines: 3,
+                          helperMaxLines: 6,
                         ),
                         onChanged: busy
                             ? null

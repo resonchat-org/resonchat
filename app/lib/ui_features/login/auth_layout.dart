@@ -10,22 +10,19 @@ import 'package:resonchat/ui_features/resonchat_logo.dart';
 
 /// Circular brand mark used on welcome and account forms.
 class AuthBrandMark extends StatelessWidget {
-  const AuthBrandMark({super.key, this.size = 128, this.logoSize = 84});
-
-  final double size;
-  final double logoSize;
+  const AuthBrandMark({super.key});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: size,
-      height: size,
+      width: 104,
+      height: 104,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.primaryContainer,
         shape: BoxShape.circle,
       ),
-      child: ResonChatLogo(size: logoSize),
+      child: const ResonChatLogo(size: 68),
     );
   }
 }
@@ -44,8 +41,11 @@ class AuthPageScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final inWindow = DesktopWindows.containsTask(context);
     final form = SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
+      padding: inWindow
+          ? const EdgeInsets.symmetric(horizontal: 20, vertical: 12)
+          : const EdgeInsets.all(20),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460),
         child: child,
@@ -53,9 +53,7 @@ class AuthPageScaffold extends StatelessWidget {
     );
     final canPop = ModalRoute.of(context)?.canPop ?? false;
     final scheme = Theme.of(context).colorScheme;
-    final background = DesktopWindows.containsTask(context)
-        ? scheme.surfaceBright
-        : scheme.surface;
+    final background = inWindow ? scheme.surfaceBright : scheme.surface;
     return Scaffold(
       backgroundColor: background,
       appBar: title == null && !canPop

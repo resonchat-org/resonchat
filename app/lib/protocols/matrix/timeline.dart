@@ -23,13 +23,15 @@ bool isVerificationEvent(mx.Event event) =>
     event.content['msgtype'] == 'm.key.verification.request' ||
     event.type.startsWith('m.key.verification.');
 
-bool _visible(mx.Event event) =>
+bool _isMessage(mx.Event event) =>
     (MatrixPoll.parse(event) != null ||
         event.type == mx.EventTypes.Message ||
         event.type == mx.EventTypes.Encrypted ||
         event.type == mx.EventTypes.Sticker) &&
-    !isVerificationEvent(event) &&
-    event.relationshipType != mx.RelationshipTypes.edit;
+    !isVerificationEvent(event);
+
+bool _visible(mx.Event event) =>
+    _isMessage(event) && event.relationshipType != mx.RelationshipTypes.edit;
 
 String? matrixThreadRoot(mx.Event event) =>
     event.relationshipType == 'm.thread' ? event.relationshipEventId : null;
@@ -72,14 +74,26 @@ String matrixBody(mx.Event event, [mx.Event? display]) =>
   );
 }
 
+/// Inbox and search refresh across rooms. The SDK's unsafe fallback starts a
+/// profile request on every cache miss, even for chats that aren't open.
+String matrixSenderName(mx.Event event) {
+  final room = event.room;
+  final state = room.getState(mx.EventTypes.RoomMember, event.senderId);
+  final user = state?.asUser(room) ?? mx.User(event.senderId, room: room);
+  return user.calcDisplayname();
+}
+
 MessagePreview matrixMessagePreview(mx.Event event) {
   final media = _matrixMedia(event);
   final isAttachment = media.kind != null;
+  final message = _isMessage(event);
+  final own = message && event.senderId == event.room.client.userID;
   return messagePreview(
     body: isAttachment ? event.body : matrixBody(event),
-    own:
-        (isAttachment || event.type == mx.EventTypes.Message) &&
-        event.senderId == event.room.client.userID,
+    own: own,
+    senderName: message && !own && !event.room.isDirectChat
+        ? matrixSenderName(event)
+        : '',
     retracted: event.redacted,
     decryptionFailed: matrixMessageSecurity(event).decryptionFailed,
     attachment: media.kind,

@@ -42,25 +42,23 @@ Future<StoredAccount?> _chooseImportAccount(
     context: context,
     builder: (ctx) => AdaptiveDialog(
       title: Text(l.migrationImportTitle),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              backup == null
-                  ? l.migrationKeys
-                  : backup.replacesIdentity
-                  ? l.migrationReplace
-                  : l.migrationMerge,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            backup == null
+                ? l.migrationKeys
+                : backup.replacesIdentity
+                ? l.migrationReplace
+                : l.migrationMerge,
+          ),
+          for (final account in accounts)
+            ListTile(
+              title: Text(account.userId),
+              subtitle: Text(account.protocol.name),
+              onTap: () => Navigator.pop(ctx, account),
             ),
-            for (final account in accounts)
-              ListTile(
-                title: Text(account.userId),
-                subtitle: Text(account.protocol.name),
-                onTap: () => Navigator.pop(ctx, account),
-              ),
-          ],
-        ),
+        ],
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l.cancel)),

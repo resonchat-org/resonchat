@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:flutter/widgets.dart';
+import 'package:intl/intl.dart';
 
 import 'package:resonchat/l10n/generated/app_localizations.dart';
 
@@ -9,4 +10,11 @@ export 'package:resonchat/l10n/generated/app_localizations.dart';
 
 extension AppLocalizationsX on BuildContext {
   AppLocalizations get l10n => AppLocalizations.of(this);
+}
+
+extension ChatDateFormatting on AppLocalizations {
+  String chatDate(DateTime date) => DateFormat.yMMMMd(localeName).format(date);
+
+  String chatListDate(DateTime date) =>
+      DateFormat.MMMd(localeName).format(date);
 }

@@ -23,7 +23,7 @@ MessageActions actions() => MessageActions.for_(
   pinned: false,
 );
 
-Widget app() => MaterialApp(
+Widget app({bool incoming = false}) => MaterialApp(
   debugShowCheckedModeBanner: false,
   theme: AppThemeTokens.light(),
   localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -33,13 +33,15 @@ Widget app() => MaterialApp(
     builder: (context) => Scaffold(
       body: SafeArea(
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.end,
+          mainAxisAlignment: incoming
+              ? MainAxisAlignment.start
+              : MainAxisAlignment.end,
           children: [
             MessageBubble(
               text: 'Right-click this message',
               time: DateTime(2026, 10, 24, 9, 40),
-              side: BubbleSide.outgoing,
-              mine: true,
+              side: incoming ? BubbleSide.incoming : BubbleSide.outgoing,
+              mine: !incoming,
               onMenu: (anchor, {pointer}) => showMessageMenu(
                 context,
                 actions: actions(),
@@ -56,6 +58,38 @@ Widget app() => MaterialApp(
 );
 
 void main() {
+  testWidgets(
+    'desktop long press on an incoming message points up to the press',
+    (tester) async {
+      tester.view.physicalSize = const Size(1000, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(app(incoming: true));
+      final press =
+          tester.getRect(find.text('Right-click this message')).centerLeft +
+          const Offset(24, 0);
+      await tester.longPressAt(press);
+      await tester.pumpAndSettle();
+      final shape = find
+          .ancestor(
+            of: find.byIcon(Icons.keyboard_arrow_down),
+            matching: find.byType(ClipPath),
+          )
+          .first;
+      final bar = tester.getRect(shape);
+      expect(bar.top, closeTo(press.dy + 5, .01));
+      final path = tester.widget<ClipPath>(shape).clipper!.getClip(bar.size);
+      expect(path.contains(Offset(press.dx - bar.left, 4)), isTrue);
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('message-actions'))).dy,
+        greaterThan(bar.bottom),
+      );
+      dismissActiveMessageMenu();
+      await tester.pumpAndSettle();
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
   testWidgets(
     'tapping the top of a low message keeps the reaction tail on its row',
     (tester) async {
@@ -79,11 +113,17 @@ void main() {
             )
             .first;
         final rect = tester.getRect(bar);
-        expect(rect.right, closeTo(tap.dx - 20, 0.01));
-        expect(card.top, closeTo(tap.dy, 0.01));
-        expect(rect.bottom - 4, inInclusiveRange(text.top, text.bottom));
-        expect(card.bottom, lessThanOrEqualTo(892));
-        expect(card.right, lessThan(rect.right));
+        expect(rect.right, closeTo(tap.dx + 22, 0.01));
+        expect(card.bottom, lessThan(rect.top));
+        expect(rect.bottom, closeTo(tap.dy - 5, .01));
+        expect(
+          tester
+              .widget<ClipPath>(bar)
+              .clipper!
+              .getClip(rect.size)
+              .contains(Offset(tap.dx - rect.left, rect.height - 4)),
+          isTrue,
+        );
         firstCard ??= card;
         expect(firstCard.left - card.left, closeTo(offset, 0.01));
         if (offset == 0) {

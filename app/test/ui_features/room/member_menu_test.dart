@@ -103,6 +103,7 @@ void main() {
         expect(result, OccupantAction.revokeVoice);
         role = 'participant';
         await open();
+        expect(find.text(l.roomModeration), findsNothing);
         expect(find.text(l.revokeSpeakingPermission), findsNothing);
         expect(find.text(l.banFromRoom), findsOneWidget);
         await tester.tapAt(const Offset(2, 2));

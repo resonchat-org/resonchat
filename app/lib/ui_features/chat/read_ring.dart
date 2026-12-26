@@ -25,7 +25,7 @@ class ReadRing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tg = context.appColors;
+    final colors = context.appColors;
     final clamped = fraction.clamp(0.0, 1.0);
     final ring = SizedBox(
       width: _ringSize,
@@ -33,8 +33,7 @@ class ReadRing extends StatelessWidget {
       child: CustomPaint(
         painter: _ReadRingPainter(
           fraction: clamped,
-          ringColor: clamped > 0 ? tg.online : tg.textSecondary,
-          fillColor: tg.online,
+          color: clamped > 0 ? colors.online : const Color(0xFF929AA2),
         ),
       ),
     );
@@ -56,15 +55,10 @@ void _drawCheck(Canvas canvas, Offset center, double radius, Paint stroke) {
 }
 
 class _ReadRingPainter extends CustomPainter {
-  _ReadRingPainter({
-    required this.fraction,
-    required this.ringColor,
-    required this.fillColor,
-  });
+  _ReadRingPainter({required this.fraction, required this.color});
 
   final double fraction;
-  final Color ringColor;
-  final Color fillColor;
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -75,7 +69,7 @@ class _ReadRingPainter extends CustomPainter {
       ..strokeWidth = _stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
-      ..color = ringColor;
+      ..color = color;
     canvas.drawCircle(center, radius, stroke);
     if (fraction >= 1) {
       _drawCheck(canvas, center, radius, stroke);
@@ -87,13 +81,11 @@ class _ReadRingPainter extends CustomPainter {
       -math.pi / 2,
       math.pi * 2 * fraction,
       true,
-      Paint()..color = fillColor,
+      Paint()..color = color,
     );
   }
 
   @override
   bool shouldRepaint(_ReadRingPainter old) =>
-      old.fraction != fraction ||
-      old.ringColor != ringColor ||
-      old.fillColor != fillColor;
+      old.fraction != fraction || old.color != color;
 }

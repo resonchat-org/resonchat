@@ -35,75 +35,74 @@ Future<MigrationOptions?> migrationDialog(
             : password.isNotEmpty;
         return AdaptiveDialog(
           title: Text(exporting ? l.migrationExport : l.migrationImport),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (exporting) ...[
-                  Text(l.migrationScope),
-                  for (final account in accounts)
-                    CheckboxListTile(
-                      key: ValueKey(account.id),
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(account.userId),
-                      subtitle: Text(
-                        [
-                          account.protocol.name,
-                          if (!account.enabled) l.accountDisabled,
-                        ].join(' · '),
-                      ),
-                      value: selected.contains(account.id),
-                      onChanged: (checked) => update(() {
-                        if (checked == true) {
-                          selected.add(account.id);
-                        } else {
-                          selected.remove(account.id);
-                        }
-                      }),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (exporting) ...[
+                Text(l.migrationScope),
+                for (final account in accounts)
+                  CheckboxListTile(
+                    key: ValueKey(account.id),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(account.userId),
+                    subtitle: Text(
+                      [
+                        account.protocol.name,
+                        if (!account.enabled) l.accountDisabled,
+                      ].join(' · '),
                     ),
-                ],
+                    value: selected.contains(account.id),
+                    onChanged: (checked) => update(() {
+                      if (checked == true) {
+                        selected.add(account.id);
+                      } else {
+                        selected.remove(account.id);
+                      }
+                    }),
+                  ),
+              ],
+              TextField(
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
+                  labelText: exporting
+                      ? l.migrationNewPassword
+                      : l.migrationPassword,
+                ),
+                onChanged: (v) => update(() => password = v),
+              ),
+              if (exporting) ...[
                 TextField(
                   obscureText: true,
                   autocorrect: false,
                   enableSuggestions: false,
                   decoration: InputDecoration(
-                    labelText: exporting
-                        ? l.migrationNewPassword
-                        : l.migrationPassword,
+                    labelText: l.confirmPassword,
+                    errorText:
+                        confirmation.isNotEmpty && password != confirmation
+                        ? l.passwordMismatch
+                        : null,
                   ),
-                  onChanged: (v) => update(() => password = v),
+                  onChanged: (v) => update(() => confirmation = v),
                 ),
-                if (exporting) ...[
-                  TextField(
-                    obscureText: true,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    decoration: InputDecoration(
-                      labelText: l.confirmPassword,
-                      errorText:
-                          confirmation.isNotEmpty && password != confirmation
-                          ? l.passwordMismatch
-                          : null,
-                    ),
-                    onChanged: (v) => update(() => confirmation = v),
-                  ),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(l.migrationIdentity),
-                    subtitle: identity ? Text(l.migrationIdentityNote) : null,
-                    value: identity,
-                    onChanged: (v) => update(() => identity = v == true),
-                  ),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(l.migrationAttachments),
-                    value: attachments,
-                    onChanged: (v) => update(() => attachments = v == true),
-                  ),
-                ],
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l.migrationIdentity),
+                  subtitle: Text(l.migrationIdentityNote),
+                  value: identity,
+                  onChanged: (v) => update(() => identity = v == true),
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l.migrationAttachments),
+                  subtitle: Text(l.migrationAttachmentsSummary),
+                  value: attachments,
+                  onChanged: (v) => update(() => attachments = v == true),
+                ),
               ],
-            ),
+            ],
           ),
           actions: [
             TextButton(

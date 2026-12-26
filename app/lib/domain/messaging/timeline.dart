@@ -85,8 +85,18 @@ class ChatMessage {
     body: body,
   );
 
+  bool get hasAttachment =>
+      localPath.isNotEmpty ||
+      (mediaUrl.isNotEmpty &&
+          !isPlainMediaLink(
+            mediaName: mediaName,
+            mediaUrl: mediaUrl,
+            mediaMime: mediaMime,
+            inferredMime: attachmentMime,
+          ));
+
   String get attachmentMime =>
-      attachmentMimeType(mediaMime, mediaName, fallback: localPath);
+      attachmentMimeType(mediaMime, attachmentName, fallback: localPath);
 
   String get anchor => eventId.isEmpty ? '__row_$id' : eventId;
   bool addresses(String target) =>

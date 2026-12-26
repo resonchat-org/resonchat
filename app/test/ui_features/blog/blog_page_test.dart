@@ -214,33 +214,6 @@ void main() {
     expect(blog.published, contains(('p1', '♥')));
   });
 
-  testWidgets('blogs explains that only XMPP accounts have blogs', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(500, 760);
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [accountHubProvider.overrideWithValue(_FakeHub([]))],
-        child: MaterialApp(
-          locale: const Locale('en'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: const BlogsPage(),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Blogs are available for XMPP accounts.'), findsOneWidget);
-    final compose = tester.widget<IconButton>(
-      find.widgetWithIcon(IconButton, Icons.edit_square),
-    );
-    expect(compose.onPressed, isNull);
-  });
-
   testWidgets('blogs fit a narrow phone at 130% text without overflow', (
     tester,
   ) async {

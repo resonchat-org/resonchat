@@ -339,7 +339,7 @@ class MediaPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context);
-    final side = math.min(400.0, (availableWidth ?? screen.width) * .84);
+    final side = math.min(400.0, availableWidth ?? screen.width * .84);
     final height = math.min(side, screen.height * .56);
     final bounds = BoxConstraints(
       minWidth: math.min(side, 112),
@@ -435,7 +435,10 @@ class _PreviewSurfaceState extends State<_PreviewSurface> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l = context.l10n;
-    final scrim = colors.scrim.withValues(alpha: .62);
+    final tooltip = TooltipTheme.of(context);
+    final decoration = tooltip.decoration;
+    final foreground = tooltip.textStyle?.color ?? colors.onInverseSurface;
+    final background = decoration is BoxDecoration ? decoration.color : null;
     return Semantics(
       button: true,
       label:
@@ -460,7 +463,7 @@ class _PreviewSurfaceState extends State<_PreviewSurface> {
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: scrim,
+                      color: colors.scrim.withValues(alpha: .62),
                     ),
                     child: const SizedBox.square(
                       dimension: kMinInteractiveDimension,
@@ -489,7 +492,7 @@ class _PreviewSurfaceState extends State<_PreviewSurface> {
                           child: child,
                         ),
                   child: ColoredBox(
-                    color: scrim,
+                    color: background ?? colors.inverseSurface,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
@@ -500,7 +503,7 @@ class _PreviewSurfaceState extends State<_PreviewSurface> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelMedium?.copyWith(
-                          color: Colors.white,
+                          color: foreground,
                         ),
                       ),
                     ),
@@ -556,51 +559,50 @@ class _FileRow extends StatelessWidget {
         onTap: onTap,
         customBorder: shape,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 240),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (busy)
-                  const SizedBox(
-                    width: 28,
-                    height: 28,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                else
-                  Icon(icon, color: tg.textSecondary),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+          constraints: const BoxConstraints(
+            maxWidth: 240,
+            minHeight: kMinInteractiveDimension,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (busy)
+                const SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                Icon(icon, color: tg.textSecondary),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyLarge
+                          ?.copyWith(color: tg.textPrimary),
+                    ),
+                    if (error != null)
                       Text(
-                        name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodyLarge
-                            ?.copyWith(color: tg.textPrimary),
-                      ),
-                      if (error != null)
-                        Text(
-                          error!,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                        )
-                      else if (subtitle != null)
-                        Text(
-                          subtitle!,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: tg.textSecondary),
+                        error!,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.error,
                         ),
-                    ],
-                  ),
+                      )
+                    else if (subtitle != null)
+                      Text(
+                        subtitle!,
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: tg.textSecondary),
+                      ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

@@ -38,6 +38,9 @@ void main() {
         find.byType(CheckboxListTile),
       );
       expect(tiles.map((tile) => tile.value), [true, true, true, false, false]);
+      final l = context.l10n;
+      expect(find.text(l.migrationIdentityNote), findsOneWidget);
+      expect(find.text(l.migrationAttachmentsSummary), findsOneWidget);
       final submit = find.byType(FilledButton);
       for (final i in [0, 1]) {
         final field = find.byType(TextField).at(i);
@@ -56,6 +59,8 @@ void main() {
           expect(tester.widget<FilledButton>(submit).onPressed, isNull);
         }
       }
+      await tester.ensureVisible(submit);
+      await tester.pumpAndSettle();
       await tester.tap(submit);
       await tester.pumpAndSettle();
       final options = (await result)!;

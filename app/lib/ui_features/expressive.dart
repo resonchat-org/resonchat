@@ -11,20 +11,33 @@ import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 
-/// Flat expressive page surface. Earlier tonal gradients/blobs were too busy;
-/// keep the canvas quiet so cards and content carry the hierarchy.
+/// A single form or list can use the desktop window itself as its surface.
 class ExpressiveBackdrop extends StatelessWidget {
-  const ExpressiveBackdrop({super.key, required this.child, this.blur = true});
+  const ExpressiveBackdrop({
+    super.key,
+    required this.child,
+    this.standalone = false,
+  });
 
   final Widget child;
-
-  /// Kept for source compatibility; no decorative blur is drawn.
-  final bool blur;
+  final bool standalone;
 
   @override
   Widget build(BuildContext context) {
-    return Material(color: Theme.of(context).colorScheme.surface, child: child);
+    final scheme = Theme.of(context).colorScheme;
+    final flat = standalone && DesktopWindows.isTaskRoot(context);
+    return Material(
+      color: flat ? scheme.surfaceBright : scheme.surface,
+      child: flat ? _TaskSurface(child: child) : child,
+    );
   }
+}
+
+class _TaskSurface extends InheritedWidget {
+  const _TaskSurface({required super.child});
+
+  @override
+  bool updateShouldNotify(_TaskSurface oldWidget) => false;
 }
 
 /// Full-screen scaffold body with tonal backdrop and optional floating app bar.
@@ -36,6 +49,7 @@ class ExpressiveScaffold extends StatelessWidget {
     this.actions,
     this.leading,
     this.automaticallyImplyLeading = true,
+    this.standalone = false,
   });
 
   final String title;
@@ -43,6 +57,7 @@ class ExpressiveScaffold extends StatelessWidget {
   final List<Widget>? actions;
   final Widget? leading;
   final bool automaticallyImplyLeading;
+  final bool standalone;
 
   @override
   Widget build(BuildContext context) {
@@ -51,6 +66,7 @@ class ExpressiveScaffold extends StatelessWidget {
     return Scaffold(
       backgroundColor: scheme.surface,
       body: ExpressiveBackdrop(
+        standalone: standalone,
         child: Column(
           children: [
             if (inWindow && leading == null) ...[
@@ -96,14 +112,18 @@ class ExpressiveCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final content = Padding(padding: padding, child: child);
+    if (color == null &&
+        context.dependOnInheritedWidgetOfExactType<_TaskSurface>() != null) {
+      return Padding(padding: margin, child: content);
+    }
     return Padding(
       padding: margin,
       child: Material(
-        color: color ?? scheme.surfaceBright,
+        color: color ?? Theme.of(context).colorScheme.surfaceBright,
         borderRadius: BorderRadius.circular(radius),
         clipBehavior: Clip.antiAlias,
-        child: Padding(padding: padding, child: child),
+        child: content,
       ),
     );
   }

@@ -122,7 +122,10 @@ class _AccountFormState extends State<AccountForm> {
       ),
     );
     if (DesktopWindows.containsTask(context)) {
-      return Padding(padding: const EdgeInsets.all(24), child: form);
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: form,
+      );
     }
     return ExpressiveCard(padding: const EdgeInsets.all(24), child: form);
   }

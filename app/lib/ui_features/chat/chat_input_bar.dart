@@ -604,12 +604,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
       cursorColor: tg.accent,
       cursorWidth: 2,
       cursorRadius: const Radius.circular(1),
-      style: TextStyle(
-        fontSize: fontSize,
-        height: 1.35,
-        color: tg.textPrimary,
-        fontFamilyFallback: kColorEmojiFallback,
-      ),
+      style: TextStyle(fontSize: fontSize, height: 1.35, color: tg.textPrimary),
       decoration: InputDecoration(
         isDense: true,
         // The enclosing pill and mobile glass panel own the fill.

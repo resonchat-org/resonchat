@@ -390,80 +390,33 @@ class AppMenuList<T> extends StatelessWidget {
     required this.entries,
     required this.onSelected,
     this.selectedIndex,
-    this.reveal,
+    this.selectedKey,
   });
 
   final List<AppMenuEntry<T>> entries;
   final ValueChanged<T>? onSelected;
   final int? selectedIndex;
 
-  /// Nagram item cascade driver (0..1) for the message menu.
-  final Animation<double>? reveal;
-
-  static double _cascade(double t, int index, int count) {
-    if (count <= 0) return t;
-    final waveDuration = 1 / count * math.min(4, count);
-    final waveOffset = index / count * (1 - waveDuration);
-    return ((t - waveOffset) / waveDuration).clamp(0.0, 1.0);
-  }
-
-  Widget _column(BuildContext context, double? t) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (var i = 0; i < entries.length; i++) ...[
-          if (entries[i].dividerBefore) const AppMenuDivider(),
-          if (t == null)
-            AppMenuRow<T>(
-              entry: entries[i],
-              onSelected: onSelected,
-              first: i == 0 || entries[i].dividerBefore,
-              last:
-                  i == entries.length - 1 ||
-                  (i + 1 < entries.length && entries[i + 1].dividerBefore),
-              selected: selectedIndex == i,
-            )
-          else
-            Builder(
-              builder: (_) {
-                final curve = androidAccelerateDecelerate(t);
-                final at = _cascade(curve, i, entries.length);
-                return Opacity(
-                  opacity: at,
-                  child: Transform.translate(
-                    offset: Offset(0, -6 * (1 - at)),
-                    child: AppMenuRow<T>(
-                      entry: entries[i],
-                      onSelected: onSelected,
-                      first: i == 0 || entries[i].dividerBefore,
-                      last:
-                          i == entries.length - 1 ||
-                          (i + 1 < entries.length &&
-                              entries[i + 1].dividerBefore),
-                      selected: selectedIndex == i,
-                    ),
-                  ),
-                );
-              },
-            ),
-        ],
-      ],
-    );
-  }
+  final Key? selectedKey;
 
   @override
-  Widget build(BuildContext context) {
-    final animation = reveal;
-    if (animation == null) return _column(context, null);
-    return AnimatedBuilder(
-      animation: animation,
-      builder: (context, _) => _column(
-        context,
-        animation.status == AnimationStatus.reverse ? 1.0 : animation.value,
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final (index, entry) in entries.indexed) ...[
+        if (entry.dividerBefore) const AppMenuDivider(),
+        AppMenuRow<T>(
+          key: selectedIndex == index ? selectedKey : null,
+          entry: entry,
+          onSelected: onSelected,
+          first: index == 0 || entry.dividerBefore,
+          last: index == entries.length - 1 || entries[index + 1].dividerBefore,
+          selected: selectedIndex == index,
+        ),
+      ],
+    ],
+  );
 }
 
 double _menuEaseOutCirc(double t) {
@@ -776,23 +729,8 @@ Future<T?> showAppContextMenu<T>(
       transitionBuilder: (_, _, _, child) => child,
       pageBuilder: (dialogContext, animation, _) => themes.wrap(
         Builder(
-          builder: (context) => AnchoredPanel(
-            anchor: anchor,
-            animation: kAlwaysCompleteAnimation,
-            showTip: false,
-            card: false,
-            gap: topOverlay ? 0 : 6,
-            preferBelow: topOverlay,
-            pointerPosition: topOverlay
-                ? (_, bounds, panel) => Offset(bounds.width - panel.width, 0)
-                : null,
-            revealBuilder: (context, placement, child) => PanelMenuReveal(
-              animation: animation,
-              desktop: desktop,
-              alignment: placement,
-              child: child,
-            ),
-            child: AppMenuCard(
+          builder: (context) {
+            final card = AppMenuCard(
               width: menuWidth,
               overlay: true,
               child: SingleChildScrollView(
@@ -802,8 +740,36 @@ Future<T?> showAppContextMenu<T>(
                   onSelected: (value) => Navigator.of(dialogContext).pop(value),
                 ),
               ),
-            ),
-          ),
+            );
+            Widget reveal(
+              BuildContext context,
+              Alignment alignment,
+              Widget child,
+            ) => PanelMenuReveal(
+              animation: animation,
+              desktop: desktop,
+              alignment: alignment,
+              child: child,
+            );
+            if (topOverlay) {
+              return Padding(
+                padding: AnchoredPanel.insetsOf(context),
+                child: Align(
+                  alignment: Alignment.topRight,
+                  child: reveal(context, Alignment.topRight, card),
+                ),
+              );
+            }
+            return AnchoredPanel(
+              anchor: anchor,
+              animation: kAlwaysCompleteAnimation,
+              showTip: false,
+              card: false,
+              gap: 6,
+              revealBuilder: reveal,
+              child: card,
+            );
+          },
         ),
       ),
     ),

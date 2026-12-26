@@ -115,41 +115,40 @@ GlassRimPainter nagramMenuRim(
   Path Function(Size)? pathBuilder,
 }) => GlassRimPainter(radius: radius, pathBuilder: pathBuilder);
 
-/// The two circles extend 19 dp below the pill, beside the action card.
-const reactionTailHeight = 19.0;
+/// The large dot overlaps the pill, with a small gap before the tip.
+const reactionTailHeight = 20.0;
 
 Path reactionGlassPath(
   Size size,
   double pillHeight, {
   double bubbleProgress = 1,
-  required double tailInset,
-  required TextDirection direction,
+  required double tipX,
+  required bool tailUp,
+  required bool tailLeft,
 }) {
+  final top = tailUp ? reactionTailHeight : 0.0;
   final pill = Path()
     ..addRRect(
       RRect.fromRectAndRadius(
-        Rect.fromLTWH(0, 0, size.width, pillHeight),
+        Rect.fromLTWH(0, top, size.width, pillHeight),
         Radius.circular(pillHeight / 2),
       ),
     );
   final progress = bubbleProgress.clamp(0.0, 1.0);
   if (progress == 0) return pill;
-  final rtl = direction == TextDirection.rtl;
-  final center = Offset(rtl ? tailInset : size.width - tailInset, pillHeight);
-  final big = Path()
-    ..addOval(Rect.fromCircle(center: center, radius: 8 * progress));
-  final small = Path()
+  final edge = Offset(tipX, tailUp ? top : pillHeight);
+  final dy = tailUp ? -1.0 : 1.0;
+  final dots = Path()
     ..addOval(
       Rect.fromCircle(
-        center: center.translate(rtl ? -8 : 8, reactionTailHeight - 4),
-        radius: 4 * progress,
+        center: edge.translate(tailLeft ? 7 : -7, dy * 3),
+        radius: 8 * progress,
       ),
+    )
+    ..addOval(
+      Rect.fromCircle(center: edge.translate(0, dy * 16), radius: 4 * progress),
     );
-  return Path.combine(
-    PathOperation.union,
-    Path.combine(PathOperation.union, pill, big),
-    small,
-  );
+  return Path.combine(PathOperation.union, pill, dots);
 }
 
 class GlassPathClipper extends CustomClipper<Path> {

@@ -68,11 +68,14 @@ void main() {
   Future<void> mount(
     WidgetTester tester, {
     Size size = const Size(520, 840),
+    bool blogs = false,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
     addTearDown(tester.view.reset);
-    providers = ProviderContainer();
+    providers = ProviderContainer(
+      overrides: [hasXmppProvider.overrideWithValue(blogs)],
+    );
     addTearDown(providers.dispose);
     final chrome = ShellChrome();
     key = GlobalKey<NavigatorState>();
@@ -145,33 +148,33 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.linux),
   );
 
-  testWidgets('rail hints and account menu point toward their icons', (
-    tester,
-  ) async {
-    await mountDesktop(tester, accounts: _OfflineHub());
-    final l = key.currentContext!.l10n;
-    final hint = tester.widget<Tooltip>(
-      find.byWidgetPredicate((w) => w is Tooltip && w.message == l.contacts),
-    );
-    final shape = (hint.decoration! as ShapeDecoration).shape;
-    final path = shape.getOuterPath(const Rect.fromLTWH(0, 0, 100, 30));
-    expect(path.contains(const Offset(3, 15)), isTrue);
-    expect(path.contains(const Offset(3, 4)), isFalse);
+  testWidgets(
+    'rail hints inherit the tooltip theme and the menu points at its icon',
+    (tester) async {
+      await mountDesktop(tester, accounts: _OfflineHub());
+      final l = key.currentContext!.l10n;
+      final hint = tester.widget<Tooltip>(
+        find.byWidgetPredicate((w) => w is Tooltip && w.message == l.contacts),
+      );
+      expect(hint.decoration, isNull);
+      expect(hint.positionDelegate, isNotNull);
 
-    final avatar = find.byTooltip(l.accounts);
-    await tester.tap(avatar);
-    await tester.pumpAndSettle();
-    final menu = find.byWidgetPredicate(
-      (w) => w is Material && w.shape is RailBubbleBorder,
-    );
-    final y = tester.getCenter(avatar).dy - tester.getTopLeft(menu).dy;
-    final outline = tester
-        .widget<Material>(menu)
-        .shape!
-        .getOuterPath(Offset.zero & tester.getSize(menu));
-    expect(outline.contains(Offset(4, y)), isTrue);
-    expect(outline.contains(Offset(4, y + 14)), isFalse);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+      final avatar = find.byTooltip(l.accounts);
+      await tester.tap(avatar);
+      await tester.pumpAndSettle();
+      final menu = find.byWidgetPredicate(
+        (w) => w is Material && w.shape is RailBubbleBorder,
+      );
+      final y = tester.getCenter(avatar).dy - tester.getTopLeft(menu).dy;
+      final outline = tester
+          .widget<Material>(menu)
+          .shape!
+          .getOuterPath(Offset.zero & tester.getSize(menu));
+      expect(outline.contains(Offset(4, y)), isTrue);
+      expect(outline.contains(Offset(4, y + 14)), isFalse);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
 
   testWidgets('account hover fills the menu and releases on exit', (
     tester,
@@ -353,6 +356,16 @@ void main() {
     expect(providers.read(selectedChatArgsProvider), same(chat));
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
+  testWidgets('desktop hides blogs and falls back to chats without XMPP', (
+    tester,
+  ) async {
+    await mountDesktop(tester);
+    expect(find.byIcon(Icons.rss_feed_outlined), findsNothing);
+    providers.read(homeTabIndexProvider.notifier).state = 2;
+    await tester.pumpAndSettle();
+    expect(providers.read(desktopTabProvider), 0);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
   testWidgets('desktop settings stay independent of the main navigator', (
     tester,
   ) async {
@@ -491,10 +504,27 @@ void main() {
     expect(navigator.canPop(), isFalse);
   });
 
-  testWidgets('mobile tabs are pages and back returns to the workspace', (
+  testWidgets('without XMPP the last mobile tab still opens accounts', (
     tester,
   ) async {
     await mount(tester);
+    expect(find.byIcon(Icons.rss_feed), findsNothing);
+    await tester.tap(find.byIcon(Icons.person));
+    await tester.pumpAndSettle();
+    expect(find.text('accounts page'), findsOneWidget);
+    tester.view.physicalSize = const Size(1080, 840);
+    await tester.pumpAndSettle();
+    expect(find.text('Blogs'), findsNothing);
+    expect(
+      tester.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex,
+      2,
+    );
+  });
+
+  testWidgets('mobile tabs are pages and back returns to the workspace', (
+    tester,
+  ) async {
+    await mount(tester, blogs: true);
     await tester.tap(find.byIcon(Icons.rss_feed));
     await tester.pumpAndSettle();
     expect(find.text('blogs page'), findsOneWidget);

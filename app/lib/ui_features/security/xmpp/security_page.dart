@@ -12,13 +12,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/encryption/fingerprint.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
-import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/qr/qr_scan_page.dart';
@@ -36,6 +37,7 @@ class SecurityPage extends ConsumerStatefulWidget {
 
 class _SecurityPageState extends ConsumerState<SecurityPage> {
   bool _cameraHintShown = false;
+  ChatRef get _chat => ChatRef.tryParse(widget.chatJid)!;
 
   Future<void> _copyFingerprint(String fingerprint) async {
     final clean = fingerprint.replaceAll(RegExp(r'\s+'), '').toLowerCase();
@@ -61,7 +63,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     final raw = await Navigator.of(context)
         .push<String>(MaterialPageRoute(builder: (_) => const QrScanPage()));
     if (raw == null || raw.trim().isEmpty || !mounted) return;
-    final accountId = resolveChatKey(widget.chatJid).session.account.id;
+    final accountId = _chat.accountId;
     await handleQrScanResult(context, raw, accountId: accountId);
     if (!mounted) return;
     await ref.read(securityViewModelProvider(widget.chatJid).notifier).load();
@@ -71,7 +73,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     if (rows.isNotEmpty &&
         rows.every((row) => row.trust == FingerprintTrust.verified)) {
       _snack(context.l10n.allOmemo2KeysHaveBeenVerified);
-      Navigator.of(context).maybePop();
+      DesktopWindows.finish(context);
     }
   }
 
@@ -86,7 +88,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     );
     if (ok != true || !mounted) return;
     await setChatTrack(ref, widget.chatJid, Track.none);
-    if (mounted) Navigator.of(context).maybePop();
+    if (mounted) DesktopWindows.finish(context);
   }
 
   Future<void> _confirmDistrust(PeerFingerprintRow row) async {
@@ -220,7 +222,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
       _snack(context.l10n.operationFailed);
       return;
     }
-    Navigator.of(context).maybePop();
+    DesktopWindows.finish(context);
   }
 
   static bool _rowTrusted(PeerFingerprintRow row) =>
@@ -252,9 +254,8 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
         }
       }
     });
-    ref.watch(chatTrackProvider(widget.chatJid));
     final track =
-        ref.read(chatTrackProvider(widget.chatJid)).value ?? Track.standard;
+        ref.watch(chatTrackProvider(widget.chatJid)).value ?? Track.standard;
     final title = track == Track.pq
         ? l10n.trustOmemo2Fingerprints
         : l10n.trustLegacyOmemoFingerprints;
@@ -282,7 +283,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
         ownRows.isNotEmpty;
     final hasKeys = hasOwnKeys || rows.isNotEmpty || keylessMembers.isNotEmpty;
     final busy = ui.peerLoading || ui.peerRefreshing || ui.saving;
-    final peerBare = resolveChatKey(widget.chatJid).jid;
+    final peerBare = _chat.conversationId;
     final canCommit = !busy && _canCommit(ui, rowsByPeer, peerBare);
     final showError =
         !ui.peerLoading &&
@@ -354,6 +355,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     }
 
     return ExpressiveScaffold(
+      standalone: true,
       title: title,
       actions: [
         if (supportsQrScan && hasKeys)
@@ -437,27 +439,24 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
               ],
             ),
           ),
-          Material(
-            color: scheme.surface,
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: Row(
-                  children: [
-                    TextButton(
-                      onPressed: ui.saving
-                          ? null
-                          : () => Navigator.of(context).maybePop(),
-                      child: Text(l10n.cancel),
-                    ),
-                    const Spacer(),
-                    FilledButton(
-                      onPressed: canCommit ? () => unawaited(_done()) : null,
-                      child: Text(busy ? l10n.fetchingKeys : l10n.done),
-                    ),
-                  ],
-                ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: Row(
+                children: [
+                  TextButton(
+                    onPressed: ui.saving
+                        ? null
+                        : () => DesktopWindows.finish(context),
+                    child: Text(l10n.cancel),
+                  ),
+                  const Spacer(),
+                  FilledButton(
+                    onPressed: canCommit ? () => unawaited(_done()) : null,
+                    child: Text(busy ? l10n.fetchingKeys : l10n.done),
+                  ),
+                ],
               ),
             ),
           ),

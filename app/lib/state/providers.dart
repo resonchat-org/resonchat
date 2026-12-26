@@ -19,6 +19,7 @@ import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/call_history.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
 
 /// The hub changes in place. Rebuilding a Provider with the same instance
 /// suppresses updates, leaving listeners attached to a disabled session.
@@ -45,7 +46,13 @@ final accountSessionProvider = Provider.family<AccountSession?, String>(
 /// [main] opens it — does not require an account session.
 final prefsDatabaseProvider = Provider<PrefsDatabase>((ref) => appPrefs);
 
-/// Desktop workspace: 0 = Chats, 1 = Contacts, 2 = Matrix Spaces.
+final hasXmppProvider = Provider<bool>(
+  (ref) => ref.watch(
+    accountHubProvider.select((hub) => hub.xmppSessions.isNotEmpty),
+  ),
+);
+
+/// Desktop workspace: 0 = Chats, 1 = Contacts, 2 = Blogs, 3 = Matrix Spaces.
 ///
 /// Shared so [openChat] can switch back to Chats when opening from Contacts
 /// on desktop (the side pane only lives on the Chats tab).

@@ -33,7 +33,7 @@ ResonChat 是用 Flutter 开发的多账号聊天客户端。你可以同时登�
 
 - **Android** · 按设备架构选择 arm64 或 x86_64 APK，也可使用下方的 Obtainium 配置。
 - **Linux x86_64** · 选择 `.deb`、`.rpm` 或 AppImage。AppImage 需要可执行权限，语音播放依赖系统的 GStreamer 插件。
-- **Windows x86_64** · 运行 `*-setup.exe` 安装程序。
+- **Windows x86_64** · 运行 `*-setup.exe` 安装，或运行 `*-portable.exe` 选择解压目录，之后直接打开目录中的 `resonchat.exe`。两种方式共用当前 Windows 用户的应用数据。
 - **macOS** · Apple 芯片选 arm64，Intel 选 x86_64。DMG 中的应用未经签名。
 - **Web** · 将 `*-wasm.tar.gz` 解压到 HTTPS 静态站点，保留目录结构。
 - **iOS** · 暂无预编译安装包，需使用 Xcode 从源码构建。

@@ -14,13 +14,6 @@ typedef AnchoredPanelRevealBuilder = Widget Function(
   Widget child,
 );
 
-/// Desired origin in the usable overlay, after the panel has been measured.
-typedef AnchoredPanelPosition = Offset Function(
-  Rect target,
-  Size bounds,
-  Size panel,
-);
-
 /// Places scrollable content next to a trigger in overlay coordinates.
 class AnchoredPanel extends StatelessWidget {
   const AnchoredPanel({
@@ -38,8 +31,6 @@ class AnchoredPanel extends StatelessWidget {
     this.preferBelow = false,
     this.pointerPreferAbove = false,
     this.sizeToChild = false,
-    this.pointerPlacementHeight,
-    this.pointerPosition,
     this.revealBuilder,
   });
 
@@ -73,31 +64,17 @@ class AnchoredPanel extends StatelessWidget {
   /// Use [width] as a placement hint, leaving width to the child layout.
   final bool sizeToChild;
 
-  /// Keep the pointer placement decision based on the resting menu height
-  /// while a larger palette expands over the available space.
-  final double? pointerPlacementHeight;
-
-  /// Customize pointer placement while retaining safe-area and keyboard bounds.
-  final AnchoredPanelPosition? pointerPosition;
-
   /// Overrides the default fade-scale reveal with the placement alignment.
   final AnchoredPanelRevealBuilder? revealBuilder;
 
-  static bool pointerAttachedAbove(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_PointerAttachment>()?.above ??
-      false;
-
-  /// Usable space below the trigger, excluding keyboard and safe-area insets.
-  static double spaceBelowPointer(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_PointerAttachment>()?.below ??
-      double.infinity;
+  static EdgeInsets insetsOf(BuildContext context) =>
+      MediaQuery.paddingOf(context) +
+      MediaQuery.viewInsetsOf(context) +
+      const EdgeInsets.all(8);
 
   @override
   Widget build(BuildContext context) {
-    final insets =
-        MediaQuery.paddingOf(context) +
-        MediaQuery.viewInsetsOf(context) +
-        const EdgeInsets.all(8);
+    final insets = insetsOf(context);
     final colors = Theme.of(context).colorScheme;
     return Padding(
       padding: insets,
@@ -109,7 +86,7 @@ class AnchoredPanel extends StatelessWidget {
           final panelChild = sizeToChild
               ? child
               : SizedBox(width: width, child: child);
-          if (preferBelow || pointerPosition != null) {
+          if (preferBelow) {
             final attachAbove = pointerPreferAbove && target.top - gap >= 144;
             final panel = card
                 ? CustomPaint(
@@ -136,18 +113,9 @@ class AnchoredPanel extends StatelessWidget {
                 sideGap: sideGap ?? gap,
                 preferSide: preferSide,
                 width: width,
-                placementHeight: pointerPlacementHeight,
-                position: pointerPosition,
                 attachAbove: attachAbove,
               ),
-              child: _PointerAttachment(
-                above: attachAbove,
-                below: (bounds.height - target.center.dy).clamp(
-                  0.0,
-                  bounds.height,
-                ),
-                child: revealed,
-              ),
+              child: revealed,
             );
           }
           final left = target.left;
@@ -222,21 +190,6 @@ class AnchoredPanel extends StatelessWidget {
   }
 }
 
-class _PointerAttachment extends InheritedWidget {
-  const _PointerAttachment({
-    required this.above,
-    required this.below,
-    required super.child,
-  });
-
-  final bool above;
-  final double below;
-
-  @override
-  bool updateShouldNotify(_PointerAttachment oldWidget) =>
-      above != oldWidget.above || below != oldWidget.below;
-}
-
 class _PointerMenuLayoutDelegate extends SingleChildLayoutDelegate {
   const _PointerMenuLayoutDelegate({
     required this.target,
@@ -244,8 +197,6 @@ class _PointerMenuLayoutDelegate extends SingleChildLayoutDelegate {
     required this.sideGap,
     required this.preferSide,
     required this.width,
-    required this.placementHeight,
-    required this.position,
     required this.attachAbove,
   });
 
@@ -254,8 +205,6 @@ class _PointerMenuLayoutDelegate extends SingleChildLayoutDelegate {
   final double sideGap;
   final bool preferSide;
   final double? width;
-  final double? placementHeight;
-  final AnchoredPanelPosition? position;
   final bool attachAbove;
 
   @override
@@ -269,9 +218,7 @@ class _PointerMenuLayoutDelegate extends SingleChildLayoutDelegate {
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
-    final desired =
-        position?.call(target, size, childSize) ??
-        _defaultPosition(size, childSize);
+    final desired = _defaultPosition(size, childSize);
     return Offset(
       desired.dx.clamp(0.0, math.max(0.0, size.width - childSize.width)),
       desired.dy.clamp(0.0, math.max(0.0, size.height - childSize.height)),
@@ -284,10 +231,7 @@ class _PointerMenuLayoutDelegate extends SingleChildLayoutDelegate {
     final above = target.top;
     final below = size.height - target.bottom;
     final centeredLeft = target.center.dx - childSize.width / 2;
-    final restingHeight = math.min(
-      placementHeight ?? childSize.height,
-      size.height,
-    );
+    final restingHeight = childSize.height;
     final horizontal =
         preferSide &&
         width != null &&
@@ -325,8 +269,6 @@ class _PointerMenuLayoutDelegate extends SingleChildLayoutDelegate {
       gap != oldDelegate.gap ||
       sideGap != oldDelegate.sideGap ||
       preferSide != oldDelegate.preferSide ||
-      placementHeight != oldDelegate.placementHeight ||
-      position != oldDelegate.position ||
       attachAbove != oldDelegate.attachAbove ||
       width != oldDelegate.width;
 }
@@ -431,12 +373,6 @@ class RailTooltip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Tooltip(
     message: message,
-    constraints: const BoxConstraints(minHeight: 30),
-    padding: const EdgeInsets.fromLTRB(17, 6, 10, 6),
-    decoration: ShapeDecoration(
-      color: Theme.of(context).colorScheme.inverseSurface,
-      shape: const RailBubbleBorder(),
-    ),
     positionDelegate: (position) => Offset(
       position.target.dx + position.targetSize.width / 2 + 5,
       (position.target.dy - position.tooltipSize.height / 2).clamp(

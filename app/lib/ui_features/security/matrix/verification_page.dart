@@ -40,6 +40,7 @@ class _MatrixVerificationPageState extends ConsumerState<MatrixVerificationPage>
 
   @override
   Widget build(BuildContext context) => ExpressiveScaffold(
+    standalone: true,
     title: session.account.label,
     body: ListView(
       padding: const EdgeInsets.only(top: 4, bottom: 32),

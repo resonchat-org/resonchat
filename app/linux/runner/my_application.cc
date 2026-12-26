@@ -90,11 +90,15 @@ static void my_application_activate(GApplication* application) {
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
 
-  // Window / taskbar icon from Flutter assets (synced from assets/icons/).
+  // Set the theme fallback first so it cannot replace the portable icon.
+  // GTK can omit the 512px PNG from _NET_WM_ICON on X11. The 192px asset
+  // fits in one standard X11 property request even as uncompressed ARGB.
+  gtk_window_set_default_icon_name(APPLICATION_ID);
   {
     const gchar* assets = fl_dart_project_get_assets_path(project);
     g_autofree gchar* icon_path =
-        g_build_filename(assets, "assets", "icons", "app_icon.png", nullptr);
+        g_build_filename(assets, "assets", "icons", "app_icon_192.png",
+                         nullptr);
     if (g_file_test(icon_path, G_FILE_TEST_IS_REGULAR)) {
       GError* icon_error = nullptr;
       if (!gtk_window_set_icon_from_file(window, icon_path, &icon_error)) {
@@ -103,7 +107,6 @@ static void my_application_activate(GApplication* application) {
         g_clear_error(&icon_error);
       }
     }
-    gtk_window_set_icon_name(window, "resonchat");
   }
 
   FlView* view = fl_view_new(project);

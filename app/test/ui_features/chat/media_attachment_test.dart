@@ -13,12 +13,15 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/domain/messaging/security.dart';
+import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/media/video_cover.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_features/chat/linkified_text.dart';
 import 'package:resonchat/ui_features/chat/media_attachment.dart';
 import 'package:resonchat/ui_features/chat/message_bubble.dart';
+import 'package:resonchat/ui_features/chat/sticker_message_view.dart';
 
 void main() {
   test('video inference respects explicit audio and opaque cache names', () {
@@ -92,6 +95,109 @@ void main() {
     expect(find.text('photo.jpg'), findsNothing);
   });
 
+  for (final outgoing in [false, true]) {
+    testWidgets(
+      'single files and stickers sit flush against the avatar gutter, outgoing=$outgoing',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(outgoing ? 1000 : 320, 700);
+        addTearDown(tester.view.reset);
+        const avatar = ValueKey('avatar');
+        const url = 'https://example.org/file.pdf';
+        Future<void> show({
+          bool sticker = false,
+          String text = url,
+          String link = url,
+          String reply = '',
+        }) async {
+          final message = ChatMessage(
+            id: 'file',
+            conversationId: 'chat',
+            sender: 'sender',
+            body: text,
+            timestamp: DateTime(2026),
+            security: const MessageSecurity.plaintext(),
+            incoming: !outgoing,
+            sendStatus: 3,
+            mediaName: sticker
+                ? const StickerMessageMeta(description: 'Cat').encode()
+                : '',
+            mediaUrl: link,
+          );
+          await tester.pumpWidget(
+            ProviderScope(
+              child: MaterialApp(
+                theme: outgoing
+                    ? AppThemeTokens.dark()
+                    : AppThemeTokens.light(),
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: MediaQuery(
+                  data: MediaQueryData(
+                    size: tester.view.physicalSize,
+                    textScaler: const TextScaler.linear(1.3),
+                    disableAnimations: true,
+                  ),
+                  child: Scaffold(
+                    body: MessageBubble(
+                      message: message,
+                      text: message.body,
+                      time: message.timestamp,
+                      side: outgoing
+                          ? BubbleSide.outgoing
+                          : BubbleSide.incoming,
+                      leadingAvatar: const SizedBox.square(
+                        key: avatar,
+                        dimension: 36,
+                      ),
+                      replyTo: reply,
+                      replyBody: reply,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+
+        for (final sticker in [false, true]) {
+          await show(sticker: sticker);
+          final content = find.byType(
+            sticker ? StickerMessageView : MediaAttachment,
+          );
+          final rect = tester.getRect(content);
+          final photo = tester.getRect(find.byKey(avatar));
+          expect(rect.top, photo.top);
+          expect(
+            outgoing ? photo.left - rect.right : rect.left - photo.right,
+            6,
+          );
+          final paint = find
+              .ancestor(of: content, matching: find.byType(CustomPaint))
+              .first;
+          expect(tester.widget<CustomPaint>(paint).painter, isNull);
+        }
+        await show(text: '$url\nCaption');
+        expect(find.text('Caption', findRichText: true), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.byType(MediaAttachment)).dy,
+          greaterThan(tester.getTopLeft(find.byKey(avatar)).dy),
+        );
+        await show(reply: 'quoted');
+        expect(find.text('quoted', findRichText: true), findsOneWidget);
+        const page = 'https://example.org/news';
+        await show(text: page, link: page);
+        expect(find.byType(MediaAttachment), findsNothing);
+        expect(
+          tester.widget<LinkifiedText>(find.byType(LinkifiedText)).text,
+          page,
+        );
+      },
+    );
+  }
+
   testWidgets(
     'video follows the chat pane when resized and hides the filename body',
     (tester) async {
@@ -149,6 +255,7 @@ void main() {
 
       final narrow = await resize(320);
       final wide = await resize(750);
+      expect(narrow.width, closeTo(320 - 16, .01));
       expect(narrow.width, lessThan(wide.width));
       expect(wide.width, lessThanOrEqualTo(400));
       expect(wide.aspectRatio, closeTo(1.5, .01));
@@ -208,7 +315,19 @@ void main() {
         await mouse.moveTo(before.center);
         await tester.pumpAndSettle();
         expect(taps, 0);
-        expect(find.text('portrait'), findsOneWidget);
+        final label = find.text('portrait');
+        expect(label, findsOneWidget);
+        final hint = TooltipTheme.of(tester.element(label));
+        expect(tester.widget<Text>(label).style!.color, hint.textStyle!.color);
+        final strip = find
+            .ancestor(of: label, matching: find.byType(ColoredBox))
+            .first;
+        expect(
+          tester.widget<ColoredBox>(strip).color,
+          (hint.decoration! as BoxDecoration).color,
+        );
+        expect(tester.getRect(strip).bottomLeft, before.bottomLeft);
+        expect(tester.getRect(strip).bottomRight, before.bottomRight);
         expect(tester.getRect(preview), before);
         expect(
           tester.getBottomLeft(find.text('portrait')).dy,

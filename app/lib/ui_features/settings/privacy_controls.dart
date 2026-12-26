@@ -1,27 +1,21 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
-
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
-import 'package:resonchat/security/app_lock.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 
 class PrivacyControls extends StatefulWidget {
-  const PrivacyControls({super.key});
+  const PrivacyControls({super.key, required this.hasXmpp});
+  final bool hasXmpp;
   @override
   State<PrivacyControls> createState() => _PrivacyControlsState();
 }
 
 class _PrivacyControlsState extends State<PrivacyControls> {
-  static const _channel = MethodChannel('org.resonchat.resonchat/privacy');
-  bool? screenshots;
   final sharing = <StatusSharing, bool>{};
   Future<void> _sharing(StatusSharing key, bool enabled) async {
     try {
@@ -42,8 +36,6 @@ class _PrivacyControlsState extends State<PrivacyControls> {
     }
   }
 
-  StrangerMessages messages = StrangerMessages.review;
-  bool invites = true, alerts = false, calls = false, loaded = false;
   @override
   void initState() {
     super.initState();
@@ -54,18 +46,7 @@ class _PrivacyControlsState extends State<PrivacyControls> {
     for (final key in StatusSharing.values) {
       sharing[key] = await key.read(appPrefs);
     }
-    messages = await appPrefs.strangerMessages();
-    invites = await appPrefs.strangerInvites();
-    alerts = await appPrefs.strangerAlerts();
-    calls = await appPrefs.strangerCalls();
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      try {
-        screenshots = await _channel.invokeMethod<bool>('preventScreenshots');
-      } on MissingPluginException {
-        screenshots = null;
-      }
-    }
-    if (mounted) setState(() => loaded = true);
+    if (mounted) setState(() {});
   }
 
   Widget _sharingTile(StatusSharing key) {
@@ -108,95 +89,13 @@ class _PrivacyControlsState extends State<PrivacyControls> {
 
   @override
   Widget build(BuildContext context) {
-    if (!loaded) return const SizedBox.shrink();
-    final l = context.l10n;
-    Widget setting(
-      String key,
-      IconData icon,
-      String title,
-      bool value,
-      ValueChanged<bool> update,
-    ) => SwitchListTile(
-      secondary: Icon(icon),
-      title: Text(title),
-      value: value,
-      onChanged: (v) async {
-        await appPrefs.setString('stranger_$key', v ? '1' : '0');
-        if (mounted) setState(() => update(v));
-      },
-    );
+    if (sharing.length != StatusSharing.values.length) {
+      return const SizedBox.shrink();
+    }
     return Column(
       children: [
-        ListenableBuilder(
-          listenable: AppLock.instance,
-          builder: (_, _) {
-            final lock = AppLock.instance;
-            if (!lock.enabled) return const SizedBox.shrink();
-            return OptionField<int>(
-              tileIcon: Icons.timer_outlined,
-              title: l.lockDelay,
-              value: lock.seconds,
-              options: AppLock.delays,
-              label: (n) => switch (n) {
-                -1 => l.lockOnLaunch,
-                0 => l.lockNow,
-                < 60 => l.durationSeconds(n),
-                _ => l.durationMinutes(n ~/ 60),
-              },
-              onChanged: lock.setDelay,
-            );
-          },
-        ),
         for (final key in StatusSharing.values)
-          if (!key.xmppOnly ||
-              accountHub.accounts.any((a) => key.appliesTo(a.protocol)))
-            _sharingTile(key),
-        if (screenshots case final value?)
-          SwitchListTile(
-            secondary: const Icon(Icons.screenshot),
-            title: Text(l.preventScreenshots),
-            value: value,
-            onChanged: (v) async {
-              final applied = await _channel.invokeMethod<bool>(
-                'preventScreenshots',
-                v,
-              );
-              if (mounted) setState(() => screenshots = applied);
-            },
-          ),
-        OptionField<StrangerMessages>(
-          tileIcon: Icons.mark_chat_unread_outlined,
-          title: l.strangerMessages,
-          value: messages,
-          options: StrangerMessages.values,
-          label: (mode) =>
-              [l.reviewFirst, l.allowAction, l.ignoreAction][mode.index],
-          onChanged: (v) async {
-            await appPrefs.setString('stranger_messages', v.name);
-            if (mounted) setState(() => messages = v);
-          },
-        ),
-        setting(
-          'invites',
-          Icons.group_add_outlined,
-          l.strangerInvites,
-          invites,
-          (v) => invites = v,
-        ),
-        setting(
-          'calls',
-          Icons.call_outlined,
-          l.strangerCalls,
-          calls,
-          (v) => calls = v,
-        ),
-        setting(
-          'alerts',
-          Icons.notifications_outlined,
-          l.strangerAlerts,
-          alerts,
-          (v) => alerts = v,
-        ),
+          if (!key.xmppOnly || widget.hasXmpp) _sharingTile(key),
       ],
     );
   }

@@ -519,7 +519,6 @@ class AppThemeTokens {
       textPrimary: scheme.onSurface,
       textSecondary: scheme.onSurfaceVariant,
       unreadBadge: scheme.primary,
-      online: scheme.tertiary,
       danger: scheme.error,
       dateSeparator: scheme.outlineVariant.withValues(alpha: 0.55),
       dateSeparatorText: scheme.onSurfaceVariant,

@@ -63,3 +63,15 @@ class PresenceStatusDot extends StatelessWidget {
     );
   }
 }
+
+Widget avatarWithPresence(Widget avatar, double radius, PresenceShow? show) =>
+    SizedBox.square(
+      dimension: radius * 2,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          avatar,
+          PresenceStatusDot(avatarRadius: radius, show: show),
+        ],
+      ),
+    );

@@ -125,7 +125,7 @@ class MatrixConversations implements ConversationService {
           if (!filter.matches(
             author: filter.sender.isEmpty
                 ? event.senderId
-                : '${event.senderId} ${room.unsafeGetUserFromMemoryOrFallback(event.senderId).calcDisplayname()}',
+                : '${event.senderId} ${matrixSenderName(event)}',
             time: event.originServerTs,
             body: body,
             mime: mime is String ? mime : fallback,

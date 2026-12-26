@@ -19,12 +19,67 @@ import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chats/message_preview.dart';
 
 extension on MessagePreview {
-  String label(AppLocalizations l) =>
-      span(l).toPlainText(includePlaceholders: false);
+  String label(AppLocalizations l, {bool group = false}) =>
+      span(l, isGroup: group).toPlainText(includePlaceholders: false);
+}
+
+class _Room extends mx.Room {
+  _Room(mx.Client client)
+    : super(id: const mx.RoomId('!room:test'), client: client);
+  @override
+  bool get isDirectChat => false;
+  @override
+  mx.User unsafeGetUserFromMemoryOrFallback(mx.UserId id) =>
+      throw StateError('previews must not request missing profiles');
 }
 
 void main() {
   final l = lookupAppLocalizations(const Locale('en'));
+  test('own and room prefixes use a colon and a space in both locales', () {
+    final zh = lookupAppLocalizations(const Locale('zh'));
+    final own = messagePreview(body: 'hello', own: true, senderName: 'ignored');
+    final other = messagePreview(
+      body: 'hello',
+      own: false,
+      senderName: 'Bo 😺',
+    );
+    for (final locale in [l, zh]) {
+      expect(own.label(locale), '${locale.you}: hello');
+      expect(own.label(locale, group: true), '${locale.you}: hello');
+      expect(other.label(locale), 'hello');
+      expect(other.label(locale, group: true), 'Bo 😺: hello');
+      expect(
+        messagePreview(
+          body: '',
+          own: false,
+          senderName: 'Bo',
+          attachment: PreviewKind.video,
+        ).label(locale, group: true),
+        'Bo: ${locale.previewVideo}',
+      );
+    }
+  });
+
+  test('XMPP previews use the room nick and distinguish identical messages from different members', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    const room = 'group@example.org';
+    await db.upsertChat(room, isGroup: true);
+    for (final name in ['Alice', 'Bob/phone']) {
+      await db.insertMessageRow(
+        MessagesCompanion(
+          chatJid: const Value(room),
+          sender: Value('$room/$name'),
+          incoming: const Value(true),
+          timestamp: Value(DateTime.utc(2026)),
+          body: const Value('hello'),
+        ),
+      );
+      final preview = (await db.watchLastMessage(room).first)!;
+      expect(preview.label(l, group: true), '$name: hello');
+    }
+  });
+
   for (final (kind, icon) in [
     (PreviewKind.image, Icons.image_outlined),
     (PreviewKind.video, Icons.videocam_outlined),
@@ -33,7 +88,12 @@ void main() {
     (PreviewKind.sticker, Icons.sticky_note_2_outlined),
   ]) {
     test('named $kind has one leading icon and no type suffix', () {
-      final preview = (kind: kind, text: 'example', own: false);
+      final preview = messagePreview(
+        body: 'example',
+        mediaName: 'example',
+        attachment: kind,
+        own: false,
+      );
       final span = preview.span(l);
       final leading = span.children!.first as WidgetSpan;
       final image = (leading.child as Padding).child! as Icon;
@@ -60,6 +120,7 @@ void main() {
       final zh = lookupAppLocalizations(const Locale('zh'));
       final preview = (
         kind: PreviewKind.image,
+        senderName: '',
         text: '${'long-name' * 80}.png',
         own: true,
       );
@@ -82,7 +143,7 @@ void main() {
       expect(icon, findsOneWidget);
       expect(tester.getTopLeft(icon).dx, greaterThan(0));
       expect(tester.getTopRight(icon).dx, lessThan(100));
-      expect(preview.label(zh), '你：${preview.text}');
+      expect(preview.label(zh), '你: ${preview.text}');
       expect(tester.takeException(), isNull);
     });
   }
@@ -141,7 +202,7 @@ void main() {
       database: mx.MatrixSdkDatabase('preview', DriftMatrixStore(db)),
     );
     addTearDown(client.dispose);
-    final room = mx.Room(id: const mx.RoomId('!room:test'), client: client);
+    final room = _Room(client);
     MessagePreview matrix(Map<String, dynamic> content) => matrixMessagePreview(
       mx.Event(
         content: content,
@@ -153,13 +214,30 @@ void main() {
       ),
     );
     expect(
-      matrix({
-        'msgtype': 'm.image',
-        'body': 'a caption',
-        'filename': 'My cat.png',
-        'file': {'url': 'mxc://example.org/opaque'},
-      }),
-      xmpp,
+      matrix({'msgtype': 'm.text', 'body': 'first'}).senderName,
+      isNotEmpty,
+    );
+    // ignore: invalid_use_of_internal_member
+    room.setState(
+      mx.User(
+        const mx.UserId('@alice:test'),
+        room: room,
+        membership: 'join',
+        displayName: 'Alice / 艾丽丝',
+      ),
+    );
+    final image = matrix({
+      'msgtype': 'm.image',
+      'body': 'a caption',
+      'filename': 'My cat.png',
+      'file': {'url': 'mxc://example.org/opaque'},
+    });
+    expect(image.kind, xmpp.kind);
+    expect(image.label(l), xmpp.label(l));
+    expect(image.label(l, group: true), 'Alice / 艾丽丝: My cat.png');
+    expect(
+      matrix({'msgtype': 'm.text', 'body': 'hello'}).label(l, group: true),
+      'Alice / 艾丽丝: hello',
     );
     expect(
       matrix({

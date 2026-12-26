@@ -151,6 +151,7 @@ class _RoomConfigPageState extends ConsumerState<RoomConfigPage> {
         ],
       ),
       body: ExpressiveBackdrop(
+        standalone: true,
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : _error != null

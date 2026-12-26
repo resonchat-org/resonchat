@@ -40,6 +40,35 @@ void main() {
     }
   });
 
+  test('setting descriptions use sentence punctuation in every locale', () {
+    for (final locale in AppLocalizations.supportedLocales) {
+      final end = locale.languageCode == 'zh' ? '。' : '.';
+      for (final entry in _catalog(locale.languageCode).entries) {
+        final key = entry.key;
+        // The sticker pack summary is an input label.
+        if (key.startsWith('@') || key == 'stickerPackSummary') continue;
+        if (key.endsWith('Summary') ||
+            const {
+              'shareTimeZoneHint',
+              'sharePresenceHint',
+              'callPrivacy',
+              'callRelayHint',
+              'cacheLimitHint',
+              'stickersAsImagesHint',
+              'socks5ProxyPortHint',
+              'socks5ProxyHostHint',
+              'migrationIdentityNote',
+              'scheduleHint',
+              'scheduleMonthlyHint',
+              'scheduleIndependent',
+              'autoReplyLengthLimit',
+            }.contains(key)) {
+          expect(entry.value, endsWith(end), reason: '$locale.$key');
+        }
+      }
+    }
+  });
+
   test('localized counts respect each language and the singular form', () {
     final en = lookupAppLocalizations(const Locale('en'));
     final zh = lookupAppLocalizations(const Locale('zh'));

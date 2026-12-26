@@ -607,6 +607,7 @@ Future<({Timeline timeline, int maxBytes})?> automaticMediaPreview(
   String? key,
   ChatMessage message,
 ) async {
+  if (key == null) return null;
   final maxBytes = await loadPreviewMaxFileSize();
   if (maxBytes <= 0) return null;
   final timeline = await automaticPreviewTimeline(key, message);

@@ -17,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_features/chat/chat_composer.dart';
 import 'package:resonchat/ui_features/chat/chat_input_bar.dart';
 import 'package:resonchat/ui_features/chat/chat_preferences.dart';
 import 'package:resonchat/ui_features/chat/glass_panel.dart';
@@ -91,6 +92,47 @@ Future<void> pressWith(
 }
 
 void main() {
+  testWidgets(
+    'composer keeps ASCII digits in the text font and preserves IME composition',
+    (tester) async {
+      final input = ChatComposer();
+      addTearDown(input.dispose);
+      await tester.pumpWidget(wrap(bar(desktop: true, controller: input)));
+      final field = find.byType(EditableText);
+      final style = tester.widget<EditableText>(field).style;
+      input.value = const TextEditingValue(
+        text: '12中🙂3️⃣45',
+        composing: TextRange(start: 2, end: 3),
+      );
+      for (final composing in [false, true]) {
+        final span = input.buildTextSpan(
+          context: tester.element(field),
+          style: style,
+          withComposing: composing,
+        );
+        expect(span.toPlainText(), input.text);
+        final runs = span.children!.cast<TextSpan>();
+        for (final run in [runs.first, runs.last]) {
+          expect(run.style!.fontFamily, style.fontFamily);
+          expect(
+            run.style!.fontFamilyFallback ?? [],
+            isNot(contains(kColorEmojiFallback.first)),
+          );
+        }
+        expect(
+          runs.singleWhere((s) => s.text == '🙂3️⃣').style!.fontFamily,
+          kColorEmojiFallback.first,
+        );
+        if (composing) {
+          expect(
+            runs.singleWhere((s) => s.text == '中').style!.decoration,
+            TextDecoration.underline,
+          );
+        }
+      }
+    },
+  );
+
   testWidgets('desktop composer matches Telegram Desktop single-row layout', (
     tester,
   ) async {

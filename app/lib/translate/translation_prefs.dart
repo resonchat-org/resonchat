@@ -33,27 +33,31 @@ class TranslationPrefs {
 
   Future<void> save([PrefsDatabase? prefs]) async {
     final db = prefs ?? appPrefs;
-    await db.setString(prefTranslationEngineKey, engine.stored);
-    await db.setString(prefTranslationBaseUrlKey, baseUrl.trim());
-    await db.setString(prefTranslationApiKeyKey, apiKey.trim());
-    await db.setString(prefTranslationDeepLProKey, deepLPro ? '1' : '0');
+    await db.transaction(() async {
+      await db.setString(prefTranslationEngineKey, engine.stored);
+      await db.setString(prefTranslationBaseUrlKey, baseUrl.trim());
+      await db.setString(prefTranslationApiKeyKey, apiKey.trim());
+      await db.setString(prefTranslationDeepLProKey, deepLPro ? '1' : '0');
+    });
   }
 
   static Future<TranslationPrefs> load([PrefsDatabase? prefs]) async {
     final db = prefs ?? appPrefs;
-    final engine =
-        TranslationEngineIdX.tryParse(
-          await db.getString(prefTranslationEngineKey),
-        ) ??
-        TranslationEngineId.libreTranslate;
-    final baseUrl = (await db.getString(prefTranslationBaseUrlKey)) ?? '';
-    final apiKey = (await db.getString(prefTranslationApiKeyKey)) ?? '';
-    final deepLPro = (await db.getString(prefTranslationDeepLProKey)) == '1';
-    return TranslationPrefs(
-      engine: engine,
-      baseUrl: baseUrl,
-      apiKey: apiKey,
-      deepLPro: deepLPro,
-    );
+    return db.transaction(() async {
+      final engine =
+          TranslationEngineIdX.tryParse(
+            await db.getString(prefTranslationEngineKey),
+          ) ??
+          TranslationEngineId.libreTranslate;
+      final baseUrl = (await db.getString(prefTranslationBaseUrlKey)) ?? '';
+      final apiKey = (await db.getString(prefTranslationApiKeyKey)) ?? '';
+      final deepLPro = (await db.getString(prefTranslationDeepLProKey)) == '1';
+      return TranslationPrefs(
+        engine: engine,
+        baseUrl: baseUrl,
+        apiKey: apiKey,
+        deepLPro: deepLPro,
+      );
+    });
   }
 }

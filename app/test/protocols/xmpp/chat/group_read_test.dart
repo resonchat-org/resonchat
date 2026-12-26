@@ -14,11 +14,12 @@ Occupant member(String nick, String jid) => Occupant(
 );
 
 void main() {
-  test('split keeps members with a real JID and drops ourselves', () {
-    final split = splitGroupReads(
+  test('one receipt per real member JID, excluding ourselves', () {
+    final members = groupReadMembers(
       occupants: [
         member('me', 'me@example.org'),
         member('ada', 'Ada@Example.org'),
+        member('ada mobile', 'ada@example.org'),
         member('bob', 'bob@example.org'),
         const Occupant(
           nick: 'anon',
@@ -34,23 +35,9 @@ void main() {
       ],
       selfNick: 'me',
       selfBareJid: 'me@example.org',
-      readJids: {'ada@example.org'},
     );
-    expect(split.read.map((o) => o.nick), ['ada']);
-    expect(split.unread.map((o) => o.nick), ['bob']);
-    expect(
-      groupReadFraction(
-        occupants: [
-          member('me', 'me@example.org'),
-          member('ada', 'ada@example.org'),
-          member('bob', 'bob@example.org'),
-        ],
-        selfNick: 'me',
-        selfBareJid: 'me@example.org',
-        readJids: {'ada@example.org'},
-      ),
-      0.5,
-    );
+    expect(members.keys, ['ada@example.org', 'bob@example.org']);
+    expect(members.values.map((o) => o.nick), ['ada', 'bob']);
   });
 
   test('read-by json round trips and ignores junk', () {

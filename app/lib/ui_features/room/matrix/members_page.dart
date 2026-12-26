@@ -1,14 +1,17 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/local_cache.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_features/avatar/matrix/avatar.dart';
+import 'package:resonchat/ui_features/avatar/presence_status_dot.dart';
 import 'package:resonchat/ui_features/room/matrix/member_actions.dart';
 import 'package:resonchat/ui_features/room/member_list.dart';
 
@@ -38,27 +41,52 @@ class _MatrixMembersState extends State<MatrixMembers> {
 
   // requestParticipants loads stored users into room state before its
   // network request completes. Show those users even if the request fails.
-  static final _cache = Expando<SessionCache<bool, bool>>();
-  late final _force =
-      !widget.compact ||
-      filter.contains(mx.Membership.knock) ||
-      filter.contains(mx.Membership.ban);
-  late final _load = (_cache[widget.room] ??= SessionCache()).read(
-    _force,
-    () async {
-      await widget.room.requestParticipants(filter, true, true, _force);
-      return true;
-    },
-  );
-  late final _states = widget.session.client.onRoomState.stream.where(
-    (event) =>
-        event.roomId == widget.room.id &&
-        event.state.type == mx.EventTypes.RoomMember,
-  );
+  static final _cache =
+      Expando<SessionCache<({bool force, bool knock, bool ban}), bool>>();
+  late Future<bool> _load;
+  late Stream<void> _states;
+
+  @override
+  void initState() {
+    super.initState();
+    _bindRoom();
+  }
+
+  @override
+  void didUpdateWidget(MatrixMembers oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.room, widget.room) ||
+        !identical(oldWidget.session, widget.session) ||
+        oldWidget.compact != widget.compact) {
+      _bindRoom();
+    }
+  }
+
+  void _bindRoom() {
+    final room = widget.room;
+    final memberships = filter;
+    final knock = memberships.contains(mx.Membership.knock);
+    final ban = memberships.contains(mx.Membership.ban);
+    final force = !widget.compact || knock || ban;
+    _load = (_cache[room] ??= SessionCache()).read(
+      (force: force, knock: knock, ban: ban),
+      () async {
+        await room.requestParticipants(memberships, true, true, force);
+        return true;
+      },
+    );
+    _states = widget.session.client.onRoomState.stream.where(
+      (event) =>
+          event.roomId == room.id &&
+          event.state.type == mx.EventTypes.RoomMember,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final body = FutureBuilder(
+      key: ObjectKey(widget.room),
       future: _load,
       builder: (context, snapshot) {
         return StreamBuilder<void>(
@@ -98,53 +126,36 @@ class _MatrixMembersState extends State<MatrixMembers> {
               groups[group]!.add(user);
             }
             return MemberList<mx.User>(
+              grid: !widget.compact,
               groups: groups,
               matches: (u, query) =>
                   u.id.toLowerCase().contains(query) ||
                   u.calcDisplayname().toLowerCase().contains(query),
               tile: (context, member) {
                 final self = member.id == widget.session.client.userID;
-                final compact = widget.compact;
-                return ListTile(
-                  dense: compact ? true : null,
-                  contentPadding: compact
-                      ? const EdgeInsets.symmetric(horizontal: 12)
-                      : null,
-                  leading: MatrixAvatar(
-                    widget.session,
-                    member.avatarUrl,
-                    radius: compact ? 16 : 20,
-                  ),
-                  title: Text(
-                    member.calcDisplayname(),
-                    maxLines: compact ? 1 : null,
-                    overflow: compact ? TextOverflow.ellipsis : null,
-                  ),
-                  subtitle: Text(
-                    member.id,
-                    maxLines: compact ? 1 : null,
-                    overflow: compact ? TextOverflow.ellipsis : null,
-                  ),
-                  trailing: self
-                      ? Text(l10n.you)
-                      : !compact && member.membership == mx.Membership.join
-                      ? Text(member.powerLevel.level.toString())
-                      : null,
-                  onTap: self
-                      ? null
-                      : () async {
-                          final chat = await matrixMemberActions(
+                final name = member.calcDisplayname();
+                final select = self
+                    ? null
+                    : () async {
+                        final chat = await matrixMemberActions(
+                          context,
+                          widget.session,
+                          member,
+                        );
+                        if (chat != null && context.mounted) {
+                          openChat(
                             context,
-                            widget.session,
-                            member,
+                            widget.session.rooms.refFor(chat).key,
                           );
-                          if (chat != null && context.mounted) {
-                            openChat(
-                              context,
-                              widget.session.rooms.refFor(chat).key,
-                            );
-                          }
-                        },
+                        }
+                      };
+                return MemberRow(
+                  grid: !widget.compact,
+                  avatarBuilder: (radius) =>
+                      _MemberAvatar(widget.session, member, radius),
+                  name: name,
+                  address: member.id,
+                  onSelected: select,
                 );
               },
             );
@@ -157,5 +168,29 @@ class _MatrixMembersState extends State<MatrixMembers> {
       appBar: widget.embedded ? null : AppBar(title: Text(l10n.members)),
       body: body,
     );
+  }
+}
+
+class _MemberAvatar extends ConsumerWidget {
+  const _MemberAvatar(this.session, this.member, this.radius);
+  final MatrixSession session;
+  final mx.User member;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final avatar = MatrixAvatar(
+      session,
+      member.avatarUrl,
+      radius: radius,
+      member: (address: member.id, name: member.calcDisplayname()),
+    );
+    if (member.membership != mx.Membership.join) return avatar;
+    final presence = ref
+        .watch(
+          matrixMemberPresenceProvider((session: session, userId: member.id)),
+        )
+        .value;
+    return avatarWithPresence(avatar, radius, presence?.show);
   }
 }

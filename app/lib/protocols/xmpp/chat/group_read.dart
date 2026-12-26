@@ -30,51 +30,21 @@ Set<String> decodeReadBy(String raw) {
 
 String encodeReadBy(Set<String> jids) => jsonEncode(jids.toList()..sort());
 
-/// Members who count toward the read ring, split by [readJids].
-///
-/// [selfNick] and [selfBareJid] are dropped. Occupants without a real JID, or
-/// below member affiliation, are not in either list.
-({List<Occupant> read, List<Occupant> unread}) splitGroupReads({
+/// A receipt identifies a real bare JID, even for multiple room nicknames.
+Map<String, Occupant> groupReadMembers({
   required List<Occupant> occupants,
   required String selfNick,
   required String? selfBareJid,
-  required Set<String> readJids,
 }) {
   final self = selfBareJid?.trim().toLowerCase() ?? '';
   final nick = selfNick.trim();
-  final seen = <String>{};
-  final read = <Occupant>[];
-  final unread = <Occupant>[];
+  final members = <String, Occupant>{};
   for (final occupant in occupants) {
     if (!occupant.isMemberOrAbove) continue;
     final jid = occupant.realJid?.trim().toLowerCase() ?? '';
-    if (jid.isEmpty || !jid.contains('@')) continue;
+    if (!jid.contains('@') || jid == self) continue;
     if (nick.isNotEmpty && occupant.nick == nick) continue;
-    if (self.isNotEmpty && jid == self) continue;
-    if (!seen.add(jid)) continue;
-    if (readJids.contains(jid)) {
-      read.add(occupant);
-    } else {
-      unread.add(occupant);
-    }
+    members.putIfAbsent(jid, () => occupant);
   }
-  return (read: read, unread: unread);
-}
-
-/// 0 when nobody who counts has read, 1 when every one of them has.
-double groupReadFraction({
-  required List<Occupant> occupants,
-  required String selfNick,
-  required String? selfBareJid,
-  required Set<String> readJids,
-}) {
-  final split = splitGroupReads(
-    occupants: occupants,
-    selfNick: selfNick,
-    selfBareJid: selfBareJid,
-    readJids: readJids,
-  );
-  final total = split.read.length + split.unread.length;
-  if (total == 0) return 0;
-  return split.read.length / total;
+  return members;
 }

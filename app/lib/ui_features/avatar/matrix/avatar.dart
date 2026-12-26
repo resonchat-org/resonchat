@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/protocols/matrix/avatar.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_features/avatar/avatar_circle.dart';
+import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 
 class MatrixAvatar extends StatefulWidget {
   const MatrixAvatar(
@@ -16,11 +17,13 @@ class MatrixAvatar extends StatefulWidget {
     super.key,
     this.radius = 20,
     this.group = false,
+    this.member,
   });
   final MatrixSession session;
   final Uri? uri;
   final double radius;
   final bool group;
+  final ({String address, String name})? member;
 
   @override
   State<MatrixAvatar> createState() => _MatrixAvatarState();
@@ -47,13 +50,19 @@ class _MatrixAvatarState extends State<MatrixAvatar> {
       return AvatarCircle(
         bytes: snapshot.data,
         radius: widget.radius,
-        fallback: CircleAvatar(
-          radius: widget.radius,
-          child: Icon(
-            widget.group ? Icons.group : Icons.person,
-            size: widget.radius,
-          ),
-        ),
+        fallback: widget.member == null
+            ? CircleAvatar(
+                radius: widget.radius,
+                child: Icon(
+                  widget.group ? Icons.group : Icons.person,
+                  size: widget.radius,
+                ),
+              )
+            : InitialAvatar(
+                title: widget.member!.name,
+                address: widget.member!.address,
+                radius: widget.radius,
+              ),
       );
     },
   );

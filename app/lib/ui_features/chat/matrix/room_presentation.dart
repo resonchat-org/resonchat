@@ -12,6 +12,7 @@ import 'package:resonchat/ui_features/chat/group_read_sheet.dart';
 import 'package:resonchat/ui_features/chat/room_presentation.dart';
 import 'package:resonchat/ui_features/room/matrix/member_actions.dart';
 import 'package:resonchat/ui_features/room/matrix/members_page.dart';
+import 'package:resonchat/ui_features/room/member_grid.dart';
 
 class MatrixRoomPresentation implements RoomPresentation {
   MatrixRoomPresentation(this.session, this.room);
@@ -28,62 +29,83 @@ class MatrixRoomPresentation implements RoomPresentation {
   Iterable<String> get memberNames =>
       room.getParticipants().map((member) => member.id);
   @override
-  ({String address, String name})? memberIdentity(String sender) {
+  MemberIdentity? memberIdentity(String sender) {
     final id = mx.UserId.tryParse(sender);
     if (id == null) return null;
     final user = room.unsafeGetUserFromMemoryOrFallback(id);
-    return (address: sender, name: user.calcDisplayname());
+    final name = user.calcDisplayname();
+    return (
+      address: sender,
+      name: name,
+      avatar: () => MatrixAvatar(
+        session,
+        user.avatarUrl,
+        radius: 18,
+        member: (address: sender, name: name),
+      ),
+    );
   }
 
   @override
   String subtitle(AppLocalizations l10n) =>
       room.isDirectChat && room.topic.isNotEmpty ? room.topic : room.id;
-  @override
-  Widget? avatar(String name, String sender) {
-    final id = mx.UserId.tryParse(sender);
-    if (id == null) return null;
-    final url = room.unsafeGetUserFromMemoryOrFallback(id).avatarUrl;
-    return url == null ? null : MatrixAvatar(session, url);
+
+  late final _roster = _readRoster();
+
+  ({Map<String, mx.User> members, int? total}) _readRoster() {
+    final members = <String, mx.User>{};
+    var excluded = 1; // Our own account.
+    for (final user in room.getParticipants(const [mx.Membership.join])) {
+      if (user.id == session.account.userId) continue;
+      if (session.blocks.contains(user.id)) {
+        excluded++;
+      } else {
+        members[user.id] = user;
+      }
+    }
+    final joined = room.summary.mJoinedMemberCount;
+    return (members: members, total: joined == null ? null : joined - excluded);
   }
 
-  late final _members = room
-      .getParticipants(const [mx.Membership.join])
-      .where(
-        (u) => u.id != session.account.userId && !session.blocks.contains(u.id),
-      )
-      .toList();
   @override
   ReadSummary readSummary(BuildContext context, Set<String> readers) {
-    final count = _members.where((user) => readers.contains(user.id)).length;
-    // Lazy-loaded members can be a subset of the room.
-    final joined = (room.summary.mJoinedMemberCount ?? 0) - 1;
-    final total = joined > _members.length ? joined : _members.length;
-    Widget grid(bool read) => Wrap(
-      children: [
-        for (final user in _members)
-          if (readers.contains(user.id) == read)
-            SizedBox(
-              width: 76,
-              child: Column(
-                children: [
-                  CircleAvatar(
-                    child:
-                        avatar('', user.id) ?? const Icon(Icons.person_outline),
-                  ),
-                  Text(
-                    user.calcDisplayname(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-      ],
+    // Receipts can arrive before lazy-loaded membership. Never fetch profiles
+    // while painting messages, or count a known departure as a current reader.
+    final (:members, :total) = _roster;
+    final missing = <mx.User>[];
+    if (total == null || total > members.length) {
+      for (final id in readers) {
+        if (members.containsKey(id) ||
+            id == session.account.userId ||
+            session.blocks.contains(id) ||
+            room.getState(mx.EventTypes.RoomMember, id) != null) {
+          continue;
+        }
+        final userId = mx.UserId.tryParse(id);
+        if (userId != null) missing.add(mx.User(userId, room: room));
+      }
+    }
+    return groupReadSummary<mx.User>(
+      context,
+      members: members,
+      extraReaders: missing,
+      readers: readers,
+      total: total,
+      grid: (users) =>
+          Wrap(children: [for (final user in users) _readCell(user)]),
     );
-    return (
-      fraction: total == 0 ? 0.0 : count / total,
-      showDetails: () =>
-          showGroupReadSheet(context, read: grid(true), unread: grid(false)),
+  }
+
+  Widget _readCell(mx.User user) {
+    final name = user.calcDisplayname();
+    return MemberGridCell(
+      name: name,
+      avatar: MatrixAvatar(
+        session,
+        user.avatarUrl,
+        radius: MemberGridCell.radius,
+        member: (address: user.id, name: name),
+      ),
     );
   }
 

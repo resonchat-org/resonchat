@@ -12,7 +12,8 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   material_ui: ^1.14.0
-  prism_ui: ^0.2.0
+  prism_ui:
+    path: ../vendor/prism_ui
   intl: any
 
   matrix:

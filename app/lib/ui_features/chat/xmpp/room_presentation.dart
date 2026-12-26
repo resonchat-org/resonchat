@@ -1,8 +1,6 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -39,9 +37,19 @@ class XmppRoomPresentation implements RoomPresentation {
       room.occupants.map((member) => member.nick);
 
   @override
-  ({String address, String name})? memberIdentity(String sender) {
+  MemberIdentity? memberIdentity(String sender) {
     final nick = occupantNick(sender);
-    return nick == null ? null : (address: nick, name: nick);
+    return nick == null
+        ? null
+        : (
+            address: nick,
+            name: nick,
+            avatar: () => XmppOccupantAvatar(
+              chatKey: chatKey,
+              nick: nick,
+              realJid: occupantRealJid(room, nick),
+            ),
+          );
   }
 
   @override
@@ -53,35 +61,20 @@ class XmppRoomPresentation implements RoomPresentation {
     return l10n.membersAndOnlineCount(room.affiliatedMemberCount, online);
   }
 
-  @override
-  Widget avatar(String name, String sender) => XmppOccupantAvatar(
-    chatKey: chatKey,
-    nick: name,
-    realJid: occupantRealJid(room, name),
+  late final _readMembers = groupReadMembers(
+    occupants: room.occupants,
+    selfNick: room.nick,
+    selfBareJid: self,
   );
 
   @override
-  ReadSummary readSummary(BuildContext context, Set<String> readers) {
-    final split = splitGroupReads(
-      occupants: room.occupants,
-      selfNick: room.nick,
-      selfBareJid: self,
-      readJids: readers,
-    );
-    final count = split.read.length + split.unread.length;
-    return (
-      fraction: count == 0 ? 0.0 : split.read.length / count,
-      showDetails: () {
-        unawaited(
-          showGroupReadSheet(
-            context,
-            read: OccupantGrid(chatKey: chatKey, occupants: split.read),
-            unread: OccupantGrid(chatKey: chatKey, occupants: split.unread),
-          ),
-        );
-      },
-    );
-  }
+  ReadSummary readSummary(BuildContext context, Set<String> readers) =>
+      groupReadSummary(
+        context,
+        members: _readMembers,
+        readers: readers,
+        grid: (people) => OccupantGrid(chatKey: chatKey, occupants: people),
+      );
 
   @override
   Future<MemberAction?> memberActions(
@@ -103,7 +96,6 @@ class XmppRoomPresentation implements RoomPresentation {
       chatKey: chatKey,
       room: room,
       occupant: occupant,
-
       xmpp: xmpp,
     );
 
@@ -140,24 +132,21 @@ class _Occupants extends StatelessWidget {
       tile: (context, member) {
         final self = member.nick == presentation.room.nick;
 
-        return ListTile(
-          dense: true,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-          leading: XmppOccupantAvatar(
+        final jid = member.realJid?.trim();
+        return MemberRow(
+          name: member.nick,
+          address: jid == null || jid.isEmpty
+              ? '${presentation.id}/${member.nick}'
+              : jid,
+          avatarBuilder: (radius) => XmppOccupantAvatar(
             chatKey: presentation.chatKey,
             nick: member.nick,
             realJid: member.realJid,
-            radius: 16,
+            radius: radius,
             showPresence: true,
             presence: member.presenceForDot,
           ),
-          title: Text(
-            member.nick,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          trailing: self ? Text(context.l10n.you) : null,
-          onTap: self ? null : () => onSelected(context, member.nick),
+          onSelected: self ? null : () => onSelected(context, member.nick),
         );
       },
     );

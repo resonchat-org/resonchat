@@ -111,6 +111,7 @@ class _RoomOutcastsPageState extends ConsumerState<RoomOutcastsPage> {
     final tg = context.appColors;
     final l10n = context.l10n;
     return ExpressiveScaffold(
+      standalone: true,
       title: l10n.roomOutcasts,
       actions: [
         IconButton(

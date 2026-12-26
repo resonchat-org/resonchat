@@ -94,7 +94,7 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
   Future<String?> chooseRoom(List<mx.Room> choices) async {
     if (choices.isEmpty) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.roomActionUnavailable)));
+          .showSnackBar(SnackBar(content: Text(l10n.noMatchingConversations)));
       return null;
     }
     return showAdaptivePanel<String>(
@@ -415,7 +415,7 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
                       if (child.roomId case final childId?)
                         childTile(space, childId, child.via, edit),
                   ] else
-                    ListTile(title: Text(l10n.roomActionUnavailable)),
+                    ListTile(title: Text(l10n.matrixSpaceUnavailable)),
                 ],
               ),
             ),

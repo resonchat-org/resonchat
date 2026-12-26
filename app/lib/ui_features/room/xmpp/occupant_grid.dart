@@ -8,14 +8,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/avatar/xmpp/avatar.dart';
+import 'package:resonchat/ui_features/room/member_grid.dart';
 
-/// Width of one avatar cell. Shared so the room roster and the read sheet
-/// line up.
-const double occupantCellWidth = 76;
-
-/// Wrap of [OccupantCell]s. Empty lists draw nothing.
 class OccupantGrid extends StatelessWidget {
   const OccupantGrid({
     super.key,
@@ -40,72 +35,24 @@ class OccupantGrid extends StatelessWidget {
       alignment: WrapAlignment.start,
       children: [
         for (final occupant in occupants)
-          OccupantCell(
-            chatKey: chatKey,
-            occupant: occupant,
-            self: occupant.nick == selfNick,
-            onSelected: onSelected,
-          ),
-      ],
-    );
-  }
-}
-
-/// One member: avatar, nick, and "you" when [self].
-class OccupantCell extends StatelessWidget {
-  const OccupantCell({
-    super.key,
-    required this.chatKey,
-    required this.occupant,
-    this.self = false,
-    this.onSelected,
-  });
-
-  final String chatKey;
-  final Occupant occupant;
-  final bool self;
-  final void Function(BuildContext, Occupant)? onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final select = self || onSelected == null
-        ? null
-        : () => onSelected!(context, occupant);
-    return SizedBox(
-      width: occupantCellWidth,
-      child: InkWell(
-        onTap: select,
-        onLongPress: select,
-        borderRadius: BorderRadius.circular(AppDimens.controlRadius),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              XmppOccupantAvatar(
+          Builder(
+            builder: (anchor) => MemberGridCell(
+              name: occupant.nick,
+              self: occupant.nick == selfNick,
+              onSelected: onSelected == null
+                  ? null
+                  : () => onSelected!(anchor, occupant),
+              avatar: XmppOccupantAvatar(
                 chatKey: chatKey,
                 nick: occupant.nick,
                 realJid: occupant.realJid,
-                radius: 28,
+                radius: MemberGridCell.radius,
                 showPresence: true,
                 presence: occupant.presenceForDot,
               ),
-              const SizedBox(height: 6),
-              Text(
-                occupant.nick,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  fontWeight: self ? FontWeight.w700 : FontWeight.w400,
-                ),
-              ),
-              if (self) Text(l10n.you, style: context.appText.time),
-            ],
+            ),
           ),
-        ),
-      ),
+      ],
     );
   }
 }

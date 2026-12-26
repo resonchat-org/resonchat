@@ -33,7 +33,7 @@ Choose an asset from [GitHub Releases](https://github.com/resonchat-org/resoncha
 
 - **Android** · Choose the arm64 or x86_64 APK for your device, or use Obtainium below.
 - **Linux x86_64** · Install the `.deb` or `.rpm` package, or make the AppImage executable and run it. The AppImage uses system GTK 3, libsecret and GStreamer. The launcher shows missing runtime libraries in a dialog when possible. To bypass a missing FUSE runtime, run `./resonchat-*.AppImage --appimage-extract-and-run`.
-- **Windows x86_64** · Run the `*-setup.exe` installer.
+- **Windows x86_64** · Run the `*-setup.exe` installer or open `*-portable.exe`, choose a folder and run `resonchat.exe` from that folder. Both use the same app data for the current Windows user.
 - **macOS** · Choose arm64 for Apple silicon or x86_64 for Intel. The app in the DMG is unsigned.
 - **Web** · Extract `*-wasm.tar.gz` to an HTTPS static site, keeping the directory structure intact.
 - **iOS** · Build from source with Xcode. Releases do not include an iOS package.

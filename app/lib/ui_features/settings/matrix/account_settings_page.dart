@@ -27,6 +27,7 @@ class MatrixSettingsTile extends StatelessWidget {
   Widget build(BuildContext context) => ListTile(
     leading: const Icon(Icons.admin_panel_settings_outlined),
     title: Text(context.l10n.matrixSettings),
+    subtitle: Text(context.l10n.matrixSettingsSummary),
     trailing: const Icon(Icons.chevron_right),
     onTap: () => AppNavigator.of(context).openTaskForResult<void>(
       DesktopTask.matrixSettings,
@@ -60,6 +61,7 @@ class _MatrixSettingsPageState extends ConsumerState<MatrixSettingsPage>
           ? null
           : AppBar(title: Text(l10n.matrixSettings)),
       body: ExpressiveBackdrop(
+        standalone: true,
         child: ListView(
           padding: const EdgeInsets.only(top: 4, bottom: 32),
           children: [
@@ -92,6 +94,7 @@ class _MatrixSettingsPageState extends ConsumerState<MatrixSettingsPage>
     }
     yield ExpansionTile(
       title: Text(l10n.blockedContacts),
+      subtitle: Text(l10n.blockedContactsSummary),
       children: [
         prompt(l10n.addBlockedContact, (id) async {
           if (!session.blocks.contains(id)) {

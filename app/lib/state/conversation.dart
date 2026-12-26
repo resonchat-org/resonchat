@@ -17,6 +17,11 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
 
+final matrixMemberPresenceProvider = StreamProvider.autoDispose
+    .family<ContactPresence?, ({MatrixSession session, String userId})>(
+      (ref, member) => watchMatrixMemberPresence(member.session, member.userId),
+    );
+
 final contactPresenceProvider = StreamProvider.autoDispose
     .family<ContactPresence?, String>((ref, chatKey) {
       final chat = ChatRef.tryParse(chatKey);

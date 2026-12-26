@@ -1,14 +1,46 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_features/chat/room_presentation.dart';
 
-/// Two grids: who has read this message, and who has not.
-Future<void> showGroupReadSheet(
+/// Index eligible members once per roster. Only build the grids when tapped.
+ReadSummary groupReadSummary<T>(
+  BuildContext context, {
+  required Map<String, T> members,
+  required Set<String> readers,
+  required Widget Function(List<T>) grid,
+  int? total,
+  List<T> extraReaders = const [],
+}) {
+  final count = readers.length < members.length
+      ? readers.where(members.containsKey).length
+      : members.keys.where(readers.contains).length;
+  final size = math.max(total ?? 0, members.length + extraReaders.length);
+  return (
+    fraction: size == 0 ? 0.0 : (count + extraReaders.length) / size,
+    showDetails: () {
+      final read = <T>[];
+      final unread = <T>[];
+      members.forEach((id, member) {
+        (readers.contains(id) ? read : unread).add(member);
+      });
+      read.addAll(extraReaders);
+      unawaited(
+        _showGroupReadSheet(context, read: grid(read), unread: grid(unread)),
+      );
+    },
+  );
+}
+
+Future<void> _showGroupReadSheet(
   BuildContext context, {
   required Widget read,
   required Widget unread,

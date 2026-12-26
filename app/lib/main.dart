@@ -22,11 +22,13 @@ import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/app_notifications.dart';
+import 'package:resonchat/platform/chat_shortcuts.dart';
 import 'package:resonchat/platform/system_color_emoji_font.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/app_wiring.dart';
+import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/layout/shell_chrome.dart';
 import 'package:resonchat/ui_core/layout/shell_overlay.dart';
@@ -110,6 +112,7 @@ Future<StartupResult> bootApp() async {
   final prefs = await openAppPrefs();
   await refreshMapPreviewSettings(prefs);
   await AppLock.instance.load(prefs);
+  await ChatShortcuts.clearIfLocked();
 
   // Developer log mode, before the first session: the connect sequence and the
   // capability lookups are the part this file exists to capture.
@@ -130,7 +133,7 @@ Future<StartupResult> bootApp() async {
   installAccountHub(hub);
   await hub.openSessions();
 
-  AppNotifications.instance.onOpenChat = _openChatFromNotification;
+  AppNotifications.instance.onOpenChat = _openExternalChat;
   await AppNotifications.instance.ensureReady();
   final launchChatKey = await AppNotifications.instance.launchChatKey();
 
@@ -320,7 +323,7 @@ class _StartupStatusBody extends StatelessWidget {
   }
 }
 
-void _openChatFromNotification(String chatKey) {
+void _openExternalChat(String chatKey) {
   final nav = appNavigatorKey.currentState;
   if (nav == null) return;
   final ref = ChatRef.tryParse(chatKey);
@@ -355,15 +358,35 @@ class App extends ConsumerStatefulWidget {
 }
 
 class _AppState extends ConsumerState<App> {
+  ChatShortcuts? _shortcuts;
+
+  @override
+  void dispose() {
+    _shortcuts?.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    if (ChatShortcuts.supported) {
+      final shortcuts = ChatShortcuts((key) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !AppLock.instance.enabled) _openExternalChat(key);
+        });
+        WidgetsBinding.instance.ensureVisualUpdate();
+      });
+      _shortcuts = shortcuts;
+      ref.listenManual(chatsProvider, (_, next) {
+        if (next.asData case final data?) shortcuts.update(data.value);
+      }, fireImmediately: true);
+    }
     final key = widget.initialChatKey;
     if (key != null &&
         widget.hasEnabledAccounts &&
         !AppLock.instance.needsDisguise) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _openChatFromNotification(key);
+        _openExternalChat(key);
       });
     }
   }

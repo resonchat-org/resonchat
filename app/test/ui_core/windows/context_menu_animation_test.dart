@@ -179,6 +179,7 @@ void main() {
 
     final menu = find.byType(AppMenuCard);
     expect(tester.getTopLeft(menu).dy, 8);
+    expect(tester.getTopRight(menu).dx, 382);
     expect(tester.widget<AppMenuCard>(menu).overlay, isTrue);
   });
 }

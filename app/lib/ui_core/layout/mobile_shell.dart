@@ -1,8 +1,10 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/layout/rail_frame.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
@@ -10,7 +12,7 @@ import 'package:resonchat/ui_features/home/compact_home.dart';
 import 'package:resonchat/ui_features/home/workspace_placeholder.dart';
 
 /// The Navigator owns page history. Resizing only changes its surrounding chrome.
-class MobileShell extends StatelessWidget {
+class MobileShell extends ConsumerWidget {
   const MobileShell({
     super.key,
     required this.navigatorKey,
@@ -25,17 +27,14 @@ class MobileShell extends StatelessWidget {
   final bool modalOpen;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final expanded = AppLayout.of(context).split;
-    final tab = switch (page) {
-      '/chats' => 0,
-      '/chat' when expanded => 0,
-      '/contacts' => 1,
-      '/blogs' => 2,
-      '/me' => 3,
-      _ => null,
-    };
-    if (tab == null) return child;
+    final blogs = ref.watch(hasXmppProvider);
+    final pages = ['/chats', '/contacts', if (blogs) '/blogs', '/me'];
+    final tab = pages.indexOf(
+      expanded && page == '/chat' ? '/chats' : page ?? '',
+    );
+    if (tab < 0) return child;
 
     void select(int index) {
       final nav = navigatorKey.currentState;
@@ -44,11 +43,7 @@ class MobileShell extends StatelessWidget {
         nav.maybePop();
         return;
       }
-      final name = switch (index) {
-        1 => '/contacts',
-        2 => '/blogs',
-        _ => '/me',
-      };
+      final name = pages[index];
       if (tab == 0) {
         nav.pushNamed(name);
       } else {

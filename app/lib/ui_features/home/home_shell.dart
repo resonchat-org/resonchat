@@ -50,9 +50,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     }
 
     final chat = ref.watch(selectedChatArgsProvider);
-    final tab = ref.watch(homeTabIndexProvider);
+    final index = ref.watch(desktopTabProvider);
     final sessions = ref.watch(spaceSessionsProvider);
-    final index = tab == 3 && sessions.isEmpty ? 0 : tab;
     Widget workspace(int position, Widget content) => TickerMode(
       enabled: index == position,
       child: ExcludeFocus(excluding: index != position, child: content),
@@ -72,7 +71,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           ),
         ),
         workspace(1, const ContactsPage()),
-        workspace(2, const BlogsPage()),
+        if (ref.watch(hasXmppProvider))
+          workspace(2, const BlogsPage())
+        else
+          const SizedBox.shrink(),
         if (sessions.isNotEmpty && index == 3)
           if (sessions.length == 1)
             MatrixSpacesPage(

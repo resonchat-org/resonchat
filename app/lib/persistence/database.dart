@@ -24,6 +24,7 @@ import 'package:resonchat/protocols/xmpp/chat/group_read.dart';
 import 'package:resonchat/protocols/xmpp/chat/peertrans.dart'
     show prefPeertransAdminsOnlyKey;
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/muc/occupant_nick.dart';
 
 part 'database.g.dart';
 
@@ -2718,6 +2719,7 @@ class AppDatabase extends _$AppDatabase {
               : messagePreview(
                   body: row.body,
                   own: !row.incoming,
+                  senderName: occupantNick(row.sender) ?? '',
                   mediaUrl: row.mediaUrl,
                   mediaMime: row.mediaMime,
                   mediaName: row.mediaName,

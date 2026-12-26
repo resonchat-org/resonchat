@@ -172,6 +172,11 @@ class ChatRow extends ConsumerWidget {
     ];
     final desktop = AppLayout.of(context) == AppLayout.desktop;
 
+    Widget flag(IconData icon, Color color) => Padding(
+      padding: const EdgeInsetsDirectional.only(end: 2),
+      child: Icon(icon, size: 12, color: color),
+    );
+
     final row = DialogCell(
       onTap: selectionMode ? (onToggleSelected ?? onOpen) : onOpen,
       roundedSelection: true,
@@ -209,19 +214,14 @@ class ChatRow extends ConsumerWidget {
         if (ongoing)
           Tooltip(
             message: l10n.callOngoing,
-            child: _Flag(icon: Icons.phone_in_talk, color: scheme.primary),
+            child: flag(Icons.phone_in_talk, scheme.primary),
           ),
-        if (chat.pinned)
-          _Flag(icon: Icons.push_pin, color: scheme.onSurfaceVariant),
-        if (silenced)
-          _Flag(
-            icon: notifyModeIcon(notifyMode),
-            color: scheme.onSurfaceVariant,
-          ),
-        if (locked) _Flag(icon: Icons.lock, color: scheme.primary),
+        if (chat.pinned) flag(Icons.push_pin, scheme.onSurfaceVariant),
+        if (silenced) flag(notifyModeIcon(notifyMode), scheme.onSurfaceVariant),
+        if (locked) flag(Icons.lock, scheme.primary),
       ],
       titleTrailing: Text(
-        _timeOf(chat.lastActivity),
+        _timeOf(l10n, chat.lastActivity),
         style: theme.textTheme.labelSmall?.copyWith(
           color: hasUnread && !silenced
               ? scheme.primary
@@ -252,7 +252,11 @@ class ChatRow extends ConsumerWidget {
                           l10n.typingIndicator,
                           style: previewStyle,
                         )
-                      : preview?.span(l10n, style: previewStyle) ??
+                      : preview?.span(
+                              l10n,
+                              style: previewStyle,
+                              isGroup: chat.isGroup,
+                            ) ??
                             const TextSpan(),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -395,16 +399,13 @@ class ChatRow extends ConsumerWidget {
     );
   }
 
-  static String _timeOf(DateTime t) {
+  static String _timeOf(AppLocalizations l10n, DateTime t) {
     // Empty chats sit at the Unix epoch — no clock to show.
     if (t.millisecondsSinceEpoch <= 0) return '';
-    final now = DateTime.now();
+    if (!DateUtils.isSameDay(t, DateTime.now())) return l10n.chatListDate(t);
     final h = t.hour.toString().padLeft(2, '0');
     final m = t.minute.toString().padLeft(2, '0');
-    if (t.year == now.year && t.month == now.month && t.day == now.day) {
-      return '$h:$m';
-    }
-    return '${t.day}/${t.month}';
+    return '$h:$m';
   }
 }
 
@@ -463,22 +464,6 @@ class _AccountAvatar extends ConsumerWidget {
       presence: presence,
     );
     return accountAvatarRing(show: ring, accent: accent, child: child);
-  }
-}
-
-/// One of the small icons before the title.
-class _Flag extends StatelessWidget {
-  const _Flag({required this.icon, required this.color});
-
-  final IconData icon;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 4),
-      child: Icon(icon, size: 12, color: color),
-    );
   }
 }
 

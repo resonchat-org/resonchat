@@ -50,13 +50,22 @@ class _AccountHaloPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
     final outer = size.shortestSide / 2;
+    if (outer <= accountHaloBleed) return;
+    final band = accountHaloBleed / outer;
+    final gradient = RadialGradient(
+      colors: [
+        color,
+        color,
+        color.withValues(alpha: color.a * .32),
+        color.withValues(alpha: 0),
+      ],
+      stops: [0, 1 - band * .85, 1 - band * .45, 1],
+    );
+    final bounds = Rect.fromCircle(center: center, radius: outer);
     canvas.drawCircle(
       center,
-      outer - 1.5,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5
-        ..color = color,
+      outer,
+      Paint()..shader = gradient.createShader(bounds),
     );
   }
 

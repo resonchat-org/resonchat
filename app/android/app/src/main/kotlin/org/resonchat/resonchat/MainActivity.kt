@@ -56,10 +56,12 @@ class MainActivity : FlutterActivity() {
     }
 
     private var shares: ShareReceiver? = null
+    private var shortcuts: ChatShortcuts? = null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         shares?.offer(intent)
+        if (Build.VERSION.SDK_INT >= 25) shortcuts?.offer(intent)
     }
 
     private val privacy by lazy { getSharedPreferences("privacy", MODE_PRIVATE) }
@@ -133,6 +135,11 @@ class MainActivity : FlutterActivity() {
                     result.error("picker_failed", e.message, null)
                 }
             }
+        if (Build.VERSION.SDK_INT >= 25) {
+            shortcuts = ChatShortcuts(this, flutterEngine.dartExecutor.binaryMessenger).also {
+                it.offer(intent)
+            }
+        }
         shares = ShareReceiver(this, flutterEngine.dartExecutor.binaryMessenger).also {
             it.offer(intent)
         }
@@ -375,6 +382,7 @@ class MainActivity : FlutterActivity() {
         pendingMigration?.second?.success(false)
         pendingMigration = null
         shares?.close()
+        if (Build.VERSION.SDK_INT >= 25) shortcuts?.close()
         callAudio.stop()
         if (instance === this) {
             stopService(Intent(this, CallForegroundService::class.java))

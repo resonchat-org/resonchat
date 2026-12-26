@@ -227,6 +227,8 @@ class _RuleEditorState extends State<_RuleEditor> {
             autofocus: true,
             decoration: InputDecoration(
               labelText: l10n.autoReplyPattern,
+              helperText: l10n.autoReplyPatternSummary,
+              helperMaxLines: 3,
               errorMaxLines: 3,
               errorText: _invalid && !isAutoReplyPatternValid(_pattern.text)
                   ? l10n.autoReplyPatternInvalid
@@ -248,6 +250,7 @@ class _RuleEditorState extends State<_RuleEditor> {
               labelText: l10n.reply,
               errorMaxLines: 3,
               helperText: l10n.autoReplyLengthLimit(autoReplyMaxChars),
+              helperMaxLines: 3,
               errorText: _replyError(l10n),
             ),
           ),

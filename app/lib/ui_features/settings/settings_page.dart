@@ -23,13 +23,12 @@ import 'package:resonchat/protocols/xmpp/chat/message_expiry.dart';
 import 'package:resonchat/protocols/xmpp/encryption/blind_trust_prefs.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/roster/channel_discovery.dart';
-import 'package:resonchat/protocols/xmpp/session.dart';
-import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
 import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
+import 'package:resonchat/translate/translation_service.dart';
 import 'package:resonchat/ui_core/layout/section_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/accent_theme.dart';
@@ -45,10 +44,10 @@ import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/security/xmpp/track_presentation.dart';
-import 'package:resonchat/ui_features/settings/app_lock_pin_sheet.dart';
 import 'package:resonchat/ui_features/settings/developer_section.dart';
 import 'package:resonchat/ui_features/settings/migration_section.dart';
 import 'package:resonchat/ui_features/settings/privacy_controls.dart';
+import 'package:resonchat/ui_features/settings/security_controls.dart';
 import 'package:resonchat/ui_features/settings/setting_picker.dart';
 import 'package:resonchat/ui_features/settings/settings_layout.dart';
 import 'package:resonchat/ui_features/settings/settings_viewmodel.dart';
@@ -75,7 +74,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   HistorySyncSetting _historySync = HistorySyncSetting.fallback;
   QuietHours _quietHours = const QuietHours();
-  bool _pinnedStatus = true;
   bool _awayWhenScreenOff = false;
   MapPreviewSettings _mapSettings = const MapPreviewSettings();
   bool _notificationPreview = true;
@@ -96,7 +94,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
     unawaited(_reloadHistorySync());
     unawaited(_reloadQuietHours());
-    unawaited(_reloadPinnedStatus());
     unawaited(_reloadAwayWhenScreenOff());
     unawaited(_reloadMapSettings());
     unawaited(_reloadNotificationPreview());
@@ -125,9 +122,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       enabled: enabled,
       tileTemplate: _mapSettings.tileTemplate,
     );
+    await _saveMapSettings(next);
+  }
+
+  Future<void> _saveMapSettings(MapPreviewSettings next) async {
     await saveMapPreviewSettings(next);
-    if (!mounted) return;
-    setState(() => _mapSettings = next);
+    if (mounted) setState(() => _mapSettings = next);
   }
 
   Future<void> _editMapTileServer(BuildContext context) async {
@@ -147,11 +147,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (result == null || !mounted) return;
     final next = MapPreviewSettings(
       enabled: _mapSettings.enabled,
-      tileTemplate: result,
+      tileTemplate: result.trim(),
     );
-    await saveMapPreviewSettings(next);
-    if (!mounted) return;
-    setState(() => _mapSettings = next);
+    await _saveMapSettings(next);
   }
 
   Future<void> _reloadAwayWhenScreenOff() async {
@@ -186,19 +184,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     await ref.read(themeModeProvider.notifier).setMode(chosen);
   }
 
-  Future<void> _reloadPinnedStatus() async {
-    final enabled = await appPrefs.pinnedStatusMessageEnabled();
-    if (!mounted) return;
-    setState(() => _pinnedStatus = enabled);
-  }
-
-  Future<void> _setPinnedStatus(bool enabled) async {
-    await appPrefs.setPinnedStatusMessageEnabled(enabled);
-    ref.invalidate(pinnedStatusEnabledProvider);
-    if (!mounted) return;
-    setState(() => _pinnedStatus = enabled);
-  }
-
   Future<void> _reloadQuietHours() async {
     final quiet = await loadQuietHours();
     if (!mounted) return;
@@ -207,9 +192,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Future<void> _setQuietHoursEnabled(bool enabled) async {
     final next = _quietHours.copyWith(enabled: enabled);
+    await _saveQuietHours(next);
+  }
+
+  Future<void> _saveQuietHours(QuietHours next) async {
     await saveQuietHours(next);
-    if (!mounted) return;
-    setState(() => _quietHours = next);
+    if (mounted) setState(() => _quietHours = next);
   }
 
   Future<void> _pickQuietTime({required bool start}) async {
@@ -223,9 +211,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final next = start
         ? _quietHours.copyWith(startMinutes: minutes)
         : _quietHours.copyWith(endMinutes: minutes);
-    await saveQuietHours(next);
-    if (!mounted) return;
-    setState(() => _quietHours = next);
+    await _saveQuietHours(next);
   }
 
   String _formatMinutes(int minutes) {
@@ -336,12 +322,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final scheme = theme.colorScheme;
     final l10n = context.l10n;
     final deletion = ref.watch(settingsViewModelProvider);
-    final hasXmpp = ref.watch(
-      accountHubProvider.select((hub) => hub.xmppSessions.isNotEmpty),
-    );
+    final hasXmpp = ref.watch(hasXmppProvider);
     final showThreads = hasXmpp && ref.watch(showThreadFeatureProvider);
     final localeOverride = ref.watch(localeOverrideProvider);
     final vm = ref.read(settingsViewModelProvider.notifier);
+    final proxy = appNetwork.config;
 
     return SettingsLayout(
       sections: [
@@ -357,13 +342,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   final swatch = pref.useDynamic
                       ? scheme.primary
                       : pref.fixed.swatch;
-                  final subtitle = pref.useDynamic
+                  final colour = pref.useDynamic
                       ? l10n.themeColorDynamic
                       : '${l10n.themeColorFixed} · ${pref.fixed.stored}';
                   return ListTile(
                     leading: Icon(Icons.palette_outlined, color: swatch),
                     title: Text(l10n.themeColor),
-                    subtitle: Text(subtitle),
+                    subtitle: SettingSubtitle(
+                      l10n.themeColorSummary,
+                      value: colour,
+                    ),
                     trailing: pref.useDynamic
                         ? _DynamicAccentDot(color: swatch)
                         : _AccentDot(color: swatch),
@@ -378,7 +366,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   return ListTile(
                     leading: const Icon(Icons.brightness_6_outlined),
                     title: Text(l10n.themeMode),
-                    subtitle: Text(label),
+                    subtitle: SettingSubtitle(
+                      l10n.themeModeSummary,
+                      value: label,
+                    ),
                     onTap: () => unawaited(_pickThemeMode(context, mode)),
                   );
                 },
@@ -388,40 +379,60 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 builder: (anchor) => ListTile(
                   leading: const Icon(Icons.language),
                   title: Text(l10n.language),
-                  subtitle: Text(_languageLabel(l10n, localeOverride)),
+                  subtitle: SettingSubtitle(
+                    l10n.languageSummary,
+                    value: _languageLabel(l10n, localeOverride),
+                  ),
                   onTap: () => _pickLanguage(anchor, localeOverride),
                 ),
               ),
-              SwitchListTile(
-                secondary: const Icon(Icons.info_outline),
-                title: Text(l10n.pinnedStatusMessage),
-                subtitle: Text(l10n.pinnedStatusMessageSummary),
-                value: _pinnedStatus,
-                onChanged: (v) => unawaited(_setPinnedStatus(v)),
+              Consumer(
+                builder: (context, ref, _) => SwitchListTile(
+                  secondary: const Icon(Icons.info_outline),
+                  title: Text(l10n.pinnedStatusMessage),
+                  subtitle: Text(l10n.pinnedStatusMessageSummary),
+                  value: ref.watch(pinnedStatusEnabledProvider).value ?? true,
+                  onChanged: (value) async {
+                    await appPrefs.setPinnedStatusMessageEnabled(value);
+                    if (context.mounted) {
+                      ref.invalidate(pinnedStatusEnabledProvider);
+                    }
+                  },
+                ),
               ),
             ],
           ),
         ),
         PageSection(
           l10n.privacy,
+          Icons.visibility_outlined,
+          ExpressiveGroup(
+            children: [
+              PrivacyControls(hasXmpp: hasXmpp),
+              SwitchListTile(
+                secondary: const Icon(Icons.bedtime_outlined),
+                title: Text(l10n.awayWhenScreenOff),
+                subtitle: Text(l10n.awayWhenScreenOffSummary),
+                value: _awayWhenScreenOff,
+                onChanged: (v) => unawaited(_setAwayWhenScreenOff(v)),
+              ),
+              const CallSettings(),
+              SwitchListTile(
+                secondary: const Icon(Icons.link_off_outlined),
+                title: Text(l10n.removeTracking),
+                subtitle: Text(l10n.removeTrackingSummary),
+                value: _removeTrackingEnabled,
+                onChanged: (v) => unawaited(_setRemoveTracking(v)),
+              ),
+            ],
+          ),
+        ),
+        PageSection(
+          l10n.security,
           Icons.shield_outlined,
           ExpressiveGroup(
             children: [
-              const CallSettings(),
-              ListenableBuilder(
-                listenable: AppLock.instance,
-                builder: (context, _) {
-                  final lock = AppLock.instance;
-                  return SwitchListTile(
-                    secondary: const Icon(Icons.visibility_off_outlined),
-                    title: Text(l10n.appLock),
-                    subtitle: Text(l10n.appLockSummary),
-                    value: lock.enabled && lock.hasPassword,
-                    onChanged: (v) => unawaited(_toggleAppLock(v)),
-                  );
-                },
-              ),
-              const PrivacyControls(),
+              const SecurityControls(),
               if (hasXmpp)
                 Consumer(
                   builder: (context, ref, _) {
@@ -433,46 +444,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         color: current == Track.none ? scheme.error : null,
                       ),
                       title: Text(l10n.defaultEncryption),
-                      subtitle: Text(current.localizedShortLabel(l10n)),
+                      subtitle: SettingSubtitle(
+                        l10n.defaultEncryptionSummary,
+                        value: current.localizedShortLabel(l10n),
+                      ),
                       onTap: () => unawaited(
                         _pickDefaultEncryption(context, current, vm),
                       ),
                     );
                   },
                 ),
-              SwitchListTile(
-                secondary: const Icon(Icons.bedtime_outlined),
-                title: Text(l10n.awayWhenScreenOff),
-                subtitle: Text(l10n.awayWhenScreenOffSummary),
-                value: _awayWhenScreenOff,
-                onChanged: (v) => unawaited(_setAwayWhenScreenOff(v)),
-              ),
-              SwitchListTile(
-                secondary: const Icon(Icons.map_outlined),
-                title: Text(l10n.mapPreviews),
-                subtitle: Text(l10n.mapPreviewsSummary),
-                value: _mapSettings.enabled,
-                onChanged: (v) => unawaited(_setMapPreviews(v)),
-              ),
-              if (_mapSettings.enabled)
-                ListTile(
-                  leading: const Icon(Icons.dns_outlined),
-                  title: Text(l10n.mapTileServer),
-                  subtitle: Text(
-                    _mapSettings.tileTemplate,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  onTap: () => unawaited(_editMapTileServer(context)),
-                ),
-              SwitchListTile(
-                secondary: const Icon(Icons.link_off_outlined),
-                title: Text(l10n.removeTracking),
-                subtitle: Text(l10n.removeTrackingSummary),
-                value: _removeTrackingEnabled,
-                onChanged: (v) => unawaited(_setRemoveTracking(v)),
-              ),
               if (hasXmpp)
                 SwitchListTile(
                   secondary: const Icon(Icons.shield_outlined),
@@ -485,12 +466,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ),
         ),
         PageSection(
-          l10n.migrationTitle,
-          Icons.swap_horiz,
-          MigrationSection(key: _migrationKey),
-          keepAlive: true,
-        ),
-        PageSection(
           l10n.messages,
           Icons.chat_bubble_outline,
           ExpressiveGroup(
@@ -498,6 +473,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ListTile(
                 leading: const Icon(Icons.inventory_2_outlined),
                 title: Text(l10n.archivedConversations),
+                subtitle: Text(l10n.archivedConversationsSummary),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => AppNavigator.of(context).openTaskForResult<void>(
                   DesktopTask.archive,
@@ -512,7 +488,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   return ListTile(
                     leading: const Icon(Icons.swipe_outlined),
                     title: Text(l10n.swipeAction),
-                    subtitle: Text(_swipeActionLabel(l10n, current)),
+                    subtitle: SettingSubtitle(
+                      l10n.swipeActionSummary,
+                      value: _swipeActionLabel(l10n, current),
+                    ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () async {
                       final chosen = await pickOption<ChatSwipeAction>(
@@ -524,60 +503,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       );
                       if (chosen == null || chosen == current) return;
                       await saveChatSwipeAction(chosen);
+                      if (!context.mounted) return;
                       ref.invalidate(chatSwipeActionProvider);
                     },
                   );
                 },
-              ),
-
-              SwitchListTile(
-                secondary: const Icon(Icons.notifications_active_outlined),
-                title: Text(l10n.notificationPreview),
-                subtitle: Text(l10n.notificationPreviewSummary),
-                value: _notificationPreview,
-                onChanged: (v) => unawaited(_setNotificationPreview(v)),
-              ),
-              SwitchListTile(
-                secondary: const Icon(Icons.do_not_disturb_on_outlined),
-                title: Text(l10n.quietHours),
-                subtitle: Text(l10n.quietHoursSummary),
-                value: _quietHours.enabled,
-                onChanged: (v) => unawaited(_setQuietHoursEnabled(v)),
-              ),
-              if (_quietHours.enabled) ...[
-                ListTile(
-                  leading: const Icon(Icons.schedule),
-                  title: Text(l10n.quietHoursStart),
-                  trailing: Text(
-                    _formatMinutes(_quietHours.startMinutes),
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  onTap: () => unawaited(_pickQuietTime(start: true)),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.schedule_outlined),
-                  title: Text(l10n.quietHoursEnd),
-                  trailing: Text(
-                    _formatMinutes(_quietHours.endMinutes),
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  onTap: () => unawaited(_pickQuietTime(start: false)),
-                ),
-              ],
-              ListTile(
-                leading: const Icon(Icons.storage_outlined),
-                title: Text(l10n.cacheLimit),
-                subtitle: Text(l10n.cacheLimitHint),
-                trailing: Text(
-                  _cacheLimitMb % 1024 == 0
-                      ? '${_cacheLimitMb ~/ 1024} GB'
-                      : '$_cacheLimitMb MB',
-                ),
-                onTap: _editCacheLimit,
               ),
               SwitchListTile(
                 secondary: const Icon(Icons.image_outlined),
@@ -620,35 +550,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           .setEnabled(v),
                     ),
                   ),
-                ListTile(
-                  leading: const Icon(Icons.history),
-                  title: Text(l10n.historySyncTitle),
-                  subtitle: Text(
-                    '${_historySyncLabel(l10n, _historySync)}\n'
-                    '${l10n.historySyncSummary}',
-                  ),
-                  onTap: () => unawaited(_pickHistorySync(context)),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.auto_delete_outlined),
-                  title: Text(l10n.automaticMessageDeletion),
-                  subtitle: Text(
-                    '${_deletionLabel(l10n, deletion)} · '
-                    '${l10n.automaticMessageDeletionSummary}',
-                  ),
-                  onTap: () =>
-                      unawaited(_pickAutomaticDeletion(context, deletion, vm)),
-                ),
               ],
-              ListTile(
-                leading: const Icon(Icons.download_outlined),
-                title: Text(l10n.previewMaxFileSize),
-                subtitle: Text(
-                  '${_previewLimitLabel(l10n, _previewMaxBytes)}\n'
-                  '${l10n.previewMaxFileSizeSummary}',
-                ),
-                onTap: () => unawaited(_pickPreviewMax(context)),
-              ),
               ListTile(
                 leading: const Icon(Icons.quickreply_outlined),
                 title: Text(l10n.automatedSending),
@@ -660,6 +562,126 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ),
         ),
         PageSection(
+          l10n.notifications,
+          Icons.notifications_outlined,
+          ExpressiveGroup(
+            children: [
+              SwitchListTile(
+                secondary: const Icon(Icons.notifications_active_outlined),
+                title: Text(l10n.notificationPreview),
+                subtitle: Text(l10n.notificationPreviewSummary),
+                value: _notificationPreview,
+                onChanged: (v) => unawaited(_setNotificationPreview(v)),
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.do_not_disturb_on_outlined),
+                title: Text(l10n.quietHours),
+                subtitle: Text(l10n.quietHoursSummary),
+                value: _quietHours.enabled,
+                onChanged: (v) => unawaited(_setQuietHoursEnabled(v)),
+              ),
+              if (_quietHours.enabled) ...[
+                ListTile(
+                  leading: const Icon(Icons.schedule),
+                  title: Text(l10n.quietHoursStart),
+                  subtitle: Text(l10n.quietHoursStartSummary),
+                  trailing: Text(
+                    _formatMinutes(_quietHours.startMinutes),
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onTap: () => unawaited(_pickQuietTime(start: true)),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.schedule_outlined),
+                  title: Text(l10n.quietHoursEnd),
+                  subtitle: Text(l10n.quietHoursEndSummary),
+                  trailing: Text(
+                    _formatMinutes(_quietHours.endMinutes),
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onTap: () => unawaited(_pickQuietTime(start: false)),
+                ),
+              ],
+            ],
+          ),
+        ),
+        PageSection(
+          l10n.storageAndMedia,
+          Icons.storage_outlined,
+          ExpressiveGroup(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.storage_outlined),
+                title: Text(l10n.cacheLimit),
+                subtitle: Text(l10n.cacheLimitHint),
+                trailing: Text(
+                  _cacheLimitMb % 1024 == 0
+                      ? '${_cacheLimitMb ~/ 1024} GB'
+                      : '$_cacheLimitMb MB',
+                ),
+                onTap: _editCacheLimit,
+              ),
+              ListTile(
+                leading: const Icon(Icons.download_outlined),
+                title: Text(l10n.previewMaxFileSize),
+                subtitle: SettingSubtitle(
+                  l10n.previewMaxFileSizeSummary,
+                  value: _previewLimitLabel(l10n, _previewMaxBytes),
+                ),
+                onTap: () => unawaited(_pickPreviewMax(context)),
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.map_outlined),
+                title: Text(l10n.mapPreviews),
+                subtitle: Text(l10n.mapPreviewsSummary),
+                value: _mapSettings.enabled,
+                onChanged: (v) => unawaited(_setMapPreviews(v)),
+              ),
+              if (_mapSettings.enabled)
+                ListTile(
+                  leading: const Icon(Icons.dns_outlined),
+                  title: Text(l10n.mapTileServer),
+                  subtitle: SettingSubtitle(
+                    l10n.mapTileServerSummary,
+                    value: _mapSettings.tileTemplate,
+                  ),
+                  onTap: () => unawaited(_editMapTileServer(context)),
+                ),
+              if (hasXmpp) ...[
+                ListTile(
+                  leading: const Icon(Icons.history),
+                  title: Text(l10n.historySyncTitle),
+                  subtitle: SettingSubtitle(
+                    l10n.historySyncSummary,
+                    value: _historySyncLabel(l10n, _historySync),
+                  ),
+                  onTap: () => unawaited(_pickHistorySync(context)),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.auto_delete_outlined),
+                  title: Text(l10n.automaticMessageDeletion),
+                  subtitle: SettingSubtitle(
+                    l10n.automaticMessageDeletionSummary,
+                    value: _deletionLabel(l10n, deletion),
+                  ),
+                  onTap: () =>
+                      unawaited(_pickAutomaticDeletion(context, deletion, vm)),
+                ),
+              ],
+            ],
+          ),
+        ),
+        PageSection(
+          l10n.migrationTitle,
+          Icons.swap_horiz,
+          MigrationSection(key: _migrationKey),
+          keepAlive: true,
+        ),
+        PageSection(
           l10n.connection,
           Icons.wifi,
           ExpressiveGroup(
@@ -669,13 +691,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ListTile(
                   leading: Icon(
                     Icons.vpn_key_outlined,
-                    color: appNetwork.config.enabled ? scheme.primary : null,
+                    color: proxy.enabled ? scheme.primary : null,
                   ),
                   title: Text(l10n.socks5Proxy),
-                  subtitle: Text(
-                    appNetwork.config.enabled
-                        ? '${appNetwork.config.host}:${appNetwork.config.port}'
-                        : l10n.socks5ProxySummary,
+                  subtitle: SettingSubtitle(
+                    l10n.socks5ProxySummary,
+                    value: proxy.enabled ? '${proxy.host}:${proxy.port}' : null,
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () async {
@@ -693,23 +714,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               Builder(
                 builder: (context) {
                   final prefs = _translationPrefs;
-                  final subtitle = switch (prefs?.engine) {
-                    null => l10n.translationSummary,
-                    TranslationEngineId.offlineTranslator =>
-                      l10n.translationOfflineTranslator,
-                    TranslationEngineId.deepL =>
-                      prefs!.apiKey.trim().isEmpty
-                          ? l10n.translationSummary
-                          : l10n.translationDeepL,
-                    TranslationEngineId.libreTranslate =>
-                      prefs!.baseUrl.trim().isEmpty
-                          ? l10n.translationSummary
-                          : prefs.baseUrl.trim(),
-                  };
+                  final service =
+                      prefs != null && translationService.isConfigured(prefs)
+                      ? (prefs.engine == TranslationEngineId.libreTranslate
+                            ? prefs.baseUrl.trim()
+                            : translationEngineLabel(l10n, prefs.engine))
+                      : null;
                   return ListTile(
                     leading: const Icon(Icons.translate),
                     title: Text(l10n.translation),
-                    subtitle: Text(subtitle),
+                    subtitle: SettingSubtitle(
+                      l10n.translationSummary,
+                      value: service,
+                    ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () async {
                       await showTranslationSettingsSheet(context);
@@ -723,7 +740,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   builder: (anchor) => ListTile(
                     leading: const Icon(Icons.travel_explore_outlined),
                     title: Text(l10n.channelDiscoveryMethod),
-                    subtitle: Text(_channelLabel(l10n, _channelMethod)),
+                    subtitle: SettingSubtitle(
+                      l10n.channelDiscoverySummary,
+                      value: _channelLabel(l10n, _channelMethod),
+                    ),
                     onTap: () => unawaited(_pickChannelDiscoveryMethod(anchor)),
                   ),
                 ),
@@ -755,20 +775,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ),
       ],
     );
-  }
-
-  Future<void> _toggleAppLock(bool enable) async {
-    if (!enable) {
-      await AppLock.instance.clearPassword();
-      return;
-    }
-    if (!mounted) return;
-    final pin = await showAppLockPinSheet(context);
-    if (pin == null || !mounted) return;
-    await AppLock.instance.setPassword(pin);
-    await AppLock.instance.setEnabled(true);
-    // Stay in the real UI after configuring (Amarok unlock-after-set).
-    AppLock.instance.unlock();
   }
 
   String _languageLabel(AppLocalizations l10n, Locale? override) {
@@ -945,7 +951,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 contentPadding: EdgeInsets.zero,
                 leading: _DynamicAccentDot(color: dynamicSwatch),
                 title: Text(l10n.themeColorDynamic),
-                subtitle: Text(l10n.themeColorSummary),
+                subtitle: Text(l10n.themeColorDynamicSummary),
                 trailing: current.useDynamic ? const Icon(Icons.check) : null,
                 onTap: () =>
                     Navigator.pop(ctx, const AccentPreference.dynamic()),
@@ -1081,7 +1087,7 @@ class _TextSizeSetting extends ConsumerWidget {
         ListTile(
           leading: const Icon(Icons.format_size),
           title: Text(l10n.textSize),
-          subtitle: Text(label(size)),
+          subtitle: SettingSubtitle(l10n.textSizeSummary, value: label(size)),
           trailing: IconButton(
             tooltip: l10n.reset,
             icon: const Icon(Icons.restore),

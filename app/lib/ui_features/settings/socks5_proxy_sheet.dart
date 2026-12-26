@@ -20,7 +20,6 @@ Future<void> showSocks5ProxySheet(BuildContext context) {
   return showAdaptivePanel<void>(
     context: context,
     size: FormSize.large,
-
     title: context.l10n.socks5Proxy,
     builder: (_) => const _Socks5ProxySheet(),
   );
@@ -40,13 +39,15 @@ class _Socks5ProxySheetState extends State<_Socks5ProxySheet> {
 
   Future<void> _save() async {
     final l10n = context.l10n;
-    final host = _host.text.trim();
+    // Hidden draft fields must never prevent disabling the proxy.
+    final previous = appNetwork.config;
+    final host = _enabled ? _host.text.trim() : previous.host;
     if (host.isEmpty) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(l10n.socks5ProxyInvalidHost)));
       return;
     }
-    final parsed = int.tryParse(_port.text.trim());
+    final parsed = _enabled ? int.tryParse(_port.text.trim()) : previous.port;
     if (parsed == null || parsed < 1 || parsed > 65535) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(l10n.socks5ProxyInvalidPort)));
@@ -93,7 +94,8 @@ class _Socks5ProxySheetState extends State<_Socks5ProxySheet> {
           children: [
             SwitchListTile(
               secondary: const Icon(Icons.vpn_key_outlined),
-              title: Text(l10n.socks5ProxySummary),
+              title: Text(l10n.enableSocks5Proxy),
+              subtitle: Text(l10n.enableSocks5ProxySummary),
               value: _enabled,
               onChanged: (v) => setState(() => _enabled = v),
             ),
@@ -104,7 +106,11 @@ class _Socks5ProxySheetState extends State<_Socks5ProxySheet> {
                   controller: _host,
                   keyboardType: TextInputType.url,
                   autocorrect: false,
-                  decoration: InputDecoration(labelText: l10n.socks5ProxyHost),
+                  decoration: InputDecoration(
+                    labelText: l10n.socks5ProxyHost,
+                    helperText: l10n.socks5ProxyHostHint,
+                    helperMaxLines: 3,
+                  ),
                 ),
               ),
               Padding(
@@ -115,6 +121,7 @@ class _Socks5ProxySheetState extends State<_Socks5ProxySheet> {
                   decoration: InputDecoration(
                     labelText: l10n.socks5ProxyPort,
                     helperText: l10n.socks5ProxyPortHint,
+                    helperMaxLines: 3,
                   ),
                 ),
               ),

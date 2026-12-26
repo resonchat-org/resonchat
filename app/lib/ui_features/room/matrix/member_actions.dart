@@ -37,57 +37,63 @@ Future<String?> matrixMemberActions(
         title: Text(title),
         onTap: () => Navigator.pop(menu, action),
       );
-      return [
-        tile(
-          _Action.block,
-          Icons.block,
-          blocked ? l10n.unblockContact(id) : l10n.blockContact(id),
-        ),
-        if (knocking && room.canInvite)
-          tile(_Action.accept, Icons.check, l10n.accept),
-        if (!blocked && !knocking && !banned)
-          tile(_Action.chat, Icons.chat_outlined, l10n.sendMessage),
-        if (!knocking && !banned && member.canChangeUserPowerLevel)
-          Builder(
-            builder: (anchor) => ListTile(
-              leading: const Icon(Icons.admin_panel_settings_outlined),
-              title: Text(l10n.matrixPowerLevel),
-              onTap: () async {
-                final labels = {
-                  -1: l10n.customLevel,
-                  100: '100 · ${l10n.makeAdmin}',
-                  50: '50 · ${l10n.roomModerator}',
-                  0: '0 · ${l10n.makeMember}',
-                };
-                final selected = await pickOption(
-                  anchor,
-                  title: l10n.matrixPowerLevel,
-                  options: labels.keys.where(
-                    (n) =>
-                        n == -1 ||
-                        n <= room.ownPowerLevel.level &&
-                            n != member.powerLevel.level,
-                  ),
-                  label: (n) => labels[n]!,
-                );
-                if (selected != null && menu.mounted) {
-                  level = selected;
-                  Navigator.pop(menu, _Action.power);
-                }
-              },
-            ),
-          ),
-        if (member.canKick)
+      return (
+        general: [
           tile(
-            _Action.kick,
-            Icons.person_remove_outlined,
-            knocking ? l10n.decline : l10n.removeMember,
+            _Action.block,
+            Icons.block,
+            blocked ? l10n.unblockContact(id) : l10n.blockContact(id),
           ),
-        if (member.canBan)
-          banned
-              ? tile(_Action.unban, Icons.lock_open, l10n.unbanFromRoom)
-              : tile(_Action.ban, Icons.block, l10n.banFromRoom),
-      ];
+          if (!blocked && !knocking && !banned)
+            tile(_Action.chat, Icons.chat_outlined, l10n.sendMessage),
+        ],
+        moderation: [
+          if (knocking && room.canInvite)
+            tile(_Action.accept, Icons.check, l10n.accept),
+          if (member.canKick)
+            tile(
+              _Action.kick,
+              Icons.person_remove_outlined,
+              knocking ? l10n.decline : l10n.removeMember,
+            ),
+        ],
+        administration: [
+          if (!knocking && !banned && member.canChangeUserPowerLevel)
+            Builder(
+              builder: (anchor) => ListTile(
+                leading: const Icon(Icons.admin_panel_settings_outlined),
+                title: Text(l10n.matrixPowerLevel),
+                onTap: () async {
+                  final labels = {
+                    -1: l10n.customLevel,
+                    100: '100 · ${l10n.makeAdmin}',
+                    50: '50 · ${l10n.roomModerator}',
+                    0: '0 · ${l10n.makeMember}',
+                  };
+                  final selected = await pickOption(
+                    anchor,
+                    title: l10n.matrixPowerLevel,
+                    options: labels.keys.where(
+                      (n) =>
+                          n == -1 ||
+                          n <= room.ownPowerLevel.level &&
+                              n != member.powerLevel.level,
+                    ),
+                    label: (n) => labels[n]!,
+                  );
+                  if (selected != null && menu.mounted) {
+                    level = selected;
+                    Navigator.pop(menu, _Action.power);
+                  }
+                },
+              ),
+            ),
+          if (member.canBan)
+            banned
+                ? tile(_Action.unban, Icons.lock_open, l10n.unbanFromRoom)
+                : tile(_Action.ban, Icons.block, l10n.banFromRoom),
+        ],
+      );
     },
   );
   if (!context.mounted || action == null) return null;

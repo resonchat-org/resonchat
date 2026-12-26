@@ -136,10 +136,7 @@ class _BlogsPageState extends ConsumerState<BlogsPage> {
             hub.session(account.id) != null)
           account,
     ];
-    final xmppSessions = hub.sessions
-        .whereType<XmppSession>()
-        .where((s) => s.account.protocol == ProtocolId.xmpp)
-        .toList();
+    final xmppSessions = hub.xmppSessions;
     final filterId = _accountId;
     if (filterId != null && !xmppAccounts.any((a) => a.id == filterId)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -267,21 +264,18 @@ class _BlogsPageState extends ConsumerState<BlogsPage> {
             ),
           );
 
-    final list = xmppSessions.isEmpty
-        ? EmptyWorkspaceList(l10n.blogXmppOnly, icon: Icons.rss_feed_outlined)
-        : Column(
-            children: [
-              ?suggestionCard,
-              Expanded(
-                child: RefreshIndicator(
-                  onRefresh: _refresh,
-                  notificationPredicate: (notification) =>
-                      notification.depth == 0,
-                  child: feed,
-                ),
-              ),
-            ],
-          );
+    final list = Column(
+      children: [
+        ?suggestionCard,
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _refresh,
+            notificationPredicate: (notification) => notification.depth == 0,
+            child: feed,
+          ),
+        ),
+      ],
+    );
 
     return WorkspaceList(
       title: l10n.blogs,

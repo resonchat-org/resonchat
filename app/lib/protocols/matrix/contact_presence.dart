@@ -22,15 +22,28 @@ ContactPresence? _matrixPresence(mx.CachedPresence? p) {
   );
 }
 
-/// Watch the current DM peer without issuing network requests per row.
+/// Resolve the current DM peer or a fixed room member from sync and cache.
 Stream<ContactPresence?> watchMatrixPresence(
   MatrixSession session,
   String roomId,
+) => _watchPresence(session, () => session.room(roomId)?.directChatMatrixID);
+
+Stream<ContactPresence?> watchMatrixMemberPresence(
+  MatrixSession session,
+  String userId,
+) {
+  final id = mx.UserId(userId);
+  return _watchPresence(session, () => id);
+}
+
+Stream<ContactPresence?> _watchPresence(
+  MatrixSession session,
+  mx.UserId? Function() resolveUser,
 ) => Stream.multi((out) {
   String? peer;
   var revision = 0;
   void resolvePeer() {
-    final id = session.room(roomId)?.directChatMatrixID;
+    final id = resolveUser();
     final next = session.blocks.contains(id) ? null : id;
     if (revision != 0 && peer == next) return;
     peer = next;

@@ -1,6 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:flutter/services.dart';
+
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,12 +11,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/net/app_network.dart';
+import 'package:resonchat/net/socks5_config.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/translate/translation_engine.dart';
+import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/ui_core/layout/shell_chrome.dart';
 import 'package:resonchat/ui_core/layout/shell_overlay.dart';
 import 'package:resonchat/ui_core/theme/text_scale.dart';
@@ -23,8 +29,11 @@ import 'package:resonchat/ui_features/accounts/xmpp/account_profile_page.dart';
 import 'package:resonchat/ui_features/settings/auto_reply_rules.dart';
 import 'package:resonchat/ui_features/settings/automation_page.dart';
 import 'package:resonchat/ui_features/settings/migration_section.dart';
+import 'package:resonchat/ui_features/settings/security_controls.dart';
 import 'package:resonchat/ui_features/settings/setting_picker.dart';
 import 'package:resonchat/ui_features/settings/settings_page.dart';
+import 'package:resonchat/ui_features/settings/socks5_proxy_sheet.dart';
+import 'package:resonchat/ui_features/settings/translation_settings_sheet.dart';
 
 class _Xmpp extends Fake implements XmppSession {
   @override
@@ -39,6 +48,139 @@ class _Xmpp extends Fake implements XmppSession {
 }
 
 void main() {
+  testWidgets(
+    'the SOCKS5 switch names the action and reveals the endpoint fields',
+    (tester) async {
+      final prefs = PrefsDatabase(NativeDatabase.memory());
+      installAppPrefs(prefs);
+      addTearDown(prefs.close);
+      final original = appNetwork.config;
+      addTearDown(() => appNetwork.config = original);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppThemeTokens.dark(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('zh'),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showSocks5ProxySheet(context),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      final toggle = find.widgetWithText(SwitchListTile, '启用 SOCKS5 代理');
+      expect(toggle, findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNWidgets(2));
+      final l = tester.element(toggle).l10n;
+      expect(find.text(l.enableSocks5ProxySummary), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, '');
+      await tester.enterText(find.byType(TextField).last, '0');
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.save));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(await prefs.socks5Proxy(), Socks5ProxyConfig.disabled);
+    },
+  );
+
+  testWidgets(
+    'translation keys stay with their service and cancel discards edits',
+    (tester) async {
+      final prefs = PrefsDatabase(NativeDatabase.memory());
+      installAppPrefs(prefs);
+      addTearDown(prefs.close);
+      const saved = TranslationPrefs(
+        engine: TranslationEngineId.deepL,
+        baseUrl: 'https://example.org',
+        apiKey: 'test-key',
+        deepLPro: false,
+      );
+      await saved.save();
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showTranslationSettingsSheet(context),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      final l = tester.element(find.text('open')).l10n;
+      Future<void> choose(String name) async {
+        await tester.tap(find.text(l.translationEngine));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(name).last);
+        await tester.pumpAndSettle();
+      }
+
+      String key() => tester
+          .widget<TextField>(find.byType(TextField).last)
+          .controller!
+          .text;
+      expect(key(), saved.apiKey);
+      await choose(l.translationLibreTranslate);
+      expect(key(), isEmpty);
+      await tester.enterText(find.byType(TextField).last, 'local-key');
+      await tester.enterText(
+        find.byType(TextField).first,
+        'https://example.net',
+      );
+      expect(key(), isEmpty);
+      await tester.enterText(find.byType(TextField).first, saved.baseUrl);
+      expect(key(), 'local-key');
+      await choose(l.translationDeepL);
+      expect(key(), saved.apiKey);
+      await tester.enterText(find.byType(TextField).last, 'new-key');
+      Navigator.of(tester.element(find.text(l.translationEngine))).pop();
+      await tester.pumpAndSettle();
+      expect((await TranslationPrefs.load()).apiKey, saved.apiKey);
+    },
+  );
+
+  testWidgets('a failed screenshot query does not hide message rules', (
+    tester,
+  ) async {
+    final prefs = PrefsDatabase(NativeDatabase.memory());
+    installAppPrefs(prefs);
+    addTearDown(prefs.close);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('org.resonchat.resonchat/privacy'),
+      (call) async => throw PlatformException(code: 'unavailable'),
+    );
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: SingleChildScrollView(child: SecurityControls())),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final l = tester.element(find.byType(SecurityControls)).l10n;
+    expect(find.text(l.strangerMessagesSummary), findsOneWidget);
+    expect(find.text(l.reviewFirst), findsOneWidget);
+    expect(find.text(l.preventScreenshots), findsNothing);
+    await tester.tap(find.text(l.strangerInvites));
+    await tester.pumpAndSettle();
+    expect(await prefs.strangerInvites(), isFalse);
+  });
+
   for (final (platform, size) in [
     (TargetPlatform.android, const Size(340, 640)),
     (TargetPlatform.android, const Size(900, 640)),
@@ -268,6 +410,12 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
       tester.view.physicalSize = const Size(1400, 920);
+      const privacyChannel = MethodChannel('org.resonchat.resonchat/privacy');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        privacyChannel,
+        (call) async => false,
+      );
+
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
@@ -300,9 +448,28 @@ void main() {
       expect(observer.layout.value.page, '/settings');
       expect(find.byType(Dialog), findsNothing);
       expect(find.text(l.themeColor), findsOneWidget);
+      expect(find.text(l.themeColorSummary), findsOneWidget);
+      expect(find.text(l.languageSummary), findsOneWidget);
       expect(find.text(l.aboutBody), findsNothing);
       await tester.tap(find.text(l.privacy));
       await tester.pumpAndSettle();
+      expect(find.text(l.readReceipts), findsOneWidget);
+      expect(find.text(l.appLock), findsNothing);
+      await tester.tap(find.text(l.security));
+      await tester.pumpAndSettle();
+      expect(find.text(l.appLock), findsOneWidget);
+      expect(find.text(l.strangerMessages), findsOneWidget);
+      expect(find.text(l.readReceipts), findsNothing);
+      await tester.tap(find.text(l.notifications));
+      await tester.pumpAndSettle();
+      expect(find.text(l.quietHours), findsOneWidget);
+      await tester.tap(find.text(l.quietHours));
+      await tester.pumpAndSettle();
+      expect(find.text(l.quietHoursStartSummary), findsOneWidget);
+      expect(find.text(l.quietHoursEndSummary), findsOneWidget);
+      await tester.tap(find.text(l.storageAndMedia));
+      await tester.pumpAndSettle();
+      expect(find.text('1 GB'), findsOneWidget);
       await tester.ensureVisible(find.text(l.mapTileServer));
       await tester.tap(find.text(l.mapTileServer));
       await tester.pumpAndSettle();
@@ -321,7 +488,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(l.messages));
       await tester.pumpAndSettle();
-      expect(find.text('1 GB'), findsOneWidget);
+      expect(find.text(l.cacheLimit), findsNothing);
       await tester.ensureVisible(find.text(l.automatedSending));
       await tester.pumpAndSettle();
       await tester.tap(find.text(l.automatedSending));
@@ -331,6 +498,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(l.noScheduledMessages), findsOneWidget);
       nav.currentState!.pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.storageAndMedia));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text(l.cacheLimit));
       await tester.pumpAndSettle();
@@ -365,6 +534,14 @@ void main() {
       expect(tester.state(find.byType(MigrationSection)), same(migration));
       expect(find.text(l.themeColor), findsOneWidget);
       expect(find.text(l.devLogMode), findsOneWidget);
+      for (final tile in tester.widgetList<ListTile>(
+        find.descendant(
+          of: find.byType(SettingsPage),
+          matching: find.byType(ListTile),
+        ),
+      )) {
+        expect(tile.subtitle, isNotNull, reason: tile.title.toString());
+      }
       expect(find.text(l.aboutBody), findsOneWidget);
       expect(tester.getSize(find.text(l.aboutBody)).width, greaterThan(320));
       tester.view.physicalSize = const Size(840, 500);

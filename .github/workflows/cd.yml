@@ -1,4 +1,4 @@
-# Build release APKs (arm + x86) + Linux AppImage/deb/rpm + Windows setup
+# Build release APKs (arm + x86) + Linux AppImage/deb/rpm + Windows setup and portable EXE
 # + unsigned macOS DMGs (arm64 and x86_64) + Web (WASM) tar.gz, and attach them to the GitHub Release.
 # iOS is not built: an unsigned device .app cannot be installed or launched.
 #
@@ -201,23 +201,23 @@ jobs:
           overwrite: true
 
   build-windows:
-    name: Build Windows setup
+    name: Build Windows installer and portable EXE
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: Install Inno Setup
+      - name: Install Inno Setup and NSIS
         shell: pwsh
-        run: choco install innosetup protoc --no-progress -y
+        run: choco install innosetup nsis protoc --no-progress -y
 
       - name: Prepare Flutter app
         uses: ./.github/actions/prepare-app
         with:
           rust-cache-key: windows
 
-      - name: Build Windows setup
+      - name: Build Windows installer and portable EXE
         shell: pwsh
         run: .\scripts\build_windows.ps1
 
@@ -226,6 +226,25 @@ jobs:
           name: windows-setup
           source: app/build/windows/installer/resonchat-*-x86_64-setup.exe
           suffix: x86_64-setup.exe
+
+      - name: Verify portable extraction
+        shell: pwsh
+        run: |
+          $exe = Get-Item app/build/windows/installer/resonchat-*-x86_64-portable.exe
+          $dest = Join-Path $env:RUNNER_TEMP 'ResonChat Portable'
+          $process = Start-Process -FilePath $exe.FullName -ArgumentList "/S /D=$dest" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Extraction failed with exit $($process.ExitCode)" }
+          foreach ($file in @('resonchat.exe', 'flutter_windows.dll', 'msvcp140.dll', 'vcruntime140.dll', 'data/app.so', 'data/icudtl.dat', 'data/flutter_assets/AssetManifest.bin')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $dest $file) -PathType Leaf)) {
+              throw "Missing portable file: $file"
+            }
+          }
+
+      - uses: ./.github/actions/upload-package
+        with:
+          name: windows-portable
+          source: app/build/windows/installer/resonchat-*-x86_64-portable.exe
+          suffix: x86_64-portable.exe
 
   build-macos:
     name: Build macOS (${{ matrix.name }})

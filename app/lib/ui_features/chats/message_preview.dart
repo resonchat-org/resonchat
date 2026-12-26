@@ -19,18 +19,21 @@ extension MessagePreviewLabel on MessagePreview {
     PreviewKind.text => (null, text),
   };
 
-  TextSpan span(AppLocalizations l, {TextStyle? style}) {
+  TextSpan span(AppLocalizations l, {TextStyle? style, bool isGroup = false}) {
     final (icon, type) = _type(l);
+    final sender = own
+        ? l.you
+        : isGroup
+        ? senderName
+        : '';
+    final prefix = sender.isEmpty ? '' : '$sender: ';
     if (icon == null || text.isEmpty) {
-      return colorEmojiSpan(
-        own && type.isNotEmpty ? l.previewOwnMessage(type) : type,
-        style: style,
-      );
+      return colorEmojiSpan(type.isEmpty ? '' : '$prefix$type', style: style);
     }
     return TextSpan(
       style: style,
-      text: own ? l.previewOwnMessage('') : null,
       children: [
+        ...colorEmojiSpans(prefix, style: style),
         WidgetSpan(
           alignment: PlaceholderAlignment.middle,
           child: Padding(

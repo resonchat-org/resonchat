@@ -56,38 +56,18 @@ Future<OccupantAction?> showOccupantMenu({
 
   final canAddContact = hasJid && !onRoster;
 
-  // Gajim `get_groupchat_mod_menu`: empty / "Not Available" when offline.
-  final selfIsModerator = roleRank(caps.role) >= roleRank('moderator');
   final canModerate = online && caps.canChangeRole(live);
   final canKick = canModerate;
   final canGrantVoice = canModerate && live.role == 'visitor';
   final canRevokeVoice =
       canModerate && (live.role == 'participant' || live.role == 'moderator');
-  final hasModeration = canKick || canGrantVoice || canRevokeVoice;
-
-  // Gajim `get_groupchat_admin_menu`: needs real_jid (offline OK).
-  final selfIsAdmin =
-      caps.affiliation == 'owner' || caps.affiliation == 'admin';
   final canMakeOwner = hasJid && caps.canChangeAffiliation(live, 'owner');
   final canMakeAdmin = hasJid && caps.canChangeAffiliation(live, 'admin');
   final canMakeMember = hasJid && caps.canChangeAffiliation(live, 'member');
   final canRevokeMember = hasJid && caps.canChangeAffiliation(live, 'none');
   final canBan = hasJid && caps.canChangeAffiliation(live, 'outcast');
-  final hasAdmin =
-      canMakeOwner ||
-      canMakeAdmin ||
-      canMakeMember ||
-      canRevokeMember ||
-      canBan;
-  // Affiliation and live role are independent. Keep moderation discoverable
-  // for admins without granting role changes when they are not moderators.
-  final showModSection = selfIsModerator || selfIsAdmin;
-  final showAdminSection = selfIsAdmin;
-
-  final hasGeneral = canPrivateChat || canMucPm || canAddContact;
-  // Privileged users still open the menu to see Gajim-style "Not available"
-  // under Moderation / Administration when the target is offline / has no JID.
-  if (!hasGeneral && !showModSection && !showAdminSection) {
+  if (!canPrivateChat && !canMucPm && !canModerate) {
+    // Affiliation changes also require a visible JID.
     return null;
   }
 
@@ -95,116 +75,80 @@ Future<OccupantAction?> showOccupantMenu({
     context,
     name: live.nick,
     address: hasJid ? realJid : null,
-    actions: (menuContext) => [
-      if (canPrivateChat)
-        ListTile(
-          leading: const Icon(Icons.chat_bubble_outline),
-          title: Text(l10n.privateChat),
-          onTap: () => Navigator.pop(menuContext, OccupantAction.privateChat),
-        ),
-      if (canMucPm)
-        ListTile(
-          leading: const Icon(Icons.lock_outline),
-          title: Text(l10n.privateMessageInRoom),
-          onTap: () => Navigator.pop(menuContext, OccupantAction.mucPm),
-        ),
-      if (canAddContact)
-        ListTile(
-          leading: const Icon(Icons.person_add_outlined),
-          title: Text(l10n.addContact),
-          onTap: () => Navigator.pop(menuContext, OccupantAction.addContact),
-        ),
-      if (showModSection) ...[
-        _menuSection(menuContext, l10n.roomModeration),
-        if (!hasModeration)
+    actions: (menuContext) => (
+      general: [
+        if (canPrivateChat)
           ListTile(
-            enabled: false,
-            title: Text(
-              l10n.roomActionUnavailable,
-              style: TextStyle(color: tg.textSecondary),
-            ),
-          )
-        else ...[
-          if (canKick)
-            ListTile(
-              leading: Icon(Icons.person_remove_outlined, color: tg.danger),
-              title: Text(
-                l10n.removeMember,
-                style: TextStyle(color: tg.danger),
-              ),
-              onTap: () => Navigator.pop(menuContext, OccupantAction.kick),
-            ),
-          if (canGrantVoice)
-            ListTile(
-              leading: const Icon(Icons.record_voice_over_outlined),
-              title: Text(l10n.grantSpeakingPermission),
-              onTap: () =>
-                  Navigator.pop(menuContext, OccupantAction.grantVoice),
-            ),
-          if (canRevokeVoice)
-            ListTile(
-              leading: const Icon(Icons.voice_over_off_outlined),
-              title: Text(l10n.revokeSpeakingPermission),
-              onTap: () =>
-                  Navigator.pop(menuContext, OccupantAction.revokeVoice),
-            ),
-        ],
-      ],
-      if (showAdminSection) ...[
-        _menuSection(menuContext, l10n.roomAdministration),
-        if (!hasAdmin)
+            leading: const Icon(Icons.chat_bubble_outline),
+            title: Text(l10n.privateChat),
+            onTap: () => Navigator.pop(menuContext, OccupantAction.privateChat),
+          ),
+        if (canMucPm)
           ListTile(
-            enabled: false,
-            title: Text(
-              l10n.roomActionUnavailable,
-              style: TextStyle(color: tg.textSecondary),
-            ),
-          )
-        else ...[
-          if (canMakeOwner)
-            ListTile(
-              leading: const Icon(Icons.workspace_premium_outlined),
-              title: Text(l10n.makeOwner),
-              onTap: () => Navigator.pop(menuContext, OccupantAction.makeOwner),
-            ),
-          if (canMakeAdmin)
-            ListTile(
-              leading: const Icon(Icons.admin_panel_settings_outlined),
-              title: Text(l10n.makeAdmin),
-              onTap: () => Navigator.pop(menuContext, OccupantAction.makeAdmin),
-            ),
-          if (canMakeMember)
-            ListTile(
-              leading: const Icon(Icons.badge_outlined),
-              title: Text(l10n.makeMember),
-              onTap: () =>
-                  Navigator.pop(menuContext, OccupantAction.makeMember),
-            ),
-          if (canRevokeMember)
-            ListTile(
-              leading: const Icon(Icons.badge_outlined),
-              title: Text(l10n.revokeMember),
-              onTap: () =>
-                  Navigator.pop(menuContext, OccupantAction.revokeMember),
-            ),
-          if (canBan)
-            ListTile(
-              leading: Icon(Icons.block, color: tg.danger),
-              title: Text(l10n.banFromRoom, style: TextStyle(color: tg.danger)),
-              onTap: () => Navigator.pop(menuContext, OccupantAction.ban),
-            ),
-        ],
+            leading: const Icon(Icons.lock_outline),
+            title: Text(l10n.privateMessageInRoom),
+            onTap: () => Navigator.pop(menuContext, OccupantAction.mucPm),
+          ),
+        if (canAddContact)
+          ListTile(
+            leading: const Icon(Icons.person_add_outlined),
+            title: Text(l10n.addContact),
+            onTap: () => Navigator.pop(menuContext, OccupantAction.addContact),
+          ),
       ],
-    ],
-  );
-}
-
-Widget _menuSection(BuildContext context, String label) {
-  return Padding(
-    padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-    child: Align(
-      alignment: Alignment.centerLeft,
-      child: Text(label, style: context.appText.sectionHeader),
+      moderation: [
+        if (canKick)
+          ListTile(
+            leading: Icon(Icons.person_remove_outlined, color: tg.danger),
+            title: Text(l10n.removeMember, style: TextStyle(color: tg.danger)),
+            onTap: () => Navigator.pop(menuContext, OccupantAction.kick),
+          ),
+        if (canGrantVoice)
+          ListTile(
+            leading: const Icon(Icons.record_voice_over_outlined),
+            title: Text(l10n.grantSpeakingPermission),
+            onTap: () => Navigator.pop(menuContext, OccupantAction.grantVoice),
+          ),
+        if (canRevokeVoice)
+          ListTile(
+            leading: const Icon(Icons.voice_over_off_outlined),
+            title: Text(l10n.revokeSpeakingPermission),
+            onTap: () => Navigator.pop(menuContext, OccupantAction.revokeVoice),
+          ),
+      ],
+      administration: [
+        if (canMakeOwner)
+          ListTile(
+            leading: const Icon(Icons.workspace_premium_outlined),
+            title: Text(l10n.makeOwner),
+            onTap: () => Navigator.pop(menuContext, OccupantAction.makeOwner),
+          ),
+        if (canMakeAdmin)
+          ListTile(
+            leading: const Icon(Icons.admin_panel_settings_outlined),
+            title: Text(l10n.makeAdmin),
+            onTap: () => Navigator.pop(menuContext, OccupantAction.makeAdmin),
+          ),
+        if (canMakeMember)
+          ListTile(
+            leading: const Icon(Icons.badge_outlined),
+            title: Text(l10n.makeMember),
+            onTap: () => Navigator.pop(menuContext, OccupantAction.makeMember),
+          ),
+        if (canRevokeMember)
+          ListTile(
+            leading: const Icon(Icons.badge_outlined),
+            title: Text(l10n.revokeMember),
+            onTap: () =>
+                Navigator.pop(menuContext, OccupantAction.revokeMember),
+          ),
+        if (canBan)
+          ListTile(
+            leading: Icon(Icons.block, color: tg.danger),
+            title: Text(l10n.banFromRoom, style: TextStyle(color: tg.danger)),
+            onTap: () => Navigator.pop(menuContext, OccupantAction.ban),
+          ),
+      ],
     ),
   );
 }

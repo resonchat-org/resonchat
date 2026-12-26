@@ -23,6 +23,14 @@ final spaceSessionsProvider = Provider<List<MatrixSession>>(
       ref.watch(activeSessionsProvider).whereType<MatrixSession>().toList(),
 );
 
+final desktopTabProvider = Provider<int>(
+  (ref) => switch (ref.watch(homeTabIndexProvider)) {
+    2 when !ref.watch(hasXmppProvider) => 0,
+    3 when ref.watch(spaceSessionsProvider).isEmpty => 0,
+    final index => index,
+  },
+);
+
 /// Desktop owns one workspace. Task windows sit above this widget, outside
 /// its shortcut scope, so typing in a task cannot activate the workspace.
 class DesktopShell extends ConsumerWidget {
@@ -40,9 +48,9 @@ class DesktopShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final colors = Theme.of(context).colorScheme;
+    final blogs = ref.watch(hasXmppProvider);
     final spaces = ref.watch(spaceSessionsProvider).isNotEmpty;
-    final tab = ref.watch(homeTabIndexProvider);
-    final selected = tab == 3 && !spaces ? 0 : tab;
+    final selected = ref.watch(desktopTabProvider);
     AppNavigator? actions() {
       final nav = navigatorKey.currentState;
       return nav == null ? null : AppNavigator(nav);
@@ -100,8 +108,10 @@ class DesktopShell extends ConsumerWidget {
                     ),
                     const SizedBox(height: 8),
                     destination(1, Icons.people_outline, l.contacts),
-                    const SizedBox(height: 8),
-                    destination(2, Icons.rss_feed_outlined, l.blogs),
+                    if (blogs) ...[
+                      const SizedBox(height: 8),
+                      destination(2, Icons.rss_feed_outlined, l.blogs),
+                    ],
                     if (spaces) ...[
                       const SizedBox(height: 8),
                       destination(3, Icons.hub_outlined, l.matrixSpaces),

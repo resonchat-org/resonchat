@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
@@ -17,6 +18,7 @@ import 'package:resonchat/translate/chat_auto_translate.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/calls/call_history_tile.dart';
 import 'package:resonchat/ui_features/chat/appearance.dart';
 import 'package:resonchat/ui_features/chat/chat_nicks.dart';
@@ -424,6 +426,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
           );
     final hasForward = m.forwardBody.trim().isNotEmpty;
     final bubble = _ChatReactionBubble(
+      peerName: peerName,
       chatKey: chatKey,
       message: m,
       quickReaction: widget.quickReaction,
@@ -521,6 +524,7 @@ class _ChatReactionBubble extends ConsumerWidget {
     required this.groupReads,
     required this.room,
     required this.highlightNicks,
+    required this.peerName,
     required this.showSenderChrome,
     this.showThreadFeature = false,
     this.translation,
@@ -569,6 +573,7 @@ class _ChatReactionBubble extends ConsumerWidget {
   /// False when this row continues a Conversations merge group — hide nick
   /// and avatar, but keep the avatar gutter so bubbles stay aligned.
   final bool showSenderChrome;
+  final String peerName;
   final BubbleTranslation? translation;
   final bool translating;
   final void Function(String emoji) onReact;
@@ -576,6 +581,25 @@ class _ChatReactionBubble extends ConsumerWidget {
   final VoidCallback? onLongSelect;
   final void Function(String body, Rect anchor, Offset globalPosition)?
   onSecondaryMenu;
+
+  Widget _contactAvatar(WidgetRef ref) {
+    final chat = ChatRef.tryParse(chatKey)!;
+    if (message.incoming) {
+      return ContactAvatar(
+        chatKey: chatKey,
+        jid: chat.conversationId,
+        title: peerName,
+        radius: 18,
+      );
+    }
+    final account = ref.watch(accountSessionProvider(chat.accountId))?.account;
+    return ContactAvatar(
+      accountId: chat.accountId,
+      jid: account?.userId ?? chat.accountId,
+      title: account?.label ?? '',
+      radius: 18,
+    );
+  }
 
   void _showReactors(BuildContext context, ReactionGroup reaction) {
     final l10n = context.l10n;
@@ -666,21 +690,25 @@ class _ChatReactionBubble extends ConsumerWidget {
       readFraction = summary?.fraction ?? 0;
       onReadRing = summary?.showDetails;
     }
-    final member = isGroup && message.incoming
-        ? room?.memberIdentity(message.sender)
-        : null;
-    final nick =
-        member?.address ??
-        (isGroup && message.incoming ? occupantNick(message.sender) : null);
-    final chromeNick = showSenderChrome ? nick : null;
-    final avatar = chromeNick == null
+    final showMember = showSenderChrome && isGroup && message.incoming;
+    final member = showMember ? room?.memberIdentity(message.sender) : null;
+    final chromeNick =
+        member?.address ?? (showMember ? occupantNick(message.sender) : null);
+    final avatar = !showSenderChrome
         ? null
-        : room?.avatar(chromeNick, message.sender);
+        : showMember
+        ? member?.avatar() ??
+              InitialAvatar(
+                title: chromeNick ?? '',
+                address: message.sender,
+                radius: 18,
+              )
+        : _contactAvatar(ref);
     return MessageBubble(
       text: message.isPoll ? '📊 $text' : text,
       time: message.timestamp,
       side: message.incoming ? BubbleSide.incoming : BubbleSide.outgoing,
-      senderName: showSenderChrome ? member?.name ?? nick : null,
+      senderName: member?.name ?? chromeNick,
       senderColor: chromeNick == null ? null : nickColor(chromeNick),
       readFraction: readFraction,
       onReadRing: onReadRing,
@@ -712,8 +740,7 @@ class _ChatReactionBubble extends ConsumerWidget {
       highlightNicks: isGroup ? highlightNicks : const [],
       translation: translation,
       translating: translating,
-      // Group incoming always reserves the avatar column so merged rows align.
-      reserveAvatarGutter: isGroup && message.incoming,
+      reserveAvatarGutter: true,
       leadingAvatar: avatar,
       onAvatarTap: chromeNick == null || selectionMode
           ? null
@@ -748,18 +775,15 @@ class _ChatReactionBubble extends ConsumerWidget {
               pointer: pointer,
             ),
       onLongSelect: onLongSelect,
-      onSecondaryMenu: message.retracted
+      onSecondaryMenu: message.retracted || onSecondaryMenu == null
           ? null
-          : (anchor, globalPosition) =>
-                (onSecondaryMenu == null
-                ? (body, rect, _) => onMenu(body, rect)
-                : onSecondaryMenu!)(
-                  text.trim().isNotEmpty
-                      ? text
-                      : (forwardBody.isNotEmpty ? forwardBody : text),
-                  anchor,
-                  globalPosition,
-                ),
+          : (anchor, globalPosition) => onSecondaryMenu!(
+              text.trim().isNotEmpty
+                  ? text
+                  : (forwardBody.isNotEmpty ? forwardBody : text),
+              anchor,
+              globalPosition,
+            ),
       onTap: message.isPoll && !selectionMode && !message.retracted
           ? () => openPolls(context, chatKey, focus: message.eventId)
           : message.retracted || !selectionMode || message.eventId.isEmpty

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// The message menu is a vertical list with the reaction row on top, not a grid
+// The message menu is a vertical list with a reaction row, not a grid
 // of two-line cells. The trailing arrow swaps the action list for a full emoji
 // picker; picking there is reported as `fromMore` so the caller can promote it
 // into the front row.
@@ -88,6 +88,41 @@ Future<void> openPicker(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('a press outside a clipped bubble anchors to its visible edge', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      host(
+        (_) {},
+        pointerAnchor: const Rect.fromLTRB(24, -400, 156, 72),
+        pointer: const Offset(370, 40),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    final shape = find
+        .ancestor(
+          of: find.byIcon(Icons.keyboard_arrow_down),
+          matching: find.byType(ClipPath),
+        )
+        .first;
+    final bar = tester.getRect(shape);
+    expect(bar.top, 77);
+    expect(
+      tester
+          .widget<ClipPath>(shape)
+          .clipper!
+          .getClip(bar.size)
+          .contains(Offset(90 - bar.left, 4)),
+      isTrue,
+    );
+    dismissActiveMessageMenu();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('desktop palette grows without jumping across the pointer', (
     tester,
   ) async {
@@ -105,7 +140,7 @@ void main() {
     final resting = tester.getRect(bounds);
     final card = tester.getRect(find.byKey(const ValueKey('message-actions')));
     final metrics = AppMenuMetrics.of(tester.element(bounds));
-    expect(card.top - resting.top - metrics.reactionHeight, 12);
+    expect(card.top - resting.top - metrics.reactionHeight, 28);
     expect(card.center.dx, resting.center.dx);
     expect(resting.top, greaterThan(230));
 
@@ -117,7 +152,7 @@ void main() {
     final expanded = tester.getRect(bounds);
     expect(expanded.width, 360);
     expect(expanded.height, 440);
-    expect(expanded.center.dx, resting.center.dx);
+    expect(expanded.left, resting.left);
     expect(expanded.bottom, 642);
     final picker = find.byKey(const ValueKey('emoji-picker'));
     final mountedPicker = tester.element(picker);
@@ -137,7 +172,7 @@ void main() {
   });
 
   testWidgets(
-    'bottom clicks anchor the menu bottom and keep reactions above the actions',
+    'bottom clicks keep reactions below the actions next to the pointer',
     (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.linux;
       tester.view.physicalSize = const Size(1000, 900);
@@ -161,9 +196,9 @@ void main() {
       );
       final reactions = tester.getRect(find.byIcon(Icons.keyboard_arrow_down));
       expect(menu.bottom, pointer.dy - 5);
-      expect(menu.center.dx, pointer.dx);
-      expect(reactions.bottom, lessThan(card.top));
-      expect(card.bottom, menu.bottom);
+      expect(menu.right - 22, pointer.dx);
+      expect(reactions.top, greaterThan(card.bottom));
+      expect(card.top, menu.top);
       final tail = find
           .ancestor(
             of: find.byIcon(Icons.keyboard_arrow_down),
@@ -324,107 +359,102 @@ void main() {
     },
   );
 
-  testWidgets(
-    'upper message taps anchor the card top regardless of action count',
-    (tester) async {
-      tester.view.physicalSize = const Size(420, 900);
-      tester.view.devicePixelRatio = 1;
-      tester.view.padding = const FakeViewPadding(top: 24, bottom: 18);
-      addTearDown(tester.view.reset);
-      const pointer = Offset(358, 300);
-      for (final mine in [false, true]) {
-        await tester.pumpWidget(
-          host(
-            (_) {},
-            actions: MessageActions.for_(
-              mine: mine,
-              retracted: false,
-              decrypted: true,
-              addressable: true,
-              pinned: false,
-              canTranslate: mine,
-            ),
-            pointerAnchor: const Rect.fromLTWH(180, 286, 226, 72),
-            pointer: pointer,
-          ),
-        );
-        await tester.tap(find.text('Open'));
-        await tester.pumpAndSettle();
-        final card = tester.getRect(
-          find.byKey(const ValueKey('message-actions')),
-        );
-        final bar = tester.getRect(
-          find
-              .ancestor(
-                of: find.byIcon(Icons.keyboard_arrow_down),
-                matching: find.byType(ClipPath),
-              )
-              .first,
-        );
-        expect(card.top, pointer.dy);
-        expect(bar.bottom - 4, pointer.dy + 5);
-        expect(tester.getCenter(find.text('👍')).dy, lessThan(pointer.dy));
-        dismissActiveMessageMenu();
-        await tester.pumpAndSettle();
-      }
-    },
-  );
-
-  testWidgets('mobile tail stays beside the card for edge and center taps', (
+  testWidgets('upper message taps anchor the tip regardless of action count', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 18);
     addTearDown(tester.view.reset);
-    for (final pointer in const [
-      Offset(44, 120),
-      Offset(210, 450),
-      Offset(376, 855),
-    ]) {
-      final anchor = Rect.fromCenter(center: pointer, width: 70, height: 48);
+    const pointer = Offset(358, 300);
+    for (final mine in [false, true]) {
       await tester.pumpWidget(
-        host((_) {}, pointerAnchor: anchor, pointer: pointer),
+        host(
+          (_) {},
+          actions: MessageActions.for_(
+            mine: mine,
+            retracted: false,
+            decrypted: true,
+            addressable: true,
+            pinned: false,
+            canTranslate: mine,
+          ),
+          pointerAnchor: const Rect.fromLTWH(180, 286, 226, 72),
+          pointer: pointer,
+        ),
       );
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
-
-      final menu = tester.getRect(
+      final card = tester.getRect(
         find.byKey(const ValueKey('message-actions')),
       );
-      final shape = find
-          .ancestor(
-            of: find.byIcon(Icons.keyboard_arrow_down),
-            matching: find.byType(ClipPath),
-          )
-          .first;
-      final bar = tester.getRect(shape);
-      final path = tester.widget<ClipPath>(shape).clipper!.getClip(bar.size);
-      final pillHeight = AppMenuMetrics.mobileMetrics.reactionHeight;
-      final tip = Offset(menu.right - bar.left + 20, pillHeight + 15);
-      expect(bar.width, 304);
-      expect(
-        bar.left,
-        closeTo(pointer.dx < 320 ? 16 : pointer.dx - 20 - bar.width, 0.01),
+      final bar = tester.getRect(
+        find
+            .ancestor(
+              of: find.byIcon(Icons.keyboard_arrow_down),
+              matching: find.byType(ClipPath),
+            )
+            .first,
       );
-      expect(menu.top - bar.top, pillHeight + 10);
-      expect(bar.top, greaterThanOrEqualTo(8));
-      expect(menu.bottom, lessThanOrEqualTo(892));
-      expect(tip.dx, greaterThan(bar.width * .8));
-      expect(
-        path.contains(Offset(menu.right - bar.left + 12, pillHeight + 4)),
-        isTrue,
-      );
-      expect(path.contains(tip), isTrue);
-      expect(path.contains(Offset(bar.width / 2, pillHeight + 3)), isFalse);
-      expect(path.contains(Offset(bar.width / 2, tip.dy)), isFalse);
-      expect(find.text('🙏'), findsOneWidget);
+      expect(bar.top, pointer.dy + 5);
+      expect(card.top, greaterThan(bar.bottom));
+      expect(tester.getCenter(find.text('👍')).dy, greaterThan(pointer.dy));
       dismissActiveMessageMenu();
       await tester.pumpAndSettle();
     }
   });
 
   testWidgets(
-    'mobile reaction gutter survives insets and returning from the picker',
+    'mobile tail follows the press at all four edges and in the center',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      for (final pointer in const [
+        Offset(44, 32),
+        Offset(376, 32),
+        Offset(44, 855),
+        Offset(210, 450),
+        Offset(376, 855),
+      ]) {
+        final anchor = Rect.fromCenter(center: pointer, width: 70, height: 48);
+        await tester.pumpWidget(
+          host((_) {}, pointerAnchor: anchor, pointer: pointer),
+        );
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+
+        final menu = tester.getRect(
+          find.byKey(const ValueKey('message-actions')),
+        );
+        final shape = find
+            .ancestor(
+              of: find.byIcon(Icons.keyboard_arrow_down),
+              matching: find.byType(ClipPath),
+            )
+            .first;
+        final bar = tester.getRect(shape);
+        final path = tester.widget<ClipPath>(shape).clipper!.getClip(bar.size);
+        final above = pointer.dy > 450;
+        final tip = Offset(pointer.dx - bar.left, above ? bar.height - 4 : 4);
+        expect(bar.width, 304);
+        expect(above ? bar.bottom : bar.top, pointer.dy + (above ? -5 : 5));
+        expect(above ? menu.bottom < bar.top : menu.top > bar.bottom, isTrue);
+        expect(menu.top, greaterThanOrEqualTo(8));
+        expect(menu.bottom, lessThanOrEqualTo(892));
+        expect(path.contains(tip), isTrue);
+        final step = Offset(pointer.dx <= 210 ? 7 : -7, above ? -13 : 13);
+        expect(path.contains(tip + step), isTrue);
+        expect(path.contains(tip + step * .4), isFalse);
+        expect(find.text('🙏'), findsOneWidget);
+        dismissActiveMessageMenu();
+        await tester.pumpAndSettle();
+      }
+    },
+  );
+
+  testWidgets(
+    'mobile reaction tip survives insets and returning from the picker',
     (tester) async {
       tester.view.physicalSize = const Size(320, 640);
       tester.view.devicePixelRatio = 1;
@@ -452,10 +482,7 @@ void main() {
       expect(bar.left, greaterThanOrEqualTo(32));
       expect(bar.right, lessThanOrEqualTo(300));
       final path = tester.widget<ClipPath>(shape).clipper!.getClip(bar.size);
-      expect(
-        path.contains(Offset(bounds.right + 20 - bar.left, bar.height - 4)),
-        isTrue,
-      );
+      expect(path.contains(Offset(250 - bar.left, bar.height - 4)), isTrue);
       expect(tester.takeException(), isNull);
     },
   );
@@ -733,6 +760,46 @@ void main() {
       findsOneWidget,
     );
   }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets('a landscape keyboard leaves the entire menu scrollable', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(610, 320);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 218);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(host((_) {}, accessible: true));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byIcon(Icons.keyboard_arrow_down).hitTestable(),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(find.text('撤回'));
+    await tester.pumpAndSettle();
+    expect(find.text('撤回').hitTestable(), findsOneWidget);
+    dismissActiveMessageMenu();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('keyboard selection follows the focused row in a short menu', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(420, 420);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(host((_) {}));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(find.text('撤回').hitTestable(), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(find.text('回复').hitTestable(), findsOneWidget);
+    dismissActiveMessageMenu();
+    await tester.pumpAndSettle();
+  });
 
   testWidgets('arrow keys select and enter activates a menu action', (
     tester,

@@ -1211,10 +1211,9 @@ packages:
   prism_ui:
     dependency: "direct main"
     description:
-      name: prism_ui
-      sha256: "26ed26e9b887fc5890e47af889d48c0adafc97774271fc674a662f5d9f9449e3"
-      url: "https://pub.dev"
-    source: hosted
+      path: "../vendor/prism_ui"
+      relative: true
+    source: path
     version: "0.2.0"
   process:
     dependency: transitive

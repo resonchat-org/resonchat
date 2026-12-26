@@ -170,6 +170,33 @@ Future<T?> showAnchoredPanel<T>({
   );
 }
 
+/// Keep the explanation readable even when the selected value is a long URL.
+class SettingSubtitle extends StatelessWidget {
+  const SettingSubtitle(this.description, {super.key, this.value});
+  final String description;
+  final String? value;
+
+  @override
+  Widget build(BuildContext context) {
+    final current = value;
+    if (current == null || current.isEmpty) return Text(description);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(description),
+        const SizedBox(height: 2),
+        Text(
+          current,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.labelLarge,
+        ),
+      ],
+    );
+  }
+}
+
 /// A field inside a form, or a whole settings row when decoration is omitted.
 class OptionField<T extends Object> extends StatelessWidget {
   const OptionField({
@@ -183,6 +210,7 @@ class OptionField<T extends Object> extends StatelessWidget {
     this.hint,
     this.leading,
     this.tileIcon,
+    this.description,
   });
   final String title;
   final T? value;
@@ -193,6 +221,7 @@ class OptionField<T extends Object> extends StatelessWidget {
   final String? hint;
   final Widget Function(T)? leading;
   final IconData? tileIcon;
+  final String? description;
 
   @override
   Widget build(BuildContext context) {
@@ -219,7 +248,9 @@ class OptionField<T extends Object> extends StatelessWidget {
         leading: tileIcon == null ? null : Icon(tileIcon),
         enabled: enabled,
         title: Text(title),
-        subtitle: Text(text),
+        subtitle: description == null
+            ? Text(text)
+            : SettingSubtitle(description!, value: text),
         trailing: arrow,
         onTap: enabled ? open : null,
       );

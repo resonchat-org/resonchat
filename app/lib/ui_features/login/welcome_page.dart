@@ -390,7 +390,7 @@ class _ReadySlide extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const AuthBrandMark(size: 112, logoSize: 72),
+          const AuthBrandMark(),
           const SizedBox(height: 24),
           Text(
             l10n.onboardingReadyTitle,

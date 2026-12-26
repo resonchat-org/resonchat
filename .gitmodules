@@ -14,3 +14,6 @@
 [submodule "vendor/matrix-dart-sdk"]
 	path = vendor/matrix-dart-sdk
 	url = https://github.com/resonchat-org/matrix-dart-sdk
+[submodule "vendor/prism_ui"]
+	path = vendor/prism_ui
+	url = https://github.com/resonchat-org/prism_ui

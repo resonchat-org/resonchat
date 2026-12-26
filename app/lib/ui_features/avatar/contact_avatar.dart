@@ -61,7 +61,6 @@ class ContactAvatar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tg = context.appColors;
     final chat = ChatRef.tryParse(chatKey);
     final owner = accountId ?? chat!.accountId;
     final session = ref.watch(accountSessionProvider(owner));
@@ -76,49 +75,34 @@ class ContactAvatar extends ConsumerWidget {
         ref.watch(xmppAvatarProvider((accountId: owner, jid: jid))).value,
       _ => null,
     };
-    final fallback = _Fallback(
-      initial: avatarInitial(title, jid),
-      colour: tintFor(jid, tg.accent),
-      radius: radius,
-    );
-
+    final fallback = InitialAvatar(title: title, address: jid, radius: radius);
     final circle = AvatarCircle(
       bytes: bytes,
       radius: radius,
       fallback: fallback,
     );
-    final withDot = !showPresence
-        ? circle
-        : SizedBox(
-            width: radius * 2,
-            height: radius * 2,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                circle,
-                PresenceStatusDot(avatarRadius: radius, show: presence),
-              ],
-            ),
-          );
-
+    final withDot = showPresence
+        ? avatarWithPresence(circle, radius, presence)
+        : circle;
     if (!hero) return withDot;
     return Hero(tag: (owner, jid), child: withDot);
   }
 }
 
-class _Fallback extends StatelessWidget {
-  const _Fallback({
-    required this.initial,
-    required this.colour,
+class InitialAvatar extends StatelessWidget {
+  const InitialAvatar({
+    super.key,
+    required this.title,
+    required this.address,
     required this.radius,
   });
-
-  final String initial;
-  final Color colour;
+  final String title, address;
   final double radius;
 
   @override
   Widget build(BuildContext context) {
+    final colour = tintFor(address, context.appColors.accent);
+    final initial = avatarInitial(title, address);
     return CircleAvatar(
       radius: radius,
       backgroundColor: avatarFill(colour),

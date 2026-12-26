@@ -28,6 +28,7 @@ class CompactHome extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    final blogs = ref.watch(hasXmppProvider);
     final unread = ref.watch(totalUnreadProvider);
 
     return Scaffold(
@@ -65,10 +66,11 @@ class CompactHome extends ConsumerWidget {
                         icon: Icons.people,
                         label: l10n.contacts,
                       ),
-                      NavigationDockDestination(
-                        icon: Icons.rss_feed,
-                        label: l10n.blogs,
-                      ),
+                      if (blogs)
+                        NavigationDockDestination(
+                          icon: Icons.rss_feed,
+                          label: l10n.blogs,
+                        ),
                       NavigationDockDestination(
                         icon: Icons.person,
                         label: l10n.tabMe,

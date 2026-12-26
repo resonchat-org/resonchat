@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/mobile_shell.dart';
 import 'package:resonchat/ui_core/layout/rail_frame.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
@@ -135,6 +136,7 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [hasXmppProvider.overrideWithValue(false)],
         child: wrap(
           RailFrame(
             tab: 0,

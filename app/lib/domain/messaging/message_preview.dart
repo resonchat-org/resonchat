@@ -17,9 +17,15 @@ enum PreviewKind {
 }
 
 /// Keep the stream locale-independent and compare successive previews by value.
-typedef MessagePreview = ({String text, PreviewKind kind, bool own});
+typedef MessagePreview = ({
+  String text,
+  PreviewKind kind,
+  bool own,
+  String senderName,
+});
 
 final _urlPrefix = RegExp(r'^[a-z][a-z0-9+.-]*://', caseSensitive: false);
+final _webLink = RegExp(r'^https?://', caseSensitive: false);
 final _separators = RegExp(r'[/\\]');
 final _lineBreaks = RegExp(r'[\r\n\t]+');
 
@@ -68,9 +74,22 @@ String attachmentMimeType(
   return lookupMimeType(name) ?? lookupMimeType(fallback) ?? '';
 }
 
+/// XMPP can populate mediaUrl for an ordinary link without a file transfer.
+bool isPlainMediaLink({
+  required String mediaName,
+  required String mediaUrl,
+  required String mediaMime,
+  required String inferredMime,
+}) =>
+    mediaName.isEmpty &&
+    mediaMime.trim().isEmpty &&
+    _webLink.hasMatch(mediaUrl) &&
+    (inferredMime.isEmpty || inferredMime == 'text/html');
+
 MessagePreview messagePreview({
   required String body,
   required bool own,
+  String senderName = '',
   String mediaName = '',
   String mediaUrl = '',
   String mediaMime = '',
@@ -78,8 +97,12 @@ MessagePreview messagePreview({
   bool retracted = false,
   bool decryptionFailed = false,
 }) {
-  MessagePreview preview(PreviewKind kind, [String text = '']) =>
-      (kind: kind, text: text, own: own);
+  MessagePreview preview(PreviewKind kind, [String text = '']) => (
+    kind: kind,
+    text: text,
+    own: own,
+    senderName: own ? '' : senderName.replaceAll(_lineBreaks, ' ').trim(),
+  );
   if (retracted) return preview(PreviewKind.retracted);
   if (decryptionFailed) return preview(PreviewKind.decryptionFailed);
   if (attachment == null &&
@@ -104,12 +127,13 @@ MessagePreview messagePreview({
     body: body,
   );
   final type = attachmentMimeType(mediaMime, name);
-  // An XMPP text message containing only a web link can also have a media URL.
   if (attachment == null &&
-      mediaName.isEmpty &&
-      mediaMime.trim().isEmpty &&
-      !mediaUrl.toLowerCase().startsWith('aesgcm://') &&
-      (type.isEmpty || type == 'text/html')) {
+      isPlainMediaLink(
+        mediaName: mediaName,
+        mediaUrl: mediaUrl,
+        mediaMime: mediaMime,
+        inferredMime: type,
+      )) {
     return preview(PreviewKind.text, body);
   }
   final kind = switch (type.split('/').first) {

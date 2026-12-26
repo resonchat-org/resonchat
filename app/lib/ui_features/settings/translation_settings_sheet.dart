@@ -13,9 +13,16 @@ import 'package:resonchat/translate/offline_translator_engine.dart';
 import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/translate/translation_service.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+
+String translationEngineLabel(AppLocalizations l10n, TranslationEngineId id) {
+  return switch (id) {
+    TranslationEngineId.libreTranslate => l10n.translationLibreTranslate,
+    TranslationEngineId.deepL => l10n.translationDeepL,
+    TranslationEngineId.offlineTranslator => l10n.translationOfflineTranslator,
+  };
+}
 
 /// Translation form with engine, base URL, API key, DeepL Pro host, test connection.
 Future<void> showTranslationSettingsSheet(BuildContext context) {
@@ -44,6 +51,17 @@ class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
   final _baseUrl = TextEditingController();
   final _apiKey = TextEditingController();
 
+  // Unsaved keys stay with their service, even when switching back and forth.
+  final _keys = <(TranslationEngineId, String), String>{};
+  (TranslationEngineId, String) get _service => (
+    _engine,
+    _engine == TranslationEngineId.libreTranslate ? _baseUrl.text.trim() : '',
+  );
+
+  void _restoreKey() {
+    _apiKey.text = _keys[_service] ?? '';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -57,7 +75,10 @@ class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
       _engine = prefs.engine;
       _deepLPro = prefs.deepLPro;
       _baseUrl.text = prefs.baseUrl;
-      _apiKey.text = prefs.apiKey;
+      if (_engine != TranslationEngineId.offlineTranslator) {
+        _keys[_service] = prefs.apiKey;
+        _restoreKey();
+      }
       _ready = true;
     });
   }
@@ -132,39 +153,31 @@ class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Text(
-                  l10n.translationSummary,
-                  style: context.appText.helper,
-                ),
-              ),
               Builder(
                 builder: (anchor) => ListTile(
                   leading: const Icon(Icons.translate),
                   title: Text(l10n.translationEngine),
-                  subtitle: Text(_engineLabel(l10n, _engine)),
+                  subtitle: SettingSubtitle(
+                    _engine == TranslationEngineId.offlineTranslator
+                        ? l10n.translationOfflineTranslatorSummary
+                        : l10n.translationEngineSummary,
+                    value: translationEngineLabel(l10n, _engine),
+                  ),
                   onTap: () => unawaited(_pickEngine(anchor)),
                 ),
               ),
-              if (_engine == TranslationEngineId.offlineTranslator)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: Text(
-                    l10n.translationOfflineTranslatorSummary,
-                    style: context.appText.helper,
-                  ),
-                ),
               if (_engine == TranslationEngineId.libreTranslate)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                   child: TextField(
                     controller: _baseUrl,
+                    onChanged: (_) => _restoreKey(),
                     keyboardType: TextInputType.url,
                     autocorrect: false,
                     decoration: InputDecoration(
                       labelText: l10n.translationBaseUrl,
                       hintText: l10n.translationBaseUrlHint,
+                      helperMaxLines: 4,
                       helperText: l10n.translationBaseUrlHelper,
                     ),
                   ),
@@ -182,11 +195,13 @@ class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                   child: TextField(
                     controller: _apiKey,
+                    onChanged: (key) => _keys[_service] = key,
                     obscureText: true,
                     autocorrect: false,
                     enableSuggestions: false,
                     decoration: InputDecoration(
                       labelText: l10n.translationApiKey,
+                      helperMaxLines: 4,
                       helperText: _engine == TranslationEngineId.deepL
                           ? l10n.translationApiKeyRequired
                           : l10n.translationApiKeyOptional,
@@ -220,15 +235,6 @@ class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
     );
   }
 
-  String _engineLabel(AppLocalizations l10n, TranslationEngineId id) {
-    return switch (id) {
-      TranslationEngineId.libreTranslate => l10n.translationLibreTranslate,
-      TranslationEngineId.deepL => l10n.translationDeepL,
-      TranslationEngineId.offlineTranslator =>
-        l10n.translationOfflineTranslator,
-    };
-  }
-
   Future<void> _pickEngine(BuildContext anchor) async {
     final l10n = context.l10n;
     final picked = await pickOption(
@@ -240,9 +246,12 @@ class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
             id != TranslationEngineId.offlineTranslator ||
             offlineTranslatorSupported,
       ),
-      label: (id) => _engineLabel(l10n, id),
+      label: (id) => translationEngineLabel(l10n, id),
     );
     if (picked == null || !mounted) return;
-    setState(() => _engine = picked);
+    setState(() {
+      _engine = picked;
+      _restoreKey();
+    });
   }
 }

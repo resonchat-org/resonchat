@@ -7,6 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 
+typedef MemberIdentity = ({
+  String address,
+  String name,
+  Widget Function() avatar,
+});
 typedef MemberSelection = void Function(BuildContext anchor, String id);
 typedef MemberAction = ({String? directChatId, String? privateRecipient});
 typedef ReadSummary = ({double fraction, VoidCallback? showDetails});
@@ -20,9 +25,8 @@ abstract interface class RoomPresentation {
   Widget memberList(MemberSelection onSelected);
 
   /// Keep the address for actions even if multiple members have the same name.
-  ({String address, String name})? memberIdentity(String sender);
+  MemberIdentity? memberIdentity(String sender);
   String subtitle(AppLocalizations l10n);
-  Widget? avatar(String name, String sender);
   ReadSummary readSummary(BuildContext context, Set<String> readers);
   Future<MemberAction?> memberActions(
     BuildContext context,

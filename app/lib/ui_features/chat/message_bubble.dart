@@ -36,25 +36,24 @@ import 'package:resonchat/ui_features/chat/transcript_notice.dart';
 
 enum BubbleSide { incoming, outgoing }
 
-/// Hide the raw share URL, or the filename shown while an upload is in
-/// flight, when the media chrome already represents the file.
-bool _shouldHideUrlBody(ChatMessage? message, String text) {
-  if (message == null) return false;
+/// File names and transport URLs duplicate the attachment. Preserve any
+/// caption following a URL on the first line.
+String _attachmentCaption(ChatMessage message, String text) {
   final trimmed = text.trim();
-  if (trimmed.isEmpty) return false;
-  if (message.mediaUrl.isNotEmpty &&
-      (trimmed == message.mediaUrl.trim() ||
-          trimmed.split('\n').first.trim() == message.mediaUrl.trim())) {
-    return true;
+  if (trimmed.isEmpty) return '';
+  final url = message.mediaUrl.trim();
+  if (url.isNotEmpty) {
+    final end = trimmed.indexOf('\n');
+    if (trimmed == url) return '';
+    if (end >= 0 && trimmed.substring(0, end).trim() == url) {
+      return trimmed.substring(end + 1).trim();
+    }
   }
-  return _showsAttachment(message) &&
-      (trimmed == message.mediaName.trim() ||
-          trimmed == message.attachmentName);
-}
-
-bool _showsAttachment(ChatMessage? message) {
-  if (message == null) return false;
-  return message.mediaUrl.isNotEmpty || message.localPath.isNotEmpty;
+  if (trimmed == message.mediaName.trim() ||
+      trimmed == message.attachmentName) {
+    return '';
+  }
+  return text;
 }
 
 /// Paints a rounded rectangle whose one corner is squared off, forming the
@@ -63,14 +62,12 @@ class _BubblePainter extends CustomPainter {
   _BubblePainter({
     required this.color,
     required this.side,
-    required this.radius,
     required this.tail,
     required this.style,
   });
 
   final Color color;
   final BubbleSide side;
-  final double radius;
   final double tail;
   final BubbleStyle style;
 
@@ -144,7 +141,6 @@ class _BubblePainter extends CustomPainter {
   bool shouldRepaint(_BubblePainter old) =>
       old.color != color ||
       old.side != side ||
-      old.radius != radius ||
       old.tail != tail ||
       old.style != style;
 }
@@ -338,8 +334,7 @@ class MessageBubble extends StatelessWidget {
 
   final VoidCallback? onTap;
 
-  /// Occupant avatar to the left of an incoming group bubble (Conversations
-  /// contact picture). Null when the row has no avatar (or chrome is merged).
+  /// Sender avatar on the outside edge of the first bubble in a run.
   final Widget? leadingAvatar;
 
   /// Conversations `onContactPictureClicked` → insert a conference mention.
@@ -362,26 +357,29 @@ class MessageBubble extends StatelessWidget {
     final mine = this.mine || side == BubbleSide.outgoing;
     final caption = translation;
     final hasTranslation = caption != null && !caption.isEmpty;
-    final stickerMeta = !retracted && message != null
-        ? StickerMessageMeta.parse(message!.mediaName)
-        : null;
-    final isSticker = stickerMeta != null;
+    final item = retracted ? null : message;
+    final isSticker =
+        item != null && StickerMessageMeta.parse(item.mediaName) != null;
+    final file = !isSticker && item != null && item.hasAttachment;
+    final body = isSticker
+        ? ''
+        : file
+        ? _attachmentCaption(item, text)
+        : text;
+    final unframed =
+        isSticker ||
+        (file && body.isEmpty && replyTo.isEmpty && forwardBody.isEmpty);
     final baseColor = mine
         ? scheme.primaryContainer
         : scheme.surfaceContainerHigh;
-    final color = isSticker
-        ? Colors.transparent
-        : (mentionsMe && !mine
-              ? Color.alphaBlend(
-                  scheme.primary.withValues(alpha: 0.14),
-                  baseColor,
-                )
-              : baseColor);
+    final color = mentionsMe && !mine
+        ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.14), baseColor)
+        : baseColor;
     final bodyStyle = (theme.textTheme.bodyLarge ?? const TextStyle()).copyWith(
       color: mine ? scheme.onPrimaryContainer : scheme.onSurface,
       height: 1.32,
     );
-    final geo = retracted ? null : GeoPoint.tryParse(text);
+    final geo = retracted ? null : GeoPoint.tryParse(body);
 
     // Telegram ChatMessageCell checkbox: left of the bubble for both sides.
     // Keep the checkbox bottom-aligned, independently of the avatar. Do not wrap the
@@ -403,21 +401,24 @@ class MessageBubble extends StatelessWidget {
     // full-width row puts it in the middle of the chat pane on desktop, far
     // from the message the user clicked.
     BuildContext? bubbleContext;
-    const bubblePadding = EdgeInsets.symmetric(
-      horizontal: AppDimens.bubblePaddingH + 4,
-      vertical: AppDimens.bubblePaddingV,
-    );
+    final bubblePadding = unframed
+        ? EdgeInsets.zero
+        : const EdgeInsets.symmetric(
+            horizontal: AppDimens.bubblePaddingH + 4,
+            vertical: AppDimens.bubblePaddingV,
+          );
     Widget bubble(double availableWidth) => Builder(
       builder: (context) {
         bubbleContext = context;
         return CustomPaint(
-          painter: _BubblePainter(
-            color: color,
-            side: side,
-            radius: AppDimens.bubbleRadius,
-            tail: AppDimens.bubbleTailSize,
-            style: bubbleStyle,
-          ),
+          painter: unframed
+              ? null
+              : _BubblePainter(
+                  color: color,
+                  side: side,
+                  tail: AppDimens.bubbleTailSize,
+                  style: bubbleStyle,
+                ),
           child: Padding(
             padding: bubblePadding,
             // Width comes only from body / media / meta. The reply card reports
@@ -462,23 +463,20 @@ class MessageBubble extends StatelessWidget {
                         ),
                       ),
                     ),
-                  if (!retracted && isSticker)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: StickerMessageView(
-                        message: message!,
-                        chatKey: chatKey,
-                      ),
-                    )
-                  else if (!retracted && _showsAttachment(message))
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: MediaAttachment(
-                        availableWidth: availableWidth,
-                        message: message!,
-                        chatKey: chatKey,
-                      ),
+                  if (isSticker || file)
+                    Align(
+                      alignment: mine
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      child: isSticker
+                          ? StickerMessageView(message: item, chatKey: chatKey)
+                          : MediaAttachment(
+                              availableWidth: availableWidth,
+                              message: item,
+                              chatKey: chatKey,
+                            ),
                     ),
+                  if (file && body.isNotEmpty) const SizedBox(height: 4),
                   if (geo != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 4),
@@ -490,11 +488,9 @@ class MessageBubble extends StatelessWidget {
                             null,
                       ),
                     )
-                  else if (!isSticker &&
-                      text.isNotEmpty &&
-                      !_shouldHideUrlBody(message, text))
+                  else if (body.isNotEmpty)
                     LinkifiedText(
-                      text: text,
+                      text: body,
                       style: bodyStyle,
                       highlightNicks: highlightNicks,
                       mentionStyle: bodyStyle.copyWith(
@@ -509,7 +505,9 @@ class MessageBubble extends StatelessWidget {
                       quoteColor: tg.textSecondary,
                     ),
                   Padding(
-                    padding: const EdgeInsets.only(top: 1),
+                    padding: unframed
+                        ? EdgeInsets.zero
+                        : const EdgeInsets.only(top: 1),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
@@ -588,11 +586,15 @@ class MessageBubble extends StatelessWidget {
                       Icon(Icons.alternate_email, size: 14, color: tg.accent),
                       const SizedBox(width: 4),
                     ],
-                    Text(
-                      senderName!,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: senderColor ?? scheme.primary,
-                        fontWeight: FontWeight.w500,
+                    Flexible(
+                      child: Text(
+                        senderName!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: senderColor ?? scheme.primary,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
                   ],
@@ -672,7 +674,10 @@ class MessageBubble extends StatelessWidget {
             child: leadingAvatar == null
                 ? null
                 : Padding(
-                    padding: const EdgeInsets.only(right: 6),
+                    padding: EdgeInsetsDirectional.only(
+                      start: mine ? 6 : 0,
+                      end: mine ? 0 : 6,
+                    ),
                     child: Builder(
                       builder: (anchor) => GestureDetector(
                         onTap: onAvatarTap,
@@ -692,8 +697,9 @@ class MessageBubble extends StatelessWidget {
         : Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              avatarGutter,
+              if (!mine) avatarGutter,
               Expanded(child: bodyColumn),
+              if (mine) avatarGutter,
             ],
           );
     final row = Row(
@@ -728,25 +734,13 @@ class MessageBubble extends StatelessWidget {
             return box.localToGlobal(Offset.zero) & box.size;
           }
 
-          void openMenu({Offset? pointer}) {
-            final anchor = bubbleRect();
-            if (anchor != null) {
-              onMenu?.call(
-                anchor,
-                pointer: pointer != null && anchor.contains(pointer)
-                    ? pointer
-                    : null,
-              );
-            }
-          }
-
-          void openSecondaryMenu([Offset? globalPosition]) {
+          void openMenu({Offset? pointer, bool secondary = false}) {
             final anchor = bubbleRect();
             if (anchor == null) return;
-            if (globalPosition != null && onSecondaryMenu != null) {
-              onSecondaryMenu!.call(anchor, globalPosition);
+            if (secondary && pointer != null && onSecondaryMenu != null) {
+              onSecondaryMenu!(anchor, pointer);
             } else {
-              onMenu?.call(anchor);
+              onMenu?.call(anchor, pointer: pointer);
             }
           }
 
@@ -775,12 +769,14 @@ class MessageBubble extends StatelessWidget {
                     onReact!(quickReaction);
                   }
                 : null,
-            onLongPress: desktop
-                ? (onMenu == null ? null : openMenu)
-                : onLongSelect,
+            onLongPressStart: desktop && onMenu != null
+                ? (event) => openMenu(pointer: event.globalPosition)
+                : null,
+            onLongPress: desktop ? null : onLongSelect,
             onSecondaryTapUp: onSecondaryMenu == null && onMenu == null
                 ? null
-                : (event) => openSecondaryMenu(event.globalPosition),
+                : (event) =>
+                      openMenu(pointer: event.globalPosition, secondary: true),
             behavior: HitTestBehavior.opaque,
             child: _SwipeToReply(
               enabled: onSwipeReply != null && !selectionMode && !retracted,
@@ -1071,12 +1067,11 @@ class DateSeparator extends StatelessWidget {
 
   String _label(AppLocalizations l10n) {
     final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final that = DateTime(date.year, date.month, date.day);
-    final delta = today.difference(that).inDays;
-    if (delta == 0) return l10n.today;
-    if (delta == 1) return l10n.yesterday;
-    return '${date.day}/${date.month}/${date.year}';
+    if (DateUtils.isSameDay(date, now)) return l10n.today;
+    if (DateUtils.isSameDay(date, DateUtils.addDaysToDate(now, -1))) {
+      return l10n.yesterday;
+    }
+    return l10n.chatDate(date);
   }
 
   @override
@@ -1128,8 +1123,10 @@ class RetractedNotice extends StatelessWidget {
 
   void _showOriginal(BuildContext context) {
     final l10n = context.l10n;
-    final body = message.body.trim();
-    final hideUrl = _shouldHideUrlBody(message, message.body);
+    final file = message.hasAttachment;
+    final body = file
+        ? _attachmentCaption(message, message.body)
+        : message.body;
     final failed = message.security.decryptionFailed;
     showAdaptiveForm<void>(
       context: context,
@@ -1138,16 +1135,13 @@ class RetractedNotice extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (!failed && _showsAttachment(message))
+            if (!failed && file)
               MediaAttachment(message: message, chatKey: chatKey),
             if (failed)
               Text(l10n.unableToDecrypt)
-            else if (!hideUrl && body.isNotEmpty)
+            else if (body.trim().isNotEmpty)
               SelectableText.rich(
-                colorEmojiSpan(
-                  message.body,
-                  style: Theme.of(ctx).textTheme.bodyLarge,
-                ),
+                colorEmojiSpan(body, style: Theme.of(ctx).textTheme.bodyLarge),
               ),
           ],
         ),
