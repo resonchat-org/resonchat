@@ -336,6 +336,8 @@ Future<MessageMenuResult?> showMessageMenu(
   required MessageActions actions,
   required Rect anchor,
   List<String> quickReactions = kQuickReactions,
+  bool preferSide = true,
+  Offset? pointer,
 }) {
   // One menu at a time. Dismiss the previous overlay before measuring a new
   // anchor, so its barrier cannot survive and swallow the next tap.
@@ -344,11 +346,14 @@ Future<MessageMenuResult?> showMessageMenu(
   final route = ModalRoute.of(context);
   final overlay = Overlay.of(context);
   final overlayBox = overlay.context.findRenderObject() as RenderBox?;
-  final localAnchor = overlayBox == null
+  final menuAnchor = pointer == null
       ? anchor
+      : Rect.fromPoints(pointer, pointer);
+  final localAnchor = overlayBox == null
+      ? menuAnchor
       : Rect.fromPoints(
-          overlayBox.globalToLocal(anchor.topLeft),
-          overlayBox.globalToLocal(anchor.bottomRight),
+          overlayBox.globalToLocal(menuAnchor.topLeft),
+          overlayBox.globalToLocal(menuAnchor.bottomRight),
         );
   final completer = Completer<MessageMenuResult?>();
   final menuKey = GlobalKey<_AnchoredMessageMenuState>();
@@ -382,6 +387,8 @@ Future<MessageMenuResult?> showMessageMenu(
       anchor: localAnchor,
       actions: actions,
       quickReactions: quickReactions,
+      preferSide: pointer == null && preferSide,
+      pointerPreferAbove: pointer != null && pointer.dy >= anchor.center.dy,
       onPick: finish,
     ),
   );
@@ -414,12 +421,16 @@ class _AnchoredMessageMenu extends StatefulWidget {
     required this.anchor,
     required this.actions,
     required this.quickReactions,
+    required this.preferSide,
+    required this.pointerPreferAbove,
     required this.onPick,
   });
 
   final Rect anchor;
   final MessageActions actions;
   final List<String> quickReactions;
+  final bool preferSide;
+  final bool pointerPreferAbove;
   final void Function(MessageMenuResult? result) onPick;
 
   @override
@@ -428,6 +439,10 @@ class _AnchoredMessageMenu extends StatefulWidget {
 
 class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     with TickerProviderStateMixin {
+  static const _pickerWidth = 360.0;
+  static const _desktopQuickLimit = 6;
+  static const _desktopReactionOverhang = 12.0;
+
   late final AnimationController _entrance = AnimationController(
     vsync: this,
     duration: menuRevealDuration,
@@ -437,7 +452,15 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     duration: const Duration(milliseconds: 200),
     reverseDuration: mobileMenuDismissDuration,
   );
+  late final AnimationController _paletteOpacity = AnimationController(
+    vsync: this,
+    value: 1,
+  );
   final _focusNode = FocusNode(debugLabel: 'message-menu');
+  final _menuSizeKey = GlobalKey();
+  final _pickerSurfaceKey = GlobalKey();
+  double? _pointerPlacementHeight;
+  Size? _collapsingPaletteSize;
   bool _moreReactions = false;
   bool _closing = false;
   int _selected = -1;
@@ -482,6 +505,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     _focusNode.dispose();
     _entrance.dispose();
     _scrim.dispose();
+    _paletteOpacity.dispose();
     super.dispose();
   }
 
@@ -506,7 +530,39 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
   }
 
   void _closePalette() {
-    setState(() => _moreReactions = false);
+    if (_closing || !_moreReactions) return;
+    final duration = AppLayout.of(context) == AppLayout.desktop
+        ? motionDuration(context, kMotionBase)
+        : Duration.zero;
+    _focusNode.requestFocus();
+    setState(() {
+      _collapsingPaletteSize = duration == Duration.zero
+          ? null
+          : _pickerSurfaceKey.currentContext?.size;
+      _moreReactions = false;
+    });
+    if (duration == Duration.zero) {
+      return;
+    }
+    _paletteOpacity
+        .animateTo(0, duration: duration, curve: kMotionBaseCurve)
+        .whenComplete(() {
+          if (mounted && !_moreReactions) {
+            setState(() => _collapsingPaletteSize = null);
+          }
+        });
+  }
+
+  void _openPalette() {
+    if (_closing) return;
+    _paletteOpacity.value = 1;
+    final size = _menuSizeKey.currentContext?.size;
+    setState(() {
+      _collapsingPaletteSize = null;
+      if (!widget.preferSide) _pointerPlacementHeight ??= size?.height;
+      _moreReactions = true;
+      _selected = -1;
+    });
   }
 
   List<List<_MenuItem>> _itemGroups(AppLocalizations l10n) {
@@ -774,6 +830,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     BuildContext context,
     AppLocalizations l10n, {
     double bubbleProgress = 1,
+    int? quickLimit,
   }) {
     final scheme = Theme.of(context).colorScheme;
     final metrics = AppMenuMetrics.of(context);
@@ -781,15 +838,15 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     final circle = slot - 2;
     final pillHeight = metrics.reactionHeight;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final totalHeight = metrics.desktop ? pillHeight : pillHeight + 30;
-    final fill = glassMenuFillColor(scheme);
+    // The small tail circle ends 11.5 dp below the pill.
+    final totalHeight =
+        pillHeight + (metrics.desktop ? _desktopReactionOverhang : 30);
+    final quick = _quick.take(quickLimit ?? _quick.length);
+    final fill = metrics.desktop
+        ? glassFillColor(scheme, alpha: dark ? 0.82 : 0.78)
+        : glassMenuFillColor(scheme);
     Path shape(Size size) => metrics.desktop
-        ? (Path()..addRRect(
-            RRect.fromRectAndRadius(
-              Offset.zero & size,
-              Radius.circular(size.height / 2),
-            ),
-          ))
+        ? _desktopReactionShape(size, pillHeight, bubbleProgress)
         : reactionGlassPath(size, pillHeight, bubbleProgress: bubbleProgress);
     return CustomPaint(
       painter: dark
@@ -827,8 +884,9 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            for (final (index, emoji) in _quick.indexed) ...[
-                              if (index > 0) const SizedBox(width: 2),
+                            for (final (index, emoji) in quick.indexed) ...[
+                              if (index > 0 && !metrics.desktop)
+                                const SizedBox(width: 2),
                               SizedBox(
                                 width: slot,
                                 height: pillHeight,
@@ -840,18 +898,23 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
                                 ),
                               ),
                             ],
-                            if (_quick.isNotEmpty) const SizedBox(width: 2),
+                            if (quick.isNotEmpty && !metrics.desktop)
+                              const SizedBox(width: 2),
                             SizedBox(
                               width: slot,
                               height: pillHeight,
                               child: Center(
                                 child: SizedBox.square(
-                                  dimension: metrics.desktop ? circle : 30,
+                                  dimension: metrics.desktop ? 22 : 30,
                                   child: Tooltip(
                                     message: l10n.react,
                                     child: Material(
                                       color: metrics.desktop
-                                          ? Colors.transparent
+                                          ? Color.lerp(
+                                              scheme.onSurfaceVariant,
+                                              scheme.surface,
+                                              0.72,
+                                            )
                                           : Color.lerp(
                                               scheme.onSurfaceVariant,
                                               scheme.surface,
@@ -866,10 +929,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
                                         ),
                                         splashColor: scheme.onSurface
                                             .withValues(alpha: 0.12),
-                                        onTap: () => setState(() {
-                                          _moreReactions = true;
-                                          _selected = -1;
-                                        }),
+                                        onTap: _openPalette,
                                         child: Icon(
                                           Icons.keyboard_arrow_down,
                                           size: metrics.desktop ? 20 : 18,
@@ -900,7 +960,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
   Widget _pickerCard(BuildContext context) {
     return SizedBox(
       key: const ValueKey('emoji-picker'),
-      width: 360,
+      width: _pickerWidth,
       height: 440,
       child: LayoutBuilder(
         builder: (context, constraints) => SingleChildScrollView(
@@ -934,7 +994,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
             label: item.label,
             icon: item.icon,
             danger: item.danger,
-            dividerBefore: false,
+            dividerBefore: item == group.first,
           ),
         );
       }
@@ -968,15 +1028,32 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     });
   }
 
-  Widget _menuSurface(BuildContext context, double actionWidth) {
+  Widget _menuSurface(
+    BuildContext context,
+    double actionWidth,
+    double panelWidth,
+  ) {
     final l = context.l10n;
     final metrics = AppMenuMetrics.of(context);
     final duration = motionDuration(context, kMotionBase);
+    final groups = _itemGroups(l);
+    final theme = Theme.of(context);
+    final desktopFill = metrics.desktop
+        ? theme.colorScheme.surfaceContainerHigh.withValues(
+            alpha: theme.brightness == Brightness.dark ? 0.89 : 0.86,
+          )
+        : null;
+    final desktopRadius = metrics.desktop ? AppDimens.menuRadius : null;
     Widget actionCard = AppMenuCard(
       key: const ValueKey('message-actions'),
       width: actionWidth,
       shadow: true,
-      child: _actionCard(context),
+      surfaceColor: desktopFill,
+      cornerRadius: desktopRadius,
+      padding: metrics.desktop ? const EdgeInsets.symmetric(vertical: 4) : null,
+      child: metrics.desktop
+          ? _desktopActionCard(context, groups)
+          : _actionCard(context),
     );
     if (!metrics.desktop) {
       final card = actionCard;
@@ -1020,7 +1097,13 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
         );
       }
     }
-    var reactionBar = _reactionBar(context, l);
+    final attachAbove =
+        metrics.desktop && AnchoredPanel.pointerAttachedAbove(context);
+    var reactionBar = _reactionBar(
+      context,
+      l,
+      quickLimit: metrics.desktop ? _desktopQuickLimit : null,
+    );
     if (!metrics.desktop && widget.actions.canReact) {
       reactionBar = AnimatedBuilder(
         animation: _entrance,
@@ -1042,30 +1125,89 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
         },
       );
     }
-    final content = _moreReactions
-        ? KeyedSubtree(
-            key: const ValueKey('picker-mode'),
+    final paletteSize = duration == Duration.zero
+        ? null
+        : _collapsingPaletteSize;
+    final palette = _moreReactions || paletteSize != null
+        ? FadeTransition(
+            opacity: _paletteOpacity,
             child: AppMenuCard(
+              key: _pickerSurfaceKey,
+              surfaceColor: desktopFill,
+              cornerRadius: desktopRadius,
               padding: EdgeInsets.zero,
               shadow: true,
               child: _pickerCard(context),
             ),
           )
+        : null;
+    final content = _moreReactions
+        ? palette!
         : KeyedSubtree(
             key: const ValueKey('actions-mode'),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                if (widget.actions.canReact)
-                  Padding(
-                    padding: EdgeInsets.only(bottom: metrics.desktop ? 2 : 0),
-                    child: reactionBar,
-                  ),
+                if (widget.actions.canReact) Center(child: reactionBar),
                 Flexible(fit: FlexFit.loose, child: actionCard),
               ],
             ),
           );
+    // Size the child inside AnimatedSize: a tight width from AnchoredPanel
+    // would otherwise jump to the picker width before the first frame.
+    if (metrics.desktop) {
+      final alignment = attachAbove
+          ? Alignment.bottomCenter
+          : Alignment.topCenter;
+      final sized = SizedBox(
+        width: panelWidth,
+        child: Stack(
+          alignment: alignment,
+          clipBehavior: Clip.none,
+          children: [
+            content,
+            if (paletteSize != null)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ExcludeSemantics(
+                    child: ExcludeFocus(
+                      child: OverflowBox(
+                        alignment: alignment,
+                        minWidth: paletteSize.width,
+                        maxWidth: paletteSize.width,
+                        minHeight: paletteSize.height,
+                        maxHeight: paletteSize.height,
+                        child: palette,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+      return SizedBox(
+        key: _menuSizeKey,
+        child: duration == Duration.zero
+            ? sized
+            : ClipRect(
+                clipBehavior: paletteSize == null ? Clip.none : Clip.hardEdge,
+                child: AnimatedSize(
+                  duration: duration,
+                  curve: kMotionBaseCurve,
+                  alignment: alignment,
+                  clipBehavior: Clip.hardEdge,
+                  onEnd: () {
+                    if (!_moreReactions && _pointerPlacementHeight != null) {
+                      setState(() => _pointerPlacementHeight = null);
+                    }
+                  },
+                  child: sized,
+                ),
+              ),
+      );
+    }
     if (duration == Duration.zero) return content;
     final animated = AnimatedSize(
       duration: duration,
@@ -1095,6 +1237,37 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     );
   }
 
+  Widget _desktopActionCard(
+    BuildContext context,
+    List<List<_MenuItem>> groups,
+  ) {
+    var groupIndex = 0;
+    var entryIndex = 0;
+    return SingleChildScrollView(
+      primary: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final group in groups) ...[
+            if (groupIndex++ > 0) const AppMenuDivider(),
+            for (final item in group)
+              AppMenuRow<MessageMenuResult>(
+                entry: AppMenuEntry<MessageMenuResult>(
+                  value: MessageMenuAction(item.action),
+                  label: item.label,
+                  icon: item.icon,
+                  danger: item.danger,
+                ),
+                onSelected: _pick,
+                selected: _selected == entryIndex++,
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final desktop = AppLayout.of(context) == AppLayout.desktop;
@@ -1105,14 +1278,17 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
       _actionEntries(context.l10n).map((entry) => entry.label),
     );
     final quickCount = _quick.length;
-    final reactionWidth =
-        widget.actions.canReact && !_moreReactions && quickCount > 0
-        ? metrics.reactionSlot * (quickCount + 1) +
-              quickCount * 2 +
+    final reactionWidth = widget.actions.canReact && !_moreReactions
+        ? metrics.reactionSlot *
+                  ((desktop
+                          ? math.min(_desktopQuickLimit, quickCount)
+                          : quickCount) +
+                      1) +
+              (desktop ? 0 : quickCount * 2) +
               metrics.reactionPadding * 2
         : 0.0;
     final panelWidth = _moreReactions
-        ? 360.0
+        ? _pickerWidth
         : math.max(actionWidth, reactionWidth);
     return Focus(
       focusNode: _focusNode,
@@ -1167,10 +1343,17 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
             animation: kAlwaysCompleteAnimation,
             showTip: false,
             card: false,
-            preferSide: desktop,
-            alignSideStart: desktop,
+            preferSide: desktop && widget.preferSide,
+            preferBelow: desktop && !widget.preferSide,
+            pointerPreferAbove: desktop && widget.pointerPreferAbove,
             width: panelWidth,
-            gap: desktop ? 9 : 8,
+            sizeToChild: desktop,
+            pointerPlacementHeight:
+                motionDuration(context, kMotionBase) == Duration.zero
+                ? null
+                : _pointerPlacementHeight,
+            alignSideStart: desktop && widget.preferSide,
+            gap: desktop ? 5 : 8,
             sideGap: 13,
             revealBuilder: desktop
                 ? (context, placement, child) => PanelMenuReveal(
@@ -1181,7 +1364,10 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
                     child: child,
                   )
                 : null,
-            child: _menuSurface(context, actionWidth),
+            child: Builder(
+              builder: (context) =>
+                  _menuSurface(context, actionWidth, panelWidth),
+            ),
           ),
         ],
       ),
@@ -1201,6 +1387,35 @@ class _RightFractionClipper extends CustomClipper<Rect> {
   @override
   bool shouldReclip(_RightFractionClipper oldClipper) =>
       oldClipper.fraction != fraction;
+}
+
+Path _desktopReactionShape(
+  Size size,
+  double pillHeight,
+  double bubbleProgress,
+) {
+  final width = size.width;
+  const cornerRadius = 20.0;
+  final tailProgress = bubbleProgress.clamp(0.0, 1.0);
+  final body = Path()
+    ..addRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(0, 0, width, pillHeight),
+        const Radius.circular(cornerRadius),
+      ),
+    );
+  final tailCenter = Offset(width - 25, pillHeight - 3);
+  final tail = Path();
+  if (tailProgress > 0) {
+    tail.addOval(Rect.fromCircle(center: tailCenter, radius: 8 * tailProgress));
+    tail.addOval(
+      Rect.fromCircle(
+        center: tailCenter.translate(3 * tailProgress, 11 * tailProgress),
+        radius: 3.5 * tailProgress,
+      ),
+    );
+  }
+  return Path.combine(PathOperation.union, body, tail);
 }
 
 /// Full-screen dismiss target behind the menu: any press outside closes it.

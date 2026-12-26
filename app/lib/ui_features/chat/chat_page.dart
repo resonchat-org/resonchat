@@ -1888,8 +1888,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
   Future<void> _showMessageMenu(
     ChatMessage message,
     String body,
-    Rect anchor,
-  ) async {
+    Rect anchor, {
+    Offset? pointer,
+  }) async {
     if (!mounted) return;
     final request = ++_menuRequest;
     dismissActiveMessageMenu();
@@ -1985,6 +1986,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       actions: actions,
       anchor: anchor,
       quickReactions: _quickReactions,
+      pointer: pointer,
     );
     final slice = _selectedSlice;
     if (mounted && _selectingMessageId != null) {
@@ -2265,10 +2267,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
     ChatMessage message,
     String body,
     Rect anchor,
+    Offset globalPosition,
   ) async {
     if (!mounted) return;
     if (!_selectionMode) {
-      await _showMessageMenu(message, body, anchor);
+      await _showMessageMenu(message, body, anchor, pointer: globalPosition);
       return;
     }
     if (message.eventId.isNotEmpty && _selection.contains(message.eventId)) {

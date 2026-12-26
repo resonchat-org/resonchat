@@ -50,4 +50,30 @@ void main() {
       }
     },
   );
+
+  testWidgets('pointer menu stays beside the pointer and flips above', (
+    tester,
+  ) async {
+    const body = ValueKey('pointer-menu');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: AnchoredPanel(
+            animation: kAlwaysCompleteAnimation,
+            anchor: const Rect.fromLTWH(300, 540, 1, 1),
+            width: 180,
+            preferBelow: true,
+            gap: 5,
+            card: false,
+            child: const SizedBox(key: body, width: 180, height: 200),
+          ),
+        ),
+      ),
+    );
+    final rect = tester.getRect(find.byKey(body));
+    expect(rect.bottom, lessThanOrEqualTo(540));
+    expect(rect.bottom, greaterThan(500));
+    expect(rect.left, closeTo(210.5, 10));
+  });
 }

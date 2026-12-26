@@ -87,6 +87,7 @@ void main() {
       useDesktop(tester);
       Rect? menu;
       Rect? secondary;
+      Offset? secondaryPosition;
       var selects = 0;
       await tester.pumpWidget(
         wrap(
@@ -97,7 +98,10 @@ void main() {
             selectionMode: true,
             onMenu: (rect) => menu = rect,
             onLongSelect: () => selects++,
-            onSecondaryMenu: (rect) => secondary = rect,
+            onSecondaryMenu: (rect, position) {
+              secondary = rect;
+              secondaryPosition = position;
+            },
           ),
         ),
       );
@@ -109,13 +113,16 @@ void main() {
       );
       await tester.pump();
       expect(secondary, isNotNull);
+      expect(secondaryPosition, tester.getCenter(find.text('Select me')));
       expect(menu, isNull);
 
       secondary = null;
+      secondaryPosition = null;
       await tester.longPress(find.text('Select me'));
       await tester.pump();
       expect(menu, isNotNull);
       expect(secondary, isNull);
+      expect(secondaryPosition, isNull);
       expect(selects, 0);
     },
   );

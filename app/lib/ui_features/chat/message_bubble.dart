@@ -341,7 +341,7 @@ class MessageBubble extends StatelessWidget {
   /// Desktop secondary-click (right-click) menu. Separate from [onMenu] so
   /// multi-select can show the selection menu on right-click while touch
   /// long-press keeps its own behaviour.
-  final void Function(Rect anchor)? onSecondaryMenu;
+  final void Function(Rect anchor, Offset globalPosition)? onSecondaryMenu;
 
   /// While the anchored menu is open on a text message, the body is a
   /// selection the user can shrink. [onTextSelectionChanged] reports the
@@ -763,10 +763,14 @@ class MessageBubble extends StatelessWidget {
             if (anchor != null) onMenu?.call(anchor);
           }
 
-          void openSecondaryMenu() {
+          void openSecondaryMenu([Offset? globalPosition]) {
             final anchor = bubbleRect();
-            final callback = onSecondaryMenu ?? onMenu;
-            if (anchor != null) callback?.call(anchor);
+            if (anchor == null) return;
+            if (globalPosition != null && onSecondaryMenu != null) {
+              onSecondaryMenu!.call(anchor, globalPosition);
+            } else {
+              onMenu?.call(anchor);
+            }
           }
 
           final failed = mine && sendStatus == MessageSendStatus.sendFailed;
@@ -808,7 +812,7 @@ class MessageBubble extends StatelessWidget {
             onSecondaryTapUp:
                 textSelecting || (onSecondaryMenu == null && onMenu == null)
                 ? null
-                : (_) => openSecondaryMenu(),
+                : (event) => openSecondaryMenu(event.globalPosition),
             behavior: HitTestBehavior.opaque,
             child: _SwipeToReply(
               enabled:

@@ -49,21 +49,21 @@ class AppMenuMetrics {
       ? desktopMetrics
       : mobileMetrics;
 
-  // Telegram Desktop `popupMenuWithIcons`: 8 px radius, 13 px text, 34 px rows.
+  // Telegram Desktop `popupMenuWithIcons`: 8 px radius, 13 px text, compact rows.
   static const desktopMetrics = AppMenuMetrics._(
     desktop: true,
     radius: 8,
     cardPadding: EdgeInsets.symmetric(vertical: 5),
-    rowMinHeight: 34,
-    rowPadding: EdgeInsets.fromLTRB(15, 0, 17, 0),
+    rowMinHeight: 32,
+    rowPadding: EdgeInsets.fromLTRB(17, 0, 17, 0),
     iconSize: 24,
     iconGap: 15,
     fontSize: 13,
     roundRows: false,
     reactionHeight: 40,
     reactionSlot: 32,
-    reactionEmoji: 24,
-    reactionPadding: 6,
+    reactionEmoji: 26,
+    reactionPadding: 7,
   );
 
   // Nagram `ActionBarMenuSubItem`: 12 dp radius, 16 sp text, 48 dp rows.
@@ -188,14 +188,17 @@ class AppMenuCard extends StatelessWidget {
     this.padding,
     this.shadow,
     this.overlay = false,
+    this.cornerRadius,
+    this.surfaceColor,
   });
 
   final Widget child;
   final double? width;
   final EdgeInsetsGeometry? padding;
+  final double? cornerRadius;
+  final Color? surfaceColor;
 
-  /// When set, overrides the default: mobile cards draw their own shadow, and
-  /// desktop cards rely on the animated panel frame.
+  /// When set, overrides the default shadow behavior.
   final bool? shadow;
 
   /// Mobile header/list overflow opens in Nagram's overlay style.
@@ -207,36 +210,59 @@ class AppMenuCard extends StatelessWidget {
     final dark = theme.brightness == Brightness.dark;
     final metrics = AppMenuMetrics.of(context);
     final overlayMobile = overlay && !metrics.desktop;
-    final radius = overlayMobile ? 22.0 : metrics.radius;
+    final radius = cornerRadius ?? (overlayMobile ? 22.0 : metrics.radius);
     final corners = BorderRadius.circular(radius);
+    final desktop = metrics.desktop;
     final card = Material(
       elevation: 0,
       color: Colors.transparent,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(borderRadius: corners),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: kGlassMenuBlurSigma,
-          sigmaY: kGlassMenuBlurSigma,
-        ),
-        child: CustomPaint(
-          foregroundPainter: dark ? null : nagramMenuRim(radius),
-          child: ColoredBox(
-            color: menuSurfaceColor(context),
-            child: SizedBox(
-              width: width,
-              child: Padding(
-                padding:
-                    padding ??
-                    (overlayMobile
-                        ? const EdgeInsets.symmetric(vertical: 5)
-                        : metrics.cardPadding),
-                child: child,
+      child: desktop
+          ? DecoratedBox(
+              decoration: ShapeDecoration(
+                color: surfaceColor ?? theme.colorScheme.surfaceContainerHigh,
+                shape: RoundedRectangleBorder(
+                  borderRadius: corners,
+                  side: BorderSide(
+                    color: theme.colorScheme.outlineVariant.withValues(
+                      alpha: 0.65,
+                    ),
+                    width: 0.7,
+                  ),
+                ),
+              ),
+              child: SizedBox(
+                width: width,
+                child: Padding(
+                  padding: padding ?? metrics.cardPadding,
+                  child: child,
+                ),
+              ),
+            )
+          : BackdropFilter(
+              filter: ImageFilter.blur(
+                sigmaX: kGlassMenuBlurSigma,
+                sigmaY: kGlassMenuBlurSigma,
+              ),
+              child: CustomPaint(
+                foregroundPainter: dark ? null : nagramMenuRim(radius),
+                child: ColoredBox(
+                  color: surfaceColor ?? menuSurfaceColor(context),
+                  child: SizedBox(
+                    width: width,
+                    child: Padding(
+                      padding:
+                          padding ??
+                          (overlayMobile
+                              ? const EdgeInsets.symmetric(vertical: 5)
+                              : metrics.cardPadding),
+                      child: child,
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-      ),
     );
     if (dark || !(shadow ?? !metrics.desktop)) return card;
     return DecoratedBox(
@@ -259,11 +285,11 @@ class AppMenuDivider extends StatelessWidget {
     final metrics = AppMenuMetrics.of(context);
     if (metrics.desktop) {
       return SizedBox(
-        height: 11,
+        height: 9,
         child: Center(
           child: Container(
             height: 1,
-            color: scheme.outlineVariant.withValues(alpha: 0.7),
+            color: scheme.outlineVariant.withValues(alpha: 0.55),
           ),
         ),
       );
@@ -310,8 +336,8 @@ class AppMenuRow<T> extends StatelessWidget {
             bottom: Radius.circular(last ? metrics.radius : 0),
           );
     final selector = entry.danger
-        ? scheme.error.withValues(alpha: 0.12)
-        : scheme.onSurface.withValues(alpha: 0.10);
+        ? scheme.error.withValues(alpha: metrics.desktop ? 0.10 : 0.12)
+        : scheme.onSurface.withValues(alpha: metrics.desktop ? 0.06 : 0.10);
     final icon = SizedBox(
       width: metrics.iconSize,
       height: metrics.iconSize,
@@ -330,7 +356,13 @@ class AppMenuRow<T> extends StatelessWidget {
     final content = metrics.desktop
         ? Padding(
             padding: metrics.rowPadding,
-            child: Row(children: [icon, const SizedBox(width: 15), label]),
+            child: Row(
+              children: [
+                icon,
+                SizedBox(width: metrics.iconGap),
+                label,
+              ],
+            ),
           )
         : Padding(
             padding: metrics.rowPadding,
@@ -359,12 +391,7 @@ class AppMenuRow<T> extends StatelessWidget {
           onTap: onSelected == null ? null : () => onSelected!(entry.value),
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: metrics.rowMinHeight),
-            child: metrics.desktop
-                ? Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: content,
-                  )
-                : content,
+            child: content,
           ),
         ),
       ),

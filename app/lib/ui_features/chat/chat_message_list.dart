@@ -102,7 +102,12 @@ class ChatMessageList extends StatefulWidget {
 
   /// Desktop right-click on one message. A separate callback so multi-select
   /// can open the selection menu while touch long-press keeps its behaviour.
-  final void Function(ChatMessage message, String body, Rect anchor)?
+  final void Function(
+    ChatMessage message,
+    String body,
+    Rect anchor,
+    Offset globalPosition,
+  )?
   onSecondaryMenu;
 
   /// Database id of the text message whose body is a live selection, or null.
@@ -457,7 +462,8 @@ class _ChatMessageListState extends State<ChatMessageList> {
           : () => widget.onLongSelect!(m),
       onSecondaryMenu: widget.onSecondaryMenu == null
           ? null
-          : (body, anchor) => widget.onSecondaryMenu!(m, body, anchor),
+          : (body, anchor, globalPosition) =>
+                widget.onSecondaryMenu!(m, body, anchor, globalPosition),
       onReplyTap: widget.selectionMode || hasForward
           ? null
           : () => widget.onReplyTap(m.replyTo),
@@ -576,7 +582,8 @@ class _ChatReactionBubble extends ConsumerWidget {
   final void Function(String emoji) onReact;
   final void Function(String body, Rect anchor) onMenu;
   final VoidCallback? onLongSelect;
-  final void Function(String body, Rect anchor)? onSecondaryMenu;
+  final void Function(String body, Rect anchor, Offset globalPosition)?
+  onSecondaryMenu;
 
   void _showReactors(BuildContext context, ReactionGroup reaction) {
     final l10n = context.l10n;
@@ -752,12 +759,16 @@ class _ChatReactionBubble extends ConsumerWidget {
       onLongSelect: onLongSelect,
       onSecondaryMenu: message.retracted
           ? null
-          : (anchor) => (onSecondaryMenu ?? onMenu)(
-              text.trim().isNotEmpty
-                  ? text
-                  : (forwardBody.isNotEmpty ? forwardBody : text),
-              anchor,
-            ),
+          : (anchor, globalPosition) =>
+                (onSecondaryMenu == null
+                ? (body, rect, _) => onMenu(body, rect)
+                : onSecondaryMenu!)(
+                  text.trim().isNotEmpty
+                      ? text
+                      : (forwardBody.isNotEmpty ? forwardBody : text),
+                  anchor,
+                  globalPosition,
+                ),
       onTap: message.isPoll && !selectionMode && !message.retracted
           ? () => openPolls(context, chatKey, focus: message.eventId)
           : message.retracted || !selectionMode || message.eventId.isEmpty

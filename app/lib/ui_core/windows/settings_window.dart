@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/security/app_lock.dart';
+import 'package:resonchat/ui_core/windows/window_entrance.dart';
 
 /// Require both the app and SDK flags. Never force the stable Linux
 /// engine into windowing: it can abort the process inside GLX on X11.
@@ -121,6 +122,7 @@ class _SettingsWindowHostState extends State<SettingsWindowHost> {
   Widget build(BuildContext context) {
     final window = _window;
     final scale = MediaQuery.textScalerOf(context);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     if (window != null) {
       final title = _title(context.l10n);
       if (window.title != title) window.setTitle(title);
@@ -139,8 +141,15 @@ class _SettingsWindowHostState extends State<SettingsWindowHost> {
                 supportedLocales: AppLocalizations.supportedLocales,
                 localizationsDelegates: AppLocalizations.localizationsDelegates,
                 builder: (context, child) => MediaQuery(
-                  data: MediaQuery.of(context).copyWith(textScaler: scale),
-                  child: _wrap(child!, window.destroy),
+                  data: MediaQuery.of(context).copyWith(
+                    textScaler: scale,
+                    disableAnimations:
+                        reduceMotion || MediaQuery.disableAnimationsOf(context),
+                  ),
+                  child: ColoredBox(
+                    color: Theme.of(context).colorScheme.surface,
+                    child: WindowEntrance(child: _wrap(child!, window.destroy)),
+                  ),
                 ),
                 home: Builder(builder: _content),
               ),

@@ -9,13 +9,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/layout/shell_overlay.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_core/windows/window_entrance.dart';
 
 void main() {
   late DesktopWindowsState windows;
   late AppLocalizations l;
   final editor = find.byKey(const ValueKey('composer'));
 
-  Future<void> mount(WidgetTester tester) async {
+  Future<void> mount(WidgetTester tester, {bool reducedMotion = false}) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1400, 900);
     addTearDown(tester.view.reset);
@@ -23,8 +24,11 @@ void main() {
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        builder: (_, child) =>
-            ShellOverlay(child: DesktopWindows(child: child!)),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(disableAnimations: reducedMotion),
+          child: ShellOverlay(child: DesktopWindows(child: child!)),
+        ),
         home: const Scaffold(
           body: Align(
             alignment: Alignment.bottomLeft,
@@ -39,6 +43,29 @@ void main() {
     await tester.pumpAndSettle();
     windows = tester.state(find.byType(DesktopWindows));
     l = windows.context.l10n;
+  }
+
+  for (final reducedMotion in [false, true]) {
+    testWidgets('new task window entrance (reduced motion: $reducedMotion)', (
+      tester,
+    ) async {
+      await mount(tester, reducedMotion: reducedMotion);
+      windows.showTask(
+        DesktopTask.settings,
+        (_) => const Text('settings body'),
+      );
+      await tester.pump();
+      final opacity = find
+          .descendant(
+            of: find.byType(WindowEntrance),
+            matching: find.byType(Opacity),
+          )
+          .first;
+      expect(tester.widget<Opacity>(opacity).opacity, reducedMotion ? 1 : 0);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Opacity>(opacity).opacity, 1);
+      expect(find.text('settings body').hitTestable(), findsOneWidget);
+    });
   }
 
   testWidgets('fixed modal fits the viewport and blocks workspace input', (

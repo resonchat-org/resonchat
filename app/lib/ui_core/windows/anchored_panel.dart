@@ -28,6 +28,10 @@ class AnchoredPanel extends StatelessWidget {
     this.gap = 12,
     this.sideGap,
     this.alignSideStart = false,
+    this.preferBelow = false,
+    this.pointerPreferAbove = false,
+    this.sizeToChild = false,
+    this.pointerPlacementHeight,
     this.revealBuilder,
   });
 
@@ -51,8 +55,26 @@ class AnchoredPanel extends StatelessWidget {
   /// Align a side-anchored panel with the top of the anchor.
   final bool alignSideStart;
 
+  /// Keep a context menu below a pointer when the content can fit there.
+  final bool preferBelow;
+
+  /// Attach the bottom of a pointer menu to the trigger when there is room
+  /// for a scrollable menu above it.
+  final bool pointerPreferAbove;
+
+  /// Use [width] as a placement hint, leaving width to the child layout.
+  final bool sizeToChild;
+
+  /// Keep the pointer placement decision based on the resting menu height
+  /// while a larger palette expands over the available space.
+  final double? pointerPlacementHeight;
+
   /// Overrides the default fade-scale reveal with the placement alignment.
   final AnchoredPanelRevealBuilder? revealBuilder;
+
+  static bool pointerAttachedAbove(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PointerAttachment>()?.above ??
+      false;
 
   @override
   Widget build(BuildContext context) {
@@ -68,50 +90,85 @@ class AnchoredPanel extends StatelessWidget {
           final bounds = box.biggest;
           if (bounds.isEmpty) return const SizedBox.shrink();
           final target = anchor.translate(-insets.left, -insets.top);
+          final panelChild = sizeToChild
+              ? child
+              : SizedBox(width: width, child: child);
+          if (preferBelow) {
+            final attachAbove = pointerPreferAbove && target.top - gap >= 144;
+            final panel = card
+                ? CustomPaint(
+                    painter: _PanelPainter(colors, null, .5),
+                    child: Material(
+                      type: MaterialType.transparency,
+                      borderRadius: BorderRadius.circular(AppDimens.cardRadius),
+                      clipBehavior: Clip.antiAlias,
+                      child: panelChild,
+                    ),
+                  )
+                : panelChild;
+            final revealed =
+                revealBuilder?.call(
+                  context,
+                  attachAbove ? Alignment.bottomCenter : Alignment.topLeft,
+                  panel,
+                ) ??
+                FadeScaleTransition(animation: animation, child: panel);
+            return CustomSingleChildLayout(
+              delegate: _PointerMenuLayoutDelegate(
+                target: target,
+                gap: gap,
+                sideGap: sideGap ?? gap,
+                preferSide: preferSide,
+                width: width,
+                placementHeight: pointerPlacementHeight,
+                attachAbove: attachAbove,
+              ),
+              child: _PointerAttachment(above: attachAbove, child: revealed),
+            );
+          }
           final left = target.left;
           final right = bounds.width - target.right;
           final above = target.top;
           final below = bounds.height - target.bottom;
-          final gapSide = sideGap ?? gap;
           final horizontal =
               preferSide &&
               width != null &&
-              math.max(left, right) >= width! + gapSide;
+              math.max(left, right) >= width! + (sideGap ?? gap);
           final space = horizontal
               ? math.max(left, right)
               : math.max(above, below);
-          // When a bubble fills the viewport, keep the menu usable without
-          // pointing at an obscured or off-screen target.
           final attached =
               space >= 144 && target.overlaps(Offset.zero & bounds);
-          final offset = attached
-              ? (horizontal ? bounds.width : bounds.height) -
-                    space +
-                    (horizontal ? gapSide : gap)
-              : 0.0;
           final edge = horizontal
               ? (left > right ? AxisDirection.right : AxisDirection.left)
               : (above > below ? AxisDirection.down : AxisDirection.up);
-          final padding = switch (edge) {
-            AxisDirection.left => EdgeInsets.only(left: offset),
-            AxisDirection.right => EdgeInsets.only(right: offset),
-            AxisDirection.up => EdgeInsets.only(top: offset),
-            AxisDirection.down => EdgeInsets.only(bottom: offset),
-          };
-          // Using the same fraction on both rectangles keeps their anchor
-          // points coincident as the menu changes size.
+          final offset = attached
+              ? (horizontal ? bounds.width : bounds.height) -
+                    space +
+                    (horizontal ? (sideGap ?? gap) : gap)
+              : 0.0;
           final fraction =
               (horizontal
                       ? target.center.dy / bounds.height
                       : target.center.dx / bounds.width)
                   .clamp(0.0, 1.0);
-          final along = fraction * 2 - 1;
-          final sideAlong = horizontal && alignSideStart ? -1.0 : along;
           final alignment = switch (edge) {
-            AxisDirection.left => Alignment(-1, sideAlong),
-            AxisDirection.right => Alignment(1, sideAlong),
-            AxisDirection.up => Alignment(along, -1),
-            AxisDirection.down => Alignment(along, 1),
+            AxisDirection.left => Alignment(
+              -1,
+              alignSideStart ? -1 : fraction * 2 - 1,
+            ),
+            AxisDirection.right => Alignment(
+              1,
+              alignSideStart ? -1 : fraction * 2 - 1,
+            ),
+            AxisDirection.up => Alignment(fraction * 2 - 1, -1),
+            AxisDirection.down => Alignment(fraction * 2 - 1, 1),
+          };
+          final padding = switch (edge) {
+            AxisDirection.left => EdgeInsets.only(left: offset),
+            AxisDirection.right => EdgeInsets.only(right: offset),
+            AxisDirection.up => EdgeInsets.only(top: offset),
+            AxisDirection.down => EdgeInsets.only(bottom: offset),
           };
           final panel = card
               ? CustomPaint(
@@ -124,10 +181,10 @@ class AnchoredPanel extends StatelessWidget {
                     type: MaterialType.transparency,
                     borderRadius: BorderRadius.circular(AppDimens.cardRadius),
                     clipBehavior: Clip.antiAlias,
-                    child: SizedBox(width: width, child: child),
+                    child: panelChild,
                   ),
                 )
-              : SizedBox(width: width, child: child);
+              : panelChild;
           final revealed =
               revealBuilder?.call(context, alignment, panel) ??
               FadeScaleTransition(animation: animation, child: panel);
@@ -139,6 +196,110 @@ class AnchoredPanel extends StatelessWidget {
       ),
     );
   }
+}
+
+class _PointerAttachment extends InheritedWidget {
+  const _PointerAttachment({required this.above, required super.child});
+
+  final bool above;
+
+  @override
+  bool updateShouldNotify(_PointerAttachment oldWidget) =>
+      above != oldWidget.above;
+}
+
+class _PointerMenuLayoutDelegate extends SingleChildLayoutDelegate {
+  const _PointerMenuLayoutDelegate({
+    required this.target,
+    required this.gap,
+    required this.sideGap,
+    required this.preferSide,
+    required this.width,
+    required this.placementHeight,
+    required this.attachAbove,
+  });
+
+  final Rect target;
+  final double gap;
+  final double sideGap;
+  final bool preferSide;
+  final double? width;
+  final double? placementHeight;
+  final bool attachAbove;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints(
+        maxWidth: constraints.maxWidth,
+        maxHeight: attachAbove
+            ? math.min(target.top - gap, constraints.maxHeight)
+            : constraints.maxHeight,
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final left = target.left;
+    final right = size.width - target.right;
+    final above = target.top;
+    final below = size.height - target.bottom;
+    final restingHeight = math.min(
+      placementHeight ?? childSize.height,
+      size.height,
+    );
+    final horizontal =
+        preferSide &&
+        width != null &&
+        math.max(left, right) >= childSize.width + sideGap;
+    if (!attachAbove &&
+        !horizontal &&
+        below < restingHeight + gap &&
+        above < restingHeight + gap) {
+      final centered = Offset(
+        target.center.dx - childSize.width / 2,
+        target.center.dy - childSize.height / 2,
+      );
+      return Offset(
+        centered.dx.clamp(0.0, math.max(0.0, size.width - childSize.width)),
+        centered.dy.clamp(0.0, math.max(0.0, size.height - childSize.height)),
+      );
+    }
+    final direction = attachAbove
+        ? AxisDirection.up
+        : horizontal
+        ? (left > right ? AxisDirection.right : AxisDirection.left)
+        : (below >= restingHeight + gap
+              ? AxisDirection.down
+              : AxisDirection.up);
+    final desired = switch (direction) {
+      AxisDirection.left => Offset(
+        target.left - sideGap - childSize.width,
+        target.top,
+      ),
+      AxisDirection.right => Offset(target.right + sideGap, target.top),
+      AxisDirection.up => Offset(
+        target.center.dx - childSize.width / 2,
+        target.top - gap - childSize.height,
+      ),
+      AxisDirection.down => Offset(
+        target.center.dx - childSize.width / 2,
+        target.bottom + gap,
+      ),
+    };
+    return Offset(
+      desired.dx.clamp(0.0, math.max(0.0, size.width - childSize.width)),
+      desired.dy.clamp(0.0, math.max(0.0, size.height - childSize.height)),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_PointerMenuLayoutDelegate oldDelegate) =>
+      target != oldDelegate.target ||
+      gap != oldDelegate.gap ||
+      sideGap != oldDelegate.sideGap ||
+      preferSide != oldDelegate.preferSide ||
+      placementHeight != oldDelegate.placementHeight ||
+      attachAbove != oldDelegate.attachAbove ||
+      width != oldDelegate.width;
 }
 
 class _PanelPainter extends CustomPainter {

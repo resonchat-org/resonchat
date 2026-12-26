@@ -6,6 +6,7 @@
 // picker; picking there is reported as `fromMore` so the caller can promote it
 // into the front row.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -49,6 +50,8 @@ Widget host(
   List<String>? quickReactions,
   MessageActions? actions,
   bool accessible = false,
+  Rect? pointerAnchor,
+  Offset? pointer,
 }) {
   return wrap(
     Scaffold(
@@ -59,7 +62,9 @@ Widget host(
               final result = await showMessageMenu(
                 context,
                 actions: actions ?? allActions(),
-                anchor: const Rect.fromLTWH(200, 400, 220, 60),
+                anchor: pointerAnchor ?? const Rect.fromLTWH(200, 400, 220, 60),
+                preferSide: pointerAnchor == null,
+                pointer: pointer,
                 quickReactions: quickReactions ?? kQuickReactions,
               );
               onResult(result);
@@ -81,6 +86,108 @@ Future<void> openPicker(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('desktop palette grows without jumping across the pointer', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    tester.view.physicalSize = const Size(1000, 650);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      host((_) {}, pointerAnchor: const Rect.fromLTWH(440, 230, 1, 1)),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    final bounds = find.byType(AnimatedSize);
+    final resting = tester.getRect(bounds);
+    final card = tester.getRect(find.byKey(const ValueKey('message-actions')));
+    final metrics = AppMenuMetrics.of(tester.element(bounds));
+    expect(card.top - resting.top - metrics.reactionHeight, 12);
+    expect(card.center.dx, resting.center.dx);
+    expect(resting.top, greaterThan(230));
+
+    await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
+    await tester.pump();
+    // The width used to snap to 360 before the height could animate.
+    expect(tester.getRect(bounds), resting);
+    await tester.pumpAndSettle();
+    final expanded = tester.getRect(bounds);
+    expect(expanded.width, 360);
+    expect(expanded.height, 440);
+    expect(expanded.center.dx, resting.center.dx);
+    expect(expanded.bottom, 642);
+    final picker = find.byKey(const ValueKey('emoji-picker'));
+    final mountedPicker = tester.element(picker);
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(tester.element(picker), same(mountedPicker));
+    final collapsing = tester.getSize(bounds);
+    expect(collapsing.width, inExclusiveRange(resting.width, expanded.width));
+    expect(
+      collapsing.height,
+      inExclusiveRange(resting.height, expanded.height),
+    );
+    await tester.pumpAndSettle();
+    expect(picker, findsNothing);
+    expect(tester.getRect(bounds), resting);
+  });
+
+  testWidgets(
+    'bottom clicks anchor the menu bottom and keep reactions above the actions',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      tester.view.physicalSize = const Size(1000, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      addTearDown(tester.view.reset);
+      const pointer = Offset(620, 480);
+      await tester.pumpWidget(
+        host(
+          (_) {},
+          pointerAnchor: const Rect.fromLTRB(500, 300, 780, 485),
+          pointer: pointer,
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      final bounds = find.byType(AnimatedSize);
+      final menu = tester.getRect(bounds);
+      final card = tester.getRect(
+        find.byKey(const ValueKey('message-actions')),
+      );
+      final reactions = tester.getRect(find.byIcon(Icons.keyboard_arrow_down));
+      expect(menu.bottom, pointer.dy - 5);
+      expect(menu.center.dx, pointer.dx);
+      expect(reactions.bottom, lessThan(card.top));
+      expect(card.bottom, menu.bottom);
+      final tail = find
+          .ancestor(
+            of: find.byIcon(Icons.keyboard_arrow_down),
+            matching: find.byType(ClipPath),
+          )
+          .first;
+      final clip = tester.widget<ClipPath>(tail).clipper!;
+      final size = tester.getSize(tail);
+      expect(
+        clip.getClip(size).contains(Offset(size.width - 22, size.height - 3)),
+        isTrue,
+      );
+      expect(
+        clip.getClip(size).contains(Offset(size.width / 2, size.height - 3)),
+        isFalse,
+      );
+
+      await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(bounds).bottom, menu.bottom);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(bounds), menu);
+    },
+  );
+
   testWidgets('removing the navigator resolves an open menu exactly once', (
     tester,
   ) async {

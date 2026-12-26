@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/navigation/routes.dart';
 import 'package:resonchat/ui_core/windows/settings_window.dart';
+import 'package:resonchat/ui_core/windows/window_entrance.dart';
 
 const _searchSize = Size(760, 600);
 const _profileSize = Size(760, 620);
@@ -274,32 +275,34 @@ class _TaskDialog extends StatelessWidget {
             if (context.mounted) close();
           },
         ),
-        Dialog(
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(28)),
-          ),
-          insetPadding: const EdgeInsets.all(16),
-          clipBehavior: Clip.antiAlias,
-          constraints: BoxConstraints.tight(window.task.size),
-          child: _TaskScope(
-            close: (result) {
-              window.result = result;
-              close();
-            },
-            child: FocusScope(
-              autofocus: true,
-              child: Column(
-                children: [
-                  _titleBar(context),
-                  Expanded(child: LayoutBuilder(builder: _content)),
-                ],
-              ),
-            ),
-          ),
-        ),
+        WindowEntrance(child: _dialog(context)),
       ],
     );
   }
+
+  Widget _dialog(BuildContext context) => Dialog(
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.all(Radius.circular(28)),
+    ),
+    insetPadding: const EdgeInsets.all(16),
+    clipBehavior: Clip.antiAlias,
+    constraints: BoxConstraints.tight(window.task.size),
+    child: _TaskScope(
+      close: (result) {
+        window.result = result;
+        close();
+      },
+      child: FocusScope(
+        autofocus: true,
+        child: Column(
+          children: [
+            _titleBar(context),
+            Expanded(child: LayoutBuilder(builder: _content)),
+          ],
+        ),
+      ),
+    ),
+  );
 
   Widget _titleBar(BuildContext context) {
     final theme = Theme.of(context);
