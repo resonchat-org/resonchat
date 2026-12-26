@@ -14,6 +14,13 @@ typedef AnchoredPanelRevealBuilder = Widget Function(
   Widget child,
 );
 
+/// Desired origin in the usable overlay, after the panel has been measured.
+typedef AnchoredPanelPosition = Offset Function(
+  Rect target,
+  Size bounds,
+  Size panel,
+);
+
 /// Places scrollable content next to a trigger in overlay coordinates.
 class AnchoredPanel extends StatelessWidget {
   const AnchoredPanel({
@@ -32,6 +39,7 @@ class AnchoredPanel extends StatelessWidget {
     this.pointerPreferAbove = false,
     this.sizeToChild = false,
     this.pointerPlacementHeight,
+    this.pointerPosition,
     this.revealBuilder,
   });
 
@@ -69,12 +77,20 @@ class AnchoredPanel extends StatelessWidget {
   /// while a larger palette expands over the available space.
   final double? pointerPlacementHeight;
 
+  /// Customize pointer placement while retaining safe-area and keyboard bounds.
+  final AnchoredPanelPosition? pointerPosition;
+
   /// Overrides the default fade-scale reveal with the placement alignment.
   final AnchoredPanelRevealBuilder? revealBuilder;
 
   static bool pointerAttachedAbove(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_PointerAttachment>()?.above ??
       false;
+
+  /// Usable space below the trigger, excluding keyboard and safe-area insets.
+  static double spaceBelowPointer(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PointerAttachment>()?.below ??
+      double.infinity;
 
   @override
   Widget build(BuildContext context) {
@@ -93,7 +109,7 @@ class AnchoredPanel extends StatelessWidget {
           final panelChild = sizeToChild
               ? child
               : SizedBox(width: width, child: child);
-          if (preferBelow) {
+          if (preferBelow || pointerPosition != null) {
             final attachAbove = pointerPreferAbove && target.top - gap >= 144;
             final panel = card
                 ? CustomPaint(
@@ -121,9 +137,17 @@ class AnchoredPanel extends StatelessWidget {
                 preferSide: preferSide,
                 width: width,
                 placementHeight: pointerPlacementHeight,
+                position: pointerPosition,
                 attachAbove: attachAbove,
               ),
-              child: _PointerAttachment(above: attachAbove, child: revealed),
+              child: _PointerAttachment(
+                above: attachAbove,
+                below: (bounds.height - target.center.dy).clamp(
+                  0.0,
+                  bounds.height,
+                ),
+                child: revealed,
+              ),
             );
           }
           final left = target.left;
@@ -199,13 +223,18 @@ class AnchoredPanel extends StatelessWidget {
 }
 
 class _PointerAttachment extends InheritedWidget {
-  const _PointerAttachment({required this.above, required super.child});
+  const _PointerAttachment({
+    required this.above,
+    required this.below,
+    required super.child,
+  });
 
   final bool above;
+  final double below;
 
   @override
   bool updateShouldNotify(_PointerAttachment oldWidget) =>
-      above != oldWidget.above;
+      above != oldWidget.above || below != oldWidget.below;
 }
 
 class _PointerMenuLayoutDelegate extends SingleChildLayoutDelegate {
@@ -216,6 +245,7 @@ class _PointerMenuLayoutDelegate extends SingleChildLayoutDelegate {
     required this.preferSide,
     required this.width,
     required this.placementHeight,
+    required this.position,
     required this.attachAbove,
   });
 
@@ -225,6 +255,7 @@ class _PointerMenuLayoutDelegate extends SingleChildLayoutDelegate {
   final bool preferSide;
   final double? width;
   final double? placementHeight;
+  final AnchoredPanelPosition? position;
   final bool attachAbove;
 
   @override
@@ -238,10 +269,21 @@ class _PointerMenuLayoutDelegate extends SingleChildLayoutDelegate {
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
+    final desired =
+        position?.call(target, size, childSize) ??
+        _defaultPosition(size, childSize);
+    return Offset(
+      desired.dx.clamp(0.0, math.max(0.0, size.width - childSize.width)),
+      desired.dy.clamp(0.0, math.max(0.0, size.height - childSize.height)),
+    );
+  }
+
+  Offset _defaultPosition(Size size, Size childSize) {
     final left = target.left;
     final right = size.width - target.right;
     final above = target.top;
     final below = size.height - target.bottom;
+    final centeredLeft = target.center.dx - childSize.width / 2;
     final restingHeight = math.min(
       placementHeight ?? childSize.height,
       size.height,
@@ -254,14 +296,7 @@ class _PointerMenuLayoutDelegate extends SingleChildLayoutDelegate {
         !horizontal &&
         below < restingHeight + gap &&
         above < restingHeight + gap) {
-      final centered = Offset(
-        target.center.dx - childSize.width / 2,
-        target.center.dy - childSize.height / 2,
-      );
-      return Offset(
-        centered.dx.clamp(0.0, math.max(0.0, size.width - childSize.width)),
-        centered.dy.clamp(0.0, math.max(0.0, size.height - childSize.height)),
-      );
+      return Offset(centeredLeft, target.center.dy - childSize.height / 2);
     }
     final direction = attachAbove
         ? AxisDirection.up
@@ -270,25 +305,18 @@ class _PointerMenuLayoutDelegate extends SingleChildLayoutDelegate {
         : (below >= restingHeight + gap
               ? AxisDirection.down
               : AxisDirection.up);
-    final desired = switch (direction) {
+    return switch (direction) {
       AxisDirection.left => Offset(
         target.left - sideGap - childSize.width,
         target.top,
       ),
       AxisDirection.right => Offset(target.right + sideGap, target.top),
       AxisDirection.up => Offset(
-        target.center.dx - childSize.width / 2,
+        centeredLeft,
         target.top - gap - childSize.height,
       ),
-      AxisDirection.down => Offset(
-        target.center.dx - childSize.width / 2,
-        target.bottom + gap,
-      ),
+      AxisDirection.down => Offset(centeredLeft, target.bottom + gap),
     };
-    return Offset(
-      desired.dx.clamp(0.0, math.max(0.0, size.width - childSize.width)),
-      desired.dy.clamp(0.0, math.max(0.0, size.height - childSize.height)),
-    );
   }
 
   @override
@@ -298,6 +326,7 @@ class _PointerMenuLayoutDelegate extends SingleChildLayoutDelegate {
       sideGap != oldDelegate.sideGap ||
       preferSide != oldDelegate.preferSide ||
       placementHeight != oldDelegate.placementHeight ||
+      position != oldDelegate.position ||
       attachAbove != oldDelegate.attachAbove ||
       width != oldDelegate.width;
 }

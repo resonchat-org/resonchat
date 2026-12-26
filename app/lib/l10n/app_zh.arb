@@ -571,7 +571,6 @@
   "recentThreads": "最近的消息串",
   "react": "回应",
   "copyText": "复制文本",
-  "copySelection": "复制所选",
   "forward": "转发",
   "forwardSubtitle": "再次发送给其他人，并对他们加密。",
   "forwardStanzaSubtitle": "以明文转发消息（XEP-0297）。",

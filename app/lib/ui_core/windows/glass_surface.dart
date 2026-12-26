@@ -115,10 +115,15 @@ GlassRimPainter nagramMenuRim(
   Path Function(Size)? pathBuilder,
 }) => GlassRimPainter(radius: radius, pathBuilder: pathBuilder);
 
+/// The two circles extend 19 dp below the pill, beside the action card.
+const reactionTailHeight = 19.0;
+
 Path reactionGlassPath(
   Size size,
   double pillHeight, {
   double bubbleProgress = 1,
+  required double tailInset,
+  required TextDirection direction,
 }) {
   final pill = Path()
     ..addRRect(
@@ -129,17 +134,14 @@ Path reactionGlassPath(
     );
   final progress = bubbleProgress.clamp(0.0, 1.0);
   if (progress == 0) return pill;
+  final rtl = direction == TextDirection.rtl;
+  final center = Offset(rtl ? tailInset : size.width - tailInset, pillHeight);
   final big = Path()
-    ..addOval(
-      Rect.fromCircle(
-        center: Offset(size.width - 36, pillHeight),
-        radius: 8 * progress,
-      ),
-    );
+    ..addOval(Rect.fromCircle(center: center, radius: 8 * progress));
   final small = Path()
     ..addOval(
       Rect.fromCircle(
-        center: Offset(size.width - 28, pillHeight + 15),
+        center: center.translate(rtl ? -8 : 8, reactionTailHeight - 4),
         radius: 4 * progress,
       ),
     );

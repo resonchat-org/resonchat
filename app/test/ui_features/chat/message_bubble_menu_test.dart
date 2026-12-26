@@ -36,13 +36,17 @@ void main() {
     tester,
   ) async {
     Rect? anchor;
+    Offset? tapPosition;
     await tester.pumpWidget(
       wrap(
         MessageBubble(
           text: 'Hello',
           time: DateTime(2026, 10, 24),
           side: BubbleSide.incoming,
-          onMenu: (rect) => anchor = rect,
+          onMenu: (rect, {pointer}) {
+            anchor = rect;
+            tapPosition = pointer;
+          },
         ),
       ),
     );
@@ -55,6 +59,7 @@ void main() {
     // span the whole test surface and put the card in the middle of the pane.
     expect(anchor!.width, lessThan(300));
     expect(anchor!.contains(tester.getCenter(find.text('Hello'))), isTrue);
+    expect(tapPosition, tester.getCenter(find.text('Hello')));
   });
 
   testWidgets('mobile long-press enters multi-select instead of opening menu', (
@@ -68,7 +73,7 @@ void main() {
           text: 'Select me',
           time: DateTime(2026, 10, 24),
           side: BubbleSide.incoming,
-          onMenu: (rect) => anchor = rect,
+          onMenu: (rect, {pointer}) => anchor = rect,
           onLongSelect: () => selects++,
         ),
       ),
@@ -96,7 +101,7 @@ void main() {
             time: DateTime(2026, 10, 24),
             side: BubbleSide.incoming,
             selectionMode: true,
-            onMenu: (rect) => menu = rect,
+            onMenu: (rect, {pointer}) => menu = rect,
             onLongSelect: () => selects++,
             onSecondaryMenu: (rect, position) {
               secondary = rect;

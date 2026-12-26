@@ -69,7 +69,7 @@ class AppMenuMetrics {
   // Nagram `ActionBarMenuSubItem`: 12 dp radius, 16 sp text, 48 dp rows.
   static const mobileMetrics = AppMenuMetrics._(
     desktop: false,
-    radius: 12,
+    radius: AppDimens.menuRadius,
     cardPadding: EdgeInsets.all(8),
     rowMinHeight: 48,
     rowPadding: EdgeInsets.symmetric(horizontal: 18),
@@ -116,10 +116,12 @@ class AppMenuMetrics {
         height: desktop ? 1.25 : null,
       );
 
-  /// Telegram Desktop measures `clamp(54 + text + 17, 156, 300)`;
-  /// the message menu keeps Nagram's 216 dp card width.
-  double widthFor(BuildContext context, Iterable<String> labels) {
-    if (!desktop) return AppDimens.actionMenuWidth;
+  /// Message actions and header overflow use different minimum widths on mobile.
+  double widthFor(
+    BuildContext context,
+    Iterable<String> labels, {
+    bool overlay = false,
+  }) {
     final style = textStyle(context);
     final scaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);
@@ -134,30 +136,13 @@ class AppMenuMetrics {
       if (painter.width > widest) widest = painter.width;
       painter.dispose();
     }
-    return (widest + 54 + 17).clamp(156.0, 300.0);
-  }
-
-  /// Nagram's `SimpleActionBarMenuOverlay` menu: rows go edge to edge inside
-  /// a 196 dp minimum pill, growing only for longer labels.
-  double overlayWidthFor(BuildContext context, Iterable<String> labels) {
-    if (desktop) return widthFor(context, labels);
-    final style = textStyle(context);
-    final scaler = MediaQuery.textScalerOf(context);
-    final direction = Directionality.of(context);
-    var widest = 0.0;
-    for (final label in labels) {
-      final painter = TextPainter(
-        text: TextSpan(text: label, style: style),
-        textScaler: scaler,
-        textDirection: direction,
-        maxLines: 1,
-      )..layout();
-      if (painter.width > widest) widest = painter.width;
-      painter.dispose();
-    }
+    if (desktop) return (widest + 54 + 17).clamp(156.0, 300.0);
     final required = rowPadding.horizontal + iconSize + iconGap + widest;
     final maxWidth = math.max(120.0, MediaQuery.sizeOf(context).width - 16);
-    final minWidth = math.min(196.0, maxWidth);
+    final minWidth = math.min(
+      overlay ? 196.0 : AppDimens.actionMenuWidth,
+      maxWidth,
+    );
     return required.clamp(minWidth, maxWidth);
   }
 }
@@ -768,8 +753,9 @@ Future<T?> showAppContextMenu<T>(
   final desktop = AppLayout.of(context) == AppLayout.desktop;
   final menuWidth =
       width ??
-      AppMenuMetrics.of(context)
-          .overlayWidthFor(context, entries.map((entry) => entry.label));
+      AppMenuMetrics.of(
+        context,
+      ).widthFor(context, entries.map((entry) => entry.label), overlay: true);
   final forward = desktop ? desktopMenuShowDuration : mobileMenuShowDuration;
   final reverse = desktop ? desktopMenuHideDuration : menuRevealDuration;
   final themes = InheritedTheme.capture(

@@ -38,7 +38,6 @@ class MessageActions {
     required this.canForward,
     required this.canReact,
     required this.canCopy,
-    required this.canCopySelection,
     required this.canTranslate,
     required this.canSelect,
     required this.canEdit,
@@ -78,12 +77,6 @@ class MessageActions {
   final bool canReact;
 
   final bool canCopy;
-
-  /// Copy only the range the user has selected in a text message.
-  ///
-  /// Separate from [canCopy], which copies the whole body. Images and other
-  /// files do not offer it.
-  final bool canCopySelection;
 
   /// External HTTP translation for translatable plaintext (not files / emoji).
   final bool canTranslate;
@@ -145,7 +138,6 @@ class MessageActions {
     canForward: false,
     canReact: false,
     canCopy: false,
-    canCopySelection: false,
     canTranslate: false,
     canSelect: false,
     canEdit: false,
@@ -169,7 +161,6 @@ class MessageActions {
     canForward: false,
     canReact: false,
     canCopy: false,
-    canCopySelection: false,
     canTranslate: false,
     canSelect: true,
     canEdit: false,
@@ -192,7 +183,6 @@ class MessageActions {
     bool canSaveSticker = false,
     bool canAddStickerPack = false,
     bool canTranslate = false,
-    bool canCopySelection = false,
     bool moderate = false,
     bool groupchat = false,
     bool hasRoomStanzaId = true,
@@ -210,7 +200,6 @@ class MessageActions {
       canReport: matrix && !mine && !retracted && addressable,
       canReact: !retracted && addressable,
       canCopy: decrypted && !retracted,
-      canCopySelection: decrypted && !retracted && canCopySelection,
       canTranslate: canTranslate,
       canSelect: !retracted && addressable,
       canEdit: editable && mine && !retracted && decrypted,
@@ -232,7 +221,6 @@ class MessageActions {
       !canOnlyThisThread &&
       !canReact &&
       !canCopy &&
-      !canCopySelection &&
       !canTranslate &&
       !canSelect &&
       !canEdit &&
@@ -280,7 +268,6 @@ enum MessageAction {
   reply,
   onlyThisThread,
   copy,
-  copySelection,
   copySelected,
   forwardSelected,
   retractSelected,
@@ -338,6 +325,7 @@ Future<MessageMenuResult?> showMessageMenu(
   List<String> quickReactions = kQuickReactions,
   bool preferSide = true,
   Offset? pointer,
+  bool edited = false,
 }) {
   // One menu at a time. Dismiss the previous overlay before measuring a new
   // anchor, so its barrier cannot survive and swallow the next tap.
@@ -389,6 +377,7 @@ Future<MessageMenuResult?> showMessageMenu(
       quickReactions: quickReactions,
       preferSide: pointer == null && preferSide,
       pointerPreferAbove: pointer != null && pointer.dy >= anchor.center.dy,
+      edited: edited,
       onPick: finish,
     ),
   );
@@ -423,6 +412,7 @@ class _AnchoredMessageMenu extends StatefulWidget {
     required this.quickReactions,
     required this.preferSide,
     required this.pointerPreferAbove,
+    required this.edited,
     required this.onPick,
   });
 
@@ -431,6 +421,7 @@ class _AnchoredMessageMenu extends StatefulWidget {
   final List<String> quickReactions;
   final bool preferSide;
   final bool pointerPreferAbove;
+  final bool edited;
   final void Function(MessageMenuResult? result) onPick;
 
   @override
@@ -441,7 +432,14 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     with TickerProviderStateMixin {
   static const _pickerWidth = 360.0;
   static const _desktopQuickLimit = 6;
-  static const _desktopReactionOverhang = 12.0;
+  // Space for both circles and the rounded end of the reaction pill.
+  static const _mobileTailGutter = 44.0;
+
+  static double _actionTop(AppMenuMetrics metrics) =>
+      metrics.reactionHeight + (metrics.desktop ? 12 : 10);
+
+  bool get _anchorCardTop =>
+      widget.actions.canReact && !widget.pointerPreferAbove;
 
   late final AnimationController _entrance = AnimationController(
     vsync: this,
@@ -465,9 +463,6 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
   bool _closing = false;
   int _selected = -1;
 
-  List<String> get _quick =>
-      widget.quickReactions.take(kQuickReactionSlots).toList(growable: false);
-
   bool _entranceStarted = false;
 
   @override
@@ -484,7 +479,11 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     if (_entranceStarted) return;
     _entranceStarted = true;
     final desktop = AppLayout.of(context) == AppLayout.desktop;
-    final enter = desktop ? desktopMenuShowDuration : mobileMenuShowDuration;
+    final enter = desktop
+        ? desktopMenuShowDuration
+        : widget.actions.canReact
+        ? kMotionBase
+        : mobileMenuShowDuration;
     final exit = desktop ? desktopMenuHideDuration : mobileMenuDismissDuration;
     _entrance.duration = motionDuration(context, enter);
     _entrance.reverseDuration = motionDuration(context, exit);
@@ -531,9 +530,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
 
   void _closePalette() {
     if (_closing || !_moreReactions) return;
-    final duration = AppLayout.of(context) == AppLayout.desktop
-        ? motionDuration(context, kMotionBase)
-        : Duration.zero;
+    final duration = motionDuration(context, kMotionBase);
     _focusNode.requestFocus();
     setState(() {
       _collapsingPaletteSize = duration == Duration.zero
@@ -556,10 +553,13 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
   void _openPalette() {
     if (_closing) return;
     _paletteOpacity.value = 1;
-    final size = _menuSizeKey.currentContext?.size;
+    final desktopPointer =
+        !widget.preferSide && AppLayout.of(context) == AppLayout.desktop;
     setState(() {
       _collapsingPaletteSize = null;
-      if (!widget.preferSide) _pointerPlacementHeight ??= size?.height;
+      if (desktopPointer) {
+        _pointerPlacementHeight ??= _menuSizeKey.currentContext?.size?.height;
+      }
       _moreReactions = true;
       _selected = -1;
     });
@@ -602,15 +602,6 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
           icon: Icons.copy,
           label: l10n.copyText,
           action: MessageAction.copy,
-        ),
-      );
-    }
-    if (actions.canCopySelection) {
-      add(
-        _MenuItem(
-          icon: Icons.highlight_alt,
-          label: l10n.copySelection,
-          action: MessageAction.copySelection,
         ),
       );
     }
@@ -826,11 +817,58 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     );
   }
 
+  Widget _revealedReactions(
+    BuildContext context,
+    double width,
+    double endInset,
+  ) {
+    final metrics = AppMenuMetrics.of(context);
+    final l = context.l10n;
+    if (metrics.desktop) {
+      return _reactionBar(
+        context,
+        l,
+        quickLimit: _desktopQuickLimit,
+        tailInset: 0,
+      );
+    }
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final slots = (width - 2 * metrics.reactionPadding) ~/ metrics.reactionSlot;
+    final quickLimit = (slots - 1).clamp(1, kQuickReactionSlots);
+    // The large circle sits just past the card's trailing corner. Sliding the
+    // menu at a screen edge must move the pill, both circles and card together.
+    Widget bar(double progress) => _reactionBar(
+      context,
+      l,
+      quickLimit: quickLimit,
+      tailInset: endInset - 12,
+      bubbleProgress: progress,
+    );
+    if (MediaQuery.disableAnimationsOf(context)) return bar(1);
+    return AnimatedBuilder(
+      animation: _entrance,
+      builder: (context, _) {
+        if (_entrance.status == AnimationStatus.reverse) return bar(1);
+        final progress = androidOvershoot(_entrance.value, 0.5);
+        final visible = progress.clamp(0.25, 1.0);
+        return Transform.scale(
+          scale: progress,
+          alignment: Alignment(rtl ? -0.75 : 0.75, 0),
+          child: ClipRect(
+            clipper: _ReactionRevealClipper(visible, rtl),
+            child: bar((visible - 0.25) / 0.75),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _reactionBar(
     BuildContext context,
     AppLocalizations l10n, {
     double bubbleProgress = 1,
-    int? quickLimit,
+    required int quickLimit,
+    required double tailInset,
   }) {
     final scheme = Theme.of(context).colorScheme;
     final metrics = AppMenuMetrics.of(context);
@@ -838,16 +876,22 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     final circle = slot - 2;
     final pillHeight = metrics.reactionHeight;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    // The small tail circle ends 11.5 dp below the pill.
     final totalHeight =
-        pillHeight + (metrics.desktop ? _desktopReactionOverhang : 30);
-    final quick = _quick.take(quickLimit ?? _quick.length);
+        pillHeight + (metrics.desktop ? 12 : reactionTailHeight);
+    final quick = widget.quickReactions.take(quickLimit);
     final fill = metrics.desktop
         ? glassFillColor(scheme, alpha: dark ? 0.82 : 0.78)
         : glassMenuFillColor(scheme);
+    final direction = Directionality.of(context);
     Path shape(Size size) => metrics.desktop
         ? _desktopReactionShape(size, pillHeight, bubbleProgress)
-        : reactionGlassPath(size, pillHeight, bubbleProgress: bubbleProgress);
+        : reactionGlassPath(
+            size,
+            pillHeight,
+            bubbleProgress: bubbleProgress,
+            tailInset: tailInset,
+            direction: direction,
+          );
     return CustomPaint(
       painter: dark
           ? null
@@ -884,9 +928,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            for (final (index, emoji) in quick.indexed) ...[
-                              if (index > 0 && !metrics.desktop)
-                                const SizedBox(width: 2),
+                            for (final emoji in quick)
                               SizedBox(
                                 width: slot,
                                 height: pillHeight,
@@ -897,9 +939,6 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
                                   ),
                                 ),
                               ),
-                            ],
-                            if (quick.isNotEmpty && !metrics.desktop)
-                              const SizedBox(width: 2),
                             SizedBox(
                               width: slot,
                               height: pillHeight,
@@ -994,7 +1033,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
             label: item.label,
             icon: item.icon,
             danger: item.danger,
-            dividerBefore: item == group.first,
+            dividerBefore: entries.isNotEmpty && item == group.first,
           ),
         );
       }
@@ -1002,17 +1041,29 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     return entries;
   }
 
-  Widget _actionCard(BuildContext context) {
-    final entries = _actionEntries(context.l10n);
+  Widget _actionCard(
+    BuildContext context,
+    List<AppMenuEntry<MessageMenuResult>> entries,
+  ) {
+    final list = AppMenuList<MessageMenuResult>(
+      entries: entries,
+      selectedIndex: _selected >= 0 && _selected < entries.length
+          ? _selected
+          : null,
+      onSelected: _pick,
+    );
     return SingleChildScrollView(
       primary: false,
-      child: AppMenuList<MessageMenuResult>(
-        entries: entries,
-        selectedIndex: _selected >= 0 && _selected < entries.length
-            ? _selected
-            : null,
-        onSelected: (result) => _pick(result),
-      ),
+      child: widget.edited && !AppMenuMetrics.of(context).desktop
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _editedMessageLabel(context),
+                const AppMenuDivider(),
+                list,
+              ],
+            )
+          : list,
     );
   }
 
@@ -1032,30 +1083,47 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     BuildContext context,
     double actionWidth,
     double panelWidth,
+    List<AppMenuEntry<MessageMenuResult>> entries,
   ) {
-    final l = context.l10n;
     final metrics = AppMenuMetrics.of(context);
     final duration = motionDuration(context, kMotionBase);
-    final groups = _itemGroups(l);
     final theme = Theme.of(context);
-    final desktopFill = metrics.desktop
+    final menuFill = metrics.desktop
         ? theme.colorScheme.surfaceContainerHigh.withValues(
             alpha: theme.brightness == Brightness.dark ? 0.89 : 0.86,
           )
-        : null;
-    final desktopRadius = metrics.desktop ? AppDimens.menuRadius : null;
+        : glassMenuFillColor(theme.colorScheme);
+    final showReactions = widget.actions.canReact && !_moreReactions;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final topEnd = rtl ? Alignment.topLeft : Alignment.topRight;
+    final cardInsets = showReactions && !metrics.desktop
+        ? _mobileCardInsets(panelWidth, actionWidth)
+        : EdgeInsetsDirectional.zero;
     Widget actionCard = AppMenuCard(
       key: const ValueKey('message-actions'),
       width: actionWidth,
       shadow: true,
-      surfaceColor: desktopFill,
-      cornerRadius: desktopRadius,
-      padding: metrics.desktop ? const EdgeInsets.symmetric(vertical: 4) : null,
-      child: metrics.desktop
-          ? _desktopActionCard(context, groups)
-          : _actionCard(context),
+      surfaceColor: menuFill,
+      cornerRadius: AppDimens.menuRadius,
+      padding: metrics.desktop
+          ? const EdgeInsets.symmetric(vertical: 4)
+          : EdgeInsets.zero,
+      child: _actionCard(context, entries),
     );
     if (!metrics.desktop) {
+      if (_anchorCardTop) {
+        // Keep the tail on the tapped row even for long menus. Only the
+        // actions scroll; the full picker can still expand into the space above.
+        actionCard = ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: math.max(
+              metrics.rowMinHeight * 2,
+              AnchoredPanel.spaceBelowPointer(context),
+            ),
+          ),
+          child: actionCard,
+        );
+      }
       final card = actionCard;
       actionCard = AnimatedBuilder(
         animation: _entrance,
@@ -1072,7 +1140,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
               opacity: progress.clamp(0.0, 1.0),
               child: Transform.scale(
                 scale: 0.5 + 0.5 * progress,
-                alignment: Alignment.topRight,
+                alignment: topEnd,
                 child: child,
               ),
             );
@@ -1090,41 +1158,9 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
           );
         },
       );
-      if (widget.actions.canReact) {
-        actionCard = Padding(
-          padding: const EdgeInsets.only(right: 20),
-          child: actionCard,
-        );
-      }
     }
     final attachAbove =
         metrics.desktop && AnchoredPanel.pointerAttachedAbove(context);
-    var reactionBar = _reactionBar(
-      context,
-      l,
-      quickLimit: metrics.desktop ? _desktopQuickLimit : null,
-    );
-    if (!metrics.desktop && widget.actions.canReact) {
-      reactionBar = AnimatedBuilder(
-        animation: _entrance,
-        builder: (context, _) {
-          if (_entrance.status == AnimationStatus.reverse ||
-              (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
-            return _reactionBar(context, l);
-          }
-          final progress = androidOvershoot(_entrance.value, 0.5);
-          final visible = math.max(0.25, progress.clamp(0.0, 1.0));
-          return Transform.scale(
-            scale: progress,
-            alignment: const Alignment(0.75, 0),
-            child: ClipRect(
-              clipper: _RightFractionClipper(visible),
-              child: _reactionBar(context, l),
-            ),
-          );
-        },
-      );
-    }
     final paletteSize = duration == Duration.zero
         ? null
         : _collapsingPaletteSize;
@@ -1133,8 +1169,8 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
             opacity: _paletteOpacity,
             child: AppMenuCard(
               key: _pickerSurfaceKey,
-              surfaceColor: desktopFill,
-              cornerRadius: desktopRadius,
+              surfaceColor: menuFill,
+              cornerRadius: AppDimens.menuRadius,
               padding: EdgeInsets.zero,
               shadow: true,
               child: _pickerCard(context),
@@ -1143,85 +1179,81 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
         : null;
     final content = _moreReactions
         ? palette!
-        : KeyedSubtree(
+        : Stack(
             key: const ValueKey('actions-mode'),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                if (widget.actions.canReact) Center(child: reactionBar),
-                Flexible(fit: FlexFit.loose, child: actionCard),
-              ],
-            ),
+            alignment: Alignment.topCenter,
+            clipBehavior: Clip.none,
+            children: [
+              if (showReactions)
+                _revealedReactions(context, panelWidth, cardInsets.end),
+              Padding(
+                padding: cardInsets.copyWith(
+                  top: showReactions ? _actionTop(metrics) : 0,
+                ),
+                child: actionCard,
+              ),
+            ],
           );
     // Size the child inside AnimatedSize: a tight width from AnchoredPanel
     // would otherwise jump to the picker width before the first frame.
-    if (metrics.desktop) {
-      final alignment = attachAbove
-          ? Alignment.bottomCenter
-          : Alignment.topCenter;
-      final sized = SizedBox(
-        width: panelWidth,
-        child: Stack(
-          alignment: alignment,
-          clipBehavior: Clip.none,
-          children: [
-            content,
-            if (paletteSize != null)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: ExcludeSemantics(
-                    child: ExcludeFocus(
-                      child: OverflowBox(
-                        alignment: alignment,
-                        minWidth: paletteSize.width,
-                        maxWidth: paletteSize.width,
-                        minHeight: paletteSize.height,
-                        maxHeight: paletteSize.height,
-                        child: palette,
-                      ),
+    final alignment = !metrics.desktop
+        ? topEnd
+        : attachAbove
+        ? Alignment.bottomCenter
+        : Alignment.topCenter;
+    final sized = SizedBox(
+      width: panelWidth,
+      child: Stack(
+        alignment: alignment,
+        clipBehavior: Clip.none,
+        children: [
+          content,
+          if (paletteSize != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ExcludeSemantics(
+                  child: ExcludeFocus(
+                    child: OverflowBox(
+                      alignment: alignment,
+                      minWidth: paletteSize.width,
+                      maxWidth: paletteSize.width,
+                      minHeight: paletteSize.height,
+                      maxHeight: paletteSize.height,
+                      child: palette,
                     ),
                   ),
                 ),
               ),
-          ],
-        ),
-      );
-      return SizedBox(
-        key: _menuSizeKey,
-        child: duration == Duration.zero
-            ? sized
-            : ClipRect(
-                clipBehavior: paletteSize == null ? Clip.none : Clip.hardEdge,
-                child: AnimatedSize(
-                  duration: duration,
-                  curve: kMotionBaseCurve,
-                  alignment: alignment,
-                  clipBehavior: Clip.hardEdge,
-                  onEnd: () {
-                    if (!_moreReactions && _pointerPlacementHeight != null) {
-                      setState(() => _pointerPlacementHeight = null);
-                    }
-                  },
-                  child: sized,
-                ),
-              ),
-      );
-    }
-    if (duration == Duration.zero) return content;
-    final animated = AnimatedSize(
-      duration: duration,
-      curve: kMotionBaseCurve,
-      alignment: Alignment.topLeft,
-      child: content,
+            ),
+        ],
+      ),
     );
+    final animated = SizedBox(
+      key: _menuSizeKey,
+      child: duration == Duration.zero
+          ? sized
+          : ClipRect(
+              clipBehavior: paletteSize == null ? Clip.none : Clip.hardEdge,
+              child: AnimatedSize(
+                duration: duration,
+                curve: kMotionBaseCurve,
+                alignment: alignment,
+                clipBehavior: Clip.hardEdge,
+                onEnd: () {
+                  if (!_moreReactions && _pointerPlacementHeight != null) {
+                    setState(() => _pointerPlacementHeight = null);
+                  }
+                },
+                child: sized,
+              ),
+            ),
+    );
+    if (metrics.desktop || duration == Duration.zero) return animated;
     return AnimatedBuilder(
       animation: _entrance,
       child: animated,
       builder: (context, child) {
-        if (metrics.desktop ||
-            _entrance.status != AnimationStatus.reverse ||
-            (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
+        if (_entrance.status != AnimationStatus.reverse) {
           return child!;
         }
         final t = _entrance.value.clamp(0.0, 1.0);
@@ -1237,59 +1269,74 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     );
   }
 
-  Widget _desktopActionCard(
-    BuildContext context,
-    List<List<_MenuItem>> groups,
-  ) {
-    var groupIndex = 0;
-    var entryIndex = 0;
-    return SingleChildScrollView(
-      primary: false,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final group in groups) ...[
-            if (groupIndex++ > 0) const AppMenuDivider(),
-            for (final item in group)
-              AppMenuRow<MessageMenuResult>(
-                entry: AppMenuEntry<MessageMenuResult>(
-                  value: MessageMenuAction(item.action),
-                  label: item.label,
-                  icon: item.icon,
-                  danger: item.danger,
-                ),
-                onSelected: _pick,
-                selected: _selected == entryIndex++,
-              ),
-          ],
-        ],
+  Widget _editedMessageLabel(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final style = Theme.of(context).textTheme.labelLarge
+        ?.copyWith(color: scheme.onSurfaceVariant);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Text(context.l10n.edited, style: style),
       ),
     );
   }
 
+  // As in Nagram's ChatScrimPopupContainerLayout, the card shifts part of
+  // the way into the extra width of the pill. The tail has its own gutter.
+  EdgeInsetsDirectional _mobileCardInsets(double width, double actionWidth) {
+    final spare = math.max(width - actionWidth, _mobileTailGutter);
+    final start = math.min(16 + spare / 4, spare - _mobileTailGutter);
+    return EdgeInsetsDirectional.only(start: start, end: spare - start);
+  }
+
+  Offset _mobilePosition(Rect target, Size bounds, Size panel, bool rtl) {
+    final tap = target.center;
+    const pointerGap = 20.0;
+    final x = rtl
+        ? math.min(bounds.width - panel.width - 8, tap.dx + pointerGap)
+        : math.max(8.0, tap.dx - panel.width - pointerGap);
+    if (_anchorCardTop) {
+      return Offset(x, tap.dy - _actionTop(AppMenuMetrics.mobileMetrics));
+    }
+    // Lower taps retain Nagram's placement: keep up to 240 dp of the
+    // transparent popup below the tap, then slide the entire group up.
+    final top = widget.actions.canReact ? 50.0 + 4 : 8.0;
+    const bottom = 48.0 + 8;
+    final y = tap.dy + math.min(top, 240 - panel.height - bottom);
+    final room = bounds.height - panel.height;
+    // AnchoredPanel already reserves 8 dp at each safe edge. Give up extra
+    // space first when the keyboard or a small window constrains the menu.
+    final minY = math.min(top + 16, room / 2);
+    final maxY = math.max(minY, room - bottom);
+    return Offset(x, y.clamp(minY, maxY));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final desktop = AppLayout.of(context) == AppLayout.desktop;
     final scheme = Theme.of(context).colorScheme;
     final metrics = AppMenuMetrics.of(context);
+    final desktop = metrics.desktop;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final entries = _actionEntries(context.l10n);
     final actionWidth = metrics.widthFor(
       context,
-      _actionEntries(context.l10n).map((entry) => entry.label),
+      entries.map((entry) => entry.label),
     );
-    final quickCount = _quick.length;
-    final reactionWidth = widget.actions.canReact && !_moreReactions
-        ? metrics.reactionSlot *
-                  ((desktop
-                          ? math.min(_desktopQuickLimit, quickCount)
-                          : quickCount) +
-                      1) +
-              (desktop ? 0 : quickCount * 2) +
-              metrics.reactionPadding * 2
-        : 0.0;
+    final quickCount = math.min(
+      desktop ? _desktopQuickLimit : kQuickReactionSlots,
+      widget.quickReactions.length,
+    );
+    final reactionWidth =
+        metrics.reactionSlot * (quickCount + 1) + metrics.reactionPadding * 2;
     final panelWidth = _moreReactions
         ? _pickerWidth
-        : math.max(actionWidth, reactionWidth);
+        : widget.actions.canReact
+        ? math.max(
+            actionWidth + (desktop ? 0 : _mobileTailGutter),
+            reactionWidth,
+          )
+        : actionWidth;
     return Focus(
       focusNode: _focusNode,
       autofocus: true,
@@ -1307,7 +1354,6 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
           _pick(null);
           return KeyEventResult.handled;
         }
-        final entries = _actionEntries(context.l10n);
         if (key == LogicalKeyboardKey.arrowDown) {
           _moveSelection(1, entries.length);
           return KeyEventResult.handled;
@@ -1345,9 +1391,13 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
             card: false,
             preferSide: desktop && widget.preferSide,
             preferBelow: desktop && !widget.preferSide,
+            pointerPosition: desktop
+                ? null
+                : (target, bounds, panel) =>
+                      _mobilePosition(target, bounds, panel, rtl),
             pointerPreferAbove: desktop && widget.pointerPreferAbove,
             width: panelWidth,
-            sizeToChild: desktop,
+            sizeToChild: true,
             pointerPlacementHeight:
                 motionDuration(context, kMotionBase) == Duration.zero
                 ? null
@@ -1364,9 +1414,13 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
                     child: child,
                   )
                 : null,
-            child: Builder(
-              builder: (context) =>
-                  _menuSurface(context, actionWidth, panelWidth),
+            child: LayoutBuilder(
+              builder: (context, constraints) => _menuSurface(
+                context,
+                actionWidth,
+                constraints.constrainWidth(panelWidth),
+                entries,
+              ),
             ),
           ),
         ],
@@ -1375,18 +1429,23 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
   }
 }
 
-class _RightFractionClipper extends CustomClipper<Rect> {
-  const _RightFractionClipper(this.fraction);
+class _ReactionRevealClipper extends CustomClipper<Rect> {
+  const _ReactionRevealClipper(this.fraction, this.rtl);
 
   final double fraction;
+  final bool rtl;
 
   @override
-  Rect getClip(Size size) =>
-      Rect.fromLTRB(size.width * (1 - fraction), 0, size.width, size.height);
+  Rect getClip(Size size) => Rect.fromLTWH(
+    rtl ? 0 : size.width * (1 - fraction),
+    0,
+    size.width * fraction,
+    size.height,
+  );
 
   @override
-  bool shouldReclip(_RightFractionClipper oldClipper) =>
-      oldClipper.fraction != fraction;
+  bool shouldReclip(_ReactionRevealClipper oldClipper) =>
+      oldClipper.fraction != fraction || oldClipper.rtl != rtl;
 }
 
 Path _desktopReactionShape(

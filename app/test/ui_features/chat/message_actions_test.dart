@@ -50,6 +50,7 @@ Widget host(
   List<String>? quickReactions,
   MessageActions? actions,
   bool accessible = false,
+  bool edited = false,
   Rect? pointerAnchor,
   Offset? pointer,
 }) {
@@ -65,6 +66,7 @@ Widget host(
                 anchor: pointerAnchor ?? const Rect.fromLTWH(200, 400, 220, 60),
                 preferSide: pointerAnchor == null,
                 pointer: pointer,
+                edited: edited,
                 quickReactions: quickReactions ?? kQuickReactions,
               );
               onResult(result);
@@ -242,7 +244,7 @@ void main() {
       );
       expect(
         tester.getSize(find.byKey(const ValueKey('message-actions'))).width,
-        216,
+        AppDimens.actionMenuWidth,
       );
       expect(card.bottom, lessThanOrEqualTo(232));
       await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
@@ -295,6 +297,168 @@ void main() {
     // Choosing an emoji closes the menu.
     expect(find.text('回复'), findsNothing);
   });
+
+  testWidgets(
+    'mobile message menu shares desktop actions and shows edit state',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(host((_) {}, edited: true));
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      final metrics = AppMenuMetrics.mobileMetrics;
+      expect(metrics.radius, AppDimens.menuRadius);
+      expect(metrics.rowMinHeight, 48);
+      final card = find.byKey(const ValueKey('message-actions'));
+      expect(
+        find.descendant(of: card, matching: find.text('已编辑')),
+        findsOneWidget,
+      );
+      expect(find.text('回复'), findsOneWidget);
+      expect(find.text('复制文本'), findsOneWidget);
+      expect(find.text('撤回'), findsOneWidget);
+      expect(tester.getSize(card).width, AppDimens.actionMenuWidth);
+    },
+  );
+
+  testWidgets(
+    'upper message taps anchor the card top regardless of action count',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(top: 24, bottom: 18);
+      addTearDown(tester.view.reset);
+      const pointer = Offset(358, 300);
+      for (final mine in [false, true]) {
+        await tester.pumpWidget(
+          host(
+            (_) {},
+            actions: MessageActions.for_(
+              mine: mine,
+              retracted: false,
+              decrypted: true,
+              addressable: true,
+              pinned: false,
+              canTranslate: mine,
+            ),
+            pointerAnchor: const Rect.fromLTWH(180, 286, 226, 72),
+            pointer: pointer,
+          ),
+        );
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+        final card = tester.getRect(
+          find.byKey(const ValueKey('message-actions')),
+        );
+        final bar = tester.getRect(
+          find
+              .ancestor(
+                of: find.byIcon(Icons.keyboard_arrow_down),
+                matching: find.byType(ClipPath),
+              )
+              .first,
+        );
+        expect(card.top, pointer.dy);
+        expect(bar.bottom - 4, pointer.dy + 5);
+        expect(tester.getCenter(find.text('👍')).dy, lessThan(pointer.dy));
+        dismissActiveMessageMenu();
+        await tester.pumpAndSettle();
+      }
+    },
+  );
+
+  testWidgets('mobile tail stays beside the card for edge and center taps', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final pointer in const [
+      Offset(44, 120),
+      Offset(210, 450),
+      Offset(376, 855),
+    ]) {
+      final anchor = Rect.fromCenter(center: pointer, width: 70, height: 48);
+      await tester.pumpWidget(
+        host((_) {}, pointerAnchor: anchor, pointer: pointer),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      final menu = tester.getRect(
+        find.byKey(const ValueKey('message-actions')),
+      );
+      final shape = find
+          .ancestor(
+            of: find.byIcon(Icons.keyboard_arrow_down),
+            matching: find.byType(ClipPath),
+          )
+          .first;
+      final bar = tester.getRect(shape);
+      final path = tester.widget<ClipPath>(shape).clipper!.getClip(bar.size);
+      final pillHeight = AppMenuMetrics.mobileMetrics.reactionHeight;
+      final tip = Offset(menu.right - bar.left + 20, pillHeight + 15);
+      expect(bar.width, 304);
+      expect(
+        bar.left,
+        closeTo(pointer.dx < 320 ? 16 : pointer.dx - 20 - bar.width, 0.01),
+      );
+      expect(menu.top - bar.top, pillHeight + 10);
+      expect(bar.top, greaterThanOrEqualTo(8));
+      expect(menu.bottom, lessThanOrEqualTo(892));
+      expect(tip.dx, greaterThan(bar.width * .8));
+      expect(
+        path.contains(Offset(menu.right - bar.left + 12, pillHeight + 4)),
+        isTrue,
+      );
+      expect(path.contains(tip), isTrue);
+      expect(path.contains(Offset(bar.width / 2, pillHeight + 3)), isFalse);
+      expect(path.contains(Offset(bar.width / 2, tip.dy)), isFalse);
+      expect(find.text('🙏'), findsOneWidget);
+      dismissActiveMessageMenu();
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets(
+    'mobile reaction gutter survives insets and returning from the picker',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(left: 24, top: 32, right: 12);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(host((_) {}, accessible: true));
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      final card = find.byKey(const ValueKey('message-actions'));
+      final bounds = tester.getRect(card);
+      expect(find.text('🙏'), findsNothing);
+      expect(find.text('🔥'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(card), bounds);
+      final shape = find
+          .ancestor(
+            of: find.byIcon(Icons.keyboard_arrow_down),
+            matching: find.byType(ClipPath),
+          )
+          .first;
+      final bar = tester.getRect(shape);
+      expect(bar.left, greaterThanOrEqualTo(32));
+      expect(bar.right, lessThanOrEqualTo(300));
+      final path = tester.widget<ClipPath>(shape).clipper!.getClip(bar.size);
+      expect(
+        path.contains(Offset(bounds.right + 20 - bar.left, bar.height - 4)),
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('bulk selection menu returns selected-message actions', (
     tester,
@@ -509,7 +673,7 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
     // The press lands on the message bubble area, which still closes the menu.
-    await tester.tapAt(const Offset(210, 410));
+    await tester.tapAt(const Offset(410, 410));
     await tester.pumpAndSettle();
     expect(find.text('回复'), findsNothing);
     expect(results, [null]);

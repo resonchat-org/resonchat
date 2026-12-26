@@ -40,8 +40,12 @@ Widget app() => MaterialApp(
               time: DateTime(2026, 10, 24, 9, 40),
               side: BubbleSide.outgoing,
               mine: true,
-              onMenu: (anchor) =>
-                  showMessageMenu(context, actions: actions(), anchor: anchor),
+              onMenu: (anchor, {pointer}) => showMessageMenu(
+                context,
+                actions: actions(),
+                anchor: anchor,
+                pointer: pointer,
+              ),
             ),
             const SizedBox(height: 120),
           ],
@@ -52,6 +56,57 @@ Widget app() => MaterialApp(
 );
 
 void main() {
+  testWidgets(
+    'tapping the top of a low message keeps the reaction tail on its row',
+    (tester) async {
+      tester.view.physicalSize = const Size(540, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(app());
+      final text = tester.getRect(find.text('Right-click this message'));
+      Rect? firstCard;
+      for (final offset in [0.0, 50.0]) {
+        final tap = text.centerRight - Offset(12 + offset, 0);
+        await tester.tapAt(tap);
+        await tester.pumpAndSettle();
+        final card = tester.getRect(
+          find.byKey(const ValueKey('message-actions')),
+        );
+        final bar = find
+            .ancestor(
+              of: find.byIcon(Icons.keyboard_arrow_down),
+              matching: find.byType(ClipPath),
+            )
+            .first;
+        final rect = tester.getRect(bar);
+        expect(rect.right, closeTo(tap.dx - 20, 0.01));
+        expect(card.top, closeTo(tap.dy, 0.01));
+        expect(rect.bottom - 4, inInclusiveRange(text.top, text.bottom));
+        expect(card.bottom, lessThanOrEqualTo(892));
+        expect(card.right, lessThan(rect.right));
+        firstCard ??= card;
+        expect(firstCard.left - card.left, closeTo(offset, 0.01));
+        if (offset == 0) {
+          await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
+          await tester.pumpAndSettle();
+          expect(
+            tester.getSize(find.byKey(const ValueKey('emoji-picker'))).height,
+            440,
+          );
+          await tester.tap(find.byIcon(Icons.arrow_back));
+          await tester.pumpAndSettle();
+          expect(tester.getRect(bar), rect);
+        }
+        await tester.drag(find.text('回复'), const Offset(0, -350));
+        await tester.pumpAndSettle();
+        expect(find.text('撤回').hitTestable(), findsOneWidget);
+        expect(tester.getRect(bar), rect);
+        await tester.tapAt(const Offset(4, 4));
+        await tester.pumpAndSettle();
+      }
+    },
+  );
+
   testWidgets(
     'group avatar aligns with the nickname and merged rows keep the gutter',
     (tester) async {

@@ -421,12 +421,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   int _menuRequest = 0;
 
-  /// Database id of the text message showing a live selection, or null.
-  String? _selectingMessageId;
-
-  /// The slice Copy selection should copy. Updated without rebuilding.
-  String _selectedSlice = '';
-
   /// The message being replied to: its id, its text, and who wrote it.
   ///
   /// Held as three values rather than a row because the transcript rebuilds
@@ -501,7 +495,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if ((keyboard.isControlPressed || keyboard.isMetaPressed) &&
         key == LogicalKeyboardKey.keyC) {
       dismissActiveMessageMenu();
-      unawaited(_copySelection());
+      unawaited(_copySelectedMessages());
       return true;
     }
     if (key == LogicalKeyboardKey.delete ||
@@ -1965,7 +1959,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
       canSaveSticker: canSaveChatImageToStickers(message),
       canAddStickerPack:
           !_vm.isMatrix && !message.retracted && stickerPackUri.isNotEmpty,
-      canCopySelection: !isFileMessage && body.trim().isNotEmpty && decrypted,
       canTranslate: offerTranslate,
       canOnlyThisThread:
           _threadsEnabled &&
@@ -1977,21 +1970,14 @@ class _ChatPageState extends ConsumerState<ChatPage>
     );
     if (actions.isEmpty) return;
 
-    if (actions.canCopySelection) {
-      _selectedSlice = body;
-      setState(() => _selectingMessageId = message.id);
-    }
     final picked = await showMessageMenu(
       context,
       actions: actions,
       anchor: anchor,
       quickReactions: _quickReactions,
       pointer: pointer,
+      edited: message.editedAt != null,
     );
-    final slice = _selectedSlice;
-    if (mounted && _selectingMessageId != null) {
-      setState(() => _selectingMessageId = null);
-    }
     if (!mounted || picked == null) return;
 
     if (picked is MessageMenuReaction) {
@@ -2023,14 +2009,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
         );
       case MessageAction.copy:
         unawaited(_copyToClipboard(body));
-      case MessageAction.copySelection:
-        if (slice.isEmpty) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(context.l10n.nothingToCopy)));
-          break;
-        }
-        unawaited(_copyToClipboard(slice));
       case MessageAction.translate:
         unawaited(_translateMessage(message, body));
       case MessageAction.select:
@@ -2344,7 +2322,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       case MessageAction.reply:
         if (target != null) _startReply(target, _replyBodyFor(target));
       case MessageAction.copySelected:
-        await _copySelection();
+        await _copySelectedMessages();
       case MessageAction.forwardSelected:
         await _forwardSelection(context, globalAnchor: anchor);
       case MessageAction.pinSelected:
@@ -2378,7 +2356,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   }
 
   /// Copy selected messages as a quoted transcript.
-  Future<void> _copySelection() async {
+  Future<void> _copySelectedMessages() async {
     if (_selection.isEmpty) return;
     final text = formatQuotedTranscript(
       _transcriptItemsForIds(_selection.toList()),
@@ -2827,6 +2805,26 @@ class _ChatPageState extends ConsumerState<ChatPage>
     Widget mobileHeader() {
       final glassFill = glassFillColor(scheme);
       final headerHeight = (toolbarHeight - 12).clamp(46.0, 64.0);
+      const buttonSize = 44.0;
+      const edgeInset = 8.0;
+      Widget headerButton({
+        required IconData icon,
+        required String tooltip,
+        required VoidCallback onPressed,
+      }) => SizedBox.square(
+        dimension: buttonSize,
+        child: GlassPanel(
+          radius: buttonSize / 2,
+          fill: glassFill,
+          child: IconButton(
+            padding: EdgeInsets.zero,
+            icon: Icon(icon, size: 22),
+            tooltip: tooltip,
+            onPressed: onPressed,
+          ),
+        ),
+      );
+
       final entries = <({IconData icon, String label, VoidCallback run})>[
         if (callEntry != null)
           (
@@ -2863,28 +2861,19 @@ class _ChatPageState extends ConsumerState<ChatPage>
         elevation: 0,
         scrolledUnderElevation: 0,
         automaticallyImplyLeading: false,
-        leadingWidth: 60,
+        leadingWidth: edgeInset + buttonSize,
         leading: Padding(
-          padding: const EdgeInsetsDirectional.only(start: 8),
+          padding: const EdgeInsetsDirectional.only(start: edgeInset),
           child: Center(
-            child: GlassPanel(
-              radius: 22,
-              fill: glassFill,
-              child: IconButton(
-                style: IconButton.styleFrom(
-                  minimumSize: const Size(44, 44),
-                  fixedSize: const Size(44, 44),
-                  padding: EdgeInsets.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                icon: const Icon(Icons.arrow_back, size: 22),
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                onPressed: () => Navigator.of(context).maybePop(),
-              ),
+            child: headerButton(
+              icon: Icons.arrow_back,
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              onPressed: () => Navigator.of(context).maybePop(),
             ),
           ),
         ),
-        titleSpacing: 2,
+        centerTitle: true,
+        titleSpacing: 6,
         title: GlassPanel(
           radius: 24,
           fill: glassFill,
@@ -2943,57 +2932,40 @@ class _ChatPageState extends ConsumerState<ChatPage>
             ),
           ),
         ),
+        actionsPadding: const EdgeInsetsDirectional.only(end: edgeInset),
         actions: [
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: 8),
-            child: Center(
-              child: Builder(
-                builder: (anchorContext) => GlassPanel(
-                  radius: 22,
-                  fill: glassFill,
-                  child: IconButton(
-                    style: IconButton.styleFrom(
-                      minimumSize: const Size(44, 44),
-                      fixedSize: const Size(44, 44),
-                      padding: EdgeInsets.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    icon: const Icon(Icons.more_vert, size: 22),
-                    tooltip: MaterialLocalizations.of(context).showMenuTooltip,
-                    onPressed: () {
-                      final trigger =
-                          anchorContext.findRenderObject() as RenderBox?;
-                      final overlay =
-                          Overlay.of(context).context.findRenderObject()
-                              as RenderBox?;
-                      if (trigger == null || overlay == null) return;
-                      final anchor = Rect.fromPoints(
-                        trigger.localToGlobal(Offset.zero, ancestor: overlay),
-                        trigger.localToGlobal(
-                          trigger.size.bottomRight(Offset.zero),
-                          ancestor: overlay,
-                        ),
-                      );
-                      unawaited(() async {
-                        final picked = await showAppContextMenu<VoidCallback>(
-                          context,
-                          anchor: anchor,
-                          semanticLabel: l10n.details,
-                          entries: [
-                            for (final entry in entries)
-                              AppMenuEntry<VoidCallback>(
-                                value: entry.run,
-                                label: entry.label,
-                                icon: entry.icon,
-                              ),
-                          ],
-                        );
-                        picked?.call();
-                      }());
-                    },
+          Builder(
+            builder: (anchorContext) => headerButton(
+              icon: Icons.more_vert,
+              tooltip: MaterialLocalizations.of(context).showMenuTooltip,
+              onPressed: () async {
+                final trigger = anchorContext.findRenderObject() as RenderBox?;
+                final overlay =
+                    Overlay.of(context).context.findRenderObject()
+                        as RenderBox?;
+                if (trigger == null || overlay == null) return;
+                final anchor = Rect.fromPoints(
+                  trigger.localToGlobal(Offset.zero, ancestor: overlay),
+                  trigger.localToGlobal(
+                    trigger.size.bottomRight(Offset.zero),
+                    ancestor: overlay,
                   ),
-                ),
-              ),
+                );
+                final picked = await showAppContextMenu<VoidCallback>(
+                  context,
+                  anchor: anchor,
+                  semanticLabel: l10n.details,
+                  entries: [
+                    for (final entry in entries)
+                      AppMenuEntry<VoidCallback>(
+                        value: entry.run,
+                        label: entry.label,
+                        icon: entry.icon,
+                      ),
+                  ],
+                );
+                picked?.call();
+              },
             ),
           ),
         ],
@@ -3075,7 +3047,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                 IconButton(
                   icon: const Icon(Icons.copy),
                   tooltip: l10n.copyText,
-                  onPressed: _copySelection,
+                  onPressed: _copySelectedMessages,
                 ),
                 Builder(
                   builder: (anchor) => IconButton(
@@ -3212,10 +3184,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
               onLongSelect: _longPressMessage,
               onSecondaryMenu: _showMessageSecondaryMenu,
               onToggleSelected: _toggleSelected,
-              selectingMessageId: _selectingMessageId,
-              onTextSelectionChanged: (slice) {
-                _selectedSlice = slice;
-              },
               onMentionNick: _mentionOccupant,
               onOccupantAvatarLongPress: _openMemberActions,
               selectionMode: _selectionMode,
@@ -3595,7 +3563,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       onSearch: _openInChatSearch,
       onFocusInput: _focus.requestFocus,
       onEscape: _selectionMode ? _clearSelection : null,
-      onCopy: _selectionMode ? () => unawaited(_copySelection()) : null,
+      onCopy: _selectionMode ? () => unawaited(_copySelectedMessages()) : null,
       onDelete: _selectionMode ? () => unawaited(_deleteSelection()) : null,
       child: DesktopChatColumns(
         chat: _chatRef,

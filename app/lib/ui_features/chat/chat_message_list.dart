@@ -44,8 +44,6 @@ class ChatMessageList extends StatefulWidget {
     this.onLongSelect,
     this.onSecondaryMenu,
     required this.onToggleSelected,
-    required this.selectingMessageId,
-    required this.onTextSelectionChanged,
     required this.onMentionNick,
     required this.onOccupantAvatarLongPress,
     required this.selectionMode,
@@ -94,8 +92,14 @@ class ChatMessageList extends StatefulWidget {
   /// is what a reaction refers to.
   final void Function(String targetId, String emoji) onReact;
 
-  /// Long-press on one message. [anchor] is the row in global coordinates.
-  final void Function(ChatMessage message, String body, Rect anchor) onMenu;
+  /// Menu trigger with the bubble bounds and optional tap in global coordinates.
+  final void Function(
+    ChatMessage message,
+    String body,
+    Rect anchor, {
+    Offset? pointer,
+  })
+  onMenu;
 
   /// Mobile touch long-press enters multi-select instead of opening [onMenu].
   final void Function(ChatMessage message)? onLongSelect;
@@ -109,13 +113,6 @@ class ChatMessageList extends StatefulWidget {
     Offset globalPosition,
   )?
   onSecondaryMenu;
-
-  /// Database id of the text message whose body is a live selection, or null.
-  final String? selectingMessageId;
-
-  /// Current selected slice of [selectingMessageId], including the full body
-  /// when the selection first appears.
-  final ValueChanged<String> onTextSelectionChanged;
 
   /// Toggling a message in the selection.
   final void Function(ChatMessage message) onToggleSelected;
@@ -456,7 +453,8 @@ class _ChatMessageListState extends State<ChatMessageList> {
                     widget.incomingTranslations[m.eventId]),
       translating: widget.translatingIds.contains(cacheKey),
       onReact: (emoji) => widget.onReact(m.eventId, emoji),
-      onMenu: (body, anchor) => widget.onMenu(m, body, anchor),
+      onMenu: (body, anchor, {pointer}) =>
+          widget.onMenu(m, body, anchor, pointer: pointer),
       onLongSelect: widget.onLongSelect == null || m.retracted
           ? null
           : () => widget.onLongSelect!(m),
@@ -470,10 +468,6 @@ class _ChatMessageListState extends State<ChatMessageList> {
       onForwardTap: widget.selectionMode || !hasForward
           ? null
           : () => widget.onForwardTap(m.forwardFrom, m.forwardOriginId),
-      textSelecting: widget.selectingMessageId == m.id,
-      onTextSelectionChanged: widget.selectingMessageId == m.id
-          ? widget.onTextSelectionChanged
-          : null,
       onToggleSelected: () => widget.onToggleSelected(m),
       onMentionNick: widget.onMentionNick,
       onOccupantAvatarLongPress: widget.onOccupantAvatarLongPress,
@@ -538,8 +532,6 @@ class _ChatReactionBubble extends ConsumerWidget {
     this.onReplyTap,
     this.onForwardTap,
     required this.onToggleSelected,
-    required this.textSelecting,
-    this.onTextSelectionChanged,
     required this.onMentionNick,
     required this.onOccupantAvatarLongPress,
   });
@@ -580,7 +572,7 @@ class _ChatReactionBubble extends ConsumerWidget {
   final BubbleTranslation? translation;
   final bool translating;
   final void Function(String emoji) onReact;
-  final void Function(String body, Rect anchor) onMenu;
+  final void Function(String body, Rect anchor, {Offset? pointer}) onMenu;
   final VoidCallback? onLongSelect;
   final void Function(String body, Rect anchor, Offset globalPosition)?
   onSecondaryMenu;
@@ -636,8 +628,6 @@ class _ChatReactionBubble extends ConsumerWidget {
 
   final VoidCallback? onReplyTap;
   final VoidCallback? onForwardTap;
-  final bool textSelecting;
-  final ValueChanged<String>? onTextSelectionChanged;
   final void Function() onToggleSelected;
   final void Function(String nick) onMentionNick;
   final MemberSelection onOccupantAvatarLongPress;
@@ -742,19 +732,20 @@ class _ChatReactionBubble extends ConsumerWidget {
                   ? text
                   : (forwardBody.isNotEmpty ? forwardBody : text),
             ),
-      textSelecting: textSelecting,
-      onTextSelectionChanged: onTextSelectionChanged,
       // Mobile tap → context menu, long-press → multi-select. Tap toggles
       // only while already selecting; desktop keeps right-click/long-press.
       onMenu: message.retracted
           ? null
           : selectionMode
-          ? (message.eventId.isEmpty ? null : (_) => onToggleSelected())
-          : (anchor) => onMenu(
+          ? (message.eventId.isEmpty
+                ? null
+                : (_, {pointer}) => onToggleSelected())
+          : (anchor, {pointer}) => onMenu(
               text.trim().isNotEmpty
                   ? text
                   : (forwardBody.isNotEmpty ? forwardBody : text),
               anchor,
+              pointer: pointer,
             ),
       onLongSelect: onLongSelect,
       onSecondaryMenu: message.retracted

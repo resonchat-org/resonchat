@@ -193,8 +193,6 @@ class MessageBubble extends StatelessWidget {
     this.onMenu,
     this.onLongSelect,
     this.onSecondaryMenu,
-    this.textSelecting = false,
-    this.onTextSelectionChanged,
     this.onTap,
     this.leadingAvatar,
     this.onAvatarTap,
@@ -329,25 +327,14 @@ class MessageBubble extends StatelessWidget {
   final String? senderName;
   final Color? senderColor;
 
-  /// Opens the message menu for this bubble. [Rect] is the bubble in global
-  /// coordinates, so the card opens beside the message rather than in the
-  /// middle of the full-width row.
-  ///
-  /// Wired to long-press on touch and to secondary (right) click on desktop:
-  /// a mouse has no long-press, and right-click is the gesture users already
-  /// reach for on a computer. Both paths are live on a touchscreen desktop.
-  final void Function(Rect anchor)? onMenu;
+  /// Mobile taps and desktop long presses use the bubble's global bounds.
+  /// A tap inside the bubble also supplies its exact global position.
+  final void Function(Rect anchor, {Offset? pointer})? onMenu;
 
   /// Desktop secondary-click (right-click) menu. Separate from [onMenu] so
   /// multi-select can show the selection menu on right-click while touch
   /// long-press keeps its own behaviour.
   final void Function(Rect anchor, Offset globalPosition)? onSecondaryMenu;
-
-  /// While the anchored menu is open on a text message, the body is a
-  /// selection the user can shrink. [onTextSelectionChanged] reports the
-  /// current slice, including the initial full body.
-  final bool textSelecting;
-  final ValueChanged<String>? onTextSelectionChanged;
 
   final VoidCallback? onTap;
 
@@ -504,40 +491,23 @@ class MessageBubble extends StatelessWidget {
                       ),
                     )
                   else if (!isSticker &&
-                      !_shouldHideUrlBody(message, text) &&
-                      (textSelecting || text.isNotEmpty))
-                    textSelecting
-                        ? _SelectingMessageText(
-                            text: text,
-                            style: bodyStyle,
-                            onChanged: onTextSelectionChanged,
-                          )
-                        // SelectableText is ~3px wider than Text; keep that strip
-                        // while idle so long-press does not shift a short bubble.
-                        : Row(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Flexible(
-                                child: LinkifiedText(
-                                  text: text,
-                                  style: bodyStyle,
-                                  highlightNicks: highlightNicks,
-                                  mentionStyle: bodyStyle.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: tg.accent,
-                                  ),
-                                  linkStyle: bodyStyle.copyWith(
-                                    color: tg.accent,
-                                    decoration: TextDecoration.underline,
-                                    decorationColor: tg.accent,
-                                  ),
-                                  quoteColor: tg.textSecondary,
-                                ),
-                              ),
-                              const SizedBox(width: 3),
-                            ],
-                          ),
+                      text.isNotEmpty &&
+                      !_shouldHideUrlBody(message, text))
+                    LinkifiedText(
+                      text: text,
+                      style: bodyStyle,
+                      highlightNicks: highlightNicks,
+                      mentionStyle: bodyStyle.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: tg.accent,
+                      ),
+                      linkStyle: bodyStyle.copyWith(
+                        color: tg.accent,
+                        decoration: TextDecoration.underline,
+                        decorationColor: tg.accent,
+                      ),
+                      quoteColor: tg.textSecondary,
+                    ),
                   Padding(
                     padding: const EdgeInsets.only(top: 1),
                     child: Row(
@@ -758,9 +728,16 @@ class MessageBubble extends StatelessWidget {
             return box.localToGlobal(Offset.zero) & box.size;
           }
 
-          void openMenu() {
+          void openMenu({Offset? pointer}) {
             final anchor = bubbleRect();
-            if (anchor != null) onMenu?.call(anchor);
+            if (anchor != null) {
+              onMenu?.call(
+                anchor,
+                pointer: pointer != null && anchor.contains(pointer)
+                    ? pointer
+                    : null,
+              );
+            }
           }
 
           void openSecondaryMenu([Offset? globalPosition]) {
@@ -778,119 +755,41 @@ class MessageBubble extends StatelessWidget {
               desktop &&
               !failed &&
               !selectionMode &&
-              !textSelecting &&
               !retracted &&
               onReact != null &&
               quickReaction.isNotEmpty &&
               !reactions.any((r) => r.emoji == quickReaction && r.mine);
-          final openMenuOnTap =
-              !desktop &&
+          final tapOpensMenu =
               !selectionMode &&
-              !textSelecting &&
-              !retracted &&
-              onMenu != null;
-          final tap =
-              failed && !selectionMode && !textSelecting && onMenu != null
-              ? openMenu
-              : onTap ?? (openMenuOnTap ? openMenu : null);
+              onMenu != null &&
+              (failed || (!desktop && !retracted && onTap == null));
           return GestureDetector(
-            onTap: tap,
+            onTap: tapOpensMenu ? null : onTap,
+            onTapUp: tapOpensMenu
+                ? (event) =>
+                      openMenu(pointer: desktop ? null : event.globalPosition)
+                : null,
             onDoubleTap: canDoubleTapReact
                 ? () {
                     HapticFeedback.lightImpact();
                     onReact!(quickReaction);
                   }
                 : null,
-            // While the body is a live selection, this detector must not take
-            // the pointer or the handles cannot move. Desktop keeps the
-            // long-press/right-click menu; mobile long-press starts multi-select.
-            onLongPress: textSelecting
-                ? null
-                : desktop
+            onLongPress: desktop
                 ? (onMenu == null ? null : openMenu)
                 : onLongSelect,
-            onSecondaryTapUp:
-                textSelecting || (onSecondaryMenu == null && onMenu == null)
+            onSecondaryTapUp: onSecondaryMenu == null && onMenu == null
                 ? null
                 : (event) => openSecondaryMenu(event.globalPosition),
             behavior: HitTestBehavior.opaque,
             child: _SwipeToReply(
-              enabled:
-                  onSwipeReply != null &&
-                  !selectionMode &&
-                  !textSelecting &&
-                  !retracted,
+              enabled: onSwipeReply != null && !selectionMode && !retracted,
               onReply: onSwipeReply,
               child: row,
             ),
           );
         },
       ),
-    );
-  }
-}
-
-/// Body text with a live selection while the message menu is open.
-///
-/// Starts with the whole body selected. The platform toolbar is suppressed
-/// because Copy selection lives on the menu.
-class _SelectingMessageText extends StatefulWidget {
-  const _SelectingMessageText({
-    required this.text,
-    required this.style,
-    required this.onChanged,
-  });
-
-  final String text;
-  final TextStyle style;
-  final ValueChanged<String>? onChanged;
-
-  @override
-  State<_SelectingMessageText> createState() => _SelectingMessageTextState();
-}
-
-class _SelectingMessageTextState extends State<_SelectingMessageText> {
-  @override
-  void initState() {
-    super.initState();
-    widget.onChanged?.call(widget.text);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _selectAll());
-  }
-
-  void _selectAll() {
-    if (!mounted) return;
-    void visit(Element element) {
-      if (element is StatefulElement && element.state is EditableTextState) {
-        final state = element.state as EditableTextState;
-        final value = state.textEditingValue;
-        state.userUpdateTextEditingValue(
-          value.copyWith(
-            selection: TextSelection(
-              baseOffset: 0,
-              extentOffset: value.text.length,
-            ),
-          ),
-          SelectionChangedCause.longPress,
-        );
-        state.widget.focusNode.requestFocus();
-        return;
-      }
-      element.visitChildren(visit);
-    }
-
-    (context as Element).visitChildren(visit);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SelectableText.rich(
-      colorEmojiSpan(widget.text, style: widget.style),
-      showCursor: false,
-      contextMenuBuilder: (context, editableTextState) =>
-          const SizedBox.shrink(),
-      onSelectionChanged: (selection, _) {
-        widget.onChanged?.call(selection.textInside(widget.text));
-      },
     );
   }
 }
