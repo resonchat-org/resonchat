@@ -10,6 +10,7 @@ import 'package:resonchat/state/pending.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/context_menu.dart';
 import 'package:resonchat/ui_features/accounts/account_filter_overlay.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/list_search_field.dart';
@@ -163,23 +164,38 @@ class _WorkspaceOverflowButton extends ConsumerWidget {
         run: () => AppNavigator.of(context).openSettings(),
       ),
     ];
-    return PopupMenuButton<int>(
-      tooltip: l10n.moreOptions,
-      icon: const Icon(Icons.more_vert),
-      onSelected: (index) => entries[index].run(),
-      itemBuilder: (context) => [
-        for (final (index, entry) in entries.indexed)
-          PopupMenuItem<int>(
-            value: index,
-            child: Row(
-              children: [
-                Icon(entry.icon, size: 20),
-                const SizedBox(width: 12),
-                Flexible(child: Text(entry.label)),
-              ],
+    return Builder(
+      builder: (anchorContext) => IconButton(
+        tooltip: l10n.moreOptions,
+        icon: const Icon(Icons.more_vert),
+        onPressed: () async {
+          final trigger = anchorContext.findRenderObject() as RenderBox?;
+          final overlay =
+              Overlay.of(context).context.findRenderObject() as RenderBox?;
+          if (trigger == null || overlay == null) return;
+          final anchor = Rect.fromPoints(
+            trigger.localToGlobal(Offset.zero, ancestor: overlay),
+            trigger.localToGlobal(
+              trigger.size.bottomRight(Offset.zero),
+              ancestor: overlay,
             ),
-          ),
-      ],
+          );
+          final picked = await showAppContextMenu<VoidCallback>(
+            context,
+            anchor: anchor,
+            semanticLabel: l10n.moreOptions,
+            entries: [
+              for (final entry in entries)
+                AppMenuEntry<VoidCallback>(
+                  value: entry.run,
+                  label: entry.label,
+                  icon: entry.icon,
+                ),
+            ],
+          );
+          picked?.call();
+        },
+      ),
     );
   }
 }

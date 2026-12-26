@@ -439,12 +439,13 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
                 showNewChatSheet(context, ref, accountId: _accountId),
               ),
             ),
-          if (!desktop)
-            IconButton(
-              icon: const Icon(Icons.tune),
-              tooltip: l10n.searchFilters,
-              onPressed: openSearch,
-            ),
+        ],
+        menuActions: [
+          WorkspaceMenuAction(
+            icon: Icons.tune,
+            label: l10n.searchFilters,
+            onPressed: openSearch,
+          ),
         ],
         onOpenSearch: desktop ? openSearch : null,
         accounts: hub.accounts,

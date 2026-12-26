@@ -1,8 +1,10 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// The message menu opens on long-press (touch) and on right-click (desktop).
+// Mobile opens the message menu on tap and enters multi-select on long-press.
+// Desktop keeps the right-click menu and long-press menu.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -21,8 +23,16 @@ Widget wrap(Widget child) => MaterialApp(
   home: Scaffold(body: Center(child: child)),
 );
 
+void useDesktop(WidgetTester tester) {
+  debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+  addTearDown(() => debugDefaultTargetPlatformOverride = null);
+  tester.view.physicalSize = const Size(1200, 900);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
+
 void main() {
-  testWidgets('right-click opens the menu on a desktop pointer', (
+  testWidgets('mobile tap opens the menu anchored to the bubble', (
     tester,
   ) async {
     Rect? anchor;
@@ -37,11 +47,7 @@ void main() {
       ),
     );
 
-    await tester.tapAt(
-      tester.getCenter(find.text('Hello')),
-      kind: PointerDeviceKind.mouse,
-      buttons: kSecondaryMouseButton,
-    );
+    await tester.tap(find.text('Hello'));
     await tester.pump();
 
     expect(anchor, isNotNull);
@@ -51,30 +57,37 @@ void main() {
     expect(anchor!.contains(tester.getCenter(find.text('Hello'))), isTrue);
   });
 
-  testWidgets('long-press still opens the menu on touch', (tester) async {
+  testWidgets('mobile long-press enters multi-select instead of opening menu', (
+    tester,
+  ) async {
     Rect? anchor;
+    var selects = 0;
     await tester.pumpWidget(
       wrap(
         MessageBubble(
-          text: 'Hello',
+          text: 'Select me',
           time: DateTime(2026, 10, 24),
           side: BubbleSide.incoming,
           onMenu: (rect) => anchor = rect,
+          onLongSelect: () => selects++,
         ),
       ),
     );
 
-    await tester.longPress(find.text('Hello'));
+    await tester.longPress(find.text('Select me'));
     await tester.pump();
 
-    expect(anchor, isNotNull);
+    expect(selects, 1);
+    expect(anchor, isNull);
   });
 
   testWidgets(
-    'right-click uses onSecondaryMenu while long-press keeps onMenu',
+    'desktop right-click uses onSecondaryMenu; long-press opens menu',
     (tester) async {
+      useDesktop(tester);
+      Rect? menu;
       Rect? secondary;
-      var longPresses = 0;
+      var selects = 0;
       await tester.pumpWidget(
         wrap(
           MessageBubble(
@@ -82,7 +95,8 @@ void main() {
             time: DateTime(2026, 10, 24),
             side: BubbleSide.incoming,
             selectionMode: true,
-            onMenu: (_) => longPresses++,
+            onMenu: (rect) => menu = rect,
+            onLongSelect: () => selects++,
             onSecondaryMenu: (rect) => secondary = rect,
           ),
         ),
@@ -95,13 +109,14 @@ void main() {
       );
       await tester.pump();
       expect(secondary, isNotNull);
-      expect(longPresses, 0);
+      expect(menu, isNull);
 
       secondary = null;
       await tester.longPress(find.text('Select me'));
       await tester.pump();
-      expect(longPresses, 1);
+      expect(menu, isNotNull);
       expect(secondary, isNull);
+      expect(selects, 0);
     },
   );
 }

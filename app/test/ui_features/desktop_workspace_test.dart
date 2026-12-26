@@ -166,10 +166,8 @@ void main() {
         final menu = find.byIcon(Icons.menu);
         final searchRect = tester.getRect(search);
         final menuRect = tester.getRect(menu);
-        expect(
-          find.byIcon(Icons.tune),
-          desktopLayout ? findsNothing : findsOneWidget,
-        );
+        // Mobile keeps the bar quiet: advanced search lives in the overflow.
+        expect(find.byIcon(Icons.tune), findsNothing);
         late Rect messageField;
         late Size messageWindow;
         if (desktopLayout) {

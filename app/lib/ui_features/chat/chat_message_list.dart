@@ -41,6 +41,7 @@ class ChatMessageList extends StatefulWidget {
     required this.onRetryDecrypt,
     required this.onReact,
     required this.onMenu,
+    this.onLongSelect,
     this.onSecondaryMenu,
     required this.onToggleSelected,
     required this.selectingMessageId,
@@ -69,6 +70,7 @@ class ChatMessageList extends StatefulWidget {
     this.showThreadFeature = false,
     this.quickReaction = '👍',
     this.onSwipeReply,
+    this.padding = const EdgeInsets.symmetric(vertical: 8),
   });
 
   final Transcript transcript;
@@ -85,6 +87,7 @@ class ChatMessageList extends StatefulWidget {
   /// Swipe-right reply callback: (message, reply body).
   final void Function(ChatMessage message, String body)? onSwipeReply;
   final TranscriptScrollController scroll;
+  final EdgeInsetsGeometry padding;
   final VoidCallback onRetryDecrypt;
 
   /// Toggling one emoji on one message. Takes the addressable id, because that
@@ -93,6 +96,9 @@ class ChatMessageList extends StatefulWidget {
 
   /// Long-press on one message. [anchor] is the row in global coordinates.
   final void Function(ChatMessage message, String body, Rect anchor) onMenu;
+
+  /// Mobile touch long-press enters multi-select instead of opening [onMenu].
+  final void Function(ChatMessage message)? onLongSelect;
 
   /// Desktop right-click on one message. A separate callback so multi-select
   /// can open the selection menu while touch long-press keeps its behaviour.
@@ -302,7 +308,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
       controller: widget.scroll,
       findChildIndexCallback: (key) =>
           transcript.indexOf((key as ValueKey<Object>).value),
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: widget.padding,
       itemCount: rows.length,
       itemBuilder: (context, index) {
         final ascendingIndex = rows.length - 1 - index;
@@ -446,6 +452,9 @@ class _ChatMessageListState extends State<ChatMessageList> {
       translating: widget.translatingIds.contains(cacheKey),
       onReact: (emoji) => widget.onReact(m.eventId, emoji),
       onMenu: (body, anchor) => widget.onMenu(m, body, anchor),
+      onLongSelect: widget.onLongSelect == null || m.retracted
+          ? null
+          : () => widget.onLongSelect!(m),
       onSecondaryMenu: widget.onSecondaryMenu == null
           ? null
           : (body, anchor) => widget.onSecondaryMenu!(m, body, anchor),
@@ -518,6 +527,7 @@ class _ChatReactionBubble extends ConsumerWidget {
     this.translating = false,
     required this.onReact,
     required this.onMenu,
+    this.onLongSelect,
     this.onSecondaryMenu,
     this.onReplyTap,
     this.onForwardTap,
@@ -565,6 +575,7 @@ class _ChatReactionBubble extends ConsumerWidget {
   final bool translating;
   final void Function(String emoji) onReact;
   final void Function(String body, Rect anchor) onMenu;
+  final VoidCallback? onLongSelect;
   final void Function(String body, Rect anchor)? onSecondaryMenu;
 
   void _showReactors(BuildContext context, ReactionGroup reaction) {
@@ -726,8 +737,8 @@ class _ChatReactionBubble extends ConsumerWidget {
             ),
       textSelecting: textSelecting,
       onTextSelectionChanged: onTextSelectionChanged,
-      // Long-press → context menu (incl. Select). Tap toggles only while
-      // already in multi-select — Select from the menu is what enters it.
+      // Mobile tap → context menu, long-press → multi-select. Tap toggles
+      // only while already selecting; desktop keeps right-click/long-press.
       onMenu: message.retracted
           ? null
           : selectionMode
@@ -738,6 +749,7 @@ class _ChatReactionBubble extends ConsumerWidget {
                   : (forwardBody.isNotEmpty ? forwardBody : text),
               anchor,
             ),
+      onLongSelect: onLongSelect,
       onSecondaryMenu: message.retracted
           ? null
           : (anchor) => (onSecondaryMenu ?? onMenu)(

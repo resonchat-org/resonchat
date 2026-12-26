@@ -20,6 +20,7 @@ import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
+import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
@@ -76,12 +77,25 @@ class _BubblePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final mine = side == BubbleSide.outgoing;
-    // A square bubble has no tail: the point of that style is a flat, system-like
-    // row, and leaving a tail on it looks like a bug rather than a choice.
-    final tailSize = style == BubbleStyle.square ? 0.0 : tail;
+    // Rounded bubbles are Telegram's tail-free capsule; square is the flat
+    // system row. Only the asymmetric style borrows the pointed corner.
+    final tailSize = style == BubbleStyle.asymmetric ? tail : 0.0;
     final radii = bubbleRadii(style, mine);
 
     final path = Path();
+    if (tailSize <= 0) {
+      path.addRRect(
+        RRect.fromRectAndCorners(
+          Offset.zero & size,
+          topLeft: radii.topLeft,
+          topRight: radii.topRight,
+          bottomLeft: radii.bottomLeft,
+          bottomRight: radii.bottomRight,
+        ),
+      );
+      canvas.drawPath(path, Paint()..color = color);
+      return;
+    }
     if (mine) {
       // Tail at bottom-right. The two corners on the right take the "rounded"
       // radius and the two on the left the "square" one, so the pointed corner
@@ -177,6 +191,7 @@ class MessageBubble extends StatelessWidget {
     this.onReactionLongPress,
     this.onSwipeReply,
     this.onMenu,
+    this.onLongSelect,
     this.onSecondaryMenu,
     this.textSelecting = false,
     this.onTextSelectionChanged,
@@ -235,6 +250,10 @@ class MessageBubble extends StatelessWidget {
 
   /// Long-press a reaction chip to see who reacted.
   final void Function(ReactionGroup reaction)? onReactionLongPress;
+
+  /// Touch long-press enters message multi-select on mobile instead of
+  /// opening the action menu.
+  final VoidCallback? onLongSelect;
 
   /// Swipe right on the row to reply (Telegram swipe-to-reply).
   final VoidCallback? onSwipeReply;
@@ -352,6 +371,7 @@ class MessageBubble extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final tg = context.appColors;
+    final desktop = AppLayout.of(context) == AppLayout.desktop;
     final mine = this.mine || side == BubbleSide.outgoing;
     final caption = translation;
     final hasTranslation = caption != null && !caption.isEmpty;
@@ -371,7 +391,7 @@ class MessageBubble extends StatelessWidget {
                 )
               : baseColor);
     final bodyStyle = (theme.textTheme.bodyLarge ?? const TextStyle()).copyWith(
-      color: mine ? scheme.onTertiaryContainer : scheme.onSecondaryContainer,
+      color: mine ? scheme.onPrimaryContainer : scheme.onSurface,
       height: 1.32,
     );
     final geo = retracted ? null : GeoPoint.tryParse(text);
@@ -519,7 +539,7 @@ class MessageBubble extends StatelessWidget {
                             ],
                           ),
                   Padding(
-                    padding: const EdgeInsets.only(top: 2),
+                    padding: const EdgeInsets.only(top: 1),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
@@ -538,10 +558,10 @@ class MessageBubble extends StatelessWidget {
                                 context.l10n.edited,
                                 style: theme.textTheme.labelSmall?.copyWith(
                                   color: mine
-                                      ? scheme.onTertiaryContainer.withValues(
+                                      ? scheme.onPrimaryContainer.withValues(
                                           alpha: 0.72,
                                         )
-                                      : scheme.onSecondaryContainer.withValues(
+                                      : scheme.onSurfaceVariant.withValues(
                                           alpha: 0.76,
                                         ),
                                 ),
@@ -751,6 +771,7 @@ class MessageBubble extends StatelessWidget {
 
           final failed = mine && sendStatus == MessageSendStatus.sendFailed;
           final canDoubleTapReact =
+              desktop &&
               !failed &&
               !selectionMode &&
               !textSelecting &&
@@ -758,10 +779,18 @@ class MessageBubble extends StatelessWidget {
               onReact != null &&
               quickReaction.isNotEmpty &&
               !reactions.any((r) => r.emoji == quickReaction && r.mine);
+          final openMenuOnTap =
+              !desktop &&
+              !selectionMode &&
+              !textSelecting &&
+              !retracted &&
+              onMenu != null;
+          final tap =
+              failed && !selectionMode && !textSelecting && onMenu != null
+              ? openMenu
+              : onTap ?? (openMenuOnTap ? openMenu : null);
           return GestureDetector(
-            onTap: failed && !selectionMode && !textSelecting && onMenu != null
-                ? openMenu
-                : onTap,
+            onTap: tap,
             onDoubleTap: canDoubleTapReact
                 ? () {
                     HapticFeedback.lightImpact();
@@ -769,8 +798,13 @@ class MessageBubble extends StatelessWidget {
                   }
                 : null,
             // While the body is a live selection, this detector must not take
-            // the pointer or the handles cannot move.
-            onLongPress: textSelecting || onMenu == null ? null : openMenu,
+            // the pointer or the handles cannot move. Desktop keeps the
+            // long-press/right-click menu; mobile long-press starts multi-select.
+            onLongPress: textSelecting
+                ? null
+                : desktop
+                ? (onMenu == null ? null : openMenu)
+                : onLongSelect,
             onSecondaryTapUp:
                 textSelecting || (onSecondaryMenu == null && onMenu == null)
                 ? null
@@ -1093,6 +1127,7 @@ class _MetaRow extends StatelessWidget {
         Text(
           _timeText,
           style: theme.textTheme.labelSmall?.copyWith(
+            height: 1.1,
             color: isFailed ? scheme.error : scheme.onSurfaceVariant,
           ),
         ),
@@ -1111,6 +1146,7 @@ class _MetaRow extends StatelessWidget {
               Text(
                 encMode.label,
                 style: theme.textTheme.labelSmall?.copyWith(
+                  height: 1.1,
                   fontWeight: FontWeight.w500,
                   letterSpacing: 0.3,
                   color: labelColor,

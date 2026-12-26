@@ -1,6 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:flutter/foundation.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -23,8 +25,19 @@ Future<void> doubleTap(WidgetTester tester, Finder finder) async {
   await tester.pump(const Duration(milliseconds: 50));
 }
 
+void useDesktop(WidgetTester tester) {
+  debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+  addTearDown(() => debugDefaultTargetPlatformOverride = null);
+  tester.view.physicalSize = const Size(1200, 900);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
+
 void main() {
-  testWidgets('double-tap sends the quick reaction once', (tester) async {
+  testWidgets('double-tap sends the quick reaction once on desktop', (
+    tester,
+  ) async {
+    useDesktop(tester);
     final reacted = <String>[];
     await tester.pumpWidget(
       wrap(
@@ -44,6 +57,7 @@ void main() {
   testWidgets('double-tap is ignored while selecting or already reacted', (
     tester,
   ) async {
+    useDesktop(tester);
     final reacted = <String>[];
     await tester.pumpWidget(
       wrap(

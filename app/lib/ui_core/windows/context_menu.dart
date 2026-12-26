@@ -14,8 +14,10 @@ import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 import 'package:resonchat/ui_core/windows/glass_surface.dart';
 
-/// Nagram base menu animation unit (150 ms + 16 ms per visible item).
+/// Nagram mobile popup open duration. Keep every entry in one quick reveal so
+/// long action lists do not feel slower than short ones.
 const menuRevealDuration = Duration(milliseconds: 150);
+const mobileMenuShowDuration = menuRevealDuration;
 
 /// Telegram Desktop `defaultPopupMenu` durations.
 const desktopMenuShowDuration = Duration(milliseconds: 200);
@@ -115,7 +117,7 @@ class AppMenuMetrics {
       );
 
   /// Telegram Desktop measures `clamp(54 + text + 17, 156, 300)`;
-  /// Nagram keeps its 216 dp popup width.
+  /// the message menu keeps Nagram's 216 dp card width.
   double widthFor(BuildContext context, Iterable<String> labels) {
     if (!desktop) return AppDimens.actionMenuWidth;
     final style = textStyle(context);
@@ -133,6 +135,30 @@ class AppMenuMetrics {
       painter.dispose();
     }
     return (widest + 54 + 17).clamp(156.0, 300.0);
+  }
+
+  /// Nagram's `SimpleActionBarMenuOverlay` menu: rows go edge to edge inside
+  /// a 196 dp minimum pill, growing only for longer labels.
+  double overlayWidthFor(BuildContext context, Iterable<String> labels) {
+    if (desktop) return widthFor(context, labels);
+    final style = textStyle(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    var widest = 0.0;
+    for (final label in labels) {
+      final painter = TextPainter(
+        text: TextSpan(text: label, style: style),
+        textScaler: scaler,
+        textDirection: direction,
+        maxLines: 1,
+      )..layout();
+      if (painter.width > widest) widest = painter.width;
+      painter.dispose();
+    }
+    final required = rowPadding.horizontal + iconSize + iconGap + widest;
+    final maxWidth = math.max(120.0, MediaQuery.sizeOf(context).width - 16);
+    final minWidth = math.min(196.0, maxWidth);
+    return required.clamp(minWidth, maxWidth);
   }
 }
 
@@ -161,6 +187,7 @@ class AppMenuCard extends StatelessWidget {
     this.width,
     this.padding,
     this.shadow,
+    this.overlay = false,
   });
 
   final Widget child;
@@ -171,12 +198,16 @@ class AppMenuCard extends StatelessWidget {
   /// desktop cards rely on the animated panel frame.
   final bool? shadow;
 
+  /// Mobile header/list overflow opens in Nagram's overlay style.
+  final bool overlay;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     final metrics = AppMenuMetrics.of(context);
-    final radius = metrics.radius;
+    final overlayMobile = overlay && !metrics.desktop;
+    final radius = overlayMobile ? 22.0 : metrics.radius;
     final corners = BorderRadius.circular(radius);
     final card = Material(
       elevation: 0,
@@ -185,8 +216,8 @@ class AppMenuCard extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: corners),
       child: BackdropFilter(
         filter: ImageFilter.blur(
-          sigmaX: kGlassBlurSigma,
-          sigmaY: kGlassBlurSigma,
+          sigmaX: kGlassMenuBlurSigma,
+          sigmaY: kGlassMenuBlurSigma,
         ),
         child: CustomPaint(
           foregroundPainter: dark ? null : nagramMenuRim(radius),
@@ -195,7 +226,11 @@ class AppMenuCard extends StatelessWidget {
             child: SizedBox(
               width: width,
               child: Padding(
-                padding: padding ?? metrics.cardPadding,
+                padding:
+                    padding ??
+                    (overlayMobile
+                        ? const EdgeInsets.symmetric(vertical: 5)
+                        : metrics.cardPadding),
                 child: child,
               ),
             ),
@@ -203,7 +238,6 @@ class AppMenuCard extends StatelessWidget {
         ),
       ),
     );
-    // Single-card desktop menus keep the Telegram Desktop frame shadow.
     if (dark || !(shadow ?? !metrics.desktop)) return card;
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -235,8 +269,14 @@ class AppMenuDivider extends StatelessWidget {
       );
     }
     return SizedBox(
-      height: 8,
-      child: ColoredBox(color: scheme.surfaceContainerHighest),
+      height: 6,
+      child: Center(
+        child: Container(
+          height: 0.7,
+          margin: const EdgeInsets.symmetric(horizontal: 18),
+          color: scheme.outlineVariant.withValues(alpha: 0.32),
+        ),
+      ),
     );
   }
 }
@@ -366,8 +406,10 @@ class AppMenuList<T> extends StatelessWidget {
             AppMenuRow<T>(
               entry: entries[i],
               onSelected: onSelected,
-              first: i == 0,
-              last: i == entries.length - 1,
+              first: i == 0 || entries[i].dividerBefore,
+              last:
+                  i == entries.length - 1 ||
+                  (i + 1 < entries.length && entries[i + 1].dividerBefore),
               selected: selectedIndex == i,
             )
           else
@@ -382,8 +424,11 @@ class AppMenuList<T> extends StatelessWidget {
                     child: AppMenuRow<T>(
                       entry: entries[i],
                       onSelected: onSelected,
-                      first: i == 0,
-                      last: i == entries.length - 1,
+                      first: i == 0 || entries[i].dividerBefore,
+                      last:
+                          i == entries.length - 1 ||
+                          (i + 1 < entries.length &&
+                              entries[i + 1].dividerBefore),
                       selected: selectedIndex == i,
                     ),
                   ),
@@ -697,10 +742,8 @@ Future<T?> showAppContextMenu<T>(
   final menuWidth =
       width ??
       AppMenuMetrics.of(context)
-          .widthFor(context, entries.map((entry) => entry.label));
-  final forward = desktop
-      ? desktopMenuShowDuration
-      : Duration(milliseconds: 150 + 16 * entries.length);
+          .overlayWidthFor(context, entries.map((entry) => entry.label));
+  final forward = desktop ? desktopMenuShowDuration : mobileMenuShowDuration;
   final reverse = desktop ? desktopMenuHideDuration : menuRevealDuration;
   final themes = InheritedTheme.capture(
     from: context,
@@ -732,11 +775,11 @@ Future<T?> showAppContextMenu<T>(
             ),
             child: AppMenuCard(
               width: menuWidth,
+              overlay: true,
               child: SingleChildScrollView(
                 primary: false,
                 child: AppMenuList<T>(
                   entries: entries,
-                  reveal: desktop ? null : animation,
                   onSelected: (value) => Navigator.of(dialogContext).pop(value),
                 ),
               ),

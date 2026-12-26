@@ -13,6 +13,7 @@ void main() {
   test('reference menu durations match Telegram Desktop and Nagram', () {
     expect(desktopMenuShowDuration, const Duration(milliseconds: 200));
     expect(desktopMenuHideDuration, const Duration(milliseconds: 150));
+    expect(mobileMenuShowDuration, const Duration(milliseconds: 150));
     expect(mobileMenuDismissDuration, const Duration(milliseconds: 220));
   });
 
@@ -33,6 +34,51 @@ void main() {
 
     // OvershootInterpolator(2.0) matches Android's default tension.
     expect(androidOvershoot(0.5, 2.0), closeTo(1.125, 1e-9));
+  });
+
+  testWidgets('mobile overlay menu follows Nagram compact metrics', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 800);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeTokens.light(),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: TextButton(
+                onPressed: () {
+                  showAppContextMenu<void>(
+                    context,
+                    anchor: const Rect.fromLTWH(330, 40, 0, 0),
+                    entries: [
+                      for (var i = 0; i < 6; i++)
+                        AppMenuEntry<void>(
+                          value: null,
+                          label: 'Item $i',
+                          icon: Icons.info_outline,
+                        ),
+                    ],
+                  );
+                },
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    final card = tester.widget<AppMenuCard>(find.byType(AppMenuCard));
+    expect(card.overlay, isTrue);
+    expect(card.width, 196);
+    final size = tester.getSize(find.byType(AppMenuCard));
+    expect(size.width, 196);
+    expect(size.height, 6 * 48 + 5 + 5);
   });
 
   testWidgets('desktop reveal clips the final-size content from the corner', (

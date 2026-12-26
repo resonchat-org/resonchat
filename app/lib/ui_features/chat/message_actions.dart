@@ -434,7 +434,8 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
   );
   late final AnimationController _scrim = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 320),
+    duration: const Duration(milliseconds: 200),
+    reverseDuration: mobileMenuDismissDuration,
   );
   final _focusNode = FocusNode(debugLabel: 'message-menu');
   bool _moreReactions = false;
@@ -460,11 +461,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     if (_entranceStarted) return;
     _entranceStarted = true;
     final desktop = AppLayout.of(context) == AppLayout.desktop;
-    final enter = desktop
-        ? desktopMenuShowDuration
-        : widget.actions.canReact
-        ? const Duration(milliseconds: 250)
-        : const Duration(milliseconds: 200);
+    final enter = desktop ? desktopMenuShowDuration : mobileMenuShowDuration;
     final exit = desktop ? desktopMenuHideDuration : mobileMenuDismissDuration;
     _entrance.duration = motionDuration(context, enter);
     _entrance.reverseDuration = motionDuration(context, exit);
@@ -779,13 +776,13 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     double bubbleProgress = 1,
   }) {
     final scheme = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     final metrics = AppMenuMetrics.of(context);
     final slot = metrics.reactionSlot;
     final circle = slot - 2;
     final pillHeight = metrics.reactionHeight;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final totalHeight = metrics.desktop ? pillHeight : pillHeight + 30;
-    final fill = menuSurfaceColor(context);
+    final fill = glassMenuFillColor(scheme);
     Path shape(Size size) => metrics.desktop
         ? (Path()..addRRect(
             RRect.fromRectAndRadius(
@@ -1033,15 +1030,13 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
             return _reactionBar(context, l);
           }
           final progress = androidOvershoot(_entrance.value, 0.5);
-          final clamped = progress.clamp(0.0, 1.0);
-          final visible = math.max(0.25, clamped);
-          final bubbles = ((visible - 0.25) / 0.75).clamp(0.0, 1.0);
+          final visible = math.max(0.25, progress.clamp(0.0, 1.0));
           return Transform.scale(
             scale: progress,
             alignment: const Alignment(0.75, 0),
             child: ClipRect(
               clipper: _RightFractionClipper(visible),
-              child: _reactionBar(context, l, bubbleProgress: bubbles),
+              child: _reactionBar(context, l),
             ),
           );
         },

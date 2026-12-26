@@ -72,9 +72,8 @@ class _EnterView {
   static const double islandMargin = 7;
   static const double islandBottom = 9;
 
-  /// Blur of the transcript behind the card lives in [kGlassSigma]: Material
-  /// blurs the backdrop once per [BackdropGroup] and shares the snapshot, so
-  /// the header cards and this island cost one blur between them, not four.
+  /// The shared [GlassPanel] frosted surface handles blur, rim and shadow;
+  /// `GlassHost` at the app root captures the transcript behind the island.
 
   /// `emojiButton` is 44dp with `dp(7.5)` of padding, so its glyph is 29dp.
   static const double emojiGlyph = 29;
@@ -353,10 +352,9 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     return '$m:$s';
   }
 
-  /// Composer glyphs are `glass_defaultIcon` (`0x991B2227` in the day theme):
-  /// the primary ink at 60%, which is what keeps the bar reading as chrome
-  /// rather than as content.
-  Color _glyphColor(AppColors tg) => tg.textPrimary.withValues(alpha: 0.6);
+  /// Composer glyphs sit on the secondary ink role so they stay readable on
+  /// the translucent glass without competing with message text.
+  Color _glyphColor(AppColors tg) => tg.textSecondary;
 
   @override
   Widget build(BuildContext context) {
@@ -368,10 +366,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
         final hasText = value.text.trim().isNotEmpty;
         if (widget.desktop) return _desktopComposer(tg, l10n, hasText);
         final scheme = Theme.of(context).colorScheme;
-        final dark = Theme.of(context).brightness == Brightness.dark;
-        final glassFill = scheme.surfaceContainerHigh.withValues(
-          alpha: dark ? 0.85 : 0.847,
-        );
+        final glassFill = glassFillColor(scheme);
         return Padding(
           // The island: 7dp in from the sides, 9dp above the system inset.
           padding: const EdgeInsets.fromLTRB(

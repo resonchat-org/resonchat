@@ -1,119 +1,160 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Shared Nagram-style frosted glass rim primitives.
+// Shared Nagram-style glass adapter backed by prism_ui's LiquidGlass engine.
 
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/liquid_glass.dart' as prism;
 
-/// Blur strength matching Nagram's downsampled 40 dp glass blur.
-const double kGlassBlurSigma = 24;
+/// Blur radius (dp) matching Nagram's frosted-glass capture.
+const double kGlassBlurSigma = 21;
+const double kGlassMenuBlurSigma = 16;
 
-/// Paints the thin top-to-bottom specular rim of a frosted glass shape.
+/// Translucent fill alpha for mobile header capsules, pinned strips and the
+/// composer island. Nagram uses 0.76 for frosted chrome and 0.85 when liquid
+/// glass is enabled; 0.80/0.84 keeps the blurred transcript visible while
+/// staying legible over busy content.
+const double kGlassFillAlphaLight = 0.80;
+const double kGlassFillAlphaDark = 0.84;
+
+/// Menu and reaction-bar fill needs slightly more body for legible rows over
+/// busy chat content.
+const double kGlassMenuFillAlphaLight = 0.825;
+const double kGlassMenuFillAlphaDark = 0.85;
+
+/// Shared translucent fill for Nagram-style frosted chrome.
+Color glassFillColor(ColorScheme scheme, {double? alpha}) {
+  final dark = scheme.brightness == Brightness.dark;
+  return scheme.surfaceContainerHigh.withValues(
+    alpha: alpha ?? (dark ? kGlassFillAlphaDark : kGlassFillAlphaLight),
+  );
+}
+
+/// Shared translucent fill for popup menus and reaction bars.
+Color glassMenuFillColor(ColorScheme scheme) {
+  final dark = scheme.brightness == Brightness.dark;
+  return glassFillColor(
+    scheme,
+    alpha: dark ? kGlassMenuFillAlphaDark : kGlassMenuFillAlphaLight,
+  );
+}
+
+/// Nagram-like LiquidGlass parameters over the active Material palette.
+///
+/// Refraction, bevel and dispersion are disabled: Nagram's frosted chrome is a
+/// blur + tint + rim, not iOS-style lens distortion.
+prism.LiquidGlassStyle glassStyleFor(
+  BuildContext context, {
+  bool menu = false,
+  Color? tint,
+}) {
+  final scheme = Theme.of(context).colorScheme;
+  final dark = scheme.brightness == Brightness.dark;
+  return prism.LiquidGlassStyle(
+    tint: tint ?? (menu ? glassMenuFillColor(scheme) : glassFillColor(scheme)),
+    blur: menu ? kGlassMenuBlurSigma : kGlassBlurSigma,
+    saturation: 1.06,
+    brightness: 1,
+    contrast: 0,
+    refraction: 0,
+    bevel: 0,
+    dispersion: 0,
+    rim: dark ? 0.24 : 0.34,
+    rimWidth: menu ? 0.75 : 0.9,
+    rimTail: 0.22,
+    rimFocus: 0.45,
+    rimAdded: 0.18,
+    hairline: 0,
+    hairlineSide: 0,
+  );
+}
+
+/// Nagram-style drop shadow painted outside the glass pane.
+List<BoxShadow> glassShadowsFor(BuildContext context, {bool menu = false}) {
+  final scheme = Theme.of(context).colorScheme;
+  final dark = scheme.brightness == Brightness.dark;
+  if (dark) return const <BoxShadow>[];
+  return <BoxShadow>[
+    BoxShadow(
+      color: scheme.shadow.withValues(alpha: menu ? 0.14 : 0.11),
+      blurRadius: menu ? 10 : 8,
+      offset: Offset(0, menu ? 2 : 1.5),
+    ),
+  ];
+}
+
+/// Paints the subtle Nagram-style highlight around glass surfaces.
 class GlassRimPainter extends CustomPainter {
-  const GlassRimPainter({
-    required this.radius,
-    required this.topColor,
-    required this.bottomColor,
-    required this.strokeWidth,
-    this.pathBuilder,
-  });
-
+  const GlassRimPainter({required this.radius, this.pathBuilder});
   final double radius;
-  final Color topColor;
-  final Color bottomColor;
-  final double strokeWidth;
-
-  /// Optional custom outer path; defaults to a rounded rectangle.
-  final Path Function(Size size)? pathBuilder;
+  final Path Function(Size)? pathBuilder;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (topColor.a == 0 && bottomColor.a == 0) return;
     final rect = Offset.zero & size;
     final path =
         pathBuilder?.call(size) ??
         (Path()
           ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius))));
-    final inset = strokeWidth / 2;
     final paint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [topColor, bottomColor],
-      ).createShader(rect.deflate(inset));
+      ..strokeWidth = 2 / 3
+      ..shader = const LinearGradient(
+        colors: [Color(0x44ffffff), Color(0x22ffffff)],
+      ).createShader(rect);
     canvas.drawPath(path, paint);
   }
 
   @override
-  bool shouldRepaint(GlassRimPainter old) =>
-      radius != old.radius ||
-      topColor != old.topColor ||
-      bottomColor != old.bottomColor ||
-      strokeWidth != old.strokeWidth ||
-      pathBuilder != old.pathBuilder;
+  bool shouldRepaint(GlassRimPainter oldDelegate) =>
+      radius != oldDelegate.radius || pathBuilder != oldDelegate.pathBuilder;
 }
 
-/// Nagram `ActionBarMenuSubItem` glass rim: top white 0x44, bottom 0x22.
 GlassRimPainter nagramMenuRim(
   double radius, {
   Path Function(Size)? pathBuilder,
-}) {
-  return GlassRimPainter(
-    radius: radius,
-    topColor: Colors.white.withValues(alpha: 0x44 / 255),
-    bottomColor: Colors.white.withValues(alpha: 0x22 / 255),
-    strokeWidth: 2 / 3,
-    pathBuilder: pathBuilder,
-  );
-}
+}) => GlassRimPainter(radius: radius, pathBuilder: pathBuilder);
 
-/// Nagram reaction bar silhouette with its two bubbles under the right side.
 Path reactionGlassPath(
   Size size,
   double pillHeight, {
   double bubbleProgress = 1,
 }) {
-  final width = size.width;
   final pill = Path()
     ..addRRect(
       RRect.fromRectAndRadius(
-        Rect.fromLTWH(0, 0, width, pillHeight),
+        Rect.fromLTWH(0, 0, size.width, pillHeight),
         Radius.circular(pillHeight / 2),
       ),
     );
-  var result = pill;
   final progress = bubbleProgress.clamp(0.0, 1.0);
-  if (progress > 0) {
-    final big = Path()
-      ..addOval(
-        Rect.fromCircle(
-          center: Offset(width - 36, pillHeight),
-          radius: 8 * progress,
-        ),
-      );
-    final small = Path()
-      ..addOval(
-        Rect.fromCircle(
-          center: Offset(width - 28, pillHeight + 15),
-          radius: 4 * progress,
-        ),
-      );
-    result = Path.combine(PathOperation.union, result, big);
-    result = Path.combine(PathOperation.union, result, small);
-  }
-  return result;
+  if (progress == 0) return pill;
+  final big = Path()
+    ..addOval(
+      Rect.fromCircle(
+        center: Offset(size.width - 36, pillHeight),
+        radius: 8 * progress,
+      ),
+    );
+  final small = Path()
+    ..addOval(
+      Rect.fromCircle(
+        center: Offset(size.width - 28, pillHeight + 15),
+        radius: 4 * progress,
+      ),
+    );
+  return Path.combine(
+    PathOperation.union,
+    Path.combine(PathOperation.union, pill, big),
+    small,
+  );
 }
 
-/// Clips a child to an arbitrary glass silhouette path.
 class GlassPathClipper extends CustomClipper<Path> {
   const GlassPathClipper(this.builder);
-  final Path Function(Size size) builder;
-
+  final Path Function(Size) builder;
   @override
   Path getClip(Size size) => builder(size);
-
   @override
   bool shouldReclip(GlassPathClipper oldClipper) =>
       oldClipper.builder != builder;
@@ -147,4 +188,54 @@ class GlassShapeShadowPainter extends CustomPainter {
   @override
   bool shouldRepaint(GlassShapeShadowPainter oldDelegate) =>
       oldDelegate.pathBuilder != pathBuilder || oldDelegate.shadow != shadow;
+}
+
+/// Thin reusable wrapper around prism_ui's LiquidGlass pane.
+class GlassSurface extends StatelessWidget {
+  const GlassSurface({
+    super.key,
+    required this.radius,
+    required this.child,
+    this.fill,
+    this.menu = false,
+    this.shadow = true,
+    this.width,
+  });
+  final double radius;
+  final Widget child;
+  final Color? fill;
+  final bool menu;
+  final bool shadow;
+  final double? width;
+
+  @override
+  Widget build(BuildContext context) {
+    final corners = BorderRadius.circular(radius);
+    return prism.LiquidGlass(
+      style: glassStyleFor(context, menu: menu, tint: fill),
+      borderRadius: corners,
+      shadows: shadow ? glassShadowsFor(context, menu: menu) : const [],
+      child: SizedBox(
+        width: width,
+        child: ClipRRect(
+          borderRadius: corners,
+          child: Material(type: MaterialType.transparency, child: child),
+        ),
+      ),
+    );
+  }
+}
+
+/// Installs the shared capture host for all LiquidGlass panes in the app.
+class GlassHost extends StatelessWidget {
+  const GlassHost({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => prism.LiquidGlassScope(
+    enabled: true,
+    quality: prism.LiquidGlassQuality.standard,
+    child: prism.LiquidGlassHost(enabled: true, child: child),
+  );
 }

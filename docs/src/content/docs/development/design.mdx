@@ -5,10 +5,11 @@ sidebar:
   order: 50
 ---
 
-ResonChat uses **Material 3 Expressive** as its only visual system. Screens
-share one theme, one set of expressive primitives and plain Material widgets.
-Do not introduce a second component library, an iOS visual language or
-per-screen decorative styling.
+ResonChat uses **Material 3 Expressive** for its general screens and a
+**second, mobile-only Nagram-style visual language** for chat chrome and
+overlays. Both read the same Material `ColorScheme` and shared tokens. Screens
+share one theme and one set of expressive primitives; do not introduce a third
+component library, an iOS visual language or per-screen decorative styling.
 
 Read this page before changing the theme or shared controls. The
 [UI guide](../ui/) explains layout, localization and branding; the
@@ -23,6 +24,7 @@ Read this page before changing the theme or shared controls. The
 | Shape and spacing | `AppDimens`, `ThemeData` component themes | Use the shared shape tokens; do not pass arbitrary radii per screen |
 | Motion | `app/lib/ui_core/theme/motion.dart` | Animate only natural movement/expansion (menus, drawers, collapse/expand, dock, call minimize); content and task switches are instant. Follow Nagram on mobile and Telegram Desktop on desktop; use shared motion tokens and honor reduced motion |
 | Shared expressive widgets | `app/lib/ui_features/expressive.dart` | Reuse `ExpressiveScaffold`, `ExpressiveCard`, `ExpressiveGroup`, `ExpressiveTile`, `ExpressiveEmptyState` and related primitives |
+| Mobile Nagram glass | `app/lib/ui_core/windows/glass_surface.dart`, `app/lib/ui_features/chat/glass_panel.dart` | Use `GlassSurface`/`GlassPanel`/`GlassHost` over the isolated `prism_ui` `LiquidGlass` engine for mobile chat chrome and menus; do not hand-roll blur or hard-code colors per screen |
 | Layout | `app/lib/ui_core/layout/app_layout.dart` | Resolve desktop, tablet and phone layout before feature views render |
 
 Existing Telegram-era names such as `AppColors` and `AppTextStyles` remain for
@@ -35,10 +37,14 @@ of adding more legacy token usage.
 1. **Material first.** Prefer `Scaffold`, `AppBar`, `NavigationBar`,
    `NavigationRail`, `Dialog`, `BottomSheet`, `SnackBar` and other Material
    widgets with ResonChat theme tokens over hand-drawn chrome.
-2. **Tonal surfaces over decoration.** Build hierarchy with
-   `surface`, `surfaceContainerLowest` through `surfaceContainerHighest`,
-   `surfaceTint` and Material elevation. Do not use gradients, glow blobs,
-   blurred decorative panels or glassmorphism.
+2. **Tonal surfaces by default, glass where Nagram calls for it.** Build
+   hierarchy with `surface`, `surfaceContainerLowest` through
+   `surfaceContainerHighest`, `surfaceTint` and Material elevation. Mobile
+   chat chrome and overlays may use the shared Nagram frosted-glass language:
+   backdrop blur, a saturation lift, a translucent palette fill, a thin rim and
+   a soft shadow. Do not add gradients, glow blobs or glass decoration to
+   arbitrary screens; glass belongs to the shared mobile chrome primitives,
+   not one-off styling.
 3. **Separate structure with background, not bubbles.** Functional regions
    are continuous tonal bands: navigation rails/sidebars and split list panes
    use a deeper container role, while the content canvas uses `surface`.
@@ -60,6 +66,10 @@ of adding more legacy token usage.
 7. **One system, tested in both modes.** Every shared change must be checked
    in light and dark themes, at phone and desktop widths, and at the largest
    supported text scale.
+8. **Two visual languages, one palette.** General screens use Material 3
+   Expressive; mobile chat chrome and overlays use the shared Nagram glass
+   language. Both resolve color from the active `ColorScheme` and must work
+   together; glass is never a per-screen free-for-all.
 
 ## Color and surfaces
 
@@ -119,6 +129,41 @@ Rules:
   the same visible tint so desktop and Android feel related. When adding a new
   surface role, keep the tonal step visible in both light and dark modes.
 
+
+## Mobile Nagram visual language
+
+Mobile chat and its menus use a second visual language modeled on Nagram's
+Monet glass presentation. It shares the active Material `ColorScheme`, so
+dynamic color and fixed accents still drive the palette; it is not a second
+theme.
+
+Allowed surfaces:
+
+- Floating chat chrome: circular back/menu buttons, the title pill, the
+  pinned-message strip, the composer island, reaction pills, floating scroll
+  actions and anchored context menus.
+- Glass panels must sit over real scrolling content so the backdrop blur has
+  something to blur. Do not paint glass over a flat background and call it
+  frosted.
+- Use the shared primitives (`GlassSurface`, `GlassPanel`, `GlassHost`,
+  `AppMenuCard`, `glassStyleFor`, `glassFillColor`, `glassMenuFillColor`)
+  instead of local `BackdropFilter` or `ImageFilter.blur` stacks. `GlassHost`
+  wraps the app in the `prism_ui` LiquidGlass capture host; the shared style
+  adapter disables iOS-style refraction/bevel and keeps Nagram's blur, tint,
+  rim and soft shadow recipe. Do not import the rest of `prism_ui` into screens.
+- Keep chrome fill translucent enough for the blurred transcript to remain
+  visible; menus and reaction bars may be slightly denser for legibility. Read
+  fill and ink from `ColorScheme` roles and check contrast in light and dark
+  themes.
+- Blur is intentionally allowed on these shared mobile surfaces, but keep it
+  out of scrolling row bodies, screen backgrounds and desktop chrome to protect
+  frame rate. Keep 130% text scaling, reduced motion, semantics and 48 dp
+  targets intact.
+
+Desktop continues to follow Telegram Desktop's tonal, unblurred chrome; the
+mobile Nagram glass language does not replace the desktop shell or general
+Material screens.
+
 ## Typography
 
 Use Material 3 type roles from the active `TextTheme` (`displayLarge` through
@@ -174,18 +219,16 @@ mobile page and tab pushes use the shared-axis route transition.
     opacity over `0.3`, all `easeOutCirc`; draw a `20%` fade mask into the
     menu background and the `blur 5, offset (0, 1), 25%` box shadow around
     the animated frame. Hide fades out over `150 ms`.
-  - **Mobile (Nagram):** long-press message menus with reactions open over
-    `250 ms` with Android `OvershootInterpolator(0.5)`: the action card scales
-    `0.5→1` from its top-right corner with alpha, while the reaction pill
-    scales around `87.5%` width with a right-anchored reveal and expanding
-    bubbles. Menus without reactions follow Nagram's context popup: alpha
-    over `150 ms` with `AccelerateDecelerateInterpolator`, scale `0.95→1`
-    over `200 ms` with `OvershootInterpolator(2.0)` from bottom-right. Dismiss
-    is `220 ms` `translateY -5` plus fade with
-    `AccelerateDecelerateInterpolator`. Generic anchored menus use Nagram's
-    top-right `scaleY` + cascade over `150 ms + 16 ms` per visible row and
-    dismiss over `150 ms`. Use the exact Android cosine/decelerate/overshoot
-    curves, not Flutter's approximate Material curves.
+  - **Mobile (Nagram):** tap a message to open its action menu; long-press
+    enters multi-select. Message menus open over `150 ms`: with reactions the
+    action card scales `0.5→1` from its top-right corner with alpha and the
+    reaction pill scales in from the right; without reactions use the Nagram
+    context popup alpha/scale overshoot. Mark `220 ms` `translateY -5` plus
+    fade with `AccelerateDecelerateInterpolator`; the scrim fades over `200 ms`.
+    Generic anchored menus use Nagram's top-right `scaleY` over `150 ms` in one
+    reveal (no per-row delay) and dismiss over `150 ms`. Use the exact Android
+    cosine/decelerate/overshoot curves, not Flutter's approximate Material
+    curves.
 - **Expansion and movement:** `MotionCollapse` and `AnimatedSize` animate
   disclosure height; drawers slide from their edge; the floating navigation
   dock keeps its `Md3Motion` spring; call minimize/restore keeps its
@@ -225,9 +268,10 @@ the final state.
   (`ui_features/home/navigation_dock.dart`, pill with spring selection lens)
   is a deliberate shared component; reuse it for mobile tabs instead of
   replacing it with a plain bar.
-- Mobile chat follows Nagram's capsule/Monet presentation: tonal pill header,
+- Mobile chat follows Nagram's capsule/Monet presentation: glass pill header,
   pinned-message capsule, primary-tinted date capsule and comparable rounded
-  bubbles/composer; primary actions stay in the capsule header/overflow.
+  bubbles/composer; tap a message for its menu and long-press to enter
+  multi-select. Primary actions stay in the capsule header/overflow.
 - Desktop chat input and multi-select follow Telegram Desktop's interaction
   model: single-row composer with inline emoji toggle and keyboard shortcuts,
   right-click selection-aware message menus (including **Select up to this
@@ -285,13 +329,19 @@ the final state.
 
 These are intentionally **not** part of ResonChat's Material 3 Expressive system:
 
-- Liquid Glass, glassmorphism, background blur, refraction, frosted overlays;
+- iOS Liquid Glass refraction, lens distortion and elastic morphing;
+- glassmorphism, background blur or frosted overlays outside the shared mobile
+  Nagram chrome/menu surfaces described above; do not hand-roll glass on
+  arbitrary screens;
 - iOS superellipse/continuous corners, UIKit sheet detents and centered Apple
   form sheets;
 - iOS Dynamic Type scale instead of Material typography tokens;
 - custom glyph/icon engines replacing Material icons;
 - separate `prism_ui`-style component libraries or per-screen design systems;
-- decorative gradients, glow blobs and ambient background effects;
+  `prism_ui` is consumed only through the isolated LiquidGlass adapter in
+  `glass_surface.dart`, not as a second app-wide widget system;
+- decorative gradients, glow blobs and ambient background effects outside the
+  shared Nagram glass recipe;
 - floating bubble chrome: rounded sidebar/list-pane cards, per-row rounded
   card lists, nested cards and `FloatingActionButton` page actions;
 - hard-coded hex colors, bare radii, raw font sizes or raw motion durations in

@@ -24,9 +24,8 @@ import 'package:resonchat/ui_features/chat/glass_panel.dart';
 /// `AppColors.light()` (day) accent — the fill of the send circle.
 final _accent = AppThemeTokens.light().colorScheme.primary;
 
-/// The island's glass fill: the message panel, just short of opaque.
-final _glass = AppThemeTokens.light().colorScheme.surfaceContainerHigh
-    .withValues(alpha: 0.847);
+/// The island's shared glass fill.
+final _glass = glassFillColor(AppThemeTokens.light().colorScheme);
 
 Widget wrap(Widget child) => ProviderScope(
   child: MaterialApp(
@@ -311,7 +310,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(GlassPanel),
-        matching: find.byType(BackdropFilter),
+        matching: find.byType(GlassSurface),
       ),
       findsOneWidget,
     );

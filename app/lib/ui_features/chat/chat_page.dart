@@ -6,6 +6,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import 'package:cross_file/cross_file.dart';
@@ -1883,7 +1884,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     group: _ui.isGroup,
   );
 
-  /// Long-press on a message: the context menu, then whatever it leads to.
+  /// Tap/long-press message menu: the context menu, then whatever it leads to.
   Future<void> _showMessageMenu(
     ChatMessage message,
     String body,
@@ -2181,6 +2182,13 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   /// Telegram caps multi-select at 100 (`ChatActivity` selection).
   static const _maxSelection = 100;
+
+  /// Mobile long-press enters multi-select instead of opening the menu.
+  void _longPressMessage(ChatMessage message) {
+    if (message.eventId.isEmpty || message.retracted) return;
+    if (!_selectionMode) unawaited(HapticFeedback.mediumImpact());
+    _toggleSelected(message);
+  }
 
   /// Adds or removes [message] from the selection.
   ///
@@ -2814,10 +2822,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
             ),
           );
     Widget mobileHeader() {
-      final dark = theme.brightness == Brightness.dark;
-      final glassFill = scheme.surfaceContainerHigh.withValues(
-        alpha: dark ? 0.85 : 0.85,
-      );
+      final glassFill = glassFillColor(scheme);
+      final headerHeight = (toolbarHeight - 12).clamp(46.0, 64.0);
       final entries = <({IconData icon, String label, VoidCallback run})>[
         if (callEntry != null)
           (
@@ -2856,15 +2862,15 @@ class _ChatPageState extends ConsumerState<ChatPage>
         automaticallyImplyLeading: false,
         leadingWidth: 60,
         leading: Padding(
-          padding: const EdgeInsetsDirectional.only(start: 10),
+          padding: const EdgeInsetsDirectional.only(start: 8),
           child: Center(
             child: GlassPanel(
-              radius: 21,
+              radius: 22,
               fill: glassFill,
               child: IconButton(
                 style: IconButton.styleFrom(
-                  minimumSize: const Size(42, 42),
-                  fixedSize: const Size(42, 42),
+                  minimumSize: const Size(44, 44),
+                  fixedSize: const Size(44, 44),
                   padding: EdgeInsets.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
@@ -2875,14 +2881,14 @@ class _ChatPageState extends ConsumerState<ChatPage>
             ),
           ),
         ),
-        titleSpacing: 4,
+        titleSpacing: 2,
         title: GlassPanel(
-          radius: 23,
+          radius: 24,
           fill: glassFill,
           child: InkWell(
             onTap: () => unawaited(_openChatProfile()),
             child: SizedBox(
-              height: 46,
+              height: headerHeight,
               child: Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(8, 0, 12, 0),
                 child: Row(
@@ -2906,8 +2912,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                             title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              fontSize: 17.5,
+                            style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.w700,
                               height: 1.12,
                               color: scheme.onSurface,
@@ -2918,7 +2923,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 13.5,
                               fontWeight: FontWeight.w400,
                               height: 1.15,
                               color: scheme.onSurfaceVariant,
@@ -2942,12 +2946,12 @@ class _ChatPageState extends ConsumerState<ChatPage>
             child: Center(
               child: Builder(
                 builder: (anchorContext) => GlassPanel(
-                  radius: 21,
+                  radius: 22,
                   fill: glassFill,
                   child: IconButton(
                     style: IconButton.styleFrom(
-                      minimumSize: const Size(42, 42),
-                      fixedSize: const Size(42, 42),
+                      minimumSize: const Size(44, 44),
+                      fixedSize: const Size(44, 44),
                       padding: EdgeInsets.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
@@ -3140,6 +3144,352 @@ class _ChatPageState extends ConsumerState<ChatPage>
       );
     }
 
+    final scrollButton = !_selectionMode && !_atBottom
+        ? _scrollButton(tg, chatRow?.unreadCount ?? 0)
+        : null;
+    final topicBanner =
+        ui.isGroup && (ui.room?.subject?.trim().isNotEmpty ?? false)
+        ? ChatTopicBanner(
+            chatJid: widget.chatJid,
+            subject: ui.room!.subject!.trim(),
+          )
+        : null;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final mobileBottomInset = keyboardOpen
+        ? 0.0
+        : MediaQuery.paddingOf(context).bottom;
+
+    Widget transcriptContent(EdgeInsets listPadding) => Stack(
+      clipBehavior: Clip.none,
+      children: [
+        messages.when(
+          data: (list) {
+            final TranscriptSource source = (
+              messages: list,
+              thread: _lockThread ? _currentThreadId : null,
+              history: history ?? const [],
+              activities: activities ?? const [],
+              readAt: chatRow?.lastReadAt,
+              unreadCount: chatRow?.unreadCount ?? 0,
+              loadingOlder: _loadingOlder,
+            );
+            if (_transcript?.source != source) {
+              _transcript = Transcript(source, _visibleMessages(list));
+            }
+            final transcript = _transcript!;
+            if (transcript.rows.isEmpty) {
+              final focus = _focusMessageAnchor;
+              if (!_didInitialScroll && focus != null) {
+                _didInitialScroll = true;
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) unawaited(_missingFocus(focus));
+                });
+              }
+              return ExpressiveEmptyState(
+                icon: Icons.chat_bubble_outline,
+                title: context.l10n.noMessagesYet,
+              );
+            }
+            if (!_didInitialScroll) {
+              _ensureInitialScroll();
+            } else if (!_lockThread && _routeVisible) {
+              _scheduleReadCheck();
+            }
+            return ChatMessageList(
+              chatKey: widget.chatJid,
+              transcript: transcript,
+              quickReaction: _quickReactions.first,
+              onSwipeReply: _startReply,
+              showThreadFeature: threadsOn,
+              scroll: _scroll,
+              padding: listPadding,
+              onRetryDecrypt: () => _loadHistory(),
+              onReact: _toggleReaction,
+              onMenu: _showMessageMenu,
+              onLongSelect: _longPressMessage,
+              onSecondaryMenu: _showMessageSecondaryMenu,
+              onToggleSelected: _toggleSelected,
+              selectingMessageId: _selectingMessageId,
+              onTextSelectionChanged: (slice) {
+                _selectedSlice = slice;
+              },
+              onMentionNick: _mentionOccupant,
+              onOccupantAvatarLongPress: _openMemberActions,
+              selectionMode: _selectionMode,
+              selectedIds: _selection,
+              translations: _translations,
+              incomingTranslations: _stanzaTranslations(context),
+              outgoingOriginals: _outgoingOriginals(),
+              translatingIds: _translating,
+              unreadDividerKey: _unreadDividerKey,
+              focusMessageAnchor: _focusMessageAnchor,
+              focusMessageKey: _focusMessageKey,
+              highlightMessageAnchor: _replyHighlightAnchor,
+              onReplyTap: _jumpToReply,
+              onForwardTap: (jid, roomStanzaId) => unawaited(
+                _openForwardOrigin(jid, roomStanzaId: roomStanzaId),
+              ),
+              bubbleStyle: appearance.bubble,
+              isGroup: ui.isGroup,
+              groupReads: ui.isGroup && (_vm.isMatrix || ui.mucEncryptable),
+              room: ui.room,
+              highlightNicks: highlightNicksFor(
+                mucNick: ui.mucNick,
+                chatKey: widget.chatJid,
+              ),
+              peerName: title,
+              selfNick: ui.mucNick,
+            );
+          },
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                '$e',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (desktop && topicBanner != null)
+          Positioned(top: 6, left: 10, right: 10, child: topicBanner),
+        if (desktop && scrollButton != null)
+          Positioned(right: 16, bottom: 12, child: scrollButton),
+      ],
+    );
+
+    Widget topBanners({bool withTopic = false}) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        OutboxBanner(
+          chatKey: widget.chatJid,
+          onRetry: () => _vm.outbox.drain(
+            only: _peerJid,
+            confirm: sendConfirmation(context),
+          ),
+        ),
+        if (pinnedIds.isNotEmpty)
+          _PinnedMessageBanner(
+            count: pinnedIds.length,
+            body: pinnedPreview?.body.trim().isNotEmpty == true
+                ? pinnedPreview!.body.trim()
+                : pinnedPreview?.mediaName.isNotEmpty == true
+                ? pinnedPreview!.mediaName
+                : null,
+            onTap: () => unawaited(_showPinned()),
+            glass: !desktop,
+          ),
+        if (_vm.isMatrix && ui.isGroup) CallButton.groupBanner(_chatRef),
+        // Rooms are not roster contacts — no subscription banner.
+        if (_vm.xmpp != null && !ui.isGroup)
+          ChatSubscriptionBanner(chatJid: widget.chatJid),
+        if (!ui.isGroup)
+          ChatPinnedStatusBanner(
+            chatJid: widget.chatJid,
+            onTap: () => unawaited(_openChatProfile()),
+          ),
+        if (ui.advice != null)
+          TrackAdviceBanner(
+            advice: ui.advice!,
+            onSwitch: _vm.xmpp!.adoptAdvice,
+            onDismiss: _vm.xmpp!.dismissAdvice,
+          ),
+        if (withTopic && topicBanner != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+            child: topicBanner,
+          ),
+      ],
+    );
+
+    Widget bottomChrome() => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Editing replaces the input bar rather than sitting above it: two
+        // text fields in one chat is ambiguous about which one a keystroke
+        // goes to.
+        MotionCollapse(
+          visible: ui.mucPmNick != null,
+          child: Material(
+            color: scheme.secondaryContainer,
+            child: ListTile(
+              dense: true,
+              leading: Icon(
+                Icons.lock_outline,
+                color: scheme.onSecondaryContainer,
+                size: 20,
+              ),
+              title: Text(
+                l10n.privateMessageTo(ui.mucPmNick ?? ''),
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: scheme.onSecondaryContainer,
+                ),
+              ),
+              trailing: IconButton(
+                icon: const Icon(Icons.close, size: 18),
+                tooltip: l10n.cancel,
+                onPressed: () => _vm.setMucPmNick(null),
+              ),
+            ),
+          ),
+        ),
+        // Always visible when the feature is on so users can start a thread
+        // (tap) without hunting for a menu.
+        MotionCollapse(
+          visible: threadsOn && (!_vm.isMatrix || _lockThread),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+            child: Row(
+              children: [
+                GestureDetector(
+                  onTap: () {
+                    if (_lockThread) {
+                      _unlockThread();
+                    } else {
+                      _newThread();
+                    }
+                  },
+                  onLongPress: _clearThread,
+                  child: _currentThreadId.isEmpty
+                      ? Icon(
+                          Icons.add_box_outlined,
+                          size: 22,
+                          color: scheme.primary,
+                        )
+                      : ThreadIdenticon(
+                          threadId: _currentThreadId,
+                          size: 22,
+                          locked: _lockThread,
+                        ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _lockThread
+                        ? l10n.onlyThisThread
+                        : (_currentThreadId.isEmpty
+                              ? l10n.tapToStartThread
+                              : l10n.longPressClearThread),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const VoiceMiniPlayer(),
+        MotionCollapse(
+          visible: _replyingTo != null && _editingId == null,
+          child: ReplyPreview(
+            author: _replyingTo?.author ?? '',
+            body: _replyingTo?.body ?? '',
+            onCancel: () => setState(() => _replyingTo = null),
+            onTap: () => _jumpToReply(_replyingTo!.id),
+          ),
+        ),
+        MotionCollapse(
+          visible: _notice != null,
+          child: _ChatNoticeBanner(
+            message: _notice?.message ?? '',
+            onDetails: _notice?.onDetails,
+            onDismiss: _clearNotice,
+          ),
+        ),
+        // Selection actions live in the AppBar (Telegram action mode).
+        // The composer stays hidden so keystrokes cannot go to a draft
+        // while the user is picking messages.
+        AnimatedSize(
+          duration: motionDuration(context, kMotionBase),
+          curve: kMotionBaseCurve,
+          alignment: Alignment.bottomCenter,
+          child: _selectionMode
+              ? const SizedBox.shrink(key: ValueKey('selection-composer'))
+              : ui.needsRoomJoin
+              ? Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: ui.joiningRoom ? null : _joinRoom,
+                      child: Text(ui.joiningRoom ? l10n.joining : l10n.join),
+                    ),
+                  ),
+                )
+              : _editingId != null
+              ? EditComposer(
+                  key: const ValueKey('edit-composer'),
+                  desktop: desktop,
+                  initialText: _editingBody,
+                  onSubmit: _submitCorrection,
+                  onCancel: () => setState(() {
+                    _editingId = null;
+                    _editingBody = '';
+                  }),
+                )
+              : ChatInputBar(
+                  key: const ValueKey('message-composer'),
+                  desktop: desktop,
+                  availableHeight:
+                      visibleHeight - (_stickersOpen ? stickerHeight : 0),
+                  controller: _input,
+                  focusNode: _focus,
+                  onChanged: _vm.onInputChanged,
+                  onSend: _send,
+                  onSchedule:
+                      _replyingTo == null &&
+                          ui.mucPmNick == null &&
+                          !(_threadsEnabled && _currentThreadId.isNotEmpty)
+                      ? _schedule
+                      : null,
+                  onAttach: (anchor) => unawaited(_showAttachMenu(anchor)),
+                  onVoice: _sendVoice,
+                  onPaste: () => _paste(textFallback: true),
+                  onStickers: _toggleStickers,
+                  stickersOpen: _stickersOpen,
+                  attachEnabled: attachEnabled,
+                  onEditLast: _editLastMessage,
+                  onReplyCycle: _cycleReply,
+                  onEscape: _onComposerEscape,
+                ),
+        ),
+        MotionCollapse(
+          visible:
+              _stickersOpen &&
+              !ui.needsRoomJoin &&
+              !_selectionMode &&
+              _editingId == null,
+          child: SizedBox(
+            height: stickerHeight,
+            child: StickerPanel(
+              key: ValueKey(_vm.stickerLibrary),
+              library: _vm.stickerLibrary,
+              packs: _stickerPacks,
+              onInsert: _insertText,
+              asImage: _nextAsImage ?? ref.watch(stickersAsImagesProvider),
+              onModeChanged: (value) => setState(() => _nextAsImage = value),
+              onSend: _sendSticker,
+              onAdd: _addStickerFromFile,
+              onLoadPackItem: _vm.stickerPackItemBytes,
+              onSavePackItem: (bytes) =>
+                  unawaited(_saveStickerBytes(bytes, stickerMimeType(bytes))),
+              onImportPack: _vm.isMatrix
+                  ? null
+                  : () => unawaited(_importStickerPack()),
+              onPublishAlbum: _vm.isMatrix ? null : _publishStickerAlbum,
+              onRemovePack: (record) => unawaited(_removeStickerPack(record)),
+              onSharePack: (record) => unawaited(_shareStickerPack(record)),
+            ),
+          ),
+        ),
+      ],
+    );
+
     // Telegram ChatAction mode: back clears selection. Monocles: back also
     // leaves "only this thread" before leaving the chat.
     Widget conversation(Widget? membersToggle) => PopScope(
@@ -3183,393 +3533,32 @@ class _ChatPageState extends ConsumerState<ChatPage>
                     child: const SizedBox.expand(),
                   ),
                   Positioned.fill(
-                    top: !desktop
-                        ? toolbarHeight + MediaQuery.paddingOf(context).top
-                        : 0,
-                    child: Column(
-                      children: [
-                        OutboxBanner(
-                          chatKey: widget.chatJid,
-                          onRetry: () => _vm.outbox.drain(
-                            only: _peerJid,
-                            confirm: sendConfirmation(context),
-                          ),
-                        ),
-                        if (pinnedIds.isNotEmpty)
-                          _PinnedMessageBanner(
-                            count: pinnedIds.length,
-                            body: pinnedPreview?.body.trim().isNotEmpty == true
-                                ? pinnedPreview!.body.trim()
-                                : pinnedPreview?.mediaName.isNotEmpty == true
-                                ? pinnedPreview!.mediaName
-                                : null,
-                            onTap: () => unawaited(_showPinned()),
-                          ),
-                        if (_vm.isMatrix && ui.isGroup)
-                          CallButton.groupBanner(_chatRef),
-                        // Rooms are not roster contacts — no subscription banner.
-                        if (_vm.xmpp != null && !ui.isGroup)
-                          ChatSubscriptionBanner(chatJid: widget.chatJid),
-                        if (!ui.isGroup)
-                          ChatPinnedStatusBanner(
-                            chatJid: widget.chatJid,
-                            onTap: () => unawaited(_openChatProfile()),
-                          ),
-                        if (ui.advice != null)
-                          TrackAdviceBanner(
-                            advice: ui.advice!,
-                            onSwitch: _vm.xmpp!.adoptAdvice,
-                            onDismiss: _vm.xmpp!.dismissAdvice,
-                          ),
-                        Expanded(
-                          child: Stack(
-                            clipBehavior: Clip.none,
+                    child: desktop
+                        ? Column(
                             children: [
-                              messages.when(
-                                data: (list) {
-                                  final TranscriptSource source = (
-                                    messages: list,
-                                    thread: _lockThread
-                                        ? _currentThreadId
-                                        : null,
-                                    history: history ?? const [],
-                                    activities: activities ?? const [],
-                                    readAt: chatRow?.lastReadAt,
-                                    unreadCount: chatRow?.unreadCount ?? 0,
-                                    loadingOlder: _loadingOlder,
-                                  );
-                                  if (_transcript?.source != source) {
-                                    _transcript = Transcript(
-                                      source,
-                                      _visibleMessages(list),
-                                    );
-                                  }
-                                  final transcript = _transcript!;
-                                  if (transcript.rows.isEmpty) {
-                                    final focus = _focusMessageAnchor;
-                                    if (!_didInitialScroll && focus != null) {
-                                      _didInitialScroll = true;
-                                      WidgetsBinding.instance
-                                          .addPostFrameCallback((_) {
-                                            if (mounted) {
-                                              unawaited(_missingFocus(focus));
-                                            }
-                                          });
-                                    }
-                                    return ExpressiveEmptyState(
-                                      icon: Icons.chat_bubble_outline,
-                                      title: context.l10n.noMessagesYet,
-                                    );
-                                  }
-                                  if (!_didInitialScroll) {
-                                    _ensureInitialScroll();
-                                  } else if (!_lockThread && _routeVisible) {
-                                    _scheduleReadCheck();
-                                  }
-                                  return ChatMessageList(
-                                    chatKey: widget.chatJid,
-                                    transcript: transcript,
-                                    quickReaction: _quickReactions.first,
-                                    onSwipeReply: _startReply,
-                                    showThreadFeature: threadsOn,
-                                    scroll: _scroll,
-                                    onRetryDecrypt: () => _loadHistory(),
-                                    onReact: _toggleReaction,
-                                    onMenu: _showMessageMenu,
-                                    onSecondaryMenu: _showMessageSecondaryMenu,
-                                    onToggleSelected: _toggleSelected,
-                                    selectingMessageId: _selectingMessageId,
-                                    onTextSelectionChanged: (slice) {
-                                      _selectedSlice = slice;
-                                    },
-                                    onMentionNick: _mentionOccupant,
-                                    onOccupantAvatarLongPress:
-                                        _openMemberActions,
-                                    selectionMode: _selectionMode,
-                                    selectedIds: _selection,
-                                    translations: _translations,
-                                    incomingTranslations: _stanzaTranslations(
-                                      context,
-                                    ),
-                                    outgoingOriginals: _outgoingOriginals(),
-                                    translatingIds: _translating,
-                                    unreadDividerKey: _unreadDividerKey,
-                                    focusMessageAnchor: _focusMessageAnchor,
-                                    focusMessageKey: _focusMessageKey,
-                                    highlightMessageAnchor:
-                                        _replyHighlightAnchor,
-                                    onReplyTap: _jumpToReply,
-                                    onForwardTap: (jid, roomStanzaId) =>
-                                        unawaited(
-                                          _openForwardOrigin(
-                                            jid,
-                                            roomStanzaId: roomStanzaId,
-                                          ),
-                                        ),
-                                    bubbleStyle: appearance.bubble,
-                                    isGroup: ui.isGroup,
-                                    groupReads:
-                                        ui.isGroup &&
-                                        (_vm.isMatrix || ui.mucEncryptable),
-                                    room: ui.room,
-                                    highlightNicks: highlightNicksFor(
-                                      mucNick: ui.mucNick,
-                                      chatKey: widget.chatJid,
-                                    ),
-                                    peerName: title,
-                                    selfNick: ui.mucNick,
-                                  );
-                                },
-                                loading: () => const Center(
-                                  child: CircularProgressIndicator(),
-                                ),
-                                error: (e, _) => Center(
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(24),
-                                    child: Text(
-                                      '$e',
-                                      textAlign: TextAlign.center,
-                                      style: theme.textTheme.bodyLarge
-                                          ?.copyWith(
-                                            color: scheme.onSurfaceVariant,
-                                          ),
-                                    ),
-                                  ),
+                              topBanners(),
+                              Expanded(
+                                child: transcriptContent(
+                                  const EdgeInsets.symmetric(vertical: 8),
                                 ),
                               ),
-                              if (ui.isGroup &&
-                                  (ui.room?.subject?.trim().isNotEmpty ??
-                                      false))
-                                Positioned(
-                                  top: 6,
-                                  left: 10,
-                                  right: 10,
-                                  child: ChatTopicBanner(
-                                    chatJid: widget.chatJid,
-                                    subject: ui.room!.subject!.trim(),
-                                  ),
-                                ),
-                              // Inside the transcript, not the Scaffold's
-                              // floatingActionButton: the composer is part of
-                              // the body, so a scratch-level FAB lands on the
-                              // input island and covers the send slot. Anchored
-                              // here it always sits above whatever the composer
-                              // is currently showing.
-                              Positioned(
-                                right: 16,
-                                bottom: 12,
-                                child: !_selectionMode && !_atBottom
-                                    ? _scrollButton(
-                                        tg,
-                                        chatRow?.unreadCount ?? 0,
-                                      )
-                                    : const SizedBox.shrink(),
-                              ),
+                              bottomChrome(),
                             ],
-                          ),
-                        ),
-                        // Editing replaces the input bar rather than sitting above it: two
-                        // text fields in one chat is ambiguous about which one a keystroke
-                        // goes to.
-                        MotionCollapse(
-                          visible: ui.mucPmNick != null,
-                          child: Material(
-                            color: scheme.secondaryContainer,
-                            child: ListTile(
-                              dense: true,
-                              leading: Icon(
-                                Icons.lock_outline,
-                                color: scheme.onSecondaryContainer,
-                                size: 20,
+                          )
+                        : _MobileChatChromeLayout(
+                            topInset:
+                                toolbarHeight +
+                                MediaQuery.paddingOf(context).top,
+                            top: topBanners(withTopic: true),
+                            bottom: Padding(
+                              padding: EdgeInsets.only(
+                                bottom: mobileBottomInset,
                               ),
-                              title: Text(
-                                l10n.privateMessageTo(ui.mucPmNick ?? ''),
-                                style: theme.textTheme.labelLarge?.copyWith(
-                                  color: scheme.onSecondaryContainer,
-                                ),
-                              ),
-                              trailing: IconButton(
-                                icon: const Icon(Icons.close, size: 18),
-                                tooltip: l10n.cancel,
-                                onPressed: () => _vm.setMucPmNick(null),
-                              ),
+                              child: bottomChrome(),
                             ),
+                            scrollButton: scrollButton,
+                            transcriptBuilder: transcriptContent,
                           ),
-                        ),
-                        // Always visible when the feature is on so users can
-                        // start a thread (tap) without hunting for a menu.
-                        MotionCollapse(
-                          visible: threadsOn && (!_vm.isMatrix || _lockThread),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-                            child: Row(
-                              children: [
-                                GestureDetector(
-                                  onTap: () {
-                                    if (_lockThread) {
-                                      _unlockThread();
-                                    } else {
-                                      _newThread();
-                                    }
-                                  },
-                                  onLongPress: _clearThread,
-                                  child: _currentThreadId.isEmpty
-                                      ? Icon(
-                                          Icons.add_box_outlined,
-                                          size: 22,
-                                          color: scheme.primary,
-                                        )
-                                      : ThreadIdenticon(
-                                          threadId: _currentThreadId,
-                                          size: 22,
-                                          locked: _lockThread,
-                                        ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    _lockThread
-                                        ? l10n.onlyThisThread
-                                        : (_currentThreadId.isEmpty
-                                              ? l10n.tapToStartThread
-                                              : l10n.longPressClearThread),
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: scheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const VoiceMiniPlayer(),
-                        MotionCollapse(
-                          visible: _replyingTo != null && _editingId == null,
-                          child: ReplyPreview(
-                            author: _replyingTo?.author ?? '',
-                            body: _replyingTo?.body ?? '',
-                            onCancel: () => setState(() => _replyingTo = null),
-                            onTap: () => _jumpToReply(_replyingTo!.id),
-                          ),
-                        ),
-                        MotionCollapse(
-                          visible: _notice != null,
-                          child: _ChatNoticeBanner(
-                            message: _notice?.message ?? '',
-                            onDetails: _notice?.onDetails,
-                            onDismiss: _clearNotice,
-                          ),
-                        ),
-                        // Selection actions live in the AppBar (Telegram action mode).
-                        // The composer stays hidden so keystrokes cannot go to a draft
-                        // while the user is picking messages.
-                        AnimatedSize(
-                          duration: motionDuration(context, kMotionBase),
-                          curve: kMotionBaseCurve,
-                          alignment: Alignment.bottomCenter,
-                          child: _selectionMode
-                              ? const SizedBox.shrink(
-                                  key: ValueKey('selection-composer'),
-                                )
-                              : ui.needsRoomJoin
-                              ? Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: SizedBox(
-                                    width: double.infinity,
-                                    child: FilledButton(
-                                      onPressed: ui.joiningRoom
-                                          ? null
-                                          : _joinRoom,
-                                      child: Text(
-                                        ui.joiningRoom
-                                            ? l10n.joining
-                                            : l10n.join,
-                                      ),
-                                    ),
-                                  ),
-                                )
-                              : _editingId != null
-                              ? EditComposer(
-                                  key: const ValueKey('edit-composer'),
-                                  desktop: desktop,
-                                  initialText: _editingBody,
-                                  onSubmit: _submitCorrection,
-                                  onCancel: () => setState(() {
-                                    _editingId = null;
-                                    _editingBody = '';
-                                  }),
-                                )
-                              : ChatInputBar(
-                                  key: const ValueKey('message-composer'),
-                                  desktop: desktop,
-                                  availableHeight:
-                                      visibleHeight -
-                                      (_stickersOpen ? stickerHeight : 0),
-                                  controller: _input,
-                                  focusNode: _focus,
-                                  onChanged: _vm.onInputChanged,
-                                  onSend: _send,
-                                  onSchedule:
-                                      _replyingTo == null &&
-                                          ui.mucPmNick == null &&
-                                          !(_threadsEnabled &&
-                                              _currentThreadId.isNotEmpty)
-                                      ? _schedule
-                                      : null,
-                                  onAttach: (anchor) =>
-                                      unawaited(_showAttachMenu(anchor)),
-                                  onVoice: _sendVoice,
-                                  onPaste: () => _paste(textFallback: true),
-                                  onStickers: _toggleStickers,
-                                  stickersOpen: _stickersOpen,
-                                  attachEnabled: attachEnabled,
-                                  onEditLast: _editLastMessage,
-                                  onReplyCycle: _cycleReply,
-                                  onEscape: _onComposerEscape,
-                                ),
-                        ),
-                        MotionCollapse(
-                          visible:
-                              _stickersOpen &&
-                              !ui.needsRoomJoin &&
-                              !_selectionMode &&
-                              _editingId == null,
-                          child: SizedBox(
-                            height: stickerHeight,
-                            child: StickerPanel(
-                              key: ValueKey(_vm.stickerLibrary),
-                              library: _vm.stickerLibrary,
-                              packs: _stickerPacks,
-                              onInsert: _insertText,
-                              asImage:
-                                  _nextAsImage ??
-                                  ref.watch(stickersAsImagesProvider),
-                              onModeChanged: (value) =>
-                                  setState(() => _nextAsImage = value),
-                              onSend: _sendSticker,
-                              onAdd: _addStickerFromFile,
-                              onLoadPackItem: _vm.stickerPackItemBytes,
-                              onSavePackItem: (bytes) => unawaited(
-                                _saveStickerBytes(
-                                  bytes,
-                                  stickerMimeType(bytes),
-                                ),
-                              ),
-                              onImportPack: _vm.isMatrix
-                                  ? null
-                                  : () => unawaited(_importStickerPack()),
-                              onPublishAlbum: _vm.isMatrix
-                                  ? null
-                                  : _publishStickerAlbum,
-                              onRemovePack: (record) =>
-                                  unawaited(_removeStickerPack(record)),
-                              onSharePack: (record) =>
-                                  unawaited(_shareStickerPack(record)),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
                   ),
                   if (_draggingFile)
                     Positioned.fill(
@@ -3678,17 +3667,19 @@ class _ChatPageState extends ConsumerState<ChatPage>
   }
 }
 
-/// Nagram/Telegram pinned-message strip: a tonal capsule with an accent bar.
+/// Nagram-style pinned-message capsule: glass strip with an accent bar.
 class _PinnedMessageBanner extends StatelessWidget {
   const _PinnedMessageBanner({
     required this.count,
     required this.body,
     required this.onTap,
+    this.glass = true,
   });
 
   final int count;
   final String? body;
   final VoidCallback onTap;
+  final bool glass;
 
   @override
   Widget build(BuildContext context) {
@@ -3698,66 +3689,171 @@ class _PinnedMessageBanner extends StatelessWidget {
     final preview = (body ?? '').trim().isNotEmpty
         ? body!.trim()
         : l10n.pinnedMessageUnavailable;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
-      child: Material(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(AppDimens.cardRadius),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-            child: Row(
+    final content = Padding(
+      padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 32,
+            decoration: BoxDecoration(
+              color: scheme.primary,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 3,
-                  height: 30,
-                  decoration: BoxDecoration(
+                Text(
+                  count > 1
+                      ? '${l10n.pinnedMessages} · $count'
+                      : l10n.pinnedMessages,
+                  style: theme.textTheme.labelSmall?.copyWith(
                     color: scheme.primary,
-                    borderRadius: BorderRadius.circular(2),
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        count > 1
-                            ? '${l10n.pinnedMessages} · $count'
-                            : l10n.pinnedMessages,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: scheme.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 1),
-                      Text(
-                        preview,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: scheme.onSurface,
-                          height: 1.25,
-                        ),
-                      ),
-                    ],
+                const SizedBox(height: 1),
+                Text(
+                  preview,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: scheme.onSurface,
+                    height: 1.25,
                   ),
-                ),
-                const SizedBox(width: 8),
-                Icon(
-                  Icons.push_pin_outlined,
-                  size: 20,
-                  color: scheme.onSurfaceVariant,
                 ),
               ],
             ),
           ),
-        ),
+          const SizedBox(width: 8),
+          Icon(
+            Icons.push_pin_outlined,
+            size: 20,
+            color: scheme.onSurfaceVariant,
+          ),
+        ],
       ),
     );
+    final card = glass
+        ? GlassPanel(
+            radius: 22,
+            fill: glassFillColor(scheme),
+            child: InkWell(onTap: onTap, child: content),
+          )
+        : Material(
+            color: scheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(22),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(onTap: onTap, child: content),
+          );
+    return Padding(padding: const EdgeInsets.fromLTRB(8, 4, 8, 4), child: card);
+  }
+}
+
+/// Mobile chat chrome overlays the transcript: the header, pinned strip and
+/// composer stay fixed while messages scroll underneath them.
+class _MobileChatChromeLayout extends StatefulWidget {
+  const _MobileChatChromeLayout({
+    required this.topInset,
+    required this.top,
+    required this.bottom,
+    required this.transcriptBuilder,
+    this.scrollButton,
+  });
+
+  final double topInset;
+  final Widget top;
+  final Widget bottom;
+  final Widget Function(EdgeInsets padding) transcriptBuilder;
+  final Widget? scrollButton;
+
+  @override
+  State<_MobileChatChromeLayout> createState() =>
+      _MobileChatChromeLayoutState();
+}
+
+class _MobileChatChromeLayoutState extends State<_MobileChatChromeLayout> {
+  double _topHeight = 0;
+  double _bottomHeight = 0;
+
+  void _onTopSize(Size size) {
+    if (!mounted || (size.height - _topHeight).abs() < 0.5) return;
+    setState(() => _topHeight = size.height);
+  }
+
+  void _onBottomSize(Size size) {
+    if (!mounted || (size.height - _bottomHeight).abs() < 0.5) return;
+    setState(() => _bottomHeight = size.height);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        widget.transcriptBuilder(
+          EdgeInsets.fromLTRB(
+            0,
+            widget.topInset + _topHeight + 8,
+            0,
+            _bottomHeight + 8,
+          ),
+        ),
+        Positioned(
+          top: widget.topInset,
+          left: 0,
+          right: 0,
+          child: _MeasureSize(onChange: _onTopSize, child: widget.top),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: _MeasureSize(onChange: _onBottomSize, child: widget.bottom),
+        ),
+        if (widget.scrollButton != null)
+          Positioned(
+            right: 16,
+            bottom: _bottomHeight + 12,
+            child: widget.scrollButton!,
+          ),
+      ],
+    );
+  }
+}
+
+class _MeasureSize extends SingleChildRenderObjectWidget {
+  const _MeasureSize({required this.onChange, super.child});
+
+  final ValueChanged<Size> onChange;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderMeasureSize(onChange);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderMeasureSize render) {
+    render.onChange = onChange;
+  }
+}
+
+class _RenderMeasureSize extends RenderProxyBox {
+  _RenderMeasureSize(this.onChange);
+
+  ValueChanged<Size> onChange;
+  Size? _last;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final next = size;
+    if (next == _last) return;
+    _last = next;
+    WidgetsBinding.instance.addPostFrameCallback((_) => onChange(next));
   }
 }
 
