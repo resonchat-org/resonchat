@@ -13,6 +13,8 @@
 
 ResonChat 是用 Flutter 开发的多账号聊天客户端。你可以同时登录 **XMPP 和 Matrix**，在同一个聊天列表里处理私聊和群聊。每条消息都通过所属账号发送，两种网络之间没有自动转发。
 
+![ResonChat 桌面端和移动端的聊天列表与对话界面](app/assets/screenshots/overview.png)
+
 **开发者预览版**可能引入不兼容的本地数据变更。[monocles](https://codeberg.org/monocles/monocles_chat) 设计的实验性 XMPP 扩展 PQ-OMEMO2 尚未经过独立审计，请勿用于高度敏感的通信。
 
 > [!CAUTION]

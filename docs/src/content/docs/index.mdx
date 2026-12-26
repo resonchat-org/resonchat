@@ -4,10 +4,14 @@ description: Use XMPP and Matrix accounts together in ResonChat. Compare messagi
 ---
 
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import overview from '../../../../app/assets/screenshots/overview.png';
 import Diagram from '../../components/Diagram.astro';
 
 ResonChat brings your XMPP and Matrix conversations together in one inbox.
 You can read a Matrix room, answer an XMPP contact and switch back without signing out.
+
+<Image src={overview} alt="ResonChat showing the inbox and an open conversation on desktop and mobile" loading="eager" />
 
 <CardGrid>
   <LinkCard title="Quickstart" href="./getting-started/quickstart/" description="Install ResonChat, connect an account and send your first message." />

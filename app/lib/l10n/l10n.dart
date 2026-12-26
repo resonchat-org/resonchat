@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:flutter/widgets.dart';
+
 import 'package:intl/intl.dart';
 
 import 'package:resonchat/l10n/generated/app_localizations.dart';

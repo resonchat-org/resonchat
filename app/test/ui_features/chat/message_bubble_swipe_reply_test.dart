@@ -16,6 +16,34 @@ Widget wrap(Widget child) => MaterialApp(
 );
 
 void main() {
+  testWidgets('desktop touch drags do not reply or move the message', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      wrap(
+        MessageBubble(
+          text: 'desktop',
+          time: DateTime(2026),
+          side: BubbleSide.incoming,
+          onSwipeReply: () => fail('desktop must not swipe to reply'),
+        ),
+      ),
+    );
+    final text = find.text('desktop');
+    final start = tester.getCenter(text);
+    final gesture = await tester.startGesture(start);
+    await gesture.moveBy(const Offset(30, 0));
+    await gesture.moveBy(const Offset(100, 0));
+    await tester.pump();
+    expect(tester.getCenter(text), start);
+    expect(find.byIcon(Icons.reply_rounded), findsNothing);
+    await gesture.up();
+    await tester.pumpAndSettle();
+  }, variant: TargetPlatformVariant.desktop());
+
   testWidgets(
     'swiping right past the threshold replies, a short drag does not',
     (tester) async {

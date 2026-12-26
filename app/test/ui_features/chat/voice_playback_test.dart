@@ -279,6 +279,51 @@ void main() {
     controller.dispose();
   });
 
+  testWidgets(
+    'a narrow voice bubble measures and seeks at its rendered width',
+    (tester) async {
+      final backend = FakeVoiceBackend();
+      final controller = VoicePlaybackController(backend: backend);
+      await tester.pumpWidget(
+        wrap(
+          SizedBox(
+            width: 200,
+            child: IntrinsicHeight(
+              child: IntrinsicWidth(
+                child: VoiceMessageTile(
+                  message: voiceMessage(),
+                  chatKey: 'chat',
+                  sourceLoader: () async =>
+                      VoiceSource.bytes(Uint8List.fromList([1])),
+                ),
+              ),
+            ),
+          ),
+          controller,
+        ),
+      );
+      await tester.tap(find.byIcon(Icons.play_arrow_rounded));
+      await tester.pumpAndSettle();
+      backend.emitDuration(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      final waveform = find.descendant(
+        of: find.byType(VoiceMessageTile),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is GestureDetector &&
+              widget.onHorizontalDragUpdate != null,
+        ),
+      );
+      final bounds = tester.getRect(waveform);
+      await tester.tapAt(bounds.center);
+      await tester.pump();
+      expect(controller.state.position, const Duration(seconds: 5));
+      await tester.dragFrom(bounds.center, Offset(bounds.width / 2, 0));
+      await tester.pumpAndSettle();
+      expect(controller.state.position, const Duration(seconds: 10));
+    },
+  );
+
   testWidgets('voice tile plays, cycles speed and mini player closes', (
     tester,
   ) async {

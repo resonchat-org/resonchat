@@ -49,7 +49,7 @@ class ChatsFilterBar extends StatelessWidget {
             onTap: () => onScopeChanged(value),
             child: Container(
               alignment: Alignment.center,
-              constraints: const BoxConstraints(minHeight: 36),
+              constraints: const BoxConstraints(minHeight: 36, minWidth: 64),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               child: AnimatedDefaultTextStyle(
                 duration: duration,
@@ -61,7 +61,13 @@ class ChatsFilterBar extends StatelessWidget {
                           : colors.onSurfaceVariant,
                       fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                     ),
-                child: Text(label, textAlign: TextAlign.center),
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
           ),

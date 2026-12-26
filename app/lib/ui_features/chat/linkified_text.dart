@@ -21,6 +21,7 @@ import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/code_snippet.dart';
 import 'package:resonchat/ui_features/chat/emoji_body.dart';
 import 'package:resonchat/ui_features/chat/message_styling.dart';
+import 'package:resonchat/ui_features/chat/message_text_selection.dart';
 import 'package:resonchat/ui_features/chat/xmpp/uri_actions.dart';
 
 /// Message body with Gajim-unified styling.
@@ -29,6 +30,7 @@ class LinkifiedText extends StatefulWidget {
     super.key,
     required this.text,
     required this.style,
+    this.selectable = false,
     this.highlightNicks = const [],
     this.mentionStyle,
     this.linkStyle,
@@ -36,6 +38,7 @@ class LinkifiedText extends StatefulWidget {
   });
 
   final String text;
+  final bool selectable;
   final TextStyle style;
   final Iterable<String> highlightNicks;
   final TextStyle? mentionStyle;
@@ -106,12 +109,16 @@ class _LinkifiedTextState extends State<LinkifiedText> {
         recognizerFor: _recognizerFor,
       );
     }
-    if (_children!.length == 1) return _children!.first;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: _children!,
-    );
+    final content = _children!.length == 1
+        ? _children!.first
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: _children!,
+          );
+    return widget.selectable
+        ? MessageTextSelection(key: ValueKey(widget.text), child: content)
+        : content;
   }
 }
 

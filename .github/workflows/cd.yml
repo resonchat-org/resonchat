@@ -1,4 +1,4 @@
-# Build release APKs (arm + x86) + Linux AppImage/deb/rpm + Windows setup and portable EXE
+# Build release APKs (arm + x86) + Linux Flatpak/AppImage/deb/rpm + Windows setup and portable EXE
 # + unsigned macOS DMGs (arm64 and x86_64) + Web (WASM) tar.gz, and attach them to the GitHub Release.
 # iOS is not built: an unsigned device .app cannot be installed or launched.
 #
@@ -30,31 +30,31 @@ on:
   workflow_call:
     inputs:
       tag:
-        description: Existing tag or nightly tag that should receive the artifacts
+        description: Existing or new tag that should receive the artifacts
         required: true
         type: string
-      nightly:
-        description: Build and publish a nightly pre-release instead of stable assets
+      prerelease:
+        description: Create a new pre-release with the supplied metadata
         required: false
         default: false
         type: boolean
       version:
-        description: Nightly application version (for example 0.0.7-nightly.20261225)
+        description: Application version override
         required: false
         default: ''
         type: string
       build_number:
-        description: Nightly numeric build number used by platform metadata
+        description: Optional numeric build number used by platform metadata
         required: false
         default: ''
         type: string
       release_name:
-        description: Title for a newly created nightly pre-release
+        description: Title for a newly created pre-release
         required: false
         default: ''
         type: string
       release_notes:
-        description: Body for a newly created nightly pre-release
+        description: Body for a newly created pre-release
         required: false
         default: ''
         type: string
@@ -72,15 +72,42 @@ env:
   RESONCHAT_BUILD_NUMBER: ${{ inputs.build_number || '' }}
 
 jobs:
+  release-info:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      prerelease: ${{ steps.release.outputs.prerelease }}
+    steps:
+      - name: Resolve release type
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CREATE_PRERELEASE: ${{ inputs.prerelease || false }}
+          EVENT_PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          if [[ "$CREATE_PRERELEASE" == true ]]; then
+            prerelease=true
+          elif [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            prerelease="$EVENT_PRERELEASE"
+          else
+            # A manual rebuild targets an existing release.
+            prerelease=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)
+          fi
+          [[ "$prerelease" == true || "$prerelease" == false ]] || exit 1
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
   build-apk:
+    needs: release-info
     name: Build APK (${{ matrix.name }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        # Nightly test builds publish only the arm64 APK; stable releases keep
-        # both arm64 and x86_64 so emulators still have a package.
-        include: ${{ fromJSON(inputs.nightly && '[{"name":"arm64","abi":"arm"}]' || '[{"name":"arm64","abi":"arm"},{"name":"x86_64","abi":"x86"}]') }}
+        include: >-
+          ${{ fromJSON(needs.release-info.outputs.prerelease == 'true'
+              && '[{"name":"arm64","abi":"arm"}]'
+              || '[{"name":"arm64","abi":"arm"},{"name":"x86_64","abi":"x86"}]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -116,10 +143,10 @@ jobs:
           suffix: ${{ matrix.name }}.apk
 
   build-linux:
+    needs: release-info
     name: Build Linux
     runs-on: ubuntu-latest
     # Keep the release ABI independent of the hosted runner's glibc.
-    # Nightly Linux builds ship AppImage + Flatpak only; stable CD also packages deb/rpm.
     container: ubuntu:22.04
     defaults:
       run:
@@ -165,7 +192,7 @@ jobs:
           mv app/build/resonchat-*-x86_64.AppImage "dist/resonchat-${TAG}-x86_64.AppImage"
 
       - name: Package and check Deb
-        if: ${{ !inputs.nightly && !cancelled() && steps.bundle.outcome == 'success' }}
+        if: ${{ needs.release-info.outputs.prerelease == 'false' && !cancelled() && steps.bundle.outcome == 'success' }}
         run: |
           ./scripts/build_deb_rpm.sh --skip-build --deb-only
           apt-get --simulate --no-install-recommends install ./app/build/resonchat_*.deb
@@ -177,7 +204,7 @@ jobs:
           mv app/build/resonchat_*.deb "dist/resonchat-${TAG}-x86_64.deb"
 
       - name: Package and check RPM
-        if: ${{ !inputs.nightly && !cancelled() && steps.bundle.outcome == 'success' }}
+        if: ${{ needs.release-info.outputs.prerelease == 'false' && !cancelled() && steps.bundle.outcome == 'success' }}
         run: |
           ./scripts/build_deb_rpm.sh --skip-build --rpm-only
           source scripts/linux_pkg_deps.sh
@@ -201,27 +228,29 @@ jobs:
           overwrite: true
 
   build-windows:
-    name: Build Windows installer and portable EXE
+    needs: release-info
+    name: Build Windows packages
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: Install Inno Setup and NSIS
+      - name: Install Windows packaging tools
         shell: pwsh
-        run: choco install innosetup nsis protoc --no-progress -y
+        run: choco install ${{ needs.release-info.outputs.prerelease == 'false' && 'innosetup' || '' }} nsis protoc --no-progress -y
 
       - name: Prepare Flutter app
         uses: ./.github/actions/prepare-app
         with:
           rust-cache-key: windows
 
-      - name: Build Windows installer and portable EXE
+      - name: Build Windows packages
         shell: pwsh
-        run: .\scripts\build_windows.ps1
+        run: .\scripts\build_windows.ps1 ${{ needs.release-info.outputs.prerelease == 'true' && '-PortableOnly' || '' }}
 
       - uses: ./.github/actions/upload-package
+        if: ${{ needs.release-info.outputs.prerelease == 'false' }}
         with:
           name: windows-setup
           source: app/build/windows/installer/resonchat-*-x86_64-setup.exe
@@ -247,8 +276,9 @@ jobs:
           suffix: x86_64-portable.exe
 
   build-macos:
+    needs: release-info
     name: Build macOS (${{ matrix.name }})
-    if: ${{ !inputs.nightly }}
+    if: ${{ needs.release-info.outputs.prerelease == 'false' }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -304,8 +334,9 @@ jobs:
           suffix: ${{ matrix.name }}.dmg
 
   build-web:
+    needs: release-info
     name: Build Web
-    if: ${{ !inputs.nightly }}
+    if: ${{ needs.release-info.outputs.prerelease == 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -331,8 +362,8 @@ jobs:
           suffix: wasm.tar.gz
 
   build-flatpak:
+    needs: release-info
     name: Build Flatpak
-    if: ${{ inputs.nightly == true }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -379,15 +410,15 @@ jobs:
           merge-multiple: true
 
       - name: Upload available assets to release
-        if: ${{ inputs.nightly != true && hashFiles('dist/resonchat-*') != '' }}
+        if: ${{ inputs.prerelease != true && hashFiles('dist/resonchat-*') != '' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
           files: dist/resonchat-*
           fail_on_unmatched_files: true
 
-      - name: Publish nightly pre-release
-        if: ${{ inputs.nightly == true && hashFiles('dist/resonchat-*') != '' }}
+      - name: Publish new pre-release
+        if: ${{ inputs.prerelease == true && hashFiles('dist/resonchat-*') != '' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}

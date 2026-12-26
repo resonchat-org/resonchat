@@ -16,6 +16,7 @@ import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/save_destination.dart';
+import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/chat/message_sticker_actions.dart';
@@ -231,6 +232,7 @@ class _MediaViewerPageState extends State<MediaViewerPage>
 
   @override
   Widget build(BuildContext context) {
+    final desktop = AppLayout.of(context) == AppLayout.desktop;
     final opacity = (1 - (_drag.abs() / 420)).clamp(0.25, 1.0);
     final scale = (1 - (_drag.abs() / 1800)).clamp(0.82, 1.0);
     Widget image = Image.memory(
@@ -297,9 +299,9 @@ class _MediaViewerPageState extends State<MediaViewerPage>
         behavior: HitTestBehavior.opaque,
         onDoubleTapDown: _toggleZoom,
         onDoubleTap: () {},
-        onVerticalDragStart: _onDragStart,
-        onVerticalDragUpdate: _onDragUpdate,
-        onVerticalDragEnd: _onDragEnd,
+        onVerticalDragStart: desktop ? null : _onDragStart,
+        onVerticalDragUpdate: desktop ? null : _onDragUpdate,
+        onVerticalDragEnd: desktop ? null : _onDragEnd,
         child: Transform.translate(
           offset: Offset(0, _drag),
           child: Transform.scale(

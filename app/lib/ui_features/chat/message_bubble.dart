@@ -490,6 +490,7 @@ class MessageBubble extends StatelessWidget {
                     )
                   else if (body.isNotEmpty)
                     LinkifiedText(
+                      selectable: desktop && !selectionMode && !retracted,
                       text: body,
                       style: bodyStyle,
                       highlightNicks: highlightNicks,
@@ -779,7 +780,11 @@ class MessageBubble extends StatelessWidget {
                       openMenu(pointer: event.globalPosition, secondary: true),
             behavior: HitTestBehavior.opaque,
             child: _SwipeToReply(
-              enabled: onSwipeReply != null && !selectionMode && !retracted,
+              enabled:
+                  !desktop &&
+                  onSwipeReply != null &&
+                  !selectionMode &&
+                  !retracted,
               onReply: onSwipeReply,
               child: row,
             ),

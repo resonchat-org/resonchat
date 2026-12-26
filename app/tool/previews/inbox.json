@@ -1,0 +1,18 @@
+[
+  {
+    "name": "Maya Chen", "id": "maya@example.org", "pinned": true, "online": true,
+    "messages": [
+      {"daysAgo": 7, "at": "18:05", "me": true, "text": "Can I see your next sketch?"},
+      {"daysAgo": 7, "at": "18:06", "text": "You'll be the first!"},
+      {"at": "16:09", "text": "Look who I drew today!"},
+      {"at": "16:10", "image": "example-cartoon.png"},
+      {"at": "16:11", "me": true, "text": "Those ears! Does he have a name?"},
+      {"at": "16:13", "voice": true},
+      {"at": "16:15", "me": true, "read": false, "text": "Pip is perfect!"}
+    ]
+  },
+  {"name": "Film Club", "id": "!film:example.org", "sender": "Leo", "unread": 3, "at": "16:12", "text": "I booked the little cinema."},
+  {"name": "Eli Brooks", "id": "eli@example.org", "at": "15:48", "text": "The prints are ready!"},
+  {"name": "Weekend Hikes", "id": "hikes@rooms.example.org", "sender": "Pete", "unread": 8, "at": "15:26", "text": "Let's take the lake trail."},
+  {"name": "Sofia Ruiz", "online": true, "id": "!sofia:example.org", "at": "14:32", "me": true, "text": "Just sent the gallery link."}
+]

@@ -154,8 +154,7 @@ class _VoiceMessageTileState extends ConsumerState<VoiceMessageTile> {
                   onTap: toggle,
                 ),
                 const SizedBox(width: 10),
-                SizedBox(
-                  width: 188,
+                Flexible(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -327,30 +326,26 @@ class _Waveform extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        void seekAt(Offset local) {
-          final cb = onSeek;
-          if (cb == null || width <= 0) return;
-          cb((local.dx / width).clamp(0.0, 1.0));
-        }
+    // Message bubbles measure intrinsic height before laying out the waveform.
+    // Only seeking needs its final width, which is available at pointer time.
+    void seekAt(Offset local) {
+      final width = context.size!.width;
+      if (width > 0) onSeek?.call((local.dx / width).clamp(0.0, 1.0));
+    }
 
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapUp: (d) => seekAt(d.localPosition),
-          onHorizontalDragUpdate: (d) => seekAt(d.localPosition),
-          child: CustomPaint(
-            size: Size(width, 30),
-            painter: _WaveformPainter(
-              bars: bars,
-              progress: progress,
-              played: playedColor,
-              idle: idleColor,
-            ),
-          ),
-        );
-      },
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapUp: (d) => seekAt(d.localPosition),
+      onHorizontalDragUpdate: (d) => seekAt(d.localPosition),
+      child: CustomPaint(
+        size: const Size(188, 30),
+        painter: _WaveformPainter(
+          bars: bars,
+          progress: progress,
+          played: playedColor,
+          idle: idleColor,
+        ),
+      ),
     );
   }
 }

@@ -6,6 +6,7 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -32,6 +33,72 @@ void useDesktop(WidgetTester tester) {
 }
 
 void main() {
+  testWidgets(
+    'mouse drag copies only the selection and preserves the normal menu',
+    (tester) async {
+      useDesktop(tester);
+      String? copied;
+      var menus = 0;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = call.arguments['text'] as String;
+          }
+          return null;
+        },
+      );
+      await tester.pumpWidget(
+        wrap(
+          MessageBubble(
+            text: 'hello world',
+            time: DateTime(2026),
+            side: BubbleSide.incoming,
+            onSecondaryMenu: (_, _) => menus++,
+            onSwipeReply: () => fail('mouse drag must not reply'),
+          ),
+        ),
+      );
+      final body = find.text('hello world');
+      final rect = tester.getRect(body);
+      final left = rect.centerLeft + const Offset(2, 0);
+      final right = rect.centerRight - const Offset(2, 0);
+      Future<void> rightClick(Offset point) async {
+        await tester.tapAt(
+          point,
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryMouseButton,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> selectAndCopy(Offset start, int end) async {
+        final drag = await tester.startGesture(
+          start,
+          kind: PointerDeviceKind.mouse,
+        );
+        final target = rect.centerLeft + Offset(rect.width * end / 11, 0);
+        await drag.moveBy(Offset((target.dx - start.dx).sign * 1.5, 0));
+        await drag.moveTo(target);
+        await drag.up();
+        await tester.pumpAndSettle();
+        await rightClick(start);
+        await tester.tap(find.byIcon(Icons.copy));
+        await tester.pumpAndSettle();
+      }
+
+      await rightClick(left);
+      expect(menus, 1);
+      await selectAndCopy(left, 5);
+      expect(menus, 1);
+      expect(copied, 'hello');
+      await rightClick(left);
+      expect(menus, 2);
+      await selectAndCopy(right, 6);
+      expect(copied, 'world');
+    },
+  );
+
   testWidgets('mobile tap opens the menu anchored to the bubble', (
     tester,
   ) async {

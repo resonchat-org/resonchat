@@ -1,19 +1,20 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Sliding account filter panel shared by Chats / Contacts / Groups.
+// Account filter shared by Chats / Contacts / Groups.
 // Display-only: chooses which account’s rows the list shows.
 
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
+import 'package:resonchat/ui_features/accounts/desktop_account_menu.dart';
 
-/// Keep the drawer within its list, including when the list is a side pane.
-class AccountFilterOverlay extends StatefulWidget {
+class AccountFilterOverlay extends StatelessWidget {
   const AccountFilterOverlay({
     super.key,
     required this.accounts,
@@ -28,49 +29,10 @@ class AccountFilterOverlay extends StatefulWidget {
   final Widget Function(Widget menuButton) builder;
 
   @override
-  State<AccountFilterOverlay> createState() => _AccountFilterOverlayState();
-}
-
-class _AccountFilterOverlayState extends State<AccountFilterOverlay>
-    with SingleTickerProviderStateMixin {
-  late final _controller = AnimationController(
-    vsync: this,
-    duration: kMotionBase,
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _controller.duration = motionDuration(context, kMotionBase);
-  }
-
-  void _open() {
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
-      _controller.value = 1;
-    } else {
-      _controller.forward();
-    }
-  }
-
-  void _close() {
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
-      _controller.value = 0;
-    } else {
-      _controller.reverse();
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final selected = widget.selectedAccountId != null;
-    final button = IconButton.filledTonal(
+    final selected = selectedAccountId != null;
+    Widget button(VoidCallback onPressed) => IconButton.filledTonal(
       tooltip: context.l10n.accounts,
       style: IconButton.styleFrom(
         minimumSize: const Size.square(44),
@@ -83,19 +45,93 @@ class _AccountFilterOverlayState extends State<AccountFilterOverlay>
             : scheme.onSurfaceVariant,
       ),
       icon: const Icon(Icons.menu, size: 20),
-      onPressed: _open,
+      onPressed: onPressed,
     );
+    if (AppLayout.of(context) == AppLayout.desktop) {
+      return builder(
+        DesktopAccountMenu(
+          accounts: accounts,
+          selectedAccountId: selectedAccountId,
+          onAccount: (account) => onSelected(account.id),
+          onAll: () => onSelected(null),
+          builder: (context, controller, _) => button(
+            controller.isOpen ? controller.close : () => controller.open(),
+          ),
+        ),
+      );
+    }
+    return _MobileAccountFilter(
+      content: (open) => builder(button(open)),
+      drawer: (close) => _AccountDrawer(
+        accounts: accounts,
+        selectedAccountId: selectedAccountId,
+        onSelected: (id) {
+          close();
+          onSelected(id);
+        },
+      ),
+    );
+  }
+}
+
+/// Keep drawer state local to the mobile layout, even in a split pane.
+class _MobileAccountFilter extends StatefulWidget {
+  const _MobileAccountFilter({required this.content, required this.drawer});
+
+  final Widget Function(VoidCallback open) content;
+  final Widget Function(VoidCallback close) drawer;
+
+  @override
+  State<_MobileAccountFilter> createState() => _MobileAccountFilterState();
+}
+
+class _MobileAccountFilterState extends State<_MobileAccountFilter>
+    with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(vsync: this);
+  late final _curve = CurvedAnimation(
+    parent: _controller,
+    curve: kMotionBaseCurve,
+    reverseCurve: kMotionBaseCurve.flipped,
+  );
+  late final _position = Tween<Offset>(
+    begin: const Offset(-1, 0),
+    end: Offset.zero,
+  ).animate(_curve);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _controller.duration = motionDuration(context, kMotionBase);
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final content = widget.content(_controller.forward);
     return ClipRect(
       child: AnimatedBuilder(
         animation: _controller,
-        child: widget.builder(button),
-        builder: (context, child) => Stack(
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: SlideTransition(
+            position: _position,
+            child: widget.drawer(_controller.reverse),
+          ),
+        ),
+        builder: (context, drawer) => Stack(
           children: [
-            child!,
+            content,
             if (!_controller.isDismissed) ...[
               Positioned.fill(
                 child: GestureDetector(
-                  onTap: _close,
+                  onTap: _controller.reverse,
                   behavior: HitTestBehavior.opaque,
                   child: ColoredBox(
                     color: scheme.scrim.withValues(
@@ -104,30 +140,7 @@ class _AccountFilterOverlayState extends State<AccountFilterOverlay>
                   ),
                 ),
               ),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: SlideTransition(
-                  position:
-                      Tween<Offset>(
-                        begin: const Offset(-1, 0),
-                        end: Offset.zero,
-                      ).animate(
-                        CurvedAnimation(
-                          parent: _controller,
-                          curve: kMotionBaseCurve,
-                          reverseCurve: kMotionBaseCurve.flipped,
-                        ),
-                      ),
-                  child: _AccountDrawer(
-                    accounts: widget.accounts,
-                    selectedAccountId: widget.selectedAccountId,
-                    onSelected: (id) {
-                      widget.onSelected(id);
-                      _close();
-                    },
-                  ),
-                ),
-              ),
+              drawer!,
             ],
           ],
         ),

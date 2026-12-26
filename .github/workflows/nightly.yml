@@ -1,7 +1,5 @@
 # Build a nightly pre-release when main gained non-documentation changes since
-# the previous nightly tag. Linux nightly artifacts are AppImage + Flatpak only;
-# Android (arm64) and Windows are built as well. macOS and Web stay on the
-# regular CD workflow.
+# the previous nightly tag. CD selects the common pre-release packages.
 #
 # Schedule: 22:00 Asia/Shanghai (14:00 UTC) every day.
 # Manual:   gh workflow run Nightly
@@ -121,7 +119,7 @@ jobs:
 
           notes="Automated nightly test build for ${date_display} from \`main\` at \`${short_sha}\`.
 
-          This pre-release is for testing and may be unstable. Android APKs use the debug signing key; Windows installers and Flatpak bundles are unsigned.
+          This pre-release is for testing and may be unstable. Android APKs use the debug signing key; Windows portable executables and Flatpak bundles are unsigned.
 
           ### Changes since ${baseline_kind}
           ${commits}"
@@ -148,7 +146,7 @@ jobs:
     uses: ./.github/workflows/cd.yml
     with:
       tag: ${{ needs.prepare.outputs.tag }}
-      nightly: true
+      prerelease: true
       version: ${{ needs.prepare.outputs.version }}
       build_number: ${{ needs.prepare.outputs.build_number }}
       release_name: ${{ needs.prepare.outputs.title }}

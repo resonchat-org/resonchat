@@ -1,7 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Auto-reply rules. Order is the match order; drag a row to change it.
+// Auto-reply rules. Rules are matched in list order.
 
 import 'dart:async';
 
@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/auto_reply.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/layout/reorder_controls.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/expressive.dart';
@@ -118,12 +119,10 @@ class _AutoReplyRulesState extends ConsumerState<AutoReplyRules> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    trailing: ReorderableDragStartListener(
+                    trailing: ReorderControls(
                       index: index,
-                      child: Icon(
-                        Icons.drag_handle,
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      count: rules.length,
+                      onReorder: model.reorder,
                     ),
                     onTap: () => unawaited(_edit(existing: rule)),
                   ),

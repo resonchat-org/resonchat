@@ -29,6 +29,7 @@ import 'package:resonchat/state/xmpp/encryption.dart';
 import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/translate/translation_service.dart';
+import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/layout/section_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/accent_theme.dart';
@@ -78,43 +79,37 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   MapPreviewSettings _mapSettings = const MapPreviewSettings();
   bool _notificationPreview = true;
 
+  PrefsDatabase get _prefs => ref.read(prefsDatabaseProvider);
+
   @override
   void initState() {
     super.initState();
+    final prefs = _prefs;
+    void load<T>(Future<T> result, ValueChanged<T> apply) {
+      unawaited(
+        result.then((value) {
+          if (mounted) setState(() => apply(value));
+        }),
+      );
+    }
+
     unawaited(_reloadTranslationPrefs());
-    unawaited(_reloadChannelMethod());
-    unawaited(_reloadRemoveTracking());
-    unawaited(_reloadOmemoBlindTrust());
-    unawaited(_reloadPreviewMax());
-    unawaited(
-      ref.read(prefsDatabaseProvider).cacheLimitMb().then((value) {
-        if (mounted) setState(() => _cacheLimitMb = value);
-      }),
-    );
-
-    unawaited(_reloadHistorySync());
-    unawaited(_reloadQuietHours());
-    unawaited(_reloadAwayWhenScreenOff());
-    unawaited(_reloadMapSettings());
-    unawaited(_reloadNotificationPreview());
-  }
-
-  Future<void> _reloadNotificationPreview() async {
-    final enabled = await appPrefs.notificationPreviewEnabled();
-    if (!mounted) return;
-    setState(() => _notificationPreview = enabled);
+    load(loadChannelDiscoveryMethod(prefs), (v) => _channelMethod = v);
+    load(loadRemoveTrackingEnabled(prefs), (v) => _removeTrackingEnabled = v);
+    load(loadOmemoBlindTrust(prefs), (v) => _omemoBlindTrust = v);
+    load(loadPreviewMaxFileSize(prefs), (v) => _previewMaxBytes = v);
+    load(prefs.cacheLimitMb(), (v) => _cacheLimitMb = v);
+    load(loadHistorySyncSetting(prefs), (v) => _historySync = v);
+    load(loadQuietHours(prefs), (v) => _quietHours = v);
+    load(prefs.awayWhenScreenOff(), (v) => _awayWhenScreenOff = v);
+    load(loadMapPreviewSettings(prefs), (v) => _mapSettings = v);
+    load(prefs.notificationPreviewEnabled(), (v) => _notificationPreview = v);
   }
 
   Future<void> _setNotificationPreview(bool enabled) async {
-    await appPrefs.setNotificationPreviewEnabled(enabled);
+    await _prefs.setNotificationPreviewEnabled(enabled);
     if (!mounted) return;
     setState(() => _notificationPreview = enabled);
-  }
-
-  Future<void> _reloadMapSettings() async {
-    final settings = await loadMapPreviewSettings();
-    if (!mounted) return;
-    setState(() => _mapSettings = settings);
   }
 
   Future<void> _setMapPreviews(bool enabled) async {
@@ -126,7 +121,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Future<void> _saveMapSettings(MapPreviewSettings next) async {
-    await saveMapPreviewSettings(next);
+    await saveMapPreviewSettings(next, prefs: _prefs);
     if (mounted) setState(() => _mapSettings = next);
   }
 
@@ -152,14 +147,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     await _saveMapSettings(next);
   }
 
-  Future<void> _reloadAwayWhenScreenOff() async {
-    final enabled = await appPrefs.awayWhenScreenOff();
-    if (!mounted) return;
-    setState(() => _awayWhenScreenOff = enabled);
-  }
-
   Future<void> _setAwayWhenScreenOff(bool enabled) async {
-    await appPrefs.setAwayWhenScreenOff(enabled);
+    await _prefs.setAwayWhenScreenOff(enabled);
     if (!mounted) return;
     setState(() => _awayWhenScreenOff = enabled);
   }
@@ -184,19 +173,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     await ref.read(themeModeProvider.notifier).setMode(chosen);
   }
 
-  Future<void> _reloadQuietHours() async {
-    final quiet = await loadQuietHours();
-    if (!mounted) return;
-    setState(() => _quietHours = quiet);
-  }
-
-  Future<void> _setQuietHoursEnabled(bool enabled) async {
-    final next = _quietHours.copyWith(enabled: enabled);
-    await _saveQuietHours(next);
-  }
-
   Future<void> _saveQuietHours(QuietHours next) async {
-    await saveQuietHours(next);
+    await saveQuietHours(next, prefs: _prefs);
     if (mounted) setState(() => _quietHours = next);
   }
 
@@ -226,26 +204,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     setState(() => _translationPrefs = prefs);
   }
 
-  Future<void> _reloadChannelMethod() async {
-    final method = await loadChannelDiscoveryMethod();
-    if (!mounted) return;
-    setState(() => _channelMethod = method);
-  }
-
-  Future<void> _reloadRemoveTracking() async {
-    final enabled = await loadRemoveTrackingEnabled();
-    if (!mounted) return;
-    setState(() => _removeTrackingEnabled = enabled);
-  }
-
-  Future<void> _reloadOmemoBlindTrust() async {
-    final enabled = await loadOmemoBlindTrust();
-    if (!mounted) return;
-    setState(() => _omemoBlindTrust = enabled);
-  }
-
   Future<void> _setOmemoBlindTrust(bool enabled) async {
-    await saveOmemoBlindTrust(enabled);
+    await saveOmemoBlindTrust(enabled, _prefs);
     if (!mounted) return;
     setState(() => _omemoBlindTrust = enabled);
   }
@@ -270,23 +230,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final limit = int.parse(result, radix: 10);
     if (limit == _cacheLimitMb) return;
     final hub = ref.read(accountHubProvider);
-    await ref.read(prefsDatabaseProvider).setCacheLimitMb(limit);
+    await _prefs.setCacheLimitMb(limit);
     if (mounted) setState(() => _cacheLimitMb = limit);
     await hub.setCacheLimitMb(limit);
-  }
-
-  Future<void> _reloadPreviewMax() async {
-    final bytes = await loadPreviewMaxFileSize();
-    if (!mounted) return;
-    setState(() => _previewMaxBytes = bytes);
-  }
-
-  Future<void> _reloadHistorySync() async {
-    final setting = await loadHistorySyncSetting(
-      ref.read(prefsDatabaseProvider),
-    );
-    if (!mounted) return;
-    setState(() => _historySync = setting);
   }
 
   /// Conversations-style: explain first, then open the system allow-list dialog.
@@ -311,7 +257,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Future<void> _setRemoveTracking(bool enabled) async {
-    await saveRemoveTrackingEnabled(enabled);
+    await saveRemoveTrackingEnabled(enabled, _prefs);
     if (!mounted) return;
     setState(() => _removeTrackingEnabled = enabled);
   }
@@ -480,35 +426,36 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   (_) => const ArchivePage(),
                 ),
               ),
-              Consumer(
-                builder: (context, ref, _) {
-                  final current =
-                      ref.watch(chatSwipeActionProvider).value ??
-                      ChatSwipeAction.archive;
-                  return ListTile(
-                    leading: const Icon(Icons.swipe_outlined),
-                    title: Text(l10n.swipeAction),
-                    subtitle: SettingSubtitle(
-                      l10n.swipeActionSummary,
-                      value: _swipeActionLabel(l10n, current),
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () async {
-                      final chosen = await pickOption<ChatSwipeAction>(
-                        context,
-                        title: l10n.swipeAction,
-                        current: current,
-                        options: ChatSwipeAction.values,
-                        label: (action) => _swipeActionLabel(l10n, action),
-                      );
-                      if (chosen == null || chosen == current) return;
-                      await saveChatSwipeAction(chosen);
-                      if (!context.mounted) return;
-                      ref.invalidate(chatSwipeActionProvider);
-                    },
-                  );
-                },
-              ),
+              if (AppLayout.of(context) != AppLayout.desktop)
+                Consumer(
+                  builder: (context, ref, _) {
+                    final current =
+                        ref.watch(chatSwipeActionProvider).value ??
+                        ChatSwipeAction.archive;
+                    return ListTile(
+                      leading: const Icon(Icons.swipe_outlined),
+                      title: Text(l10n.swipeAction),
+                      subtitle: SettingSubtitle(
+                        l10n.swipeActionSummary,
+                        value: _swipeActionLabel(l10n, current),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () async {
+                        final chosen = await pickOption<ChatSwipeAction>(
+                          context,
+                          title: l10n.swipeAction,
+                          current: current,
+                          options: ChatSwipeAction.values,
+                          label: (action) => _swipeActionLabel(l10n, action),
+                        );
+                        if (chosen == null || chosen == current) return;
+                        await saveChatSwipeAction(chosen);
+                        if (!context.mounted) return;
+                        ref.invalidate(chatSwipeActionProvider);
+                      },
+                    );
+                  },
+                ),
               SwitchListTile(
                 secondary: const Icon(Icons.image_outlined),
                 title: Text(l10n.stickersAsImages),
@@ -578,7 +525,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 title: Text(l10n.quietHours),
                 subtitle: Text(l10n.quietHoursSummary),
                 value: _quietHours.enabled,
-                onChanged: (v) => unawaited(_setQuietHoursEnabled(v)),
+                onChanged: (v) => unawaited(
+                  _saveQuietHours(_quietHours.copyWith(enabled: v)),
+                ),
               ),
               if (_quietHours.enabled) ...[
                 ListTile(
@@ -730,7 +679,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () async {
                       await showTranslationSettingsSheet(context);
-                      await _reloadTranslationPrefs();
+                      if (mounted) await _reloadTranslationPrefs();
                     },
                   );
                 },
@@ -821,8 +770,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       description: l10n.channelDiscoverySummary,
       label: (method) => _channelLabel(l10n, method),
     );
-    if (chosen == null || !mounted) return;
-    await saveChannelDiscoveryMethod(chosen);
+    if (chosen == null || chosen == _channelMethod || !mounted) return;
+    await saveChannelDiscoveryMethod(chosen, _prefs);
     if (!mounted) return;
     setState(() => _channelMethod = chosen);
   }
@@ -881,7 +830,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       ),
     );
     if (chosen == null || !mounted) return;
-    await saveHistorySyncSetting(ref.read(prefsDatabaseProvider), chosen);
+    await saveHistorySyncSetting(_prefs, chosen);
     if (!mounted) return;
     setState(() => _historySync = chosen);
   }
@@ -1040,8 +989,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         onChanged: update,
       ),
     );
-    if (chosen == null || !mounted) return;
-    await savePreviewMaxFileSize(chosen);
+    if (chosen == null || chosen == _previewMaxBytes || !mounted) return;
+    await savePreviewMaxFileSize(chosen, _prefs);
     if (!mounted) return;
     setState(() => _previewMaxBytes = chosen);
   }

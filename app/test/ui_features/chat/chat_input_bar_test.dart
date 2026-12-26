@@ -7,6 +7,9 @@
 // 42×38 tile, the microphone of the empty right-hand slot, and the 38dp send
 // circle.
 
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 
 import 'package:drift/native.dart';
@@ -14,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
@@ -92,6 +96,55 @@ Future<void> pressWith(
 }
 
 void main() {
+  testWidgets(
+    'Escape cancels a pending mic press before the composer handles it',
+    (tester) async {
+      final prefs = PrefsDatabase(NativeDatabase.memory());
+      installAppPrefs(prefs);
+      addTearDown(prefs.close);
+      final permission = Completer<bool>();
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('com.llfbandit.record/messages'),
+        (call) async {
+          if (call.method == 'hasPermission') return permission.future;
+          return null;
+        },
+      );
+      var escaped = 0;
+      await tester.pumpWidget(
+        wrap(bar(desktop: true, onEscape: () => escaped++)),
+      );
+      await tester.tap(find.byType(EditableText));
+      await tester.pump();
+      final center = tester.getCenter(find.byIcon(Icons.mic));
+      final secondary = await tester.startGesture(
+        center,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      expect(calls.recording, isFalse);
+      await secondary.up();
+      final mic = await tester.startGesture(
+        center,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      expect(calls.recording, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      expect(escaped, 0);
+      permission.complete(false);
+      await tester.pump();
+      await mic.up();
+      await tester.pumpAndSettle();
+      expect(calls.recording, isFalse);
+      expect(find.byType(SnackBar), findsNothing);
+      await tester.tap(find.byType(EditableText));
+      await pressWith(tester, LogicalKeyboardKey.escape);
+      expect(escaped, 1);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
   testWidgets(
     'composer keeps ASCII digits in the text font and preserves IME composition',
     (tester) async {

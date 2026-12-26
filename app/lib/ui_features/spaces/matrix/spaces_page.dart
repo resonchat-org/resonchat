@@ -9,6 +9,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/matrix/spaces.dart';
+import 'package:resonchat/ui_core/layout/reorder_controls.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
@@ -123,7 +124,7 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
         .map((child) => child.roomId)
         .whereType<String>()
         .toList();
-    // Reordering uses a snapshot so room changes cannot move a drag target.
+    // Keep the edited order stable while room updates arrive.
     final names = <String, String>{};
     for (final id in ids) {
       final room = session.room(id);
@@ -141,27 +142,31 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
           width: 380,
           height: 360,
           child: StatefulBuilder(
-            builder: (_, refresh) => ReorderableListView.builder(
-              itemCount: ids.length,
-              buildDefaultDragHandles: false,
-              onReorderItem: (oldIndex, newIndex) =>
-                  refresh(() => ids.insert(newIndex, ids.removeAt(oldIndex))),
-              itemBuilder: (_, i) {
-                final id = ids[i];
-                return ListTile(
-                  key: ValueKey(id),
-                  title: Text(
-                    names[id]!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: ReorderableDragStartListener(
-                    index: i,
-                    child: const Icon(Icons.drag_handle),
-                  ),
-                );
-              },
-            ),
+            builder: (_, refresh) {
+              void move(int from, int to) =>
+                  refresh(() => ids.insert(to, ids.removeAt(from)));
+              return ReorderableListView.builder(
+                itemCount: ids.length,
+                buildDefaultDragHandles: false,
+                onReorderItem: move,
+                itemBuilder: (_, i) {
+                  final id = ids[i];
+                  return ListTile(
+                    key: ValueKey(id),
+                    title: Text(
+                      names[id]!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: ReorderControls(
+                      index: i,
+                      count: ids.length,
+                      onReorder: move,
+                    ),
+                  );
+                },
+              );
+            },
           ),
         ),
         actions: [

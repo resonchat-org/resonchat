@@ -39,6 +39,7 @@ import 'package:resonchat/translate/translatable_text.dart';
 import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/translate/translation_service.dart';
+import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/external_input.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
@@ -2862,16 +2863,19 @@ class _ChatPageState extends ConsumerState<ChatPage>
         scrolledUnderElevation: 0,
         automaticallyImplyLeading: false,
         leadingWidth: edgeInset + buttonSize,
-        leading: Padding(
-          padding: const EdgeInsetsDirectional.only(start: edgeInset),
-          child: Center(
-            child: headerButton(
-              icon: Icons.arrow_back,
-              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-              onPressed: () => Navigator.of(context).maybePop(),
-            ),
-          ),
-        ),
+        leading: AppLayout.of(context).split
+            ? null
+            : Padding(
+                padding: const EdgeInsetsDirectional.only(start: edgeInset),
+                child: Center(
+                  child: headerButton(
+                    icon: Icons.arrow_back,
+                    tooltip: MaterialLocalizations.of(context)
+                        .backButtonTooltip,
+                    onPressed: () => Navigator.of(context).maybePop(),
+                  ),
+                ),
+              ),
         centerTitle: true,
         titleSpacing: 6,
         title: GlassPanel(

@@ -18,6 +18,9 @@ void main() {
   testWidgets(
     'pins follow live changes and return an ID without pushing a chat',
     (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1100, 800);
+      addTearDown(tester.view.reset);
       final pins = StreamController<List<String>>();
       addTearDown(pins.close);
       String? selected;
@@ -72,6 +75,18 @@ void main() {
       pins.add(['m1']);
       await tester.pumpAndSettle();
       expect(find.text('hello'), findsOneWidget);
+      final desktop =
+          Theme.of(tester.element(find.byType(PinnedSheet))).platform ==
+          TargetPlatform.linux;
+      expect(
+        tester.widget<Dismissible>(find.byType(Dismissible)).direction,
+        desktop ? DismissDirection.none : DismissDirection.endToStart,
+      );
+      if (desktop) {
+        await tester.drag(find.text('hello'), const Offset(-450, 0));
+        await tester.pumpAndSettle();
+        expect(find.text('hello'), findsOneWidget);
+      }
       await tester.tap(find.byTooltip('取消置顶'));
       await tester.pumpAndSettle();
       expect(find.text('暂无置顶消息'), findsOneWidget);
@@ -83,5 +98,9 @@ void main() {
       expect(selected, 'm1');
       expect(find.text('open'), findsOneWidget);
     },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.linux,
+      TargetPlatform.android,
+    }),
   );
 }

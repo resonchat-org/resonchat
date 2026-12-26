@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/state/providers.dart';
@@ -14,7 +13,7 @@ import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 import 'package:resonchat/ui_features/accounts/account_tile.dart';
-import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
+import 'package:resonchat/ui_features/accounts/desktop_account_menu.dart';
 import 'package:resonchat/ui_features/home/count_badge.dart';
 import 'package:resonchat/ui_features/home/shell_actions.dart';
 
@@ -207,81 +206,13 @@ class _AccountMenu extends ConsumerWidget {
     final first =
         accounts.where((a) => a.enabled).firstOrNull ?? accounts.firstOrNull;
     final l = context.l10n;
-    Widget avatar(Account a, {double radius = 16}) => ContactAvatar(
-      accountId: a.id,
-      jid: a.userId,
-      title: a.label,
-      radius: radius,
-    );
-    // Keep space for the tip inside each button so ink reaches the menu outline.
-    const itemStyle = ButtonStyle(
-      padding: WidgetStatePropertyAll(EdgeInsets.fromLTRB(23, 6, 16, 6)),
-      shape: WidgetStatePropertyAll(RoundedRectangleBorder()),
-      visualDensity: VisualDensity.standard,
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    );
-    return MenuAnchor(
-      clipBehavior: Clip.antiAlias,
-      consumeOutsideTap: true,
-      style: MenuStyle(
-        alignment: Alignment.topRight,
-        minimumSize: const WidgetStatePropertyAll(Size(288, 0)),
-        padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-        shape: const WidgetStatePropertyAll(RailBubbleBorder(tipOffset: 22)),
-        side: WidgetStatePropertyAll(
-          BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-        ),
-        backgroundColor: WidgetStatePropertyAll(
-          Theme.of(context).colorScheme.surfaceContainerHigh,
-        ),
-        elevation: const WidgetStatePropertyAll(5),
-      ),
-      alignmentOffset: const Offset(5, 0),
-      menuChildren: [
-        for (final account in accounts)
-          MenuItemButton(
-            requestFocusOnHover: false,
-            style: itemStyle,
-            leadingIcon: avatar(account, radius: 19),
-            onPressed: () {
-              final nav = actions();
-              if (nav != null) openAccountProfile(nav, hub, account);
-            },
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 250),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    account.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  if (!account.enabled || account.label != account.userId)
-                    Text(
-                      account.enabled
-                          ? account.userId
-                          : '${l.accountDisabled} · ${account.userId}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                ],
-              ),
-            ),
-          ),
-        MenuItemButton(
-          requestFocusOnHover: false,
-          style: itemStyle,
-          leadingIcon: const SizedBox(
-            width: 38,
-            child: Icon(Icons.person_add_alt_1),
-          ),
-          onPressed: () => actions()?.addAccount(),
-          child: Text(l.addAccount),
-        ),
-      ],
+    return DesktopAccountMenu(
+      accounts: accounts,
+      onAccount: (account) {
+        final nav = actions();
+        if (nav != null) openAccountProfile(nav, hub, account);
+      },
+      onAdd: () => actions()?.addAccount(),
       builder: (context, controller, _) => RailTooltip(
         message: l.accounts,
         child: IconButton(
@@ -290,7 +221,7 @@ class _AccountMenu extends ConsumerWidget {
               : () => controller.open(),
           icon: first == null
               ? const Icon(Icons.account_circle_outlined)
-              : avatar(first),
+              : accountMenuAvatar(first),
         ),
       ),
     );

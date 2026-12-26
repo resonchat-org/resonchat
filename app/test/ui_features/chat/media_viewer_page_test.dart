@@ -3,6 +3,8 @@
 
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -72,30 +74,52 @@ void main() {
     expect(find.byType(MediaViewerPage), findsNothing);
   });
 
-  testWidgets('dragging down dismisses the viewer', (tester) async {
-    await tester.pumpWidget(
-      wrap(
-        Builder(
-          builder: (context) => Scaffold(
-            body: TextButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => MediaViewerPage(bytes: _png),
+  testWidgets(
+    'dragging only dismisses the viewer on mobile',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1100, 800);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        wrap(
+          Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => MediaViewerPage(bytes: _png),
+                  ),
                 ),
+                child: const Text('open'),
               ),
-              child: const Text('open'),
             ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
-    expect(find.byType(MediaViewerPage), findsOneWidget);
-    await tester.drag(find.byType(InteractiveViewer), const Offset(0, 300));
-    await tester.pumpAndSettle();
-    expect(find.byType(MediaViewerPage), findsNothing);
-  });
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MediaViewerPage), findsOneWidget);
+      final viewer = find.byType(InteractiveViewer);
+      final desktop =
+          Theme.of(tester.element(viewer)).platform == TargetPlatform.linux;
+      await tester.drag(
+        viewer,
+        const Offset(0, 300),
+        kind: desktop ? PointerDeviceKind.mouse : PointerDeviceKind.touch,
+      );
+      await tester.pumpAndSettle();
+      if (desktop) {
+        expect(viewer, findsOneWidget);
+        await tester.tap(find.byType(BackButton));
+        await tester.pumpAndSettle();
+      }
+      expect(find.byType(MediaViewerPage), findsNothing);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.linux,
+      TargetPlatform.android,
+    }),
+  );
 
   testWidgets('viewer omits save when no callback is given', (tester) async {
     await tester.pumpWidget(wrap(MediaViewerPage(bytes: _png)));

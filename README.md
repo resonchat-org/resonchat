@@ -13,6 +13,8 @@ English | [中文](README.zh.md)
 
 ResonChat is a Flutter chat client for **XMPP and Matrix**. Keep accounts on both networks online and follow direct and group conversations in one inbox. Each conversation uses its own account. ResonChat does not bridge the two networks.
 
+![ResonChat showing the inbox and an open conversation on desktop and mobile](app/assets/screenshots/overview.png)
+
 **Developer preview** builds may introduce incompatible changes to local data. The experimental [PQ-OMEMO2 extension by monocles](https://codeberg.org/monocles/monocles_chat) for XMPP has not been independently audited. Avoid using it for highly sensitive conversations.
 
 > [!CAUTION]

@@ -1,8 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Launch disguise: looks like 2048 (gabrielecirulli/2048). Swipe plays;
-// tap a cell appends a PIN digit (0–9A–F); tap score submits; tap best clears.
+// Launch disguise: looks like 2048 (gabrielecirulli/2048).
+// Tapping a cell appends a PIN digit (0–9A–F). Score submits and best clears.
 
 import 'dart:async';
 
@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/security/app_lock.dart';
+import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_features/disguise/game_2048.dart';
 
@@ -34,9 +35,7 @@ class Disguise2048Page extends StatefulWidget {
 class _Disguise2048PageState extends State<Disguise2048Page> {
   final _game = Game2048();
   final _pin = StringBuffer();
-  Offset? _pointerDown;
-  int? _downRow;
-  int? _downCol;
+  PointerDownEvent? _pointerDown;
   var _moveAnimating = false;
   Timer? _moveAnimTimer;
 
@@ -124,45 +123,27 @@ class _Disguise2048PageState extends State<Disguise2048Page> {
     _pin.write(pinSymbolAt(row, col));
   }
 
-  (int, int)? _cellAt(Offset local, Size boardSize) {
-    const pad = 8.0;
-    const gap = 8.0; // 4+4 padding around each tile
-    final inner = boardSize.width - pad * 2;
-    final cell = (inner - gap * 3) / 4;
-    final x = local.dx - pad;
-    final y = local.dy - pad;
-    if (x < 0 || y < 0 || x > inner || y > inner) return null;
-    final col = (x / (cell + gap)).floor().clamp(0, 3);
-    final row = (y / (cell + gap)).floor().clamp(0, 3);
-    return (row, col);
-  }
-
-  void _onPointerDown(PointerDownEvent e, Size boardSize) {
-    _pointerDown = e.localPosition;
-    final cell = _cellAt(e.localPosition, boardSize);
-    _downRow = cell?.$1;
-    _downCol = cell?.$2;
-  }
-
-  void _onPointerUp(PointerUpEvent e, Size boardSize) {
+  void _onPointerUp(PointerUpEvent e, _BoardLayout board, bool desktop) {
     final start = _pointerDown;
+    if (start == null || start.pointer != e.pointer) return;
     _pointerDown = null;
-    if (start == null) return;
-    final delta = e.localPosition - start;
+    final delta = e.localPosition - start.localPosition;
     if (delta.distance < 24) {
       // PIN taps still work during move animation.
-      final row = _downRow;
-      final col = _downCol;
-      if (row != null && col != null) {
-        _appendCell(row, col);
-      }
+      final row = board.indexAt(start.localPosition.dy);
+      final col = board.indexAt(start.localPosition.dx);
+      if (row != null && col != null) _appendCell(row, col);
       return;
     }
-    // Wait out the slide — interrupting mid-flight skips tile animations.
-    if (_moveAnimating) return;
+    if (desktop) return;
     final dir = delta.dx.abs() > delta.dy.abs()
         ? (delta.dx > 0 ? Move2048.right : Move2048.left)
         : (delta.dy > 0 ? Move2048.down : Move2048.up);
+    _move(dir);
+  }
+
+  void _move(Move2048 dir) {
+    if (_moveAnimating) return;
     final prevBest = _game.best;
     if (!_game.move(dir)) return;
     if (_game.best > prevBest) {
@@ -174,7 +155,8 @@ class _Disguise2048PageState extends State<Disguise2048Page> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return PopScope(
+    final desktop = AppLayout.of(context) == AppLayout.desktop;
+    final page = PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
@@ -194,16 +176,21 @@ class _Disguise2048PageState extends State<Disguise2048Page> {
                   children: [
                     Row(
                       children: [
-                        const Text(
-                          '2048',
-                          style: TextStyle(
-                            fontSize: 48,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF776E65),
-                            height: 1,
+                        const Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text(
+                              '2048',
+                              style: TextStyle(
+                                fontSize: 48,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF776E65),
+                                height: 1,
+                              ),
+                            ),
                           ),
                         ),
-                        const Spacer(),
                         SizedBox(
                           width: _scoreBoxWidth,
                           child: _ScoreBox(
@@ -227,7 +214,7 @@ class _Disguise2048PageState extends State<Disguise2048Page> {
                     Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        l10n.game2048Hint,
+                        desktop ? l10n.game2048KeyboardHint : l10n.game2048Hint,
                         style: const TextStyle(
                           color: Color(0xFF776E65),
                           fontSize: 14,
@@ -239,20 +226,21 @@ class _Disguise2048PageState extends State<Disguise2048Page> {
                       aspectRatio: 1,
                       child: LayoutBuilder(
                         builder: (context, constraints) {
-                          final boardSize = Size(
+                          final board = _BoardLayout(
                             constraints.maxWidth,
-                            constraints.maxHeight,
+                            _game.size,
                           );
                           return Listener(
                             behavior: HitTestBehavior.opaque,
-                            onPointerDown: (e) => _onPointerDown(e, boardSize),
-                            onPointerUp: (e) => _onPointerUp(e, boardSize),
-                            onPointerCancel: (_) {
-                              _pointerDown = null;
-                              _downRow = null;
-                              _downCol = null;
+                            onPointerDown: (e) => _pointerDown ??= e,
+                            onPointerUp: (e) => _onPointerUp(e, board, desktop),
+                            onPointerCancel: (e) {
+                              if (_pointerDown?.pointer == e.pointer) {
+                                _pointerDown = null;
+                              }
                             },
                             child: _AnimatedBoard(
+                              board: board,
                               game: _game,
                               colors: _tileColors,
                               moveDuration: _moveDuration,
@@ -276,76 +264,102 @@ class _Disguise2048PageState extends State<Disguise2048Page> {
         ),
       ),
     );
+    if (!desktop) return page;
+    return CallbackShortcuts(
+      bindings: {
+        for (final entry in _moves.entries)
+          SingleActivator(entry.key): () => _move(entry.value),
+      },
+      child: Focus(autofocus: true, skipTraversal: true, child: page),
+    );
+  }
+
+  static final _moves = {
+    LogicalKeyboardKey.arrowUp: Move2048.up,
+    LogicalKeyboardKey.keyW: Move2048.up,
+    LogicalKeyboardKey.arrowLeft: Move2048.left,
+    LogicalKeyboardKey.keyA: Move2048.left,
+    LogicalKeyboardKey.arrowDown: Move2048.down,
+    LogicalKeyboardKey.keyS: Move2048.down,
+    LogicalKeyboardKey.arrowRight: Move2048.right,
+    LogicalKeyboardKey.keyD: Move2048.right,
+  };
+}
+
+/// Use the same spacing for drawing tiles and locating PIN taps.
+class _BoardLayout {
+  const _BoardLayout(this.side, this.count);
+
+  final double side;
+  final int count;
+  static const gap = 8.0;
+
+  double get _stride => (side - gap) / count;
+  double get cell => _stride - gap;
+  double offset(int index) => gap + index * _stride;
+
+  int? indexAt(double position) {
+    if (position < gap || position > side - gap) return null;
+    return ((position - gap) / _stride).floor();
   }
 }
 
 class _AnimatedBoard extends StatelessWidget {
   const _AnimatedBoard({
+    required this.board,
     required this.game,
     required this.colors,
     required this.moveDuration,
   });
 
+  final _BoardLayout board;
   final Game2048 game;
   final Map<int, Color> colors;
   final Duration moveDuration;
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const pad = 8.0;
-        const gap = 8.0;
-        final side = constraints.maxWidth;
-        final inner = side - pad * 2;
-        final cell = (inner - gap * 3) / 4;
-
-        double left(int x) => pad + x * (cell + gap);
-        double top(int y) => pad + y * (cell + gap);
-
-        return Container(
-          decoration: BoxDecoration(
-            color: const Color(0xFFBBADA0),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Stack(
-            children: [
-              for (var y = 0; y < 4; y++)
-                for (var x = 0; x < 4; x++)
-                  Positioned(
-                    left: left(x),
-                    top: top(y),
-                    width: cell,
-                    height: cell,
-                    child: const DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: Color(0xFFCDC1B4),
-                        borderRadius: BorderRadius.all(Radius.circular(4)),
-                      ),
-                    ),
-                  ),
-              for (final tile in game.tiles)
-                AnimatedPositioned(
-                  key: ValueKey(tile.id),
-                  duration: moveDuration,
-                  curve: kMotionFastCurve,
-                  left: left(tile.x),
-                  top: top(tile.y),
-                  width: cell,
-                  height: cell,
-                  child: IgnorePointer(
-                    child: _TileFace(
-                      value: tile.value,
-                      colors: colors,
-                      popIn: tile.isNew,
-                      ghost: tile.ghost,
-                    ),
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFFBBADA0),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Stack(
+        children: [
+          for (var y = 0; y < board.count; y++)
+            for (var x = 0; x < board.count; x++)
+              Positioned(
+                left: board.offset(x),
+                top: board.offset(y),
+                width: board.cell,
+                height: board.cell,
+                child: const DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Color(0xFFCDC1B4),
+                    borderRadius: BorderRadius.all(Radius.circular(4)),
                   ),
                 ),
-            ],
-          ),
-        );
-      },
+              ),
+          for (final tile in game.tiles)
+            AnimatedPositioned(
+              key: ValueKey(tile.id),
+              duration: moveDuration,
+              curve: kMotionFastCurve,
+              left: board.offset(tile.x),
+              top: board.offset(tile.y),
+              width: board.cell,
+              height: board.cell,
+              child: IgnorePointer(
+                child: _TileFace(
+                  value: tile.value,
+                  colors: colors,
+                  popIn: tile.isNew,
+                  ghost: tile.ghost,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

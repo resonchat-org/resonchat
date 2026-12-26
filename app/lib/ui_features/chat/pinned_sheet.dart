@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/timed_label.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
@@ -50,7 +51,9 @@ class PinnedSheet extends ConsumerWidget {
     final l = context.l10n;
     return Dismissible(
       key: ValueKey('pinned-$id'),
-      direction: DismissDirection.endToStart,
+      direction: AppLayout.of(context) == AppLayout.desktop
+          ? DismissDirection.none
+          : DismissDirection.endToStart,
       background: Container(
         color: Theme.of(context).colorScheme.errorContainer,
         alignment: AlignmentDirectional.centerEnd,

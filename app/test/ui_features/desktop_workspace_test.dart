@@ -28,6 +28,7 @@ import 'package:resonchat/ui_core/layout/shell_overlay.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/accounts/account_filter_overlay.dart';
 import 'package:resonchat/ui_features/chats/chat_row.dart';
 import 'package:resonchat/ui_features/chats/chats_filter_bar.dart';
 import 'package:resonchat/ui_features/chats/chats_page.dart';
@@ -155,6 +156,83 @@ void main() {
     },
   );
 
+  testWidgets('switching to desktop dismisses the mobile account drawer', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      AccountFilterOverlay(
+        accounts: const [account],
+        selectedAccountId: null,
+        onSelected: (_) {},
+        builder: (button) => Align(alignment: Alignment.topLeft, child: button),
+      ),
+    );
+    Future<void> resize(double width) async {
+      tester.view.physicalSize = Size(width, 740);
+      await tester.pumpAndSettle();
+    }
+
+    await resize(390);
+    final menu = find.byIcon(Icons.menu);
+    final all = find.text(tester.element(menu).l10n.filterAllAccounts);
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    expect(all, findsOneWidget);
+    await resize(1100);
+    await resize(390);
+    expect(all, findsNothing);
+  }, variant: desktop);
+
+  testWidgets('desktop filter selects a single account and can reset to all', (
+    tester,
+  ) async {
+    String? selected;
+    await mount(
+      tester,
+      largeTextDark(
+        StatefulBuilder(
+          builder: (context, setState) => AccountFilterOverlay(
+            accounts: const [
+              account,
+              StoredAccount(
+                id: 'b',
+                config: XmppConfig('bob@example.org', '', null),
+                enabled: false,
+              ),
+            ],
+            selectedAccountId: selected,
+            onSelected: (value) => setState(() => selected = value),
+            builder: (button) =>
+                Align(alignment: Alignment.topLeft, child: button),
+          ),
+        ),
+      ),
+    );
+    final menu = find.byIcon(Icons.menu);
+    final all = tester.element(menu).l10n.filterAllAccounts;
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    final rows = tester.widgetList<MenuItemButton>(find.byType(MenuItemButton));
+    expect(rows.last.onPressed, isNull);
+    expect(rows.first.trailingIcon, isNotNull);
+    await tester.tap(find.text(account.label));
+    await tester.pumpAndSettle();
+    expect(selected, account.id);
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widgetList<MenuItemButton>(find.byType(MenuItemButton))
+          .elementAt(1)
+          .trailingIcon,
+      isNotNull,
+    );
+    await tester.tap(find.text(all));
+    await tester.pumpAndSettle();
+    expect(selected, isNull);
+  }, variant: desktop);
+
   for (final platform in [TargetPlatform.linux, TargetPlatform.android]) {
     testWidgets(
       'chats and contacts align their search fields and account menus',
@@ -220,6 +298,10 @@ void main() {
           await tester.pumpAndSettle();
           final all = find.text(tester.element(search).l10n.filterAllAccounts);
           expect(all, findsOneWidget);
+          expect(
+            find.ancestor(of: all, matching: find.byType(MenuItemButton)),
+            desktopLayout ? findsOneWidget : findsNothing,
+          );
           await tester.tap(all);
           await tester.pumpAndSettle();
           expect(all, findsNothing);

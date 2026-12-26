@@ -47,6 +47,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -192,6 +193,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
 
   @override
   void dispose() {
+    _releaseMic();
     _tick?.cancel();
     _dotBlink.dispose();
     final recorder = _recorder;
@@ -215,7 +217,28 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
 
   bool get _holdingMic => mounted && _micPointer != null;
 
-  Future<void> _beginRecord() async {
+  // The text field leaves the tree during recording. Intercept Escape only
+  // while the mic is held, including permission and device startup.
+  KeyEventResult _recordKey(KeyEvent event) {
+    if (!_holdingMic ||
+        event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
+    unawaited(_endRecord(send: false));
+    return KeyEventResult.handled;
+  }
+
+  void _releaseMic() {
+    if (_micPointer == null) return;
+    FocusManager.instance.removeEarlyKeyEventHandler(_recordKey);
+    _micPointer = null;
+    _pointerOrigin = null;
+  }
+
+  Future<void> _beginRecord(PointerDownEvent event) async {
+    if (event.buttons != kPrimaryButton) return;
+    if (_micPointer != null || _starting || _recording || _stopping) return;
     if (calls.current != null || calls.recording) return;
     final l10n = context.l10n;
     void notice(String text) {
@@ -225,6 +248,12 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     if (!widget.attachEnabled) {
       notice(l10n.httpUploadUnavailable);
       return;
+    }
+    _micPointer = event.pointer;
+    if (widget.desktop) {
+      FocusManager.instance.addEarlyKeyEventHandler(_recordKey);
+    } else {
+      _pointerOrigin = event.position;
     }
     _starting = true;
     calls.recording = true;
@@ -265,13 +294,15 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     } finally {
       if (!mounted) await recorder.dispose();
       _starting = false;
-      if (!_recording) calls.recording = false;
+      if (!_recording) {
+        _releaseMic();
+        calls.recording = false;
+      }
     }
   }
 
   Future<void> _endRecord({required bool send}) async {
-    _micPointer = null;
-    _pointerOrigin = null;
+    _releaseMic();
     if (!_recording) {
       _recorder?.cancelStart();
       return;
@@ -314,13 +345,6 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     }
     HapticFeedback.selectionClick();
     await widget.onVoice(clip);
-  }
-
-  void _onMicPointerDown(PointerDownEvent e) {
-    if (_micPointer != null || _starting || _recording || _stopping) return;
-    _micPointer = e.pointer;
-    _pointerOrigin = e.position;
-    unawaited(_beginRecord());
   }
 
   void _onMicPointerMove(PointerMoveEvent e) {
@@ -711,10 +735,15 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.chevron_left, size: 20, color: hintColor),
+                if (!widget.desktop)
+                  Icon(Icons.chevron_left, size: 20, color: hintColor),
                 Flexible(
                   child: Text(
-                    _cancelArmed ? l10n.releaseToCancel : l10n.slideToCancel,
+                    widget.desktop
+                        ? l10n.escapeToCancel
+                        : _cancelArmed
+                        ? l10n.releaseToCancel
+                        : l10n.slideToCancel,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -787,8 +816,8 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
       height: _EnterView.height,
       child: Listener(
         behavior: HitTestBehavior.opaque,
-        onPointerDown: _onMicPointerDown,
-        onPointerMove: _onMicPointerMove,
+        onPointerDown: _beginRecord,
+        onPointerMove: widget.desktop ? null : _onMicPointerMove,
         onPointerUp: _onMicPointerUp,
         onPointerCancel: _onMicPointerCancel,
         child: Semantics(
