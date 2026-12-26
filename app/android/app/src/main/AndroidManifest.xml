@@ -6,7 +6,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Required to run ConnectionKeepAliveService (typed FGS on API 34+). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- A persistent XMPP socket is a long-lived connection, so it must use
+         specialUse instead of dataSync (which is time-limited on Android 15). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- record_android supplies RECORD_AUDIO. AudioSwitch supplies audio routing
          and BLUETOOTH only through API 30. No nearby-device permission. -->
@@ -86,7 +88,11 @@
         <service
             android:name=".ConnectionKeepAliveService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="persistent XMPP connection for timely message delivery" />
+        </service>
         <service android:name=".CallForegroundService" android:exported="false"
             android:stopWithTask="true" android:foregroundServiceType="microphone" />
         <receiver

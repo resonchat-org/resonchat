@@ -14,7 +14,11 @@ import androidx.core.app.NotificationCompat
 
 /**
  * Foreground service that keeps the process alive while XMPP accounts are
- * enabled (Conversations-style process keepalive; not connection liveness).
+ * enabled (Conversations/monocles-style process keepalive).
+ *
+ * The persistent socket is owned by the Dart engine. This service keeps that
+ * process eligible to remain resident; it does not pretend to restore an
+ * XMPP session after Android has removed the whole process.
  */
 class ConnectionKeepAliveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
@@ -28,7 +32,7 @@ class ConnectionKeepAliveService : Service() {
             startForeground(
                 NOTIFICATION_ID,
                 notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
             )
         } else {
             startForeground(NOTIFICATION_ID, notification)
@@ -66,7 +70,7 @@ class ConnectionKeepAliveService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(text)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_message)
             .setContentIntent(pending)
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
