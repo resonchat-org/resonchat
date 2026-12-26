@@ -139,3 +139,6 @@ reference/
 others/
 # Local manual-test notes and launcher — never published.
 humantest/
+
+# Local debug build-and-run launcher — never published.
+debug.sh

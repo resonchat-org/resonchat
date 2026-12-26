@@ -11,6 +11,7 @@ import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/persistence/recent_emoji.dart';
 import 'package:resonchat/persistence/sticker_library.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_features/chat/glass_panel.dart';
 import 'package:resonchat/ui_features/chat/sticker_panel.dart';
 
 void main() {
@@ -62,7 +63,7 @@ void main() {
   for (final theme in [AppThemeTokens.light(), AppThemeTokens.dark()]) {
     for (final width in [320.0, 1200.0]) {
       testWidgets(
-        'all picker sections share the bottom bar at $width in ${theme.brightness}',
+        'picker stays compact and shares a footer at $width in ${theme.brightness}',
         (tester) async {
           tester.view.devicePixelRatio = 1;
           tester.view.physicalSize = Size(width, 800);
@@ -76,13 +77,15 @@ void main() {
           );
           await tester.pumpWidget(panel(theme, [], width: width));
           await tester.pumpAndSettle();
-          final panelBottom = tester
-              .getBottomLeft(find.byType(StickerPanel))
-              .dy;
+          final surface = find.byType(GlassPanel);
+          final bounds = tester.getRect(surface);
+          expect(bounds.width, width);
+          expect(bounds.right, width);
+          expect(surface, findsOneWidget);
           void checkFooter(Finder control) {
             expect(
               tester.getCenter(control).dy,
-              closeTo(panelBottom - kMinInteractiveDimension / 2, 1),
+              closeTo(bounds.bottom - 8 - kMinInteractiveDimension / 2, 1),
             );
             expect(
               find.descendant(
@@ -94,24 +97,25 @@ void main() {
             expect(tester.takeException(), isNull);
           }
 
-          void checkCategories() {
+          void checkCategories({required bool scrollable}) {
             final bar = find.byType(TabBar);
             checkFooter(bar);
             final tabs = tester.widget<TabBar>(bar);
-            expect(tabs.isScrollable, width == 320);
+            expect(tabs.isScrollable, scrollable);
+            expect(
+              (tabs.indicator! as BoxDecoration).color,
+              theme.colorScheme.primary,
+            );
+            expect(tabs.labelColor, theme.colorScheme.onPrimary);
             if (!tabs.isScrollable) {
-              final last = find.byType(Tab).last;
-              expect(
-                tester.getCenter(last).dx,
-                closeTo(width - width / (2 * tabs.tabs.length), 1),
-              );
+              expect(find.byType(Tab).last.hitTestable(), findsOneWidget);
             }
           }
 
-          checkCategories();
+          checkCategories(scrollable: width == 320);
           await tester.tap(find.text('Kaomoji'));
           await tester.pumpAndSettle();
-          checkCategories();
+          checkCategories(scrollable: width < 13 * kMinInteractiveDimension);
           await tester.tap(find.text('Stickers'));
           await tester.pumpAndSettle();
           checkFooter(find.text('Saved'));

@@ -2539,6 +2539,26 @@ class AppDatabase extends _$AppDatabase {
   }) => (update(messages)..where((m) => _outgoingStanza(chatJid, stanzaId)))
       .write(MessagesCompanion(body: Value(body), mediaUrl: Value(mediaUrl)));
 
+  /// Completes the metadata of an outgoing sticker after its upload is ready.
+  /// The local row is inserted first so its cached image can render while that
+  /// upload is in flight.
+  Future<int> updateOutgoingSticker(
+    String chatJid,
+    String stanzaId, {
+    required String body,
+    required String mediaUrl,
+    required String mediaMime,
+    required String mediaName,
+  }) => (update(messages)..where((m) => _outgoingStanza(chatJid, stanzaId)))
+      .write(
+        MessagesCompanion(
+          body: Value(body),
+          mediaUrl: Value(mediaUrl),
+          mediaMime: Value(mediaMime),
+          mediaName: Value(mediaName),
+        ),
+      );
+
   Future<MessageDeletion> discardFailed(int id, String chat) => transaction(
     () => _removeMessages(
       messages.id.equals(id) &

@@ -31,6 +31,7 @@ class _FakeBlog extends Fake implements XmppBlog {
   final comments = <BlogComment>[];
   final published = <(String, String)>[];
   final follows = <(String, bool)>[];
+  int refreshes = 0;
   List<BlogPost> posts = [];
   BlogDiscussion discussion = BlogDiscussion.empty;
 
@@ -44,7 +45,10 @@ class _FakeBlog extends Fake implements XmppBlog {
   Stream<BlogCommentTarget> get commentChanges => const Stream.empty();
 
   @override
-  Future<int> refresh() async => 0;
+  Future<int> refresh() async {
+    refreshes++;
+    return 0;
+  }
 
   @override
   Future<bool> setFollowing(String jid, bool follow) async {
@@ -285,6 +289,12 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    final l = tester.element(find.byType(BlogsPage)).l10n;
+    expect(find.byTooltip(l.moreOptions), findsNothing);
+    final refreshes = blog.refreshes;
+    await tester.tap(find.byTooltip(l.refresh));
+    await tester.pumpAndSettle();
+    expect(blog.refreshes, refreshes + 1);
     await tester.tap(find.textContaining('A paragraph of text'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);

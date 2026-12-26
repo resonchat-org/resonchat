@@ -210,6 +210,7 @@ class MatrixMessaging implements MessagingService {
     OutgoingSticker sticker, {
     String threadId = '',
     required AppLocalizations l10n,
+    void Function()? onQueued,
   }) async {
     final bytes = sticker.bytes;
     String? token;
@@ -305,6 +306,7 @@ class MatrixMessaging implements MessagingService {
           failureReason: l10n.unknownReason,
         );
       }
+      onQueued?.call();
       return const ChatAttachResult(sent: true, queued: true);
     } catch (_) {
       return ChatAttachResult(

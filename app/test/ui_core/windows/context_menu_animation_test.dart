@@ -149,4 +149,36 @@ void main() {
     expect(tester.element(panel), same(element));
     await tester.pumpAndSettle();
   });
+
+  testWidgets('mobile header overflow opens over the title bar', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 800);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeTokens.light(),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showAppContextMenu<void>(
+              context,
+              anchor: const Rect.fromLTWH(330, 72, 44, 44),
+              overlayFromTop: true,
+              entries: const [
+                AppMenuEntry<void>(value: null, label: 'Details'),
+              ],
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    final menu = find.byType(AppMenuCard);
+    expect(tester.getTopLeft(menu).dy, 8);
+    expect(tester.widget<AppMenuCard>(menu).overlay, isTrue);
+  });
 }

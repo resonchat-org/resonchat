@@ -1392,7 +1392,7 @@
   "stickerCropExplanation": "The crop will be saved in this pack. The original stays unchanged.",
   "stickerCannotCrop": "This image cannot be cropped into a sticker.",
   "stickerCropTitle": "Crop sticker",
-  "stickerCropHint": "Apply to save a new sticker. Transparent padding fills out a square.",
+  "stickerCropHint": "Apply to save a new sticker with the selected proportions.",
   "stickerSkip": "Skip image",
   "stickerStoredLocally": "Saved on this device and kept when the cache is cleared.",
   "stickerOnlinePack": "Online pack. Images are cached as you browse. Save to favorites to keep them offline.",

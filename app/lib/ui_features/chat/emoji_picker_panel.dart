@@ -45,15 +45,12 @@ class PickerWorkspace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return Column(
       children: [
-        Expanded(
-          child: Material(color: colors.surfaceContainerLow, child: child),
-        ),
+        Expanded(child: child),
         if (footer != null)
-          Material(
-            color: colors.surfaceContainer,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
             child: SizedBox(
               height: kMinInteractiveDimension,
               width: double.infinity,
@@ -228,8 +225,16 @@ class _EmojiPickerPanelState extends State<EmojiPickerPanel>
           isScrollable: scrollable,
           tabAlignment: scrollable ? TabAlignment.start : TabAlignment.fill,
           dividerHeight: 0,
-          indicator: BoxDecoration(color: colors.secondaryContainer),
-          labelColor: colors.onSecondaryContainer,
+          indicator: BoxDecoration(
+            color: colors.primary,
+            borderRadius: BorderRadius.circular(AppDimens.inputRadius),
+          ),
+          indicatorPadding: const EdgeInsets.symmetric(
+            horizontal: 2,
+            vertical: 4,
+          ),
+          splashBorderRadius: BorderRadius.circular(AppDimens.inputRadius),
+          labelColor: colors.onPrimary,
           unselectedLabelColor: colors.onSurfaceVariant,
           labelStyle: theme.textTheme.labelLarge,
           labelPadding: EdgeInsets.symmetric(
@@ -268,36 +273,68 @@ class _EmojiPickerPanelState extends State<EmojiPickerPanel>
       child: Column(
         children: [
           if (!_faces)
-            SizedBox(
-              height: 44,
-              child: Row(
-                children: [
-                  if (widget.leading != null) widget.leading!,
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: searching
-                        ? TextField(
-                            autofocus: true,
-                            decoration: InputDecoration(
-                              isDense: true,
-                              hintText: l.emojiSearch,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: SizedBox(
+                height: 40,
+                child: Row(
+                  children: [
+                    if (widget.leading != null) widget.leading!,
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: searching
+                          ? TextField(
+                              autofocus: true,
+                              decoration: InputDecoration(
+                                isDense: true,
+                                filled: true,
+                                fillColor: colors.surfaceContainerHighest,
+                                hintText: l.emojiSearch,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    AppDimens.inputRadius,
+                                  ),
+                                  borderSide: BorderSide.none,
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    AppDimens.inputRadius,
+                                  ),
+                                  borderSide: BorderSide.none,
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    AppDimens.inputRadius,
+                                  ),
+                                  borderSide: BorderSide(color: colors.primary),
+                                ),
+                              ),
+                              onChanged: (q) => setState(() => _query = q),
+                            )
+                          : Padding(
+                              padding: const EdgeInsetsDirectional.only(
+                                start: 8,
+                              ),
+                              child: Text(
+                                sections[tabs.index].title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
                             ),
-                            onChanged: (q) => setState(() => _query = q),
-                          )
-                        : Text(
-                            sections[tabs.index].title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleSmall,
-                          ),
-                  ),
-                  IconButton(
-                    icon: Icon(searching ? Icons.close : Icons.search),
-                    tooltip: searching ? l.close : l.emojiSearch,
-                    onPressed: () =>
-                        setState(() => _query = searching ? null : ''),
-                  ),
-                ],
+                    ),
+                    IconButton(
+                      icon: Icon(searching ? Icons.close : Icons.search),
+                      tooltip: searching ? l.close : l.emojiSearch,
+                      onPressed: () =>
+                          setState(() => _query = searching ? null : ''),
+                    ),
+                  ],
+                ),
               ),
             ),
           Expanded(
@@ -356,7 +393,7 @@ class _EmojiPickerPanelState extends State<EmojiPickerPanel>
       final colors = Theme.of(context).colorScheme;
       return Material(
         color: colors.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(AppDimens.controlRadius),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => _pick(glyph),
@@ -377,33 +414,39 @@ class _EmojiPickerPanelState extends State<EmojiPickerPanel>
     }
     final entry = emojiByGlyph[glyph]!;
     final options = entry.variants.isNotEmpty;
-    return InkWell(
-      onTap: () => _pick(glyph),
-      onLongPress: options ? () => _chooseVariant(context, entry) : null,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              glyph,
-              style: emojiTextStyle(fontSize: 30),
-              semanticsLabel: glyph != entry.emoji
-                  ? glyph
-                  : entry.localizedName(context.l10n.localeName),
-            ),
-          ),
-          if (options)
-            Positioned(
-              right: 0,
-              bottom: 0,
-              child: Icon(
-                Icons.arrow_drop_down,
-                size: 14,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(AppDimens.controlRadius),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppDimens.controlRadius),
+        onTap: () => _pick(glyph),
+        onLongPress: options ? () => _chooseVariant(context, entry) : null,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                glyph,
+                style: emojiTextStyle(fontSize: 30),
+                semanticsLabel: glyph != entry.emoji
+                    ? glyph
+                    : entry.localizedName(context.l10n.localeName),
               ),
             ),
-        ],
+            if (options)
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: Icon(
+                  Icons.arrow_drop_down,
+                  size: 14,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

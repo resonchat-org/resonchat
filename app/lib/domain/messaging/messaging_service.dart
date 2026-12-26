@@ -102,6 +102,7 @@ abstract interface class MessagingService {
     OutgoingSticker sticker, {
     String threadId = '',
     required AppLocalizations l10n,
+    void Function()? onQueued,
   });
 
   /// Interval for renewing a server-side typing lease, if it expires.

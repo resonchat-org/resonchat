@@ -15,6 +15,7 @@ class ListSearchField extends StatefulWidget {
     this.onChanged,
     this.onSubmitted,
     this.onOpenSearch,
+    this.onOpenFilters,
     this.onClear,
     this.enabled = true,
     this.autofocus = false,
@@ -23,7 +24,7 @@ class ListSearchField extends StatefulWidget {
   final TextEditingController? controller;
   final String? hint;
   final ValueChanged<String>? onChanged, onSubmitted;
-  final VoidCallback? onOpenSearch, onClear;
+  final VoidCallback? onOpenSearch, onOpenFilters, onClear;
   final bool enabled;
   final bool autofocus;
 
@@ -51,6 +52,12 @@ class _ListSearchFieldState extends State<ListSearchField> {
       borderRadius: BorderRadius.circular(AppDimens.searchRadius),
       borderSide: BorderSide.none,
     );
+    void clear() {
+      query.clear();
+      widget.onChanged?.call('');
+      widget.onSubmitted?.call('');
+    }
+
     return ValueListenableBuilder(
       valueListenable: query,
       builder: (context, value, _) => TextField(
@@ -70,18 +77,24 @@ class _ListSearchFieldState extends State<ListSearchField> {
           hintText: widget.hint,
           hintStyle: TextStyle(color: muted),
           prefixIcon: Icon(Icons.search, size: 20, color: muted),
-          suffixIcon: value.text.isEmpty
+          suffixIcon: value.text.isEmpty && widget.onOpenFilters == null
               ? null
-              : IconButton(
-                  icon: Icon(Icons.clear, color: muted, size: 20),
-                  tooltip: context.l10n.clear,
-                  onPressed:
-                      widget.onClear ??
-                      () {
-                        query.clear();
-                        widget.onChanged?.call('');
-                        widget.onSubmitted?.call('');
-                      },
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (value.text.isNotEmpty)
+                      IconButton(
+                        icon: Icon(Icons.clear, color: muted, size: 20),
+                        tooltip: context.l10n.clear,
+                        onPressed: widget.onClear ?? clear,
+                      ),
+                    if (widget.onOpenFilters != null)
+                      IconButton(
+                        icon: Icon(Icons.tune, color: muted, size: 20),
+                        tooltip: context.l10n.searchFilters,
+                        onPressed: widget.onOpenFilters,
+                      ),
+                  ],
                 ),
           filled: true,
           fillColor: colors.surfaceContainerHighest.withValues(alpha: 0.5),

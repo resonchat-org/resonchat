@@ -50,6 +50,14 @@ void main() {
     final bytes = img.encodePng(img.Image(width: 16, height: 8));
     expect(canSaveChatImageToStickers(m), isTrue);
     expect(canDisplaySticker(m, meta, bytes), isTrue);
+    expect(
+      canDisplaySticker(
+        message(name: meta.encode(), url: '', localPath: 'cached-sticker'),
+        meta,
+        bytes,
+      ),
+      isTrue,
+    );
     expect(canDisplaySticker(m, meta, Uint8List.fromList([1, 2, 3])), isFalse);
     expect(canDisplaySticker(message(), meta, bytes), isFalse);
   });
@@ -83,6 +91,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.byType(ClipRRect), findsOneWidget);
     expect(find.byTooltip('Tap to download'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(tester.takeException(), isNull);

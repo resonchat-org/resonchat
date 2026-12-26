@@ -14,7 +14,6 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/blog_providers.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
@@ -129,7 +128,6 @@ class _BlogsPageState extends ConsumerState<BlogsPage> {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final desktop = AppLayout.of(context) == AppLayout.desktop;
     final hub = ref.watch(accountHubProvider);
     final xmppAccounts = [
       for (final account in hub.accounts)
@@ -293,27 +291,19 @@ class _BlogsPageState extends ConsumerState<BlogsPage> {
           tooltip: l10n.newPost,
           onPressed: xmppAccounts.isEmpty ? null : () => unawaited(_compose()),
         ),
-        if (desktop)
-          _refreshing
-              ? const Padding(
-                  padding: EdgeInsets.all(14),
-                  child: SizedBox.square(
-                    dimension: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                )
-              : IconButton(
-                  tooltip: l10n.refresh,
-                  onPressed: () => unawaited(_refresh()),
-                  icon: const Icon(Icons.refresh),
+        _refreshing
+            ? const Padding(
+                padding: EdgeInsets.all(14),
+                child: SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
                 ),
-      ],
-      menuActions: [
-        WorkspaceMenuAction(
-          icon: Icons.refresh,
-          label: l10n.refresh,
-          onPressed: () => unawaited(_refresh()),
-        ),
+              )
+            : IconButton(
+                tooltip: l10n.refresh,
+                onPressed: () => unawaited(_refresh()),
+                icon: const Icon(Icons.refresh),
+              ),
       ],
       accounts: xmppAccounts,
       accountId: _accountId,

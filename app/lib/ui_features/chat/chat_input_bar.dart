@@ -376,7 +376,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
             _EnterView.islandBottom,
           ),
           child: GlassPanel(
-            radius: 22,
+            radius: AppDimens.chatGlassRadius,
             fill: glassFill,
             shadow: true,
             child: Material(

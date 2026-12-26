@@ -14,14 +14,17 @@ StickerImageInfo? inspectStickerImage(Uint8List bytes) {
   if (format.animated) return null;
   final info = stickerImageHeader(bytes);
   if (info == null || info.numFrames != 1) return null;
+  final longest = info.width > info.height ? info.width : info.height;
+  final shortest = info.width > info.height ? info.height : info.width;
   return (
     width: info.width,
     height: info.height,
     mime: format.mediaType,
     ready:
         kDecodableStickerTypes.contains(format.mediaType) &&
-        info.width == info.height &&
         info.width <= kStickerMaxDimension &&
+        info.height <= kStickerMaxDimension &&
+        longest / shortest <= kStickerMaxAspectRatio &&
         bytes.length <= kStickerSendMaxBytes,
   );
 }

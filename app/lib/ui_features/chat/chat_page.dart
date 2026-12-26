@@ -2963,6 +2963,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                         icon: entry.icon,
                       ),
                   ],
+                  overlayFromTop: true,
                 );
                 picked?.call();
               },
@@ -3437,24 +3438,28 @@ class _ChatPageState extends ConsumerState<ChatPage>
               _editingId == null,
           child: SizedBox(
             height: stickerHeight,
-            child: StickerPanel(
-              key: ValueKey(_vm.stickerLibrary),
-              library: _vm.stickerLibrary,
-              packs: _stickerPacks,
-              onInsert: _insertText,
-              asImage: _nextAsImage ?? ref.watch(stickersAsImagesProvider),
-              onModeChanged: (value) => setState(() => _nextAsImage = value),
-              onSend: _sendSticker,
-              onAdd: _addStickerFromFile,
-              onLoadPackItem: _vm.stickerPackItemBytes,
-              onSavePackItem: (bytes) =>
-                  unawaited(_saveStickerBytes(bytes, stickerMimeType(bytes))),
-              onImportPack: _vm.isMatrix
-                  ? null
-                  : () => unawaited(_importStickerPack()),
-              onPublishAlbum: _vm.isMatrix ? null : _publishStickerAlbum,
-              onRemovePack: (record) => unawaited(_removeStickerPack(record)),
-              onSharePack: (record) => unawaited(_shareStickerPack(record)),
+            child: Padding(
+              padding: EdgeInsets.zero,
+              child: StickerPanel(
+                key: ValueKey(_vm.stickerLibrary),
+                library: _vm.stickerLibrary,
+                desktop: desktop,
+                packs: _stickerPacks,
+                onInsert: _insertText,
+                asImage: _nextAsImage ?? ref.watch(stickersAsImagesProvider),
+                onModeChanged: (value) => setState(() => _nextAsImage = value),
+                onSend: _sendSticker,
+                onAdd: _addStickerFromFile,
+                onLoadPackItem: _vm.stickerPackItemBytes,
+                onSavePackItem: (bytes) =>
+                    unawaited(_saveStickerBytes(bytes, stickerMimeType(bytes))),
+                onImportPack: _vm.isMatrix
+                    ? null
+                    : () => unawaited(_importStickerPack()),
+                onPublishAlbum: _vm.isMatrix ? null : _publishStickerAlbum,
+                onRemovePack: (record) => unawaited(_removeStickerPack(record)),
+                onSharePack: (record) => unawaited(_shareStickerPack(record)),
+              ),
             ),
           ),
         ),

@@ -60,8 +60,9 @@ to switch between adapters.
   parsed on receipt by `StickerInboundManager`. A chat row marks a sticker in
   its `mediaName` because sticker messages have no file name; the body is the
   `<desc/>` fallback and the first HTTP(S) source becomes the media URL.
-  Saved custom stickers remain usable: square still images send as XEP-0449
-  and non-square/animated legacy images keep the attachment fallback.
+  Saved custom stickers remain usable: still images within the supported size and
+  aspect limits send as XEP-0449, including non-square shapes; animated legacy
+  images keep the attachment fallback.
 
 When diagnosing a login stall, check that the encryption callback only runs
 capability discovery for messages. Running it for PubSub IQs can recursively

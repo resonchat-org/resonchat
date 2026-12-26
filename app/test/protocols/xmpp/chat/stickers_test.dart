@@ -731,25 +731,16 @@ void main() {
       expect(isCacheable(candidate), isFalse);
     });
 
-    test('a sticker that is not square is refused as a sticker, not as a picture', () {
-      // send: no. A conforming client draws stickers in a fixed box, so a 3:2
-      // sticker is letterboxed however we label it. The right outcome for a
-      // picture the user chose that is not square is to send it as the photo it
-      // is.
-      //
-      // display: yes. It is a perfectly good image and they picked it.
+    test('a sticker that is not square remains a sticker', () {
       final bytes = _png();
       final candidate = _candidate(
         bytes,
         item: _item(size: bytes.length, width: 512, height: 341),
       );
 
-      expect(isSafeToSend(candidate), isFalse, reason: 'send');
+      expect(isSafeToSend(candidate), isTrue, reason: 'send');
       expect(isSafeToDisplay(candidate), isTrue, reason: 'display');
-      expect(
-        StickerSafety.check(candidate).blockedSend,
-        StickerRefusal.notSquare,
-      );
+      expect(StickerSafety.check(candidate).blockedSend, isNull);
     });
   });
 

@@ -748,9 +748,11 @@ Future<T?> showAppContextMenu<T>(
   required List<AppMenuEntry<T>> entries,
   double? width,
   String? semanticLabel,
+  bool overlayFromTop = false,
 }) {
   if (entries.isEmpty) return Future<T?>.value();
   final desktop = AppLayout.of(context) == AppLayout.desktop;
+  final topOverlay = overlayFromTop && !desktop;
   final menuWidth =
       width ??
       AppMenuMetrics.of(
@@ -779,7 +781,11 @@ Future<T?> showAppContextMenu<T>(
             animation: kAlwaysCompleteAnimation,
             showTip: false,
             card: false,
-            gap: 6,
+            gap: topOverlay ? 0 : 6,
+            preferBelow: topOverlay,
+            pointerPosition: topOverlay
+                ? (_, bounds, panel) => Offset(bounds.width - panel.width, 0)
+                : null,
             revealBuilder: (context, placement, child) => PanelMenuReveal(
               animation: animation,
               desktop: desktop,

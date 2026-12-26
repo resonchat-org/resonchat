@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // One row of the chat list. The shared layout lives in [DialogCell]; this
-// file adds the conversation's encryption track, unread count, and flags.
+// file adds the conversation's unread count and status icons.
 //
 // Trailing swipe follows Telegram DialogsActivity.SwipeController: reveal an
 // action pane (flutter_slidable), then tap — never fire on release alone.
@@ -81,8 +81,9 @@ class ChatRow extends ConsumerWidget {
     final accent = accountAccent(entry.account.userId);
     final multi = ref.watch(accountHubProvider).accounts.length > 1;
     final title = chat.conversationName;
-    final track = ref.watch(
-      conversationEncryptionProvider((chatKey, chat.canEncrypt)),
+    final locked = ref.watch(
+      conversationEncryptionProvider((chatKey, chat.canEncrypt))
+          .select((scheme) => scheme?.enabled ?? false),
     );
     final preview = ref.watch(lastMessageProvider(chatKey)).value;
     final ongoing = ref.watch(
@@ -95,7 +96,6 @@ class ChatRow extends ConsumerWidget {
       color: typing ? scheme.primary : scheme.onSurfaceVariant,
       fontWeight: typing ? FontWeight.w600 : null,
     );
-    final locked = track?.enabled ?? false;
     final notifyMode = chat.notifyMode;
     final silenced = notifyMode.isSilenced;
     final l10n = context.l10n;
@@ -258,19 +258,6 @@ class ChatRow extends ConsumerWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              if (locked)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 4),
-                  child: Text(
-                    track!.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: scheme.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
               _UnreadIndicators(chat: chat, muted: silenced),
             ],
           ),

@@ -295,6 +295,7 @@ class AppDimens {
   static const double cardRadius = 24;
   static const double dialogRadius = 28;
   static const double menuRadius = 12;
+  static const double chatGlassRadius = 22;
   static const double actionMenuWidth = 216;
   static const double actionMenuRowHeight = 48;
 
@@ -311,6 +312,7 @@ class AppDimens {
 
   /// Inline XEP-0449 sticker box in a chat bubble.
   static const double stickerInlineSide = 152;
+  static const double stickerRadius = 12;
 
   static const double chatsRowHeight = 64;
 

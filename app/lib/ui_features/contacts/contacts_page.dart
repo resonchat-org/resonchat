@@ -30,6 +30,7 @@ import 'package:resonchat/ui_features/contacts/contacts_tiles.dart';
 import 'package:resonchat/ui_features/contacts/desktop_contacts.dart';
 import 'package:resonchat/ui_features/contacts/groups_bookmarks_page.dart';
 import 'package:resonchat/ui_features/expressive.dart';
+import 'package:resonchat/ui_features/home/shell_actions.dart';
 import 'package:resonchat/ui_features/home/workspace_list.dart';
 import 'package:resonchat/ui_features/qr/qr_scan_page.dart';
 import 'package:resonchat/ui_features/qr/qr_scan_result.dart';
@@ -185,7 +186,8 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
     void add(String address) =>
         unawaited(_addContact(address, accountId: actionId));
 
-    final desktop = AppLayout.of(context) == AppLayout.desktop;
+    final layout = AppLayout.of(context);
+    final desktop = layout == AppLayout.desktop;
     void submit(String _) {
       if (contact != null) {
         add(contact);
@@ -273,6 +275,7 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
               showNewChatSheet(context, ref, accountId: _accountId),
             ),
           ),
+        if (!layout.split) const PendingRequestsButton(),
         if (desktop &&
             hub.sessions.any(
               (s) =>

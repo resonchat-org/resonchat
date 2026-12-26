@@ -23,13 +23,14 @@
 
 - Add regression tests for behavior changes. Mirror `app/lib/` under `app/test/`. Cover each shared rule once, then test distinct failure modes, protocol differences and integration boundaries.
 - During development, run checks relevant to the change. For changes under `docs/`, run `cd docs && pnpm check`.
+- For small, localized changes, run only the affected Flutter tests locally, including before committing. [GitHub Actions](.github/workflows/ci.yml) runs the full suite for code changes on pull requests and pushes to `main`.
 - For shared UI, check light and dark themes, phone and desktop widths, 130% text scaling and reduced motion.
 
 ## Before every commit
 
 - Review the full diff. Merge duplicate logic across protocols and components, remove obsolete paths and check regression coverage.
 - Run `./scripts/format.sh` from the repository root. For each changed Dart submodule, also run `./scripts/format.sh vendor/<repository>` and its [CI checks](.github/workflows/ci.yml). Review the resulting diff.
-- In `app/`, run `dart analyze lib test integration_test tool` and `flutter test --no-pub`. All required checks must pass before committing. Report any failure or blocked check.
+- In `app/`, run `dart analyze lib test integration_test tool` and `flutter test --no-pub` with the affected test paths for small changes or the full suite for broader changes. All required local checks must pass before committing. Report any failure or blocked check.
 
 ## Repository safeguards
 

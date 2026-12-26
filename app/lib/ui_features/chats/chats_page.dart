@@ -440,14 +440,7 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
               ),
             ),
         ],
-        menuActions: [
-          WorkspaceMenuAction(
-            icon: Icons.tune,
-            label: l10n.searchFilters,
-            onPressed: openSearch,
-          ),
-        ],
-        onOpenSearch: desktop ? openSearch : null,
+        onOpenSearch: openSearch,
         accounts: hub.accounts,
         accountId: _accountId,
         onAccountChanged: (id) => setState(() => _accountId = id),

@@ -24,6 +24,7 @@ import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/reactions.dart';
 import 'package:resonchat/protocols/xmpp/chat/replies.dart';
+import 'package:resonchat/protocols/xmpp/chat/sticker_image.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_link.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_pack_xml.dart';
 import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
@@ -839,6 +840,7 @@ class XmppMessaging implements MessagingService {
     OutgoingSticker sticker, {
     String threadId = '',
     required AppLocalizations l10n,
+    void Function()? onQueued,
   }) async {
     final xmpp = _xmpp;
     final peerStr = peerJid;
@@ -846,19 +848,71 @@ class XmppMessaging implements MessagingService {
     final mucPm = isGroup && pmNick != null && pmNick.isNotEmpty;
     final plainRoom = isGroup && (!mucEncryptable || mucPm);
     String? placedId;
+    String? cachedPath;
     try {
       final selected = plainRoom
           ? Track.none
           : options.pinnedTrack ??
                 await _db.trackOverride(peerJid) ??
                 await appPrefs.globalTrack();
-      final track = await resolveTrackForSend(selected);
-      if (track == null) return const ChatAttachResult();
-
       final pack = sticker.pack?.pack;
       final resource = await _db.outgoingStickerResource(sticker);
       final bytes = resource.image;
       final service = session.stickerPacks;
+      final provisional = _provisionalStickerMetadata(sticker, pack, resource);
+      if (provisional == null) {
+        return ChatAttachResult(failureReason: l10n.stickerNeedsImage);
+      }
+      final cached = await xmpp.httpFiles.cacheLocalBytes(
+        bytes,
+        preferredName: stickerUploadName(resource.id, provisional.mime),
+      );
+      cachedPath = cached.path;
+      final sendTo = mucPm
+          ? JID.fromString('$peerStr/$pmNick')
+          : JID.fromString(peerStr);
+      final messageType = mucPm ? 'chat' : (isGroup ? 'groupchat' : 'chat');
+      final stanzaId = options.originId ?? xmpp.allocateStanzaId();
+      await XmppMessageStore(_db).insertMessage(
+        MessagesCompanion(
+          chatJid: Value(peerStr),
+          sender: const Value('me'),
+          stanzaId: Value(stanzaId),
+          body: Value(provisional.body),
+          timestamp: Value(DateTime.now()),
+          encMode: Value(EncModeToken.forOutgoing(selected).wire),
+          incoming: const Value(false),
+          sendStatus: const Value(MessageSendStatus.waiting),
+          mediaUrl: Value(provisional.sourceUrl),
+          mediaMime: Value(provisional.mime),
+          mediaName: Value(provisional.name),
+          localPath: Value(cached.path),
+          threadId: Value(threadId),
+        ),
+        privateRecipient: mucPm ? pmNick : null,
+      );
+      placedId = stanzaId;
+      onQueued?.call();
+
+      // Device discovery can take seconds on a large account. The local echo
+      // above makes the cached sticker visible before track resolution or an
+      // HTTP upload begins.
+      final track = await resolveTrackForSend(selected);
+      if (track == null) {
+        await _db.deleteOutgoingByStanzaId(peerStr, stanzaId);
+        await mediaStore.deletePath(cached.path);
+        placedId = null;
+        cachedPath = null;
+        return const ChatAttachResult();
+      }
+      if (track != selected) {
+        await _db.updateEncMode(
+          peerStr,
+          stanzaId,
+          EncModeToken.forOutgoing(track).wire,
+        );
+      }
+
       StickerSendShape? shape;
       final String sourceUrl, mime, name;
       if (sticker.asImage) {
@@ -875,13 +929,23 @@ class XmppMessaging implements MessagingService {
                   .firstOrNull
             : null;
         final url = original ?? await service.uploadResource(resource, kind);
-        if (url == null) return const ChatAttachResult(uploadUnavailable: true);
+        if (url == null) {
+          await _db.deleteOutgoingByStanzaId(peerStr, stanzaId);
+          await mediaStore.deletePath(cached.path);
+          placedId = null;
+          cachedPath = null;
+          return const ChatAttachResult(uploadUnavailable: true);
+        }
         sourceUrl = url;
       } else {
         final StickerItem item;
         if (pack == null) {
           final prepared = await service.prepareLocalSticker(resource);
           if (prepared == null) {
+            await _db.deleteOutgoingByStanzaId(peerStr, stanzaId);
+            await mediaStore.deletePath(cached.path);
+            placedId = null;
+            cachedPath = null;
             return ChatAttachResult(failureReason: l10n.stickerNeedsImage);
           }
           item = prepared;
@@ -893,6 +957,10 @@ class XmppMessaging implements MessagingService {
           pack: pack?.location,
         );
         if (shape == null) {
+          await _db.deleteOutgoingByStanzaId(peerStr, stanzaId);
+          await mediaStore.deletePath(cached.path);
+          placedId = null;
+          cachedPath = null;
           return ChatAttachResult(failureReason: l10n.stickerNeedsImage);
         }
         sourceUrl = item.sources.first;
@@ -903,34 +971,14 @@ class XmppMessaging implements MessagingService {
         ).encode();
       }
       final body = shape?.cleartextBody ?? sourceUrl;
-      final cached = await xmpp.httpFiles.cacheLocalBytes(
-        bytes,
-        preferredName: stickerUploadName(resource.id, mime),
+      await _db.updateOutgoingSticker(
+        peerStr,
+        stanzaId,
+        body: body,
+        mediaUrl: sourceUrl,
+        mediaMime: mime,
+        mediaName: name,
       );
-      final sendTo = mucPm
-          ? JID.fromString('$peerStr/$pmNick')
-          : JID.fromString(peerStr);
-      final messageType = mucPm ? 'chat' : (isGroup ? 'groupchat' : 'chat');
-      final stanzaId = options.originId ?? xmpp.allocateStanzaId();
-      await XmppMessageStore(_db).insertMessage(
-        MessagesCompanion(
-          chatJid: Value(peerStr),
-          sender: const Value('me'),
-          stanzaId: Value(stanzaId),
-          body: Value(body),
-          timestamp: Value(DateTime.now()),
-          encMode: Value(EncModeToken.forOutgoing(track).wire),
-          incoming: const Value(false),
-          sendStatus: const Value(MessageSendStatus.waiting),
-          mediaUrl: Value(sourceUrl),
-          mediaMime: Value(mime),
-          mediaName: Value(name),
-          localPath: Value(cached.path),
-          threadId: Value(threadId),
-        ),
-        privateRecipient: mucPm ? pmNick : null,
-      );
-      placedId = stanzaId;
       final outcome = await xmpp.sendOnTrack(
         sendTo,
         body,
@@ -964,7 +1012,52 @@ class XmppMessaging implements MessagingService {
           deliveryError: '$e',
         );
       }
+      if (id == null && cachedPath != null) {
+        await mediaStore.deletePath(cachedPath);
+      }
       return ChatAttachResult(queued: id != null, error: '$e');
     }
+  }
+
+  ({String body, String mime, String name, String sourceUrl})?
+  _provisionalStickerMetadata(
+    OutgoingSticker sticker,
+    StickerPack? pack,
+    StickerResource resource,
+  ) {
+    if (sticker.asImage) {
+      final mime = resource.mime;
+      final name = stickerUploadName(resource.id, mime);
+      return (body: name, mime: mime, name: name, sourceUrl: '');
+    }
+
+    final item = pack == null || pack.items.length != 1
+        ? null
+        : pack.items.single;
+    if (item != null) {
+      return (
+        body: item.description,
+        mime: sniffStickerFormat(resource.image).mediaType,
+        name: stickerMessageMetaForItem(item, packUri: pack!.uri).encode(),
+        sourceUrl: item.sources.firstOrNull ?? '',
+      );
+    }
+
+    final info = inspectStickerImage(resource.image);
+    if (info == null || !info.ready) return null;
+    final preview = StickerItem(
+      id: 'local-preview',
+      description: '🖼',
+      mediaType: info.mime,
+      size: resource.image.length,
+      width: info.width,
+      height: info.height,
+    );
+    return (
+      body: preview.description,
+      mime: info.mime,
+      name: stickerMessageMetaForItem(preview).encode(),
+      sourceUrl: '',
+    );
   }
 }

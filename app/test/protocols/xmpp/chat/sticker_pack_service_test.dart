@@ -175,7 +175,7 @@ void main() {
   tearDown(() => db.close());
 
   test('publishing never converts an unsuitable original', () async {
-    final original = img.encodePng(img.Image(width: 12, height: 8));
+    final original = img.encodePng(img.Image(width: 40, height: 8));
     final saved = await db.addSticker(image: original, mime: 'image/png');
     final resource = (await db.stickerById(saved.resourceId))!;
     final result = await service.publishStickerAlbum(
@@ -220,13 +220,13 @@ void main() {
     },
   );
 
-  test('square image and sticker reuse the exact same upload', () async {
-    final original = img.encodePng(img.Image(width: 8, height: 8));
+  test('rectangular image and sticker reuse the exact same upload', () async {
+    final original = img.encodePng(img.Image(width: 12, height: 8));
     final saved = await db.addSticker(image: original, mime: 'image/png');
     final resource = (await db.stickerById(saved.resourceId))!;
     await service.uploadResource(resource, StickerSendKind.plain);
     final prepared = await service.prepareLocalSticker(resource);
-    expect(prepared!.width, 8);
+    expect((prepared!.width, prepared.height), (12, 8));
     final result = await service.publishStickerAlbum(
       albumId: 1,
       name: 'Test',

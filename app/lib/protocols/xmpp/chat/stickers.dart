@@ -755,14 +755,6 @@ enum StickerRefusal {
   /// that lie into a pack ourselves.
   declaredSizeDisagrees,
 
-  /// Not square.
-  ///
-  /// Blocks sending only. Stickers are drawn in a fixed box, so a conforming
-  /// client will letterbox a 3:2 sticker however we label it — and the right
-  /// outcome for a picture the user chose that is not square is for this file to
-  /// refuse the sticker affordance, leaving them to send it as the photo it is.
-  notSquare,
-
   /// No `<desc/>`, so there is no text to show in place of the picture.
   ///
   /// Blocks sending only. An empty description is an empty bubble on every
@@ -813,13 +805,12 @@ enum StickerRefusal {
   /// a bubble.
   ///
   /// The absences are all about *our own* published metadata or our own budgets:
-  /// the size cap, a size that disagrees, a shape that is not square, a missing
-  /// fallback, and the two hash rules. None of those make a picture dangerous to
-  /// look at, and the person who sent it would not understand the refusal.
+  /// the size cap, a size that disagrees, a missing fallback and the two hash
+  /// rules. None of those make a picture dangerous to look at, and the person
+  /// who sent it would not understand the refusal.
   bool get blocksDisplay => switch (this) {
     StickerRefusal.tooLarge ||
     StickerRefusal.declaredSizeDisagrees ||
-    StickerRefusal.notSquare ||
     StickerRefusal.noFallbackText ||
     StickerRefusal.missingIntegrity ||
     StickerRefusal.malformedIntegrity => false,
@@ -869,7 +860,6 @@ extension StickerRefusalMessage on StickerRefusal {
     StickerRefusal.tooLarge => 'This sticker is too large to send or to keep.',
     StickerRefusal.declaredSizeDisagrees =>
       'This sticker does not match the size it advertises.',
-    StickerRefusal.notSquare => 'Stickers are square; send this as a photo.',
     StickerRefusal.noFallbackText =>
       'This sticker has no text to show when the picture cannot be drawn.',
     StickerRefusal.bytesUnavailable =>
@@ -970,8 +960,6 @@ class StickerSafety {
       if (longest > kStickerMaxDimension ||
           longest / shortest > kStickerMaxAspectRatio) {
         refusals.add(StickerRefusal.absurdDimensions);
-      } else if (item.width != item.height) {
-        refusals.add(StickerRefusal.notSquare);
       }
     }
 

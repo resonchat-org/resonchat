@@ -57,33 +57,49 @@ void main() {
     await database.albumStickers();
   });
 
-  test(
-    'a crop uses the selected pixels, preserves the original and fits XMPP',
-    () {
-      final image = img.Image(width: 20, height: 10);
-      img.fillRect(
-        image,
-        x1: 10,
-        x2: 19,
-        y1: 0,
-        y2: 9,
-        color: img.ColorRgb8(255, 0, 0),
-      );
-      final bytes = img.encodePng(image);
-      expect(inspectStickerImage(bytes)!.ready, isFalse);
-      final crop = renderStickerCrop((bytes, const Rect.fromLTRB(.5, 0, 1, 1)));
-      expect(inspectStickerImage(crop.bytes)!.ready, isTrue);
-      expect(img.decodePng(crop.bytes)!.getPixel(0, 0).r, 255);
-      final full = renderStickerCrop((bytes, CropSelection.full));
-      expect(inspectStickerImage(full.bytes)!.ready, isTrue);
-      final padded = img.decodePng(full.bytes)!;
-      expect(padded.width, 20);
-      expect(padded.getPixel(0, 0).a, 0);
-      expect(padded.getPixel(0, 5).a, 255);
-      expect(padded.getPixel(19, 14).r, 255);
-      expect(img.decodePng(bytes)!.width, 20);
-    },
-  );
+  test('a crop preserves shape, removes transparent padding and fits XMPP', () {
+    final image = img.Image(width: 20, height: 10);
+    img.fillRect(
+      image,
+      x1: 10,
+      x2: 19,
+      y1: 0,
+      y2: 9,
+      color: img.ColorRgb8(255, 0, 0),
+    );
+    final bytes = img.encodePng(image);
+    expect(inspectStickerImage(bytes)!.ready, isTrue);
+    final crop = renderStickerCrop((bytes, const Rect.fromLTRB(.5, 0, 1, 1)));
+    expect(inspectStickerImage(crop.bytes)!.ready, isTrue);
+    expect(img.decodePng(crop.bytes)!.getPixel(0, 0).r, 255);
+    final full = renderStickerCrop((bytes, CropSelection.full));
+    expect(inspectStickerImage(full.bytes)!.ready, isTrue);
+    final shaped = img.decodePng(full.bytes)!;
+    expect(shaped.width, 20);
+    expect(shaped.height, 10);
+    expect(shaped.getPixel(0, 0).a, 255);
+    expect(shaped.getPixel(19, 9).r, 255);
+
+    final padded = img.Image(width: 20, height: 20, numChannels: 4);
+    img.fillRect(
+      padded,
+      x1: 5,
+      x2: 14,
+      y1: 5,
+      y2: 14,
+      color: img.ColorRgba8(255, 0, 0, 255),
+    );
+    final trimmed = renderStickerCrop((
+      img.encodePng(padded),
+      CropSelection.full,
+    ));
+    final trimmedImage = img.decodePng(trimmed.bytes)!;
+    expect(trimmedImage.width, 10);
+    expect(trimmedImage.height, 10);
+    expect(trimmedImage.getPixel(0, 0).a, 255);
+    expect(trimmedImage.getPixel(9, 9).r, 255);
+    expect(img.decodePng(bytes)!.width, 20);
+  });
 
   testWidgets(
     'sticker selection starts with the whole image and waits for Apply',

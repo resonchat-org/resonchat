@@ -362,6 +362,13 @@ class ChatViewModel extends Notifier<ChatUiState> {
   }) async {
     if (state.sending || state.needsRoomJoin) return const ChatAttachResult();
     _set((s) => s.copyWith(sending: true));
+    var released = false;
+    void releaseComposer() {
+      if (released) return;
+      released = true;
+      _set((s) => s.copyWith(sending: false));
+    }
+
     try {
       final recipient = state.mucPmNick;
       final messaging = _messaging(confirm);
@@ -412,6 +419,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
           sticker: selection,
           pm: recipient,
         );
+        releaseComposer();
         return const ChatAttachResult(queued: true);
       }
       if (!ref.mounted) return const ChatAttachResult();
@@ -419,11 +427,12 @@ class ChatViewModel extends Notifier<ChatUiState> {
         selection,
         threadId: threadId,
         l10n: l10n,
+        onQueued: releaseComposer,
       );
     } catch (_) {
       return ChatAttachResult(failureReason: l10n.notConnectedTryAgain);
     } finally {
-      _set((s) => s.copyWith(sending: false));
+      releaseComposer();
     }
   }
 

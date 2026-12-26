@@ -89,6 +89,7 @@ PreparedPhoto _render(
         }
     }
   }
+  if (sticker) image = _trimStickerTransparency(image);
   final limit = sticker
       ? 512
       : quality == PhotoQuality.high
@@ -103,29 +104,27 @@ PreparedPhoto _render(
       interpolation: img.Interpolation.average,
     );
   }
-  final side = math.max(image.width, image.height);
   final clean = img.Image(
-    width: sticker ? side : image.width,
-    height: sticker ? side : image.height,
+    width: image.width,
+    height: image.height,
     numChannels: sticker || image.hasAlpha ? 4 : 3,
   );
-  img.compositeImage(
-    clean,
-    image,
-    dstX: (clean.width - image.width) ~/ 2,
-    dstY: (clean.height - image.height) ~/ 2,
-    blend: img.BlendMode.direct,
-  );
+  img.compositeImage(clean, image, blend: img.BlendMode.direct);
   if (sticker) {
-    var square = clean;
+    var stickerImage = clean;
     while (true) {
-      final bytes = img.encodePng(square);
+      final bytes = img.encodePng(stickerImage);
       if (bytes.length <= kStickerSendMaxBytes) {
         return (bytes: bytes, name: 'sticker.png');
       }
-      square = img.copyResize(
-        square,
-        width: square.width * 3 ~/ 4,
+      stickerImage = img.copyResize(
+        stickerImage,
+        width: stickerImage.width >= stickerImage.height
+            ? stickerImage.width * 3 ~/ 4
+            : null,
+        height: stickerImage.height > stickerImage.width
+            ? stickerImage.height * 3 ~/ 4
+            : null,
         interpolation: img.Interpolation.average,
       );
     }
@@ -137,6 +136,39 @@ PreparedPhoto _render(
         ? img.encodePng(clean)
         : img.encodeJpg(clean, quality: quality == PhotoQuality.high ? 88 : 70),
     name: '$base.${png ? 'png' : 'jpg'}',
+  );
+}
+
+/// Remove transparent padding introduced by a previous square sticker canvas.
+///
+/// Sticker shape is intentionally preserved; only the invisible frame is
+/// removed so rounded rendering applies to the visible content.
+img.Image _trimStickerTransparency(img.Image image) {
+  if (!image.hasAlpha) return image;
+  var left = image.width;
+  var top = image.height;
+  var right = -1;
+  var bottom = -1;
+  for (final pixel in image) {
+    if (pixel.a <= 0) continue;
+    if (pixel.x < left) left = pixel.x;
+    if (pixel.y < top) top = pixel.y;
+    if (pixel.x > right) right = pixel.x;
+    if (pixel.y > bottom) bottom = pixel.y;
+  }
+  if (right < left || bottom < top) return image;
+  if (left == 0 &&
+      top == 0 &&
+      right == image.width - 1 &&
+      bottom == image.height - 1) {
+    return image;
+  }
+  return img.copyCrop(
+    image,
+    x: left,
+    y: top,
+    width: right - left + 1,
+    height: bottom - top + 1,
   );
 }
 

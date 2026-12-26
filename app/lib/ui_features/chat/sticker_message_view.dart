@@ -29,6 +29,11 @@ bool canDisplaySticker(
   if (message.mediaUrl.startsWith('mxc://')) {
     return stickerImageHeader(bytes) != null;
   }
+  // An outgoing sticker is cached locally before its HTTP upload finishes.
+  // That local copy does not need a remote source to be displayable.
+  if (message.localPath.isNotEmpty && message.mediaUrl.isEmpty) {
+    return stickerImageHeader(bytes) != null;
+  }
   final item = stickerItemForMessageMeta(
     meta,
     sources: [
@@ -142,7 +147,16 @@ class _StickerMessageViewState extends State<StickerMessageView> {
         : '🖼';
     final decodable = bytes != null && _decodable;
     const size = AppDimens.stickerInlineSide;
-    final pixels = (size * MediaQuery.devicePixelRatioOf(context)).ceil();
+    final header = decodable ? stickerImageHeader(bytes) : null;
+    final imageSize = header == null
+        ? null
+        : header.width >= header.height
+        ? Size(size, size * header.height / header.width)
+        : Size(size * header.width / header.height, size);
+    final pixels = imageSize == null
+        ? 0
+        : (imageSize.longestSide * MediaQuery.devicePixelRatioOf(context))
+              .ceil();
 
     Widget fallbackText({required bool busy}) {
       return SizedBox(
@@ -189,27 +203,35 @@ class _StickerMessageViewState extends State<StickerMessageView> {
       );
     }
 
+    final image = imageSize == null
+        ? fallbackText(busy: _loading)
+        : SizedBox(
+            width: imageSize.width,
+            height: imageSize.height,
+            child: Image(
+              image: ResizeImage(
+                MemoryImage(bytes!),
+                width: pixels,
+                height: pixels,
+                policy: ResizeImagePolicy.fit,
+              ),
+              width: imageSize.width,
+              height: imageSize.height,
+              fit: BoxFit.fill,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => fallbackText(busy: false),
+            ),
+          );
+
     return Semantics(
       label: meta.description.isEmpty
           ? context.l10n.stickers
           : meta.description,
       image: decodable,
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: decodable
-            ? Image(
-                image: ResizeImage(
-                  MemoryImage(bytes),
-                  width: pixels,
-                  height: pixels,
-                  policy: ResizeImagePolicy.fit,
-                ),
-                fit: BoxFit.contain,
-                gaplessPlayback: true,
-                errorBuilder: (_, _, _) => fallbackText(busy: false),
-              )
-            : fallbackText(busy: _loading),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppDimens.stickerRadius),
+        clipBehavior: Clip.antiAlias,
+        child: image,
       ),
     );
   }

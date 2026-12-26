@@ -56,8 +56,10 @@ class _Sender extends Fake implements MessagingService {
     OutgoingSticker sticker, {
     String threadId = '',
     required AppLocalizations l10n,
+    void Function()? onQueued,
   }) async {
     session.stickers.add(sticker);
+    onQueued?.call();
     return const ChatAttachResult(sent: true, queued: true);
   }
 

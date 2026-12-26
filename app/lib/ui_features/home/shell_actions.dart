@@ -1,9 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// The two shell actions: pending requests and settings. The compact layout
-// folds them into the page overflow menu; the rail layout puts them at the
-// bottom of the rail.
+// Pending requests live in the compact Contacts toolbar or the navigation rail.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';

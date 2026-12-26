@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,11 +14,14 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
+import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/state/chat_selection.dart';
+import 'package:resonchat/state/conversation.dart';
+import 'package:resonchat/state/pending.dart';
 import 'package:resonchat/state/providers.dart'
     show bookmarksProvider, archivedChatsProvider, chatsProvider;
 import 'package:resonchat/ui_core/layout/shell_overlay.dart';
@@ -34,6 +38,7 @@ import 'package:resonchat/ui_features/contacts/desktop_contacts.dart';
 import 'package:resonchat/ui_features/contacts/groups_bookmarks_page.dart';
 import 'package:resonchat/ui_features/dialog_cell.dart';
 import 'package:resonchat/ui_features/list_search_field.dart';
+import 'package:resonchat/ui_features/pending/pending_requests_page.dart';
 
 void main() {
   const account = StoredAccount(
@@ -46,6 +51,7 @@ void main() {
     Widget child, {
     List<AccountBookmark>? bookmarks,
     AccountChat? archived,
+    List<Override> overrides = const [],
   }) async {
     if (defaultTargetPlatform == TargetPlatform.linux &&
         tester.view.devicePixelRatio != 1) {
@@ -67,6 +73,7 @@ void main() {
         ],
         if (bookmarks != null)
           bookmarksProvider.overrideWith((_) => Stream.value(bookmarks)),
+        ...overrides,
       ],
     );
     addTearDown(container.dispose);
@@ -87,6 +94,16 @@ void main() {
     await tester.pumpAndSettle();
     return container;
   }
+
+  Widget largeTextDark(Widget child) => Builder(
+    builder: (context) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        textScaler: const TextScaler.linear(1.3),
+        disableAnimations: true,
+      ),
+      child: Theme(data: AppThemeTokens.dark(), child: child),
+    ),
+  );
 
   testWidgets('global search selects and clears an archived room', (
     tester,
@@ -166,8 +183,10 @@ void main() {
         final menu = find.byIcon(Icons.menu);
         final searchRect = tester.getRect(search);
         final menuRect = tester.getRect(menu);
-        // Mobile keeps the bar quiet: advanced search lives in the overflow.
-        expect(find.byIcon(Icons.tune), findsNothing);
+        expect(
+          find.byIcon(Icons.tune),
+          desktopLayout ? findsNothing : findsOneWidget,
+        );
         late Rect messageField;
         late Size messageWindow;
         if (desktopLayout) {
@@ -207,6 +226,7 @@ void main() {
         }
         if (desktopLayout) {
           final l = tester.element(search).l10n;
+          expect(find.byTooltip(l.pendingRequests), findsNothing);
           await tester.tap(search);
           await tester.pumpAndSettle();
           expect(find.text(l.searchContacts), findsOneWidget);
@@ -402,13 +422,15 @@ void main() {
   );
 
   testWidgets(
-    'narrow chat rows leave room for a name with flags and unread mentions',
+    'narrow chat rows keep status and unread badges without protocol names',
     (tester) async {
+      final scheme = defaultTargetPlatform == TargetPlatform.linux
+          ? EncryptionScheme.megolm
+          : EncryptionScheme.omemo;
       await mount(
         tester,
-        MediaQuery(
-          data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
-          child: SizedBox(
+        largeTextDark(
+          SizedBox(
             width: 268,
             child: ChatRow(
               entry: AccountChat(
@@ -427,7 +449,12 @@ void main() {
             ),
           ),
         ),
+        overrides: [
+          conversationEncryptionProvider.overrideWith((_, _) => scheme),
+        ],
       );
+      expect(find.byIcon(Icons.lock), findsOneWidget);
+      expect(find.text(scheme.label), findsNothing);
       expect(tester.getSize(find.text('Bob')).width, greaterThan(48));
       expect(
         tester.getCenter(find.text('99+')).dy,
@@ -435,7 +462,10 @@ void main() {
       );
       expect(find.text('@'), findsOneWidget);
     },
-    variant: desktop,
+    variant: const TargetPlatformVariant({
+      TargetPlatform.linux,
+      TargetPlatform.android,
+    }),
   );
 
   testWidgets('right click exposes chat actions without opening the chat', (
@@ -472,24 +502,40 @@ void main() {
     }
   }, variant: desktop);
   testWidgets(
-    'mobile chat list exposes compose action and an overflow for shell actions',
+    'mobile chat search opens filters with the current query and keeps compose',
     (tester) async {
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 740);
+      tester.view.physicalSize = const Size(320, 740);
       addTearDown(tester.view.reset);
-      await mount(tester, const ChatsPage());
+      await mount(tester, largeTextDark(const ChatsPage()));
       final l = tester.element(find.byType(ChatsPage)).l10n;
       expect(find.byTooltip(l.newChat), findsOneWidget);
-      expect(find.byTooltip(l.moreOptions), findsOneWidget);
+      expect(find.byTooltip(l.moreOptions), findsNothing);
+      expect(find.byTooltip(l.pendingRequests), findsNothing);
       expect(find.byTooltip(l.settings), findsNothing);
       expect(find.byType(FloatingActionButton), findsNothing);
 
-      await tester.tap(find.byTooltip(l.moreOptions));
+      final field = find.byType(TextField);
+      final filters = find.descendant(
+        of: field,
+        matching: find.byTooltip(l.searchFilters),
+      );
+      expect(filters, findsOneWidget);
+      await tester.enterText(field, 'early');
+      await tester.pump();
+      expect(find.byTooltip(l.clear), findsOneWidget);
+      await tester.tap(filters);
       await tester.pumpAndSettle();
-      expect(find.text(l.pendingRequests), findsOneWidget);
-      expect(find.text(l.settings), findsOneWidget);
+      expect(find.byType(SearchPage), findsOneWidget);
+      expect(tester.widget<TextField>(field).controller!.text, 'early');
+      expect(find.text(l.filterConversation), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).controller!.text, 'early');
+      await tester.tap(find.byTooltip(l.clear));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+      expect(filters, findsOneWidget);
 
       await tester.tap(find.byTooltip(l.newChat));
       await tester.pumpAndSettle();
@@ -501,19 +547,36 @@ void main() {
   );
 
   testWidgets(
-    'mobile contacts keep the roster first and move shortcuts to compose',
+    'mobile contacts open pending requests from the toolbar beside compose',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 740);
       addTearDown(tester.view.reset);
-      await mount(tester, const ContactsPage());
+      await mount(
+        tester,
+        const ContactsPage(),
+        overrides: [actionablePendingCountProvider.overrideWithValue(3)],
+      );
       final l = tester.element(find.byType(ContactsPage)).l10n;
       expect(find.byTooltip(l.newChat), findsOneWidget);
-      expect(find.byTooltip(l.moreOptions), findsOneWidget);
+      expect(find.byTooltip(l.moreOptions), findsNothing);
+      expect(find.byTooltip(l.searchFilters), findsNothing);
+      expect(find.byTooltip(l.settings), findsNothing);
       expect(find.byType(FloatingActionButton), findsNothing);
       expect(find.text(l.addContact), findsNothing);
       expect(find.text(l.joinRoom), findsNothing);
       expect(find.text(l.contacts), findsWidgets);
+
+      final requests = find.byTooltip(l.pendingRequests);
+      expect(
+        find.descendant(of: requests, matching: find.text('3')),
+        findsOneWidget,
+      );
+      await tester.tap(requests);
+      await tester.pumpAndSettle();
+      expect(find.byType(PendingRequestsPage), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byTooltip(l.newChat));
       await tester.pumpAndSettle();

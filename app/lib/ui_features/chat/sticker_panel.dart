@@ -19,6 +19,7 @@ import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/chat/emoji_picker_panel.dart';
+import 'package:resonchat/ui_features/chat/glass_panel.dart';
 import 'package:resonchat/ui_features/chat/sticker_album_dialogs.dart';
 
 enum _ComposerPane { emoji, kaomoji, stickers }
@@ -33,6 +34,7 @@ class StickerPanel extends StatefulWidget {
   const StickerPanel({
     super.key,
     required this.library,
+    this.desktop = false,
     this.asImage = false,
     this.onModeChanged,
     required this.onInsert,
@@ -48,6 +50,7 @@ class StickerPanel extends StatefulWidget {
   });
 
   final StickerLibrary library;
+  final bool desktop;
   final bool asImage;
   final ValueChanged<bool>? onModeChanged;
   final ValueChanged<String> onInsert;
@@ -137,42 +140,75 @@ class _StickerPanelState extends State<StickerPanel> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return Material(
-      color: Theme.of(context).colorScheme.surfaceContainer,
-      child: Column(
-        children: [
-          Row(
+    final colors = Theme.of(context).colorScheme;
+    final content = Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+          child: Row(
+            mainAxisSize: widget.desktop ? MainAxisSize.min : MainAxisSize.max,
             children: [
-              _Tab(
+              _composerTab(
                 label: l10n.stickerEmoji,
                 selected: _pane == _ComposerPane.emoji,
                 onTap: () => setState(() => _pane = _ComposerPane.emoji),
               ),
-              _Tab(
+              _composerTab(
                 label: l10n.stickerKaomoji,
                 selected: _pane == _ComposerPane.kaomoji,
                 onTap: () => setState(() => _pane = _ComposerPane.kaomoji),
               ),
-              _Tab(
+              _composerTab(
                 label: l10n.stickers,
                 selected: _pane == _ComposerPane.stickers,
                 onTap: () => setState(() => _pane = _ComposerPane.stickers),
               ),
             ],
           ),
-          Expanded(
-            child: switch (_pane) {
-              _ComposerPane.emoji => EmojiPickerPanel(onPick: widget.onInsert),
-              _ComposerPane.kaomoji => EmojiPickerPanel.kaomoji(
-                key: const ValueKey(_ComposerPane.kaomoji),
-                onPick: widget.onInsert,
-              ),
-              _ComposerPane.stickers => _stickers(),
-            },
-          ),
-        ],
-      ),
+        ),
+        Expanded(
+          child: switch (_pane) {
+            _ComposerPane.emoji => EmojiPickerPanel(onPick: widget.onInsert),
+            _ComposerPane.kaomoji => EmojiPickerPanel.kaomoji(
+              key: const ValueKey(_ComposerPane.kaomoji),
+              onPick: widget.onInsert,
+            ),
+            _ComposerPane.stickers => _stickers(),
+          },
+        ),
+      ],
     );
+    if (!widget.desktop) {
+      return GlassPanel(
+        radius: AppDimens.chatGlassRadius,
+        fill: glassFillColor(colors),
+        shadow: true,
+        child: content,
+      );
+    }
+    return Material(
+      color: colors.surfaceContainer,
+      borderRadius: const BorderRadius.vertical(
+        top: Radius.circular(AppDimens.cardRadius),
+      ),
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      child: content,
+    );
+  }
+
+  Widget _composerTab({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final tab = _Tab(
+      label: label,
+      selected: selected,
+      expanded: !widget.desktop,
+      onTap: onTap,
+    );
+    return widget.desktop ? SizedBox(width: 120, child: tab) : tab;
   }
 
   Widget _stickers() {
@@ -351,9 +387,9 @@ class _StickerPanelState extends State<StickerPanel> {
         if (index == rows.length) {
           return Material(
             color: scheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppDimens.controlRadius),
             child: InkWell(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(AppDimens.controlRadius),
               onTap: () => widget.onAdd(albumId),
               child: Tooltip(
                 message: l10n.addSticker,
@@ -369,7 +405,7 @@ class _StickerPanelState extends State<StickerPanel> {
         final sticker = rows[index];
         return Material(
           color: scheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppDimens.controlRadius),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: () => widget.onSend(sticker),
@@ -495,7 +531,7 @@ class _PackStickerTileState extends State<_PackStickerTile> {
       message: label,
       child: Material(
         color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppDimens.controlRadius),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: widget.onSend,
@@ -666,11 +702,11 @@ class _PackTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final foreground = selected
-        ? scheme.onSecondaryContainer
-        : scheme.onSurfaceVariant;
+    final foreground = selected ? scheme.onPrimary : scheme.onSurfaceVariant;
     final child = Material(
-      color: selected ? scheme.secondaryContainer : Colors.transparent,
+      color: selected ? scheme.primary : Colors.transparent,
+      borderRadius: BorderRadius.circular(AppDimens.inputRadius),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         onLongPress: onMenu == null ? null : () => _openFrom(context),
@@ -735,30 +771,41 @@ class _Tab extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.expanded = true,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final bool expanded;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              color: selected ? scheme.primary : scheme.onSurfaceVariant,
+    final tab = Semantics(
+      selected: selected,
+      child: Material(
+        color: selected ? scheme.primary : Colors.transparent,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            height: kMinInteractiveDimension,
+            child: Center(
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  color: selected ? scheme.onPrimary : scheme.onSurfaceVariant,
+                ),
+              ),
             ),
           ),
         ),
       ),
     );
+    return expanded ? Expanded(child: tab) : tab;
   }
 }
