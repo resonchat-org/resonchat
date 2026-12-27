@@ -5,9 +5,11 @@
 // one tick once the stanza is on the socket, two on delivery. Read is the ring.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart' show IconData, Icons;
+import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/message_send_status.dart';
+import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/message_bubble.dart';
 
 /// The mapping as the bubble applies it.
@@ -65,5 +67,27 @@ void main() {
   test('send is neither pending nor delivered', () {
     expect(MessageSendStatus.isPending(MessageSendStatus.send), isFalse);
     expect(MessageSendStatus.isDelivered(MessageSendStatus.send), isFalse);
+  });
+
+  testWidgets('pending messages rotate the clock icon', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeTokens.light(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: MessageBubble(
+            text: 'sending',
+            time: DateTime(2026),
+            side: BubbleSide.outgoing,
+            mine: true,
+            sendStatus: MessageSendStatus.waiting,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byIcon(Icons.circle_outlined), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
   });
 }

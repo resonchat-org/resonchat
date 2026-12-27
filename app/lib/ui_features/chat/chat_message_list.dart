@@ -40,7 +40,6 @@ class ChatMessageList extends StatefulWidget {
     required this.chatKey,
     required this.transcript,
     required this.scroll,
-    required this.onRetryDecrypt,
     required this.onReact,
     required this.onMenu,
     this.onLongSelect,
@@ -84,7 +83,6 @@ class ChatMessageList extends StatefulWidget {
   final void Function(ChatMessage message, String body)? onSwipeReply;
   final TranscriptScrollController scroll;
   final EdgeInsetsGeometry padding;
-  final VoidCallback onRetryDecrypt;
 
   /// Toggling one emoji on one message. Takes the addressable id, because that
   /// is what a reaction refers to.
@@ -384,26 +382,16 @@ class _ChatMessageListState extends State<ChatMessageList> {
     }
 
     if (m.security.decryptionFailed) {
-      final errorRow = ListTile(
-        dense: true,
-        leading: Icon(
-          Icons.lock_outline,
-          size: 18,
-          color: context.appColors.danger,
-        ),
-        title: Text(
-          context.l10n.unableToDecrypt,
-          style: TextStyle(
-            fontStyle: FontStyle.italic,
-            color: context.appColors.textSecondary,
-          ),
-        ),
-        trailing: TextButton(
-          onPressed: widget.onRetryDecrypt,
-          child: Text(context.l10n.retry),
+      return wrap(
+        _DecryptionFailedBubble(
+          chatKey: chatKey,
+          message: m,
+          peerName: peerName,
+          isGroup: isGroup,
+          room: widget.room,
+          bubbleStyle: widget.bubbleStyle,
         ),
       );
-      return wrap(errorRow);
     }
 
     final mergeChrome =
@@ -496,6 +484,82 @@ class _MessageEntrance extends StatelessWidget {
       MotionEntrance(animate: animate, duration: kMotionBase, child: child);
 }
 
+class _DecryptionFailedBubble extends ConsumerWidget {
+  const _DecryptionFailedBubble({
+    required this.chatKey,
+    required this.message,
+    required this.peerName,
+    required this.isGroup,
+    required this.room,
+    required this.bubbleStyle,
+  });
+
+  final String chatKey;
+  final ChatMessage message;
+  final String peerName;
+  final bool isGroup;
+  final RoomPresentation? room;
+  final BubbleStyle bubbleStyle;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final showMember = isGroup && message.incoming;
+    final member = showMember ? room?.memberIdentity(message.sender) : null;
+    final chromeNick =
+        member?.address ?? (showMember ? occupantNick(message.sender) : null);
+    final avatar = showMember
+        ? member?.avatar() ??
+              InitialAvatar(
+                title: chromeNick ?? '',
+                address: message.sender,
+                radius: 18,
+              )
+        : _contactAvatarForMessage(
+            ref,
+            chatKey: chatKey,
+            message: message,
+            peerName: peerName,
+          );
+    return MessageBubble(
+      text: context.l10n.unableToDecrypt,
+      time: message.timestamp,
+      side: message.incoming ? BubbleSide.incoming : BubbleSide.outgoing,
+      senderName: member?.name ?? chromeNick,
+      senderColor: chromeNick == null ? null : nickColor(chromeNick),
+      mine: !message.incoming,
+      sendStatus: message.sendStatus,
+      encMode: message.security,
+      bubbleStyle: bubbleStyle,
+      leadingAvatar: avatar,
+      reserveAvatarGutter: true,
+    );
+  }
+}
+
+Widget _contactAvatarForMessage(
+  WidgetRef ref, {
+  required String chatKey,
+  required ChatMessage message,
+  required String peerName,
+}) {
+  final chat = ChatRef.tryParse(chatKey)!;
+  if (message.incoming) {
+    return ContactAvatar(
+      chatKey: chatKey,
+      jid: chat.conversationId,
+      title: peerName,
+      radius: 18,
+    );
+  }
+  final account = ref.watch(accountSessionProvider(chat.accountId))?.account;
+  return ContactAvatar(
+    accountId: chat.accountId,
+    jid: account?.userId ?? chat.accountId,
+    title: account?.label ?? '',
+    radius: 18,
+  );
+}
+
 /// A bubble plus whatever reactions its message carries.
 ///
 /// Split out so the chips can come from their own provider: they change
@@ -585,21 +649,11 @@ class _ChatReactionBubble extends ConsumerWidget {
   }
 
   Widget _contactAvatar(WidgetRef ref) {
-    final chat = ChatRef.tryParse(chatKey)!;
-    if (message.incoming) {
-      return ContactAvatar(
-        chatKey: chatKey,
-        jid: chat.conversationId,
-        title: peerName,
-        radius: 18,
-      );
-    }
-    final account = ref.watch(accountSessionProvider(chat.accountId))?.account;
-    return ContactAvatar(
-      accountId: chat.accountId,
-      jid: account?.userId ?? chat.accountId,
-      title: account?.label ?? '',
-      radius: 18,
+    return _contactAvatarForMessage(
+      ref,
+      chatKey: chatKey,
+      message: message,
+      peerName: peerName,
     );
   }
 

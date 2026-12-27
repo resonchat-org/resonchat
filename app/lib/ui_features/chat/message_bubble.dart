@@ -6,6 +6,8 @@
 // on the same baseline as the text, and read receipts. Colours come from
 // the theme.
 
+import 'dart:math' as math;
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
@@ -1010,10 +1012,11 @@ class _MetaRow extends StatelessWidget {
     final status = sendStatus;
     final isFailed = status == MessageSendStatus.sendFailed;
     final isDelivered = MessageSendStatus.isDelivered(status);
+    final pending = MessageSendStatus.isPending(status);
     final ticks = receiptTicks(
       mine: mine,
       failed: isFailed,
-      pending: MessageSendStatus.isPending(status),
+      pending: pending,
       delivered: isDelivered,
       sent: status == MessageSendStatus.send,
     );
@@ -1034,7 +1037,9 @@ class _MetaRow extends StatelessWidget {
         ),
         if (ticks != null) ...[
           const SizedBox(width: 3),
-          Icon(ticks, size: 14, color: tickColor),
+          pending
+              ? _SendingClock(color: tickColor)
+              : Icon(ticks, size: 14, color: tickColor),
         ],
         const SizedBox(width: 5),
         Tooltip(
@@ -1059,6 +1064,118 @@ class _MetaRow extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Rotates the hand of the clock shown while an outgoing message is pending.
+class _SendingClock extends StatefulWidget {
+  const _SendingClock({required this.color});
+
+  final Color color;
+
+  @override
+  State<_SendingClock> createState() => _SendingClockState();
+}
+
+class _SendingClockState extends State<_SendingClock>
+    with SingleTickerProviderStateMixin {
+  // One animation cycle represents twelve accelerated minutes: the minute
+  // hand makes twelve turns and the hour hand makes one, so the cycle closes
+  // without either hand jumping back to its starting position.
+  static const _rotationDuration = Duration(milliseconds: 14400);
+
+  late final AnimationController _rotation = AnimationController(
+    vsync: this,
+    duration: _rotationDuration,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncAnimation();
+  }
+
+  void _syncAnimation() {
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (reduceMotion) {
+      _rotation.stop();
+      _rotation.value = 0;
+    } else if (!_rotation.isAnimating) {
+      _rotation.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _rotation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 14,
+    child: Stack(
+      alignment: Alignment.center,
+      children: [
+        Icon(Icons.circle_outlined, size: 14, color: widget.color),
+        Positioned.fill(
+          child: AnimatedBuilder(
+            animation: _rotation,
+            builder: (context, child) => CustomPaint(
+              painter: _SendingClockPainter(
+                color: widget.color,
+                turns: _rotation.value * 12,
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _SendingClockPainter extends CustomPainter {
+  const _SendingClockPainter({required this.color, required this.turns});
+
+  final Color color;
+  final double turns;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final minuteHand = Paint()
+      ..color = color
+      ..strokeWidth = 1.2
+      ..strokeCap = StrokeCap.round;
+    final hourHand = Paint()
+      ..color = color
+      ..strokeWidth = 1.7
+      ..strokeCap = StrokeCap.round;
+    Offset handEnd(double handTurns, double length) {
+      final angle = handTurns * math.pi * 2;
+      return Offset(
+        center.dx + math.sin(angle) * length,
+        center.dy - math.cos(angle) * length,
+      );
+    }
+
+    // The minute hand advances twelve times faster than the hour hand, as it
+    // does on a real clock.
+    canvas.drawLine(
+      center,
+      handEnd(turns, size.shortestSide * 0.32),
+      minuteHand,
+    );
+    canvas.drawLine(
+      center,
+      handEnd(turns / 12, size.shortestSide * 0.22),
+      hourHand,
+    );
+    canvas.drawCircle(center, size.shortestSide * 0.08, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_SendingClockPainter old) =>
+      old.color != color || old.turns != turns;
 }
 
 /// Centred pill used to separate days in the message list.

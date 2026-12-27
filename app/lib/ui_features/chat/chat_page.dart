@@ -2628,21 +2628,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
     });
   }
 
-  Future<void> _loadHistory() async {
-    final count = await _vm.timeline.loadHistory();
-    if (!mounted) return;
-    final l10n = context.l10n;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          count == null
-              ? l10n.historyLoadFailed
-              : l10n.loadedArchivedMessages(count),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -3151,7 +3136,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
               showThreadFeature: threadsOn,
               scroll: _scroll,
               padding: listPadding,
-              onRetryDecrypt: () => _loadHistory(),
               onReact: _toggleReaction,
               onMenu: _showMessageMenu,
               onLongSelect: _longPressMessage,
