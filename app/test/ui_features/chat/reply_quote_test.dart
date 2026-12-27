@@ -10,6 +10,7 @@ import 'package:resonchat/ui_features/chat/reply_quote.dart';
 ChatMessage _msg({
   String sender = 'fkumffku@anoxinon.me',
   bool incoming = true,
+  bool isPoll = false,
   String body = '',
   String replyTo = '',
   String replyBody = '',
@@ -27,6 +28,7 @@ ChatMessage _msg({
     timestamp: DateTime(2026, 10, 24, 11, 17),
     security: const MessageSecurity.plaintext(),
     incoming: incoming,
+    isPoll: isPoll,
     sendStatus: 0,
     deliveryError: '',
     retracted: retracted,
@@ -76,6 +78,63 @@ void main() {
   });
 
   group('resolving a reply card', () {
+    ReplyPresentation incoming(String body) => replyPresentation(
+      _msg(body: body, replyAuthor: 'sender'),
+      quoted: null,
+      isGroup: true,
+      peerName: 'Room',
+      selfLabel: 'You',
+    );
+
+    test('a text-only reply has a quote but no inferred author', () {
+      for (final marker in ['>', '»']) {
+        final reply = incoming('$marker first\n$marker second\n\nanswer');
+        expect(reply.quote, 'first\nsecond');
+        expect(reply.body, 'answer');
+        expect(reply.author, isEmpty);
+      }
+    });
+
+    test('only removes the outer markers and the separator on CRLF input', () {
+      final reply = incoming('» > nested\r\n» quoted\r\n\r\n  answer');
+      expect(reply.quote, '> nested\r\nquoted');
+      expect(reply.body, '  answer');
+    });
+
+    test('outgoing text and poll content keep their leading quote', () {
+      const body = '> quoted\n\nanswer';
+      for (final message in [
+        _msg(body: body, incoming: false),
+        _msg(body: body, isPoll: true),
+      ]) {
+        final reply = replyPresentation(
+          message,
+          quoted: null,
+          isGroup: false,
+          peerName: 'Alice',
+          selfLabel: 'You',
+        );
+        expect(reply.body, body);
+        expect(reply.quote, isEmpty);
+      }
+    });
+
+    test('ordinary text and standalone quotes stay in the message body', () {
+      for (final body in [
+        'just text',
+        '> quoted\n> another line',
+        'before\n> quoted\nafter',
+        '>= 10\nitems',
+        '> \nempty quote',
+        '```\n> example\n```',
+      ]) {
+        final reply = incoming(body);
+        expect(reply.body, body);
+        expect(reply.quote, isEmpty);
+        expect(reply.author, isEmpty);
+      }
+    });
+
     test('a legacy row gets the quote back and loses it from the bubble', () {
       final message = _msg(
         body: '> 999\nProbe received',

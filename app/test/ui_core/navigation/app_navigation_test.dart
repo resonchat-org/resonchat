@@ -23,8 +23,11 @@ import 'package:resonchat/ui_core/layout/shell_chrome.dart';
 import 'package:resonchat/ui_core/layout/shell_overlay.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/routes.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/anchored_panel.dart';
+import 'package:resonchat/ui_core/windows/context_menu.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/accounts/account_filter_overlay.dart';
 import 'package:resonchat/ui_features/accounts/account_qr_code.dart';
 import 'package:resonchat/ui_features/accounts/xmpp/account_profile_page.dart';
 import 'package:resonchat/ui_features/login/login_page.dart';
@@ -69,6 +72,7 @@ void main() {
     WidgetTester tester, {
     Size size = const Size(520, 840),
     bool blogs = false,
+    Widget workspace = const Scaffold(body: Text('workspace')),
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
@@ -92,7 +96,7 @@ void main() {
           ),
           initialRoute: '/chats',
           routes: {
-            '/chats': (_) => const Scaffold(body: Text('workspace')),
+            '/chats': (_) => workspace,
             '/chat': (_) => const MobileColumns(
               list: Scaffold(body: Text('list')),
               detail: Scaffold(body: TextField(key: ValueKey('draft'))),
@@ -165,6 +169,7 @@ void main() {
       final menu = find.byWidgetPredicate(
         (w) => w is Material && w.shape is RailBubbleBorder,
       );
+      expect(tester.getTopLeft(menu).dx, tester.getTopRight(avatar).dx + 5);
       final y = tester.getCenter(avatar).dy - tester.getTopLeft(menu).dy;
       final outline = tester
           .widget<Material>(menu)
@@ -175,6 +180,78 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.linux),
   );
+
+  testWidgets('account menu animates from the rail and dismisses cleanly', (
+    tester,
+  ) async {
+    await mountDesktop(tester, accounts: _OfflineHub());
+    final avatar = find.byTooltip(key.currentContext!.l10n.accounts);
+    final reveal = find.byType(PanelMenuReveal);
+    await tester.tap(avatar);
+    await tester.pump();
+    final panel = tester.widget<PanelMenuReveal>(reveal);
+    expect(panel.desktop, isTrue);
+    expect(panel.alignment, Alignment.topLeft);
+    expect(panel.animation.status, AnimationStatus.forward);
+    await tester.pumpAndSettle();
+    expect(panel.animation.status, AnimationStatus.completed);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(panel.animation.status, AnimationStatus.reverse);
+    await tester.pumpAndSettle();
+    expect(reveal, findsNothing);
+
+    await tester.tap(avatar);
+    await tester.pump();
+    await tester.tap(avatar);
+    await tester.pumpAndSettle();
+    expect(reveal, findsNothing);
+    await tester.tap(avatar);
+    await tester.pumpAndSettle();
+    expect(reveal, findsOneWidget);
+    await tester.tapAt(const Offset(800, 500));
+    await tester.pumpAndSettle();
+    expect(reveal, findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('keyboard selection closes the menu before opening a task', (
+    tester,
+  ) async {
+    await mountDesktop(tester, accounts: _OfflineHub());
+    final l = key.currentContext!.l10n;
+    final avatar = find.byTooltip(l.accounts);
+    final reveal = find.byType(PanelMenuReveal);
+    final page = find.byType(AccountProfilePage);
+    bool focused(String label) => tester
+        .widget<TextButton>(find.widgetWithText(TextButton, label))
+        .focusNode!
+        .hasPrimaryFocus;
+
+    await tester.tap(avatar);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(focused(l.addAccount), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(reveal, findsNothing);
+
+    await tester.tap(avatar);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(focused('Alice'), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(page, findsNothing);
+    expect(
+      tester.widget<PanelMenuReveal>(reveal).animation.status,
+      AnimationStatus.reverse,
+    );
+    await tester.pumpAndSettle();
+    expect(reveal, findsNothing);
+    expect(tester.widget<AccountProfilePage>(page).accountId, 'a');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('account hover fills the menu and releases on exit', (
     tester,
@@ -502,6 +579,85 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('workspace'), findsOneWidget);
     expect(navigator.canPop(), isFalse);
+  });
+
+  testWidgets('the account drawer covers the app bar and mobile navigation', (
+    tester,
+  ) async {
+    tester.view.padding = const FakeViewPadding(top: 32, bottom: 24);
+    final selections = <String?>[];
+    final hub = _OfflineHub();
+    addTearDown(hub.dispose);
+    await mount(
+      tester,
+      size: const Size(390, 840),
+      workspace: Theme(
+        data: AppThemeTokens.dark(),
+        child: Scaffold(
+          appBar: AppBar(title: const Text('Chats')),
+          body: AccountFilterOverlay(
+            accounts: hub.accounts,
+            selectedAccountId: null,
+            onSelected: selections.add,
+            builder: (button) =>
+                Align(alignment: Alignment.topLeft, child: button),
+          ),
+        ),
+      ),
+    );
+    final l = key.currentContext!.l10n;
+    final menu = find.byTooltip(l.accounts);
+    final title = find.text(l.accounts);
+    final drawer = find
+        .ancestor(of: title, matching: find.byType(Material))
+        .first;
+    final contacts = find.byIcon(Icons.people);
+    final dockTap = tester.getCenter(contacts);
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(drawer), Offset.zero);
+    expect(tester.getBottomLeft(drawer).dy, 840);
+    final list = find.ancestor(of: title, matching: find.byType(ListView));
+    expect(tester.getTopLeft(list).dy, 32);
+    expect(tester.getBottomLeft(list).dy, 840 - 24);
+    expect(contacts.hitTestable(), findsNothing);
+    await tester.tapAt(dockTap);
+    await tester.pumpAndSettle();
+    expect(title, findsOneWidget);
+    await tester.tapAt(const Offset(370, 54));
+    await tester.pumpAndSettle();
+    expect(title, findsNothing);
+    expect(contacts.hitTestable(), findsOneWidget);
+    expect(selections, isEmpty);
+
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    key.currentState!.pushNamed('/settings');
+    await tester.pumpAndSettle();
+    expect(find.text('preferences').hitTestable(), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(title, findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(title, findsNothing);
+    expect(selections, isEmpty);
+
+    tester.view.physicalSize = const Size(1080, 800);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpAndSettle();
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(drawer), Offset.zero);
+    expect(tester.getBottomLeft(drawer).dy, 800);
+    await tester.tap(find.text('Alice'));
+    await tester.pumpAndSettle();
+    expect(title, findsNothing);
+    expect(selections, ['a']);
   });
 
   testWidgets('without XMPP the last mobile tab still opens accounts', (

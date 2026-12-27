@@ -60,6 +60,33 @@ class Transcript {
     count: rows.length,
   );
 
+  /// Resolve on tap so plain quotes don't require a text index or a scan for
+  /// every bubble. A repeated phrase alone cannot identify the original.
+  String replyAnchor(ChatMessage reply, String quote) {
+    final id = reply.replyTo;
+    if (!reply.incoming ||
+        quote.isEmpty ||
+        (id.isNotEmpty && quotedById.containsKey(id))) {
+      return id;
+    }
+    final text = _quoteText(quote);
+    if (text.isEmpty) return id;
+    String? match;
+    for (final earlier in messages) {
+      if (earlier.id == reply.id) return match ?? id;
+      if (earlier.retracted || earlier.security.decryptionFailed) continue;
+      if (_quoteText(earlier.body) != text) continue;
+      if (match != null) return id;
+      match = earlier.anchor;
+    }
+    return id;
+  }
+
+  // Quoting clients can trim each line and change the line endings.
+  static String _quoteText(String body) => body.contains('\n')
+      ? body.trim().split('\n').map((line) => line.trim()).join('\n')
+      : body.trim();
+
   /// Search hits and replies can point outside the currently open thread.
   ChatMessage? messageForFocus(String anchor) {
     final index = focusRowIndexIn(rows, anchor);

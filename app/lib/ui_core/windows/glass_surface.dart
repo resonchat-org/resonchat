@@ -10,10 +10,8 @@ import 'package:prism_ui/liquid_glass.dart' as prism;
 const double kGlassBlurSigma = 21;
 const double kGlassMenuBlurSigma = 16;
 
-/// Translucent fill alpha for mobile header capsules, pinned strips and the
-/// composer island. Nagram uses 0.76 for frosted chrome and 0.85 when liquid
-/// glass is enabled; 0.80/0.84 keeps the blurred transcript visible while
-/// staying legible over busy content.
+/// Default fill for pinned messages and the sticker panel. The mobile header
+/// and composer use a lighter tint over the transcript.
 const double kGlassFillAlphaLight = 0.80;
 const double kGlassFillAlphaDark = 0.84;
 

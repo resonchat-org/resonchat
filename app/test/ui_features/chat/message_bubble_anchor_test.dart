@@ -148,7 +148,7 @@ void main() {
   );
 
   testWidgets(
-    'group avatar aligns with the nickname and merged rows keep the gutter',
+    'group avatar aligns with the nickname and merged bubbles keep their spacing',
     (tester) async {
       const avatar = ValueKey('avatar');
       const text = 'First line\nSecond line\nThird line';
@@ -193,8 +193,60 @@ void main() {
         tester.getTopLeft(find.text(text)).dx,
         tester.getTopLeft(find.text('Next')).dx,
       );
+      Rect bubbleBounds(String body) => tester.getRect(
+        find
+            .ancestor(of: find.text(body), matching: find.byType(CustomPaint))
+            .first,
+      );
+      expect(bubbleBounds('Next').top - bubbleBounds(text).bottom, 6);
     },
   );
+
+  testWidgets('text quotes stay readable and both card types handle taps', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 740);
+    addTearDown(tester.view.reset);
+    const quote = 'Line one\nLine two\nLine three';
+    var jumps = 0;
+    Future<void> show(String target) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppThemeTokens.dark(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: MessageBubble(
+              text: 'OK',
+              time: DateTime(2026),
+              side: BubbleSide.incoming,
+              replyTo: target,
+              replyBody: quote,
+              onReplyTap: () => jumps++,
+            ),
+          ),
+        ),
+      );
+    }
+
+    await show('');
+    final quoted = find.text(quote, findRichText: true);
+    final answer = find.text('OK');
+    expect(find.text(tester.element(answer).l10n.reply), findsOneWidget);
+    expect(
+      tester.getBottomLeft(quoted).dy,
+      lessThan(tester.getTopLeft(answer).dy),
+    );
+    expect(tester.widget<RichText>(quoted).maxLines, isNull);
+    await tester.tap(quoted);
+    expect(jumps, 1);
+
+    await show('original');
+    expect(tester.widget<RichText>(quoted).maxLines, 2);
+    await tester.tap(quoted);
+    expect(jumps, 2);
+  });
 
   testWidgets('the menu opens beside the bubble, not mid-pane', (tester) async {
     tester.view.physicalSize = const Size(1200, 900);

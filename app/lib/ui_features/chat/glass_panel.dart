@@ -20,6 +20,12 @@ export 'package:resonchat/ui_core/windows/glass_surface.dart'
         kGlassFillAlphaLight,
         kGlassMenuBlurSigma;
 
+/// The mobile header and composer float over the same scrolling transcript.
+Color chatBarGlassFill(ColorScheme scheme) => glassFillColor(
+  scheme,
+  alpha: scheme.brightness == Brightness.dark ? 0.72 : 0.68,
+);
+
 /// A translucent frosted panel styled like Nagram's mobile glass chrome.
 class GlassPanel extends StatelessWidget {
   const GlassPanel({

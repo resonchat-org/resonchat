@@ -390,7 +390,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
         final hasText = value.text.trim().isNotEmpty;
         if (widget.desktop) return _desktopComposer(tg, l10n, hasText);
         final scheme = Theme.of(context).colorScheme;
-        final glassFill = glassFillColor(scheme);
+        final glassFill = chatBarGlassFill(scheme);
         return Padding(
           // The island: 7dp in from the sides, 9dp above the system inset.
           padding: const EdgeInsets.fromLTRB(

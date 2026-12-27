@@ -273,11 +273,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
     openChat(context, result.chatKey!);
   }
 
-  /// Monocles `scrollToReply`: jump to the XEP-0461 target, or snackbar if
-  /// that message is not in the loaded transcript.
-  void _jumpToReply(String replyId) {
-    if (replyId.isEmpty) return;
-    final found = _transcript?.messageForFocus(replyId);
+  /// Both protocol IDs and local row anchors can identify a quoted message.
+  void _jumpToReply(String anchor) {
+    final found = _transcript?.messageForFocus(anchor);
     if (found == null) {
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -1706,7 +1704,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   Future<void> _restoreQuickReactions() async {
     final loaded = await loadQuickReactions();
     if (!mounted || !identical(_quickReactions, kQuickReactions)) return;
-    setState(() => _quickReactions = loaded);
+    _quickReactions = loaded;
   }
 
   /// Adds or withdraws [emoji] on the message addressed by [targetId].
@@ -1986,9 +1984,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
       // menu shows it without opening the palette again. Picks from the front
       // row are already there and keep their order.
       if (picked.fromMore) {
-        final updated = promoteQuickReaction(_quickReactions, picked.emoji);
-        setState(() => _quickReactions = updated);
-        unawaited(saveQuickReactions(updated));
+        _quickReactions = promoteQuickReaction(_quickReactions, picked.emoji);
+        unawaited(saveQuickReactions(_quickReactions));
       }
       unawaited(_toggleReaction(message.eventId, picked.emoji));
       return;
@@ -2804,7 +2801,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
             ),
           );
     Widget mobileHeader() {
-      final glassFill = glassFillColor(scheme);
+      final glassFill = chatBarGlassFill(scheme);
       final headerHeight = (toolbarHeight - 12).clamp(46.0, 64.0);
       const buttonSize = 44.0;
       const edgeInset = 8.0;
@@ -3178,7 +3175,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
             return ChatMessageList(
               chatKey: widget.chatJid,
               transcript: transcript,
-              quickReaction: _quickReactions.first,
               onSwipeReply: _startReply,
               showThreadFeature: threadsOn,
               scroll: _scroll,

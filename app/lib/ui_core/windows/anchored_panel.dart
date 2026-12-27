@@ -245,7 +245,7 @@ class _PointerMenuLayoutDelegate extends SingleChildLayoutDelegate {
     final direction = attachAbove
         ? AxisDirection.up
         : horizontal
-        ? (left > right ? AxisDirection.right : AxisDirection.left)
+        ? (left > right ? AxisDirection.left : AxisDirection.right)
         : (below >= restingHeight + gap
               ? AxisDirection.down
               : AxisDirection.up);

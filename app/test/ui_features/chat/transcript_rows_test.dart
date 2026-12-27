@@ -28,6 +28,8 @@ void main() {
     String id,
     int minute, {
     bool incoming = true,
+    String? body,
+    String replyTo = '',
     DateTime? day,
   }) async {
     await db.upsertChat('peer@example.org');
@@ -37,7 +39,8 @@ void main() {
         chatJid: 'peer@example.org',
         sender: incoming ? 'peer@example.org/x' : 'me',
         stanzaId: Value(id),
-        body: 'body $id',
+        body: body ?? 'body $id',
+        replyTo: Value(replyTo),
         incoming: incoming,
         timestamp: Value(ts),
       ),
@@ -74,6 +77,32 @@ void main() {
       expect(thread.locate('inside').index, 1);
     },
   );
+
+  test('quotes prefer IDs and require a unique text match', () async {
+    await seed('', 1, incoming: false, body: ' First \nSecond');
+    await seed('other', 2, body: 'Different');
+    await seed('plain', 3);
+    await seed('again', 4, body: 'First\nSecond');
+    await seed('ambiguous', 5);
+    await seed('linked', 6, replyTo: 'other');
+    final list = await messages();
+    final transcript = Transcript((
+      messages: list,
+      thread: null,
+      history: const [],
+      activities: const [],
+      readAt: null,
+      unreadCount: 0,
+      loadingOlder: false,
+    ), list);
+    const quote = 'First\r\nSecond';
+    final anchor = transcript.replyAnchor(list[2], quote);
+    expect(transcript.messageForFocus(anchor), list.first);
+    expect(transcript.replyAnchor(list[2], 'First'), isEmpty);
+    expect(transcript.replyAnchor(list[2], 'body plain'), isEmpty);
+    expect(transcript.replyAnchor(list[4], quote), isEmpty);
+    expect(transcript.replyAnchor(list.last, 'body plain'), 'other');
+  });
 
   test('keys survive history, repeated events and unread changes', () async {
     await seed('m1', 3);

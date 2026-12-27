@@ -183,7 +183,6 @@ class MessageBubble extends StatelessWidget {
     this.translation,
     this.translating = false,
     this.onReact,
-    this.quickReaction = '',
     this.onReactionLongPress,
     this.onSwipeReply,
     this.onMenu,
@@ -236,11 +235,8 @@ class MessageBubble extends StatelessWidget {
   /// Reaction chips to draw under the bubble (XEP-0444).
   final List<ReactionGroup> reactions;
 
-  /// Tapping a chip toggles it; offered the whole quick set for a new one.
+  /// Tapping a reaction chip toggles it.
   final void Function(String emoji)? onReact;
-
-  /// Emoji sent by double-tapping this bubble (Telegram quick reaction).
-  final String quickReaction;
 
   /// Long-press a reaction chip to see who reacted.
   final void Function(ReactionGroup reaction)? onReactionLongPress;
@@ -348,6 +344,27 @@ class MessageBubble extends StatelessWidget {
   /// consecutive messages still line up with the first bubble in the group).
   final bool reserveAvatarGutter;
 
+  _QuoteChrome? _quote({required bool selectable}) {
+    if (retracted) return null;
+    if (forwardBody.isNotEmpty) {
+      return _QuoteChrome(
+        kind: _QuoteKind.forward,
+        body: forwardBody,
+        author: forwardAuthor,
+        onTap: onForwardTap,
+      );
+    }
+    final linked = replyTo.isNotEmpty;
+    if (!linked && replyBody.isEmpty) return null;
+    return _QuoteChrome(
+      kind: linked ? _QuoteKind.reply : _QuoteKind.unlinked,
+      body: replyBody,
+      author: replyAuthor,
+      onTap: onReplyTap,
+      selectable: selectable,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -366,9 +383,9 @@ class MessageBubble extends StatelessWidget {
         : file
         ? _attachmentCaption(item, text)
         : text;
-    final unframed =
-        isSticker ||
-        (file && body.isEmpty && replyTo.isEmpty && forwardBody.isEmpty);
+    final selectable = desktop && !selectionMode && !retracted;
+    final quote = _quote(selectable: selectable);
+    final unframed = isSticker || (file && body.isEmpty && quote == null);
     final baseColor = mine
         ? scheme.primaryContainer
         : scheme.surfaceContainerHigh;
@@ -421,9 +438,6 @@ class MessageBubble extends StatelessWidget {
                 ),
           child: Padding(
             padding: bubblePadding,
-            // Width comes only from body / media / meta. The reply card reports
-            // zero intrinsic width and then stretches to that sibling width, so a
-            // long quote never widens the bubble (monocles in-bubble card).
             child: IntrinsicWidth(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -439,29 +453,14 @@ class MessageBubble extends StatelessWidget {
                         child: threadIdenticon!,
                       ),
                     ),
-                  if (forwardBody.isNotEmpty && !retracted)
-                    _ExcludeFromIntrinsicWidth(
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: _QuoteChrome(
-                          kind: _QuoteKind.forward,
-                          body: forwardBody,
-                          author: forwardAuthor,
-                          onTap: onForwardTap,
-                        ),
-                      ),
-                    )
-                  else if (replyTo.isNotEmpty && !retracted)
-                    _ExcludeFromIntrinsicWidth(
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: _QuoteChrome(
-                          kind: _QuoteKind.reply,
-                          body: replyBody,
-                          author: replyAuthor,
-                          onTap: onReplyTap,
-                        ),
-                      ),
+                  if (quote != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      // Previews follow the answer's width. An unlinked quote
+                      // is part of the message and needs room for its full text.
+                      child: quote.preview
+                          ? _ExcludeFromIntrinsicWidth(child: quote)
+                          : quote,
                     ),
                   if (isSticker || file)
                     Align(
@@ -490,7 +489,7 @@ class MessageBubble extends StatelessWidget {
                     )
                   else if (body.isNotEmpty)
                     LinkifiedText(
-                      selectable: desktop && !selectionMode && !retracted,
+                      selectable: selectable,
                       text: body,
                       style: bodyStyle,
                       highlightNicks: highlightNicks,
@@ -725,7 +724,7 @@ class MessageBubble extends StatelessWidget {
       duration: motionDuration(context, kMotionFast),
       curve: kMotionFastCurve,
       color: tint,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       child: Builder(
         builder: (rowContext) {
           Rect? bubbleRect() {
@@ -746,14 +745,6 @@ class MessageBubble extends StatelessWidget {
           }
 
           final failed = mine && sendStatus == MessageSendStatus.sendFailed;
-          final canDoubleTapReact =
-              desktop &&
-              !failed &&
-              !selectionMode &&
-              !retracted &&
-              onReact != null &&
-              quickReaction.isNotEmpty &&
-              !reactions.any((r) => r.emoji == quickReaction && r.mine);
           final tapOpensMenu =
               !selectionMode &&
               onMenu != null &&
@@ -763,12 +754,6 @@ class MessageBubble extends StatelessWidget {
             onTapUp: tapOpensMenu
                 ? (event) =>
                       openMenu(pointer: desktop ? null : event.globalPosition)
-                : null,
-            onDoubleTap: canDoubleTapReact
-                ? () {
-                    HapticFeedback.lightImpact();
-                    onReact!(quickReaction);
-                  }
                 : null,
             onLongPressStart: desktop && onMenu != null
                 ? (event) => openMenu(pointer: event.globalPosition)
@@ -813,27 +798,25 @@ class _RenderExcludeFromIntrinsicWidth extends RenderProxyBox {
   double computeMaxIntrinsicWidth(double height) => 0;
 }
 
-/// Reply vs forward: same quote chrome; a short label marks which kind.
-enum _QuoteKind { reply, forward }
+enum _QuoteKind { reply, forward, unlinked }
 
 /// Monocles `in_reply_to_box`: scrim, 5dp bar, label + author + body.
-///
-/// Same layout for reply and forward; only the label text differs
-/// (“回复” / “转发自”).
-///
-/// Width is forced by the bubble; long quotes wrap inside.
 class _QuoteChrome extends StatelessWidget {
   const _QuoteChrome({
     required this.kind,
     required this.body,
     required this.author,
+    this.selectable = false,
     this.onTap,
   });
 
   final _QuoteKind kind;
   final String body;
   final String author;
+  final bool selectable;
   final VoidCallback? onTap;
+
+  bool get preview => kind != _QuoteKind.unlinked;
 
   @override
   Widget build(BuildContext context) {
@@ -843,6 +826,10 @@ class _QuoteChrome extends StatelessWidget {
     final scrim = scheme.onSurface.withValues(alpha: 0.07);
     final label = kind == _QuoteKind.forward ? l10n.forwardedLabel : l10n.reply;
     final title = author.isEmpty ? label : '$label $author';
+    final quoteStyle = theme.textTheme.bodySmall!.copyWith(
+      height: 1.3,
+      color: scheme.onSurfaceVariant,
+    );
     return Material(
       color: scrim,
       elevation: 0,
@@ -878,15 +865,18 @@ class _QuoteChrome extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (body.isNotEmpty)
+                      if (!preview)
+                        LinkifiedText(
+                          text: body,
+                          style: quoteStyle,
+                          selectable: selectable,
+                        )
+                      else if (body.isNotEmpty)
                         ColoredEmojiText(
                           body,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            height: 1.3,
-                            color: scheme.onSurfaceVariant,
-                          ),
+                          style: quoteStyle,
                         ),
                     ],
                   ),

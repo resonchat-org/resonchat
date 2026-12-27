@@ -74,7 +74,7 @@ class AccountFilterOverlay extends StatelessWidget {
   }
 }
 
-/// Keep drawer state local to the mobile layout, even in a split pane.
+/// The drawer belongs to the list, but paints above the whole mobile shell.
 class _MobileAccountFilter extends StatefulWidget {
   const _MobileAccountFilter({required this.content, required this.drawer});
 
@@ -87,6 +87,8 @@ class _MobileAccountFilter extends StatefulWidget {
 
 class _MobileAccountFilterState extends State<_MobileAccountFilter>
     with SingleTickerProviderStateMixin {
+  final _portal = OverlayPortalController();
+  LocalHistoryEntry? _history;
   late final _controller = AnimationController(vsync: this);
   late final _curve = CurvedAnimation(
     parent: _controller,
@@ -104,49 +106,64 @@ class _MobileAccountFilterState extends State<_MobileAccountFilter>
     _controller.duration = motionDuration(context, kMotionBase);
   }
 
+  void _open() {
+    if (_portal.isShowing) return;
+    final history = LocalHistoryEntry(
+      impliesAppBarDismissal: false,
+      onRemove: () async {
+        _history = null;
+        await _controller.reverse();
+        if (mounted) _portal.hide();
+      },
+    );
+    _history = history;
+    ModalRoute.of(context)!.addLocalHistoryEntry(history);
+    _portal.show();
+    _controller.forward();
+  }
+
+  void _close() => _history?.remove();
+
   @override
   void dispose() {
+    _close();
     _curve.dispose();
     _controller.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final content = widget.content(_controller.forward);
-    return ClipRect(
-      child: AnimatedBuilder(
-        animation: _controller,
-        child: Align(
+  Widget _buildOverlay(BuildContext context) {
+    // The shell overlay also sits above any routes pushed over this list.
+    if (ModalRoute.isCurrentOf(context) != true) return const SizedBox.shrink();
+    final scrim = Theme.of(context).colorScheme.scrim.withValues(alpha: 0.42);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        AnimatedModalBarrier(
+          color: ColorTween(end: scrim).animate(_controller),
+          semanticsLabel: MaterialLocalizations.of(context)
+              .modalBarrierDismissLabel,
+          onDismiss: _close,
+        ),
+        Align(
           alignment: AlignmentDirectional.centerStart,
           child: SlideTransition(
             position: _position,
-            child: widget.drawer(_controller.reverse),
+            textDirection: Directionality.of(context),
+            child: FocusScope(autofocus: true, child: widget.drawer(_close)),
           ),
         ),
-        builder: (context, drawer) => Stack(
-          children: [
-            content,
-            if (!_controller.isDismissed) ...[
-              Positioned.fill(
-                child: GestureDetector(
-                  onTap: _controller.reverse,
-                  behavior: HitTestBehavior.opaque,
-                  child: ColoredBox(
-                    color: scheme.scrim.withValues(
-                      alpha: 0.42 * _controller.value,
-                    ),
-                  ),
-                ),
-              ),
-              drawer!,
-            ],
-          ],
-        ),
-      ),
+      ],
     );
   }
+
+  @override
+  Widget build(BuildContext context) => OverlayPortal(
+    controller: _portal,
+    overlayLocation: OverlayChildLocation.rootOverlay,
+    overlayChildBuilder: _buildOverlay,
+    child: widget.content(_open),
+  );
 }
 
 class _AccountDrawer extends StatelessWidget {

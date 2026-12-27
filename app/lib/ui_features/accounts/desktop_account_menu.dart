@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/windows/anchored_panel.dart';
+import 'package:resonchat/ui_core/windows/context_menu.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 
 Widget accountMenuAvatar(StoredAccount account, {double radius = 16}) =>
@@ -16,7 +18,7 @@ Widget accountMenuAvatar(StoredAccount account, {double radius = 16}) =>
       radius: radius,
     );
 
-class DesktopAccountMenu extends StatelessWidget {
+class DesktopAccountMenu extends StatefulWidget {
   const DesktopAccountMenu({
     super.key,
     required this.accounts,
@@ -35,9 +37,126 @@ class DesktopAccountMenu extends StatelessWidget {
   final MenuAnchorChildBuilder builder;
 
   @override
-  Widget build(BuildContext context) {
+  State<DesktopAccountMenu> createState() => _DesktopAccountMenuState();
+}
+
+class _DesktopAccountMenuState extends State<DesktopAccountMenu>
+    with SingleTickerProviderStateMixin {
+  static const _minWidth = 288.0;
+  final _menu = MenuController();
+  final _menuFocus = FocusScopeNode(
+    directionalTraversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
+  );
+  late final _animation = AnimationController(vsync: this);
+  VoidCallback? _selection;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _animation
+      ..duration = motionDuration(context, desktopMenuShowDuration)
+      ..reverseDuration = motionDuration(context, desktopMenuHideDuration);
+  }
+
+  @override
+  void dispose() {
+    _menuFocus.dispose();
+    _animation.dispose();
+    super.dispose();
+  }
+
+  void _open() {
+    _animation.forward();
+    // With no row focused, Down starts at the first item and Up at the last.
+    FocusScope.of(context, createDependency: false).requestFocus(_menuFocus);
+  }
+
+  void _select(VoidCallback action) {
+    if (!mounted || !_animation.isForwardOrCompleted) return;
+    _selection = action;
+    _menu.close();
+  }
+
+  void _close(VoidCallback hide) {
+    if (!_animation.isForwardOrCompleted) return;
+    setState(() {
+      _animation.reverse().whenComplete(() {
+        hide();
+        // Opening a task pauses the workspace's tickers, including this one.
+        final action = _selection;
+        _selection = null;
+        action?.call();
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => RawMenuAnchor(
+    controller: _menu,
+    builder: widget.builder,
+    consumeOutsideTaps: true,
+    onOpen: _open,
+    onCloseRequested: _close,
+    overlayBuilder: _overlay,
+  );
+
+  Widget _overlay(BuildContext context, RawMenuOverlayInfo info) {
+    final closing = !_animation.isForwardOrCompleted;
+    return AnchoredPanel(
+      anchor: info.anchorRect,
+      animation: _animation,
+      preferSide: true,
+      preferBelow: true,
+      gap: 5,
+      width: _minWidth,
+      sizeToChild: true,
+      card: false,
+      revealBuilder: (_, alignment, child) => PanelMenuReveal(
+        animation: _animation,
+        desktop: true,
+        alignment: alignment,
+        shadow: false,
+        child: child,
+      ),
+      child: TapRegion(
+        groupId: info.tapRegionGroupId,
+        onTapOutside: (_) => _menu.close(),
+        consumeOutsideTaps: true,
+        child: FocusScope(
+          node: _menuFocus,
+          descendantsAreFocusable: !closing,
+          child: IgnorePointer(
+            ignoring: closing,
+            child: _panel(context, info.anchorRect),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _panel(BuildContext context, Rect anchor) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceContainerHigh,
+      elevation: 5,
+      shape: RailBubbleBorder(
+        tipOffset: anchor.height / 2,
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SingleChildScrollView(
+        primary: false,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: _minWidth),
+          child: IntrinsicWidth(child: _items(context)),
+        ),
+      ),
+    );
+  }
+
+  Widget _items(BuildContext context) {
     final l = context.l10n;
-    final filtering = onAll != null;
+    final filtering = widget.onAll != null;
     // Keep space for the tip inside each button so ink reaches the menu outline.
     const itemStyle = ButtonStyle(
       padding: WidgetStatePropertyAll(EdgeInsets.fromLTRB(23, 6, 16, 6)),
@@ -45,49 +164,37 @@ class DesktopAccountMenu extends StatelessWidget {
       visualDensity: VisualDensity.standard,
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
-    return MenuAnchor(
-      clipBehavior: Clip.antiAlias,
-      consumeOutsideTap: true,
-      style: MenuStyle(
-        alignment: Alignment.topRight,
-        minimumSize: const WidgetStatePropertyAll(Size(288, 0)),
-        padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-        shape: const WidgetStatePropertyAll(RailBubbleBorder(tipOffset: 22)),
-        side: WidgetStatePropertyAll(
-          BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-        ),
-        backgroundColor: WidgetStatePropertyAll(
-          Theme.of(context).colorScheme.surfaceContainerHigh,
-        ),
-        elevation: const WidgetStatePropertyAll(5),
-      ),
-      alignmentOffset: const Offset(5, 0),
-      menuChildren: [
-        if (onAll != null)
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.onAll case final onAll?)
           MenuItemButton(
+            overflowAxis: Axis.vertical,
             requestFocusOnHover: false,
             style: itemStyle,
             leadingIcon: const SizedBox(
               width: 38,
               child: Icon(Icons.people_outline),
             ),
-            trailingIcon: selectedAccountId == null
+            trailingIcon: widget.selectedAccountId == null
                 ? const Icon(Icons.check)
                 : null,
-            onPressed: onAll,
+            onPressed: () => _select(onAll),
             child: Text(l.filterAllAccounts),
           ),
-        for (final account in accounts)
+        for (final account in widget.accounts)
           MenuItemButton(
+            overflowAxis: Axis.vertical,
             requestFocusOnHover: false,
             style: itemStyle,
             leadingIcon: accountMenuAvatar(account, radius: 19),
-            trailingIcon: filtering && selectedAccountId == account.id
+            trailingIcon: filtering && widget.selectedAccountId == account.id
                 ? const Icon(Icons.check)
                 : null,
             onPressed: filtering && !account.enabled
                 ? null
-                : () => onAccount(account),
+                : () => _select(() => widget.onAccount(account)),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 250),
               child: Column(
@@ -112,19 +219,19 @@ class DesktopAccountMenu extends StatelessWidget {
               ),
             ),
           ),
-        if (onAdd != null)
+        if (widget.onAdd case final onAdd?)
           MenuItemButton(
+            overflowAxis: Axis.vertical,
             requestFocusOnHover: false,
             style: itemStyle,
             leadingIcon: const SizedBox(
               width: 38,
               child: Icon(Icons.person_add_alt_1),
             ),
-            onPressed: onAdd,
+            onPressed: () => _select(onAdd),
             child: Text(l.addAccount),
           ),
       ],
-      builder: builder,
     );
   }
 }

@@ -3,10 +3,13 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,11 +17,16 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
+import 'package:resonchat/domain/conversation/visibility.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
+import 'package:resonchat/protocols/xmpp/connection/account_connection_controller.dart';
+import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/chat_selection.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/pending.dart';
@@ -26,9 +34,16 @@ import 'package:resonchat/state/providers.dart'
     show bookmarksProvider, archivedChatsProvider, chatsProvider;
 import 'package:resonchat/ui_core/layout/shell_overlay.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
+import 'package:resonchat/ui_core/navigation/open_chat.dart';
+import 'package:resonchat/ui_core/navigation/routes.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/context_menu.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_filter_overlay.dart';
+import 'package:resonchat/ui_features/chat/chat_input_bar.dart';
+import 'package:resonchat/ui_features/chat/chat_page.dart';
+import 'package:resonchat/ui_features/chat/glass_panel.dart';
+import 'package:resonchat/ui_features/chat/message_bubble.dart';
 import 'package:resonchat/ui_features/chats/chat_row.dart';
 import 'package:resonchat/ui_features/chats/chats_filter_bar.dart';
 import 'package:resonchat/ui_features/chats/chats_page.dart';
@@ -38,8 +53,26 @@ import 'package:resonchat/ui_features/contacts/contacts_tiles.dart';
 import 'package:resonchat/ui_features/contacts/desktop_contacts.dart';
 import 'package:resonchat/ui_features/contacts/groups_bookmarks_page.dart';
 import 'package:resonchat/ui_features/dialog_cell.dart';
+import 'package:resonchat/ui_features/home/home_shell.dart';
 import 'package:resonchat/ui_features/list_search_field.dart';
 import 'package:resonchat/ui_features/pending/pending_requests_page.dart';
+
+class _OfflineXmpp extends XmppProtocol {
+  _OfflineXmpp() : super(wakeScheduler: NoopWakeScheduler());
+
+  @override
+  Future<XmppSession> openSession(
+    StoredAccount account,
+    AppDatabase db,
+    ConversationVisibility visibility,
+  ) async => XmppSession(
+    owner: this,
+    account: account,
+    db: db,
+    visibility: visibility,
+    xmpp: XmppService(),
+  );
+}
 
 void main() {
   const account = StoredAccount(
@@ -52,6 +85,7 @@ void main() {
     Widget child, {
     List<AccountBookmark>? bookmarks,
     AccountChat? archived,
+    bool openAccount = false,
     List<Override> overrides = const [],
   }) async {
     if (defaultTargetPlatform == TargetPlatform.linux &&
@@ -60,12 +94,21 @@ void main() {
       tester.view.physicalSize = const Size(1100, 740);
       addTearDown(tester.view.reset);
     }
-    final hub = AccountHub(protocols: []);
+    final hub = AccountHub(
+      protocols: [if (openAccount) _OfflineXmpp()],
+      openDatabase: (_) async => AppDatabase(NativeDatabase.memory()),
+    );
     installAccountHub(hub);
     addTearDown(hub.dispose);
     final prefs = PrefsDatabase(NativeDatabase.memory());
     installAppPrefs(prefs);
     addTearDown(prefs.close);
+    if (openAccount) {
+      FlutterSecureStorage.setMockInitialValues({});
+      await AccountStore().saveAll([account]);
+      await hub.openSessions();
+      await hub.database(account.id).upsertChat('peer@example.org');
+    }
     final container = ProviderContainer(
       overrides: [
         if (archived != null) ...[
@@ -84,6 +127,7 @@ void main() {
         child: MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
+          onGenerateRoute: buildAppRoute,
           builder: (context, child) =>
               Theme.of(context).platform == TargetPlatform.linux
               ? ShellOverlay(child: DesktopWindows(child: child!))
@@ -105,6 +149,166 @@ void main() {
       child: Theme(data: AppThemeTokens.dark(), child: child),
     ),
   );
+
+  for (final linked in [true, false]) {
+    testWidgets(
+      'an incoming ${linked ? 'linked' : 'text'} quote reveals my original between the chat bars',
+      (tester) async {
+        final isDesktop = defaultTargetPlatform == TargetPlatform.linux;
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(isDesktop ? 1100 : 390, 740);
+        addTearDown(tester.view.reset);
+        await mount(tester, const HomeShell(), openAccount: true);
+        final db = accountHub.database(account.id);
+        const original = 'Original sentence';
+        // Exercise a nearby row hidden by the header and a distant unbuilt row.
+        final count = linked ? 17 : 30;
+        for (var i = 0; i < count; i++) {
+          await db.insertMessageRow(
+            MessagesCompanion.insert(
+              chatJid: 'peer@example.org',
+              sender: 'me',
+              stanzaId: Value('sent-$i'),
+              body: i == 5 ? original : 'Other message $i',
+              incoming: false,
+            ),
+          );
+        }
+        await db.insertMessageRow(
+          MessagesCompanion.insert(
+            chatJid: 'peer@example.org',
+            sender: 'peer@example.org/x',
+            stanzaId: const Value('reply'),
+            replyTo: Value(linked ? 'sent-5' : ''),
+            replyBody: Value(linked ? original : ''),
+            body: linked ? 'Answer' : '> $original\n\nAnswer',
+            incoming: true,
+          ),
+        );
+        await tester.tap(find.byType(ChatRow));
+        await tester.pumpAndSettle();
+        final target = find.byWidgetPredicate(
+          (w) => w is MessageBubble && w.text == original,
+        );
+        final quote = find.descendant(
+          of: find.widgetWithText(MessageBubble, 'Answer'),
+          matching: find.text(original),
+        );
+        final sentence = find.descendant(
+          of: target,
+          matching: find.text(original),
+        );
+        expect(sentence.hitTestable(), findsNothing);
+        await tester.tap(
+          quote,
+          kind: isDesktop ? PointerDeviceKind.mouse : PointerDeviceKind.touch,
+        );
+        await tester.pumpAndSettle();
+        expect(sentence.hitTestable(), findsOneWidget);
+        final chat = find.byType(ChatPage);
+        final header = find.descendant(of: chat, matching: find.byType(AppBar));
+        final bounds = tester.getRect(target);
+        expect(bounds.top, greaterThanOrEqualTo(tester.getRect(header).bottom));
+        expect(
+          bounds.bottom,
+          lessThanOrEqualTo(tester.getRect(find.byType(ChatInputBar)).top),
+        );
+        await tester.pump(const Duration(seconds: 1));
+        if (isDesktop) {
+          clearSelectedChat(tester.element(chat));
+        } else {
+          await tester.pageBack();
+        }
+        await tester.pumpAndSettle();
+      },
+      variant: TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.linux,
+      }),
+    );
+  }
+
+  testWidgets('incoming text quotes use a reply card and copy in full', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    await mount(tester, const HomeShell(), openAccount: true);
+    const message =
+        '» > Nested line\r\n» First line\r\n> Second line\r\n\r\nAnswer';
+    final db = accountHub.database(account.id);
+    await db.insertMessageRow(
+      MessagesCompanion.insert(
+        chatJid: 'peer@example.org',
+        sender: 'peer@example.org/x',
+        body: message,
+        incoming: true,
+      ),
+    );
+    await tester.tap(find.byType(ChatRow));
+    await tester.pumpAndSettle();
+    final l = tester.element(find.byType(ChatPage)).l10n;
+    expect(find.text(l.reply), findsOneWidget);
+    expect(find.textContaining('Nested line'), findsOneWidget);
+    expect(find.text('First line\r\nSecond line'), findsOneWidget);
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = call.arguments['text'] as String;
+        }
+        return null;
+      },
+    );
+    await tester.tap(find.text('Answer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l.copyText));
+    await tester.pumpAndSettle();
+    expect(copied, message);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('mobile header and composer share a lighter glass tint', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await mount(tester, const HomeShell(), openAccount: true);
+    await tester.tap(find.byType(ChatRow));
+    await tester.pumpAndSettle();
+    final chat = find.byType(ChatPage);
+    void checkPanels(Type bar, int count) {
+      final region = find.descendant(of: chat, matching: find.byType(bar));
+      final scheme = Theme.of(tester.element(region)).colorScheme;
+      final panels = tester.widgetList<GlassPanel>(
+        find.descendant(of: region, matching: find.byType(GlassPanel)),
+      );
+      expect(panels, hasLength(count));
+      expect(
+        panels.map((panel) => panel.fill),
+        everyElement(chatBarGlassFill(scheme)),
+      );
+    }
+
+    checkPanels(AppBar, 3);
+    checkPanels(ChatInputBar, 1);
+    tester.view.physicalSize = const Size(1100, 844);
+    await tester.pumpAndSettle();
+    // The split layout has a chat list instead of a back button.
+    checkPanels(AppBar, 2);
+    checkPanels(ChatInputBar, 1);
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    checkPanels(AppBar, 3);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('global search selects and clears an archived room', (
     tester,
@@ -187,15 +391,18 @@ void main() {
   testWidgets('desktop filter selects a single account and can reset to all', (
     tester,
   ) async {
+    final namedAccount = account.copyWith(
+      displayName: 'Alice with a very long account display name',
+    );
     String? selected;
     await mount(
       tester,
       largeTextDark(
         StatefulBuilder(
           builder: (context, setState) => AccountFilterOverlay(
-            accounts: const [
-              account,
-              StoredAccount(
+            accounts: [
+              namedAccount,
+              const StoredAccount(
                 id: 'b',
                 config: XmppConfig('bob@example.org', '', null),
                 enabled: false,
@@ -212,22 +419,27 @@ void main() {
     final menu = find.byIcon(Icons.menu);
     final all = tester.element(menu).l10n.filterAllAccounts;
     await tester.tap(menu);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    final reveal = find.byType(PanelMenuReveal);
+    expect(
+      tester.widget<PanelMenuReveal>(reveal).animation.isCompleted,
+      isTrue,
+    );
     final rows = tester.widgetList<MenuItemButton>(find.byType(MenuItemButton));
     expect(rows.last.onPressed, isNull);
     expect(rows.first.trailingIcon, isNotNull);
-    await tester.tap(find.text(account.label));
-    await tester.pumpAndSettle();
+    final label = find.text(namedAccount.label);
+    await tester.tap(label);
+    await tester.pump();
+    await tester.pump();
+    expect(reveal, findsNothing);
     expect(selected, account.id);
     await tester.tap(menu);
     await tester.pumpAndSettle();
-    expect(
-      tester
-          .widgetList<MenuItemButton>(find.byType(MenuItemButton))
-          .elementAt(1)
-          .trailingIcon,
-      isNotNull,
-    );
+    final row = find.widgetWithText(MenuItemButton, namedAccount.label);
+    final check = find.descendant(of: row, matching: find.byIcon(Icons.check));
+    expect(tester.getRect(label).right, lessThan(tester.getRect(check).left));
+    expect(tester.getRect(row).width, tester.getRect(reveal).width);
     await tester.tap(find.text(all));
     await tester.pumpAndSettle();
     expect(selected, isNull);

@@ -104,6 +104,13 @@ class QuoteBlock extends StyleBlock {
 
   List<StyleBlock> blocks;
 
+  /// Read just the prefix for a reply card, without parsing styles or links.
+  static QuoteBlock? leading(String text) {
+    final match = _quoteRx.matchAsPrefix(text);
+    if (match == null) return null;
+    return QuoteBlock(start: 0, end: match.end, text: match.group(0)!);
+  }
+
   String unquote() => text.replaceAll(_unquoteRx, '');
 }
 
@@ -126,7 +133,7 @@ final _preNestedRx = RegExp(
 );
 
 /// Consecutive lines starting with `>` / `»` (Gajim QUOTE_RX; Dart has no `\Z`).
-final _quoteRx = RegExp(r'^(?:[>»].*(?:\n|$))+', multiLine: true);
+final _quoteRx = RegExp(r'^(?:[>»].*(?:\r?\n|$))+', multiLine: true);
 final _unquoteRx = RegExp(r'^[>»] ?', multiLine: true);
 
 final _uriOrJidRx = RegExp(

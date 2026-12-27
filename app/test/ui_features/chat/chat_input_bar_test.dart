@@ -30,7 +30,7 @@ import 'package:resonchat/ui_features/chat/glass_panel.dart';
 final _accent = AppThemeTokens.light().colorScheme.primary;
 
 /// The island's shared glass fill.
-final _glass = glassFillColor(AppThemeTokens.light().colorScheme);
+final _glass = chatBarGlassFill(AppThemeTokens.light().colorScheme);
 
 Widget wrap(Widget child) => ProviderScope(
   child: MaterialApp(
@@ -210,6 +210,7 @@ void main() {
     expect(tester.widget<TextField>(field).minLines, 1);
     final pill = find.byKey(const ValueKey('desktop-composer-field'));
     expect(pill, findsOneWidget);
+    expect(find.byType(GlassPanel), findsNothing);
     // Attach is left of the field pill; emoji toggle is inside the pill.
     expect(
       tester.getRect(find.byIcon(Icons.attach_file)).right,
@@ -379,6 +380,15 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(wrap(bar(desktop: true)));
     expect(tester.widget<TextField>(find.byType(TextField)).minLines, 1);
+  });
+
+  test('chat bars have a more transparent tint than other glass panels', () {
+    for (final theme in [AppThemeTokens.light(), AppThemeTokens.dark()]) {
+      final scheme = theme.colorScheme;
+      final fill = chatBarGlassFill(scheme);
+      expect(fill.withValues(alpha: 1), scheme.surfaceContainerHigh);
+      expect(fill.a, lessThan(glassFillColor(scheme).a));
+    }
   });
 
   testWidgets('is a 12dp island: 7dp in from the sides, 9dp under it', (

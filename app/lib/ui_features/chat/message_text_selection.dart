@@ -10,7 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/ui_core/windows/context_menu.dart';
 
 /// Only claim mouse drags and right-clicks on selected text. SelectionArea
-/// would also take the bubble's double-tap, long-press and context menu.
+/// would also take the bubble's long-press and context menu.
 class MessageTextSelection extends StatefulWidget {
   const MessageTextSelection({super.key, required this.child});
 

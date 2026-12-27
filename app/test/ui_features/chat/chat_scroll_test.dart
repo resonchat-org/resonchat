@@ -26,11 +26,13 @@ void main() {
     int newest = 0,
     double extraHeight = 0,
     bool loading = false,
+    EdgeInsets? padding,
     GlobalKey? target,
   }) => Directionality(
     textDirection: TextDirection.ltr,
     child: TranscriptList(
       controller: scroll,
+      padding: padding,
       physics: const ClampingScrollPhysics(),
       itemCount: count - newest + (loading ? 1 : 0),
       findChildIndexCallback: (key) {
@@ -129,6 +131,37 @@ void main() {
     final viewport = tester.getRect(find.byType(TranscriptList));
     expect(find.byKey(target), findsOneWidget);
     expect(viewport.contains(tester.getCenter(find.byKey(target))), isTrue);
+  });
+
+  testWidgets('a row jump clears both overlays without moving visible rows', (
+    tester,
+  ) async {
+    final target = GlobalKey();
+    const padding = EdgeInsets.only(top: 64, bottom: 120);
+    await tester.pumpWidget(transcript(target: target, padding: padding));
+    final viewport = padding.deflateRect(
+      tester.getRect(find.byType(TranscriptList)),
+    );
+    scroll.jumpTo(1600);
+    await tester.pump();
+    for (final alignment in [0.0, 1.0, 0.5]) {
+      await Scrollable.ensureVisible(
+        target.currentContext!,
+        alignment: alignment,
+      );
+      await tester.pump();
+      final before = scroll.offset;
+      scroll.scrollToRow(
+        key: target,
+        locate: () => (index: 9, count: 40),
+        animate: false,
+      );
+      await tester.pumpAndSettle();
+      final row = tester.getRect(find.byKey(target));
+      expect(row.top, greaterThanOrEqualTo(viewport.top));
+      expect(row.bottom, lessThanOrEqualTo(viewport.bottom));
+      if (alignment == 0.5) expect(scroll.offset, before);
+    }
   });
 
   testWidgets('a scroll cancels completion of an animated row reveal', (

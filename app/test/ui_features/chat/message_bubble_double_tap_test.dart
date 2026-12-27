@@ -34,7 +34,7 @@ void useDesktop(WidgetTester tester) {
 }
 
 void main() {
-  testWidgets('double-tap sends the quick reaction once on desktop', (
+  testWidgets('double-clicking text leaves reactions to explicit chip taps', (
     tester,
   ) async {
     useDesktop(tester);
@@ -45,51 +45,43 @@ void main() {
           text: 'hello',
           time: DateTime(2026, 1, 1),
           side: BubbleSide.incoming,
-          quickReaction: '👍',
+          reactions: const [
+            ReactionGroup(emoji: '👍', reactors: {'peer'}, mine: false),
+          ],
           onReact: reacted.add,
         ),
       ),
     );
     await doubleTap(tester, find.text('hello'));
+    expect(reacted, isEmpty);
+    await tester.tap(find.text('👍'));
     expect(reacted, ['👍']);
   });
 
-  testWidgets('double-tap is ignored while selecting or already reacted', (
+  testWidgets('a quote jumps immediately and the answer never reacts', (
     tester,
   ) async {
     useDesktop(tester);
+    var jumps = 0;
     final reacted = <String>[];
     await tester.pumpWidget(
       wrap(
         MessageBubble(
-          text: 'mine',
-          time: DateTime(2026, 1, 1),
-          side: BubbleSide.outgoing,
-          quickReaction: '👍',
+          text: 'Answer',
+          time: DateTime(2026),
+          side: BubbleSide.incoming,
+          replyTo: 'original',
+          replyBody: 'Quoted',
+          onReplyTap: () => jumps++,
           onReact: reacted.add,
-          reactions: const [
-            ReactionGroup(emoji: '👍', reactors: {'me'}, mine: true),
-          ],
         ),
       ),
     );
-    await doubleTap(tester, find.text('mine'));
+    await tester.tap(find.text('Quoted'));
+    expect(jumps, 1);
     expect(reacted, isEmpty);
-
-    await tester.pumpWidget(
-      wrap(
-        MessageBubble(
-          text: 'selecting',
-          time: DateTime(2026, 1, 1),
-          side: BubbleSide.outgoing,
-          selectionMode: true,
-          quickReaction: '👍',
-          onReact: reacted.add,
-          onTap: () {},
-        ),
-      ),
-    );
-    await doubleTap(tester, find.text('selecting'));
+    await doubleTap(tester, find.text('Answer'));
+    expect(jumps, 1);
     expect(reacted, isEmpty);
   });
 }

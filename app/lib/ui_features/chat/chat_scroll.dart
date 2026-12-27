@@ -269,15 +269,20 @@ void _afterLayout(VoidCallback callback) {
   scheduler.ensureVisualUpdate();
 }
 
-/// Clamp to the range of positions that reveal the target. A row already
-/// visible (or taller than the viewport and covering it) stays in place.
+/// Keep the row in the readable part of the reversed list. On mobile the
+/// header and composer cover the viewport up to the list's padding.
 double? _revealOffset(GlobalKey key, double current) {
-  final row = key.currentContext?.findRenderObject();
+  final context = key.currentContext;
+  if (context == null) return null;
+  final row = context.findRenderObject();
   if (row == null || !row.attached) return null;
   final viewport = RenderAbstractViewport.maybeOf(row);
   if (viewport == null) return null;
-  final leading = viewport.getOffsetToReveal(row, 0).offset;
-  final trailing = viewport.getOffsetToReveal(row, 1).offset;
+  final list = context.findAncestorWidgetOfExactType<TranscriptList>();
+  final padding =
+      list?.padding?.resolve(Directionality.of(context)) ?? EdgeInsets.zero;
+  final leading = viewport.getOffsetToReveal(row, 0).offset - padding.bottom;
+  final trailing = viewport.getOffsetToReveal(row, 1).offset + padding.top;
   return current.clamp(
     math.min(leading, trailing),
     math.max(leading, trailing),

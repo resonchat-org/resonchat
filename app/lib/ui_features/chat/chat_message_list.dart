@@ -68,7 +68,6 @@ class ChatMessageList extends StatefulWidget {
     required this.peerName,
     required this.selfNick,
     this.showThreadFeature = false,
-    this.quickReaction = '👍',
     this.onSwipeReply,
     this.padding = const EdgeInsets.symmetric(vertical: 8),
   });
@@ -80,9 +79,6 @@ class ChatMessageList extends StatefulWidget {
   /// When true, show Github-style thread identicons on bubbles that have a
   /// RFC 6121 `<thread/>` id (monocles `show_thread_feature`).
   final bool showThreadFeature;
-
-  /// Emoji sent by double-tapping a bubble (most recent quick reaction).
-  final String quickReaction;
 
   /// Swipe-right reply callback: (message, reply body).
   final void Function(ChatMessage message, String body)? onSwipeReply;
@@ -162,8 +158,8 @@ class ChatMessageList extends StatefulWidget {
   /// Brief flash after jumping here from a reply card (monocles highlight).
   final String? highlightMessageAnchor;
 
-  /// Tap an in-bubble reply card → jump to the quoted message id.
-  final void Function(String replyToId) onReplyTap;
+  /// An empty anchor means the quoted message could not be identified.
+  final void Function(String anchor) onReplyTap;
 
   /// Tap a forward card → open/join origin; [roomStanzaId] only for MUC jump.
   final void Function(String forwardFromJid, String roomStanzaId) onForwardTap;
@@ -344,7 +340,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
               context,
               m: row.message!,
               previousBubble: _previousBubbleForMerge(rows, ascendingIndex),
-              quotedById: transcript.quotedById,
+              transcript: transcript,
               selfLabel: selfLabel,
             ),
           },
@@ -357,7 +353,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
     BuildContext context, {
     required ChatMessage m,
     required ChatMessage? previousBubble,
-    required Map<String, ChatMessage> quotedById,
+    required Transcript transcript,
     required String selfLabel,
   }) {
     Widget wrap(Widget child) {
@@ -415,25 +411,26 @@ class _ChatMessageListState extends State<ChatMessageList> {
     final cacheKey = m.eventId.isNotEmpty
         ? m.eventId
         : 'body:${m.body.hashCode}';
-    final reply = m.replyTo.isEmpty
+    final hasForward = m.forwardBody.trim().isNotEmpty;
+    final reply = hasForward
         ? ReplyPresentation(body: m.body, quote: '', author: '')
         : replyPresentation(
             m,
-            quoted: quotedById[m.replyTo],
+            quoted: m.replyTo.isEmpty ? null : transcript.quotedById[m.replyTo],
             isGroup: isGroup,
             peerName: peerName,
             selfLabel: selfLabel,
           );
-    final hasForward = m.forwardBody.trim().isNotEmpty;
+    final hasReply =
+        !hasForward && (m.replyTo.isNotEmpty || reply.quote.isNotEmpty);
     final bubble = _ChatReactionBubble(
       peerName: peerName,
       chatKey: chatKey,
       message: m,
-      quickReaction: widget.quickReaction,
       onSwipeReply: widget.onSwipeReply,
-      text: hasForward ? m.body : reply.body,
-      replyBody: hasForward ? '' : reply.quote,
-      replyAuthor: hasForward ? '' : reply.author,
+      text: reply.body,
+      replyBody: reply.quote,
+      replyAuthor: reply.author,
       forwardFromJid: hasForward ? m.forwardFrom : '',
       forwardAuthor: hasForward ? m.forwardAuthor : '',
       forwardBody: hasForward ? m.forwardBody : '',
@@ -465,9 +462,9 @@ class _ChatMessageListState extends State<ChatMessageList> {
           ? null
           : (body, anchor, globalPosition) =>
                 widget.onSecondaryMenu!(m, body, anchor, globalPosition),
-      onReplyTap: widget.selectionMode || hasForward
+      onReplyTap: widget.selectionMode || !hasReply
           ? null
-          : () => widget.onReplyTap(m.replyTo),
+          : () => widget.onReplyTap(transcript.replyAnchor(m, reply.quote)),
       onForwardTap: widget.selectionMode || !hasForward
           ? null
           : () => widget.onForwardTap(m.forwardFrom, m.forwardOriginId),
@@ -507,7 +504,6 @@ class _ChatReactionBubble extends ConsumerWidget {
   const _ChatReactionBubble({
     required this.chatKey,
     required this.message,
-    this.quickReaction = '👍',
     this.onSwipeReply,
     required this.text,
     required this.replyBody,
@@ -542,7 +538,6 @@ class _ChatReactionBubble extends ConsumerWidget {
 
   final String chatKey;
   final ChatMessage message;
-  final String quickReaction;
   final void Function(ChatMessage message, String body)? onSwipeReply;
   final bool showThreadFeature;
 
@@ -581,6 +576,13 @@ class _ChatReactionBubble extends ConsumerWidget {
   final VoidCallback? onLongSelect;
   final void Function(String body, Rect anchor, Offset globalPosition)?
   onSecondaryMenu;
+
+  // A text-only quote is split for display. Copy and forward still need the
+  // entire original message, including its quote markers.
+  String get _actionBody {
+    final body = message.replyTo.isEmpty ? message.body : text;
+    return forwardBody.isNotEmpty && body.trim().isEmpty ? forwardBody : body;
+  }
 
   Widget _contactAvatar(WidgetRef ref) {
     final chat = ChatRef.tryParse(chatKey)!;
@@ -749,16 +751,10 @@ class _ChatReactionBubble extends ConsumerWidget {
           ? null
           : (anchor) => onOccupantAvatarLongPress(anchor, chromeNick),
       onReact: onReact,
-      quickReaction: quickReaction,
       onReactionLongPress: (group) => _showReactors(context, group),
       onSwipeReply: onSwipeReply == null || message.retracted
           ? null
-          : () => onSwipeReply!(
-              message,
-              text.trim().isNotEmpty
-                  ? text
-                  : (forwardBody.isNotEmpty ? forwardBody : text),
-            ),
+          : () => onSwipeReply!(message, _actionBody),
       // Mobile tap → context menu, long-press → multi-select. Tap toggles
       // only while already selecting; desktop keeps right-click/long-press.
       onMenu: message.retracted
@@ -767,23 +763,13 @@ class _ChatReactionBubble extends ConsumerWidget {
           ? (message.eventId.isEmpty
                 ? null
                 : (_, {pointer}) => onToggleSelected())
-          : (anchor, {pointer}) => onMenu(
-              text.trim().isNotEmpty
-                  ? text
-                  : (forwardBody.isNotEmpty ? forwardBody : text),
-              anchor,
-              pointer: pointer,
-            ),
+          : (anchor, {pointer}) =>
+                onMenu(_actionBody, anchor, pointer: pointer),
       onLongSelect: onLongSelect,
       onSecondaryMenu: message.retracted || onSecondaryMenu == null
           ? null
-          : (anchor, globalPosition) => onSecondaryMenu!(
-              text.trim().isNotEmpty
-                  ? text
-                  : (forwardBody.isNotEmpty ? forwardBody : text),
-              anchor,
-              globalPosition,
-            ),
+          : (anchor, globalPosition) =>
+                onSecondaryMenu!(_actionBody, anchor, globalPosition),
       onTap: message.isPoll && !selectionMode && !message.retracted
           ? () => openPolls(context, chatKey, focus: message.eventId)
           : message.retracted || !selectionMode || message.eventId.isEmpty

@@ -11,6 +11,7 @@
 
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/ui_features/chat/chat_nicks.dart';
+import 'package:resonchat/ui_features/chat/message_styling.dart';
 
 /// The body split into the reply's own text and its leading quote.
 class ReplyBodySplit {
@@ -23,27 +24,19 @@ class ReplyBodySplit {
   final String quote;
 }
 
-/// Splits a leading `>` quote block off [body] the way monocles does.
+final _blankLines = RegExp(r'^(?:[ \t]*\r?\n)+');
+
+/// Splits a leading `>` or `»` quote block off [body].
 ///
 /// Null when the body does not start with a quote, so callers can fall back to
 /// the quote stored on the row.
 ReplyBodySplit? splitLeadingQuote(String body) {
-  if (!body.startsWith('>')) return null;
-  final lines = body.split('\n');
-  var end = 0;
-  while (end < lines.length && _isQuoteLine(lines[end])) {
-    end++;
-  }
-  if (end == 0) return null;
-
-  final quote = lines.sublist(0, end).map(_unquoteLine).join('\n').trim();
-  final rest = lines.sublist(end);
-  // Conversations and monocles put a blank line between the quote and the
-  // reply. The card already provides that separation, so drop it here.
-  while (rest.isNotEmpty && rest.first.trim().isEmpty) {
-    rest.removeAt(0);
-  }
-  return ReplyBodySplit(body: rest.join('\n'), quote: quote);
+  final block = QuoteBlock.leading(body);
+  if (block == null) return null;
+  return ReplyBodySplit(
+    body: body.substring(block.end).replaceFirst(_blankLines, ''),
+    quote: block.unquote().trim(),
+  );
 }
 
 /// What one reply should show: bubble text, quote text, and quote author.
@@ -71,6 +64,31 @@ ReplyPresentation replyPresentation(
   required String peerName,
   required String selfLabel,
 }) {
+  if (message.replyTo.isEmpty) {
+    // Some clients send only the quoted text and an answer. The sender of
+    // that message doesn't tell us who wrote the quoted text.
+    final body = message.body;
+    if (message.incoming &&
+        !message.isPoll &&
+        (body.startsWith('> ') || body.startsWith('» '))) {
+      final split = splitLeadingQuote(body);
+      if (split != null &&
+          split.quote.isNotEmpty &&
+          split.body.trim().isNotEmpty) {
+        return ReplyPresentation(
+          body: split.body,
+          quote: split.quote,
+          author: '',
+        );
+      }
+    }
+    return ReplyPresentation(
+      body: body,
+      quote: message.replyBody.trim(),
+      author: '',
+    );
+  }
+
   final split = splitLeadingQuote(message.body);
   var quote = split?.quote ?? '';
 
@@ -137,12 +155,4 @@ String _oneToOneName(String name) {
   if (trimmed.isEmpty) return '';
   final at = trimmed.indexOf('@');
   return at > 0 ? trimmed.substring(0, at) : trimmed;
-}
-
-bool _isQuoteLine(String line) => line.startsWith('>');
-
-String _unquoteLine(String line) {
-  if (line.startsWith('> ')) return line.substring(2);
-  if (line == '>') return '';
-  return line.substring(1);
 }
