@@ -3,6 +3,7 @@
 
 import 'package:flutter/services.dart';
 
+import 'package:animations/animations.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,6 +24,7 @@ import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/ui_core/layout/shell_chrome.dart';
 import 'package:resonchat/ui_core/layout/shell_overlay.dart';
+import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/text_scale.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/accounts/xmpp/account_profile_page.dart';
@@ -213,6 +215,11 @@ void main() {
       await tester.pumpAndSettle();
       final slider = find.byType(Slider);
       final l = tester.element(find.byType(SettingsPage)).l10n;
+      if (size.width < 840) {
+        expect(slider, findsNothing);
+        await tester.tap(find.text(l.settingsAppearance));
+        await tester.pumpAndSettle();
+      }
       double scale() =>
           MediaQuery.textScalerOf(tester.element(find.text(l.themeMode)))
               .scale(100);
@@ -238,6 +245,277 @@ void main() {
       expect(await prefs.getString(prefTextScaleKey), '1.0');
     }, variant: TargetPlatformVariant.only(platform));
   }
+
+  Future<AppLocalizations> openSettings(
+    WidgetTester tester, {
+    required bool xmpp,
+    required Size size,
+    required Locale locale,
+    bool reduceMotion = true,
+  }) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = size;
+    addTearDown(tester.view.reset);
+    final prefs = PrefsDatabase(NativeDatabase.memory());
+    installAppPrefs(prefs);
+    addTearDown(prefs.close);
+    final hub = AccountHub(protocols: []);
+    installAccountHub(hub);
+    addTearDown(hub.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [hasXmppProvider.overrideWithValue(xmpp)],
+        child: MaterialApp(
+          theme: AppThemeTokens.dark(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: locale,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: const TextScaler.linear(1.3),
+              disableAnimations: reduceMotion,
+            ),
+            child: child!,
+          ),
+          home: const SettingsPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return tester.element(find.byType(SettingsPage)).l10n;
+  }
+
+  testWidgets(
+    'Android notification settings distinguish app access from a blocked channel',
+    (tester) async {
+      const channel = MethodChannel('org.resonchat.resonchat/keepalive');
+      final opened = <bool>[];
+      var enabled = false;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        if (call.method == 'notificationAccess') {
+          return {'enabled': enabled, 'connectionEnabled': false};
+        }
+        expect(call.method, 'openNotificationSettings');
+        opened.add(call.arguments['connection'] as bool);
+        return true;
+      });
+      final l = await openSettings(
+        tester,
+        xmpp: false,
+        size: const Size(340, 640),
+        locale: const Locale('zh'),
+      );
+      await tester.enterText(find.byType(TextField), l.connectionNotification);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, l.connectionNotification));
+      await tester.pumpAndSettle();
+      expect(find.text(l.androidNotificationsBlocked), findsOneWidget);
+      await tester.tap(find.text(l.systemNotifications));
+      await tester.tap(find.text(l.connectionNotification));
+      expect(opened, [false, false]);
+      enabled = true;
+      ProviderScope.containerOf(
+        tester.element(find.byType(SettingsPage)),
+        listen: false,
+      ).invalidate(androidNotificationAccessProvider);
+      await tester.pumpAndSettle();
+      expect(find.text(l.androidNotificationsOn), findsOneWidget);
+      expect(find.text(l.androidNotificationsOff), findsOneWidget);
+      await tester.tap(find.text(l.connectionNotification));
+      expect(opened.last, isTrue);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'settings move the whole page on the shared axis, including search and back',
+    (tester) async {
+      final l = await openSettings(
+        tester,
+        xmpp: false,
+        size: const Size(430, 850),
+        locale: const Locale('zh'),
+        reduceMotion: false,
+      );
+      Future<void> checkPage(
+        String title,
+        String content, {
+        bool back = false,
+      }) async {
+        await tester.pump();
+        final transitions = find.descendant(
+          of: find.byType(SettingsPage),
+          matching: find.byType(SharedAxisTransition),
+        );
+        expect(transitions, findsNWidgets(2));
+        for (final page in tester.widgetList<SharedAxisTransition>(
+          transitions,
+        )) {
+          expect(page.transitionType, SharedAxisTransitionType.horizontal);
+          expect(page.child, isA<Scaffold>());
+        }
+        final top = tester.widget<SharedAxisTransition>(transitions.last);
+        expect(
+          top.animation.status,
+          back ? AnimationStatus.reverse : AnimationStatus.forward,
+        );
+        expect(
+          tester
+              .widget<SharedAxisTransition>(transitions.first)
+              .secondaryAnimation,
+          same(top.animation),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(title), findsWidgets);
+        expect(find.text(content), findsWidgets);
+      }
+
+      await tester.tap(find.text(l.settingsPrivacy));
+      await checkPage(l.settingsPrivacy, l.settingsSharing);
+      await tester.tap(find.text(l.settingsSharing));
+      await checkPage(l.settingsSharing, l.readReceipts);
+      await tester.tap(find.byType(BackButton));
+      await checkPage(l.settingsPrivacy, l.settingsSharing, back: true);
+      await tester.binding.handlePopRoute();
+      await checkPage(l.settings, l.searchSettings, back: true);
+      await tester.enterText(find.byType(TextField), l.readReceipts);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, l.readReceipts));
+      await checkPage(l.settingsSharing, l.readReceipts);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.settingsSharing));
+      await tester.pump();
+      await tester.pump(kPageTransitionDuration ~/ 3);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text(l.settingsProtection), findsOneWidget);
+      expect(find.text(l.readReceipts), findsNothing);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'phone search opens a nested setting and back restores the directory',
+    (tester) async {
+      final l = await openSettings(
+        tester,
+        xmpp: false,
+        size: const Size(340, 640),
+        locale: const Locale('zh'),
+      );
+      final search = find.byType(TextField);
+      expect(find.text(l.searchSettings), findsOneWidget);
+      expect(find.text(l.settingsAppearanceSummary), findsOneWidget);
+      expect(find.byType(SwitchListTile), findsNothing);
+      expect(find.text(l.themeColor), findsNothing);
+      for (final query in [
+        l.deliveryReceipts,
+        l.defaultEncryption,
+        l.sendWithEnter,
+      ]) {
+        await tester.enterText(search, query);
+        await tester.pumpAndSettle();
+        expect(find.text(l.noSettingsFound), findsOneWidget);
+      }
+      await tester.enterText(search, l.readReceipts);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('${l.settingsPrivacy} › ${l.settingsSharing}'),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(ListTile, l.readReceipts));
+      await tester.pump();
+      expect(
+        find.descendant(
+          of: find.byType(SettingsPage),
+          matching: find.byType(SharedAxisTransition),
+        ),
+        findsNothing,
+      );
+      await tester.pumpAndSettle();
+      expect(search, findsNothing);
+      expect(
+        find.widgetWithText(SwitchListTile, l.readReceipts),
+        findsOneWidget,
+      );
+      expect(find.text(l.deliveryReceipts), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text(l.settingsProtection), findsOneWidget);
+      expect(find.text(l.allowCalls), findsNothing);
+      await tester.tap(find.text(l.settingsCalls));
+      await tester.pumpAndSettle();
+      expect(find.text(l.allowCalls), findsOneWidget);
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.byType(BackButton));
+        await tester.pumpAndSettle();
+      }
+      expect(tester.widget<TextField>(search).controller!.text, l.readReceipts);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text(l.settingsAppearanceSummary), findsOneWidget);
+      await tester.tap(find.text(l.settingsMessages));
+      await tester.pumpAndSettle();
+      expect(find.text(l.swipeAction), findsOneWidget);
+      expect(find.text(l.translation), findsOneWidget);
+      expect(find.text(l.messageThreads), findsNothing);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'desktop search observes account capabilities and preserves the nested page on resize',
+    (tester) async {
+      final l = await openSettings(
+        tester,
+        xmpp: true,
+        size: const Size(960, 600),
+        locale: const Locale('en'),
+      );
+      final search = find.byType(TextField);
+      await tester.enterText(search, l.swipeAction);
+      await tester.pumpAndSettle();
+      expect(find.text(l.noSettingsFound), findsOneWidget);
+      await tester.enterText(search, '  ${l.deliveryReceipts.toUpperCase()}  ');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, l.deliveryReceipts));
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(SwitchListTile, l.deliveryReceipts),
+        findsOneWidget,
+      );
+      expect(search, findsOneWidget);
+      await tester.tap(find.byTooltip(l.clear));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ListTile>(find.widgetWithText(ListTile, l.settingsPrivacy))
+            .selected,
+        isTrue,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text(l.settingsSharing), findsOneWidget);
+      expect(find.text(l.deliveryReceipts), findsNothing);
+      await tester.tap(find.text(l.settingsSharing));
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(360, 640);
+      await tester.pumpAndSettle();
+      expect(search, findsNothing);
+      expect(find.text(l.deliveryReceipts), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text(l.defaultEncryption), findsOneWidget);
+      expect(find.text(l.settingsSharing), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(search, findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
 
   testWidgets('auto reply editor stays usable with the keyboard open', (
     tester,
@@ -451,11 +729,15 @@ void main() {
       expect(find.text(l.themeColorSummary), findsOneWidget);
       expect(find.text(l.languageSummary), findsOneWidget);
       expect(find.text(l.aboutBody), findsNothing);
-      await tester.tap(find.text(l.privacy));
+      await tester.tap(find.text(l.settingsPrivacy));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.settingsSharing));
       await tester.pumpAndSettle();
       expect(find.text(l.readReceipts), findsOneWidget);
       expect(find.text(l.appLock), findsNothing);
-      await tester.tap(find.text(l.security));
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.settingsProtection));
       await tester.pumpAndSettle();
       expect(find.text(l.appLock), findsOneWidget);
       expect(find.text(l.strangerMessages), findsOneWidget);
@@ -486,9 +768,10 @@ void main() {
       expect(find.text(l.mapTileServerInvalid), findsNothing);
       await tester.tap(find.text(l.cancel));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(l.messages));
+      await tester.tap(find.text(l.settingsMessages));
       await tester.pumpAndSettle();
       expect(find.text(l.cacheLimit), findsNothing);
+      expect(find.text(l.translation), findsOneWidget);
       await tester.ensureVisible(find.text(l.automatedSending));
       await tester.pumpAndSettle();
       await tester.tap(find.text(l.automatedSending));
@@ -514,14 +797,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('512 MB'), findsOneWidget);
       expect(await prefs.cacheLimitMb(), 512);
-      await tester.tap(find.text(l.migrationTitle));
+      await tester.tap(find.text(l.settingsMigration));
       await tester.pumpAndSettle();
       final migration = tester.state(find.byType(MigrationSection));
-      await tester.tap(find.text(l.connection));
+      await tester.tap(find.text(l.settingsNetwork));
       await tester.pumpAndSettle();
-      expect(find.text(l.translation), findsOneWidget);
+      expect(find.text(l.socks5Proxy), findsOneWidget);
+      expect(find.text(l.translation), findsNothing);
       expect(find.text(l.devLogMode), findsNothing);
-      await tester.tap(find.text(l.developer));
+      await tester.tap(find.text(l.settingsDeveloper));
       await tester.pumpAndSettle();
       expect(find.text(l.devLogMode), findsOneWidget);
       expect(find.text(l.translation), findsNothing);
@@ -531,17 +815,12 @@ void main() {
       tester.view.physicalSize = const Size(390, 780);
       await tester.pumpAndSettle();
       expect(find.byType(Dialog), findsNothing);
-      expect(tester.state(find.byType(MigrationSection)), same(migration));
-      expect(find.text(l.themeColor), findsOneWidget);
-      expect(find.text(l.devLogMode), findsOneWidget);
-      for (final tile in tester.widgetList<ListTile>(
-        find.descendant(
-          of: find.byType(SettingsPage),
-          matching: find.byType(ListTile),
-        ),
-      )) {
-        expect(tile.subtitle, isNotNull, reason: tile.title.toString());
-      }
+      expect(
+        tester.state(find.byType(MigrationSection, skipOffstage: false)),
+        same(migration),
+      );
+      expect(find.text(l.themeColor), findsNothing);
+      expect(find.text(l.devLogMode), findsNothing);
       expect(find.text(l.aboutBody), findsOneWidget);
       expect(tester.getSize(find.text(l.aboutBody)).width, greaterThan(320));
       tester.view.physicalSize = const Size(840, 500);

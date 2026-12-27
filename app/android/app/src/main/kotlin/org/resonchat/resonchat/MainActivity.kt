@@ -1,6 +1,7 @@
 package org.resonchat.resonchat
 
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Intent
@@ -230,11 +231,13 @@ class MainActivity : FlutterActivity() {
             channel.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "start" -> {
-                        val title = call.argument<String>("title") ?: "ResonChat"
-                        val text = call.argument<String>("text") ?: "Connected"
-                        ConnectionKeepAliveService.start(this, title, text)
+                        ConnectionKeepAliveService.start(this)
                         result.success(null)
                     }
+                    "notificationAccess" -> result.success(notificationAccess())
+                    "openNotificationSettings" -> result.success(
+                        openNotificationSettings(call.argument<Boolean>("connection") == true),
+                    )
                     "stop" -> {
                         ConnectionKeepAliveService.stop(this)
                         result.success(null)
@@ -307,6 +310,47 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private fun notificationAccess(): Map<String, Boolean?> {
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        val enabled = manager.areNotificationsEnabled()
+        val connectionEnabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.getNotificationChannel(ConnectionKeepAliveService.CHANNEL_ID)?.let {
+                it.importance != NotificationManager.IMPORTANCE_NONE
+            }
+        } else null
+        // Also respect denials from versions that prompted on incoming messages.
+        val canRequest = !enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS)
+        val posted = enabled && connectionEnabled != false && manager.activeNotifications.any {
+            it.id == ConnectionKeepAliveService.NOTIFICATION_ID && it.tag == null
+        }
+        return mapOf(
+            "enabled" to enabled,
+            "connectionEnabled" to connectionEnabled,
+            "canRequest" to canRequest,
+            "posted" to posted,
+        )
+    }
+
+    private fun openNotificationSettings(connection: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val action = if (connection) {
+                Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
+            } else {
+                Settings.ACTION_APP_NOTIFICATION_SETTINGS
+            }
+            val intent = Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            if (connection) {
+                intent.putExtra(Settings.EXTRA_CHANNEL_ID, ConnectionKeepAliveService.CHANNEL_ID)
+            }
+            if (runCatching { startActivity(intent) }.isSuccess) return true
+        }
+        return runCatching {
+            val packageUri = Uri.parse("package:$packageName")
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri))
+        }.isSuccess
     }
 
     private fun isIgnoringBatteryOptimizations(): Boolean {

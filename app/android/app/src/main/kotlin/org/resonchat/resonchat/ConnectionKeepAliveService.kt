@@ -13,8 +13,8 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 
 /**
- * Foreground service that keeps the process alive while XMPP accounts are
- * enabled (Conversations/monocles-style process keepalive).
+ * Foreground service for enabled accounts. The notification describes the
+ * service itself, including during reconnection and sticky restarts.
  *
  * The persistent socket is owned by the Dart engine. This service keeps that
  * process eligible to remain resident; it does not pretend to restore an
@@ -24,10 +24,8 @@ class ConnectionKeepAliveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val title = intent?.getStringExtra(EXTRA_TITLE) ?: "ResonChat"
-        val text = intent?.getStringExtra(EXTRA_TEXT) ?: "Connected"
         ensureChannel()
-        val notification = buildNotification(title, text)
+        val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
                 NOTIFICATION_ID,
@@ -50,16 +48,16 @@ class ConnectionKeepAliveService : Service() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Connection",
+            getString(R.string.connection_channel),
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "Keeps ResonChat connected in the background"
+            description = getString(R.string.connection_channel_description)
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
     }
 
-    private fun buildNotification(title: String, text: String): Notification {
+    private fun buildNotification(): Notification {
         val launch = packageManager.getLaunchIntentForPackage(packageName)
         val pending = PendingIntent.getActivity(
             this,
@@ -68,11 +66,14 @@ class ConnectionKeepAliveService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(title)
-            .setContentText(text)
+            .setContentTitle("ResonChat")
+            .setContentText(getString(R.string.connection_running))
             .setSmallIcon(R.drawable.ic_stat_message)
             .setContentIntent(pending)
             .setOngoing(true)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
@@ -81,14 +82,9 @@ class ConnectionKeepAliveService : Service() {
     companion object {
         const val CHANNEL_ID = "resonchat_keepalive"
         const val NOTIFICATION_ID = 42
-        const val EXTRA_TITLE = "title"
-        const val EXTRA_TEXT = "text"
 
-        fun start(context: Context, title: String, text: String) {
-            val intent = Intent(context, ConnectionKeepAliveService::class.java).apply {
-                putExtra(EXTRA_TITLE, title)
-                putExtra(EXTRA_TEXT, text)
-            }
+        fun start(context: Context) {
+            val intent = Intent(context, ConnectionKeepAliveService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {
@@ -98,11 +94,6 @@ class ConnectionKeepAliveService : Service() {
 
         fun stop(context: Context) {
             context.stopService(Intent(context, ConnectionKeepAliveService::class.java))
-        }
-
-        /** Idempotent start used when an AlarmManager wake fires. */
-        fun ensureRunning(context: Context) {
-            start(context, "ResonChat", "Connected")
         }
     }
 }

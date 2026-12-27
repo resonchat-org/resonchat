@@ -16,6 +16,7 @@ import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
 import 'package:resonchat/protocols/xmpp/encryption/dual_track_manager.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
+import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 
 /// Thrown by the fake tracks() so we can count resolution attempts.
 class _Boom implements Exception {
@@ -70,10 +71,132 @@ class _FakeTracks implements DualTrackManager {
       throw UnsupportedError('${invocation.memberName} is not used here');
 }
 
+class _RoomService extends XmppService {
+  @override
+  bool get bTrackReady => true;
+
+  int rosterReads = 0;
+  @override
+  Future<List<Occupant>> roomCryptoMembers(String roomJid) async {
+    rosterReads++;
+    return [
+      for (var i = 0; i < 7; i++)
+        Occupant(
+          nick: 'user$i',
+          affiliation: 'member',
+          role: i == 6 ? 'none' : 'participant',
+          realJid: 'user$i@example.org',
+        ),
+    ];
+  }
+}
+
 void main() {
   late int resolves;
 
   setUp(() => resolves = 0);
+
+  test(
+    'PQ preflight and send share the PQ list without probing classic devices',
+    () async {
+      var lists = 0;
+      final tracks = _FakeTracks(
+        devices: const {},
+        readable: false,
+        onResolve: () => resolves++,
+        pqFetch: (_) async {
+          lists++;
+          return (devices: <int>{}, listReadable: true);
+        },
+      );
+      final service = CapabilityService(
+        tracks: () => tracks,
+        ourDeviceId: () async => 42,
+      );
+      final xmpp = XmppService()..attachCapabilities(service);
+      final peer = JID.fromString('bob@example.org');
+      expect(
+        (await xmpp.resolveDirectTrack(peer, Track.pq)).blocked,
+        TrackBlocked.pqUnavailable,
+      );
+      expect(
+        (await xmpp.sendOnTrack(peer, 'hello', track: Track.pq)).blocked,
+        TrackBlocked.pqUnavailable,
+      );
+      expect(lists, 1);
+      expect(resolves, 0);
+    },
+  );
+
+  test('room PQ checks run concurrently within the IQ limit, including offline members', () async {
+    var active = 0;
+    var peak = 0;
+    final queried = <String>[];
+    final tracks = _FakeTracks(
+      devices: const {},
+      readable: false,
+      onResolve: () => resolves++,
+      pqFetch: (jid) async {
+        queried.add(jid.toString());
+        active++;
+        if (active > peak) peak = active;
+        await Future<void>.value();
+        active--;
+        return (devices: {7}, listReadable: true);
+      },
+    );
+    final service = CapabilityService(
+      tracks: () => tracks,
+      ourDeviceId: () async => null,
+    );
+    final xmpp = _RoomService()..attachCapabilities(service);
+    final result = await xmpp.resolveGroupchatTrack(
+      roomJid: 'room@conference.example.org',
+      requested: Track.pq,
+    );
+    expect(result.canSend, isTrue);
+    expect(peak, kBundleFetchConcurrency);
+    expect(queried, [for (var i = 0; i < 7; i++) 'user$i@example.org']);
+    expect(resolves, 0);
+  });
+
+  for (final failure in ['empty', 'unreadable', 'exception']) {
+    test(
+      'one $failure list blocks a room PQ send without substitution',
+      () async {
+        final tracks = _FakeTracks(
+          devices: const {1},
+          readable: true,
+          pqFetch: (jid) async {
+            if (jid.toString() == 'user6@example.org') {
+              if (failure == 'exception') throw const _Boom();
+              return (devices: <int>{}, listReadable: failure == 'empty');
+            }
+            return (devices: {7}, listReadable: true);
+          },
+        );
+        final service = CapabilityService(
+          tracks: () => tracks,
+          ourDeviceId: () async => null,
+        );
+        final xmpp = _RoomService()..attachCapabilities(service);
+        final result = await xmpp.sendGroupchatOnTrack(
+          JID.fromString('room@conference.example.org'),
+          'hello',
+          track: Track.pq,
+        );
+        expect(result.stanzaId, isNull);
+        expect(result.track, Track.pq);
+        expect(
+          result.blocked,
+          failure == 'empty'
+              ? TrackBlocked.pqUnavailable
+              : TrackBlocked.unknownPeers,
+        );
+        expect(xmpp.rosterReads, 1);
+      },
+    );
+  }
 
   CapabilityService build({Duration ttl = const Duration(minutes: 5)}) =>
       CapabilityService(

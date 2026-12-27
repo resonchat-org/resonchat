@@ -10,6 +10,7 @@ import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_controls.dart';
 import 'package:resonchat/ui_features/accounts/account_identity_editor.dart';
 import 'package:resonchat/ui_features/accounts/matrix/account_profile_viewmodel.dart';
+import 'package:resonchat/ui_features/avatar/matrix/avatar.dart';
 import 'package:resonchat/ui_features/profile/matrix/profile_actions.dart';
 import 'package:resonchat/ui_features/profile/profile_scaffold.dart';
 import 'package:resonchat/ui_features/room/create_group_sheet.dart';
@@ -56,7 +57,16 @@ class _MatrixAccountProfilePageState
         PageSection.list(l10n.account, Icons.person_outline, [
           if (desktop) const SizedBox(height: 12),
           if (online)
-            profileAvatar(identity?.avatar, publish: model.publishAvatar),
+            profileAvatar(
+              MatrixAvatar(
+                session,
+                identity?.avatar,
+                address: session.account.userId,
+                title: session.account.label,
+                radius: 48,
+              ),
+              publish: model.publishAvatar,
+            ),
           Padding(
             padding: const EdgeInsets.all(12),
             child: AccountIdentityEditor(

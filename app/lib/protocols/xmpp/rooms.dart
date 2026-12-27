@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:logging/logging.dart';
-import 'package:moxxmpp/moxxmpp.dart' show ConferenceBookmark, MUCError;
+import 'package:moxxmpp/moxxmpp.dart'
+    show ConferenceBookmark, MUCError, RoomInformation, RoomNotJoinedError;
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
@@ -41,6 +42,7 @@ class XmppRooms {
   /// on login. Later pushes apply changes without replaying every join.
   Future<void> syncBookmarks({bool onLogin = false}) async {
     final xmpp = session.xmpp;
+    final epoch = xmpp.connectionEpoch;
     final bookmarks = xmpp.cachedBookmarks;
     final db = session.db;
     final join = <({String roomJid, String nick})>[];
@@ -88,55 +90,102 @@ class XmppRooms {
     });
     session.changed();
     for (final jid in leave) {
+      if (epoch != xmpp.connectionEpoch) return;
       if (!onLogin || (await xmpp.groupChatState(jid))?.joined == true) {
         await xmpp.leaveGroupChat(jid);
       }
     }
     for (final room in join) {
+      if (epoch != xmpp.connectionEpoch) return;
       final jid = room.roomJid;
       if (xmpp.conferenceBookmark(jid)?.autoJoin != true) continue;
-      final error = await xmpp.joinGroupChat(jid, room.nick);
+      final (:error, :info) = await xmpp.joinGroupChat(jid, room.nick);
+      // A previous socket can still time out after a successful rejoin, even
+      // with the same bookmark and occupant nick.
+      if (epoch != xmpp.connectionEpoch) return;
+      if (error is RoomNotJoinedError) continue;
       if (error != null) {
         Logger('XmppRooms').info('rejoin $jid failed: $error');
-        await db.clearRoomNick(jid);
-      } else if (xmpp.conferenceBookmark(jid)?.autoJoin != true &&
-          (await xmpp.groupChatState(jid))?.joined == true) {
+        await db.clearRoomNick(jid, expectedNick: room.nick);
+      } else if (xmpp.conferenceBookmark(jid)?.autoJoin != true) {
         // A newer bookmark can disable the room while presence is in flight.
-        await xmpp.leaveGroupChat(jid);
+        if ((await xmpp.groupChatState(jid))?.joined == true) {
+          await xmpp.leaveGroupChat(jid);
+        }
+      } else if (info != null) {
+        await db.updateRoomEncryption(
+          jid,
+          room.nick,
+          isPrivateAndNonAnonymous(info.features),
+        );
       }
     }
   }
 
   Future<MUCError?> join(String jid, {String? nick, String? title}) async {
     final xmpp = session.xmpp;
+    final epoch = xmpp.connectionEpoch;
     final bookmark = xmpp.conferenceBookmark(jid);
     final joinNick = nick ?? _nick(bookmark);
-    final failure = await xmpp.joinGroupChat(jid, joinNick);
-    if (failure != null) return failure;
-    final info = await refreshMembership(jid);
+    final (:error, :info) = await xmpp.joinGroupChat(jid, joinNick);
+    if (epoch != xmpp.connectionEpoch) return RoomNotJoinedError();
+    if (error != null) return error;
+    final name = info?.name.trim() ?? '';
     return _save(
       jid,
       joinNick,
-      title ?? bookmark?.name,
-      encryptable: info?.encryptable,
+      title ?? bookmark?.name ?? (name.isEmpty ? null : name),
+      encryptable: info == null
+          ? null
+          : isPrivateAndNonAnonymous(info.features),
       requireSync: true,
     );
   }
 
-  /// Failed discovery must not overwrite a known private room's capabilities.
-  Future<({String name, bool encryptable})?> refreshMembership(
-    String jid,
-  ) async {
+  /// Chat, room settings and the profile all learn the same room policy from
+  /// disco. Never overwrite it from an outsider's view of a room.
+  Future<RoomInformation?> _refreshPolicy(String jid, String nick) async {
     final xmpp = session.xmpp;
-    final info = await xmpp.queryRoomInformation(jid);
-    if (info == null) return null;
-    final encryptable = isPrivateAndNonAnonymous(info.features);
-    await xmpp.refreshRoomMembership(
+    final epoch = xmpp.connectionEpoch;
+    final info = await xmpp.joinedRoomInformation(jid);
+    if (info == null || epoch != xmpp.connectionEpoch) return null;
+    await session.db.updateRoomEncryption(
       jid,
-      privateNonAnonymous: encryptable,
-      nonAnonymous: isNonAnonymousRoom(info.features),
+      nick,
+      isPrivateAndNonAnonymous(info.features),
     );
-    return (name: info.name.trim(), encryptable: encryptable);
+    return info;
+  }
+
+  /// The profile needs the description and the latest encryption eligibility.
+  Future<String?> refreshDescription(String jid, String nick) async {
+    final info = nick.isEmpty
+        ? await session.xmpp.queryRoomInformation(jid)
+        : await _refreshPolicy(jid, nick);
+    if (info == null) return null;
+    return info.description?.trim() ?? '';
+  }
+
+  /// Persist the policy before waiting for offline members. Failed discovery
+  /// leaves the previous policy intact. Return whether we filled in the title.
+  Future<bool> refreshMembership(
+    String jid,
+    String nick, {
+    required bool discover,
+  }) async {
+    final xmpp = session.xmpp;
+    final epoch = xmpp.connectionEpoch;
+    var titleChanged = false;
+    if (discover) {
+      final info = await _refreshPolicy(jid, nick);
+      final name = info?.name.trim() ?? '';
+      if (name.isNotEmpty) {
+        titleChanged = await session.db.fillRoomTitle(jid, nick, name);
+      }
+    }
+    if (epoch != xmpp.connectionEpoch) return false;
+    await xmpp.refreshRoomMembership(jid);
+    return titleChanged;
   }
 
   Future<CreateRoomResult> createGroup(String name, List<String> invitees) =>
@@ -180,11 +229,13 @@ class XmppRooms {
     bool? encryptable,
     bool requireSync = false,
   }) async {
+    final epoch = session.xmpp.connectionEpoch;
     final saved = await session.xmpp.publishConferenceBookmark(
       roomJid: jid,
       name: name,
       nick: nick,
     );
+    if (epoch != session.xmpp.connectionEpoch) return RoomNotJoinedError();
     if (!saved && requireSync) {
       await session.xmpp.leaveGroupChat(jid);
       return const BookmarkSyncFailed();

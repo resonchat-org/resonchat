@@ -21,6 +21,7 @@ import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/matrix_link.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
@@ -197,8 +198,7 @@ Future<void> scanContactQr(
   String? accountId,
   VoidCallback? beforeOpen,
 }) async {
-  final raw = await Navigator.of(context)
-      .push<String>(MaterialPageRoute(builder: (_) => const QrScanPage()));
+  final raw = await AppNavigator.of(context).scanQr();
   if (raw == null || raw.isEmpty || !context.mounted) return;
   final link = parseMatrixLink(raw);
   if (link != null && (link.event != null || link.via.isNotEmpty)) {

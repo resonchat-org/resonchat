@@ -7,17 +7,13 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/ui_core/theme/visual_hash.dart';
+
 /// Deterministic vivid color from [accountBareJid].
 Color accountAccent(String accountBareJid) {
   final key = accountBareJid.trim().toLowerCase();
   if (key.isEmpty) return const Color(0xFF3D9BD4);
-  // FNV-1a 32-bit — stable across runs, independent of Theme.
-  var hash = 0x811c9dc5;
-  for (final u in key.codeUnits) {
-    hash ^= u;
-    hash = (hash * 0x01000193) & 0xffffffff;
-  }
-  final hue = (hash % 360).toDouble();
+  final hue = (visualHash(key) % 360).toDouble();
   return HSLColor.fromAHSL(1, hue, 0.55, 0.48).toColor();
 }
 

@@ -27,15 +27,15 @@ void openChat(
   bool lockThread = false,
   ValueChanged<OpenChatArgs>? onSelect,
 }) {
-  if (chatKey.isEmpty) return;
   final ref = ChatRef.tryParse(chatKey);
-  if (ref != null) {
-    final session = accountHub.session(ref.accountId);
-    if (session is MatrixSession &&
-        session.room(ref.conversationId)?.isSpace == true) {
-      showMatrixSpaces(context, session, ref.conversationId);
-      return;
-    }
+  if (ref == null) return;
+  // A notification or search result can outlive the account it came from.
+  final session = accountHub.session(ref.accountId);
+  if (session == null) return;
+  if (session is MatrixSession &&
+      session.room(ref.conversationId)?.isSpace == true) {
+    showMatrixSpaces(context, session, ref.conversationId);
+    return;
   }
   final trimmed = focusMessageAnchor?.trim();
   final focus = (trimmed == null || trimmed.isEmpty) ? null : trimmed;

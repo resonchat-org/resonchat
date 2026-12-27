@@ -12,8 +12,8 @@ import 'package:resonchat/persistence/prefs_database.dart';
 
 /// Posts the notification text approved by the conversation policy.
 ///
-/// Android 13+ [POST_NOTIFICATIONS], and the iOS / macOS alert prompt, are
-/// requested only on the first [post], never at cold start.
+/// Android permission is requested from the foreground UI. A message may
+/// arrive while the activity cannot present a permission dialog.
 final class AppNotifications {
   AppNotifications._();
 
@@ -32,13 +32,17 @@ final class AppNotifications {
 
   bool _ready = false;
   Future<void>? _init;
-  Future<void>? _permission;
+  Future<void>? _darwinPermission;
+
+  AndroidFlutterLocalNotificationsPlugin? get _android => _plugin
+      .resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin
+      >();
 
   /// Called when the user taps a shade entry. Payload is a [ChatRef.key].
   void Function(String chatKey)? onOpenChat;
 
-  /// Idempotent plugin init (channel create). Does **not** prompt for
-  /// notification permission — see [_ensurePermission].
+  /// Initializes the plugin and creates channels without prompting.
   Future<void> ensureReady() {
     return _init ??= _doInit();
   }
@@ -49,7 +53,7 @@ final class AppNotifications {
       return;
     }
 
-    const android = AndroidInitializationSettings('@drawable/ic_stat_message');
+    const android = AndroidInitializationSettings('ic_stat_message');
     const linux = LinuxInitializationSettings(defaultActionName: 'Open');
     // Required on Windows or initialize() throws and we stay !_ready.
     const windows = WindowsInitializationSettings(
@@ -83,11 +87,7 @@ final class AppNotifications {
     }
 
     if (defaultTargetPlatform == TargetPlatform.android) {
-      final androidPlugin = _plugin
-          .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin
-          >();
-      await androidPlugin?.createNotificationChannel(
+      await _android?.createNotificationChannel(
         const AndroidNotificationChannel(
           _channelId,
           _channelName,
@@ -100,21 +100,20 @@ final class AppNotifications {
     _ready = true;
   }
 
-  /// Runtime prompt, once, when we actually need the shade.
-  Future<void> _ensurePermission() {
-    return _permission ??= _doRequestPermission();
+  /// Null means the request could not be made and may be retried.
+  Future<bool?> requestAndroidPermission() async {
+    try {
+      return await _android?.requestNotificationsPermission();
+    } catch (e, st) {
+      _log.warning('notification permission request failed', e, st);
+      return null;
+    }
   }
 
-  Future<void> _doRequestPermission() async {
+  Future<void> _requestDarwinPermission() async {
     if (kIsWeb) return;
     try {
       switch (defaultTargetPlatform) {
-        case TargetPlatform.android:
-          final androidPlugin = _plugin
-              .resolvePlatformSpecificImplementation<
-                AndroidFlutterLocalNotificationsPlugin
-              >();
-          await androidPlugin?.requestNotificationsPermission();
         case TargetPlatform.iOS:
           final iosPlugin = _plugin
               .resolvePlatformSpecificImplementation<
@@ -135,6 +134,7 @@ final class AppNotifications {
             badge: false,
             sound: true,
           );
+        case TargetPlatform.android:
         case TargetPlatform.linux:
         case TargetPlatform.windows:
         case TargetPlatform.fuchsia:
@@ -196,7 +196,11 @@ final class AppNotifications {
       await ensureReady();
       if (!_ready || _pending[id] != request) return;
       // A remote caller must never trigger a runtime permission dialog.
-      if (!call) await _ensurePermission();
+      if (!call &&
+          (defaultTargetPlatform == TargetPlatform.iOS ||
+              defaultTargetPlatform == TargetPlatform.macOS)) {
+        await (_darwinPermission ??= _requestDarwinPermission());
+      }
       var shownBody = '';
       try {
         if (await appPrefs.notificationPreviewEnabled()) shownBody = body;

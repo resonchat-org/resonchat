@@ -685,7 +685,14 @@ class MessageBubble extends StatelessWidget {
                             ? null
                             : () => onAvatarLongPress!(anchor),
                         behavior: HitTestBehavior.opaque,
-                        child: leadingAvatar,
+                        child: onAvatarTap == null && onAvatarLongPress == null
+                            ? leadingAvatar
+                            : Semantics(
+                                button: true,
+                                label: senderName,
+                                excludeSemantics: true,
+                                child: leadingAvatar,
+                              ),
                       ),
                     ),
                   ),

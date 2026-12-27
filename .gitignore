@@ -142,3 +142,9 @@ humantest/
 
 # Local debug build-and-run launcher — never published.
 debug.sh
+
+# Local-only skills (not uploaded)
+.opencode/skills/local-handover/
+
+# Local session handover (not uploaded)
+HANDOFF.md

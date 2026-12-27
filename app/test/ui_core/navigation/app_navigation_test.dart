@@ -23,6 +23,7 @@ import 'package:resonchat/ui_core/layout/shell_chrome.dart';
 import 'package:resonchat/ui_core/layout/shell_overlay.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/routes.dart';
+import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 import 'package:resonchat/ui_core/windows/context_menu.dart';
@@ -386,6 +387,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(nav.canPop(), !desktop);
       expect(find.byType(Dialog), desktop ? findsOneWidget : findsNothing);
+      if (!desktop) {
+        final route = ModalRoute.of(tester.element(find.text('leave room')));
+        expect(route, isA<AppPageRoute<bool>>());
+      }
       await tester.tap(find.text('leave room'));
       await tester.pumpAndSettle();
       expect(await result, true);
@@ -471,7 +476,7 @@ void main() {
     actions.openSettings();
     await tester.pumpAndSettle();
     expect(tester.state(find.byType(SettingsPage)), same(settings));
-    await tester.tap(find.text(l.messages));
+    await tester.tap(find.text(l.settingsMessages));
     await tester.pumpAndSettle();
     expect(find.text(l.sendWithEnter), findsOneWidget);
     await tester.tap(find.text(l.archivedConversations));

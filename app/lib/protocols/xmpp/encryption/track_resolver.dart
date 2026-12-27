@@ -143,20 +143,17 @@ TrackResolution resolveTrack({
       );
 
     case Track.pq:
-      if (!caps.pqReliable) {
-        return const TrackResolution(
-          track: Track.pq,
-          blocked: TrackBlocked.unknownPeers,
-        );
-      }
-      // Non-empty OMEMO2 device list is enough — same as monocles
-      // upgradeConversationToOmemo2IfPossible. Bundles are fetched at send.
-      if (caps.pqDevices.isNotEmpty) {
-        return const TrackResolution(track: Track.pq, blocked: null);
-      }
-      return const TrackResolution(
-        track: Track.pq,
-        blocked: TrackBlocked.pqUnavailable,
-      );
+      return resolvePqTrack(caps.pqReliable ? caps.pqDevices : null);
   }
 }
+
+/// A null list is unreadable. A readable list only establishes that we can
+/// attempt PQ; session setup and trust checks still run at encryption time.
+TrackResolution resolvePqTrack(Set<int>? devices) => TrackResolution(
+  track: Track.pq,
+  blocked: switch (devices) {
+    null => TrackBlocked.unknownPeers,
+    Set<int>(isEmpty: true) => TrackBlocked.pqUnavailable,
+    _ => null,
+  },
+);

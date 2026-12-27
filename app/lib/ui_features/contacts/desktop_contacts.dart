@@ -15,7 +15,7 @@ import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
-import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
+import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/chat/conversation_profile.dart';
 import 'package:resonchat/ui_features/contacts/contacts_viewmodel.dart';
 import 'package:resonchat/ui_features/contacts/last_seen.dart';
@@ -137,7 +137,12 @@ class _DesktopContactsState extends ConsumerState<DesktopContacts> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ContactAvatar(jid: id, chatKey: key, title: title, radius: 42),
+              ChatAvatar(
+                group?.ref ?? contact!.ref,
+                isGroup: group != null,
+                title: title,
+                radius: 42,
+              ),
               const SizedBox(height: 18),
               if (title == id)
                 address

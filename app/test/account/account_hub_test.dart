@@ -1,8 +1,11 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+
+import 'package:flutter/services.dart' show MethodChannel;
 
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -81,6 +84,7 @@ class _Session implements AccountSession {
   @override
   StoredAccount account;
   bool closed = false;
+  Future<void> Function()? onDispose;
   @override
   ContactService get contacts => throw UnimplementedError();
   @override
@@ -112,6 +116,7 @@ class _Session implements AccountSession {
 
   @override
   Future<void> dispose() async {
+    await onDispose?.call();
     closed = true;
   }
 
@@ -151,6 +156,69 @@ void main() {
     await store.saveAll([alice, bob]);
   });
   tearDown(() => hub.dispose());
+
+  test(
+    'Android keeps the service until the last enabled account leaves',
+    () async {
+      const channel = MethodChannel('org.resonchat.resonchat/keepalive');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final actions = <String>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        actions.add(call.method);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await hub.start();
+      expect(actions, ['start']);
+      await hub.setEnabled('a', false);
+      expect(actions, isNot(contains('stop')));
+      await hub.removeAccount('b');
+      expect(actions.last, 'stop');
+      await hub.setEnabled('a', true);
+      expect(actions.last, 'start');
+      await hub.setEnabled('a', false);
+      expect(actions.last, 'stop');
+    },
+  );
+
+  for (final remove in [true, false]) {
+    test(
+      '${remove ? 'removal' : 'disable'} detaches the session before shutdown finishes',
+      () async {
+        await hub.openSessions();
+        installAccountHub(hub);
+        final container = ProviderContainer.test();
+        final owner = container.listen(accountSessionProvider('a'), (_, _) {});
+        final session = owner.read()! as _Session;
+        final other = hub.session('b');
+        final closing = Completer<void>();
+        final release = Completer<void>();
+        session.onDispose = () {
+          closing.complete();
+          return release.future;
+        };
+        final revision = hub.sessionRevision;
+        final change = remove
+            ? hub.removeAccount('a')
+            : hub.setEnabled('a', false);
+        await closing.future;
+        try {
+          expect(session.closed, isFalse);
+          expect(hub.session('a'), isNull);
+          expect(owner.read(), isNull);
+          expect(hub.session('b'), same(other));
+          expect(hub.accounts.map((a) => a.id), remove ? ['b'] : ['a', 'b']);
+          expect(hub.sessionRevision, revision + 1);
+        } finally {
+          release.complete();
+          await change;
+        }
+        expect(session.closed, isTrue);
+        expect(hub.sessionRevision, revision + 1);
+      },
+    );
+  }
 
   test(
     'one budget across accounts evicts older thumbnails before room data',

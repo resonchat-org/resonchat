@@ -152,7 +152,7 @@ class _MatrixMembersState extends State<MatrixMembers> {
                 return MemberRow(
                   grid: !widget.compact,
                   avatarBuilder: (radius) =>
-                      _MemberAvatar(widget.session, member, radius),
+                      _MemberAvatar(widget.session, member, name, radius),
                   name: name,
                   address: member.id,
                   onSelected: select,
@@ -172,9 +172,10 @@ class _MatrixMembersState extends State<MatrixMembers> {
 }
 
 class _MemberAvatar extends ConsumerWidget {
-  const _MemberAvatar(this.session, this.member, this.radius);
+  const _MemberAvatar(this.session, this.member, this.name, this.radius);
   final MatrixSession session;
   final mx.User member;
+  final String name;
   final double radius;
 
   @override
@@ -182,8 +183,9 @@ class _MemberAvatar extends ConsumerWidget {
     final avatar = MatrixAvatar(
       session,
       member.avatarUrl,
+      address: member.id,
+      title: name,
       radius: radius,
-      member: (address: member.id, name: member.calcDisplayname()),
     );
     if (member.membership != mx.Membership.join) return avatar;
     final presence = ref

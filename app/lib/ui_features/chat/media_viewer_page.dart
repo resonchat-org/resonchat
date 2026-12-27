@@ -9,7 +9,6 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 
-import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/timeline.dart';
@@ -47,27 +46,7 @@ Future<void> openChatImage(
   );
   final windows = DesktopWindows.maybeOf(context);
   if (windows != null) return windows.showTask(DesktopTask.viewer, viewer);
-  final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-  return Navigator.of(context).push<void>(
-    PageRouteBuilder<void>(
-      transitionDuration: reduceMotion
-          ? Duration.zero
-          : kPageTransitionDuration,
-      reverseTransitionDuration: reduceMotion
-          ? Duration.zero
-          : kPageReverseTransitionDuration,
-      pageBuilder: (context, animation, secondaryAnimation) => viewer(context),
-      transitionsBuilder: (context, animation, secondaryAnimation, child) {
-        if (reduceMotion) return child;
-        return FadeThroughTransition(
-          animation: animation,
-          secondaryAnimation: secondaryAnimation,
-          fillColor: Colors.black,
-          child: child,
-        );
-      },
-    ),
-  );
+  return Navigator.of(context).push<void>(AppPageRoute<void>(builder: viewer));
 }
 
 Future<void> saveMessageFile(BuildContext context, ChatMessage message) {

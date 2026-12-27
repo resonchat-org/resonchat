@@ -28,7 +28,7 @@ class HomeShell extends ConsumerStatefulWidget {
   ConsumerState<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends ConsumerState<HomeShell> {
+class _HomeShellState extends ConsumerState<HomeShell> with ChatSessionBinding {
   late final ExternalInput externalInput;
   @override
   void initState() {
@@ -49,7 +49,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       return const MobileColumns(list: ChatsPage());
     }
 
-    final chat = ref.watch(selectedChatArgsProvider);
+    final chat = watchActiveChat(ref.watch(selectedChatArgsProvider));
     final index = ref.watch(desktopTabProvider);
     final sessions = ref.watch(spaceSessionsProvider);
     Widget workspace(int position, Widget content) => TickerMode(

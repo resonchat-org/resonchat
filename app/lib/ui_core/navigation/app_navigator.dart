@@ -7,11 +7,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/state/chat_selection.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
+import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/chats/search.dart';
 import 'package:resonchat/ui_features/contacts/contacts_page.dart';
 import 'package:resonchat/ui_features/login/login_page.dart';
 import 'package:resonchat/ui_features/pending/pending_requests_page.dart';
+import 'package:resonchat/ui_features/qr/qr_scan_page.dart';
 import 'package:resonchat/ui_features/settings/automation_page.dart';
 import 'package:resonchat/ui_features/settings/settings_page.dart';
 
@@ -57,9 +59,7 @@ class AppNavigator {
     RouteSettings? settings,
   }) =>
       _windows?.showTaskForResult<T>(task, builder) ??
-      navigator.push<T>(
-        MaterialPageRoute<T>(builder: builder, settings: settings),
-      );
+      navigator.push<T>(AppPageRoute<T>(builder: builder, settings: settings));
 
   Future<void> addAccount() => _openTask(
     DesktopTask.addAccount,
@@ -89,6 +89,9 @@ class AppNavigator {
   Future<void> openPendingRequests() =>
       _openTask(DesktopTask.pending, (_) => const PendingRequestsPage());
 
+  Future<String?> scanQr() =>
+      openTaskForResult<String>(DesktopTask.scan, (_) => const QrScanPage());
+
   Future<void> openAutomation({bool review = false}) {
     final windows = _windows;
     if (review && windows != null) AutomationPage.reviewScheduled(windows);
@@ -105,9 +108,7 @@ class AppNavigator {
     RouteSettings? settings,
   }) =>
       _windows?.showTask(task, builder) ??
-      navigator.push(
-        MaterialPageRoute<void>(builder: builder, settings: settings),
-      );
+      navigator.push(AppPageRoute<void>(builder: builder, settings: settings));
 
   Future<void> openSettings() =>
       _windows?.showTask(DesktopTask.settings, (_) => const SettingsPage()) ??

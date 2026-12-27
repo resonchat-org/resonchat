@@ -34,6 +34,7 @@ import 'package:resonchat/protocols/xmpp/connection/reconnect_backoff.dart';
 import 'package:resonchat/protocols/xmpp/connection/reconnect_policy.dart';
 import 'package:resonchat/protocols/xmpp/connection/socket/xmpp_socket.dart';
 import 'package:resonchat/protocols/xmpp/connection/stream_management_store.dart';
+import 'package:resonchat/protocols/xmpp/encryption/bounded.dart';
 import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
 import 'package:resonchat/protocols/xmpp/encryption/dual_track_manager.dart';
 import 'package:resonchat/protocols/xmpp/encryption/eme.dart';
@@ -62,6 +63,9 @@ import 'package:resonchat/protocols/xmpp/roster/presence_privacy.dart';
 import 'package:resonchat/protocols/xmpp/roster/presence_store.dart';
 import 'package:resonchat/protocols/xmpp/roster/vcard.dart' as app_vcard;
 import 'package:resonchat/protocols/xmpp/roster/vcard4.dart';
+
+/// Joined rooms can have a temporarily unavailable disco response.
+typedef RoomJoinResult = ({MUCError? error, RoomInformation? info});
 
 /// The server rejected one of our outgoing messages.
 class DeliveryFailure {
@@ -377,6 +381,28 @@ class XmppService {
     }
   }
 
+  /// A PQ send needs only the OMEMO2 list. The combined capability snapshot may
+  /// still be probing classic bundles for every old device on the account.
+  Future<TrackResolution> resolveDirectTrack(JID to, Track requested) async {
+    if (requested == Track.pq) {
+      try {
+        final list = await _capabilities?.pqSnapshotFor(to);
+        return resolvePqTrack(
+          list != null && list.reliable ? list.devices : null,
+        );
+      } catch (e) {
+        _log.warning('PQ device list lookup failed', e);
+        return resolvePqTrack(null);
+      }
+    }
+    return resolveTrack(
+      requested: requested,
+      capabilities: requested == Track.none
+          ? null
+          : await capabilitiesFor(to, requiredTrack: requested),
+    );
+  }
+
   /// Allocates a locally-unique origin-id before the row is inserted
   /// (Conversations creates the message UUID first, then sends).
   String allocateStanzaId() => _nextStanzaId();
@@ -435,8 +461,7 @@ class XmppService {
     // even when the user had explicitly chosen the clear, and a lookup stuck
     // on a dying connection could keep it waiting indefinitely.
     if (track != Track.none) {
-      final caps = await capabilitiesFor(to, requiredTrack: track);
-      final resolution = resolveTrack(requested: track, capabilities: caps);
+      final resolution = await resolveDirectTrack(to, track);
       if (!resolution.canSend) {
         _log.info(
           'refusing to send to $to on ${track.stored}: '
@@ -691,15 +716,53 @@ class XmppService {
   ///
   /// [RoomInformation.name] is the conference identity name — what the UI
   /// should show instead of the bare JID / localpart.
-  Future<RoomInformation?> queryRoomInformation(String roomJid) async {
+  Future<RoomInformation?> queryRoomInformation(String roomJid) {
     final manager = muc;
-    if (manager == null) return null;
+    if (manager == null) return Future.value();
     final bare = JID.fromString(roomJid).toBare().toString();
-    final result = await manager.queryRoomInformation(JID.fromString(bare));
-    if (!result.isType<RoomInformation>()) return null;
-    final info = result.get<RoomInformation>();
-    _cacheRoomPolicy(bare, info);
-    return info;
+    final key = _roomKey(bare);
+    return _roomInfoRequests.putIfAbsent(key, () {
+      late final Future<RoomInformation?> request;
+      request = _discoverRoom(manager, bare).then((info) {
+        // A presence change or owner form submission invalidates earlier IQs.
+        if (!identical(_roomInfoRequests[key], request)) return null;
+        _roomInfoRequests.remove(key);
+        if (info == null || manager != muc) return null;
+        _cacheRoomPolicy(bare, info);
+        return info;
+      });
+      return request;
+    });
+  }
+
+  Future<RoomInformation?> _discoverRoom(
+    MUCManager manager,
+    String bare,
+  ) async {
+    try {
+      final result = await manager
+          .queryRoomInformation(JID.fromString(bare))
+          .timeout(connectDiscoTimeout);
+      return result.isType<RoomInformation>()
+          ? result.get<RoomInformation>()
+          : null;
+    } catch (e) {
+      _log.info('Room discovery failed', e);
+      return null;
+    }
+  }
+
+  /// Opening a bookmark may race login. Only query as an occupant, and let
+  /// an in-flight join supply its own post-presence response.
+  Future<RoomInformation?> joinedRoomInformation(String roomJid) async {
+    final key = _roomKey(roomJid);
+    final epoch = _connectionEpoch;
+    final state = await groupChatState(roomJid);
+    if (epoch != _connectionEpoch) return null;
+    final pending = _mucJoinsInFlight[key];
+    if (pending != null) return (await pending).info;
+    if (state?.joined != true && !lastStreamResumed) return null;
+    return queryRoomInformation(roomJid);
   }
 
   /// True when disco#info says [jid] is a MUC / conference entity.
@@ -888,19 +951,6 @@ class XmppService {
     });
   }
 
-  /// Disco `muc#roominfo_description` (Conversations `Room.of`).
-  ///
-  /// Not the MUC subject/topic: subject is a live groupchat field; description
-  /// is the natural-language blurb from room configuration / disco.
-  Future<String?> queryRoomDescription(String roomJid) async {
-    final info = await queryRoomInformation(roomJid);
-    if (info == null) return null;
-    final values = info.roomInfo
-        ?.getFieldByVar('muc#roominfo_description')
-        ?.values;
-    return values == null || values.isEmpty ? '' : values.first.trim();
-  }
-
   /// Owner-only room description (`muc#roomconfig_roomdesc`, XEP-0045).
   Future<bool> setRoomDescription(String roomJid, String description) async {
     return applyRoomConfigOptions(roomJid, {
@@ -1033,7 +1083,7 @@ class XmppService {
     if (joinNick.isEmpty) {
       return const CreateRoomResult.fail('no_nick');
     }
-    final joinErr = await joinGroupChat(roomJid, joinNick);
+    final joinErr = (await joinGroupChat(roomJid, joinNick)).error;
     if (joinErr != null) {
       return CreateRoomResult.fail('$joinErr');
     }
@@ -1114,7 +1164,11 @@ class XmppService {
       final result = await connection
           .sendStanza(mucRequest(bare, mucOwnerSubmitQuery(form)))
           .timeout(const Duration(seconds: 20));
-      return result != null && result.attributes['type'] == 'result';
+      if (connection != _connection || result?.attributes['type'] != 'result') {
+        return false;
+      }
+      _roomInfoRequests.remove(_roomKey(bare));
+      return true;
     } catch (e) {
       _log.warning('submitRoomConfigForm $bare: $e');
       return false;
@@ -1252,7 +1306,11 @@ class XmppService {
           ),
         ),
       );
-      return result != null && result.attributes['type'] == 'result';
+      if (connection != _connection || result?.attributes['type'] != 'result') {
+        return false;
+      }
+      _clearRoomAffiliations(bare);
+      return true;
     } catch (e) {
       _log.warning('setAffiliation $affiliation for $user in $bare: $e');
       return false;
@@ -1264,7 +1322,7 @@ class XmppService {
     final bare = JID.fromString(roomJid).toBare().toString();
     final caps = await roomSelfCapabilities(bare);
     if (!caps.canManageOutcasts) return const [];
-    return _queryMucAffiliation(bare, 'outcast');
+    return await _queryMucAffiliation(bare, 'outcast') ?? const [];
   }
 
   /// Ban [userBareJid] without requiring a live occupant (manual add).
@@ -1308,6 +1366,10 @@ class XmppService {
     _roomMam[key] = info.features.contains(mamXmlns);
     _roomStableIds[key] = info.features.contains(stableIdXmlns);
     _membersOnly[bare] = info.features.contains('muc_membersonly');
+    final encryptable = isPrivateAndNonAnonymous(info.features);
+    if (_privateNonAnonymous[bare] != encryptable) _clearRoomAffiliations(bare);
+    _privateNonAnonymous[bare] = encryptable;
+    _nonAnonymous[bare] = isNonAnonymousRoom(info.features);
     if (privateRoomForPreviews(info.features)) {
       _previewRooms.add(bare);
     } else {
@@ -1432,77 +1494,113 @@ class XmppService {
 
   /// Affiliation roster for OMEMO (Conversations `MucOptions.getMembers`).
   ///
-  /// Falls back to presence when the admin query has not completed yet.
+  /// The picker can open as soon as disco completes. A send must still wait
+  /// for the affiliation list, which includes offline members.
   Future<List<Occupant>> roomCryptoMembers(String roomJid) async {
     final bare = JID.fromString(roomJid).toBare().toString();
-    final online = await roomOccupantList(bare);
-    final affiliation = _affiliations[bare];
-    if (affiliation == null) return online;
+    final epoch = _connectionEpoch;
+    final key = _roomKey(bare);
+    final join = _mucJoinsInFlight[key];
+    if (join != null && (await join).error != null) return const [];
+    final state = await groupChatState(bare);
+    if (epoch != _connectionEpoch ||
+        (state?.joined != true && !lastStreamResumed)) {
+      return const [];
+    }
+    // A profile refresh may already be learning that the room became public.
+    // A resumed stream can have occupancy without a new join presence.
+    if (_roomInfoRequests.containsKey(key) ||
+        (_privateNonAnonymous[bare] == null && lastStreamResumed)) {
+      await queryRoomInformation(bare);
+    }
+    if (epoch != _connectionEpoch || _privateNonAnonymous[bare] != true) {
+      return const [];
+    }
+    final cached = _affiliations[bare];
+    final affiliation =
+        cached != null && !_affiliationRequests.containsKey(bare)
+        ? cached
+        : await _fetchRoomAffiliations(bare);
+    // A failed or invalidated roster must never shrink a send to online users.
+    if (affiliation == null || !identical(_affiliations[bare], affiliation)) {
+      return const [];
+    }
+    final online =
+        state?.members.values.map(Occupant.from).toList() ?? const <Occupant>[];
     return mergeRoomMembers(affiliation: affiliation, online: online);
   }
 
   /// After join/disco: fetch affiliations when we can see real JIDs
   /// (non-anonymous, or owner/admin) or when private+non-anonymous (OMEMO).
-  Future<void> refreshRoomMembership(
-    String roomJid, {
-    required bool privateNonAnonymous,
-    required bool nonAnonymous,
-  }) async {
+  Future<void> refreshRoomMembership(String roomJid) async {
     final bare = JID.fromString(roomJid).toBare().toString();
-    _privateNonAnonymous[bare] = privateNonAnonymous;
-    _nonAnonymous[bare] = nonAnonymous;
+    final epoch = _connectionEpoch;
     final caps = await roomSelfCapabilities(bare);
-    final includeOffline = canSeeRoomMemberJids(
-      nonAnonymous: nonAnonymous,
-      selfAffiliation: caps.affiliation,
-    );
-    _includeOfflineAffiliates[bare] = includeOffline;
-    // muc#admin needs privilege; also keep Conversations private-group fetch.
-    if (includeOffline || privateNonAnonymous) {
-      await fetchRoomAffiliations(bare);
-    } else {
-      _affiliations.remove(bare);
-    }
+    if (!caps.joined || epoch != _connectionEpoch) return;
+    await _reconsiderOfflineAffiliates(bare, caps.affiliation, refresh: true);
+    if (epoch != _connectionEpoch) return;
     await _emitRoomState(bare);
   }
 
+  void _clearRoomAffiliations(String bare) {
+    _affiliationRequests.remove(bare);
+    _affiliations.remove(bare);
+  }
+
+  /// The member list, picker and send may all need the same pending roster.
+  Future<List<Occupant>?> _fetchRoomAffiliations(String bare) =>
+      _affiliationRequests.putIfAbsent(bare, () {
+        late final Future<List<Occupant>?> request;
+        request = _queryRoomAffiliations(bare).then((members) {
+          if (!identical(_affiliationRequests[bare], request)) return null;
+          _affiliationRequests.remove(bare);
+          if (members == null) {
+            _affiliations.remove(bare);
+          } else {
+            _affiliations[bare] = members;
+          }
+          return members;
+        });
+        return request;
+      });
+
   /// `muc#admin` queries for owner/admin/member (Conversations `fetchMembers`).
-  Future<void> fetchRoomAffiliations(String roomJid) async {
-    final connection = _connection;
-    if (connection == null) return;
-    final bare = JID.fromString(roomJid).toBare().toString();
+  Future<List<Occupant>?> _queryRoomAffiliations(String bare) async {
     final collected = <String, Occupant>{};
-    for (final affiliation in const ['owner', 'admin', 'member']) {
-      final items = await _queryMucAffiliation(bare, affiliation);
+    final lists = await Future.wait([
+      for (final affiliation in const ['owner', 'admin', 'member'])
+        _queryMucAffiliation(bare, affiliation),
+    ]);
+    for (final items in lists) {
+      if (items == null) return null;
       for (final o in items) {
         final key = o.realJid ?? 'nick:${o.nick}';
         collected[key] = o;
       }
     }
-    _affiliations[bare] = collected.values.toList();
+    return collected.values.toList();
   }
 
-  Future<List<Occupant>> _queryMucAffiliation(
+  Future<List<Occupant>?> _queryMucAffiliation(
     String roomJid,
     String affiliation,
   ) async {
-    final connection = _connection;
-    if (connection == null) return const [];
+    final connection = this.connection;
+    if (connection == null) return null;
     try {
-      final result = await connection.sendStanza(
-        mucRequest(
-          roomJid,
-          mucAdminGetAffiliationQuery(affiliation),
-          read: true,
-        ),
-      );
-      if (result == null || result.attributes['type'] != 'result') {
-        return const [];
-      }
+      final result = await connection
+          .sendStanza(
+            mucRequest(
+              roomJid,
+              mucAdminGetAffiliationQuery(affiliation),
+              read: true,
+            ),
+          )
+          .timeout(const Duration(seconds: 20));
       return parseMucAdminOccupants(result);
     } catch (e) {
       _log.info('muc#admin $affiliation for $roomJid failed: $e');
-      return const [];
+      return null;
     }
   }
 
@@ -1517,6 +1615,13 @@ class XmppService {
       return const TrackResolution(track: Track.none, blocked: null);
     }
     final targets = await _groupCryptoTargets(roomJid);
+    return _resolveGroupTargets(targets, requested);
+  }
+
+  Future<TrackResolution> _resolveGroupTargets(
+    List<String> targets,
+    Track requested,
+  ) async {
     if (targets.isEmpty) {
       return TrackResolution(
         track: requested,
@@ -1618,10 +1723,10 @@ class XmppService {
       return SendOutcome(stanzaId: stanzaId, track: Track.none);
     }
 
-    final resolution = await resolveGroupchatTrack(
-      roomJid: roomBare.toString(),
-      requested: track,
-    );
+    // Re-read membership after any confirmation dialog. Encrypt for the
+    // exact recipients checked by this send.
+    final targets = await _groupCryptoTargets(roomBare.toString());
+    final resolution = await _resolveGroupTargets(targets, track);
     if (!resolution.canSend) {
       return SendOutcome(
         stanzaId: null,
@@ -1629,8 +1734,6 @@ class XmppService {
         blocked: resolution.blocked,
       );
     }
-
-    final targets = await _groupCryptoTargets(roomBare.toString());
 
     if (track == Track.pq) {
       final stanzaId = await sendGroupPqMessage(
@@ -1684,15 +1787,24 @@ class XmppService {
   /// only — not ∩ with classic devices).
   Future<TrackBlocked?> _roomPqBlockReason(List<String> memberJids) async {
     if (!bTrackReady) return TrackBlocked.pqUnavailable;
-    for (final jid in memberJids) {
-      final caps = await capabilitiesFor(
-        JID.fromString(jid),
-        requiredTrack: Track.pq,
-      );
-      if (caps == null || !caps.pqReliable) return TrackBlocked.unknownPeers;
-      if (caps.pqDevices.isEmpty) return TrackBlocked.pqUnavailable;
-    }
-    return null;
+    // Unchecked or failed lookups must block sending. Report the first
+    // refusal in member order even if later requests finished earlier.
+    final blocked = List<TrackBlocked?>.filled(
+      memberJids.length,
+      TrackBlocked.unknownPeers,
+    );
+    var stop = false;
+    await forEachBounded(
+      memberJids.indexed.takeWhile((_) => !stop),
+      kBundleFetchConcurrency,
+      (entry) async {
+        final (index, jid) = entry;
+        final result = await resolveDirectTrack(JID.fromString(jid), Track.pq);
+        blocked[index] = result.blocked;
+        if (!result.canSend) stop = true;
+      },
+    );
+    return blocked.nonNulls.firstOrNull;
   }
 
   MessageConfirmation? get _confirmation => _connection
@@ -1838,7 +1950,7 @@ class XmppService {
   /// Concurrent joins for the same bare room share one in-flight future
   /// so we do not send a second join
   /// presence while the first is still completing.
-  Future<MUCError?> joinGroupChat(
+  Future<RoomJoinResult> joinGroupChat(
     String roomJid,
     String nick, {
     Duration timeout = const Duration(seconds: 20),
@@ -1852,12 +1964,28 @@ class XmppService {
     }
     // Register before any await so a concurrent open-chat join cannot start
     // a second presence while hub rejoin is still in disco/join.
-    late final Future<MUCError?> future;
+    late final Future<RoomJoinResult> future;
+    bool cancelled() => !identical(_mucJoinsInFlight[key], future);
     future = () async {
       try {
         final already = await groupChatState(bare);
-        if (already != null && already.joined) return null;
-        return await _joinGroupChatBody(bare, nick, timeout: timeout);
+        if (cancelled()) return (error: RoomNotJoinedError(), info: null);
+        final joining = already?.joined != true;
+        if (joining) {
+          final error = await _joinGroupChatBody(bare, nick, timeout: timeout);
+          if (cancelled()) return (error: RoomNotJoinedError(), info: null);
+          if (error != null) return (error: error, info: null);
+          _roomInfoRequests.remove(key);
+          _clearRoomAffiliations(bare);
+        }
+        // Some rooms disclose their policy only to occupants. Reuse this
+        // post-join response for both MAM and encryption eligibility.
+        final info = await queryRoomInformation(bare);
+        if (cancelled()) return (error: RoomNotJoinedError(), info: null);
+        if (joining && (_roomMam[key] ?? false)) {
+          unawaited(_catchUpRoomArchive(bare));
+        }
+        return (error: null, info: info);
       } finally {
         if (identical(_mucJoinsInFlight[key], future)) {
           _mucJoinsInFlight.remove(key);
@@ -1875,12 +2003,10 @@ class XmppService {
   }) async {
     final manager = muc;
     if (manager == null) return NoNicknameSpecified();
-    // Disco before presence. Always request empty XEP-0045 history
+    // Always request empty XEP-0045 history
     // (maxstanzas=0): MAM rooms catch up via [_catchUpRoomArchive]; omitting
     // <history/> lets the MUC dump its default discussion history (Gajim
     // always sends maxchars=0 for the same reason).
-    var info = await queryRoomInformation(bare);
-    var mam = _roomMam[bare.toLowerCase()] ?? false;
     // moxxmpp's joinRoom waits on a completer that its presence handler
     // completes. A MUC service that never answers — wrong address, a service
     // that is not a MUC at all, a server that drops the request — leaves that
@@ -1896,28 +2022,18 @@ class XmppService {
           // that refused, and the user needs to be told which happened.
           onTimeout: () => Result<bool, MUCError>(MucServiceUnresponsive(bare)),
         );
-    if (!result.isType<bool>()) return result.get<MUCError>();
-    if (info == null) {
-      await queryRoomInformation(bare);
-      mam = _roomMam[bare.toLowerCase()] ?? false;
-    }
-    // Conversations `catchupMUC` after a join into a MAM room. The room's
-    // `<result id='…'/>` is the stanza-id the live reflection may not have
-    // carried yet.
-    if (mam) unawaited(_catchUpRoomArchive(bare));
-    return null;
+    return result.isType<bool>() ? null : result.get<MUCError>();
   }
 
   /// Leaves a group chat.
   Future<void> leaveGroupChat(String roomJid) async {
-    final manager = muc;
-    if (manager == null) return;
     final bare = JID.fromString(roomJid).toBare().toString();
-    final result = await manager.leaveRoom(JID.fromString(roomJid));
-    if (!result.isType<bool>()) {
-      _log.info('leaving $roomJid failed: ${result.get<MUCError>()}');
-    }
-    _affiliations.remove(bare);
+    final key = _roomKey(bare);
+    _mucJoinsInFlight.remove(key);
+    _roomInfoRequests.remove(key);
+    _roomMam.remove(key);
+    _roomStableIds.remove(key);
+    _clearRoomAffiliations(bare);
     _privateNonAnonymous.remove(bare);
     _nonAnonymous.remove(bare);
     _includeOfflineAffiliates.remove(bare);
@@ -1927,6 +2043,12 @@ class XmppService {
     _membersOnly.remove(bare);
     _previewRooms.remove(bare);
     _roomModeration.remove(bare);
+    final manager = muc;
+    if (manager == null) return;
+    final result = await manager.leaveRoom(JID.fromString(bare));
+    if (!result.isType<bool>()) {
+      _log.info('leaving $roomJid failed: ${result.get<MUCError>()}');
+    }
   }
 
   /// The room's occupants, updated as presence arrives.
@@ -4080,6 +4202,10 @@ class XmppService {
     // Invalidate in-flight post-login work before tearing down the managers it
     // reads.
     _connectionEpoch++;
+    _affiliationRequests.clear();
+    _affiliations.clear();
+    _roomInfoRequests.clear();
+    _mucJoinsInFlight.clear();
     final ready = _streamReady;
     _streamReady = null;
     if (ready != null && !ready.isCompleted) ready.complete();
@@ -4120,6 +4246,8 @@ class XmppService {
 
   /// Affiliation stubs from `muc#admin` (owner/admin/member), keyed by bare room.
   final _affiliations = <String, List<Occupant>>{};
+  final _affiliationRequests = <String, Future<List<Occupant>?>>{};
+  final _roomInfoRequests = <String, Future<RoomInformation?>>{};
 
   /// Last non-empty display roster per lowercased bare room JID.
   final _savedMembers = <String, List<Occupant>>{};
@@ -4153,7 +4281,7 @@ class XmppService {
   final _roomMam = <String, bool>{};
 
   /// In-flight [joinGroupChat] by lowercased bare room JID (dedupe hub vs UI).
-  final _mucJoinsInFlight = <String, Future<MUCError?>>{};
+  final _mucJoinsInFlight = <String, Future<RoomJoinResult>>{};
 
   /// Room disco advertises XEP-0359 (`urn:xmpp:sid:0`). Same key as [_roomMam].
   final _roomStableIds = <String, bool>{};
@@ -4179,8 +4307,9 @@ class XmppService {
   /// Owner/admin promotion can unlock JIDs + affiliation list mid-session.
   Future<void> _reconsiderOfflineAffiliates(
     String bare,
-    String selfAffiliation,
-  ) async {
+    String selfAffiliation, {
+    bool refresh = false,
+  }) async {
     final nonAnonymous = _nonAnonymous[bare] ?? false;
     final includeOffline = canSeeRoomMemberJids(
       nonAnonymous: nonAnonymous,
@@ -4188,10 +4317,11 @@ class XmppService {
     );
     final was = _includeOfflineAffiliates[bare] ?? false;
     _includeOfflineAffiliates[bare] = includeOffline;
-    if (includeOffline && !was) {
-      await fetchRoomAffiliations(bare);
-    } else if (!includeOffline && was) {
-      _affiliations.remove(bare);
+    if (!refresh && includeOffline == was) return;
+    if (includeOffline) {
+      await _fetchRoomAffiliations(bare);
+    } else {
+      _clearRoomAffiliations(bare);
     }
   }
 

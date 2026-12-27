@@ -8,6 +8,7 @@ import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/list_search_field.dart';
 
 Future<AccountChat?> pickConversation(
@@ -65,10 +66,11 @@ class _ConversationPickerState extends ConsumerState<_ConversationPicker> {
                       itemBuilder: (context, index) {
                         final row = chats[index];
                         return ListTile(
-                          leading: Icon(
-                            row.chat.isGroup
-                                ? Icons.groups_outlined
-                                : Icons.person_outline,
+                          leading: ChatAvatar(
+                            row.ref,
+                            isGroup: row.chat.isGroup,
+                            title: row.chat.conversationName,
+                            radius: 20,
                           ),
                           title: Text(
                             row.chat.conversationName,

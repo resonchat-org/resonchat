@@ -19,6 +19,7 @@ import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/call_history.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 
 /// The hub changes in place. Rebuilding a Provider with the same instance
@@ -45,6 +46,10 @@ final accountSessionProvider = Provider.family<AccountSession?, String>(
 /// Shared prefs DB (SOCKS / locale / global track). Always available after
 /// [main] opens it — does not require an account session.
 final prefsDatabaseProvider = Provider<PrefsDatabase>((ref) => appPrefs);
+
+final androidNotificationAccessProvider = FutureProvider(
+  (ref) => AndroidKeepAlive.notificationAccess(),
+);
 
 final hasXmppProvider = Provider<bool>(
   (ref) => ref.watch(

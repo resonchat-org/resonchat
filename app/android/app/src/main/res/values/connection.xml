@@ -1,0 +1,5 @@
+<resources>
+    <string name="connection_channel">Background connection</string>
+    <string name="connection_channel_description">Shows when the background connection service is running.</string>
+    <string name="connection_running">Background connection service is running</string>
+</resources>

@@ -112,6 +112,14 @@ class AccountHub extends ChangeNotifier {
     _sessionChanges.add(null);
   }
 
+  /// Invalidate the inbox and session consumers as soon as the database stops
+  /// being available. Disconnecting the protocol can span many UI frames.
+  Future<void> _closeSession(String id) async {
+    final closing = _active.remove(id);
+    _changed();
+    await closing?.close();
+  }
+
   final visibility = ConversationVisibility();
 
   int _cacheLimitMb;
@@ -330,15 +338,13 @@ class AccountHub extends ChangeNotifier {
           committed = true;
           return true;
         } finally {
-          if (!committed) {
-            if (previous == null) {
-              await _active.remove(next.id)?.close();
-            } else if (existing != null) {
-              active.updateAccount(existing);
-            }
-          }
           _syncAndroidKeepAlive();
-          _changed();
+          if (!committed && previous == null) {
+            await _closeSession(next.id);
+          } else {
+            if (!committed && existing != null) active.updateAccount(existing);
+            _changed();
+          }
         }
       });
 
@@ -390,8 +396,7 @@ class AccountHub extends ChangeNotifier {
     _scheduleCacheSweep();
     var resume = current.enabled;
     try {
-      await _active.remove(id)?.close();
-      _changed();
+      await _closeSession(id);
       final db = await _openDatabase(id);
       try {
         final result = await action(db);
@@ -424,24 +429,24 @@ class AccountHub extends ChangeNotifier {
           return;
         }
         final updated = account.copyWith(enabled: enabled);
+        if (!enabled) {
+          await _persist(updated);
+          // The last write may still be waiting for the scheduled sweep.
+          _usage.remove(id);
+          _scheduleCacheSweep();
+          _syncAndroidKeepAlive();
+          return _closeSession(id);
+        }
+        // A failed database or protocol open must not leave the switch on.
+        final active = await _ensureSession(updated);
         try {
-          if (enabled) {
-            // A failed database or protocol open must not leave the switch on.
-            final active = await _ensureSession(updated);
-            try {
-              await _persist(updated);
-            } catch (_) {
-              await _active.remove(id)?.close();
-              rethrow;
-            }
-            active.requestConnect();
-          } else {
-            await _persist(updated);
-            await _active.remove(id)?.close();
-            // The last write may still be waiting for the scheduled sweep.
-            _usage.remove(id);
-            _scheduleCacheSweep();
-          }
+          await _persist(updated);
+        } catch (_) {
+          await _closeSession(id);
+          rethrow;
+        }
+        try {
+          active.requestConnect();
         } finally {
           _syncAndroidKeepAlive();
           _changed();
@@ -469,12 +474,9 @@ class AccountHub extends ChangeNotifier {
         }
         await _store.remove(id);
         _accounts = _accounts.where((a) => a.id != id).toList();
-        try {
-          await _active.remove(id)?.close();
-        } finally {
-          _syncAndroidKeepAlive();
-          _changed();
-        }
+        _usage.remove(id);
+        _syncAndroidKeepAlive();
+        await _closeSession(id);
         return true;
       });
   void _syncAndroidKeepAlive() {

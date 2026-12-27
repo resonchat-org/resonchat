@@ -28,47 +28,58 @@ class PageSection {
   final bool keepAlive;
 }
 
-/// Category navigation for settings and desktop profiles. A stacked alternative
-/// can replace both columns without losing the active category on resize.
+/// Category navigation for desktop profiles.
 class SectionLayout extends StatefulWidget {
-  const SectionLayout({super.key, required this.sections, this.stacked});
+  const SectionLayout({super.key, required this.sections});
   final List<PageSection> sections;
-  final Widget? stacked;
 
   @override
   State<SectionLayout> createState() => _SectionLayoutState();
 }
 
-class _SectionLayoutState extends State<SectionLayout> {
-  int _selected = 0;
+/// A scrollable section that can stay mounted while another section is open.
+/// A stable PageStorageKey on this widget also restores the scroll offset.
+class SectionPane extends StatelessWidget {
+  const SectionPane({
+    required LocalKey key,
+    required this.active,
+    required this.children,
+    this.pane,
+  }) : super(key: key);
 
-  Widget _pane(int index, PageSection section, bool active) {
+  final bool active;
+  final List<Widget> children;
+  final Widget? pane;
+
+  @override
+  Widget build(BuildContext context) {
     return Offstage(
-      key: ValueKey(index),
       offstage: !active,
       child: ExcludeFocus(
         excluding: !active,
         child: TickerMode(
           enabled: active,
           child:
-              section.pane ??
+              pane ??
               SingleChildScrollView(
-                key: PageStorageKey(index),
                 primary: false,
                 padding: const EdgeInsets.only(bottom: 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: section.children,
+                  children: children,
                 ),
               ),
         ),
       ),
     );
   }
+}
+
+class _SectionLayoutState extends State<SectionLayout> {
+  int _selected = 0;
 
   @override
   Widget build(BuildContext context) {
-    if (widget.stacked case final stacked?) return stacked;
     final sections = widget.sections;
     final selected = _selected < sections.length ? _selected : 0;
     final colors = Theme.of(context).colorScheme;
@@ -129,7 +140,12 @@ class _SectionLayoutState extends State<SectionLayout> {
                   children: [
                     for (final (index, section) in sections.indexed)
                       if (index == selected || section.keepAlive)
-                        _pane(index, section, index == selected),
+                        SectionPane(
+                          key: PageStorageKey(index),
+                          active: index == selected,
+                          pane: section.pane,
+                          children: section.children,
+                        ),
                   ],
                 ),
               ),

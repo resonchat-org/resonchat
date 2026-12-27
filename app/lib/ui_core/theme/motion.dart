@@ -291,6 +291,14 @@ class AppPageTransitionsBuilder extends PageTransitionsBuilder {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
+  ) => buildPageTransition(context, animation, secondaryAnimation, child);
+
+  /// Full pages that share an adaptive route use the same transition as pushes.
+  Widget buildPageTransition(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
   ) {
     if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return child;
     return SharedAxisTransition(
@@ -320,6 +328,10 @@ class AppPageRoute<T> extends MaterialPageRoute<T> {
   });
 
   final SharedAxisTransitionType transitionType;
+
+  // Hero measurement temporarily exposes a completed animation to the page
+  // on its first frame. The route controller still reports the actual push.
+  bool get _entering => controller?.status == AnimationStatus.forward;
 
   @override
   Duration get transitionDuration => kPageTransitionDuration;
@@ -379,6 +391,7 @@ class _MotionEntranceState extends State<MotionEntrance>
     ),
   );
   bool _started = false;
+  bool _enteringWithPage = false;
 
   @override
   void didChangeDependencies() {
@@ -391,6 +404,10 @@ class _MotionEntranceState extends State<MotionEntrance>
     if (_started) return;
     _started = true;
     if (!widget.animate) return;
+    // Content already moving with the page should not also slide vertically.
+    final route = ModalRoute.of(context);
+    _enteringWithPage = route is AppPageRoute && route._entering;
+    if (_enteringWithPage) return;
     _controller.value = 0;
     _controller.forward();
   }
@@ -403,7 +420,9 @@ class _MotionEntranceState extends State<MotionEntrance>
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.animate || AppLayout.of(context) == AppLayout.desktop) {
+    if (!widget.animate ||
+        _enteringWithPage ||
+        AppLayout.of(context) == AppLayout.desktop) {
       return widget.child;
     }
     return SharedAxisTransition(

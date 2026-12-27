@@ -19,6 +19,7 @@ import 'package:resonchat/protocols/xmpp/encryption/fingerprint.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
+import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/expressive.dart';
@@ -60,8 +61,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
       _snack(context.l10n.pleaseWaitForKeysToBeFetched);
       return;
     }
-    final raw = await Navigator.of(context)
-        .push<String>(MaterialPageRoute(builder: (_) => const QrScanPage()));
+    final raw = await AppNavigator.of(context).scanQr();
     if (raw == null || raw.trim().isEmpty || !mounted) return;
     final accountId = _chat.accountId;
     await handleQrScanResult(context, raw, accountId: accountId);

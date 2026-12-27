@@ -77,7 +77,7 @@ void main() {
 
       // Two nicknames in the same room: the whole point of the test. A room is
       // identified by its address, and a participant by a nickname inside it.
-      final failureA = await a.joinGroupChat(room, 'alpha');
+      final failureA = (await a.joinGroupChat(room, 'alpha')).error;
       check('A joined the room', failureA == null, '$failureA');
       expect(failureA, isNull);
       // The first join *creates* the room on most services, and a clustered
@@ -85,7 +85,7 @@ void main() {
       // accepted. A real user would simply tap again; a test has to wait for
       // it or it reports a service property as a client bug.
       await Future<void>.delayed(const Duration(seconds: 5));
-      final failureB = await b.joinGroupChat(room, 'beta');
+      final failureB = (await b.joinGroupChat(room, 'beta')).error;
 
       // Some public MUC services will not admit a second participant into a
       // room that was created moments ago. That is a property of the service,

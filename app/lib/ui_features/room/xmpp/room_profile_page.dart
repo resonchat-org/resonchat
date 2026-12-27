@@ -16,6 +16,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/account_share_uri.dart';
@@ -29,7 +30,7 @@ import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_qr_code.dart';
 import 'package:resonchat/ui_features/avatar/avatar_editor.dart';
-import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
+import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
 import 'package:resonchat/ui_features/expressive.dart';
@@ -319,10 +320,9 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
                                 fit: BoxFit.cover,
                               ),
                             )
-                          : ContactAvatar(
-                              chatKey: widget.chatJid,
-                              jid: _roomJid,
-                              title: shown,
+                          : ChatAvatar(
+                              ChatRef.tryParse(widget.chatJid)!,
+                              isGroup: true,
                               radius: 44,
                             ),
                       if ((caps?.canConfigureRoom ?? false) && !ui.avatarBusy)

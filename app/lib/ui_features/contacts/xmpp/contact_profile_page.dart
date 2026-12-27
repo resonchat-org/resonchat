@@ -31,6 +31,7 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/contacts/last_seen.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/contact_note_tile.dart';
@@ -119,17 +120,15 @@ class XmppContactProfilePage extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
               child: Column(
                 children: [
-                  CircleAvatar(
-                    radius: 48,
-                    backgroundColor: scheme.primaryContainer,
-                    child: Text(
-                      firstInitial(shown, peer),
-                      style: theme.textTheme.headlineMedium?.copyWith(
-                        color: scheme.onPrimaryContainer,
-                        fontWeight: FontWeight.w600,
-                      ),
+                  if (blocked)
+                    InitialAvatar(title: shown, address: peer, radius: 48)
+                  else
+                    ContactAvatar(
+                      accountId: accountId,
+                      jid: peer,
+                      title: shown,
+                      radius: 48,
                     ),
-                  ),
                   const SizedBox(height: 8),
                   Text(
                     heading,
@@ -246,37 +245,35 @@ class XmppContactProfilePage extends ConsumerWidget {
                               .showSnackBar(SnackBar(content: Text(message)));
                         },
                 ),
-                ChatProfileSectionTitle(l10n.relationship),
-                ListTile(
-                  leading: Icon(
-                    contact?.isMutual ?? false
-                        ? Icons.how_to_reg
-                        : Icons.person_add,
-                    color: scheme.primary,
+                if (contact != null) ...[
+                  ChatProfileSectionTitle(l10n.relationship),
+                  ListTile(
+                    leading: Icon(
+                      contact.isMutual ? Icons.how_to_reg : Icons.person_add,
+                      color: scheme.primary,
+                    ),
+                    title: Text(contact.summary(l10n)),
+                    subtitle: Text(
+                      contact.isMutual
+                          ? l10n.subscriptionMutualSummary
+                          : l10n.subscriptionNotMutualSummary,
+                      style: context.appText.caption,
+                    ),
+                    trailing: contact.isMutual || !connected
+                        ? null
+                        : TextButton(
+                            onPressed: () =>
+                                xmpp.requestSubscription(JID.fromString(peer)),
+                            child: Text(l10n.askAgain),
+                          ),
                   ),
-                  title: Text(
-                    contact?.summary(l10n) ?? l10n.subscriptionUnknown,
-                  ),
-                  subtitle: Text(
-                    contact?.isMutual ?? false
-                        ? l10n.subscriptionMutualSummary
-                        : l10n.subscriptionNotMutualSummary,
-                    style: context.appText.caption,
-                  ),
-                  trailing: (contact?.isMutual ?? true) || !connected
-                      ? null
-                      : TextButton(
-                          onPressed: () =>
-                              xmpp.requestSubscription(JID.fromString(peer)),
-                          child: Text(l10n.askAgain),
-                        ),
-                ),
-                if (contact?.inRoster == true && !blocked)
-                  _FollowBlogTile(
-                    session: resolved.session,
-                    jid: peer,
-                    connected: connected,
-                  ),
+                  if (contact.inRoster && !blocked)
+                    _FollowBlogTile(
+                      session: resolved.session,
+                      jid: peer,
+                      connected: connected,
+                    ),
+                ],
               ],
             ),
           ),

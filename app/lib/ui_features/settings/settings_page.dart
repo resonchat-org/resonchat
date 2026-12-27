@@ -30,7 +30,6 @@ import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/translate/translation_service.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
-import 'package:resonchat/ui_core/layout/section_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/accent_theme.dart';
 import 'package:resonchat/ui_core/theme/text_scale.dart';
@@ -71,7 +70,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _omemoBlindTrust = true;
   int _cacheLimitMb = defaultCacheLimitMb;
   int _previewMaxBytes = kDefaultPreviewMaxFileSize;
-  final _migrationKey = GlobalKey();
 
   HistorySyncSetting _historySync = HistorySyncSetting.fallback;
   QuietHours _quietHours = const QuietHours();
@@ -264,65 +262,255 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final l10n = context.l10n;
-    final deletion = ref.watch(settingsViewModelProvider);
+    final l = context.l10n;
     final hasXmpp = ref.watch(hasXmppProvider);
     final showThreads = hasXmpp && ref.watch(showThreadFeatureProvider);
-    final localeOverride = ref.watch(localeOverrideProvider);
-    final vm = ref.read(settingsViewModelProvider.notifier);
-    final proxy = appNetwork.config;
+    final showSwipe = AppLayout.of(context) != AppLayout.desktop;
+    final network = [
+      if (!kIsWeb) l.socks5Proxy,
+      if (AndroidKeepAlive.isSupported) l.ignoreBatteryOptimizations,
+      if (hasXmpp) l.channelDiscoveryMethod,
+    ];
 
     return SettingsLayout(
-      sections: [
-        PageSection(
-          l10n.interface,
-          Icons.palette_outlined,
-          ExpressiveGroup(
-            children: [
-              Consumer(
-                builder: (context, ref, _) {
-                  final pref = ref.watch(accentPreferenceProvider);
-                  final scheme = Theme.of(context).colorScheme;
-                  final swatch = pref.useDynamic
-                      ? scheme.primary
-                      : pref.fixed.swatch;
-                  final colour = pref.useDynamic
-                      ? l10n.themeColorDynamic
-                      : '${l10n.themeColorFixed} · ${pref.fixed.stored}';
-                  return ListTile(
-                    leading: Icon(Icons.palette_outlined, color: swatch),
-                    title: Text(l10n.themeColor),
-                    subtitle: SettingSubtitle(
-                      l10n.themeColorSummary,
-                      value: colour,
-                    ),
-                    trailing: pref.useDynamic
-                        ? _DynamicAccentDot(color: swatch)
-                        : _AccentDot(color: swatch),
-                    onTap: () => unawaited(_pickAccent(context, pref)),
-                  );
-                },
+      groups: [
+        [
+          SettingsCategory(
+            id: SettingsId.appearance,
+            title: l.settingsAppearance,
+            icon: Icons.palette_outlined,
+            summary: l.settingsAppearanceSummary,
+            keywords: [
+              l.themeColor,
+              l.themeColorDynamic,
+              l.themeMode,
+              l.themeModeDark,
+              l.themeModeLight,
+              l.textSize,
+              l.language,
+            ],
+            content: Builder(builder: _appearance),
+          ),
+          SettingsCategory(
+            id: SettingsId.messages,
+            title: l.settingsMessages,
+            icon: Icons.chat_bubble_outline,
+            summary: l.settingsMessagesSummary,
+            keywords: [
+              l.archivedConversations,
+              if (showSwipe) l.swipeAction,
+              l.pinnedStatusMessage,
+              l.stickersAsImages,
+              if (isDesktopSendShortcutHost) l.sendWithEnter,
+              if (hasXmpp) l.messageThreads,
+              if (showThreads) l.followThreadInRoom,
+              l.translation,
+              l.automatedSending,
+              l.autoReply,
+              l.scheduledMessages,
+            ],
+            content: Consumer(
+              builder: (context, ref, _) => _messages(
+                context,
+                ref,
+                hasXmpp: hasXmpp,
+                showThreads: showThreads,
+                showSwipe: showSwipe,
               ),
-              Consumer(
-                builder: (context, ref, _) {
-                  final mode = ref.watch(themeModeProvider);
-                  final label = _themeModeLabel(l10n, mode);
-                  return ListTile(
-                    leading: const Icon(Icons.brightness_6_outlined),
-                    title: Text(l10n.themeMode),
-                    subtitle: SettingSubtitle(
-                      l10n.themeModeSummary,
-                      value: label,
-                    ),
-                    onTap: () => unawaited(_pickThemeMode(context, mode)),
-                  );
-                },
+            ),
+          ),
+          SettingsCategory(
+            id: SettingsId.notifications,
+            title: l.notifications,
+            icon: Icons.notifications_outlined,
+            summary: '${l.notificationPreview} · ${l.quietHours}',
+            keywords: [
+              if (AndroidKeepAlive.isSupported) ...[
+                l.systemNotifications,
+                l.connectionNotification,
+              ],
+              l.notificationPreview,
+              l.quietHours,
+              if (_quietHours.enabled) ...[l.quietHoursStart, l.quietHoursEnd],
+            ],
+            content: Builder(builder: _notifications),
+          ),
+        ],
+        [
+          SettingsCategory(
+            id: SettingsId.privacyAndSecurity,
+            title: l.settingsPrivacy,
+            icon: Icons.shield_outlined,
+            summary: l.settingsPrivacySummary,
+            keywords: [
+              l.removeTracking,
+              if (hasXmpp) ...[l.defaultEncryption, l.omemoBlindTrust],
+            ],
+            subpages: [
+              SettingsCategory(
+                id: SettingsId.sharing,
+                title: l.settingsSharing,
+                icon: Icons.visibility_outlined,
+                summary: l.settingsSharingSummary,
+                keywords: [
+                  ...PrivacyControls.titles(l, hasXmpp: hasXmpp),
+                  l.awayWhenScreenOff,
+                ],
+                content: Builder(
+                  builder: (context) => _sharing(context, hasXmpp),
+                ),
               ),
-              const _TextSizeSetting(),
-              Builder(
-                builder: (anchor) => ListTile(
+              SettingsCategory(
+                id: SettingsId.protection,
+                title: l.settingsProtection,
+                icon: Icons.lock_outline,
+                summary: l.settingsProtectionSummary,
+                keywords: [
+                  l.appLock,
+                  l.lockDelay,
+                  if (SecurityControls.supportsScreenshots)
+                    l.preventScreenshots,
+                  l.settingsStrangers,
+                  l.strangerMessages,
+                  l.strangerInvites,
+                  l.strangerCalls,
+                  l.strangerAlerts,
+                ],
+                content: const SecurityControls(),
+              ),
+              SettingsCategory(
+                id: SettingsId.calls,
+                title: l.settingsCalls,
+                icon: Icons.phone_in_talk_outlined,
+                summary: l.settingsCallsSummary,
+                keywords: [l.allowCalls, l.callRelay],
+                content: const ExpressiveGroup(children: [CallSettings()]),
+              ),
+            ],
+            content: Builder(builder: (context) => _privacy(context, hasXmpp)),
+          ),
+          SettingsCategory(
+            id: SettingsId.storage,
+            title: l.storageAndMedia,
+            icon: Icons.storage_outlined,
+            summary: '${l.cacheLimit} · ${l.previewMaxFileSize}',
+            keywords: [
+              l.cacheLimit,
+              l.previewMaxFileSize,
+              l.mapPreviews,
+              if (_mapSettings.enabled) l.mapTileServer,
+              if (hasXmpp) ...[
+                l.settingsHistory,
+                l.historySyncTitle,
+                l.automaticMessageDeletion,
+              ],
+            ],
+            content: Builder(builder: (context) => _storage(context, hasXmpp)),
+          ),
+          if (network.isNotEmpty)
+            SettingsCategory(
+              id: SettingsId.network,
+              title: l.settingsNetwork,
+              icon: Icons.wifi,
+              summary: network.join(' · '),
+              keywords: network,
+              content: Builder(
+                builder: (context) => _network(context, hasXmpp),
+              ),
+            ),
+        ],
+        [
+          SettingsCategory(
+            id: SettingsId.migration,
+            title: l.settingsMigration,
+            icon: Icons.swap_horiz,
+            summary: l.settingsMigrationSummary,
+            keywords: [l.migrationTitle, l.migrationImport, l.migrationExport],
+            content: const MigrationSection(),
+            keepAlive: true,
+          ),
+          if (kDebugMode && devLog.supported)
+            SettingsCategory(
+              id: SettingsId.developer,
+              title: l.settingsDeveloper,
+              icon: Icons.code,
+              summary: l.settingsDeveloperSummary,
+              keywords: [l.devLogMode, l.devLogExport],
+              content: const DeveloperSection(),
+            ),
+          SettingsCategory(
+            id: SettingsId.about,
+            title: l.about,
+            icon: Icons.info_outline,
+            summary: l.appName,
+            keywords: [l.appName],
+            content: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(
+                l.aboutBody,
+                style: Theme.of(context).textTheme.bodyLarge,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _appearance(BuildContext context) {
+    final l10n = context.l10n;
+    return Column(
+      children: [
+        ExpressiveGroup(
+          children: [
+            Consumer(
+              builder: (context, ref, _) {
+                final pref = ref.watch(accentPreferenceProvider);
+                final scheme = Theme.of(context).colorScheme;
+                final swatch = pref.useDynamic
+                    ? scheme.primary
+                    : pref.fixed.swatch;
+                final colour = pref.useDynamic
+                    ? l10n.themeColorDynamic
+                    : '${l10n.themeColorFixed} · ${pref.fixed.stored}';
+                return ListTile(
+                  leading: Icon(Icons.palette_outlined, color: swatch),
+                  title: Text(l10n.themeColor),
+                  subtitle: SettingSubtitle(
+                    l10n.themeColorSummary,
+                    value: colour,
+                  ),
+                  trailing: pref.useDynamic
+                      ? _DynamicAccentDot(color: swatch)
+                      : _AccentDot(color: swatch),
+                  onTap: () => unawaited(_pickAccent(context, pref)),
+                );
+              },
+            ),
+            Consumer(
+              builder: (context, ref, _) {
+                final mode = ref.watch(themeModeProvider);
+                final label = _themeModeLabel(l10n, mode);
+                return ListTile(
+                  leading: const Icon(Icons.brightness_6_outlined),
+                  title: Text(l10n.themeMode),
+                  subtitle: SettingSubtitle(
+                    l10n.themeModeSummary,
+                    value: label,
+                  ),
+                  onTap: () => unawaited(_pickThemeMode(context, mode)),
+                );
+              },
+            ),
+          ],
+        ),
+        ExpressiveGroup(
+          children: [
+            const _TextSizeSetting(),
+            Consumer(
+              builder: (anchor, ref, _) {
+                final localeOverride = ref.watch(localeOverrideProvider);
+                return ListTile(
                   leading: const Icon(Icons.language),
                   title: Text(l10n.language),
                   subtitle: SettingSubtitle(
@@ -330,399 +518,415 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     value: _languageLabel(l10n, localeOverride),
                   ),
                   onTap: () => _pickLanguage(anchor, localeOverride),
-                ),
-              ),
+                );
+              },
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _sharing(BuildContext context, bool hasXmpp) {
+    final l10n = context.l10n;
+    return ExpressiveGroup(
+      children: [
+        PrivacyControls(hasXmpp: hasXmpp),
+        SwitchListTile(
+          secondary: const Icon(Icons.bedtime_outlined),
+          title: Text(l10n.awayWhenScreenOff),
+          subtitle: Text(l10n.awayWhenScreenOffSummary),
+          value: _awayWhenScreenOff,
+          onChanged: (v) => unawaited(_setAwayWhenScreenOff(v)),
+        ),
+      ],
+    );
+  }
+
+  Widget _privacy(BuildContext context, bool hasXmpp) {
+    final l10n = context.l10n;
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        ExpressiveGroup(
+          children: [
+            SwitchListTile(
+              secondary: const Icon(Icons.link_off_outlined),
+              title: Text(l10n.removeTracking),
+              subtitle: Text(l10n.removeTrackingSummary),
+              value: _removeTrackingEnabled,
+              onChanged: (v) => unawaited(_setRemoveTracking(v)),
+            ),
+          ],
+        ),
+        if (hasXmpp) ...[
+          ExpressiveSectionLabel(l10n.encryption),
+          ExpressiveGroup(
+            children: [
               Consumer(
-                builder: (context, ref, _) => SwitchListTile(
-                  secondary: const Icon(Icons.info_outline),
-                  title: Text(l10n.pinnedStatusMessage),
-                  subtitle: Text(l10n.pinnedStatusMessageSummary),
-                  value: ref.watch(pinnedStatusEnabledProvider).value ?? true,
-                  onChanged: (value) async {
-                    await appPrefs.setPinnedStatusMessageEnabled(value);
-                    if (context.mounted) {
-                      ref.invalidate(pinnedStatusEnabledProvider);
-                    }
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-        PageSection(
-          l10n.privacy,
-          Icons.visibility_outlined,
-          ExpressiveGroup(
-            children: [
-              PrivacyControls(hasXmpp: hasXmpp),
-              SwitchListTile(
-                secondary: const Icon(Icons.bedtime_outlined),
-                title: Text(l10n.awayWhenScreenOff),
-                subtitle: Text(l10n.awayWhenScreenOffSummary),
-                value: _awayWhenScreenOff,
-                onChanged: (v) => unawaited(_setAwayWhenScreenOff(v)),
-              ),
-              const CallSettings(),
-              SwitchListTile(
-                secondary: const Icon(Icons.link_off_outlined),
-                title: Text(l10n.removeTracking),
-                subtitle: Text(l10n.removeTrackingSummary),
-                value: _removeTrackingEnabled,
-                onChanged: (v) => unawaited(_setRemoveTracking(v)),
-              ),
-            ],
-          ),
-        ),
-        PageSection(
-          l10n.security,
-          Icons.shield_outlined,
-          ExpressiveGroup(
-            children: [
-              const SecurityControls(),
-              if (hasXmpp)
-                Consumer(
-                  builder: (context, ref, _) {
-                    final current =
-                        ref.watch(globalTrackProvider).value ?? Track.standard;
-                    return ListTile(
-                      leading: Icon(
-                        Icons.lock_outline,
-                        color: current == Track.none ? scheme.error : null,
-                      ),
-                      title: Text(l10n.defaultEncryption),
-                      subtitle: SettingSubtitle(
-                        l10n.defaultEncryptionSummary,
-                        value: current.localizedShortLabel(l10n),
-                      ),
-                      onTap: () => unawaited(
-                        _pickDefaultEncryption(context, current, vm),
-                      ),
-                    );
-                  },
-                ),
-              if (hasXmpp)
-                SwitchListTile(
-                  secondary: const Icon(Icons.shield_outlined),
-                  title: Text(l10n.omemoBlindTrust),
-                  subtitle: Text(l10n.omemoBlindTrustSummary),
-                  value: _omemoBlindTrust,
-                  onChanged: (v) => unawaited(_setOmemoBlindTrust(v)),
-                ),
-            ],
-          ),
-        ),
-        PageSection(
-          l10n.messages,
-          Icons.chat_bubble_outline,
-          ExpressiveGroup(
-            children: [
-              ListTile(
-                leading: const Icon(Icons.inventory_2_outlined),
-                title: Text(l10n.archivedConversations),
-                subtitle: Text(l10n.archivedConversationsSummary),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => AppNavigator.of(context).openTaskForResult<void>(
-                  DesktopTask.archive,
-                  (_) => const ArchivePage(),
-                ),
-              ),
-              if (AppLayout.of(context) != AppLayout.desktop)
-                Consumer(
-                  builder: (context, ref, _) {
-                    final current =
-                        ref.watch(chatSwipeActionProvider).value ??
-                        ChatSwipeAction.archive;
-                    return ListTile(
-                      leading: const Icon(Icons.swipe_outlined),
-                      title: Text(l10n.swipeAction),
-                      subtitle: SettingSubtitle(
-                        l10n.swipeActionSummary,
-                        value: _swipeActionLabel(l10n, current),
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () async {
-                        final chosen = await pickOption<ChatSwipeAction>(
-                          context,
-                          title: l10n.swipeAction,
-                          current: current,
-                          options: ChatSwipeAction.values,
-                          label: (action) => _swipeActionLabel(l10n, action),
-                        );
-                        if (chosen == null || chosen == current) return;
-                        await saveChatSwipeAction(chosen);
-                        if (!context.mounted) return;
-                        ref.invalidate(chatSwipeActionProvider);
-                      },
-                    );
-                  },
-                ),
-              SwitchListTile(
-                secondary: const Icon(Icons.image_outlined),
-                title: Text(l10n.stickersAsImages),
-                subtitle: Text(l10n.stickersAsImagesHint),
-                value: ref.watch(stickersAsImagesProvider),
-                onChanged: (value) => unawaited(
-                  ref.read(stickersAsImagesProvider.notifier).setEnabled(value),
-                ),
-              ),
-              if (isDesktopSendShortcutHost)
-                SwitchListTile(
-                  secondary: const Icon(Icons.keyboard_return),
-                  title: Text(l10n.sendWithEnter),
-                  subtitle: Text(l10n.sendWithEnterSummary),
-                  value: ref.watch(sendWithEnterProvider),
-                  onChanged: (v) => unawaited(
-                    ref.read(sendWithEnterProvider.notifier).setEnabled(v),
-                  ),
-                ),
-              if (hasXmpp) ...[
-                SwitchListTile(
-                  secondary: const Icon(Icons.tag),
-                  title: Text(l10n.messageThreads),
-                  subtitle: Text(l10n.messageThreadsSummary),
-                  value: showThreads,
-                  onChanged: (v) => unawaited(
-                    ref.read(showThreadFeatureProvider.notifier).setEnabled(v),
-                  ),
-                ),
-                if (showThreads)
-                  SwitchListTile(
-                    secondary: const Icon(Icons.alt_route),
-                    title: Text(l10n.followThreadInRoom),
-                    subtitle: Text(l10n.followThreadInRoomSummary),
-                    value: ref.watch(followThreadInChannelProvider),
-                    onChanged: (v) => unawaited(
-                      ref
-                          .read(followThreadInChannelProvider.notifier)
-                          .setEnabled(v),
-                    ),
-                  ),
-              ],
-              ListTile(
-                leading: const Icon(Icons.quickreply_outlined),
-                title: Text(l10n.automatedSending),
-                subtitle: Text(l10n.automationSummary),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => AppNavigator.of(context).openAutomation(),
-              ),
-            ],
-          ),
-        ),
-        PageSection(
-          l10n.notifications,
-          Icons.notifications_outlined,
-          ExpressiveGroup(
-            children: [
-              SwitchListTile(
-                secondary: const Icon(Icons.notifications_active_outlined),
-                title: Text(l10n.notificationPreview),
-                subtitle: Text(l10n.notificationPreviewSummary),
-                value: _notificationPreview,
-                onChanged: (v) => unawaited(_setNotificationPreview(v)),
-              ),
-              SwitchListTile(
-                secondary: const Icon(Icons.do_not_disturb_on_outlined),
-                title: Text(l10n.quietHours),
-                subtitle: Text(l10n.quietHoursSummary),
-                value: _quietHours.enabled,
-                onChanged: (v) => unawaited(
-                  _saveQuietHours(_quietHours.copyWith(enabled: v)),
-                ),
-              ),
-              if (_quietHours.enabled) ...[
-                ListTile(
-                  leading: const Icon(Icons.schedule),
-                  title: Text(l10n.quietHoursStart),
-                  subtitle: Text(l10n.quietHoursStartSummary),
-                  trailing: Text(
-                    _formatMinutes(_quietHours.startMinutes),
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  onTap: () => unawaited(_pickQuietTime(start: true)),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.schedule_outlined),
-                  title: Text(l10n.quietHoursEnd),
-                  subtitle: Text(l10n.quietHoursEndSummary),
-                  trailing: Text(
-                    _formatMinutes(_quietHours.endMinutes),
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  onTap: () => unawaited(_pickQuietTime(start: false)),
-                ),
-              ],
-            ],
-          ),
-        ),
-        PageSection(
-          l10n.storageAndMedia,
-          Icons.storage_outlined,
-          ExpressiveGroup(
-            children: [
-              ListTile(
-                leading: const Icon(Icons.storage_outlined),
-                title: Text(l10n.cacheLimit),
-                subtitle: Text(l10n.cacheLimitHint),
-                trailing: Text(
-                  _cacheLimitMb % 1024 == 0
-                      ? '${_cacheLimitMb ~/ 1024} GB'
-                      : '$_cacheLimitMb MB',
-                ),
-                onTap: _editCacheLimit,
-              ),
-              ListTile(
-                leading: const Icon(Icons.download_outlined),
-                title: Text(l10n.previewMaxFileSize),
-                subtitle: SettingSubtitle(
-                  l10n.previewMaxFileSizeSummary,
-                  value: _previewLimitLabel(l10n, _previewMaxBytes),
-                ),
-                onTap: () => unawaited(_pickPreviewMax(context)),
-              ),
-              SwitchListTile(
-                secondary: const Icon(Icons.map_outlined),
-                title: Text(l10n.mapPreviews),
-                subtitle: Text(l10n.mapPreviewsSummary),
-                value: _mapSettings.enabled,
-                onChanged: (v) => unawaited(_setMapPreviews(v)),
-              ),
-              if (_mapSettings.enabled)
-                ListTile(
-                  leading: const Icon(Icons.dns_outlined),
-                  title: Text(l10n.mapTileServer),
-                  subtitle: SettingSubtitle(
-                    l10n.mapTileServerSummary,
-                    value: _mapSettings.tileTemplate,
-                  ),
-                  onTap: () => unawaited(_editMapTileServer(context)),
-                ),
-              if (hasXmpp) ...[
-                ListTile(
-                  leading: const Icon(Icons.history),
-                  title: Text(l10n.historySyncTitle),
-                  subtitle: SettingSubtitle(
-                    l10n.historySyncSummary,
-                    value: _historySyncLabel(l10n, _historySync),
-                  ),
-                  onTap: () => unawaited(_pickHistorySync(context)),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.auto_delete_outlined),
-                  title: Text(l10n.automaticMessageDeletion),
-                  subtitle: SettingSubtitle(
-                    l10n.automaticMessageDeletionSummary,
-                    value: _deletionLabel(l10n, deletion),
-                  ),
-                  onTap: () =>
-                      unawaited(_pickAutomaticDeletion(context, deletion, vm)),
-                ),
-              ],
-            ],
-          ),
-        ),
-        PageSection(
-          l10n.migrationTitle,
-          Icons.swap_horiz,
-          MigrationSection(key: _migrationKey),
-          keepAlive: true,
-        ),
-        PageSection(
-          l10n.connection,
-          Icons.wifi,
-          ExpressiveGroup(
-            children: [
-              // SOCKS5 is a TCP CONNECT proxy — browsers cannot use it.
-              if (!kIsWeb)
-                ListTile(
-                  leading: Icon(
-                    Icons.vpn_key_outlined,
-                    color: proxy.enabled ? scheme.primary : null,
-                  ),
-                  title: Text(l10n.socks5Proxy),
-                  subtitle: SettingSubtitle(
-                    l10n.socks5ProxySummary,
-                    value: proxy.enabled ? '${proxy.host}:${proxy.port}' : null,
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () async {
-                    await showSocks5ProxySheet(context);
-                    if (mounted) setState(() {});
-                  },
-                ),
-              if (AndroidKeepAlive.isSupported)
-                ListTile(
-                  leading: const Icon(Icons.battery_saver_outlined),
-                  title: Text(l10n.ignoreBatteryOptimizations),
-                  subtitle: Text(l10n.ignoreBatteryOptimizationsSummary),
-                  onTap: () => unawaited(_requestBatteryOptimizations(context)),
-                ),
-              Builder(
-                builder: (context) {
-                  final prefs = _translationPrefs;
-                  final service =
-                      prefs != null && translationService.isConfigured(prefs)
-                      ? (prefs.engine == TranslationEngineId.libreTranslate
-                            ? prefs.baseUrl.trim()
-                            : translationEngineLabel(l10n, prefs.engine))
-                      : null;
+                builder: (context, ref, _) {
+                  final current =
+                      ref.watch(globalTrackProvider).value ?? Track.standard;
                   return ListTile(
-                    leading: const Icon(Icons.translate),
-                    title: Text(l10n.translation),
+                    leading: Icon(
+                      Icons.lock_outline,
+                      color: current == Track.none ? scheme.error : null,
+                    ),
+                    title: Text(l10n.defaultEncryption),
                     subtitle: SettingSubtitle(
-                      l10n.translationSummary,
-                      value: service,
+                      l10n.defaultEncryptionSummary,
+                      value: current.localizedShortLabel(l10n),
+                    ),
+                    onTap: () => unawaited(
+                      _pickDefaultEncryption(
+                        context,
+                        current,
+                        ref.read(settingsViewModelProvider.notifier),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.shield_outlined),
+                title: Text(l10n.omemoBlindTrust),
+                subtitle: Text(l10n.omemoBlindTrustSummary),
+                value: _omemoBlindTrust,
+                onChanged: (v) => unawaited(_setOmemoBlindTrust(v)),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _messages(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool hasXmpp,
+    required bool showThreads,
+    required bool showSwipe,
+  }) {
+    final l10n = context.l10n;
+    return Column(
+      children: [
+        ExpressiveGroup(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.inventory_2_outlined),
+              title: Text(l10n.archivedConversations),
+              subtitle: Text(l10n.archivedConversationsSummary),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => AppNavigator.of(context).openTaskForResult<void>(
+                DesktopTask.archive,
+                (_) => const ArchivePage(),
+              ),
+            ),
+            if (showSwipe)
+              Consumer(
+                builder: (context, ref, _) {
+                  final current =
+                      ref.watch(chatSwipeActionProvider).value ??
+                      ChatSwipeAction.archive;
+                  return ListTile(
+                    leading: const Icon(Icons.swipe_outlined),
+                    title: Text(l10n.swipeAction),
+                    subtitle: SettingSubtitle(
+                      l10n.swipeActionSummary,
+                      value: _swipeActionLabel(l10n, current),
                     ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () async {
-                      await showTranslationSettingsSheet(context);
-                      if (mounted) await _reloadTranslationPrefs();
+                      final chosen = await pickOption<ChatSwipeAction>(
+                        context,
+                        title: l10n.swipeAction,
+                        current: current,
+                        options: ChatSwipeAction.values,
+                        label: (action) => _swipeActionLabel(l10n, action),
+                      );
+                      if (chosen == null || chosen == current) return;
+                      await saveChatSwipeAction(chosen);
+                      if (!context.mounted) return;
+                      ref.invalidate(chatSwipeActionProvider);
                     },
                   );
                 },
               ),
-              if (hasXmpp)
-                Builder(
-                  builder: (anchor) => ListTile(
-                    leading: const Icon(Icons.travel_explore_outlined),
-                    title: Text(l10n.channelDiscoveryMethod),
-                    subtitle: SettingSubtitle(
-                      l10n.channelDiscoverySummary,
-                      value: _channelLabel(l10n, _channelMethod),
-                    ),
-                    onTap: () => unawaited(_pickChannelDiscoveryMethod(anchor)),
+            SwitchListTile(
+              secondary: const Icon(Icons.info_outline),
+              title: Text(l10n.pinnedStatusMessage),
+              subtitle: Text(l10n.pinnedStatusMessageSummary),
+              value: ref.watch(pinnedStatusEnabledProvider).value ?? true,
+              onChanged: (value) async {
+                await _prefs.setPinnedStatusMessageEnabled(value);
+                if (context.mounted) {
+                  ref.invalidate(pinnedStatusEnabledProvider);
+                }
+              },
+            ),
+          ],
+        ),
+        ExpressiveGroup(
+          children: [
+            SwitchListTile(
+              secondary: const Icon(Icons.image_outlined),
+              title: Text(l10n.stickersAsImages),
+              subtitle: Text(l10n.stickersAsImagesHint),
+              value: ref.watch(stickersAsImagesProvider),
+              onChanged: (value) => unawaited(
+                ref.read(stickersAsImagesProvider.notifier).setEnabled(value),
+              ),
+            ),
+            if (isDesktopSendShortcutHost)
+              SwitchListTile(
+                secondary: const Icon(Icons.keyboard_return),
+                title: Text(l10n.sendWithEnter),
+                subtitle: Text(l10n.sendWithEnterSummary),
+                value: ref.watch(sendWithEnterProvider),
+                onChanged: (v) => unawaited(
+                  ref.read(sendWithEnterProvider.notifier).setEnabled(v),
+                ),
+              ),
+            if (hasXmpp) ...[
+              SwitchListTile(
+                secondary: const Icon(Icons.tag),
+                title: Text(l10n.messageThreads),
+                subtitle: Text(l10n.messageThreadsSummary),
+                value: showThreads,
+                onChanged: (v) => unawaited(
+                  ref.read(showThreadFeatureProvider.notifier).setEnabled(v),
+                ),
+              ),
+              if (showThreads)
+                SwitchListTile(
+                  secondary: const Icon(Icons.alt_route),
+                  title: Text(l10n.followThreadInRoom),
+                  subtitle: Text(l10n.followThreadInRoomSummary),
+                  value: ref.watch(followThreadInChannelProvider),
+                  onChanged: (v) => unawaited(
+                    ref
+                        .read(followThreadInChannelProvider.notifier)
+                        .setEnabled(v),
                   ),
                 ),
             ],
-          ),
+          ],
         ),
-        if (kDebugMode && devLog.supported)
-          PageSection(l10n.developer, Icons.code, const DeveloperSection()),
-        PageSection(
-          l10n.about,
-          Icons.info_outline,
+        ExpressiveGroup(
+          children: [
+            _translation(context),
+            ListTile(
+              leading: const Icon(Icons.quickreply_outlined),
+              title: Text(l10n.automatedSending),
+              subtitle: Text(l10n.automationSummary),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => AppNavigator.of(context).openAutomation(),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _notifications(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    return ExpressiveGroup(
+      children: [
+        if (AndroidKeepAlive.isSupported) const _AndroidNotificationSettings(),
+        SwitchListTile(
+          secondary: const Icon(Icons.notifications_active_outlined),
+          title: Text(l10n.notificationPreview),
+          subtitle: Text(l10n.notificationPreviewSummary),
+          value: _notificationPreview,
+          onChanged: (v) => unawaited(_setNotificationPreview(v)),
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.do_not_disturb_on_outlined),
+          title: Text(l10n.quietHours),
+          subtitle: Text(l10n.quietHoursSummary),
+          value: _quietHours.enabled,
+          onChanged: (v) =>
+              unawaited(_saveQuietHours(_quietHours.copyWith(enabled: v))),
+        ),
+        if (_quietHours.enabled) ...[
+          ListTile(
+            leading: const Icon(Icons.schedule),
+            title: Text(l10n.quietHoursStart),
+            subtitle: Text(l10n.quietHoursStartSummary),
+            trailing: Text(
+              _formatMinutes(_quietHours.startMinutes),
+              style: theme.textTheme.labelLarge,
+            ),
+            onTap: () => unawaited(_pickQuietTime(start: true)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.schedule_outlined),
+            title: Text(l10n.quietHoursEnd),
+            subtitle: Text(l10n.quietHoursEndSummary),
+            trailing: Text(
+              _formatMinutes(_quietHours.endMinutes),
+              style: theme.textTheme.labelLarge,
+            ),
+            onTap: () => unawaited(_pickQuietTime(start: false)),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _storage(BuildContext context, bool hasXmpp) {
+    final l10n = context.l10n;
+    return Column(
+      children: [
+        ExpressiveGroup(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.storage_outlined),
+              title: Text(l10n.cacheLimit),
+              subtitle: Text(l10n.cacheLimitHint),
+              trailing: Text(
+                _cacheLimitMb % 1024 == 0
+                    ? '${_cacheLimitMb ~/ 1024} GB'
+                    : '$_cacheLimitMb MB',
+              ),
+              onTap: _editCacheLimit,
+            ),
+            ListTile(
+              leading: const Icon(Icons.download_outlined),
+              title: Text(l10n.previewMaxFileSize),
+              subtitle: SettingSubtitle(
+                l10n.previewMaxFileSizeSummary,
+                value: _previewLimitLabel(l10n, _previewMaxBytes),
+              ),
+              onTap: () => unawaited(_pickPreviewMax(context)),
+            ),
+          ],
+        ),
+        ExpressiveGroup(
+          children: [
+            SwitchListTile(
+              secondary: const Icon(Icons.map_outlined),
+              title: Text(l10n.mapPreviews),
+              subtitle: Text(l10n.mapPreviewsSummary),
+              value: _mapSettings.enabled,
+              onChanged: (v) => unawaited(_setMapPreviews(v)),
+            ),
+            if (_mapSettings.enabled)
+              ListTile(
+                leading: const Icon(Icons.dns_outlined),
+                title: Text(l10n.mapTileServer),
+                subtitle: SettingSubtitle(
+                  l10n.mapTileServerSummary,
+                  value: _mapSettings.tileTemplate,
+                ),
+                onTap: () => unawaited(_editMapTileServer(context)),
+              ),
+          ],
+        ),
+        if (hasXmpp) ...[
+          ExpressiveSectionLabel(l10n.settingsHistory),
           ExpressiveGroup(
             children: [
-              SizedBox(
-                width: double.infinity,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(
-                    l10n.aboutBody,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      height: 1.5,
-                    ),
-                  ),
+              ListTile(
+                leading: const Icon(Icons.history),
+                title: Text(l10n.historySyncTitle),
+                subtitle: SettingSubtitle(
+                  l10n.historySyncSummary,
+                  value: _historySyncLabel(l10n, _historySync),
                 ),
+                onTap: () => unawaited(_pickHistorySync(context)),
+              ),
+              Consumer(
+                builder: (context, ref, _) {
+                  final deletion = ref.watch(settingsViewModelProvider);
+                  return ListTile(
+                    leading: const Icon(Icons.auto_delete_outlined),
+                    title: Text(l10n.automaticMessageDeletion),
+                    subtitle: SettingSubtitle(
+                      l10n.automaticMessageDeletionSummary,
+                      value: _deletionLabel(l10n, deletion),
+                    ),
+                    onTap: () => unawaited(
+                      _pickAutomaticDeletion(
+                        context,
+                        deletion,
+                        ref.read(settingsViewModelProvider.notifier),
+                      ),
+                    ),
+                  );
+                },
               ),
             ],
           ),
-        ),
+        ],
       ],
+    );
+  }
+
+  Widget _network(BuildContext context, bool hasXmpp) {
+    final l10n = context.l10n;
+    final scheme = Theme.of(context).colorScheme;
+    final proxy = appNetwork.config;
+    return ExpressiveGroup(
+      children: [
+        // SOCKS5 is a TCP CONNECT proxy — browsers cannot use it.
+        if (!kIsWeb)
+          ListTile(
+            leading: Icon(
+              Icons.vpn_key_outlined,
+              color: proxy.enabled ? scheme.primary : null,
+            ),
+            title: Text(l10n.socks5Proxy),
+            subtitle: SettingSubtitle(
+              l10n.socks5ProxySummary,
+              value: proxy.enabled ? '${proxy.host}:${proxy.port}' : null,
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              await showSocks5ProxySheet(context);
+              if (mounted) setState(() {});
+            },
+          ),
+        if (AndroidKeepAlive.isSupported)
+          ListTile(
+            leading: const Icon(Icons.battery_saver_outlined),
+            title: Text(l10n.ignoreBatteryOptimizations),
+            subtitle: Text(l10n.ignoreBatteryOptimizationsSummary),
+            onTap: () => unawaited(_requestBatteryOptimizations(context)),
+          ),
+        if (hasXmpp)
+          ListTile(
+            leading: const Icon(Icons.travel_explore_outlined),
+            title: Text(l10n.channelDiscoveryMethod),
+            subtitle: SettingSubtitle(
+              l10n.channelDiscoverySummary,
+              value: _channelLabel(l10n, _channelMethod),
+            ),
+            onTap: () => unawaited(_pickChannelDiscoveryMethod(context)),
+          ),
+      ],
+    );
+  }
+
+  Widget _translation(BuildContext context) {
+    final l10n = context.l10n;
+    final prefs = _translationPrefs;
+    final service = prefs != null && translationService.isConfigured(prefs)
+        ? (prefs.engine == TranslationEngineId.libreTranslate
+              ? prefs.baseUrl.trim()
+              : translationEngineLabel(l10n, prefs.engine))
+        : null;
+    return ListTile(
+      leading: const Icon(Icons.translate),
+      title: Text(l10n.translation),
+      subtitle: SettingSubtitle(l10n.translationSummary, value: service),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () async {
+        await showTranslationSettingsSheet(context);
+        if (mounted) await _reloadTranslationPrefs();
+      },
     );
   }
 
@@ -1008,6 +1212,50 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     await ref
         .read(localeOverrideProvider.notifier)
         .setOverride(localeFromPref(chosen.isEmpty ? null : chosen));
+  }
+}
+
+class _AndroidNotificationSettings extends ConsumerWidget {
+  const _AndroidNotificationSettings();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final access = ref.watch(androidNotificationAccessProvider).asData?.value;
+    Future<void> open({required bool connection}) async {
+      final opened = await AndroidKeepAlive.openNotificationSettings(
+        connection: connection,
+      );
+      if (!opened && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l.androidNotificationSettingsFailed)),
+        );
+      }
+    }
+
+    String status(bool enabled) =>
+        enabled ? l.androidNotificationsOn : l.androidNotificationsOff;
+    return Column(
+      children: [
+        ListTile(
+          leading: const Icon(Icons.notifications_outlined),
+          title: Text(l.systemNotifications),
+          subtitle: access == null ? null : Text(status(access.enabled)),
+          trailing: const Icon(Icons.open_in_new),
+          onTap: () => open(connection: false),
+        ),
+        if (access?.connectionEnabled case final enabled?)
+          ListTile(
+            leading: const Icon(Icons.sync_outlined),
+            title: Text(l.connectionNotification),
+            subtitle: Text(
+              access!.enabled ? status(enabled) : l.androidNotificationsBlocked,
+            ),
+            trailing: const Icon(Icons.open_in_new),
+            onTap: () => open(connection: access.enabled),
+          ),
+      ],
+    );
   }
 }
 

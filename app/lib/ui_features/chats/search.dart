@@ -14,6 +14,7 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/theme/timed_label.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/chats/conversation_picker.dart';
 import 'package:resonchat/ui_features/chats/history_calendar.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
@@ -75,16 +76,14 @@ Widget? historyResults(
         itemCount: messages.length,
         itemBuilder: (context, i) {
           final hit = messages[i];
-          final title =
-              chats[hit.ref.key]?.chat.conversationName ??
-              hit.ref.conversationId;
+          final chat = chats[hit.ref.key]?.chat;
+          final title = chat?.conversationName ?? hit.ref.conversationId;
           return ListTile(
-            leading: CircleAvatar(
-              backgroundColor: scheme.secondaryContainer,
-              foregroundColor: scheme.onSecondaryContainer,
-              child: Text(
-                title.isEmpty ? '?' : title.characters.first.toUpperCase(),
-              ),
+            leading: ChatAvatar(
+              hit.ref,
+              isGroup: chat?.isGroup ?? false,
+              title: title,
+              radius: 20,
             ),
             title: Text(
               hit.body,

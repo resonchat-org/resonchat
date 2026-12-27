@@ -1,0 +1,5 @@
+<resources>
+    <string name="connection_channel">后台连接</string>
+    <string name="connection_channel_description">显示后台连接服务的运行状态。</string>
+    <string name="connection_running">后台连接服务正在运行</string>
+</resources>

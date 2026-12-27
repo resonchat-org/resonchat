@@ -5,20 +5,11 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/ui_core/theme/visual_hash.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 
 /// Stable color for [threadId] (XEP-0392-ish hash via [accountAccent]).
 Color threadIdenticonColor(String threadId) => accountAccent(threadId);
-
-/// Stable synchronous hash used by the painter.
-int threadIdenticonHashSync(String threadId) {
-  var hash = 0x811c9dc5;
-  for (final u in threadId.codeUnits) {
-    hash ^= u;
-    hash = (hash * 0x01000193) & 0xffffffff;
-  }
-  return hash;
-}
 
 /// 5×5 mirrored Github identicon for [threadId].
 class ThreadIdenticon extends StatelessWidget {
@@ -37,7 +28,7 @@ class ThreadIdenticon extends StatelessWidget {
   Widget build(BuildContext context) {
     if (threadId.isEmpty) return SizedBox(width: size, height: size);
     final color = threadIdenticonColor(threadId);
-    final hash = threadIdenticonHashSync(threadId);
+    final hash = visualHash(threadId);
     return SizedBox(
       width: locked ? size + 12 : size,
       height: size,

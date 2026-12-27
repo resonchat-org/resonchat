@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
@@ -16,6 +17,25 @@ import 'package:resonchat/state/pending.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_features/pending/pending_requests_page.dart';
 import 'package:resonchat/ui_features/pending/pending_requests_viewmodel.dart';
+
+class _Session extends Fake implements AccountSession {
+  _Session(this.account);
+
+  @override
+  final StoredAccount account;
+}
+
+class _InvitationHub extends AccountHub {
+  _InvitationHub(StoredAccount account)
+    : _session = _Session(account),
+      super(protocols: []);
+
+  final _Session _session;
+
+  @override
+  AccountSession? session(String id) =>
+      id == _session.account.id ? _session : null;
+}
 
 class _Requests extends PendingRequestsViewModel {
   final response = Completer<AcceptInviteResult>();
@@ -54,7 +74,7 @@ void main() {
     _Requests model,
     Stream<List<GroupInvitation>> invites,
   ) async {
-    final hub = AccountHub(protocols: []);
+    final hub = _InvitationHub(account);
     installAccountHub(hub);
     addTearDown(hub.dispose);
     await tester.pumpWidget(

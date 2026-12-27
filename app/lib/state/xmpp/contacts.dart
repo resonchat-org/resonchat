@@ -7,31 +7,52 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/protocols/xmpp/roster/blocking.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 
-/// Subscription state of one contact, and whether it is mutual.
-///
-/// Delivery is not just crypto: servers commonly refuse stanzas that are not
-/// inside a mutual subscription, so the UI has to be able to say so instead
-/// of leaving the user wondering why nothing arrives.
-final contactStateProvider = FutureProvider.family<ContactState, String>((
+final rosterReadyProvider = StreamProvider.autoDispose.family<bool, String>((
   ref,
-  chatKey,
-) async {
-  ref.watch(accountHubProvider);
-  ref.watch(rosterProvider);
-  final r = resolveChatKey(chatKey);
-  final row = await r.session.db.rosterEntry(r.jid);
-  return ContactState(
-    subscription: row?.subscription ?? 'none',
-    asked: (row?.ask ?? '').isNotEmpty,
-    inRoster: row != null,
-    groups: row?.groups ?? '',
-  );
+  accountId,
+) {
+  final session = ref.watch(accountSessionProvider(accountId));
+  return session is XmppSession
+      ? session.db.watchRosterReady()
+      : Stream.value(false);
 });
+
+/// A note to self has no subscription relationship. For other peers, roster
+/// membership and presence subscriptions are independent.
+final contactStateProvider = StreamProvider.autoDispose
+    .family<ContactState?, String>((ref, chatKey) {
+      final chat = ChatRef.tryParse(chatKey)!;
+      final session = ref.watch(accountSessionProvider(chat.accountId));
+      final peer = XmppConfig.normalize(chat.conversationId);
+      if (session is! XmppSession || peer == session.account.userId) {
+        return Stream.value(null);
+      }
+      // The Contacts tab preserves the server's spelling. A chat can have a
+      // different case or include a resource, even for the same roster item.
+      return session.db
+          .watchContacts()
+          .map(
+            (rows) => rows
+                .where((r) => XmppConfig.normalize(r.jid) == peer)
+                .firstOrNull,
+          )
+          .distinct()
+          .map(
+            (row) => ContactState(
+              subscription: row?.subscription ?? 'none',
+              asked: (row?.ask ?? '').isNotEmpty,
+              inRoster: row != null,
+              groups: row?.groups ?? '',
+            ),
+          );
+    });
 
 /// The subset of RFC 6121 subscription state the UI acts on.
 class ContactState {

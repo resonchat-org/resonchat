@@ -159,8 +159,7 @@ class XmppMessaging implements MessagingService {
         requested: chosen,
       );
     } else {
-      final caps = await xmpp.capabilitiesFor(peer);
-      resolution = resolveTrack(requested: chosen, capabilities: caps);
+      resolution = await xmpp.resolveDirectTrack(peer, chosen);
     }
 
     if (chosen == Track.none) {

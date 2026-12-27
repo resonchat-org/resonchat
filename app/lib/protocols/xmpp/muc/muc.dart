@@ -17,14 +17,8 @@
 //     presence wave, then replaced when that wave arrives.
 //   * A room is never a roster contact: no subscription, no PEP-as-peer.
 //
-// On encryption, the honest position: a room's recipient set is "whoever is in
-// it right now", and that set cannot be established at the moment a message is
-// sent. So the post-quantum track is **not offered** for rooms. Standard OMEMO
-// is, addressed at the occupants' published devices — and when that cannot be
-// established, the room falls back to the same refuse-and-explain path a 1:1
-// conversation uses. Silently sending a room message in the clear because the
-// occupant list was momentarily unreadable would be the worst possible outcome
-// for a room, where the audience is a group.
+// In members-only, non-anonymous rooms both encrypted tracks target members'
+// real JIDs. PQ checks each member's published device list before sending.
 
 import 'dart:convert';
 

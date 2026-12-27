@@ -27,19 +27,22 @@ import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/connection/account_connection_controller.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
-import 'package:resonchat/state/chat_selection.dart';
+import 'package:resonchat/state/app_wiring.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/pending.dart';
 import 'package:resonchat/state/providers.dart'
     show bookmarksProvider, archivedChatsProvider, chatsProvider;
 import 'package:resonchat/ui_core/layout/shell_overlay.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
+import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/navigation/routes.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/context_menu.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_filter_overlay.dart';
+import 'package:resonchat/ui_features/accounts/account_tile.dart';
+import 'package:resonchat/ui_features/accounts/xmpp/account_profile_page.dart';
 import 'package:resonchat/ui_features/chat/chat_input_bar.dart';
 import 'package:resonchat/ui_features/chat/chat_page.dart';
 import 'package:resonchat/ui_features/chat/glass_panel.dart';
@@ -74,11 +77,24 @@ class _OfflineXmpp extends XmppProtocol {
   );
 }
 
+class _WorkspaceDatabase extends AppDatabase {
+  _WorkspaceDatabase() : super(NativeDatabase.memory());
+
+  bool closed = false;
+
+  @override
+  Future<void> close() async {
+    await super.close();
+    closed = true;
+  }
+}
+
 void main() {
   const account = StoredAccount(
     id: 'a',
     config: XmppConfig('alice@example.org', '', null),
   );
+  const chatKey = 'a\x1fpeer@example.org';
   final desktop = TargetPlatformVariant.only(TargetPlatform.linux);
   Future<ProviderContainer> mount(
     WidgetTester tester,
@@ -96,7 +112,7 @@ void main() {
     }
     final hub = AccountHub(
       protocols: [if (openAccount) _OfflineXmpp()],
-      openDatabase: (_) async => AppDatabase(NativeDatabase.memory()),
+      openDatabase: (_) async => _WorkspaceDatabase(),
     );
     installAccountHub(hub);
     addTearDown(hub.dispose);
@@ -148,6 +164,122 @@ void main() {
       ),
       child: Theme(data: AppThemeTokens.dark(), child: child),
     ),
+  );
+
+  Future<void> expectChatClosed(
+    WidgetTester tester,
+    _WorkspaceDatabase db,
+  ) async {
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatPage, skipOffstage: false), findsNothing);
+    // Stream cancellation crosses between the real microtask queue and
+    // Flutter's fake clock. A paused query would keep close pending forever.
+    for (var i = 0; i < 10 && !db.closed; i++) {
+      await tester.runAsync(() async {});
+      await tester.pumpAndSettle();
+    }
+    expect(db.closed, isTrue);
+  }
+
+  Future<void> confirmRemoval(WidgetTester tester, AppLocalizations l) async {
+    final db = accountHub.database(account.id) as _WorkspaceDatabase;
+    await tester.tap(find.widgetWithText(TextButton, l.removeAccount));
+    // Typing may time out while the workspace is still waiting for a frame.
+    await tester.pump(const Duration(seconds: 8));
+    await expectChatClosed(tester, db);
+    expect(accountHub.accounts, isEmpty);
+  }
+
+  testWidgets(
+    'a stale desktop selection never mounts a chat or reads its draft',
+    (tester) async {
+      final container = await mount(tester, largeTextDark(const HomeShell()));
+      final context = tester.element(find.byType(HomeShell));
+      openChat(context, 'malformed');
+      expect(container.read(selectedChatArgsProvider), isNull);
+      container.read(selectedChatArgsProvider.notifier).state =
+          const OpenChatArgs('gone\x1fpeer');
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatPage), findsNothing);
+      expect(find.text(context.l10n.selectConversation), findsOneWidget);
+    },
+    variant: desktop,
+  );
+
+  testWidgets(
+    'removing the open account dismisses its chat and ignores late links',
+    (tester) async {
+      final container = await mount(
+        tester,
+        largeTextDark(const AppWiring(child: HomeShell())),
+        openAccount: true,
+      );
+      final context = tester.element(find.byType(HomeShell));
+      final l = context.l10n;
+      openChat(context, chatKey);
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatPage), findsOneWidget);
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(ChatPage),
+          matching: find.byType(TextField),
+        ),
+        'unsent',
+      );
+      await tester.pumpAndSettle();
+      openAccountProfile(AppNavigator.of(context), accountHub, account);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.actions));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.removeAccount));
+      await tester.pumpAndSettle();
+      await confirmRemoval(tester, l);
+      expect(container.read(selectedChatArgsProvider), isNull);
+      expect(find.byType(AccountProfilePage), findsNothing);
+      openChat(context, chatKey);
+      expect(container.read(selectedChatArgsProvider), isNull);
+      await tester.pumpAndSettle();
+      expect(find.text(l.selectConversation), findsOneWidget);
+    },
+    variant: desktop,
+  );
+
+  testWidgets(
+    'a composer from a disabled session cannot edit the reopened chat',
+    (tester) async {
+      final container = await mount(
+        tester,
+        const AppWiring(child: HomeShell()),
+        openAccount: true,
+      );
+      final context = tester.element(find.byType(HomeShell));
+      openChat(context, chatKey);
+      await tester.pumpAndSettle();
+      final oldInput = tester
+          .widget<ChatInputBar>(find.byType(ChatInputBar))
+          .onChanged;
+      final db = accountHub.database(account.id) as _WorkspaceDatabase;
+      final disabling = accountHub.setEnabled(account.id, false);
+      await expectChatClosed(tester, db);
+      await disabling;
+      expect(container.read(selectedChatArgsProvider), isNull);
+      await accountHub.setEnabled(account.id, true);
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatPage), findsNothing);
+      openChat(context, chatKey);
+      await tester.pumpAndSettle();
+      tester.widget<ChatInputBar>(find.byType(ChatInputBar)).onChanged('new');
+      await tester.pumpAndSettle();
+      oldInput('late input');
+      await tester.pumpAndSettle();
+      expect(
+        await accountHub.database(account.id).draft('peer@example.org'),
+        'new',
+      );
+      clearSelectedChat(context);
+      await tester.pumpAndSettle();
+    },
+    variant: desktop,
   );
 
   for (final linked in [true, false]) {
@@ -309,6 +441,38 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  for (final withChat in [true, false]) {
+    testWidgets(
+      'mobile removal from ${withChat ? 'a chat' : 'the inbox'} keeps Me open',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(tester.view.reset);
+        await mount(tester, const HomeShell(), openAccount: true);
+        final context = tester.element(find.byType(HomeShell));
+        final navigator = Navigator.of(context);
+        final l = context.l10n;
+        expect(find.byType(ChatRow), findsOneWidget);
+        if (withChat) {
+          await tester.tap(find.byType(ChatRow));
+          await tester.pumpAndSettle();
+          expect(find.byType(ChatPage), findsOneWidget);
+        }
+        navigator.pushNamed('/me');
+        await tester.pumpAndSettle();
+        await tester.longPress(find.text(account.label));
+        await tester.pumpAndSettle();
+        await confirmRemoval(tester, l);
+        expect(find.text(l.noAccountsYet), findsOneWidget);
+        navigator.pop();
+        await tester.pumpAndSettle();
+        expect(navigator.canPop(), isFalse);
+        expect(find.byType(ChatRow), findsNothing);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
 
   testWidgets('global search selects and clears an archived room', (
     tester,
@@ -619,19 +783,24 @@ void main() {
           onAddContact: () {},
         ),
       ),
+      openAccount: true,
     );
     final row = find.byType(GroupBookmarkTile);
     final header = find.byType(GroupsBookmarkEntry);
     final list = find.byType(IdleContactsList);
     final cells = find.descendant(of: list, matching: find.byType(DialogCell));
-    expect(cells, findsNWidgets(3));
+    final groupCells = find.descendant(
+      of: header,
+      matching: find.byType(DialogCell),
+    );
+    expect(groupCells, findsNWidgets(2));
     for (final cell in tester.renderObjectList<RenderBox>(cells)) {
       expect(
         cell.size,
         Size(tester.getSize(list).width, AppDimens.chatsRowHeight),
       );
     }
-    expect(tester.widget<DialogCell>(cells.at(1)).selected, isTrue);
+    expect(tester.widget<DialogCell>(groupCells.first).selected, isTrue);
     final arrow = find.descendant(
       of: header,
       matching: find.byIcon(Icons.expand_more),
@@ -639,7 +808,7 @@ void main() {
     await tester.tap(arrow);
     await tester.pumpAndSettle();
     expect(row, findsNothing);
-    expect(tester.widget<DialogCell>(cells.at(1)).selected, isFalse);
+    expect(tester.widget<DialogCell>(groupCells.first).selected, isFalse);
     await tester.tap(arrow);
     await tester.pumpAndSettle();
     await tester.tap(row);
@@ -647,8 +816,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SelectableText), findsWidgets);
     expect(opened, 0);
-    expect(tester.widget<DialogCell>(cells.at(1)).selected, isFalse);
-    expect(tester.widget<DialogCell>(cells.at(2)).selected, isTrue);
+    expect(tester.widget<DialogCell>(groupCells.first).selected, isFalse);
+    expect(tester.widget<DialogCell>(groupCells.last).selected, isTrue);
     await tester.tap(row);
     await tester.pump(const Duration(milliseconds: 80));
     await tester.tap(row);

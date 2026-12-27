@@ -14,7 +14,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/track_label.dart';
-import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_advice.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
@@ -105,71 +104,39 @@ class TrackAdviceBanner extends StatelessWidget {
 Future<void> showTrackPicker(
   BuildContext context,
   WidgetRef ref,
-  String chatJid,
-) async {
-  // Everything below reads already-resolved provider values and shows the
-  // sheet synchronously.
-  //
-  // An earlier version awaited a capability lookup first. On a contact with a
-  // long-lived device list that is a fetch per stale device — several seconds
-  // in which tapping the badge looked like it had done nothing. A picker is
-  // about *choosing*; what the peer can read is a separate fact, and the
-  // banner updates when it is known.
-  final current = ref.read(chatTrackProvider(chatJid)).value;
-  final global = ref.read(globalTrackProvider).value;
-  final caps = ref.read(chatCapabilitiesProvider(chatJid)).value;
-
-  await showAdaptivePanel<void>(
+  String chatJid, {
+  required bool isGroup,
+}) async {
+  // Keep the choice independent of device discovery. Persist using the
+  // caller's ref since the panel is disposed as soon as it returns.
+  final choice = await showAdaptivePanel<({Track? track})>(
     context: context,
     size: FormSize.large,
     scrollable: false,
     title: context.l10n.encryptionForThisChat,
-    builder: (context) => _TrackPicker(
-      chatJid: chatJid,
-      current: current,
-      global: global,
-      capabilities: caps,
-    ),
+    builder: (context) => _TrackPicker(chatJid: chatJid, isGroup: isGroup),
   );
+  if (choice != null && ref.context.mounted) {
+    await setChatTrack(ref, chatJid, choice.track);
+  }
 }
 
-class _TrackPicker extends ConsumerStatefulWidget {
-  const _TrackPicker({
-    required this.chatJid,
-    required this.current,
-    required this.global,
-    required this.capabilities,
-  });
+class _TrackPicker extends ConsumerWidget {
+  const _TrackPicker({required this.chatJid, required this.isGroup});
 
   final String chatJid;
-  final Track? current;
-  final Track? global;
-  final ChatCapabilities? capabilities;
+  final bool isGroup;
 
   @override
-  ConsumerState<_TrackPicker> createState() => _TrackPickerState();
-}
-
-class _TrackPickerState extends ConsumerState<_TrackPicker> {
-  @override
-  Widget build(BuildContext context) {
-    // Re-read as a Consumer: the values above are snapshots taken when the
-    // sheet was opened, and the capability resolver finishes seconds later.
-    // Track.standard while the stored value is still loading: the sheet has to
-    // render something, and standard is the same default a fresh install gets,
-    // so the checkmark cannot be wrong for more than a frame.
-    final current =
-        ref.watch(chatTrackProvider(widget.chatJid)).value ??
-        widget.current ??
-        Track.standard;
-    final global =
-        ref.watch(globalTrackProvider).value ?? widget.global ?? Track.standard;
-    final caps =
-        ref.watch(chatCapabilitiesProvider(widget.chatJid)).value ??
-        widget.capabilities;
-    final override = ref.watch(chatTrackOverrideProvider(widget.chatJid)).value;
-
-    final resolution = resolveTrack(requested: current, capabilities: caps);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = ref.watch(chatTrackProvider(chatJid)).value;
+    final global = ref.watch(globalTrackProvider).value ?? Track.standard;
+    final override = ref.watch(chatTrackOverrideProvider(chatJid)).value;
+    final resolution = current == null
+        ? null
+        : ref
+              .watch(chatTrackResolutionProvider((chatJid, isGroup, current)))
+              .value;
     final theme = Theme.of(context);
     final l10n = context.l10n;
 
@@ -179,12 +146,12 @@ class _TrackPickerState extends ConsumerState<_TrackPicker> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (!resolution.canSend)
+            if (resolution != null && !resolution.canSend)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                 child: Text(
                   '${resolution.blocked!.localizedConsequence(l10n)} '
-                  '${l10n.messagesOnTrackWillAsk(current.label)}',
+                  '${l10n.messagesOnTrackWillAsk(resolution.track.label)}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.error,
                   ),
@@ -198,43 +165,35 @@ class _TrackPickerState extends ConsumerState<_TrackPicker> {
                 // exists, so it stays visible that clearing the override is a
                 // choice with its own consequences.
                 inherited: override == null && track == global,
-                onTap: () async {
-                  Navigator.of(context).pop();
-                  await setChatTrack(ref, widget.chatJid, track);
-                },
+                onTap: () => Navigator.of(context).pop((track: track)),
               ),
             const SizedBox(height: 8),
             if (override != null)
               TextButton(
-                onPressed: () async {
-                  Navigator.of(context).pop();
-                  await setChatTrack(ref, widget.chatJid, null);
-                },
+                onPressed: () => Navigator.of(context).pop((track: null)),
                 child: Text(l10n.useGlobalDefault(global.label)),
               ),
             const SizedBox(height: 12),
-            BlockContactTile(
-              contact: resolveChatKey(widget.chatJid).jid,
-              blocked: ref.watch(isBlockedProvider(widget.chatJid)),
-              onToggle: () async {
-                final messenger = ScaffoldMessenger.of(context);
-                final wasBlocked = ref.read(isBlockedProvider(widget.chatJid));
-                Navigator.of(context).pop();
-                await toggleBlocked(
-                  widget.chatJid,
-                  currentlyBlocked: wasBlocked,
-                );
-                messenger.showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      wasBlocked
-                          ? l10n.contactUnblockedDetails
-                          : l10n.contactBlockedDetails,
+            if (!isGroup)
+              BlockContactTile(
+                contact: resolveChatKey(chatJid).jid,
+                blocked: ref.watch(isBlockedProvider(chatJid)),
+                onToggle: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final wasBlocked = ref.read(isBlockedProvider(chatJid));
+                  Navigator.of(context).pop();
+                  await toggleBlocked(chatJid, currentlyBlocked: wasBlocked);
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        wasBlocked
+                            ? l10n.contactUnblockedDetails
+                            : l10n.contactBlockedDetails,
+                      ),
                     ),
-                  ),
-                );
-              },
-            ),
+                  );
+                },
+              ),
             const SizedBox(height: 8),
           ],
         ),

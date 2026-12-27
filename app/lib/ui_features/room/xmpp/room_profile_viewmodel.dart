@@ -81,21 +81,27 @@ class RoomProfileViewModel extends Notifier<RoomProfileUiState> {
   String get roomJid => resolveChatKey(chatKey).jid;
 
   Future<void> load() async {
-    final xmpp = resolveChatKey(chatKey).session.xmpp;
-    final db = resolveChatKey(chatKey).session.db;
+    final session = resolveChatKey(chatKey).session;
+    final xmpp = session.xmpp;
+    final db = session.db;
     final cached = await db.roomDescription(roomJid);
     if (!ref.mounted) return;
     state = state.copyWith(description: cached);
     final caps = await xmpp.roomSelfCapabilities(roomJid);
     if (!ref.mounted) return;
     state = state.copyWith(caps: caps, loadingCaps: false);
-    final chat = ref.read(chatProvider(chatKey)).value;
+    final chat = await ref.read(chatProvider(chatKey).future);
+    if (!ref.mounted) return;
     final title = chat?.title.trim();
     if (title != null && title.isNotEmpty && title != roomJid) {
       state = state.copyWith(roomTitle: title);
     }
-    final desc = await xmpp.queryRoomDescription(roomJid);
+    final desc = await session.rooms.refreshDescription(
+      roomJid,
+      chat?.mucNick ?? '',
+    );
     if (!ref.mounted) return;
+    if (desc != null) ref.invalidate(chatProvider(chatKey));
     if (desc == null || state.description != cached) return;
     state = state.copyWith(description: desc.isEmpty ? null : desc);
     await db.saveRoomDescription(roomJid, desc);

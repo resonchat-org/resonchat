@@ -13,8 +13,8 @@ class ConnectionWakeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != ACTION_PING) return
         Log.d(TAG, "wake alarm fired requestCode=${intent.getIntExtra(EXTRA_REQUEST_CODE, -1)}")
-        // Keep the process visible; Flutter engine (if alive) is notified via the channel.
-        ConnectionKeepAliveService.ensureRunning(context)
+        // An inexact alarm may arrive after logout. Only the account lifecycle
+        // can start the service; the alarm just wakes the live Dart engine.
         MainActivity.notifyConnectionWake(intent.getIntExtra(EXTRA_REQUEST_CODE, 0))
     }
 

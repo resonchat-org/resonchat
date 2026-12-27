@@ -33,16 +33,23 @@ Future<void> forEachBounded<T>(
   Future<void> Function(T) action,
 ) async {
   final width = limit < 1 ? 1 : limit;
-  final pending = <Future<void>>[];
-  for (final item in items) {
-    while (pending.length >= width) {
-      await pending.removeAt(0);
+  final iterator = items.iterator;
+  // Let whichever request completes first take the next item. One slow
+  // device must not hold up every other slot in the pool.
+  Future<void> worker(T item) async {
+    while (true) {
+      try {
+        await action(item);
+      } catch (_) {
+        // A failed device does not cancel the other lookups.
+      }
+      if (!iterator.moveNext()) return;
+      item = iterator.current;
     }
-    // The catch is inside the future on purpose. Putting it here rather than at
-    // the `await` below is what makes `await pending.removeAt(0)` incapable of
-    // throwing, and therefore what stops one failure from becoming a batch
-    // failure.
-    pending.add(action(item).catchError((Object _) {}));
   }
-  await Future.wait(pending);
+
+  await Future.wait([
+    for (var i = 0; i < width && iterator.moveNext(); i++)
+      worker(iterator.current),
+  ]);
 }

@@ -18,6 +18,7 @@ import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/avatar/matrix/avatar_provider.dart';
 import 'package:resonchat/ui_features/avatar/xmpp/avatar.dart';
@@ -45,6 +46,12 @@ class _Matrix extends Fake implements MatrixSession {}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('initial prefers the display name and falls back to the address', () {
+    expect(avatarInitial('  alex Chen', 'zoe@example.org'), 'A');
+    expect(avatarInitial('✨小雨', '@alex:test'), '小');
+    expect(avatarInitial(' ', '@pat:test'), 'P');
+  });
 
   test(
     'stored thumbnails preserve aspect, original revision and small images',
@@ -150,11 +157,7 @@ void main() {
                     chatKey: ChatRef(accountId: id, conversationId: room).key,
                     nick: 'Pat',
                   ),
-                ContactAvatar(
-                  chatKey: matrix.key,
-                  jid: '@pat:example.org',
-                  title: 'Pat',
-                ),
+                ChatAvatar(matrix, isGroup: false, title: '小雨'),
               ],
             ),
           ),
@@ -166,7 +169,16 @@ void main() {
         (accountId: 'b', jid: '$room/Pat'),
       });
       expect(rooms, {matrix});
-      expect(find.text('P'), findsNWidgets(3));
+      expect(find.text('P'), findsNWidgets(2));
+      expect(find.text('小'), findsOneWidget);
+      final tint = tintFor('$room/Pat', Colors.transparent);
+      expect(tester.widget<Text>(find.text('P').first).style?.color, tint);
+      expect(
+        tester
+            .widget<CircleAvatar>(find.byType(CircleAvatar).first)
+            .backgroundColor,
+        avatarFill(tint),
+      );
     },
   );
 

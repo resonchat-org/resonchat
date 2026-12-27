@@ -16,7 +16,6 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/track_label.dart';
 import 'package:resonchat/persistence/database.dart' show RecentMessageThread;
 import 'package:resonchat/persistence/media_store.dart';
-import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
@@ -34,6 +33,7 @@ import 'package:resonchat/ui_features/chats/xmpp/notify_mode_sheet.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/profile/chat_profile_sections.dart';
 import 'package:resonchat/ui_features/security/xmpp/security_page.dart';
+import 'package:resonchat/ui_features/security/xmpp/track_dialogs.dart';
 import 'package:resonchat/ui_features/security/xmpp/track_presentation.dart';
 
 /// Track summary + link to the encryption / fingerprint page.
@@ -52,33 +52,53 @@ class ChatEncryptionSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tg = context.appColors;
+    final colors = Theme.of(context).colorScheme;
     final l10n = context.l10n;
-    final track = ref.watch(chatTrackProvider(chatJid)).value ?? Track.standard;
-    final caps = ref.watch(chatCapabilitiesProvider(chatJid)).value;
-    final chat = ref.watch(chatProvider(chatJid)).value;
-    final isGroup = chat?.isGroup ?? false;
-    final mucEncryptable = chat?.mucPrivateNonAnonymous ?? false;
-    final effectiveTrack = isGroup && !mucEncryptable ? Track.none : track;
+    final track = ref.watch(chatTrackProvider(chatJid)).value;
+    final live = ref.watch(
+      conversationProvider(chatJid).select(
+        (chat) => chat == null
+            ? null
+            : (isGroup: chat.isGroup, canEncrypt: chat.canEncrypt),
+      ),
+    );
+    // Archived chats may have no live inbox entry. Wait for their stored
+    // metadata before deciding whether to look up a contact or room members.
+    final stored = live == null ? ref.watch(chatProvider(chatJid)) : null;
+    final isGroup = live?.isGroup ?? stored?.value?.isGroup ?? false;
+    final canEncrypt =
+        live?.canEncrypt ??
+        (stored?.hasValue == true &&
+            (!isGroup || stored?.value?.mucPrivateNonAnonymous == true));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ChatProfileSectionTitle(l10n.encryption),
-        if (showTrackPickerHint && (!isGroup || mucEncryptable))
+        if (showTrackPickerHint && canEncrypt && track != null)
           ListTile(
             leading: Icon(
-              effectiveTrack.icon,
-              color: effectiveTrack == Track.none
-                  ? tg.textSecondary
-                  : tg.accent,
+              track.icon,
+              color: track == Track.none
+                  ? colors.onSurfaceVariant
+                  : colors.primary,
             ),
             title: Text(
-              l10n.thisConversationTrack(
-                effectiveTrack.localizedDescription(l10n),
+              l10n.thisConversationTrack(track.localizedDescription(l10n)),
+            ),
+            subtitle: Text(
+              protectionSentence(
+                ref
+                    .watch(
+                      chatTrackResolutionProvider((chatJid, isGroup, track)),
+                    )
+                    .value,
+                context,
               ),
             ),
-            subtitle: Text(protectionSentence(effectiveTrack, caps, context)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () =>
+                showTrackPicker(context, ref, chatJid, isGroup: isGroup),
           ),
         ListTile(
           leading: const Icon(Icons.fingerprint),
@@ -191,13 +211,10 @@ class ChatHistoryActions extends StatelessWidget {
   }
 }
 
-String protectionSentence(
-  Track track,
-  ChatCapabilities? caps,
-  BuildContext context,
-) {
+String protectionSentence(TrackResolution? resolution, BuildContext context) {
   final l10n = context.l10n;
-  final resolution = resolveTrack(requested: track, capabilities: caps);
+  if (resolution == null) return l10n.trackingChecking;
+  final track = resolution.track;
   if (!resolution.canSend) {
     return l10n.selectedTrackBlocked(
       track.localizedDescription(l10n),

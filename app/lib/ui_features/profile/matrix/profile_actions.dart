@@ -10,7 +10,6 @@ import 'package:matrix/matrix.dart' as mx;
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_features/avatar/avatar_editor.dart';
-import 'package:resonchat/ui_features/avatar/matrix/avatar.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
 
 /// Shared page lifecycle, progress and dialog controls for Matrix profiles.
@@ -68,8 +67,7 @@ mixin MatrixProfileActions<T extends ConsumerStatefulWidget>
   AppLocalizations get l10n => context.l10n;
 
   Widget profileAvatar(
-    Uri? uri, {
-    bool group = false,
+    Widget avatar, {
     Future<void> Function(mx.MatrixFile)? publish,
   }) {
     return Center(
@@ -78,7 +76,7 @@ mixin MatrixProfileActions<T extends ConsumerStatefulWidget>
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            MatrixAvatar(session, uri, radius: 48, group: group),
+            avatar,
             if (publish != null)
               AvatarCameraBadge(
                 avatarRadius: 48,

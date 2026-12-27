@@ -6,8 +6,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
+import 'package:resonchat/ui_features/avatar/matrix/avatar.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/chats/notify_mode.dart';
 import 'package:resonchat/ui_features/contacts/matrix/block_dialog.dart';
@@ -39,22 +42,31 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
   @override
   Widget build(BuildContext context) {
     final room = model.room;
+    final title = room == null
+        ? widget.roomId
+        : session.rooms.displayName(room);
     final desktop = DesktopWindows.isTaskRoot(context);
     return ProfileScaffold(
-      title: room == null ? widget.roomId : session.rooms.displayName(room),
+      title: title,
       busy: busy,
       sections: [
         PageSection.list(l10n.details, Icons.info_outline, [
           if (desktop) const SizedBox(height: 12),
           if (room != null && session.client.isLogged())
             profileAvatar(
-              room.avatar,
-              group: !room.isDirectChat,
+              room.isSpace
+                  ? MatrixAvatar.space(session, room.avatar, radius: 48)
+                  : ChatAvatar(
+                      session.rooms.refFor(room.id),
+                      isGroup: !room.isDirectChat,
+                      title: title,
+                      radius: 48,
+                    ),
               publish: model.canChangeAvatar ? model.publishAvatar : null,
             ),
           if (desktop && room != null)
             Text(
-              session.rooms.displayName(room),
+              title,
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.titleLarge,
             ),
@@ -173,7 +185,7 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
         yield action(l10n.members, () async {
           await Navigator.push<void>(
             context,
-            MaterialPageRoute(builder: (_) => MatrixMembers(session, room)),
+            AppPageRoute<void>(builder: (_) => MatrixMembers(session, room)),
           );
         });
       }

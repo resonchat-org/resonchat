@@ -43,6 +43,19 @@ void main() {
   });
 
   group('the limit is respected', () {
+    test('the first slow request does not keep other slots idle', () async {
+      final slow = Completer<void>();
+      final started = <int>[];
+      final work = forEachBounded([1, 2, 3], 2, (i) async {
+        started.add(i);
+        if (i == 1) await slow.future;
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(started, [1, 2, 3]);
+      slow.complete();
+      await work;
+    });
+
     test('peak concurrency never exceeds the limit', () async {
       for (final limit in [1, 2, 3, 8, 17]) {
         final peak = await measurePeakConcurrency(

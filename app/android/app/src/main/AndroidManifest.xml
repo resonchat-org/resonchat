@@ -17,7 +17,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- POST_NOTIFICATIONS / VIBRATE from flutter_local_notifications (merged);
-         asked on first message shade post in Dart — never at cold start.
+         request notifications in the foreground once an account is enabled.
          RECORD_AUDIO from record_android — prompted on first use in Dart.
          ZXing supplies CAMERA. Scanning and video request it on demand.
 

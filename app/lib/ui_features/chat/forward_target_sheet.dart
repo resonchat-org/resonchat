@@ -10,6 +10,7 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
+import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 
 /// Picks a conversation to forward into.
 class ForwardTargetSheet extends ConsumerWidget {
@@ -29,7 +30,6 @@ class ForwardTargetSheet extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tg = context.appColors;
     final l10n = context.l10n;
     final chats = ref
         .watch(chatsProvider)
@@ -68,14 +68,11 @@ class ForwardTargetSheet extends ConsumerWidget {
                           final chat = entry.chat;
                           final title = chat.conversationName;
                           return ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: tg.accent.withValues(
-                                alpha: 0.18,
-                              ),
-                              child: Text(
-                                title.isEmpty ? '?' : title[0].toUpperCase(),
-                                style: TextStyle(color: tg.accent),
-                              ),
+                            leading: ChatAvatar(
+                              entry.ref,
+                              isGroup: chat.isGroup,
+                              title: title,
+                              radius: 20,
                             ),
                             title: Text(title),
                             subtitle: Text(

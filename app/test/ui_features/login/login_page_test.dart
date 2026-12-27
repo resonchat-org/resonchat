@@ -3,13 +3,21 @@
 
 import 'dart:async';
 
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/state/xmpp/encryption.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/login/auth_layout.dart';
@@ -266,6 +274,139 @@ void main() {
     expect(find.text('open login'), findsOneWidget);
   });
 
+  group('XMPP default encryption', () {
+    late _LoginHub hub;
+    late PrefsDatabase prefs;
+    late ProviderContainer container;
+
+    setUp(() {
+      hub = _LoginHub();
+      prefs = PrefsDatabase(NativeDatabase.memory());
+      addTearDown(prefs.close);
+      container = ProviderContainer.test(
+        overrides: [
+          accountHubProvider.overrideWithValue(hub),
+          prefsDatabaseProvider.overrideWithValue(prefs),
+        ],
+      );
+    });
+
+    Future<LoginResult> signIn(String jid) => container
+        .read(loginViewModelProvider.notifier)
+        .connect(jid: jid, password: 'secret');
+
+    test(
+      'only the first successful XMPP login prompts, even if disabled later',
+      () async {
+        hub.fail = true;
+        final failed = await signIn('alice@example.org');
+        expect(failed.success, isFalse);
+        expect(failed.chooseXmppEncryption, isFalse);
+        hub.fail = false;
+        expect(
+          (await signIn('alice@example.org')).chooseXmppEncryption,
+          isTrue,
+        );
+        hub.accounts[0] = hub.accounts.single.copyWith(enabled: false);
+        expect((await signIn('bob@example.org')).chooseXmppEncryption, isFalse);
+        expect(await prefs.storedGlobalTrack(), isNull);
+      },
+    );
+
+    for (final choice in [Track.standard, Track.pq]) {
+      final desktop = choice == Track.standard;
+      testWidgets(
+        'choosing ${choice.name} saves the default and survives account removal',
+        (tester) async {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = desktop
+              ? const Size(1200, 800)
+              : const Size(360, 640);
+          addTearDown(tester.view.reset);
+          tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          tester.platformDispatcher.accessibilityFeaturesTestValue =
+              const FakeAccessibilityFeatures(disableAnimations: true);
+          addTearDown(
+            tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+          );
+
+          if (desktop) {
+            final matrix = await container
+                .read(loginViewModelProvider.notifier)
+                .connect(
+                  protocol: ProtocolId.matrix,
+                  jid: '@alice:example.org',
+                  password: 'secret',
+                );
+            expect(matrix.success, isTrue);
+            expect(matrix.chooseXmppEncryption, isFalse);
+          }
+          expect(
+            await container.read(globalTrackProvider.future),
+            Track.standard,
+          );
+          const chats = Scaffold(body: Text('chats'));
+          final login = LoginPage(
+            addAccountMode: desktop,
+            autoConnect: !desktop,
+            initialUserId: 'alice@example.org',
+            initialPassword: 'secret',
+          );
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: MaterialApp(
+                theme: desktop ? AppThemeTokens.light() : AppThemeTokens.dark(),
+                locale: Locale(desktop ? 'en' : 'zh'),
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                initialRoute: desktop ? '/add' : '/',
+                routes: {'/chats': (_) => chats, '/add': (_) => login},
+                home: desktop ? chats : login,
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          if (desktop) {
+            await tester.tap(find.byType(FilledButton));
+            await tester.pumpAndSettle();
+          }
+          final dialog = find.byType(AdaptiveDialog);
+          final l = tester.element(dialog).l10n;
+          expect(find.text(l.chooseDefaultEncryption), findsOneWidget);
+          expect(find.textContaining('CISA'), findsOneWidget);
+          expect(find.textContaining('Anthropic'), findsOneWidget);
+          expect(find.text(l.xmppPqExperimentalBody), findsOneWidget);
+          expect(tester.widget<AdaptiveDialog>(dialog).actions, [
+            isA<TextButton>(),
+            isA<FilledButton>(),
+          ]);
+          expect(await prefs.storedGlobalTrack(), isNull);
+          final button = find.text(
+            choice == Track.pq ? l.useRecommendedPq : l.keepStandardOmemo,
+          );
+          await tester.ensureVisible(button);
+          await tester.pumpAndSettle();
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+          expect(find.text('chats'), findsOneWidget);
+          expect(await prefs.storedGlobalTrack(), choice);
+          expect(await container.read(globalTrackProvider.future), choice);
+
+          hub.accounts.clear();
+          expect(
+            (await signIn('bob@example.org')).chooseXmppEncryption,
+            isFalse,
+          );
+        },
+        variant: TargetPlatformVariant.only(
+          desktop ? TargetPlatform.linux : TargetPlatform.android,
+        ),
+      );
+    }
+  });
+
   testWidgets('registration handoff prefills credentials and opens chats', (
     tester,
   ) async {
@@ -297,6 +438,19 @@ void main() {
     expect(fake.host, 'https://matrix.example.org');
     expect(find.text('chats'), findsOneWidget);
   });
+}
+
+class _LoginHub extends Fake implements AccountHub {
+  @override
+  final accounts = <StoredAccount>[];
+  bool fail = false;
+
+  @override
+  Future<bool> addAndConnect(AccountConfig config) async {
+    if (fail) throw StateError('Offline');
+    accounts.add(StoredAccount(id: config.userId, config: config));
+    return true;
+  }
 }
 
 class _FakeLoginViewModel extends LoginViewModel {

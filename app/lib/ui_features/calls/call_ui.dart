@@ -23,7 +23,7 @@ import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
+import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/calls/call_history_tile.dart';
 import 'package:resonchat/ui_features/calls/conference_grid.dart';
 
@@ -301,7 +301,7 @@ class _CallLayerState extends ConsumerState<CallLayer>
     BuildContext context,
     CallSession call,
     String title,
-    String chatKey,
+    ChatRef chat,
     double radius,
   ) {
     final scheme = Theme.of(context).colorScheme;
@@ -315,9 +315,9 @@ class _CallLayerState extends ConsumerState<CallLayer>
             color: scheme.primary.withValues(alpha: 0.16),
             border: Border.all(color: scheme.onSurface.withValues(alpha: 0.10)),
           ),
-          child: ContactAvatar(
-            jid: call.peer,
-            chatKey: chatKey,
+          child: ChatAvatar(
+            chat,
+            isGroup: call is Conference && (call as Conference).group,
             title: title,
             radius: radius,
           ),
@@ -349,7 +349,7 @@ class _CallLayerState extends ConsumerState<CallLayer>
     CallSession call,
     AppLocalizations l,
     String title,
-    String chatKey,
+    ChatRef chat,
     String status, {
     required bool compact,
   }) {
@@ -359,7 +359,7 @@ class _CallLayerState extends ConsumerState<CallLayer>
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _avatar(context, call, title, chatKey, compact ? 72 : 102),
+        _avatar(context, call, title, chat, compact ? 72 : 102),
         SizedBox(height: compact ? 18 : 28),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -755,7 +755,7 @@ class _CallLayerState extends ConsumerState<CallLayer>
     required CallSession call,
     required String title,
     required String status,
-    required String chatKey,
+    required ChatRef chat,
     required AppLocalizations l,
     required VoidCallback minimize,
     required VoidCallback end,
@@ -786,10 +786,12 @@ class _CallLayerState extends ConsumerState<CallLayer>
                         padding: const EdgeInsets.fromLTRB(10, 9, 6, 9),
                         child: Row(
                           children: [
-                            ContactAvatar(
-                              jid: call.peer,
-                              chatKey: chatKey,
+                            ChatAvatar(
+                              chat,
                               title: title,
+                              isGroup:
+                                  call is Conference &&
+                                  (call as Conference).group,
                               radius: 20,
                             ),
                             const SizedBox(width: 12),
@@ -853,7 +855,7 @@ class _CallLayerState extends ConsumerState<CallLayer>
     required bool grid,
     required String title,
     required String status,
-    required String chatKey,
+    required ChatRef chat,
     required AppLocalizations l,
     required bool desktop,
     required bool incoming,
@@ -926,7 +928,7 @@ class _CallLayerState extends ConsumerState<CallLayer>
       call,
       l,
       title,
-      chatKey,
+      chat,
       status,
       compact: desktop,
     );
@@ -1231,7 +1233,7 @@ class _CallLayerState extends ConsumerState<CallLayer>
             call: call,
             title: title,
             status: status,
-            chatKey: chatRef.key,
+            chat: chatRef,
             l: l,
             minimize: () {
               calls.minimized = false;
@@ -1252,7 +1254,7 @@ class _CallLayerState extends ConsumerState<CallLayer>
           grid: grid,
           title: title,
           status: status,
-          chatKey: chatRef.key,
+          chat: chatRef,
           l: l,
           desktop: !mobile,
           incoming: incoming,

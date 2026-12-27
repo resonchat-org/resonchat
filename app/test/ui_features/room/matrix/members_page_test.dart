@@ -109,39 +109,42 @@ void main() {
             theme: dark ? AppThemeTokens.dark() : AppThemeTokens.light(),
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            home: MediaQuery(
-              data: MediaQueryData(
-                textScaler: TextScaler.linear(1.3),
-                disableAnimations: true,
-              ),
-              child: Scaffold(
-                body: Column(
-                  children: [
-                    MessageBubble(
-                      text: 'Hello',
-                      time: DateTime(2026),
-                      side: BubbleSide.incoming,
-                      senderName: sender.name,
-                      leadingAvatar: sender.avatar(),
-                      onAvatarTap: () => mentioned = sender.address,
-                    ),
-                    MessageBubble(
-                      text: 'Hi',
-                      time: DateTime(2026),
-                      side: BubbleSide.outgoing,
-                      leadingAvatar: const InitialAvatar(
-                        title: 'Me',
-                        address: '@me:test',
-                        radius: 18,
+            home: ProviderScope(
+              child: MediaQuery(
+                data: MediaQueryData(
+                  textScaler: TextScaler.linear(1.3),
+                  disableAnimations: true,
+                ),
+                child: Scaffold(
+                  body: Column(
+                    children: [
+                      MessageBubble(
+                        text: 'Hello',
+                        time: DateTime(2026),
+                        side: BubbleSide.incoming,
+                        senderName: sender.name,
+                        leadingAvatar: sender.avatar(),
+                        onAvatarTap: () => mentioned = sender.address,
                       ),
-                    ),
-                  ],
+                      MessageBubble(
+                        text: 'Hi',
+                        time: DateTime(2026),
+                        side: BubbleSide.outgoing,
+                        leadingAvatar: const InitialAvatar(
+                          title: 'Me',
+                          address: '@me:test',
+                          radius: 18,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
         );
         await tester.pumpAndSettle();
+        expect(tester.getSemantics(find.text('P')).label, sender.name);
         await tester.tap(find.text('P'));
         expect(mentioned, '@pat:test');
         expect(

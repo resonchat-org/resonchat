@@ -6,16 +6,18 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart' show PresenceShow;
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/calls/calls.dart';
-import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/presence/presence_lifecycle.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/call_history.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/platform/android_keepalive.dart';
+import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/chat/message_expiry.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
@@ -42,11 +44,24 @@ class _AppWiringState extends ConsumerState<AppWiring>
   final _messageExpiry = MessageExpiryRunner();
   final _presenceLifecycle = PresenceLifecycle();
   bool _background = false;
+  bool _checkingNotifications = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (AndroidKeepAlive.isSupported) {
+      AppLock.instance.addListener(_checkNotifications);
+      ref.listenManual(
+        accountHubProvider.select((hub) => hub.hasEnabledAccounts),
+        (_, enabled) {
+          if (enabled) unawaited(_checkNotifications());
+        },
+      );
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _checkNotifications(),
+      );
+    }
     _ended = calls.ended.listen((call) {
       if (accountHub.session(call.account.id) == null) return;
       unawaited(
@@ -65,16 +80,61 @@ class _AppWiringState extends ConsumerState<AppWiring>
       }
     });
     _hubSub = accountHub.sessionChanges.listen((_) {
-      final selected = ChatRef.tryParse(
-        ref.read(selectedChatArgsProvider)?.chatKey,
-      );
-      if (selected != null && accountHub.session(selected.accountId) == null) {
+      final selected = ref.read(selectedChatArgsProvider)?.accountId;
+      if (selected != null && accountHub.session(selected) == null) {
         ref.read(selectedChatArgsProvider.notifier).state = null;
       }
       _applyRoomLabels();
       _messageExpiry.runOnce();
     });
     _messageExpiry.start();
+  }
+
+  bool get _canPrompt =>
+      mounted &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+      !AppLock.instance.needsDisguise &&
+      accountHub.hasEnabledAccounts;
+
+  // The permission dialog itself can pause and resume the activity. Recheck
+  // eligibility after each await, especially if the last account was removed.
+  Future<void> _checkNotifications() async {
+    if (!AndroidKeepAlive.isSupported ||
+        _checkingNotifications ||
+        !_canPrompt) {
+      return;
+    }
+    _checkingNotifications = true;
+    try {
+      final access = await ref.refresh(
+        androidNotificationAccessProvider.future,
+      );
+      if (access == null || !_canPrompt) return;
+      if (access.enabled) {
+        if (!access.posted && access.connectionEnabled != false) {
+          await AndroidKeepAlive.start();
+        }
+        return;
+      }
+      final prefs = ref.read(prefsDatabaseProvider);
+      if (!access.canRequest ||
+          await prefs.androidNotificationPromptShown() ||
+          !_canPrompt) {
+        return;
+      }
+      final granted = await AppNotifications.instance
+          .requestAndroidPermission();
+      if (granted == null) return;
+      await prefs.markAndroidNotificationPromptShown();
+      if (!mounted) return;
+      ref.invalidate(androidNotificationAccessProvider);
+      if (granted && _canPrompt) await AndroidKeepAlive.start();
+    } catch (error, stack) {
+      Logger('AppWiring')
+          .warning('Could not check notification access', error, stack);
+    } finally {
+      _checkingNotifications = false;
+    }
   }
 
   @override
@@ -107,6 +167,10 @@ class _AppWiringState extends ConsumerState<AppWiring>
     } else if (state == AppLifecycleState.resumed) {
       _background = false;
       AppLock.instance.resume();
+      if (AndroidKeepAlive.isSupported && !accountHub.hasEnabledAccounts) {
+        ref.invalidate(androidNotificationAccessProvider);
+      }
+      unawaited(_checkNotifications());
       _restorePresence();
     }
     if (state == AppLifecycleState.detached) {
@@ -154,6 +218,7 @@ class _AppWiringState extends ConsumerState<AppWiring>
 
   @override
   void dispose() {
+    AppLock.instance.removeListener(_checkNotifications);
     WidgetsBinding.instance.removeObserver(this);
     _messageExpiry.stop();
     _hubSub?.cancel();

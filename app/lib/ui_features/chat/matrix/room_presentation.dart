@@ -40,8 +40,9 @@ class MatrixRoomPresentation implements RoomPresentation {
       avatar: () => MatrixAvatar(
         session,
         user.avatarUrl,
+        address: sender,
+        title: name,
         radius: 18,
-        member: (address: sender, name: name),
       ),
     );
   }
@@ -103,8 +104,9 @@ class MatrixRoomPresentation implements RoomPresentation {
       avatar: MatrixAvatar(
         session,
         user.avatarUrl,
+        address: user.id,
+        title: name,
         radius: MemberGridCell.radius,
-        member: (address: user.id, name: name),
       ),
     );
   }

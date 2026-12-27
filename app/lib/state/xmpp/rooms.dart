@@ -7,6 +7,8 @@ import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
+import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/state/providers.dart';
 
 /// The room we are currently in, or null.
 ///
@@ -25,12 +27,12 @@ final roomStateProvider = FutureProvider.family<GroupChat?, String>((
 });
 
 /// Occupants of the room for [chatKey], updated as presence arrives.
-final roomOccupantsProvider = StreamProvider.family<List<Occupant>, String>((
-  ref,
-  chatKey,
-) {
-  final r = resolveChatKey(chatKey);
-  return r.session.xmpp
-      .roomOccupants(r.jid)
-      .map((chat) => chat?.occupants ?? const []);
-});
+final roomOccupantsProvider = StreamProvider.autoDispose
+    .family<List<Occupant>, String>((ref, chatKey) {
+      final chat = ChatRef.tryParse(chatKey)!;
+      final session = ref.watch(accountSessionProvider(chat.accountId));
+      if (session is! XmppSession) return Stream.value(const []);
+      return session.xmpp
+          .roomOccupants(chat.conversationId)
+          .map((chat) => chat?.occupants ?? const []);
+    });

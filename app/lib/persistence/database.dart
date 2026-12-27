@@ -1265,6 +1265,19 @@ class AppDatabase extends _$AppDatabase {
     return row?.value;
   }
 
+  /// A cached version also covers unchanged rosters from earlier releases.
+  /// Servers without versioning can return a complete but empty roster.
+  Stream<bool> watchRosterReady() {
+    const keys = ['roster_version', 'roster_fetched', 'roster_evicted'];
+    return (select(meta)..where((m) => m.key.isIn(keys)))
+        .watch()
+        .map(
+          (rows) =>
+              rows.isNotEmpty && !rows.any((r) => r.key == 'roster_evicted'),
+        )
+        .distinct();
+  }
+
   /// Applies one roster commit atomically (companions already mapped).
   Future<void> commitRosterRows({
     required String? version,
@@ -2277,22 +2290,55 @@ class AppDatabase extends _$AppDatabase {
       (select(chats)..where((c) => c.jid.equals(jid))).getSingleOrNull();
 
   /// Claim the leave once, even when a local action races its server echo.
-  Future<bool> clearRoomNick(String jid) async =>
+  Future<bool> clearRoomNick(String jid, {String? expectedNick}) async =>
       await (update(chats)..where(
             (c) =>
                 c.jid.equals(jid) &
                 c.isGroup.equals(true) &
-                c.mucNick.equals('').not(),
+                (expectedNick == null
+                    ? c.mucNick.equals('').not()
+                    : c.mucNick.equals(expectedNick)),
           ))
           .write(const ChatsCompanion(mucNick: Value(''))) >
       0;
 
-  Stream<String> watchRoomNick(String jid) =>
+  /// A delayed disco response cannot recreate a deleted chat or update a
+  /// room we have already left.
+  Future<void> updateRoomEncryption(String jid, String nick, bool enabled) =>
+      (update(chats)..where(
+            (c) =>
+                c.jid.equals(jid) &
+                c.isGroup.equals(true) &
+                c.mucNick.equals(nick) &
+                c.mucPrivateNonAnonymous.equals(enabled).not(),
+          ))
+          .write(ChatsCompanion(mucPrivateNonAnonymous: Value(enabled)));
+
+  /// Only replace a placeholder, even if a bookmark was renamed during disco.
+  Future<bool> fillRoomTitle(String jid, String nick, String name) async =>
+      await (update(chats)..where(
+            (c) =>
+                c.jid.equals(jid) &
+                c.isGroup.equals(true) &
+                c.mucNick.equals(nick) &
+                c.title.isIn(['', jid, jid.split('@').first]) &
+                c.title.equals(name).not(),
+          ))
+          .write(ChatsCompanion(title: Value(name))) >
+      0;
+
+  /// A bookmark can supply the nick before discovery supplies the policy.
+  Stream<({String nick, bool encryptable})> watchRoomAccess(String jid) =>
       (selectOnly(chats)
-            ..addColumns([chats.mucNick])
+            ..addColumns([chats.mucNick, chats.mucPrivateNonAnonymous])
             ..where(chats.jid.equals(jid)))
           .watchSingleOrNull()
-          .map((row) => row?.read(chats.mucNick) ?? '')
+          .map(
+            (row) => (
+              nick: row?.read(chats.mucNick) ?? '',
+              encryptable: row?.read(chats.mucPrivateNonAnonymous) ?? false,
+            ),
+          )
           .distinct();
 
   /// Rooms with a nick to rejoin after login (Conversations connectMultiMode).

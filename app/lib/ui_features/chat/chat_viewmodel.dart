@@ -77,6 +77,9 @@ class ChatViewModel extends Notifier<ChatUiState> {
   /// Conversations TYPING_TIMEOUT — seconds of idle before `paused`.
   static const int _typingTimeoutSecs = 8;
 
+  late final _owner = sessionForChat(chatKey);
+  bool get _sessionActive =>
+      identical(accountHub.session(_owner.account.id), _owner);
   late final _local = localChat(chatKey);
   String get conversationId => _local.id;
   AppDatabase get _db => _local.db;
@@ -92,7 +95,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
 
   @override
   ChatUiState build() {
-    final session = sessionForChat(chatKey);
+    final session = _owner;
     var initial = const ChatUiState();
 
     if (session is MatrixSession) {
@@ -115,8 +118,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
       )..bind();
     }
     ref.onDispose(() {
-      _typingTimeout?.cancel();
-      _typingRefresh?.cancel();
+      _cancelTyping();
       xmpp?.dispose();
       _failureCtl.close();
     });
@@ -178,11 +180,17 @@ class ChatViewModel extends Notifier<ChatUiState> {
       messagingFor(chatKey, options: xmpp?.options(confirm));
   Future<void> markRead(ChatMessage through) => _messaging().markRead(through);
 
-  Future<void> publishComposerChatState({required bool composerEmpty}) async {
-    if (!_typingNotified) return;
+  void _cancelTyping() {
     _typingTimeout?.cancel();
     _typingRefresh?.cancel();
     _typingNotified = false;
+  }
+
+  Future<void> publishComposerChatState({required bool composerEmpty}) async {
+    if (!_typingNotified) return;
+    _cancelTyping();
+    // The account can close before the next frame disposes the composer.
+    if (!_sessionActive) return;
     await _messaging().type(
       composerEmpty ? TypingState.inactive : TypingState.paused,
     );
@@ -190,6 +198,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
 
   /// Saves the draft and updates typing notifications as the composer changes.
   void onInputChanged(String value) {
+    if (!_sessionActive) return;
     unawaited(_db.setDraft(conversationId, value));
     if (value.trim().isEmpty) {
       unawaited(publishComposerChatState(composerEmpty: true));
@@ -206,6 +215,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
     // Matrix typing expires on the server even during continuous input.
     if (messaging.typingRefresh case final interval?) {
       _typingRefresh = Timer.periodic(interval, (_) {
+        if (!_sessionActive) return _cancelTyping();
         unawaited(messaging.type(TypingState.composing));
       });
     }

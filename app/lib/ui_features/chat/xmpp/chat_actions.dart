@@ -31,7 +31,6 @@ import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
-import 'package:resonchat/state/xmpp/rooms.dart';
 import 'package:resonchat/ui_features/chat/chat_nicks.dart';
 import 'package:resonchat/ui_features/chat/chat_ui_state.dart';
 import 'package:resonchat/ui_features/chat/xmpp/room_presentation.dart';
@@ -168,7 +167,7 @@ class XmppChatActions {
   AppDatabase get _db => session.db;
   StreamSubscription<DeliveryFailure>? _failureSub;
   StreamSubscription<GroupChat?>? _roomSub;
-  StreamSubscription<String>? _nickSub;
+  StreamSubscription<({String nick, bool encryptable})>? _accessSub;
   StreamSubscription<TrackAdvice>? _adviceSub;
 
   void bind() {
@@ -188,7 +187,7 @@ class XmppChatActions {
     _failureSub?.cancel();
     _adviceSub?.cancel();
     _roomSub?.cancel();
-    _nickSub?.cancel();
+    _accessSub?.cancel();
   }
   // --- Room (MODE_MULTI) ----------------------------------------------------
 
@@ -202,25 +201,39 @@ class XmppChatActions {
       row = await session.db.getChat(peerJid);
     }
     if (_disposed || row == null || !row.isGroup) return;
-    final encryptable = row.mucPrivateNonAnonymous;
     _roomSub = _xmpp.roomOccupants(peerJid).listen((chat) {
       if (_disposed || chat == null || state.mucNick.isEmpty) return;
       state = state.copyWith(room: XmppRoomPresentation(chatKey, chat));
       unawaited(refreshCanModerate());
     });
-    _nickSub = _db.watchRoomNick(peerJid).listen((nick) {
+    _accessSub = _db.watchRoomAccess(peerJid).listen((access) {
       if (_disposed) return;
+      final (:nick, :encryptable) = access;
+      final opening = !state.isGroup;
+      if (!opening) {
+        ref.invalidate(chatProvider(chatKey));
+        // A policy-only update must not replace the live roster with the
+        // offline snapshot or start another round of discovery.
+        if (nick == state.mucNick) {
+          state = state.copyWith(mucEncryptable: encryptable);
+          return;
+        }
+      }
       final local = nick.isEmpty
           ? null
           : _xmpp.localRoomChat(peerJid, nick: nick);
       state = state.copyWith(
         isGroup: true,
         mucNick: nick,
-        mucEncryptable: state.isGroup ? state.mucEncryptable : encryptable,
+        mucEncryptable: encryptable,
         canModerate: false,
         room: local == null ? null : XmppRoomPresentation(chatKey, local),
       );
-      if (nick.isNotEmpty) unawaited(refreshRoomEncryptable());
+      if (nick.isNotEmpty) {
+        // A nick change follows a join, which already discovers the policy
+        // for public rooms as well as private ones.
+        unawaited(_refreshRoom(nick, discover: opening));
+      }
     });
   }
 
@@ -245,48 +258,18 @@ class XmppChatActions {
     state = state.copyWith(canModerate: can);
   }
 
-  /// Re-query disco so OMEMO availability matches Conversations after join.
-  Future<void> refreshRoomEncryptable() async {
-    if (!state.isGroup) return;
-    final jid = peerJid;
-    final info = await session.rooms.refreshMembership(jid);
-    if (_disposed || state.needsRoomJoin || info == null) return;
-    final encryptable = info.encryptable;
-    final titleUpdate = await _roomTitleFromDisco(jid, info.name);
-    await _db.upsertChat(
-      jid,
-      title: titleUpdate,
-      isGroup: true,
-      mucPrivateNonAnonymous: encryptable,
+  /// Access and roster changes arrive via their respective subscriptions.
+  Future<void> _refreshRoom(String nick, {required bool discover}) async {
+    final titleChanged = await session.rooms.refreshMembership(
+      peerJid,
+      nick,
+      discover: discover,
     );
-    if (_disposed) return;
-    if (titleUpdate != null) {
+    if (_disposed || state.mucNick != nick) return;
+    if (titleChanged) {
       ref.invalidate(chatProvider(chatKey));
       ref.read(chatRowRevisionProvider.notifier).state++;
     }
-    if (encryptable != state.mucEncryptable) {
-      state = state.copyWith(mucEncryptable: encryptable);
-    }
-    // Affiliation fetch may have added offline members — reload the list.
-    ref.invalidate(roomStateProvider(chatKey));
-    final chat = await ref.read(roomStateProvider(chatKey).future);
-    if (_disposed || state.needsRoomJoin || chat == null) return;
-    state = state.copyWith(room: XmppRoomPresentation(chatKey, chat));
-
-    await refreshCanModerate();
-  }
-
-  /// Disco / bookmark name when the stored title is still a JID placeholder.
-  Future<String?> _roomTitleFromDisco(String jid, String name) async {
-    if (name.isEmpty) return null;
-    final row = await _db.getChat(jid);
-    final current = row?.title.trim() ?? '';
-    final at = jid.indexOf('@');
-    final local = at > 0 ? jid.substring(0, at) : jid;
-    final placeholder = current.isEmpty || current == jid || current == local;
-    if (!placeholder) return null;
-    if (current == name) return null;
-    return name;
   }
 
   SendOptions options(ChatTrackConfirm? confirm) => XmppSendOptions(
@@ -316,16 +299,11 @@ class XmppChatActions {
     final advice = state.advice;
     if (advice == null) return;
     state = state.copyWith(advice: null);
-    unawaited(_setChatTrack(advice.suggestion));
-  }
-
-  /// Pins this chat to [track], or clears the override when null.
-  /// (`setChatTrack` in providers.dart needs a `WidgetRef`.)
-  Future<void> _setChatTrack(Track? track) async {
-    await session.db.setTrackOverride(peerJid, track);
-    if (_disposed) return;
-    ref.invalidate(chatTrackOverrideProvider(chatKey));
-    ref.invalidate(chatTrackProvider(chatKey));
+    unawaited(
+      ref
+          .read(chatTrackOverrideProvider(chatKey).notifier)
+          .save(advice.suggestion),
+    );
   }
 
   StanzaForwardItem _stanzaForwardItemFor(ChatMessage message, String body) {

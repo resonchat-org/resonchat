@@ -130,6 +130,48 @@ void main() {
     variant: TargetPlatformVariant.desktop(),
   );
 
+  testWidgets('a profile enters with its header and only later rows rise', (
+    tester,
+  ) async {
+    final added = ValueNotifier(false);
+    addTearDown(added.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeTokens.light(),
+        home: const Scaffold(body: Text('chat')),
+      ),
+    );
+    Navigator.of(tester.element(find.text('chat'))).push(
+      AppPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Profile')),
+          body: ValueListenableBuilder(
+            valueListenable: added,
+            builder: (_, show, _) => Column(
+              children: [
+                const MotionEntrance(child: Text('Details')),
+                if (show) const MotionEntrance(child: Text('New item')),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final localMotion = find.descendant(
+      of: find.byType(MotionEntrance),
+      matching: find.byType(SharedAxisTransition),
+    );
+    expect(localMotion, findsNothing);
+    added.value = true;
+    await tester.pump();
+    expect(
+      tester.widget<SharedAxisTransition>(localMotion).transitionType,
+      SharedAxisTransitionType.vertical,
+    );
+    await tester.pumpAndSettle();
+  }, variant: TargetPlatformVariant.mobile());
+
   testWidgets('mobile page routes slide on the shared horizontal axis', (
     tester,
   ) async {

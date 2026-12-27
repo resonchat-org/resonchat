@@ -35,17 +35,22 @@ class ContactAvatar extends ConsumerWidget {
     this.chatKey,
     this.accountId,
     required this.title,
+    this.roomFallback,
     this.radius = AppDimens.avatarChats / 2,
     this.hero = false,
     this.showPresence = false,
     this.presence,
-  }) : assert((chatKey == null) != (accountId == null));
+  }) : assert((chatKey == null) != (accountId == null)),
+       assert(roomFallback == null || (chatKey != null && !showPresence));
 
   final String jid;
   final String? chatKey, accountId;
 
   /// The display name. Falls back to the JID when empty.
   final String title;
+
+  /// Only groups replace the personal initial with a member mosaic.
+  final Widget? roomFallback;
 
   final double radius;
 
@@ -64,22 +69,28 @@ class ContactAvatar extends ConsumerWidget {
     final chat = ChatRef.tryParse(chatKey);
     final owner = accountId ?? chat!.accountId;
     final session = ref.watch(accountSessionProvider(owner));
-    final bytes = switch (session) {
-      MatrixSession() when chat != null =>
-        ref.watch(matrixRoomAvatarProvider(chat)).value,
-      MatrixSession() =>
-        ref
-            .watch(matrixUserAvatarProvider((accountId: owner, userId: jid)))
-            .value,
-      XmppSession() =>
-        ref.watch(xmppAvatarProvider((accountId: owner, jid: jid))).value,
+    final photo = switch (session) {
+      MatrixSession() when chat != null => ref.watch(
+        matrixRoomAvatarProvider(chat),
+      ),
+      MatrixSession() => ref.watch(
+        matrixUserAvatarProvider((accountId: owner, userId: jid)),
+      ),
+      XmppSession() => ref.watch(
+        xmppAvatarProvider((accountId: owner, jid: jid)),
+      ),
       _ => null,
     };
-    final fallback = InitialAvatar(title: title, address: jid, radius: radius);
+    // Wait for the cached room photo before subscribing to member avatars.
+    final resolved = photo?.hasValue == true || photo?.hasError == true;
     final circle = AvatarCircle(
-      bytes: bytes,
+      bytes: photo?.value,
       radius: radius,
-      fallback: fallback,
+      fallback: roomFallback == null
+          ? InitialAvatar(title: title, address: jid, radius: radius)
+          : resolved
+          ? roomFallback!
+          : const GroupAvatarPlaceholder(),
     );
     final withDot = showPresence
         ? avatarWithPresence(circle, radius, presence)
@@ -94,15 +105,40 @@ class InitialAvatar extends StatelessWidget {
     super.key,
     required this.title,
     required this.address,
-    required this.radius,
+    required double this.radius,
   });
+
+  /// The mosaic clips the whole group; each initial fills its rectangular tile.
+  const InitialAvatar.tile({
+    super.key,
+    required this.title,
+    required this.address,
+  }) : radius = null;
+
   final String title, address;
-  final double radius;
+  final double? radius;
 
   @override
   Widget build(BuildContext context) {
     final colour = tintFor(address, context.appColors.accent);
     final initial = avatarInitial(title, address);
+    final radius = this.radius;
+    if (radius == null) {
+      return ColoredBox(
+        color: avatarFill(colour),
+        child: FractionallySizedBox(
+          widthFactor: .7,
+          heightFactor: .65,
+          child: FittedBox(
+            child: Text(
+              initial,
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(color: colour),
+            ),
+          ),
+        ),
+      );
+    }
     return CircleAvatar(
       radius: radius,
       backgroundColor: avatarFill(colour),

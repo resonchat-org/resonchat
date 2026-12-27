@@ -11,6 +11,44 @@ import 'package:resonchat/persistence/prefs_database.dart';
 class PrivacyControls extends StatefulWidget {
   const PrivacyControls({super.key, required this.hasXmpp});
   final bool hasXmpp;
+
+  static Iterable<StatusSharing> _visible(bool hasXmpp) =>
+      StatusSharing.values.where((key) => !key.xmppOnly || hasXmpp);
+
+  static Iterable<String> titles(AppLocalizations l, {required bool hasXmpp}) =>
+      _visible(hasXmpp).map((key) => _presentation(l, key).$2);
+
+  static (IconData, String, String) _presentation(
+    AppLocalizations l,
+    StatusSharing key,
+  ) => switch (key) {
+    StatusSharing.timeZone => (
+      Icons.public,
+      l.shareTimeZone,
+      l.shareTimeZoneHint,
+    ),
+    StatusSharing.presence => (
+      Icons.circle_outlined,
+      l.sharePresence,
+      l.sharePresenceHint,
+    ),
+    StatusSharing.readReceipts => (
+      Icons.done_all,
+      l.readReceipts,
+      l.readReceiptsSummary,
+    ),
+    StatusSharing.deliveryReceipts => (
+      Icons.done,
+      l.deliveryReceipts,
+      l.deliveryReceiptsSummary,
+    ),
+    StatusSharing.typing => (
+      Icons.edit_outlined,
+      l.typingNotifications,
+      l.typingNotificationsSummary,
+    ),
+  };
+
   @override
   State<PrivacyControls> createState() => _PrivacyControlsState();
 }
@@ -50,34 +88,10 @@ class _PrivacyControlsState extends State<PrivacyControls> {
   }
 
   Widget _sharingTile(StatusSharing key) {
-    final l = context.l10n;
-    final (icon, title, hint) = switch (key) {
-      StatusSharing.timeZone => (
-        Icons.public,
-        l.shareTimeZone,
-        l.shareTimeZoneHint,
-      ),
-      StatusSharing.presence => (
-        Icons.circle_outlined,
-        l.sharePresence,
-        l.sharePresenceHint,
-      ),
-      StatusSharing.readReceipts => (
-        Icons.done_all,
-        l.readReceipts,
-        l.readReceiptsSummary,
-      ),
-      StatusSharing.deliveryReceipts => (
-        Icons.done,
-        l.deliveryReceipts,
-        l.deliveryReceiptsSummary,
-      ),
-      StatusSharing.typing => (
-        Icons.edit_outlined,
-        l.typingNotifications,
-        l.typingNotificationsSummary,
-      ),
-    };
+    final (icon, title, hint) = PrivacyControls._presentation(
+      context.l10n,
+      key,
+    );
     return SwitchListTile(
       secondary: Icon(icon),
       title: Text(title),
@@ -94,8 +108,8 @@ class _PrivacyControlsState extends State<PrivacyControls> {
     }
     return Column(
       children: [
-        for (final key in StatusSharing.values)
-          if (!key.xmppOnly || widget.hasXmpp) _sharingTile(key),
+        for (final key in PrivacyControls._visible(widget.hasXmpp))
+          _sharingTile(key),
       ],
     );
   }

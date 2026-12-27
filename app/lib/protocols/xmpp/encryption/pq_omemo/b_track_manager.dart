@@ -34,7 +34,7 @@ enum PqBlockReason {
   /// first (monocles TrustKeysActivity).
   undecidedDevice,
 
-  /// No trusted and active recipient device has a session.
+  /// A recipient has no trusted and active device with a session.
   noTrustedDevice,
 }
 
@@ -231,25 +231,27 @@ class BTrackManager {
 
   // --------------------------------------------------------------- sessions
 
-  /// `registerDevices` for [owner]'s announced [ids], then
-  /// `createSessionsIfNeeded` for those without a usable session.
-  Future<void> _syncDevices(String owner, Set<int> ids) async {
+  /// Share one bundle budget across the entire message, including our other
+  /// devices. A room with one device per member can still fetch in parallel.
+  Future<void> _syncDevices(Map<String, Set<int>> announced) async {
     final manager = _manager!;
-    final update = await manager.registerDevices(owner, ids);
-    if (update.ownDeviceMissing) {
-      unawaited(
-        tracks().publishOwnPqDeviceIdIfNeeded(
-          JID.fromString(manager.jid),
-          manager.deviceId,
-        ),
-      );
+    final pending = <(String, int)>[];
+    for (final MapEntry(key: owner, value: ids) in announced.entries) {
+      final update = await manager.registerDevices(owner, ids);
+      if (update.ownDeviceMissing) {
+        unawaited(
+          tracks().publishOwnPqDeviceIdIfNeeded(
+            JID.fromString(manager.jid),
+            manager.deviceId,
+          ),
+        );
+      }
+      for (final rid in update.devicesNeedingSession) {
+        if (!_fetchFailed.contains((owner, rid))) pending.add((owner, rid));
+      }
     }
-    final pending = [
-      for (final rid in update.devicesNeedingSession)
-        if (!_fetchFailed.contains((owner, rid))) rid,
-    ];
-    await forEachBounded(pending, kBundleFetchConcurrency, (rid) async {
-      await _buildSessionFromPep(owner, rid);
+    await forEachBounded(pending, kBundleFetchConcurrency, (device) async {
+      await _buildSessionFromPep(device.$1, device.$2);
     });
   }
 
@@ -328,11 +330,11 @@ class BTrackManager {
       return const PqSendResult.blocked(PqBlockReason.notReady);
     }
     final own = manager.jid;
-    final peers = <String>[];
+    final peers = <String>{};
     try {
       for (final raw in recipients) {
         final bare = omemo2BareJid(JID.fromString(raw).toBare().toString());
-        if (bare != own && !peers.contains(bare)) peers.add(bare);
+        if (bare != own) peers.add(bare);
       }
     } catch (_) {
       return const PqSendResult.blocked(PqBlockReason.invalidTarget);
@@ -368,14 +370,16 @@ class BTrackManager {
         );
       }
       announced[jid] = snapshot.devices;
-      await _syncDevices(jid, snapshot.devices);
     }
+    await _syncDevices(announced);
 
     for (final entry in announced.entries) {
+      var hasTrustedDevice = false;
       for (final rid in entry.value) {
         if (entry.key == own && rid == manager.deviceId) continue;
         if (!await manager.hasSession(entry.key, rid)) continue;
         final status = await manager.sessionTrust(entry.key, rid);
+        if (status.isTrustedAndActive) hasTrustedDevice = true;
         if (status.active && status.trust == Omemo2Trust.undecided) {
           return PqSendResult.blocked(
             PqBlockReason.undecidedDevice,
@@ -383,6 +387,14 @@ class BTrackManager {
             blockedDeviceId: rid,
           );
         }
+      }
+      // A successfully prepared member must not mask another member whose
+      // entire device list was unusable. Our other devices remain optional.
+      if (!hasTrustedDevice && entry.key != own && !acceptEmpty) {
+        return PqSendResult.blocked(
+          PqBlockReason.noTrustedDevice,
+          blockedJid: entry.key,
+        );
       }
     }
 

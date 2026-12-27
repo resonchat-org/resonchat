@@ -33,7 +33,7 @@ Omemo2Trust omemo2TrustOf(FingerprintTrust trust) => switch (trust) {
   FingerprintTrust.verified => Omemo2Trust.verified,
 };
 
-class AppOmemo2Store implements Omemo2Store {
+class AppOmemo2Store implements Omemo2Store, Omemo2BatchSessionStore {
   AppOmemo2Store({
     required this.sealed,
     required this.pins,
@@ -56,17 +56,19 @@ class AppOmemo2Store implements Omemo2Store {
     return _state;
   }
 
-  Future<void> _flush() => _writeLock.synchronized(() async {
-    final state = _state;
-    if (state != null) await sealed.save(state);
-  });
+  /// Publish the new snapshot only after the durable write has succeeded.
+  /// All callers read, modify and commit under the same lock.
+  Future<void> _commit(Omemo2SealedState updated) async {
+    await sealed.save(updated);
+    _state = updated;
+  }
 
   /// Drops the device and its sessions (regenerate).
-  Future<void> clear() async {
-    await _writeLock.synchronized(sealed.clear);
+  Future<void> clear() => _writeLock.synchronized(() async {
+    await sealed.clear();
     _state = null;
     _loaded = true;
-  }
+  });
 
   // ------------------------------------------------------------- device
 
@@ -75,13 +77,11 @@ class AppOmemo2Store implements Omemo2Store {
       (await _current())?.device;
 
   @override
-  Future<void> storeDeviceState(Omemo2DeviceState state) async {
-    final current = await _current();
-    if (current == null || !identical(current.device, state)) {
-      _state = Omemo2SealedState(state, current?.sessions);
-    }
-    await _flush();
-  }
+  Future<void> storeDeviceState(Omemo2DeviceState state) =>
+      _writeLock.synchronized(() async {
+        final current = await _current();
+        await _commit(Omemo2SealedState(state, current?.sessions));
+      });
 
   // ----------------------------------------------------------- sessions
 
@@ -95,6 +95,15 @@ class AppOmemo2Store implements Omemo2Store {
     int deviceId,
     Uint8List record, {
     Omemo2DeviceState? deviceState,
+  }) => _saveSessions({(jid, deviceId): record}, deviceState: deviceState);
+
+  @override
+  Future<void> storeSessions(Map<(String, int), Uint8List> records) =>
+      _saveSessions(records);
+
+  Future<void> _saveSessions(
+    Map<(String, int), Uint8List> records, {
+    Omemo2DeviceState? deviceState,
   }) => _writeLock.synchronized(() async {
     final current = await _current();
     if (current == null) {
@@ -102,17 +111,20 @@ class AppOmemo2Store implements Omemo2Store {
     }
     final updated = Omemo2SealedState(deviceState ?? current.device, {
       ...current.sessions,
-      (jid, deviceId): record,
+      ...records,
     });
-    await sealed.save(updated);
-    _state = updated;
+    await _commit(updated);
   });
 
   @override
-  Future<void> deleteSession(String jid, int deviceId) async {
-    final current = await _current();
-    if (current?.sessions.remove((jid, deviceId)) != null) await _flush();
-  }
+  Future<void> deleteSession(String jid, int deviceId) =>
+      _writeLock.synchronized(() async {
+        final current = await _current();
+        final key = (jid, deviceId);
+        if (current == null || !current.sessions.containsKey(key)) return;
+        final sessions = Map.of(current.sessions)..remove(key);
+        await _commit(Omemo2SealedState(current.device, sessions));
+      });
 
   @override
   Future<List<int>> sessionDeviceIds(String jid) async => [

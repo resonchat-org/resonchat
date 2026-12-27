@@ -91,10 +91,13 @@ class PrefsDatabase extends _$PrefsDatabase {
 
   static const _globalTrackKey = 'global_track';
 
+  /// Distinguish an explicit OMEMO choice from the initial fallback.
+  Future<Track?> storedGlobalTrack() async =>
+      Track.fromStored(await getString(_globalTrackKey) ?? '');
+
   /// Missing or corrupt settings must never opt the user into plaintext.
   Future<Track> globalTrack() async =>
-      Track.fromStored(await getString(_globalTrackKey) ?? '') ??
-      Track.standard;
+      await storedGlobalTrack() ?? Track.standard;
 
   Future<void> setGlobalTrack(Track track) =>
       setString(_globalTrackKey, track.stored);
@@ -115,6 +118,12 @@ class PrefsDatabase extends _$PrefsDatabase {
       port: port != null && port >= 1 && port <= 65535 ? port : 7890,
     );
   }
+
+  Future<bool> androidNotificationPromptShown() async =>
+      (await getString('android_notification_prompt_shown')) == '1';
+
+  Future<void> markAndroidNotificationPromptShown() =>
+      setString('android_notification_prompt_shown', '1');
 
   Future<bool> notificationPreviewEnabled() async =>
       (await getString('pref_notification_preview')) != '0';

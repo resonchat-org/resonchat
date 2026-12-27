@@ -28,7 +28,7 @@ import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/context_menu.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
-import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
+import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/chats/message_preview.dart';
 import 'package:resonchat/ui_features/chats/notify_mode.dart';
@@ -201,12 +201,10 @@ class ChatRow extends ConsumerWidget {
             )
           : null,
       leading: _AccountAvatar(
-        chat: chat,
-        chatKey: chatKey,
+        entry: entry,
         title: title,
         accent: accent,
         ring: multi && showAccountChrome,
-        showPresence: !chat.isGroup,
       ),
       title: title,
       titleWeight: hasUnread && !silenced ? FontWeight.w700 : FontWeight.w500,
@@ -432,35 +430,29 @@ class _ChatRowAction {
 /// Avatar with optional account-colored ring (not the contact name).
 class _AccountAvatar extends ConsumerWidget {
   const _AccountAvatar({
-    required this.chat,
-    required this.chatKey,
+    required this.entry,
     required this.title,
     required this.accent,
     required this.ring,
-    required this.showPresence,
   });
 
-  final Conversation chat;
-  final String chatKey;
+  final AccountChat entry;
   final String title;
   final Color accent;
   final bool ring;
-  final bool showPresence;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Groups use the same widget: XEP-0084 when present, else vCard PHOTO
-    // (Conversations room avatars), else coloured initial. Presence dots are
-    // 1:1 only (Telegram DialogCell; MUC uses occupant lists instead).
-    final presence = !showPresence
+    final group = entry.chat.isGroup;
+    final presence = group
         ? null
-        : ref.watch(contactPresenceProvider(chatKey)).value?.show;
-    final child = ContactAvatar(
-      jid: chat.id,
-      chatKey: chatKey,
+        : ref.watch(contactPresenceProvider(entry.ref.key)).value?.show;
+    final child = ChatAvatar(
+      entry.ref,
+      isGroup: group,
       title: title,
       hero: true,
-      showPresence: showPresence,
+      showPresence: !group,
       presence: presence,
     );
     return accountAvatarRing(show: ring, accent: accent, child: child);

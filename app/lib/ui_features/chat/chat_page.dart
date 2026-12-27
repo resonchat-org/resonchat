@@ -33,7 +33,6 @@ import 'package:resonchat/platform/voice_recorder.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/state/xmpp/contacts.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
 import 'package:resonchat/translate/translatable_text.dart';
 import 'package:resonchat/translate/translation_engine.dart';
@@ -48,7 +47,7 @@ import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_core/windows/context_menu.dart';
-import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
+import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/chat/appearance.dart';
 import 'package:resonchat/ui_features/chat/attachment_preview.dart';
@@ -93,7 +92,6 @@ import 'package:resonchat/ui_features/chats/chats_viewmodel.dart';
 import 'package:resonchat/ui_features/chats/search.dart';
 import 'package:resonchat/ui_features/chats/unread.dart';
 import 'package:resonchat/ui_features/contacts/last_seen.dart';
-import 'package:resonchat/ui_features/contacts/xmpp/subscription.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/profile/chat_preferences.dart';
 import 'package:resonchat/ui_features/room/join_room_sheet.dart';
@@ -601,39 +599,14 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (mounted && _notice != null) setState(() => _notice = null);
   }
 
-  /// Turns the server's error into something actionable.
-  ///
-  /// `auth/forbidden` in practice means the server refuses stanzas outside a
-  /// mutual subscription, which is the single most common reason a fresh
-  /// contact sees every message silently vanish.
-  ///
-  /// That guess needs the error to actually be an authorization refusal.
-  /// `service-unavailable: User session not found` is the peer's server saying
-  /// it has no session to hand the stanza to — the contact is offline and the
-  /// server keeps no offline copy. Blaming a missing subscription for that
-  /// sends the user to solve a problem they do not have.
   void _showRefusalHelp(String reason) {
-    final mutual = _vm.xmpp == null
-        ? null
-        : ref.read(contactStateProvider(widget.chatJid)).value;
     final l10n = context.l10n;
-    final notMutual =
-        _vm.xmpp != null &&
-        !(mutual?.isMutual ?? false) &&
-        _isPolicyRefusal(reason);
-    final body = [
-      l10n.messageNotDeliveredBody(reason),
-      if (notMutual)
-        l10n.subscriptionDeliveryHint(
-          mutual?.summary(l10n) ?? l10n.subscriptionUnknown,
-        ),
-    ].join('\n\n');
     showAdaptiveForm<void>(
       size: FormSize.confirmation,
       context: context,
       builder: (context) => AdaptiveDialog(
         title: Text(l10n.messageNotDeliveredTitle),
-        content: Text(body),
+        content: Text(l10n.messageNotDeliveredBody(reason)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
@@ -642,17 +615,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
         ],
       ),
     );
-  }
-
-  /// True when the server refused the stanza on policy grounds.
-  ///
-  /// `DeliveryFailure.reason` is the rendered `type/condition: text` string;
-  /// an authorization condition is the only one that says anything about the
-  /// roster relationship.
-  static bool _isPolicyRefusal(String reason) {
-    final normalized = reason.toLowerCase();
-    return normalized.contains('forbidden') ||
-        normalized.contains('not-authorized');
   }
 
   @override
@@ -716,9 +678,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   }
 
   void _stopTyping() {
-    if (accountHub.session(_chatRef.accountId) != null) {
-      unawaited(_vm.publishComposerChatState(composerEmpty: true));
-    }
+    unawaited(_vm.publishComposerChatState(composerEmpty: true));
   }
 
   @override
@@ -2844,7 +2804,14 @@ class _ChatPageState extends ConsumerState<ChatPage>
               if (_vm.xmpp == null) {
                 unawaited(_openChatProfile());
               } else {
-                unawaited(showTrackPicker(context, ref, widget.chatJid));
+                unawaited(
+                  showTrackPicker(
+                    context,
+                    ref,
+                    widget.chatJid,
+                    isGroup: ui.isGroup,
+                  ),
+                );
               }
             },
           ),
@@ -2886,9 +2853,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
                 padding: const EdgeInsetsDirectional.fromSTEB(8, 0, 12, 0),
                 child: Row(
                   children: [
-                    ContactAvatar(
-                      jid: _peerJid,
-                      chatKey: widget.chatJid,
+                    ChatAvatar(
+                      _chatRef,
+                      isGroup: ui.isGroup,
                       title: title,
                       radius: 20,
                       hero: true,
@@ -3006,9 +2973,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
                 onTap: () => unawaited(_openChatProfile()),
                 child: Row(
                   children: [
-                    ContactAvatar(
-                      jid: _peerJid,
-                      chatKey: widget.chatJid,
+                    ChatAvatar(
+                      _chatRef,
+                      isGroup: ui.isGroup,
                       title: title,
                       radius: desktop ? 16 : AppDimens.avatarChat / 2,
                       hero: !desktop,
@@ -3074,7 +3041,12 @@ class _ChatPageState extends ConsumerState<ChatPage>
                     locked: track?.enabled ?? false,
                     onTap: _vm.xmpp == null
                         ? null
-                        : () => showTrackPicker(context, ref, widget.chatJid),
+                        : () => showTrackPicker(
+                            context,
+                            ref,
+                            widget.chatJid,
+                            isGroup: ui.isGroup,
+                          ),
                   ),
                 if (desktop)
                   IconButton(
@@ -3278,6 +3250,18 @@ class _ChatPageState extends ConsumerState<ChatPage>
       ],
     );
 
+    Widget animateComposerSize({required Widget child}) {
+      final duration = motionDuration(context, kMotionBase);
+      // A zero-duration AnimatedSize can request layout during its own layout.
+      if (duration == Duration.zero) return child;
+      return AnimatedSize(
+        duration: duration,
+        curve: kMotionBaseCurve,
+        alignment: Alignment.bottomCenter,
+        child: child,
+      );
+    }
+
     Widget bottomChrome() => Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -3376,10 +3360,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
         // Selection actions live in the AppBar (Telegram action mode).
         // The composer stays hidden so keystrokes cannot go to a draft
         // while the user is picking messages.
-        AnimatedSize(
-          duration: motionDuration(context, kMotionBase),
-          curve: kMotionBaseCurve,
-          alignment: Alignment.bottomCenter,
+        animateComposerSize(
           child: _selectionMode
               ? const SizedBox.shrink(key: ValueKey('selection-composer'))
               : ui.needsRoomJoin

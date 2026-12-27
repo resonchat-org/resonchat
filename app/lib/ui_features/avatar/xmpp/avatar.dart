@@ -6,6 +6,7 @@ import 'package:moxxmpp/moxxmpp.dart' show PresenceShow;
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
+import 'package:resonchat/ui_features/avatar/xmpp/avatar_provider.dart';
 
 /// Prefer the member's own avatar when visible. In anonymous rooms only the
 /// full occupant address can identify the member's vCard.
@@ -29,11 +30,10 @@ class XmppOccupantAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final real = realJid?.trim() ?? '';
-    final room = ChatRef.tryParse(chatKey)!.conversationId;
+    final chat = ChatRef.tryParse(chatKey)!;
     return ContactAvatar(
-      chatKey: chatKey,
-      jid: real.isEmpty ? '$room/$nick' : real,
+      accountId: chat.accountId,
+      jid: occupantAvatarJid(chat.conversationId, nick, realJid),
       title: nick,
       radius: radius,
       showPresence: showPresence,

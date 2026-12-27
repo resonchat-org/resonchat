@@ -15,15 +15,18 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/migration/backup_restore.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/login/account_form.dart';
 import 'package:resonchat/ui_features/login/auth_layout.dart';
 import 'package:resonchat/ui_features/login/backup_restore.dart';
 import 'package:resonchat/ui_features/login/login_viewmodel.dart';
 import 'package:resonchat/ui_features/login/register_page.dart';
+import 'package:resonchat/ui_features/settings/settings_viewmodel.dart';
 
 /// Parsed `--dart-define` credentials, or null when unset.
 ({String jid, String password})? smokeCredentials() {
@@ -187,8 +190,32 @@ class _LoginPageState extends ConsumerState<LoginPage>
       }
       if (!mounted) return;
     }
+    if (result.chooseXmppEncryption) {
+      await _chooseDefaultEncryption();
+      if (!mounted) return;
+    }
     setState(() => _connecting = false);
     _finish();
+  }
+
+  Future<void> _chooseDefaultEncryption() async {
+    final choice = await showAdaptiveForm<Track>(
+      context: context,
+      size: FormSize.large,
+      barrierDismissible: false,
+      builder: (_) => const _DefaultEncryptionDialog(),
+    );
+    if (choice == null || !mounted) return;
+    try {
+      await ref
+          .read(settingsViewModelProvider.notifier)
+          .setGlobalEncryption(choice);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.defaultEncryptionSaveFailed)),
+      );
+    }
   }
 
   void _finish() {
@@ -343,6 +370,60 @@ class _LoginPageState extends ConsumerState<LoginPage>
           ),
         ],
       ),
+    );
+  }
+}
+
+class _DefaultEncryptionDialog extends StatelessWidget {
+  const _DefaultEncryptionDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    return AdaptiveDialog(
+      title: Text(l10n.chooseDefaultEncryption),
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(l10n.xmppEncryptionRisk),
+          const SizedBox(height: 16),
+          Text(l10n.xmppPqRecommendation, style: theme.textTheme.titleSmall),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Icon(
+                Icons.warning_amber_rounded,
+                color: theme.colorScheme.tertiary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  l10n.xmppPqExperimentalTitle,
+                  style: theme.textTheme.titleSmall,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(l10n.xmppPqExperimentalBody),
+          const SizedBox(height: 12),
+          Text(
+            l10n.changeDefaultEncryptionHint,
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, Track.standard),
+          child: Text(l10n.keepStandardOmemo),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, Track.pq),
+          child: Text(l10n.useRecommendedPq),
+        ),
+      ],
     );
   }
 }

@@ -4,7 +4,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/mobile_shell.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
@@ -103,18 +102,20 @@ class _MobileConversation extends ConsumerStatefulWidget {
       _MobileConversationState();
 }
 
-class _MobileConversationState extends ConsumerState<_MobileConversation> {
+class _MobileConversationState extends ConsumerState<_MobileConversation>
+    with ChatSessionBinding {
   late OpenChatArgs _current = widget.initial;
 
   @override
   Widget build(BuildContext context) {
-    final account = ChatRef.tryParse(_current.chatKey)?.accountId;
-    if (account == null || ref.watch(accountSessionProvider(account)) == null) {
+    final chat = watchActiveChat(_current);
+    if (chat == null) {
       // An account can be disabled while an account page covers this chat.
       // Remove only this route, leaving the current page and dialogs intact.
       final route = ModalRoute.of(context)!;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !route.isActive) return;
+        final account = _current.accountId;
         if (account != null &&
             ref.read(accountSessionProvider(account)) != null) {
           return;
@@ -125,10 +126,10 @@ class _MobileConversationState extends ConsumerState<_MobileConversation> {
     }
     return MobileColumns(
       list: ChatsPage(
-        activeChatKey: _current.chatKey,
+        activeChatKey: chat.chatKey,
         onSelect: (args) => setState(() => _current = args),
       ),
-      detail: ChatPage(_current),
+      detail: ChatPage(chat),
     );
   }
 }

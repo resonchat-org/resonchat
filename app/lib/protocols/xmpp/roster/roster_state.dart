@@ -24,6 +24,7 @@ class DriftRosterStateManager extends BaseRosterStateManager {
       await _db.transaction(() async {
         await _db.delete(_db.rosterEntries).go();
         await _db.deleteMetaValue('roster_version');
+        await _db.deleteMetaValue('roster_fetched');
         await _db.deleteMetaValue('roster_evicted');
       });
     }
@@ -35,11 +36,16 @@ class DriftRosterStateManager extends BaseRosterStateManager {
           name: r.name.isEmpty ? null : r.name,
           subscription: r.subscription,
           ask: r.ask.isEmpty ? null : r.ask,
-          groups: r.groups.isEmpty
-              ? const []
-              : (r.groups as List<dynamic>).cast<String>().toList(),
+          groups: r.groups.isEmpty ? const [] : r.groups.split(','),
         ),
     ]);
+  }
+
+  @override
+  Future<void> handleRosterFetch(RosterRequestResult result) async {
+    await super.handleRosterFetch(result);
+    // A single push cannot confirm that other contacts are absent.
+    if (result.ver == null) await _db.setMetaValue('roster_fetched', '1');
   }
 
   @override

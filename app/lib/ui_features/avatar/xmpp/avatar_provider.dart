@@ -8,12 +8,41 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/persistence/local_cache.dart';
 import 'package:resonchat/protocols/xmpp/roster/avatar.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/state/xmpp/contacts.dart';
+import 'package:resonchat/state/xmpp/rooms.dart';
+import 'package:resonchat/ui_features/avatar/room_avatar_members.dart';
 
 typedef XmppAvatarKey = ({String accountId, String jid});
+
+String occupantAvatarJid(String room, String nick, String? realJid) {
+  final real = realJid?.trim() ?? '';
+  return real.isEmpty ? '$room/$nick' : real;
+}
+
+final xmppRoomAvatarMembersProvider = Provider.autoDispose
+    .family<List<({String jid, String nick})>, ChatRef>((ref, chat) {
+      final session = ref.watch(accountSessionProvider(chat.accountId));
+      if (session is! XmppSession) return const [];
+      ref.watch(blockRevisionProvider);
+      final room = chat.conversationId;
+      final xmpp = session.xmpp;
+      final occupants =
+          ref.watch(roomOccupantsProvider(chat.key)).value ??
+          xmpp.savedRoomMembers(room);
+      final members = occupants
+          .where((o) => o.affiliation != 'outcast' && o.nick.trim().isNotEmpty)
+          .map(
+            (o) =>
+                (jid: occupantAvatarJid(room, o.nick, o.realJid), nick: o.nick),
+          )
+          .where((member) => !xmpp.blockedJids.contains(member.jid));
+      return roomAvatarMembers(room, members, (member) => member.jid);
+    });
 
 final xmppAvatarProvider = StreamProvider.autoDispose
     .family<Uint8List?, XmppAvatarKey>((ref, key) {

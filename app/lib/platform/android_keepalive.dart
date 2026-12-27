@@ -34,6 +34,14 @@ class AndroidWakeScheduler implements ConnectionWakeScheduler {
       AndroidKeepAlive.cancelWake(requestCode);
 }
 
+/// A null channel means it has not been created yet or this OS predates channels.
+typedef AndroidNotificationAccess = ({
+  bool enabled,
+  bool? connectionEnabled,
+  bool canRequest,
+  bool posted,
+});
+
 /// Starts / stops the Android foreground service that keeps the process alive
 /// while enabled accounts exist, and schedules Doze-safe wakeups for reconnect.
 class AndroidKeepAlive {
@@ -64,17 +72,45 @@ class AndroidKeepAlive {
     });
   }
 
-  static Future<void> start({
-    String? notificationTitle,
-    String? notificationText,
+  static Future<AndroidNotificationAccess?> notificationAccess() async {
+    if (!_supported) return null;
+    try {
+      final data = await _channel.invokeMapMethod<String, bool?>(
+        'notificationAccess',
+      );
+      if (data == null) return null;
+      return (
+        enabled: data['enabled'] == true,
+        connectionEnabled: data['connectionEnabled'],
+        canRequest: data['canRequest'] == true,
+        posted: data['posted'] == true,
+      );
+    } catch (e, st) {
+      _log.fine('notification access check failed', e, st);
+      return null;
+    }
+  }
+
+  static Future<bool> openNotificationSettings({
+    required bool connection,
   }) async {
+    if (!_supported) return false;
+    try {
+      return await _channel.invokeMethod<bool>('openNotificationSettings', {
+            'connection': connection,
+          }) ??
+          false;
+    } catch (e, st) {
+      _log.fine('opening notification settings failed', e, st);
+      return false;
+    }
+  }
+
+  static Future<void> start() async {
     if (!_supported) return;
     ensureWakeHandler();
     try {
-      await _channel.invokeMethod<void>('start', {
-        'title': notificationTitle ?? 'ResonChat',
-        'text': notificationText ?? 'Connected',
-      });
+      await _channel.invokeMethod<void>('start');
     } catch (e, st) {
       _log.warning('keepalive start failed: $e', e, st);
     }
