@@ -61,6 +61,98 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(OmemoPq.init);
 
+  test(
+    'a transient storage error does not regenerate an existing device',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      List<int>? snapshot;
+      var failRead = false;
+      final sealed = Omemo2DeviceStore(
+        accountId: 'sender',
+        loadSecret: () async {
+          if (failRead) {
+            failRead = false;
+            throw StateError('storage temporarily unavailable');
+          }
+          return snapshot;
+        },
+        saveSecret: (bytes) async => snapshot = bytes,
+        deleteSecret: () async => snapshot = null,
+      );
+      const me = 'me@example.org';
+      final device = await Omemo2DeviceState.generate(jid: me);
+      await sealed.save(Omemo2SealedState(device));
+      final previous = snapshot;
+      failRead = true;
+      final sender = _Sender(
+        _Pep(),
+        AppOmemo2Store(
+          sealed: sealed,
+          pins: Omemo2PqPinDatabase(db),
+          trust: FingerprintTrustStore(db),
+        ),
+      );
+      expect(await sender.initialise(me), isFalse);
+      expect(snapshot, previous);
+      expect(await sender.initialise(me), isTrue);
+      expect(sender.manager!.fingerprint, device.fingerprint);
+      expect(await sender.initialise(me, forceNew: true), isTrue);
+      expect(sender.manager!.fingerprint, device.fingerprint);
+      expect(await sender.initialise('other@example.org'), isTrue);
+      expect(sender.manager!.jid, 'other@example.org');
+      expect(sender.manager!.fingerprint, isNot(device.fingerprint));
+    },
+  );
+
+  test('regeneration replaces the device and sessions in one write', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final sealed = Omemo2DeviceStore.database('sender', db);
+    final store = AppOmemo2Store(
+      sealed: sealed,
+      pins: Omemo2PqPinDatabase(db),
+      trust: FingerprintTrustStore(db),
+    );
+    const me = 'me@example.org';
+    final sender = _Sender(_Pep(), store);
+    expect(await sender.initialise(me, classicDeviceId: 42), isTrue);
+    final before = sender.manager!;
+    final peer = await Omemo2Manager.open(
+      InMemoryOmemo2Store(),
+      jid: 'peer@example.org',
+    );
+    await before.buildSession(
+      peer.jid,
+      peer.deviceId,
+      (await peer.bundleToPublish(null))!,
+    );
+    await db.customStatement('''
+      CREATE TRIGGER fail_regeneration BEFORE INSERT ON meta
+      WHEN NEW.key = 'omemo2_device_blob'
+      BEGIN SELECT RAISE(ABORT, 'regeneration failed'); END
+    ''');
+    Future<bool> regenerate() =>
+        sender.regenerate(bareJid: me, classicDeviceId: 42);
+    expect(await regenerate(), isFalse);
+    expect(sender.manager, same(before));
+    final previous = (await sealed.load())!;
+    expect(previous.device.fingerprint, before.fingerprint);
+    expect(previous.sessions, hasLength(1));
+    await db.customStatement('DROP TRIGGER fail_regeneration');
+    expect(await regenerate(), isTrue);
+    final next = (await sealed.load())!;
+    expect(next.device.fingerprint, isNot(before.fingerprint));
+    expect(next.device.deviceId, 42);
+    expect(next.sessions, isEmpty);
+    expect(
+      await store.pinnedPqIdentity(peer.jid, peer.fingerprint),
+      peer.pqIdentityKey,
+    );
+  });
+
   test('room bundles share a limit and each outgoing message commits all sessions once', () async {
     FlutterSecureStorage.setMockInitialValues({});
     final db = AppDatabase(NativeDatabase.memory());

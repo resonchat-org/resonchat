@@ -28,6 +28,8 @@
 
 ## Before every commit
 
+Run this full checklist only when the user explicitly requests a commit or a pre-commit check. During development, run checks relevant to the change.
+
 - Review the full diff. Merge duplicate logic across protocols and components, remove obsolete paths and check regression coverage.
 - Run `./scripts/format.sh` from the repository root. For each changed Dart submodule, also run `./scripts/format.sh vendor/<repository>` and its [CI checks](.github/workflows/ci.yml). Review the resulting diff.
 - In `app/`, run `dart analyze lib test integration_test tool` and `flutter test --no-pub` with the affected test paths for small changes or the full suite for broader changes. All required local checks must pass before committing. Report any failure or blocked check.

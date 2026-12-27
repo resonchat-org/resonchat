@@ -592,6 +592,7 @@ void main() {
     tester.view.padding = const FakeViewPadding(top: 32, bottom: 24);
     final selections = <String?>[];
     final hub = _OfflineHub();
+    installAccountHub(hub);
     addTearDown(hub.dispose);
     await mount(
       tester,

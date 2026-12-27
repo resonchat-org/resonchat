@@ -7,7 +7,7 @@
 // import_sorter treats any line containing `dart:` as a dart import.
 // `part` / `part of` stay relative; Dart requires that.
 //
-// With explicit files, resolve each file against its nearest pubspec.
+// Resolve each file selected by format.sh against its nearest pubspec.
 
 import 'dart:io';
 
@@ -18,10 +18,9 @@ const _libraryToken = '__LIB__';
 void main(List<String> args) {
   final packages = <String, String>{};
   var changed = 0;
-  final files = args.isEmpty ? _appFiles() : args.map(File.new);
   var scanned = 0;
-  for (final file in files) {
-    final root = args.isEmpty ? Directory.current : _packageRoot(file);
+  for (final file in args.map(File.new)) {
+    final root = _packageRoot(file);
     final packageName = packages.putIfAbsent(
       root.path,
       () => _packageName(File('${root.path}/pubspec.yaml').readAsStringSync()),
@@ -38,16 +37,6 @@ void main(List<String> args) {
     changed++;
   }
   stdout.writeln('Sorted imports in $changed of $scanned Dart files.');
-}
-
-Iterable<File> _appFiles() sync* {
-  for (final root in ['lib', 'test', 'integration_test', 'tool']) {
-    final dir = Directory(root);
-    if (!dir.existsSync()) continue;
-    for (final entity in dir.listSync(recursive: true, followLinks: false)) {
-      if (entity is File && entity.path.endsWith('.dart')) yield entity;
-    }
-  }
 }
 
 Directory _packageRoot(File file) {

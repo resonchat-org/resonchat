@@ -44,9 +44,17 @@ abstract class SealedDeviceStore<T> {
   String get sealingKeyName;
   FutureOr<T> restoreSnapshot(Map<String, dynamic> json);
 
-  Future<SecretKey> _sealingKey() async {
-    final existing = await _secure.read(key: sealingKeyName);
-    if (existing != null) return SecretKey(base64Decode(existing));
+  Future<SecretKey?> _readKey() async {
+    final value = await _secure.read(key: sealingKeyName);
+    return value == null ? null : SecretKey(base64Decode(value));
+  }
+
+  Future<SecretKey> _keyForWrite() async {
+    final existing = await _readKey();
+    if (existing != null) return existing;
+    // Create a key only for the first write. A transient keystore miss
+    // must never replace the key protecting a previous snapshot.
+    if (await _read() != null) throw StateError('Missing sealing key');
     final fresh = await _cipher.newSecretKey();
     await _secure.write(
       key: sealingKeyName,
@@ -58,37 +66,38 @@ abstract class SealedDeviceStore<T> {
   Future<void> saveSnapshot(Map<String, dynamic> json) async {
     final sealed = await _cipher.encrypt(
       utf8.encode(jsonEncode(json)),
-      secretKey: await _sealingKey(),
+      secretKey: await _keyForWrite(),
     );
     await _write(sealed.concatenation());
   }
 
   Future<void> clear() => _delete();
 
-  Future<T?> load() async {
+  bool get discardInvalidDevice => false;
+
+  Future<T?> load() =>
+      _restore(restoreSnapshot, discardInvalid: discardInvalidDevice);
+
+  /// Migration reads must never discard a device or generate a new key.
+  Future<Map<String, dynamic>?> migrationSnapshot() => _restore((json) => json);
+
+  Future<R?> _restore<R>(
+    FutureOr<R> Function(Map<String, dynamic>) decode, {
+    bool discardInvalid = false,
+  }) async {
     final packed = await _read();
-    if (packed == null ||
-        packed.length <= _cipher.nonceLength + _cipher.macAlgorithm.macLength) {
-      return null;
-    }
-    // A keystore outage does not imply a corrupt snapshot.
-    final key = await _sealingKey();
+    if (packed == null) return null;
+    // Storage errors must propagate even when the caller permits resetting
+    // an invalid device.
+    final key = await _readKey();
     try {
-      return await restoreSnapshot(await _unseal(packed, key));
+      if (key == null) throw StateError('Missing sealing key');
+      return await decode(await _unseal(packed, key));
     } catch (_) {
+      if (!discardInvalid) rethrow;
       await clear();
       return null;
     }
-  }
-
-  // Migration must fail on a missing sealing key or damaged device. Never
-  // generate a replacement key or delete the original on an export failure.
-  Future<Map<String, dynamic>?> migrationSnapshot() async {
-    final packed = await _read();
-    if (packed == null) return null;
-    final key = await _secure.read(key: sealingKeyName);
-    if (key == null) throw StateError('Missing sealing key');
-    return _unseal(packed, SecretKey(base64Decode(key)));
   }
 
   Future<Map<String, dynamic>> _unseal(List<int> packed, SecretKey key) async {

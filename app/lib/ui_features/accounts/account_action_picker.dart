@@ -3,6 +3,7 @@
 //
 // Account chooser for multi-account actions (add contact, join/create room).
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
@@ -44,7 +45,7 @@ String? defaultActionAccountId({String? preferred, ProtocolId? protocol}) {
 /// Dropdown to pick which account performs an outbound action.
 ///
 /// Hidden when there is at most one ready account — no choice to make.
-class AccountActionPicker extends StatelessWidget {
+class AccountActionPicker extends ConsumerWidget {
   const AccountActionPicker({
     super.key,
     required this.selectedId,
@@ -61,11 +62,12 @@ class AccountActionPicker extends StatelessWidget {
   final bool enabled;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final list = accounts ?? accountsReadyForActions();
     if (list.length <= 1) return const SizedBox.shrink();
     final l10n = context.l10n;
 
+    final colors = ref.watch(accountPickerColorsProvider);
     final byId = {for (final a in list) a.id: a};
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -77,10 +79,7 @@ class AccountActionPicker extends StatelessWidget {
         leading: (id) => Container(
           width: 10,
           height: 10,
-          decoration: BoxDecoration(
-            color: accountAccent(byId[id]!.userId),
-            shape: BoxShape.circle,
-          ),
+          decoration: BoxDecoration(color: colors[id], shape: BoxShape.circle),
         ),
         label: (id) => '${byId[id]!.label} · ${byId[id]!.userId}',
         onChanged: enabled ? onChanged : null,

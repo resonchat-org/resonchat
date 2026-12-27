@@ -4,6 +4,7 @@
 // Account filter shared by Chats / Contacts / Groups.
 // Display-only: chooses which account’s rows the list shows.
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
@@ -166,7 +167,7 @@ class _MobileAccountFilterState extends State<_MobileAccountFilter>
   );
 }
 
-class _AccountDrawer extends StatelessWidget {
+class _AccountDrawer extends ConsumerWidget {
   const _AccountDrawer({
     required this.accounts,
     required this.selectedAccountId,
@@ -182,7 +183,8 @@ class _AccountDrawer extends StatelessWidget {
   static const double width = 280;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = ref.watch(accountPickerColorsProvider);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final tg = context.appColors;
@@ -228,7 +230,7 @@ class _AccountDrawer extends StatelessWidget {
                       ? a.userId
                       : '${a.userId}\n${l10n.accountDisabled}',
                   accent: a.enabled
-                      ? accountAccent(a.userId)
+                      ? colors[a.id] ?? tg.accent
                       : tg.textSecondary,
                   selected: selectedAccountId == a.id,
                   onTap: a.enabled ? () => onSelected(a.id) : null,

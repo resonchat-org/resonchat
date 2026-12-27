@@ -24,12 +24,43 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Select affected upstream packages
+        id: upstream
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Compare the checked-out PR merge or push with its original base.
+          # Manual runs and unavailable bases check all packages.
+          if [[ "$BASE" =~ ^0+$ ]]; then
+            BASE=''
+          elif [[ -n "$BASE" ]] && ! git fetch --no-tags --no-recurse-submodules --depth=1 --filter=blob:none origin "$BASE"; then
+            echo "::warning::Could not fetch the base commit. Checking all upstream packages."
+            BASE=''
+          fi
+
+          changed() {
+            [[ -z "$BASE" ]] || ! git diff --quiet --ignore-submodules=none "$BASE" HEAD -- "vendor/$1"
+          }
+
+          packages=()
+          if changed pq-omemo-2; then
+            echo "pq=true" >> "$GITHUB_OUTPUT"
+          fi
+          # moxxmpp depends on the local omemo_dart checkout.
+          if changed omemo_dart; then
+            packages=(omemo_dart moxxmpp)
+          elif changed moxxmpp; then
+            packages=(moxxmpp)
+          fi
+          echo "packages=${packages[*]}" >> "$GITHUB_OUTPUT"
+
       - name: Prepare Flutter app
         uses: ./.github/actions/prepare-app
         with:
           rust-cache-key: host
 
       - name: Check PQ OMEMO bindings
+        if: steps.upstream.outputs.pq == 'true'
         working-directory: vendor/pq-omemo-2/dart
         run: |
           dart pub get
@@ -47,8 +78,12 @@ jobs:
           cargo test --manifest-path rust/Cargo.toml --locked --lib
 
       - name: Check XMPP and classic OMEMO packages
+        if: steps.upstream.outputs.packages != ''
+        env:
+          PACKAGES: ${{ steps.upstream.outputs.packages }}
         run: |
-          for package in omemo_dart moxxmpp; do
+          read -r -a packages <<< "$PACKAGES"
+          for package in "${packages[@]}"; do
             (
               cd "vendor/$package"
               dart pub get

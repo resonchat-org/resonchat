@@ -33,7 +33,7 @@ Omemo2Trust omemo2TrustOf(FingerprintTrust trust) => switch (trust) {
   FingerprintTrust.verified => Omemo2Trust.verified,
 };
 
-class AppOmemo2Store implements Omemo2Store, Omemo2BatchSessionStore {
+class AppOmemo2Store implements Omemo2Store {
   AppOmemo2Store({
     required this.sealed,
     required this.pins,
@@ -46,7 +46,7 @@ class AppOmemo2Store implements Omemo2Store, Omemo2BatchSessionStore {
 
   Omemo2SealedState? _state;
   bool _loaded = false;
-  final Lock _writeLock = Lock();
+  final Lock _lock = Lock();
 
   Future<Omemo2SealedState?> _current() async {
     if (!_loaded) {
@@ -56,156 +56,133 @@ class AppOmemo2Store implements Omemo2Store, Omemo2BatchSessionStore {
     return _state;
   }
 
-  /// Publish the new snapshot only after the durable write has succeeded.
-  /// All callers read, modify and commit under the same lock.
-  Future<void> _commit(Omemo2SealedState updated) async {
-    await sealed.save(updated);
-    _state = updated;
+  @override
+  Future<T?> load<T extends Object>(
+    Omemo2StoreKey<T> key,
+  ) => _lock.synchronized(() async {
+    final jid = key.jid;
+    final value = switch (key.kind) {
+      Omemo2RecordKind.device => (await _current())?.device.snapshot(),
+      Omemo2RecordKind.session =>
+        (await _current())?.sessions[(jid, key.deviceId)]?.asUnmodifiableView(),
+      Omemo2RecordKind.sessionIds => [
+        for (final (owner, id)
+            in (await _current())?.sessions.keys ?? const <(String, int)>[])
+          if (owner == jid) id,
+      ],
+      Omemo2RecordKind.pin => await _loadPin(jid, key.fingerprint),
+      Omemo2RecordKind.identity => await _loadIdentity(jid, key.fingerprint),
+      Omemo2RecordKind.hasVerified => await trust.hasVerifiedKeys(jid),
+      Omemo2RecordKind.blindTrust => await trust.blindTrustEnabled(),
+    };
+    return value as T?;
+  });
+
+  Future<Omemo2Pin?> _loadPin(String jid, String fp) async {
+    final bytes = await pins.pinnedPqIdentity(jid, fp);
+    return bytes == null ? null : Omemo2Pin(bytes);
   }
 
-  /// Drops the device and its sessions (regenerate).
-  Future<void> clear() => _writeLock.synchronized(() async {
-    await sealed.clear();
-    _state = null;
-    _loaded = true;
-  });
-
-  // ------------------------------------------------------------- device
-
-  @override
-  Future<Omemo2DeviceState?> loadDeviceState() async =>
-      (await _current())?.device;
-
-  @override
-  Future<void> storeDeviceState(Omemo2DeviceState state) =>
-      _writeLock.synchronized(() async {
-        final current = await _current();
-        await _commit(Omemo2SealedState(state, current?.sessions));
-      });
-
-  // ----------------------------------------------------------- sessions
-
-  @override
-  Future<Uint8List?> loadSession(String jid, int deviceId) async =>
-      (await _current())?.sessions[(jid, deviceId)];
-
-  @override
-  Future<void> storeSession(
-    String jid,
-    int deviceId,
-    Uint8List record, {
-    Omemo2DeviceState? deviceState,
-  }) => _saveSessions({(jid, deviceId): record}, deviceState: deviceState);
-
-  @override
-  Future<void> storeSessions(Map<(String, int), Uint8List> records) =>
-      _saveSessions(records);
-
-  Future<void> _saveSessions(
-    Map<(String, int), Uint8List> records, {
-    Omemo2DeviceState? deviceState,
-  }) => _writeLock.synchronized(() async {
-    final current = await _current();
-    if (current == null) {
-      throw StateError('OMEMO2 session stored before the device state');
-    }
-    final updated = Omemo2SealedState(deviceState ?? current.device, {
-      ...current.sessions,
-      ...records,
-    });
-    await _commit(updated);
-  });
-
-  @override
-  Future<void> deleteSession(String jid, int deviceId) =>
-      _writeLock.synchronized(() async {
-        final current = await _current();
-        final key = (jid, deviceId);
-        if (current == null || !current.sessions.containsKey(key)) return;
-        final sessions = Map.of(current.sessions)..remove(key);
-        await _commit(Omemo2SealedState(current.device, sessions));
-      });
-
-  @override
-  Future<List<int>> sessionDeviceIds(String jid) async => [
-    for (final k
-        in (await _current())?.sessions.keys ?? const <(String, int)>[])
-      if (k.$1 == jid) k.$2,
-  ];
-
-  // --------------------------------------------------------------- pins
-
-  @override
-  Future<Uint8List?> pinnedPqIdentity(String name, String ikFingerprint) =>
-      pins.pinnedPqIdentity(name, ikFingerprint);
-
-  @override
-  Future<Uint8List> pinIfAbsent(
-    String name,
-    String ikFingerprint,
-    Uint8List key,
-  ) => pins.pinIfAbsent(name, ikFingerprint, key);
-
-  @override
-  Future<void> replacePin(String name, String ikFingerprint, Uint8List key) =>
-      pins.replacePin(name, ikFingerprint, key);
-
-  // -------------------------------------------------------------- trust
-
-  @override
-  Future<Omemo2FingerprintStatus?> getFingerprintStatus(
-    String name,
-    String fingerprint,
-  ) async {
-    final row = await trust.identity(name, fingerprint);
+  Future<Omemo2Identity?> _loadIdentity(String jid, String fp) async {
+    final row = await trust.identity(jid, fp);
     if (row == null) return null;
-    return Omemo2FingerprintStatus(
-      omemo2TrustOf(OmemoTrust.parse(row.trust)),
-      active: row.active,
-      lastActivation: row.lastActivation == 0
-          ? null
-          : DateTime.fromMillisecondsSinceEpoch(row.lastActivation),
+    return (
+      deviceId: row.deviceId == 0 ? null : row.deviceId,
+      status: Omemo2FingerprintStatus(
+        omemo2TrustOf(OmemoTrust.parse(row.trust)),
+        active: row.active,
+        lastActivation: row.lastActivation == 0
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(row.lastActivation),
+      ),
     );
   }
 
   @override
-  Future<void> setFingerprintStatus(
-    String name,
-    String fingerprint,
-    Omemo2FingerprintStatus status,
-  ) => trust.writeOmemo2Identity(
-    name,
-    fingerprint,
-    trust: fingerprintTrustOf(status.trust),
-    active: status.active,
-    lastActivation: status.lastActivation,
-  );
-
-  @override
-  Future<void> storeIdentityKey(
-    String name,
-    int deviceId,
-    String fingerprint,
-    Omemo2FingerprintStatus status,
-  ) => trust.writeOmemo2Identity(
-    name,
-    fingerprint,
-    deviceId: deviceId,
-    trust: fingerprintTrustOf(status.trust),
-    active: status.active,
-    lastActivation: status.lastActivation,
-  );
-
-  /// A row without a device id was pre-verified from a scanned URI only.
-  @override
-  Future<bool> hasIdentityKey(String name, String fingerprint) async {
-    final row = await trust.identity(name, fingerprint);
-    return row != null && row.deviceId != 0;
+  Future<void> commit(Omemo2Changes changes) async {
+    if (changes.isEmpty) return;
+    final pending = changes.snapshot();
+    await _lock.synchronized(() async {
+      final current = await _current();
+      final writesMetadata = pending.keys.any(
+        (key) =>
+            key.kind == Omemo2RecordKind.pin ||
+            key.kind == Omemo2RecordKind.identity,
+      );
+      // Only publish the cache after the account DB transaction succeeds.
+      // Session-only batches already produce a single atomic blob write.
+      _state = writesMetadata
+          ? await pins.transaction(() => _write(current, pending))
+          : await _write(current, pending);
+    });
   }
 
-  @override
-  Future<bool> hasVerifiedKeys(String name) => trust.hasVerifiedKeys(name);
+  Future<Omemo2SealedState?> _write(
+    Omemo2SealedState? current,
+    Omemo2Changes pending,
+  ) async {
+    var device = current?.device;
+    Map<(String, int), Uint8List>? sessions = pending.resetsSessions(device)
+        ? {}
+        : null;
+    for (final MapEntry(:key, :value) in pending.entries) {
+      switch (key.kind) {
+        case Omemo2RecordKind.device:
+          device = value as Omemo2DeviceState?;
+        case Omemo2RecordKind.session:
+          sessions ??= {...?current?.sessions};
+          final address = (key.jid, key.deviceId);
+          if (value == null) {
+            sessions.remove(address);
+          } else {
+            sessions[address] = value as Uint8List;
+          }
+        case Omemo2RecordKind.pin:
+          await _writePin(key.jid, key.fingerprint, value as Omemo2Pin?);
+        case Omemo2RecordKind.identity:
+          await _writeIdentity(
+            key.jid,
+            key.fingerprint,
+            value as Omemo2Identity?,
+          );
+        default:
+          throw ArgumentError('Read-only record: ${key.kind}');
+      }
+    }
+    if (pending.clearsDevice) {
+      await sealed.clear();
+      return null;
+    }
+    if (sessions == null && device == current?.device) return current;
+    if (device == null) {
+      if (sessions?.isEmpty ?? true) return null;
+      throw StateError('OMEMO2 session stored before the device state');
+    }
+    final next = Omemo2SealedState(device, sessions ?? current?.sessions);
+    await sealed.save(next);
+    return next;
+  }
 
-  @override
-  Future<bool> blindTrustBeforeVerification() => trust.blindTrustEnabled();
+  Future<void> _writePin(String jid, String fp, Omemo2Pin? pin) async {
+    if (pin == null) return pins.unpin(jid, fp);
+    if (pin.replace) return pins.replacePin(jid, fp, pin.bytes);
+    pin.check(jid, fp, await pins.pinIfAbsent(jid, fp, pin.bytes));
+  }
+
+  Future<void> _writeIdentity(
+    String jid,
+    String fp,
+    Omemo2Identity? identity,
+  ) async {
+    if (identity == null) return trust.deleteIdentity(jid, fp);
+    final status = identity.status;
+    await trust.writeOmemo2Identity(
+      jid,
+      fp,
+      deviceId: identity.deviceId,
+      trust: fingerprintTrustOf(status.trust),
+      active: status.active,
+      lastActivation: status.lastActivation,
+    );
+  }
 }

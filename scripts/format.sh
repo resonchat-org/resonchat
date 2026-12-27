@@ -18,28 +18,35 @@ usage() {
 }
 
 if (( $# == 0 )); then
-  cd "$root/app"
-  dart --packages="$config" "$here/sort_imports.dart"
-  dart format lib test integration_test tool "$here/sort_imports.dart"
-  exit
+  target=app
+  sources=('lib/*.dart' 'test/*.dart' 'integration_test/*.dart' 'tool/*.dart')
+else
+  (( $# == 1 )) || usage
+  target="${1%/}"
+  [[ "$target" =~ ^vendor/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$ ]] || usage
+  [[ -d "$root/$target" && ! -L "$root/$target" && -e "$root/$target/.git" ]] || usage
+  sources=('*.dart')
 fi
+cd "$root/$target"
 
-(( $# == 1 )) || usage
-target="${1%/}"
-[[ "$target" =~ ^vendor/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$ ]] || usage
-cd "$root"
-[[ -d "$target" && ! -L "$target" && -e "$target/.git" ]] || usage
-cd "$target"
-
-# Include new files but skip ignored build outputs and nested submodules.
+# Both tools must skip tracked generator output as well as ignored build files.
+for dir in generated .generated gen .dart_tool build; do
+  sources+=(":(exclude,glob)**/$dir/**")
+done
+if [[ "$target" == vendor/pq-omemo-2 ]]; then
+  sources+=(':(exclude)dart/lib/src/rust/**')
+fi
 files=()
 while IFS= read -r -d '' file; do
   [[ -f "$file" && ! -L "$file" ]] || continue
   files+=("./$file")
-done < <(git ls-files -z --cached --others --exclude-standard -- '*.dart')
+done < <(git ls-files -z --cached --others --exclude-standard -- "${sources[@]}")
 if (( ${#files[@]} == 0 )); then
   echo "No Dart sources in $target" >&2
   exit 1
 fi
 dart --packages="$config" "$here/sort_imports.dart" "${files[@]}"
+if [[ "$target" == app ]]; then
+  files+=("$here/sort_imports.dart")
+fi
 dart format "${files[@]}"

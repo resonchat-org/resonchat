@@ -1,13 +1,28 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//
-// Stable accent per local account (Conversations / XEP-0392 style).
-// Used for chat-list chrome that answers "which of *my* accounts owns this
-// row" — not for contact names or message bubbles.
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/theme/visual_hash.dart';
+
+/// Use the full stored order, including disabled accounts. Protocol filters
+/// and session availability must not change an account's position.
+final accountPickerColorsProvider = Provider<Map<String, Color>>((ref) {
+  final accounts = ref.watch(accountHubProvider).accounts;
+  return {
+    for (final (index, account) in accounts.indexed)
+      account.id: _accentAt(index),
+  };
+});
+
+// A golden-angle step keeps adjacent accounts apart and lets us append
+// accounts without redistributing existing hues or cycling a fixed palette.
+Color _accentAt(int index) {
+  final hue = (214 + index * 137.507764) % 360;
+  return HSLColor.fromAHSL(1, hue, 0.55, 0.48).toColor();
+}
 
 /// Deterministic vivid color from [accountBareJid].
 Color accountAccent(String accountBareJid) {

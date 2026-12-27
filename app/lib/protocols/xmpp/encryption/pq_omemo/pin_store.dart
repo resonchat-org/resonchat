@@ -5,22 +5,23 @@
 // (monocles `DatabaseBackend.pinOmemo2PqIdentityIfAbsent`).
 
 import 'package:drift/drift.dart';
-import 'package:omemo_pq/omemo_pq.dart' as pq;
 
 import 'package:resonchat/persistence/database.dart';
 
 /// Persists OMEMO2 PQ identity pins in [Omemo2PqPins].
-class Omemo2PqPinDatabase implements pq.Omemo2PqPinStore {
+class Omemo2PqPinDatabase {
   Omemo2PqPinDatabase(this._db);
 
   final AppDatabase _db;
+
+  Future<T> transaction<T>(Future<T> Function() write) =>
+      _db.transaction(write);
 
   static String _normJid(String jid) => jid.toLowerCase();
 
   static String _normFp(String fingerprint) =>
       fingerprint.replaceAll(RegExp(r'\s+'), '').toLowerCase();
 
-  @override
   Future<Uint8List?> pinnedPqIdentity(String name, String ikFingerprint) async {
     final bare = _normJid(name);
     final fp = _normFp(ikFingerprint);
@@ -33,7 +34,6 @@ class Omemo2PqPinDatabase implements pq.Omemo2PqPinStore {
     return Uint8List.fromList(row.pqIk);
   }
 
-  @override
   Future<Uint8List> pinIfAbsent(
     String name,
     String ikFingerprint,
@@ -57,7 +57,6 @@ class Omemo2PqPinDatabase implements pq.Omemo2PqPinStore {
   }
 
   /// Replace a pin — only for out-of-band hybrid fingerprint verification.
-  @override
   Future<void> replacePin(
     String name,
     String ikFingerprint,

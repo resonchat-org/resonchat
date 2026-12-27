@@ -141,30 +141,42 @@ class BTrackManager {
     String bareJid, {
     int? classicDeviceId,
     bool forceNew = false,
+  }) => _start(bareJid, classicDeviceId, forcePublish: forceNew);
+
+  Future<bool> _start(
+    String bareJid,
+    int? classicDeviceId, {
+    bool regenerate = false,
+    bool forcePublish = false,
   }) async {
     if (pubsubOf() == null) {
       _log.warning('no PubSub manager; B track unavailable');
       return false;
     }
     try {
-      final Omemo2Manager manager;
-      try {
-        manager = await Omemo2Manager.open(
-          store,
-          jid: bareJid,
-          deviceId: classicDeviceId,
-        );
-      } on StateError {
-        _log.warning('OMEMO2 device belongs to another JID; regenerating');
-        await store.clear();
-        return await initialise(bareJid, classicDeviceId: classicDeviceId);
-      }
-      _manager = manager;
+      _manager = await Omemo2Manager.open(
+        store,
+        jid: bareJid,
+        deviceId: classicDeviceId,
+        regenerate: regenerate,
+      );
+    } on Omemo2DeviceOwnerMismatch {
+      _log.warning('OMEMO2 device belongs to another JID; regenerating');
+      return _start(
+        bareJid,
+        classicDeviceId,
+        regenerate: true,
+        forcePublish: forcePublish,
+      );
     } catch (e, st) {
       _log.severe('OMEMO2 device unavailable: $e', e, st);
       return false;
     }
-    final published = await publish(force: forceNew);
+    if (regenerate) {
+      _fetchFailed.clear();
+      _healingAttempts.clear();
+    }
+    final published = await publish(force: forcePublish);
     _log.info(
       published
           ? 'PQ bundle publish-if-needed done'
@@ -180,14 +192,11 @@ class BTrackManager {
     int? classicDeviceId,
     bool wipeOther = false,
   }) async {
-    _manager = null;
-    await store.clear();
-    _fetchFailed.clear();
-    _healingAttempts.clear();
-    final ok = await initialise(
+    final ok = await _start(
       bareJid,
-      classicDeviceId: classicDeviceId,
-      forceNew: true,
+      classicDeviceId,
+      regenerate: true,
+      forcePublish: true,
     );
     if (ok && wipeOther) await wipeOtherDevices();
     return ok;
