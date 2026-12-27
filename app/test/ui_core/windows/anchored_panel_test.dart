@@ -32,20 +32,20 @@ void main() {
         final rect = tester.getRect(find.byKey(body));
         expect(rect.overlaps(target), isFalse);
         expect((rect.topLeft + tip - center).distance, closeTo(28, .01));
-        final panel = find
-            .descendant(
-              of: find.byType(AnchoredPanel),
-              matching: find.byType(CustomPaint),
-            )
+        final bubble = find.byType(MenuBubble);
+        final material = find
+            .descendant(of: bubble, matching: find.byType(Material))
             .first;
+        final surface = tester.widget<Material>(material);
+        final bounds = tester.getRect(material);
+        final shape = surface.shape!.getOuterPath(bounds);
+        final point = rect.topLeft + tip;
+        expect(shape.contains(point), isTrue);
         expect(
-          panel,
-          paints..path(
-            includes: [tip],
-            excludes: [
-              tip + (side ? const Offset(0, 12) : const Offset(12, 0)),
-            ],
+          shape.contains(
+            point + (side ? const Offset(0, 12) : const Offset(12, 0)),
           ),
+          isFalse,
         );
       }
     },

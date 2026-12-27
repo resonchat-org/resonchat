@@ -39,6 +39,22 @@ void main() {
       track: track,
     );
 
+    test('a late download cannot restore cleared chat history', () async {
+      const chat = 'peer@example.org';
+      await db.upsertChat(chat);
+      final id = await db.insertMessageRow(
+        MessagesCompanion.insert(
+          chatJid: chat,
+          sender: chat,
+          body: 'file',
+          incoming: true,
+        ),
+      );
+      await db.clearChatMessages(chat);
+      expect(await service.attachDownload(id, 'missing'), isNull);
+      expect(await db.messageById(id), isNull);
+    });
+
     for (final source in ['room', 'no sender', 'MAM']) {
       test('group history preserves the original time ($source)', () async {
         final room = JID.fromString('room@example.org');

@@ -81,7 +81,7 @@ class _DialogCellState extends State<DialogCell> {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       child: Row(
         children: [
-          widget.leading,
+          RepaintBoundary(child: widget.leading),
           const SizedBox(width: AppDimens.chatsAvatarGap),
           Expanded(
             child: Column(
@@ -128,7 +128,7 @@ class _DialogCellState extends State<DialogCell> {
       ),
     );
     final ink = Material(
-      color: Colors.transparent,
+      type: MaterialType.transparency,
       child: InkWell(
         onTap: widget.onTap,
         onLongPress: widget.onLongPress,
@@ -138,7 +138,8 @@ class _DialogCellState extends State<DialogCell> {
         borderRadius: widget.roundedSelection
             ? BorderRadius.circular(AppDimens.menuRadius)
             : null,
-        child: content,
+        // Keep static previews out of the ink animation after selection settles.
+        child: RepaintBoundary(child: content),
       ),
     );
     final row = widget.roundedSelection

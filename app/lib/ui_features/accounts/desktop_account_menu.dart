@@ -135,15 +135,9 @@ class _DesktopAccountMenuState extends State<DesktopAccountMenu>
   }
 
   Widget _panel(BuildContext context, Rect anchor) {
-    final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surfaceContainerHigh,
-      elevation: 5,
-      shape: RailBubbleBorder(
-        tipOffset: anchor.height / 2,
-        side: BorderSide(color: scheme.outlineVariant),
-      ),
-      clipBehavior: Clip.antiAlias,
+    return MenuBubble(
+      edge: AxisDirection.left,
+      tipOffset: anchor.height / 2,
       child: SingleChildScrollView(
         primary: false,
         child: ConstrainedBox(

@@ -20,6 +20,7 @@ import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/expressive.dart';
@@ -267,12 +268,6 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     for (final row in rows) {
       rowsByPeer.putIfAbsent(row.peerJid.toLowerCase(), () => []).add(row);
     }
-    String peerTitle(String key) =>
-        rowsByPeer[key]?.first.peerJid ??
-        ui.groupMembers.firstWhere(
-          (m) => m.toLowerCase() == key,
-          orElse: () => key,
-        );
     final keylessMembers = ui.isGroup
         ? [
             for (final member in ui.groupMembers)
@@ -301,22 +296,27 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
       });
     }
 
-    Widget ownCopyRow(String fingerprint, String keyType) => _KeyRow(
-      fingerprint: fingerprint,
-      keyType: keyType,
-      onCopy: () => unawaited(_copyFingerprint(fingerprint)),
+    _KeyItem ownCopyRow(String fingerprint, {required bool hybrid}) => _KeyItem(
+      (length: fingerprint.length, hybrid: hybrid, active: true),
+      () => _KeyRow(
+        fingerprint: fingerprint,
+        keyType: l10n.omemoFingerprint(
+          hybrid ? l10n.pqOmemoName : l10n.legacyOmemoName,
+        ),
+        onCopy: () => unawaited(_copyFingerprint(fingerprint)),
+      ),
     );
 
-    Widget ownTrustRow(PeerFingerprintRow row) => _PeerKeyRow(
+    Widget trustRow(PeerFingerprintRow row, {required bool own}) => _PeerKeyRow(
       row: row,
       onTrustChanged: (trust) => notifier.setPeerTrust(row, trust),
       onMenu: (rowContext) =>
-          unawaited(_showRowMenu(rowContext, row, allowRemove: true)),
+          unawaited(_showRowMenu(rowContext, row, allowRemove: own)),
       onTapVerified: () => _snack(
         '${l10n.thisDeviceHasBeenVerified} ${l10n.longPressToDistrust}',
       ),
       onTapInactive: () => _snack(l10n.thisDeviceIsNoLongerInUse),
-      onRemove: !row.active && row.trust != FingerprintTrust.verified
+      onRemove: own && !row.active && row.trust != FingerprintTrust.verified
           ? () => unawaited(_confirmRemoveOwnDevice(row))
           : null,
     );
@@ -334,27 +334,46 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
       ),
     );
 
-    Widget peerCard(String key) {
-      final peerRows = rowsByPeer[key]!;
-      final jid = peerTitle(key);
-      final trusted = peerRows.any((row) => _rowTrusted(row, track));
-      return _KeysCard(
-        title: jid,
-        children: [
-          for (final row in peerRows)
-            _PeerKeyRow(
-              row: row,
-              onTrustChanged: (trust) => notifier.setPeerTrust(row, trust),
-              onMenu: (rowContext) => unawaited(_showRowMenu(rowContext, row)),
-              onTapVerified: () => _snack(
-                '${l10n.thisDeviceHasBeenVerified} ${l10n.longPressToDistrust}',
+    _KeyItem device(PeerFingerprintRow row, {bool own = false}) => _KeyItem((
+      length: row.shownFingerprint.length,
+      hybrid: row.omemo2,
+      active: row.active,
+    ), () => trustRow(row, own: own));
+    _KeyItem consent(String jid) =>
+        _KeyItem('consent', () => keylessCheckbox(jid));
+    final items = <_KeyItem>[
+      if (hasOwnKeys) ...[
+        _KeyItem.heading(ui.ownJid ?? l10n.appName),
+        if (ui.hybridFingerprint case final fp?) ownCopyRow(fp, hybrid: true),
+        if (ui.legacyFingerprint case final fp?) ownCopyRow(fp, hybrid: false),
+        for (final row in ownRows) device(row, own: true),
+      ],
+      for (final peers in rowsByPeer.values) ...[
+        _KeyItem.heading(peers.first.peerJid),
+        for (final row in peers) device(row),
+        if (ui.isGroup && !busy && !peers.any((row) => _rowTrusted(row, track)))
+          consent(peers.first.peerJid),
+      ],
+      for (final member in keylessMembers) ...[
+        _KeyItem.heading(member),
+        _KeyItem(
+          'missing',
+          () => Padding(
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+            child: Text(
+              ui.peerMutualPresence
+                  ? l10n.trustKeysErrorServer
+                  : l10n.trustKeysErrorPresence,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+                height: 1.35,
               ),
-              onTapInactive: () => _snack(l10n.thisDeviceIsNoLongerInUse),
             ),
-          if (ui.isGroup && !trusted && !busy) keylessCheckbox(jid),
-        ],
-      );
-    }
+          ),
+        ),
+        consent(member),
+      ],
+    ];
 
     return ExpressiveScaffold(
       standalone: true,
@@ -372,9 +391,9 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
           if (ui.peerLoading || ui.peerRefreshing)
             const LinearProgressIndicator(minHeight: 2),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.only(top: 6, bottom: 24),
-              children: [
+            child: _KeyList(
+              items: items,
+              before: [
                 if (showError)
                   _ErrorCard(
                     title: l10n.trustKeysErrorTitle,
@@ -391,43 +410,8 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
                         ? null
                         : () => unawaited(_disableEncryption()),
                   ),
-                if (hasOwnKeys)
-                  _KeysCard(
-                    title: ui.ownJid ?? l10n.appName,
-                    children: [
-                      if (ui.hybridFingerprint != null)
-                        ownCopyRow(
-                          ui.hybridFingerprint!,
-                          l10n.omemoFingerprint(l10n.pqOmemoName),
-                        ),
-                      if (ui.legacyFingerprint != null)
-                        ownCopyRow(
-                          ui.legacyFingerprint!,
-                          l10n.omemoFingerprint(l10n.legacyOmemoName),
-                        ),
-                      for (final row in ownRows) ownTrustRow(row),
-                    ],
-                  ),
-                for (final key in rowsByPeer.keys) peerCard(key),
-                for (final member in keylessMembers)
-                  _KeysCard(
-                    title: member,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
-                        child: Text(
-                          ui.peerMutualPresence
-                              ? l10n.trustKeysErrorServer
-                              : l10n.trustKeysErrorPresence,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                            height: 1.35,
-                          ),
-                        ),
-                      ),
-                      keylessCheckbox(member),
-                    ],
-                  ),
+              ],
+              after: [
                 if (!showError && rowsByPeer.isNotEmpty && ui.peerError != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(24, 6, 24, 0),
@@ -493,37 +477,187 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
   }
 }
 
-class _KeysCard extends StatelessWidget {
-  const _KeysCard({required this.title, required this.children});
+// Only headings vary by address. Device actions all occupy the same slot.
+class _KeyItem {
+  _KeyItem(this.kind, this.build) : title = null;
+  _KeyItem.heading(this.title) : kind = null, build = null;
+  final String? title;
+  final Object? kind;
+  final Widget Function()? build;
+}
 
-  final String title;
-  final List<Widget> children;
+class _KeyList extends StatelessWidget {
+  const _KeyList({
+    required this.items,
+    required this.before,
+    required this.after,
+  });
+  final List<_KeyItem> items;
+  final List<Widget> before, after;
+
+  static const _titlePadding = EdgeInsets.fromLTRB(16, 16, 16, 4);
+  static const _side = 12.0;
+  static const _gap = 6.0;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return ExpressiveCard(
-      margin: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-      padding: EdgeInsets.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-            child: Text(
-              title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
+    final style = Theme.of(context).textTheme.titleLarge!
+        .copyWith(fontWeight: FontWeight.w600);
+    final samples = <Object, Widget Function()>{};
+    for (final item in items) {
+      if (item.kind case final kind?) samples[kind] ??= item.build!;
+    }
+    final layout = _KeyLayout(
+      items,
+      samples.keys,
+      Directionality.of(context),
+      MediaQuery.textScalerOf(context),
+      Localizations.localeOf(context),
+      style,
+    );
+    Widget row(BuildContext context, int index) {
+      final item = items[index];
+      final first = item.title != null;
+      final last = layout.isLast(index);
+      const radius = Radius.circular(AppDimens.cardRadius);
+      return ExpressiveCard(
+        margin: EdgeInsets.fromLTRB(
+          _side,
+          first ? _gap : 0,
+          _side,
+          last ? _gap : 0,
+        ),
+        padding: EdgeInsets.zero,
+        borderRadius: BorderRadius.vertical(
+          top: first ? radius : Radius.zero,
+          bottom: last ? radius : Radius.zero,
+        ),
+        child: first
+            ? Padding(
+                padding: _titlePadding,
+                child: Text(
+                  item.title!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: style,
+                ),
+              )
+            : item.build!(),
+      );
+    }
+
+    return CustomMultiChildLayout(
+      delegate: layout,
+      children: [
+        for (final entry in samples.entries)
+          LayoutId(
+            id: entry.key,
+            child: Visibility(
+              visible: false,
+              maintainSize: true,
+              maintainState: true,
+              maintainAnimation: true,
+              child: entry.value(),
             ),
           ),
-          ...children,
-        ],
-      ),
+        LayoutId(
+          id: _KeyLayout.viewport,
+          child: CustomScrollView(
+            slivers: [
+              const SliverPadding(padding: EdgeInsets.only(top: 6)),
+              for (final child in before) SliverToBoxAdapter(child: child),
+              if (items.isNotEmpty)
+                SliverVariedExtentList(
+                  delegate: _KeyDelegate(row, layout),
+                  itemExtentBuilder: (index, _) =>
+                      index < items.length ? layout.extents[index] : null,
+                ),
+              for (final child in after) SliverToBoxAdapter(child: child),
+              const SliverPadding(padding: EdgeInsets.only(bottom: 24)),
+            ],
+          ),
+        ),
+      ],
     );
   }
+}
+
+// Measure one sample per layout at the actual card width before laying out
+// the viewport. No frame callbacks, per-device keys or scroll-time measuring.
+class _KeyLayout extends MultiChildLayoutDelegate {
+  _KeyLayout(
+    this.items,
+    this.kinds,
+    this.direction,
+    this.scaler,
+    this.locale,
+    this.style,
+  );
+  static const viewport = Object();
+  final List<_KeyItem> items;
+  final Iterable<Object> kinds;
+  final TextDirection direction;
+  final TextScaler scaler;
+  final Locale locale;
+  final TextStyle style;
+  final extents = <double>[];
+  double total = 0;
+  bool isLast(int index) =>
+      index + 1 == items.length || items[index + 1].title != null;
+
+  @override
+  void performLayout(Size size) {
+    final width = (size.width - 2 * _KeyList._side).clamp(0.0, double.infinity);
+    final heights = {
+      for (final kind in kinds)
+        kind: layoutChild(kind, BoxConstraints.tightFor(width: width)).height,
+    };
+    final painter = TextPainter(
+      textDirection: direction,
+      textScaler: scaler,
+      locale: locale,
+      maxLines: 2,
+      ellipsis: '…',
+    );
+    final titleWidth = (width - _KeyList._titlePadding.horizontal).clamp(
+      0.0,
+      double.infinity,
+    );
+    extents.clear();
+    total = 0;
+    for (final (index, item) in items.indexed) {
+      double height;
+      if (item.title case final title?) {
+        painter.text = TextSpan(text: title, style: style);
+        painter.layout(maxWidth: titleWidth);
+        height =
+            painter.height + _KeyList._titlePadding.vertical + _KeyList._gap;
+      } else {
+        height = heights[item.kind]!;
+      }
+      if (isLast(index)) height += _KeyList._gap;
+      extents.add(height);
+      total += height;
+    }
+    painter.dispose();
+    layoutChild(viewport, BoxConstraints.tight(size));
+  }
+
+  @override
+  bool shouldRelayout(_KeyLayout oldDelegate) => true;
+}
+
+class _KeyDelegate extends SliverChildBuilderDelegate {
+  _KeyDelegate(super.builder, this.layout)
+    : super(childCount: layout.items.length);
+  final _KeyLayout layout;
+  @override
+  double estimateMaxScrollOffset(
+    int firstIndex,
+    int lastIndex,
+    double leadingScrollOffset,
+    double trailingScrollOffset,
+  ) => layout.total;
 }
 
 class _KeyRow extends StatelessWidget {

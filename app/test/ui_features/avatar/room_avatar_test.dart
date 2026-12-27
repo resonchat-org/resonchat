@@ -11,18 +11,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/domain/presence/contact_presence.dart';
 import 'package:resonchat/protocols/matrix/blocks.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/avatar/avatar_circle.dart';
 import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/avatar/matrix/avatar_provider.dart';
+import 'package:resonchat/ui_features/avatar/presence_status_dot.dart';
 import 'package:resonchat/ui_features/avatar/room_avatar.dart';
 import 'package:resonchat/ui_features/avatar/xmpp/avatar_provider.dart';
 
@@ -61,6 +64,8 @@ class _Blocks extends Fake implements MatrixBlocks {
   final Set<String> users = {'@ignored:test'};
 }
 
+class _MatrixAccount extends Fake implements MatrixSession {}
+
 class _Matrix extends Fake implements MatrixSession {
   @override
   final client = mx.Client('avatars', database: _Database());
@@ -93,6 +98,39 @@ class _Matrix extends Fake implements MatrixSession {
 }
 
 void main() {
+  testWidgets('Matrix shows an offline dot only while the DM has a peer', (
+    tester,
+  ) async {
+    final session = _MatrixAccount();
+    const chat = ChatRef(accountId: 'm', conversationId: '!group:test');
+    for (final peer in [const ContactPresence(show: null), null]) {
+      await tester.pumpWidget(
+        ProviderScope(
+          key: ValueKey(peer),
+          overrides: [
+            accountSessionProvider.overrideWith((ref, id) => session),
+            matrixRoomAvatarProvider.overrideWith(
+              (ref, key) => Stream.value(null),
+            ),
+            contactPresenceProvider.overrideWith(
+              (ref, key) => Stream.value(peer),
+            ),
+          ],
+          child: MaterialApp(
+            home: Center(
+              child: ChatAvatar(chat, isGroup: false, showPresence: true),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(PresenceStatusDot),
+        peer == null ? findsNothing : findsOneWidget,
+      );
+    }
+  });
+
   for (final desktop in [false, true]) {
     testWidgets(
       'room layouts adapt to the visible roster (desktop: $desktop)',

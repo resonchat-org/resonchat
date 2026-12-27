@@ -11,6 +11,7 @@ import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_features/chats/notify_mode.dart';
 
 /// Conversations-style sheet: all / highlighted / never for groups.
@@ -123,10 +124,10 @@ class _NotifyModeSheetState extends State<_NotifyModeSheet> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final mode in ChatNotifyMode.values)
-          ListTile(
+          PickerOption(
             leading: Icon(notifyModeIcon(mode)),
             title: Text(notifyModeLabel(l10n, mode)),
-            trailing: mode == _mode ? const Icon(Icons.check) : null,
+            selected: mode == _mode,
             onTap: _saving ? null : () => setState(() => _mode = mode),
           ),
         Padding(

@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/domain/conversation/visibility.dart';
+import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
@@ -15,7 +16,9 @@ import 'package:resonchat/protocols/xmpp/connection/account_connection_controlle
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
-import 'package:resonchat/protocols/xmpp/muc/muc.dart' show BookmarkSyncFailed;
+import 'package:resonchat/protocols/xmpp/muc/muc.dart'
+    show BookmarkSyncFailed, GroupChat, Occupant, encodeRoomMembers;
+import 'package:resonchat/protocols/xmpp/rooms.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 
 class _Service extends XmppService {
@@ -26,6 +29,7 @@ class _Service extends XmppService {
       cachedBookmarks.where((b) => b.jid == roomJid).firstOrNull;
 
   final joined = <String, String>{};
+  final resumed = <String>{};
   final left = <String>[];
   MUCError? failure;
   RoomInformation? info;
@@ -38,7 +42,10 @@ class _Service extends XmppService {
   Future<RoomInformation?> joinedRoomInformation(String roomJid) async => info;
 
   @override
-  Future<void> refreshRoomMembership(String roomJid) async {
+  Future<void> refreshRoomMembership(
+    String roomJid, {
+    bool force = true,
+  }) async {
     await membership?.future;
   }
 
@@ -47,11 +54,26 @@ class _Service extends XmppService {
     String roomJid,
     String nick, {
     Duration timeout = const Duration(seconds: 20),
+    bool resume = false,
+    bool creating = false,
   }) async {
+    if (resume) resumed.add(roomJid);
     final pending = pendingJoin;
     if (pending != null) return pending();
     if (failure == null) joined[roomJid] = nick;
     return (error: failure, info: failure == null ? info : null);
+  }
+
+  bool destroyOk = true;
+  bool retractOk = true;
+  final retracted = <String>[];
+  @override
+  Future<bool> destroyRoom(String roomJid) async => destroyOk;
+  @override
+  Future<bool> retractConferenceBookmark(String roomJid) async {
+    retracted.add(roomJid);
+    if (retractOk) cachedBookmarks.removeWhere((b) => b.jid == roomJid);
+    return retractOk;
   }
 
   bool publishOk = true;
@@ -83,6 +105,70 @@ class _Service extends XmppService {
   Future<void> disconnect() async {}
 }
 
+class _Creator extends _Service {
+  @override
+  String get myJid => 'me@example.org';
+  @override
+  Future<String?> discoverMucServiceHost() async => 'conference.example.org';
+  bool created = true;
+  @override
+  Future<RoomState?> groupChatState(String roomJid) async =>
+      joined.containsKey(roomJid)
+      ? (RoomState(roomJid: JID.fromString(roomJid), joined: true)
+          ..created = created)
+      : null;
+  final invited = <String>[];
+  bool accepts = true;
+  List<String> features = const [
+    'muc_hidden',
+    'muc_membersonly',
+    'muc_nonanonymous',
+  ];
+  Map<String?, String> submitted = {};
+  @override
+  Future<DataForm?> fetchRoomConfigForm(String roomJid, {String? lang}) async =>
+      DataForm(
+        type: 'form',
+        instructions: const [],
+        reported: const [],
+        items: const [],
+        fields: [
+          for (final key in [
+            'FORM_TYPE',
+            'muc#roomconfig_membersonly',
+            'muc#roomconfig_publicroom',
+            'muc#roomconfig_whois',
+          ])
+            DataFormField(
+              varAttr: key,
+              type: key == 'FORM_TYPE' ? 'hidden' : null,
+              values: const ['original'],
+              options: const [],
+              isRequired: false,
+            ),
+          const DataFormField(
+            type: 'fixed',
+            values: [],
+            options: [],
+            isRequired: false,
+          ),
+        ],
+      );
+  @override
+  Future<bool> submitRoomConfigForm(String roomJid, DataForm form) async {
+    submitted = {for (final f in form.fields) f.varAttr: f.values.single};
+    return accepts;
+  }
+
+  @override
+  Future<List<String>> queryRoomFeatures(String roomJid) async => features;
+  @override
+  Future<bool> inviteToRoom(String roomJid, String inviteeBareJid) async {
+    invited.add(inviteeBareJid);
+    return true;
+  }
+}
+
 class _Muc extends Fake implements MUCManager {
   RoomState? room;
   final discoveries = <Completer<RoomInformation>>[];
@@ -95,6 +181,7 @@ class _Muc extends Fake implements MUCManager {
     JID roomJid,
     String nick, {
     int? maxHistoryStanzas,
+    bool resume = false,
   }) async {
     room = RoomState(roomJid: roomJid, nick: nick, joined: true);
     room!.members['online'] = RoomMember(
@@ -126,6 +213,7 @@ class _Connection extends Fake implements XmppConnection {
   final requests = <String>[];
   final started = Completer<void>();
   var members = Completer<XMLNode?>();
+  bool denyOwners = false;
 
   @override
   Future<XMLNode?> sendStanza(StanzaDetails details) async {
@@ -134,6 +222,7 @@ class _Connection extends Fake implements XmppConnection {
         query.firstTag('item')!.attributes['affiliation'] as String;
     requests.add(affiliation);
     if (requests.length == 3) started.complete();
+    if (affiliation == 'owner' && denyOwners) return Stanza.iq(type: 'error');
     if (affiliation == 'member') return members.future;
     return roster();
   }
@@ -207,6 +296,257 @@ void main() {
     addTearDown(session.dispose);
   });
 
+  test('group and channel submit only advertised fields and verify distinct policies', () async {
+    final creator = _Creator();
+    final group = await creator.createPrivateGroupChat(inviteeJids: ['a@test']);
+    expect(group.ok, isTrue);
+    expect(group.privateNonAnonymous, isTrue);
+    expect(creator.invited, ['a@test']);
+    expect(creator.submitted, {
+      'FORM_TYPE': 'original',
+      'muc#roomconfig_membersonly': '1',
+      'muc#roomconfig_publicroom': '0',
+      'muc#roomconfig_whois': 'anyone',
+    });
+    creator.features = ['muc_public', 'muc_open', 'muc_semianonymous'];
+    final channel = await creator.createPublicChannel(roomJid: jid);
+    expect(channel.ok, isTrue);
+    expect(channel.privateNonAnonymous, isFalse);
+    expect(creator.submitted, {
+      'FORM_TYPE': 'original',
+      'muc#roomconfig_membersonly': '0',
+      'muc#roomconfig_publicroom': '1',
+      'muc#roomconfig_whois': 'moderators',
+    });
+  });
+
+  test('creating a channel cannot reconfigure an existing room', () async {
+    final creator = _Creator()..created = false;
+    expect((await creator.createPublicChannel(roomJid: jid)).ok, isFalse);
+    expect(creator.submitted, isEmpty);
+    expect(creator.joined, isEmpty);
+    creator.joined[jid] = 'me';
+    expect((await creator.createPublicChannel(roomJid: jid)).ok, isFalse);
+    expect(creator.joined[jid], 'me');
+  });
+
+  test('rejected or ineffective configuration never invites', () async {
+    final creator = _Creator()..accepts = false;
+    for (final policy in [
+      null,
+      <String>[],
+      ['muc_membersonly', 'muc_nonanonymous'],
+      ['muc_public', 'muc_membersonly', 'muc_nonanonymous'],
+      ['muc_open', 'muc_semianonymous'],
+    ]) {
+      if (policy != null) {
+        creator.accepts = true;
+        creator.features = policy;
+      }
+      expect(
+        (await creator.createPrivateGroupChat(inviteeJids: ['a@test'])).ok,
+        isFalse,
+      );
+      expect(creator.invited, isEmpty);
+      expect(creator.joined, isEmpty);
+    }
+  });
+
+  test('destroy retracts the bookmark only after server success', () async {
+    xmpp.cachedBookmarks = [auto];
+    await db.upsertChat(jid, isGroup: true, mucNick: 'me');
+    xmpp.destroyOk = false;
+    expect(await session.rooms.destroy(jid), DestroyRoomResult.failed);
+    expect(xmpp.retracted, isEmpty);
+    expect((await db.getChat(jid))!.mucNick, 'me');
+    xmpp.destroyOk = true;
+    expect(await session.rooms.destroy(jid), DestroyRoomResult.destroyed);
+    expect(xmpp.retracted, [jid]);
+    expect(await db.getChat(jid), isNull);
+  });
+
+  test(
+    'failed retraction blocks automatic recreation and permits retry',
+    () async {
+      xmpp.cachedBookmarks = [auto];
+      xmpp.retractOk = false;
+      await db.upsertChat(jid, isGroup: true, mucNick: 'me');
+      expect(await session.rooms.destroy(jid), DestroyRoomResult.syncFailed);
+      await session.rooms.syncBookmarks(onLogin: true);
+      expect(xmpp.joined, isEmpty);
+      xmpp.retractOk = true;
+      expect(await session.conversations.leaveRoom(jid), isTrue);
+      expect(xmpp.retracted, [jid, jid]);
+    },
+  );
+
+  test('remote destruction keeps history and retracts on archive', () async {
+    xmpp.cachedBookmarks = [auto];
+    await db.upsertChat(jid, isGroup: true, mucNick: 'me');
+    await db.recordRoomActivity(jid, [
+      RoomActivity(RoomActivityKind.destroyed, DateTime.now()),
+    ]);
+    await session.rooms.syncBookmarks(onLogin: true);
+    expect(xmpp.joined, isEmpty);
+    expect(xmpp.retracted, isEmpty);
+    expect((await db.getChat(jid))!.mucNick, isEmpty);
+    await session.conversations.archive(jid);
+    expect(xmpp.retracted, [jid]);
+    expect((await db.getChat(jid))!.archived, isTrue);
+  });
+
+  test(
+    'stream resume restores active bookmarks with their actual nick',
+    () async {
+      const inactive = ConferenceBookmark(
+        jid: 'inactive@conference.example.org',
+        autoJoin: true,
+      );
+      const disabled = ConferenceBookmark(jid: 'manual@conference.example.org');
+      xmpp.cachedBookmarks = [auto, inactive, disabled];
+      xmpp.info = privateRoom;
+      await db.upsertChat(jid, isGroup: true, mucNick: 'actual');
+      await db.upsertChat(disabled.jid, isGroup: true, mucNick: 'old');
+      await db.upsertChat(inactive.jid, isGroup: true, mucNick: '');
+      await session.rooms.resumeRooms();
+      expect(xmpp.resumed, {jid});
+      expect(xmpp.joined, {jid: 'actual'});
+      expect(await db.watchRoomAccess(jid).first, (
+        nick: 'actual',
+        encryptable: true,
+      ));
+    },
+  );
+
+  for (final admin in [Affiliation.admin, Affiliation.owner]) {
+    test(
+      'public channel shows offline members for ${admin.value} even without disco',
+      () async {
+        final service = _LiveService();
+        final wire = service.connection;
+        service.muc.room = RoomState(
+          roomJid: JID.fromString(jid),
+          joined: true,
+          nick: 'me',
+        )..affiliation = admin;
+        wire.members.complete(wire.roster('offline@example.org'));
+        await service.refreshRoomMembership(jid);
+        expect(
+          (await service.roomDisplayMembers(jid)).single.realJid,
+          'offline@example.org',
+        );
+        expect(await service.roomCryptoMembers(jid), isEmpty);
+      },
+    );
+  }
+
+  test('channel uses authorized results for display only, then drops them on demotion', () async {
+    final service = _LiveService();
+    final wire = service.connection..denyOwners = true;
+    final joining = service.joinGroupChat(jid, 'me');
+    await pumpEventQueue();
+    service.muc.room!.affiliation = Affiliation.admin;
+    service.muc.discoveries.single.complete(
+      policy(['muc_semianonymous', 'muc_public', 'muc_open']),
+    );
+    wire.members.complete(wire.roster('offline@example.org'));
+    await joining;
+    await pumpEventQueue();
+    expect(
+      (await service.roomDisplayMembers(jid)).map((o) => o.nick),
+      contains('offline'),
+    );
+    expect(service.savedRoomMembers(jid), isEmpty);
+    expect(await service.roomCryptoMembers(jid), isEmpty);
+    wire.denyOwners = false;
+    await service.refreshRoomMembership(jid, force: false);
+    expect(
+      service.savedRoomMembers(jid).map((o) => o.nick),
+      contains('offline'),
+    );
+    service.muc.room!.affiliation = Affiliation.member;
+    await service.refreshRoomMembership(jid);
+    expect((await service.roomDisplayMembers(jid)).map((o) => o.nick), [
+      'online',
+    ]);
+    expect(wire.requests, hasLength(6));
+  });
+
+  test(
+    'a failed roster write retries without another membership query',
+    () async {
+      final service = await joinedService();
+      var writes = 0;
+      service.onRoomRoster = (chat) async {
+        if (++writes == 1) throw StateError('storage full');
+      };
+      service.connection.members.complete(
+        service.connection.roster('offline@example.org'),
+      );
+      await pumpEventQueue();
+      expect(service.savedRoomMembers(jid), hasLength(2));
+      await service.refreshRoomMembership(jid, force: false);
+      await service.refreshRoomMembership(jid, force: false);
+      expect(writes, 2);
+      expect(service.connection.requests, hasLength(3));
+    },
+  );
+
+  test(
+    'join publishes permissions before the complete roster replaces the cache',
+    () async {
+      final service = _LiveService();
+      final updates = <GroupChat>[];
+      final saved = <GroupChat>[];
+      final sub = service.roomOccupants(jid).listen((chat) {
+        if (chat != null) updates.add(chat);
+      });
+      addTearDown(sub.cancel);
+      service.onRoomRoster = (chat) async => saved.add(chat);
+      final old = [
+        for (final nick in ['a', 'b', 'c'])
+          Occupant(
+            nick: nick,
+            affiliation: 'member',
+            role: 'none',
+            realJid: '$nick@example.org',
+          ),
+      ];
+      service.restoreRoomMembers({jid: encodeRoomMembers(old)});
+      final joining = service.joinGroupChat(jid, 'nick');
+      await pumpEventQueue();
+      service.muc.room!.role = Role.moderator;
+      expect(await service.roomDisplayMembers(jid), old);
+      service.muc.discoveries.single.complete(privateRoom);
+      await joining;
+      await service.connection.started.future;
+      await pumpEventQueue();
+      expect(updates.last.capabilities?.canInvite, isTrue);
+      expect(updates.last.occupants, old);
+      expect(saved, isEmpty);
+      service.connection.members.complete(Stanza.iq(type: 'error'));
+      await pumpEventQueue();
+      expect(await service.roomDisplayMembers(jid), old);
+      expect(saved, isEmpty);
+      service.connection.members = Completer<XMLNode?>()
+        ..complete(service.connection.roster('offline@example.org'));
+      await service.refreshRoomMembership(jid);
+      await pumpEventQueue();
+      expect(
+        updates.last.occupants.map((m) => m.realJid),
+        unorderedEquals(['online@example.org', 'offline@example.org']),
+      );
+      expect(service.savedRoomMembers(jid), updates.last.occupants);
+      expect(saved.single.occupants, updates.last.occupants);
+      await service.leaveGroupChat(jid);
+      await pumpEventQueue();
+      expect(updates.last.joined, isFalse);
+      expect(updates.last.capabilities, isNull);
+      expect(updates.last.occupants, saved.single.occupants);
+      expect(await service.roomCryptoMembers(jid), isEmpty);
+    },
+  );
+
   test(
     'manual join saves the post-join encryption policy before opening the chat',
     () async {
@@ -275,22 +615,19 @@ void main() {
     },
   );
 
-  test(
-    'a profile refresh updates the stored policy without fetching the roster',
-    () async {
-      await session.rooms.openBookmark(auto);
-      xmpp.membership = Completer<void>();
-      xmpp.info = privateRoom;
-      expect(await session.rooms.refreshDescription(jid, 'nick'), isEmpty);
-      expect((await db.watchRoomAccess(jid).first).encryptable, isTrue);
-      xmpp.info = null;
-      expect(await session.rooms.refreshDescription(jid, 'nick'), isNull);
-      expect((await db.watchRoomAccess(jid).first).encryptable, isTrue);
-      xmpp.info = policy(['muc_open', 'muc_nonanonymous']);
-      await session.rooms.refreshDescription(jid, 'nick');
-      expect((await db.watchRoomAccess(jid).first).encryptable, isFalse);
-    },
-  );
+  test('a profile refresh updates the stored policy without waiting for the roster', () async {
+    await session.rooms.openBookmark(auto);
+    xmpp.membership = Completer<void>();
+    xmpp.info = privateRoom;
+    expect(await session.rooms.refreshDescription(jid, 'nick'), isEmpty);
+    expect((await db.watchRoomAccess(jid).first).encryptable, isTrue);
+    xmpp.info = null;
+    expect(await session.rooms.refreshDescription(jid, 'nick'), isNull);
+    expect((await db.watchRoomAccess(jid).first).encryptable, isTrue);
+    xmpp.info = policy(['muc_open', 'muc_nonanonymous']);
+    await session.rooms.refreshDescription(jid, 'nick');
+    expect((await db.watchRoomAccess(jid).first).encryptable, isFalse);
+  });
 
   test(
     'an old login cannot clear or change the new occupant with the same nick',

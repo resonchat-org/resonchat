@@ -117,7 +117,7 @@ RoomActivity? _stateChange(Stanza stanza, RoomState room, JID from) {
   RoomActivity member(RoomActivityKind kind) =>
       RoomActivity(kind, at, name: nick);
   if (type == 'unavailable') {
-    if (self && x.firstTag('destroy') != null) {
+    if (nick == room.nick && x.firstTag('destroy') != null) {
       return RoomActivity(RoomActivityKind.destroyed, at);
     }
     if (!self && old == null) return null;

@@ -129,10 +129,7 @@ class XmppCalls extends AccountCalls {
 
   @override
   bool canCall(String conversationId) =>
-      calls.enabled && canCallWhenEnabled(conversationId);
-
-  @override
-  bool canCallWhenEnabled(String conversationId) =>
+      calls.enabled &&
       !disposed &&
       conversationId.contains('@') &&
       !conversationId.contains('/') &&

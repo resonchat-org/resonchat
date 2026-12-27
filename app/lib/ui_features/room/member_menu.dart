@@ -22,6 +22,7 @@ Future<T?> showMemberMenu<T>(
 }) => showAnchoredPanel<T>(
   context: context,
   preferSide: true,
+  showTip: true,
   width: AppDimens.actionMenuWidth,
   title: name,
   builder: (menuContext) {

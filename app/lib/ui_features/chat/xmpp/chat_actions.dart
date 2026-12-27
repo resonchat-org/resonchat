@@ -17,7 +17,6 @@ import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/xmpp/chat/forwarding.dart';
 import 'package:resonchat/protocols/xmpp/chat/threads.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
@@ -27,6 +26,7 @@ import 'package:resonchat/protocols/xmpp/encryption/track_advice.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
+import 'package:resonchat/protocols/xmpp/rooms.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
@@ -77,17 +77,6 @@ class XmppRoomActions {
   const XmppRoomActions(this.session);
   final XmppSession session;
 
-  /// Conversations `destroyRoom`: tear down on the server, then drop local chat.
-  ///
-  /// Returns false when the IQ failed (room stays).
-  Future<bool> destroyRoom(String roomJid) async {
-    final ok = await session.xmpp.destroyRoom(roomJid);
-    if (!ok) return false;
-    final result = await session.db.deleteChat(roomJid);
-    await mediaStore.deletePaths(result.paths);
-    return true;
-  }
-
   /// Applies the side effects of a [RoomProfilePage] result and says what the
   /// page should do next. Mirrors Conversations startConversation /
   /// privateMessageWith / nextCounterpart.
@@ -99,11 +88,11 @@ class XmppRoomActions {
     String? mucPmNick,
   }) async {
     if (destroyed) {
-      final ok = await destroyRoom(roomJid);
-      if (!ok) {
-        return const ChatMemberEffect(ChatMemberEffectKind.destroyFailed);
-      }
-      return const ChatMemberEffect(ChatMemberEffectKind.left);
+      return ChatMemberEffect(switch (await session.rooms.destroy(roomJid)) {
+        DestroyRoomResult.failed => ChatMemberEffectKind.destroyFailed,
+        DestroyRoomResult.syncFailed => ChatMemberEffectKind.syncFailed,
+        DestroyRoomResult.destroyed => ChatMemberEffectKind.left,
+      });
     }
     if (leaving) {
       if (!await session.conversations.leaveRoom(roomJid)) {

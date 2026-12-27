@@ -100,10 +100,10 @@ void main() {
       isFalse,
     );
     const features = ['muc_membersonly', 'muc_nonanonymous'];
-    expect(privateRoomForPreviews(features), isTrue);
-    expect(privateRoomForPreviews([...features, 'muc_public']), isFalse);
-    expect(privateRoomForPreviews(['muc_open']), isFalse);
-    expect(privateRoomForPreviews([]), isFalse);
+    expect(isUnlistedPrivateGroup(features), isTrue);
+    expect(isUnlistedPrivateGroup([...features, 'muc_public']), isFalse);
+    expect(isUnlistedPrivateGroup(['muc_open']), isFalse);
+    expect(isUnlistedPrivateGroup([]), isFalse);
   });
 
   test(

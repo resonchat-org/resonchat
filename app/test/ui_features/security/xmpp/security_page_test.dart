@@ -6,8 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/xmpp/encryption/fingerprint.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
@@ -22,7 +25,143 @@ class _Security extends SecurityViewModel {
   SecurityUiState build() => const SecurityUiState(peerLoading: false);
 }
 
+class _GroupSecurity extends SecurityViewModel {
+  _GroupSecurity(super.chatKey);
+
+  @override
+  SecurityUiState build() => SecurityUiState(
+    isGroup: true,
+    peerLoading: false,
+    legacyFingerprint: 'aa' * 32,
+    hybridFingerprint: 'bb' * 64,
+    groupMembers: [
+      for (var i = 0; i < 24; i++)
+        '${i.isEven ? 'long' * 24 : 'a'}$i@example.org',
+    ],
+  );
+}
+
+class _Devices extends SecurityViewModel {
+  _Devices(super.chatKey);
+  static String fingerprint(int i) =>
+      i.toRadixString(16).padLeft(i.isEven ? 64 : 128, '0');
+  @override
+  SecurityUiState build() => SecurityUiState(
+    peerLoading: false,
+    peerRows: [
+      for (var i = 0; i < 200; i++)
+        PeerFingerprintRow(
+          peerJid: 'bob@example.org',
+          deviceId: i + 1,
+          fingerprint: fingerprint(i),
+          omemo2: i.isOdd,
+          active: i % 3 != 2,
+          trust: FingerprintTrust.untrusted,
+        ),
+    ],
+  );
+}
+
 void main() {
+  testWidgets(
+    'one peer with many devices builds only visible rows and layout samples',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(760, 580);
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final key = const ChatRef(
+        accountId: 'account',
+        conversationId: 'bob@example.org',
+      ).key;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            securityViewModelProvider(key).overrideWith(() => _Devices(key)),
+            chatTrackProvider.overrideWith((_, _) async => Track.standard),
+          ],
+          child: MaterialApp(
+            theme: AppThemeTokens.light(),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: SecurityPage(chatJid: key),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final position = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      final switches = find.byType(Switch, skipOffstage: false);
+      final last = find.text(
+        formatFingerprint(_Devices.fingerprint(199)),
+        skipOffstage: false,
+      );
+      expect(last, findsNothing);
+      expect(switches.evaluate().length, lessThan(30));
+      final wide = position.maxScrollExtent;
+      await tester.tap(find.byType(Switch).hitTestable().first);
+      await tester.pumpAndSettle();
+      expect(position.maxScrollExtent, closeTo(wide, .01));
+      tester.view.physicalSize = const Size(340, 580);
+      await tester.pumpAndSettle();
+      final narrow = position.maxScrollExtent;
+      expect(narrow, greaterThan(wide));
+      for (final fraction in [.5, 1.0, 0.0]) {
+        position.jumpTo(narrow * fraction);
+        await tester.pumpAndSettle();
+        expect(position.maxScrollExtent, closeTo(narrow, .01));
+        expect(last, fraction == 1.0 ? findsOneWidget : findsNothing);
+        expect(switches.evaluate().length, lessThan(30));
+      }
+      expect(
+        tester.widget<Switch>(find.byType(Switch).hitTestable().first).value,
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets('scrolling mixed fingerprint cards keeps the extent stable', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(460, 600);
+    addTearDown(tester.view.reset);
+    final key = const ChatRef(
+      accountId: 'account',
+      conversationId: 'room@example.org',
+    ).key;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          securityViewModelProvider(key)
+              .overrideWith(() => _GroupSecurity(key)),
+          chatTrackProvider.overrideWith((_, _) async => Track.standard),
+        ],
+        child: MaterialApp(
+          theme: AppThemeTokens.dark(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: SecurityPage(chatJid: key),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scroll = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    expect(find.text('a23@example.org', skipOffstage: false), findsNothing);
+    final extent = scroll.maxScrollExtent;
+    expect(extent, greaterThan(0));
+    for (final fraction in [.2, .5, .8, 1.0, .0]) {
+      scroll.jumpTo(extent * fraction);
+      await tester.pumpAndSettle();
+      expect(scroll.maxScrollExtent, closeTo(extent, .01));
+      if (fraction == 1) expect(find.text('a23@example.org'), findsOneWidget);
+    }
+  });
+
   for (final desktop in [true, false]) {
     testWidgets(
       'encryption details use one surface in a task, desktop=$desktop',

@@ -101,6 +101,7 @@ class ExpressiveCard extends StatelessWidget {
     this.padding = const EdgeInsets.all(16),
     this.margin = EdgeInsets.zero,
     this.radius = AppDimens.cardRadius,
+    this.borderRadius,
     this.color,
   });
 
@@ -108,6 +109,7 @@ class ExpressiveCard extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   final EdgeInsetsGeometry margin;
   final double radius;
+  final BorderRadius? borderRadius;
   final Color? color;
 
   @override
@@ -121,7 +123,7 @@ class ExpressiveCard extends StatelessWidget {
       padding: margin,
       child: Material(
         color: color ?? Theme.of(context).colorScheme.surfaceBright,
-        borderRadius: BorderRadius.circular(radius),
+        borderRadius: borderRadius ?? BorderRadius.circular(radius),
         clipBehavior: Clip.antiAlias,
         child: content,
       ),

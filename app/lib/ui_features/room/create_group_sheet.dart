@@ -45,8 +45,7 @@ class _CreatePrivateGroupSheet extends ConsumerStatefulWidget {
 class _CreatePrivateGroupSheetState
     extends ConsumerState<_CreatePrivateGroupSheet> {
   final _name = TextEditingController();
-  var _selected = <String>{};
-  List<Invitee> _roster = const [];
+  List<String>? _selected = const [];
   bool _busy = false;
   String? _error;
   String? _accountId;
@@ -59,7 +58,6 @@ class _CreatePrivateGroupSheetState
     _accountId = widget.fixedAccount
         ? widget.initialAccountId
         : defaultActionAccountId(preferred: widget.initialAccountId);
-    unawaited(_loadRoster());
   }
 
   @override
@@ -68,15 +66,9 @@ class _CreatePrivateGroupSheetState
     super.dispose();
   }
 
-  Future<void> _loadRoster() async {
-    final id = _accountId;
-    if (id == null) return;
-    final users = await ref.read(roomSetupProvider).invitees(id);
-    if (mounted && _accountId == id) setState(() => _roster = users);
-  }
-
   Future<void> _create() async {
-    if (_busy) return;
+    final invitees = _selected;
+    if (_busy || invitees == null) return;
     final l10n = context.l10n;
     setState(() {
       _busy = true;
@@ -85,7 +77,7 @@ class _CreatePrivateGroupSheetState
     try {
       final result = await ref
           .read(roomSetupProvider)
-          .create(_accountId, _name.text.trim(), invitees: _selected.toList());
+          .create(_accountId, _name.text.trim(), invitees: invitees);
       if (!mounted) return;
       if (result.chat case final chat?) {
         Navigator.pop(context, chat);
@@ -117,11 +109,9 @@ class _CreatePrivateGroupSheetState
               onChanged: (id) {
                 setState(() {
                   _accountId = id;
-                  _selected.clear();
-                  _roster = const [];
+                  _selected = const [];
                   _error = null;
                 });
-                unawaited(_loadRoster());
               },
             ),
           TextField(
@@ -134,13 +124,15 @@ class _CreatePrivateGroupSheetState
             ),
             onSubmitted: (_) => unawaited(_create()),
           ),
-          InviteePicker(
-            roster: _roster,
-            selected: _selected,
-            onChanged: _busy
-                ? null
-                : (value) => setState(() => _selected = value),
-          ),
+          if (_accountId case final id?)
+            InviteePicker(
+              key: ValueKey(id),
+              accountId: id,
+              matrix: _matrix,
+              excluded: {?accountHub.session(id)?.account.userId},
+              enabled: !_busy,
+              onChanged: (value) => setState(() => _selected = value),
+            ),
           if (_error != null) ...[
             const SizedBox(height: 8),
             Text(
@@ -151,7 +143,9 @@ class _CreatePrivateGroupSheetState
           ],
           const SizedBox(height: 16),
           FilledButton(
-            onPressed: _busy ? null : () => unawaited(_create()),
+            onPressed: _busy || _selected == null
+                ? null
+                : () => unawaited(_create()),
             child: Text(_busy ? l10n.creatingRoom : l10n.create),
           ),
         ],

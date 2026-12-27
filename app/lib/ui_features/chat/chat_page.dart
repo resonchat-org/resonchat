@@ -2123,7 +2123,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   /// Mobile long-press enters multi-select instead of opening the menu.
   void _longPressMessage(ChatMessage message) {
-    if (message.eventId.isEmpty || message.retracted) return;
+    if (!isSelectableMessage(message)) return;
     if (!_selectionMode) unawaited(HapticFeedback.mediumImpact());
     _toggleSelected(message);
   }
@@ -2134,7 +2134,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   /// is not selectable at all — offering it would produce a selection the user
   /// cannot act on.
   void _toggleSelected(ChatMessage message) {
-    if (message.eventId.isEmpty || message.retracted) return;
+    if (!isSelectableMessage(message)) return;
     final removing = _selection.contains(message.eventId);
     if (!removing && _selection.length >= _maxSelection) {
       ScaffoldMessenger.of(context).showSnackBar(

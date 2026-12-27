@@ -16,6 +16,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/media/file_preview.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/ui_features/zoomable_image.dart';
 
 typedef BlogImageKey = ({String accountId, String url});
 
@@ -108,10 +109,10 @@ Future<void> showBlogImageViewer(BuildContext context, Uint8List bytes) {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          InteractiveViewer(
+          ZoomableImage(
             minScale: 0.5,
-            maxScale: 5,
-            child: Center(child: Image.memory(bytes, fit: BoxFit.contain)),
+            onDismiss: () => Navigator.of(ctx).pop(),
+            image: Image.memory(bytes, fit: BoxFit.contain),
           ),
           SafeArea(
             child: Align(
@@ -172,11 +173,17 @@ Future<void> downloadBlogAttachment(
       url,
       preferredName: name,
     );
-    final path = await mediaStore.copyToPublic(
-      cached.path,
-      mime: mime ?? attachmentType ?? lookupMimeType(name),
-      preferredName: name,
-    );
+    late final String path;
+    try {
+      path = await mediaStore.copyToPublic(
+        cached.path,
+        mime: mime ?? attachmentType ?? lookupMimeType(name),
+        preferredName: name,
+      );
+    } finally {
+      // This download has no message to own the private copy.
+      await mediaStore.deletePath(cached.path);
+    }
     if (!context.mounted) return;
     messenger.showSnackBar(SnackBar(content: Text(l10n.savedToPath(path))));
   } catch (e) {

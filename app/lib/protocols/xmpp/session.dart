@@ -464,9 +464,8 @@ class XmppProtocol implements Protocol {
     final db = session.db;
     final label = session.account.userId;
     try {
-      // Conversations `processResumed`: SM resume keeps the session live —
-      // no BindProcessor (roster/bookmarks/presence/MUC rejoin). Still run
-      // incremental MAM; unacked stanzas are already resent by SM.
+      // A resumed stream keeps the roster and bookmarks. The new MUC
+      // manager still needs to recover local room membership.
       //
       // Crypto stacks are NOT skipped on resume. Classic OMEMO can lazy-load
       // via the encrypt hook; B-track cannot — `_session` stays null until
@@ -498,7 +497,7 @@ class XmppProtocol implements Protocol {
         }
         await session.rooms.syncBookmarks(onLogin: true);
       } else {
-        _log.info('SM resumed for $label; skipped roster/bookmarks/MUC rejoin');
+        await session.rooms.resumeRooms();
       }
       final afterId = await db.metaValue(XmppService.mamCatchupIdKey);
       final startRaw = await db.metaValue(XmppService.mamCatchupTsKey);

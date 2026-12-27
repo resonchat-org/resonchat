@@ -77,7 +77,7 @@ class _ChunkedPut extends http.BaseRequest {
   }
 }
 
-/// Opaque local media handle (native file path or web memory key).
+/// Opaque local media handle (native file path or browser storage key).
 class CachedMedia {
   const CachedMedia(this.path);
   final String path;

@@ -54,6 +54,27 @@ void main() {
     affiliation: affiliation,
   ).singleOrNull;
 
+  test('destroy notifications must address our occupant', () {
+    final stanza = Stanza.presence(
+      from: from.toString(),
+      type: 'unavailable',
+      children: [
+        XMLNode.xmlns(
+          tag: 'x',
+          xmlns: mucUserXmlns,
+          children: [XMLNode(tag: 'destroy')],
+        ),
+      ],
+    );
+    room.nick = 'Bob';
+    expect(xmppRoomActivity(stanza, room, from), isEmpty);
+    room.nick = 'Alice';
+    expect(
+      xmppRoomActivity(stanza, room, from).single.kind,
+      RoomActivityKind.destroyed,
+    );
+  });
+
   test(
     'ignore the initial roster and unchanged presence, retain only nicknames',
     () {

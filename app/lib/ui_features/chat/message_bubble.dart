@@ -385,7 +385,8 @@ class MessageBubble extends StatelessWidget {
         : file
         ? _attachmentCaption(item, text)
         : text;
-    final selectable = desktop && !selectionMode && !retracted;
+    final selectable =
+        desktop && !selectionMode && !retracted && !encMode.decryptionFailed;
     final quote = _quote(selectable: selectable);
     final unframed = isSticker || (file && body.isEmpty && quote == null);
     final baseColor = mine

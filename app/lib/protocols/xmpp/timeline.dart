@@ -12,6 +12,7 @@ import 'package:resonchat/protocols/xmpp/chat/group_read.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_pack_service.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
+import 'package:resonchat/protocols/xmpp/message_store.dart';
 import 'package:resonchat/protocols/xmpp/muc/room_activity.dart';
 
 ChatMessage mapXmppMessage(Message row) => ChatMessage(
@@ -131,6 +132,6 @@ class XmppTimeline implements Timeline {
           : message.mediaUrl.split('/').last.split('#').first,
       maxBytes: maxBytes,
     );
-    await db.setMessageLocalPath(int.parse(message.id), file.path);
+    await XmppMessageStore(db).attachDownload(int.parse(message.id), file.path);
   }
 }

@@ -1005,31 +1005,31 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       current: _historySync,
       editor: (draft, update) => Column(
         children: [
-          for (final mode in HistorySyncMode.values) ...[
-            ListTile(
+          for (final mode in HistorySyncMode.values)
+            PickerOption(
               title: Text(switch (mode) {
                 HistorySyncMode.off => l10n.historySyncOff,
                 HistorySyncMode.count => l10n.historySyncByCount,
                 HistorySyncMode.days => l10n.historySyncByDays,
               }),
-              trailing: draft.mode == mode ? const Icon(Icons.check) : null,
+              selected: draft.mode == mode,
               onTap: () => update(draft.copyWith(mode: mode)),
+              detail: switch (mode) {
+                HistorySyncMode.off => null,
+                HistorySyncMode.count => SettingSlider(
+                  options: HistorySyncSetting.countOptions,
+                  value: draft.count,
+                  label: l10n.messageCount,
+                  onChanged: (count) => update(draft.copyWith(count: count)),
+                ),
+                HistorySyncMode.days => SettingSlider(
+                  options: HistorySyncSetting.dayOptions,
+                  value: draft.days,
+                  label: (days) => _historySyncDaysLabel(l10n, days),
+                  onChanged: (days) => update(draft.copyWith(days: days)),
+                ),
+              },
             ),
-            if (draft.mode == mode && mode == HistorySyncMode.count)
-              SettingSlider(
-                options: HistorySyncSetting.countOptions,
-                value: draft.count,
-                label: l10n.messageCount,
-                onChanged: (count) => update(draft.copyWith(count: count)),
-              ),
-            if (draft.mode == mode && mode == HistorySyncMode.days)
-              SettingSlider(
-                options: HistorySyncSetting.dayOptions,
-                value: draft.days,
-                label: (days) => _historySyncDaysLabel(l10n, days),
-                onChanged: (days) => update(draft.copyWith(days: days)),
-              ),
-          ],
         ],
       ),
     );

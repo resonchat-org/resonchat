@@ -205,7 +205,14 @@ void main() {
       await tester.tap(field);
       await tester.pumpAndSettle();
       if (desktop) {
-        expect(find.byType(PopupMenuItem<int>), findsNWidgets(2));
+        final items = tester.widgetList<PopupMenuItem<int>>(
+          find.byType(PopupMenuItem<int>),
+        );
+        expect(items.first.enabled, isFalse);
+        expect(items.where((item) => item.enabled).map((item) => item.value), [
+          1,
+          2,
+        ]);
         expect(
           tester.getTopLeft(find.byType(PopupMenuItem<int>).first).dy,
           closeTo(tester.getBottomLeft(field).dy, 10),

@@ -20,6 +20,7 @@ import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/chat/message_sticker_actions.dart';
 import 'package:resonchat/ui_features/chat/sticker_album_dialogs.dart';
+import 'package:resonchat/ui_features/zoomable_image.dart';
 
 Future<void> openChatImage(
   BuildContext context,
@@ -172,15 +173,19 @@ class _MediaViewerPageState extends State<MediaViewerPage>
     setState(() => _drag = (_drag + d.delta.dy).clamp(-600.0, 600.0));
   }
 
+  void _dismiss() {
+    if (DesktopWindows.isTaskRoot(context)) {
+      DesktopWindows.finish(context);
+    } else {
+      Navigator.of(context).maybePop();
+    }
+  }
+
   void _onDragEnd(DragEndDetails d) {
     if (_scale > 1.05) return;
     final velocity = d.velocity.pixelsPerSecond.dy;
     if (_drag.abs() > 110 || velocity.abs() > 750) {
-      if (DesktopWindows.isTaskRoot(context)) {
-        DesktopWindows.finish(context);
-      } else {
-        Navigator.of(context).maybePop();
-      }
+      _dismiss();
       return;
     }
     _dragStart = _drag;
@@ -285,13 +290,12 @@ class _MediaViewerPageState extends State<MediaViewerPage>
           offset: Offset(0, _drag),
           child: Transform.scale(
             scale: scale,
-            child: InteractiveViewer(
+            child: ZoomableImage(
+              onDismiss: _dismiss,
               transformationController: _transform,
-              minScale: 1,
-              maxScale: 5,
               panEnabled: _scale > 1.05,
               clipBehavior: Clip.none,
-              child: Center(child: image),
+              image: image,
             ),
           ),
         ),

@@ -7,18 +7,21 @@ import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/ui_features/chat/message_selection.dart';
 
-ChatMessage message(String id, {bool retracted = false}) => ChatMessage(
-  id: id,
-  eventId: id.isEmpty ? '' : 'e$id',
-  conversationId: 'bob@example.org',
-  sender: 'Alice',
-  body: 'message $id',
-  timestamp: DateTime(2026, 1, 1),
-  security: const MessageSecurity.plaintext(),
-  incoming: true,
-  sendStatus: 0,
-  retracted: retracted,
-);
+ChatMessage message(String id, {bool retracted = false, bool failed = false}) =>
+    ChatMessage(
+      id: id,
+      eventId: id.isEmpty ? '' : 'e$id',
+      conversationId: 'bob@example.org',
+      sender: 'Alice',
+      body: 'message $id',
+      timestamp: DateTime(2026, 1, 1),
+      security: failed
+          ? const MessageSecurity.failed()
+          : const MessageSecurity.plaintext(),
+      incoming: true,
+      sendStatus: 0,
+      retracted: retracted,
+    );
 
 void main() {
   test('Select up to picks the range from the nearest selected message', () {
@@ -56,7 +59,8 @@ void main() {
       final list = [
         message('1'),
         message('2', retracted: true),
-        message('', retracted: false),
+        message('3', failed: true),
+        message(''),
         message('4'),
       ];
       expect(

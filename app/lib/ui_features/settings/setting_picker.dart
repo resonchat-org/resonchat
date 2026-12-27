@@ -68,7 +68,11 @@ class SettingSlider<T> extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Text(current, style: Theme.of(context).textTheme.bodyMedium),
+          child: Text(
+            current,
+            style: Theme.of(context).textTheme.labelLarge
+                ?.copyWith(color: Theme.of(context).colorScheme.primary),
+          ),
         ),
         slider,
         DefaultTextStyle.merge(

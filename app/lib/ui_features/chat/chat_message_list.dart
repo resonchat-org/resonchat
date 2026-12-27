@@ -287,9 +287,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
   /// Prior bubble for merge chrome, or null when a separator broke the group.
   ChatMessage? _previousBubbleForMerge(List<TranscriptRow> rows, int index) {
     if (index == 0) return null;
-    final m = rows[index - 1].message;
-    if (m == null || m.retracted || m.security.decryptionFailed) return null;
-    return m;
+    return rows[index - 1].message;
   }
 
   @override
@@ -379,19 +377,6 @@ class _ChatMessageListState extends State<ChatMessageList> {
         ),
       );
       return wrap(line);
-    }
-
-    if (m.security.decryptionFailed) {
-      return wrap(
-        _DecryptionFailedBubble(
-          chatKey: chatKey,
-          message: m,
-          peerName: peerName,
-          isGroup: isGroup,
-          room: widget.room,
-          bubbleStyle: widget.bubbleStyle,
-        ),
-      );
     }
 
     final mergeChrome =
@@ -484,82 +469,6 @@ class _MessageEntrance extends StatelessWidget {
       MotionEntrance(animate: animate, duration: kMotionBase, child: child);
 }
 
-class _DecryptionFailedBubble extends ConsumerWidget {
-  const _DecryptionFailedBubble({
-    required this.chatKey,
-    required this.message,
-    required this.peerName,
-    required this.isGroup,
-    required this.room,
-    required this.bubbleStyle,
-  });
-
-  final String chatKey;
-  final ChatMessage message;
-  final String peerName;
-  final bool isGroup;
-  final RoomPresentation? room;
-  final BubbleStyle bubbleStyle;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final showMember = isGroup && message.incoming;
-    final member = showMember ? room?.memberIdentity(message.sender) : null;
-    final chromeNick =
-        member?.address ?? (showMember ? occupantNick(message.sender) : null);
-    final avatar = showMember
-        ? member?.avatar() ??
-              InitialAvatar(
-                title: chromeNick ?? '',
-                address: message.sender,
-                radius: 18,
-              )
-        : _contactAvatarForMessage(
-            ref,
-            chatKey: chatKey,
-            message: message,
-            peerName: peerName,
-          );
-    return MessageBubble(
-      text: context.l10n.unableToDecrypt,
-      time: message.timestamp,
-      side: message.incoming ? BubbleSide.incoming : BubbleSide.outgoing,
-      senderName: member?.name ?? chromeNick,
-      senderColor: chromeNick == null ? null : nickColor(chromeNick),
-      mine: !message.incoming,
-      sendStatus: message.sendStatus,
-      encMode: message.security,
-      bubbleStyle: bubbleStyle,
-      leadingAvatar: avatar,
-      reserveAvatarGutter: true,
-    );
-  }
-}
-
-Widget _contactAvatarForMessage(
-  WidgetRef ref, {
-  required String chatKey,
-  required ChatMessage message,
-  required String peerName,
-}) {
-  final chat = ChatRef.tryParse(chatKey)!;
-  if (message.incoming) {
-    return ContactAvatar(
-      chatKey: chatKey,
-      jid: chat.conversationId,
-      title: peerName,
-      radius: 18,
-    );
-  }
-  final account = ref.watch(accountSessionProvider(chat.accountId))?.account;
-  return ContactAvatar(
-    accountId: chat.accountId,
-    jid: account?.userId ?? chat.accountId,
-    title: account?.label ?? '',
-    radius: 18,
-  );
-}
-
 /// A bubble plus whatever reactions its message carries.
 ///
 /// Split out so the chips can come from their own provider: they change
@@ -649,11 +558,21 @@ class _ChatReactionBubble extends ConsumerWidget {
   }
 
   Widget _contactAvatar(WidgetRef ref) {
-    return _contactAvatarForMessage(
-      ref,
-      chatKey: chatKey,
-      message: message,
-      peerName: peerName,
+    final chat = ChatRef.tryParse(chatKey)!;
+    if (message.incoming) {
+      return ContactAvatar(
+        chatKey: chatKey,
+        jid: chat.conversationId,
+        title: peerName,
+        radius: 18,
+      );
+    }
+    final account = ref.watch(accountSessionProvider(chat.accountId))?.account;
+    return ContactAvatar(
+      accountId: chat.accountId,
+      jid: account?.userId ?? chat.accountId,
+      title: account?.label ?? '',
+      radius: 18,
     );
   }
 
@@ -714,6 +633,36 @@ class _ChatReactionBubble extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final showMember = showSenderChrome && isGroup && message.incoming;
+    final member = showMember ? room?.memberIdentity(message.sender) : null;
+    final chromeNick =
+        member?.address ?? (showMember ? occupantNick(message.sender) : null);
+    final avatar = !showSenderChrome
+        ? null
+        : showMember
+        ? member?.avatar() ??
+              InitialAvatar(
+                title: chromeNick ?? '',
+                address: message.sender,
+                radius: 18,
+              )
+        : _contactAvatar(ref);
+    // Share sender grouping, but expose no actions or reactions for unreadable content.
+    if (message.security.decryptionFailed) {
+      return MessageBubble(
+        text: context.l10n.unableToDecrypt,
+        time: message.timestamp,
+        side: message.incoming ? BubbleSide.incoming : BubbleSide.outgoing,
+        senderName: member?.name ?? chromeNick,
+        senderColor: chromeNick == null ? null : nickColor(chromeNick),
+        mine: !message.incoming,
+        sendStatus: message.sendStatus,
+        encMode: message.security,
+        bubbleStyle: bubbleStyle,
+        leadingAvatar: avatar,
+        reserveAvatarGutter: true,
+      );
+    }
     // Keyed on the stored id, which is the origin-id when the sender published
     // one. Empty means the message cannot be addressed, so it is drawn without
     // chips rather than with chips nobody could add to.
@@ -746,20 +695,6 @@ class _ChatReactionBubble extends ConsumerWidget {
       readFraction = summary?.fraction ?? 0;
       onReadRing = summary?.showDetails;
     }
-    final showMember = showSenderChrome && isGroup && message.incoming;
-    final member = showMember ? room?.memberIdentity(message.sender) : null;
-    final chromeNick =
-        member?.address ?? (showMember ? occupantNick(message.sender) : null);
-    final avatar = !showSenderChrome
-        ? null
-        : showMember
-        ? member?.avatar() ??
-              InitialAvatar(
-                title: chromeNick ?? '',
-                address: message.sender,
-                radius: 18,
-              )
-        : _contactAvatar(ref);
     return MessageBubble(
       text: message.isPoll ? '📊 $text' : text,
       time: message.timestamp,

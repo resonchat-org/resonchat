@@ -1,40 +1,45 @@
 # Repository instructions
 
-**Agents MUST NOT modify AGENTS.md without discussing each proposed change directly with the user and receiving explicit approval for each one. Automatic or implied approval is invalid. Omit obvious or redundant guidance and link to the relevant docs for details.**
+**Agents MUST discuss each proposed change to AGENTS.md with the user and obtain explicit approval for each before editing.** Keep instructions concise and link to details.
 
-## Design and ownership
+## Design principles
 
-- Fix root causes. Trace the affected flow and check similar implementations before adding exceptions, delays or compensating logic.
-- Compare XMPP, Matrix and related views. Extract shared logic and components first when responsibilities and behavior match. Similar syntax alone does not justify an abstraction.
-- Give each state and rule one source of truth. Validate at the appropriate boundary so downstream code can rely on the result.
-- Keep refactoring focused on the task. Move or rename code to clarify ownership and extract named operations even when they add lines.
-- Avoid redundant requests, repeated computation and full rebuilds for local changes. Build long lists lazily.
-- Implement XEPs in `vendor/moxxmpp` or the upstream library that owns the standard. Keep wire formats and protocol rules there. ResonChat policies, storage choices and UI behavior belong in the app.
-- Keep protocol code Flutter-free. Views access protocols and storage through view models, providers or domain services.
-- Maintain backward compatibility with stable `0.x.0` app releases and any builds explicitly requested by the user. Skip other development builds. Always preserve protocol compliance and interoperability with other clients.
+- Keep equivalent tasks consistent across XMPP, Matrix, platforms, modules, screens and entry points. This includes APIs, naming, data models, ownership, lifecycle, persistence, caching, errors, feature availability, navigation and feedback. Differences need a concrete reason beyond existing precedent.
+- Fix root causes. Keep refactoring focused and share code when responsibilities and behavior match.
+- Implement XEPs in `vendor/moxxmpp` or the upstream library that owns the standard. Keep app policy, storage and UI in ResonChat. Keep protocol code Flutter-free. Views use view models, providers or domain services.
+- Preserve protocol compliance, interoperability and compatibility with stable `0.x.0` releases and explicitly requested builds. Skip other development builds.
+- Give each rule and state one source of truth. Validate at boundaries. Define cache lifetimes and preserve valid data through failures and partial updates unless correctness or security requires otherwise.
+- Avoid duplicate requests, repeated work and full rebuilds for local changes. Build long lists lazily.
+- Match navigation depth, grouping, control placement, icons and interactions for comparable tasks. Keep picker tabs on the same edge. Use spacing and subtle tones for groups, strong contrast for priorities and dividers only where needed.
 
-## UI consistency
+## Mandatory checks
 
-- Read the Material 3 [design system](docs/src/content/docs/development/design.mdx) before changing themes or shared components. Follow the [UI guide](docs/src/content/docs/development/ui.mdx) for all UI changes.
-- Compare related screens side by side. Match placement, order and interactions. Keep picker tabs on the same edge and use icons consistently within a group.
-- Make visual emphasis reflect task priority. Reserve strong contrast for primary actions and important states. Group related controls with spacing and subtle tonal surfaces. Use dividers only where grouping remains unclear.
+Keep checks proportional to the change. Reuse valid findings and test results. Repeat checks only when subsequent changes or new evidence could affect their outcome.
 
-## Testing
+### Before and during implementation
 
-- Add regression tests for behavior changes. Mirror `app/lib/` under `app/test/`. Cover each shared rule once, then test distinct failure modes, protocol differences and integration boundaries.
-- During development, run checks relevant to the change. For changes under `docs/`, run `cd docs && pnpm check`.
-- For small, localized changes, run only the affected Flutter tests locally, including before committing. [GitHub Actions](.github/workflows/ci.yml) runs the full suite for code changes on pull requests and pushes to `main`.
-- For shared UI, check light and dark themes, phone and desktop widths, 130% text scaling and reduced motion.
+- Understand the affected flow and compare relevant counterparts.
+- If a change introduces or leaves a clear, relevant inconsistency, explain the trade-offs and ask whether to align the related implementations unless the user has already decided.
+- Follow the [UI guide](docs/src/content/docs/development/ui.mdx) for UI changes. Read the [design system](docs/src/content/docs/development/design.mdx) before changing themes or shared components.
+- Add regression tests for behavior changes. Mirror `app/lib/` under `app/test/`. Cover shared rules once and distinct failure modes separately.
+- Run targeted checks as needed. For `docs/` changes, run `cd docs && pnpm check`.
 
-## Before every commit
+### Before completing a task
 
-Run this full checklist only when the user explicitly requests a commit or a pre-commit check. During development, run checks relevant to the change.
+- Confirm the requested scope is covered and no related entry points were overlooked.
+- For shared UI changes, verify affected layouts and interactions across relevant themes, screen sizes and accessibility settings.
+- Report unresolved issues and failed or blocked checks.
 
-- Review the full diff. Merge duplicate logic across protocols and components, remove obsolete paths and check regression coverage.
+### Before every commit
+
+Run this checklist only when the user explicitly requests a commit or pre-commit check.
+
+- Review the combined diff for consistency, duplicate logic, obsolete paths and missing regression coverage.
 - Run `./scripts/format.sh` from the repository root. For each changed Dart submodule, also run `./scripts/format.sh vendor/<repository>` and its [CI checks](.github/workflows/ci.yml). Review the resulting diff.
-- In `app/`, run `dart analyze lib test integration_test tool` and `flutter test --no-pub` with the affected test paths for small changes or the full suite for broader changes. All required local checks must pass before committing. Report any failure or blocked check.
+- Review changed code and affected callers for potential bugs, edge cases, regressions and unintended changes to existing behavior.
+- In `app/`, run `dart analyze lib test integration_test tool` and `flutter test --no-pub` with the affected test paths for small changes or the full suite for broader changes. All required local checks must pass before committing.
 
-## Repository safeguards
+### Repository safeguards
 
 - Preserve user changes. Confirm before destructive syncs. Commit or open PRs only when asked. Each push or publication requires explicit confirmation.
 - Read local references only when asked. Never commit or push them. Check licensing and attribution before reusing code.

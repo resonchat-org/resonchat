@@ -91,6 +91,49 @@ class _FormScope extends InheritedWidget {
       showClose != oldWidget.showClose;
 }
 
+class PanelHeader extends StatelessWidget {
+  const PanelHeader({super.key, required this.title, this.close = false});
+  final Widget? title;
+  final bool close;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsetsDirectional.fromSTEB(
+        16,
+        close ? 4 : 12,
+        close ? 8 : 16,
+        close ? 6 : 12,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: DefaultTextStyle(
+                style: theme.textTheme.titleMedium!.copyWith(
+                  color: theme.colorScheme.onSurface,
+                  fontWeight: FontWeight.w600,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                child: title ?? const SizedBox.shrink(),
+              ),
+            ),
+          ),
+          if (close)
+            IconButton(
+              tooltip: context.l10n.close,
+              onPressed: () => Navigator.maybePop(context),
+              icon: const Icon(Icons.close, size: 18),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// A shared header and scrollable body. Lists with their own viewport opt out
 /// of the outer scroll view and receive the available height instead.
 class AdaptiveDialog extends StatelessWidget {
@@ -117,7 +160,16 @@ class AdaptiveDialog extends StatelessWidget {
         false;
     final body = content == null
         ? const SizedBox(height: 12)
-        : Padding(padding: padding, child: content);
+        : ListTileTheme.merge(
+            titleTextStyle: theme.textTheme.bodyLarge?.copyWith(
+              fontWeight: FontWeight.w500,
+              color: theme.colorScheme.onSurface,
+            ),
+            subtitleTextStyle: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            child: Padding(padding: padding, child: content),
+          );
     final buttons = Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
       child: OverflowBar(
@@ -131,33 +183,7 @@ class AdaptiveDialog extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (title != null || close)
-          Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(
-              16,
-              close ? 4 : 12,
-              close ? 8 : 16,
-              0,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: DefaultTextStyle(
-                    style: theme.textTheme.titleMedium!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    child: title ?? const SizedBox.shrink(),
-                  ),
-                ),
-                if (close)
-                  IconButton(
-                    tooltip: context.l10n.close,
-                    onPressed: () => Navigator.maybePop(context),
-                    icon: const Icon(Icons.close, size: 18),
-                  ),
-              ],
-            ),
-          ),
+        if (title != null || close) PanelHeader(title: title, close: close),
         Flexible(
           child: scrollable
               ? SingleChildScrollView(

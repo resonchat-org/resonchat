@@ -78,6 +78,10 @@ void main() {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
     addTearDown(tester.view.reset);
+    // A mobile test can resize into a shell that watches invitation policy.
+    final prefs = PrefsDatabase(NativeDatabase.memory());
+    installAppPrefs(prefs);
+    addTearDown(prefs.close);
     providers = ProviderContainer(
       overrides: [hasXmppProvider.overrideWithValue(blogs)],
     );
@@ -123,9 +127,6 @@ void main() {
     AccountHub? accounts,
     Size size = const Size(1100, 840),
   }) async {
-    final prefs = PrefsDatabase(NativeDatabase.memory());
-    installAppPrefs(prefs);
-    addTearDown(prefs.close);
     final hub = accounts ?? AccountHub(protocols: []);
     installAccountHub(hub);
     addTearDown(hub.dispose);

@@ -6,10 +6,11 @@ import 'package:resonchat/domain/messaging/timeline.dart';
 /// Telegram Desktop's message-list multi-select rules, kept pure so the range
 /// expansion is easy to regression-test without mounting a full chat page.
 
-/// A message can join selection only when it has a stable address and is not
-/// retracted.
+/// Only addressable messages with accessible content can be selected.
 bool isSelectableMessage(ChatMessage message) =>
-    message.eventId.isNotEmpty && !message.retracted;
+    message.eventId.isNotEmpty &&
+    !message.retracted &&
+    !message.security.decryptionFailed;
 
 /// "Select up to this message": from the nearest selected row to the target
 /// row, return every selectable message that is not selected yet, in transcript

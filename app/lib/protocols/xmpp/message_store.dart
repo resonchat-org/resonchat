@@ -8,6 +8,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:resonchat/domain/conversation/notify_policy.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/message_expiry.dart';
 import 'package:resonchat/protocols/xmpp/chat/peertrans_apply.dart';
@@ -28,6 +29,20 @@ class XmppMessageStore {
   final AppDatabase _db;
 
   AppDatabase get db => _db;
+
+  Future<String?> attachDownload(int id, String path) =>
+      mediaStore.attachDownload(
+        path,
+        () => _db.transaction(() async {
+          final message = await _db.messageById(id);
+          if (message == null || message.retracted) return null;
+          if (mediaStore.existsSync(message.localPath)) {
+            return message.localPath;
+          }
+          await _db.setMessageLocalPath(id, path);
+          return path;
+        }),
+      );
 
   /// Marks the message addressed by [targetId] as retracted for everyone.
   ///

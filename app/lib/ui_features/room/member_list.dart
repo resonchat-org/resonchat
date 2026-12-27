@@ -1,6 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
@@ -139,6 +141,30 @@ class MemberRow extends StatelessWidget {
     return Tooltip(
       triggerMode: TooltipTriggerMode.manual,
       preferBelow: false,
+      positionDelegate: grid
+          ? null
+          : (position) {
+              final target = position.target;
+              final size = position.tooltipSize;
+              final left =
+                  target.dx - position.targetSize.width / 2 - size.width - 8;
+              if (left >= 0) {
+                return Offset(
+                  left,
+                  (target.dy - size.height / 2).clamp(
+                    0.0,
+                    math.max(0.0, position.overlaySize.height - size.height),
+                  ),
+                );
+              }
+              return positionDependentBox(
+                size: position.overlaySize,
+                childSize: size,
+                target: target,
+                preferBelow: false,
+                verticalOffset: position.targetSize.height / 2 + 8,
+              );
+            },
       excludeFromSemantics: true,
       constraints: const BoxConstraints(maxWidth: 300),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

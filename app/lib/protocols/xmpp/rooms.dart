@@ -1,14 +1,19 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
+
 import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart'
     show ConferenceBookmark, MUCError, RoomInformation, RoomNotJoinedError;
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc_create.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
+
+enum DestroyRoomResult { failed, syncFailed, destroyed }
 
 class XmppRooms {
   XmppRooms(this.session);
@@ -21,10 +26,23 @@ class XmppRooms {
     return nick.isEmpty ? session.account.userId.split('@').first : nick;
   }
 
+  Future<DestroyRoomResult> destroy(String jid) async {
+    if (!await session.xmpp.destroyRoom(jid)) return DestroyRoomResult.failed;
+    await session.db.markRoomDestroyed(jid);
+    if (!await session.xmpp.retractConferenceBookmark(jid)) {
+      return DestroyRoomResult.syncFailed;
+    }
+    final result = await session.db.deleteChat(jid);
+    await mediaStore.deletePaths(result.paths);
+    return DestroyRoomResult.destroyed;
+  }
+
   /// Opening a bookmark never overrides the current join state.
   Future<void> openBookmark(ConferenceBookmark bookmark) async {
     final createAuto =
-        bookmark.autoJoin && await session.db.getChat(bookmark.jid) == null;
+        bookmark.autoJoin &&
+        !await session.db.roomDestroyed(bookmark.jid) &&
+        await session.db.getChat(bookmark.jid) == null;
     await _storeRoom(bookmark, nick: createAuto ? _nick(bookmark) : null);
   }
 
@@ -48,6 +66,7 @@ class XmppRooms {
     final join = <({String roomJid, String nick})>[];
     final leave = <String>[];
     await db.transaction(() async {
+      final destroyed = await db.destroyedRooms();
       final previous = {
         for (final b in await session.roster.loadConferenceBookmarks())
           b.jid: b,
@@ -59,6 +78,7 @@ class XmppRooms {
       for (final b in bookmarks) {
         final old = previous.remove(b.jid);
         final wasActive = active.remove(b.jid);
+        if (destroyed.contains(b.jid)) continue;
         // A bookmark nick is a preference for the next join. A push cannot
         // rename our live occupant or turn a failed join into a success.
         if (!onLogin && old != null && old.autoJoin == b.autoJoin) {
@@ -80,6 +100,9 @@ class XmppRooms {
           if (wasActive) leave.add(b.jid);
         }
       }
+      for (final jid in previous.keys.where(destroyed.contains)) {
+        await db.setChatFlag(jid, archived: true);
+      }
       // Retraction also removes the instruction to join, never the history.
       for (final jid in active) {
         if (onLogin || previous.containsKey(jid)) {
@@ -97,28 +120,41 @@ class XmppRooms {
     }
     for (final room in join) {
       if (epoch != xmpp.connectionEpoch) return;
-      final jid = room.roomJid;
-      if (xmpp.conferenceBookmark(jid)?.autoJoin != true) continue;
-      final (:error, :info) = await xmpp.joinGroupChat(jid, room.nick);
-      // A previous socket can still time out after a successful rejoin, even
-      // with the same bookmark and occupant nick.
-      if (epoch != xmpp.connectionEpoch) return;
-      if (error is RoomNotJoinedError) continue;
-      if (error != null) {
-        Logger('XmppRooms').info('rejoin $jid failed: $error');
-        await db.clearRoomNick(jid, expectedNick: room.nick);
-      } else if (xmpp.conferenceBookmark(jid)?.autoJoin != true) {
-        // A newer bookmark can disable the room while presence is in flight.
-        if ((await xmpp.groupChatState(jid))?.joined == true) {
-          await xmpp.leaveGroupChat(jid);
-        }
-      } else if (info != null) {
-        await db.updateRoomEncryption(
-          jid,
-          room.nick,
-          isPrivateAndNonAnonymous(info.features),
-        );
+      await _rejoin(room.roomJid, room.nick);
+    }
+  }
+
+  /// Stream management preserves server occupancy, but each new connection
+  /// has a fresh MUC manager. Restore only previously active autojoin rooms.
+  Future<void> resumeRooms() async {
+    final epoch = session.xmpp.connectionEpoch;
+    final rooms = await session.db.groupChatsForJoin();
+    if (epoch != session.xmpp.connectionEpoch) return;
+    await Future.wait([
+      for (final room in rooms) _rejoin(room.jid, room.mucNick, resume: true),
+    ]);
+  }
+
+  Future<void> _rejoin(String jid, String nick, {bool resume = false}) async {
+    final xmpp = session.xmpp;
+    if (xmpp.conferenceBookmark(jid)?.autoJoin != true) return;
+    final epoch = xmpp.connectionEpoch;
+    final (:error, :info) = await xmpp.joinGroupChat(jid, nick, resume: resume);
+    // A previous socket can time out after a successful rejoin with the same nick.
+    if (epoch != xmpp.connectionEpoch || error is RoomNotJoinedError) return;
+    if (error != null) {
+      Logger('XmppRooms').info('rejoin $jid failed: $error');
+      if (!resume) await session.db.clearRoomNick(jid, expectedNick: nick);
+    } else if (xmpp.conferenceBookmark(jid)?.autoJoin != true) {
+      if ((await xmpp.groupChatState(jid))?.joined == true) {
+        await xmpp.leaveGroupChat(jid);
       }
+    } else if (info != null) {
+      await session.db.updateRoomEncryption(
+        jid,
+        nick,
+        isPrivateAndNonAnonymous(info.features),
+      );
     }
   }
 
@@ -163,6 +199,9 @@ class XmppRooms {
         ? await session.xmpp.queryRoomInformation(jid)
         : await _refreshPolicy(jid, nick);
     if (info == null) return null;
+    if (nick.isNotEmpty) {
+      unawaited(session.xmpp.refreshRoomMembership(jid, force: false));
+    }
     return info.description?.trim() ?? '';
   }
 
@@ -184,7 +223,7 @@ class XmppRooms {
       }
     }
     if (epoch != xmpp.connectionEpoch) return false;
-    await xmpp.refreshRoomMembership(jid);
+    await xmpp.refreshRoomMembership(jid, force: discover);
     return titleChanged;
   }
 
@@ -240,6 +279,7 @@ class XmppRooms {
       await session.xmpp.leaveGroupChat(jid);
       return const BookmarkSyncFailed();
     }
+    await session.db.clearRoomDestroyed(jid);
     await session.db.upsertChat(
       jid,
       isGroup: true,

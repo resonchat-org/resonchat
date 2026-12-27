@@ -57,7 +57,6 @@ void main() {
     yield const LicenseEntryWithLineBreaks(['Kaomojikan'], kaomojiLicense);
   });
   WidgetsFlutterBinding.ensureInitialized();
-  unawaited(mediaStore.cleanViewerFiles().catchError((Object _) {}));
 
   if (kDebugMode) {
     Logger.root.level = Level.ALL;
@@ -110,6 +109,7 @@ Future<StartupResult> bootApp() async {
 
   // Shared prefs DB first (SOCKS / locale), before any account session.
   final prefs = await openAppPrefs();
+  await mediaStore.initialize();
   await refreshMapPreviewSettings(prefs);
   await AppLock.instance.load(prefs);
   await ChatShortcuts.clearIfLocked();

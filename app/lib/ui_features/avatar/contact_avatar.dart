@@ -21,6 +21,7 @@ import 'package:moxxmpp/moxxmpp.dart' show PresenceShow;
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/avatar/avatar_circle.dart';
@@ -92,7 +93,15 @@ class ContactAvatar extends ConsumerWidget {
           ? roomFallback!
           : const GroupAvatarPlaceholder(),
     );
-    final withDot = showPresence
+    // An offline peer has a grey dot. A former Matrix DM has no peer.
+    final withDot =
+        showPresence &&
+            (session is! MatrixSession ||
+                chat == null ||
+                ref.watch(
+                  contactPresenceProvider(chat.key)
+                      .select((p) => p.value != null),
+                ))
         ? avatarWithPresence(circle, radius, presence)
         : circle;
     if (!hero) return withDot;

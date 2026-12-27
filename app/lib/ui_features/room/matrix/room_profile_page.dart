@@ -19,6 +19,7 @@ import 'package:resonchat/ui_features/profile/auto_translate_sheet.dart';
 import 'package:resonchat/ui_features/profile/chat_profile_sections.dart';
 import 'package:resonchat/ui_features/profile/matrix/profile_actions.dart';
 import 'package:resonchat/ui_features/profile/profile_scaffold.dart';
+import 'package:resonchat/ui_features/room/invite_member_sheet.dart';
 import 'package:resonchat/ui_features/room/matrix/members_page.dart';
 import 'package:resonchat/ui_features/room/matrix/permissions.dart';
 import 'package:resonchat/ui_features/room/matrix/room_profile_viewmodel.dart';
@@ -149,7 +150,26 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
       }
     } else {
       if (room.canInvite) {
-        yield prompt(l10n.inviteMember, model.invite, hint: l10n.matrixIdHint);
+        yield action(
+          l10n.inviteMember,
+          () => showInviteMemberSheet(
+            context,
+            accountId: session.account.id,
+            matrix: true,
+            excluded: {
+              session.account.userId,
+              for (final user in room.getParticipants([
+                mx.Membership.join,
+                mx.Membership.invite,
+              ]))
+                user.id,
+            },
+            invite: (id) async {
+              await model.invite(id);
+              return true;
+            },
+          ),
+        );
       }
       if (model.canRename) {
         yield prompt(l10n.editRoomName, model.rename, hint: room.name);

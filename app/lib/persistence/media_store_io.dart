@@ -219,7 +219,11 @@ class MediaStore {
     return file.path;
   }
 
-  Future<void> cleanViewerFiles() async {
+  Future<void> initialize() async {
+    unawaited(_cleanViewerFiles().catchError((Object _) {}));
+  }
+
+  Future<void> _cleanViewerFiles() async {
     final temp = await getApplicationCacheDirectory();
     await for (final f in temp.list(followLinks: false)) {
       if (f is Directory && p.basename(f.path).startsWith('resonchat-view-')) {

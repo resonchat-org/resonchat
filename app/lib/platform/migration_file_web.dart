@@ -16,32 +16,6 @@ const migrationPickerOptions = FilePickerWebOptions(
   withData: false,
 );
 
-Future<web.FileSystemFileHandle> _write(
-  String name,
-  Stream<Uint8List> bytes,
-) async {
-  final root = await web.window.navigator.storage.getDirectory().toDart;
-  final tmp = await root
-      .getFileHandle(name, web.FileSystemGetFileOptions(create: true))
-      .toDart;
-  try {
-    final sink = await tmp.createWritable().toDart;
-    try {
-      await for (final block in bytes) {
-        await sink.write(block.toJS).toDart;
-      }
-      await sink.close().toDart;
-    } catch (_) {
-      await sink.abort().toDart;
-      rethrow;
-    }
-    return tmp;
-  } catch (_) {
-    await root.removeEntry(name).toDart;
-    rethrow;
-  }
-}
-
 Future<bool> saveMigrationFile(
   String name,
   String title,
@@ -50,7 +24,7 @@ Future<bool> saveMigrationFile(
 ) async {
   final root = await web.window.navigator.storage.getDirectory().toDart;
   final tempName = 'migration-${web.window.crypto.randomUUID()}';
-  final tmp = await _write(tempName, bytes);
+  final tmp = await writePrivateFile(root, tempName, bytes);
   void Function()? release;
   try {
     release = startDownload(await tmp.getFile().toDart, name);
@@ -66,7 +40,7 @@ Future<({Stream<Uint8List> Function() read, Future<void> Function() delete})>
 stageMigration(Stream<Uint8List> bytes) async {
   final root = await web.window.navigator.storage.getDirectory().toDart;
   final name = 'migration-${web.window.crypto.randomUUID()}';
-  final tmp = await _write(name, bytes);
+  final tmp = await writePrivateFile(root, name, bytes);
   Stream<Uint8List> read() async* {
     final file = await tmp.getFile().toDart;
     yield* readBlob(file);

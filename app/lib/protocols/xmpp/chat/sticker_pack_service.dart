@@ -19,6 +19,7 @@ import 'package:resonchat/protocols/xmpp/chat/sticker_link.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_pack_xml.dart';
 import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/message_store.dart';
 
 final _log = Logger('StickerPackService');
 
@@ -453,8 +454,8 @@ class StickerPackService {
       bytes,
       preferredName: 'sticker-$messageId.$extension',
     );
-    await db.setMessageLocalPath(messageId, cached.path);
-    return true;
+    return await XmppMessageStore(db).attachDownload(messageId, cached.path) !=
+        null;
   }
 
   static bool _isHttpSource(String raw) {

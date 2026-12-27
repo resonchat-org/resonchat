@@ -7,10 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
-import 'package:resonchat/ui_features/calls/call_settings.dart';
 
 /// Share one availability check between the header, profile and history rows.
 /// Media updates (for instance the active speaker) do not rebuild chat lists.
@@ -21,32 +19,24 @@ final callEntryProvider = Provider.autoDispose.family<CallEntry?, ChatRef>((
   calls.entries.addListener(ref.invalidateSelf);
   ref.onDispose(() => calls.entries.removeListener(ref.invalidateSelf));
   final service = ref.watch(accountSessionProvider(chat.accountId))?.calls;
-  if (service == null) return null;
-  final enabled = calls.enabled;
-  final eligible = enabled
-      ? service.canCall(chat.conversationId)
-      : service.canCallWhenEnabled(chat.conversationId);
-  if (!eligible) return null;
+  if (!calls.enabled ||
+      service == null ||
+      !service.canCall(chat.conversationId)) {
+    return null;
+  }
   return CallEntry._(
     service,
     chat.conversationId,
     service.ongoing(chat.conversationId),
-    enabled ? calls.available : !calls.recording,
-    enabled: enabled,
+    calls.available,
   );
 });
 
 class CallEntry {
-  const CallEntry._(
-    this._service,
-    this._room,
-    this.active,
-    this.available, {
-    required this.enabled,
-  });
+  const CallEntry._(this._service, this._room, this.active, this.available);
   final CallService _service;
   final String _room;
-  final bool active, available, enabled;
+  final bool active, available;
 
   String label(
     AppLocalizations l, {
@@ -59,41 +49,11 @@ class CallEntry {
     return _service.supportsVideo ? l.callOptions : l.callVoice;
   }
 
-  Future<void> _enableCalls(BuildContext context) async {
-    final l = context.l10n;
-    if (!await confirmCallPolicy(
-      context,
-      proxy: appNetwork.config.enabled,
-      enabled: true,
-    )) {
-      return;
-    }
-    if (!context.mounted) return;
-    try {
-      final prefs = ProviderScope.containerOf(
-        context,
-        listen: false,
-      ).read(prefsDatabaseProvider);
-      await prefs.setCallPolicy(true, calls.relay);
-      calls.configure(true, calls.relay);
-    } catch (_) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l.callSettingsSaveFailed)));
-      }
-    }
-  }
-
   Future<void> dial(
     BuildContext context, {
     required bool group,
     bool confirm = false,
   }) async {
-    if (!calls.enabled) {
-      if (calls.recording) return;
-      await _enableCalls(context);
-      if (!context.mounted || !calls.enabled) return;
-    }
     if (!available || !calls.available) return;
     final l = context.l10n;
     final generation = calls.generation;

@@ -7,6 +7,7 @@ import 'package:matrix/matrix.dart' as mx;
 import 'package:moxxmpp/moxxmpp.dart' show PresenceShow;
 
 import 'package:resonchat/domain/presence/contact_presence.dart';
+import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 
 ContactPresence? _matrixPresence(mx.CachedPresence? p) {
@@ -26,7 +27,12 @@ ContactPresence? _matrixPresence(mx.CachedPresence? p) {
 Stream<ContactPresence?> watchMatrixPresence(
   MatrixSession session,
   String roomId,
-) => _watchPresence(session, () => session.room(roomId)?.directChatMatrixID);
+) => _watchPresence(session, () {
+  final room = session.room(roomId);
+  if (room == null) return null;
+  final peer = room.directChatMatrixID;
+  return peer != null && isMatrixDirectPeer(room, peer) ? peer : null;
+});
 
 Stream<ContactPresence?> watchMatrixMemberPresence(
   MatrixSession session,

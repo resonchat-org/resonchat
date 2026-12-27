@@ -85,6 +85,7 @@ String describeCreateError(AppLocalizations l10n, String? code) {
     'no_muc_service' => l10n.noMucService,
     'invalid_jid' => l10n.invalidRoomAddress,
     'no_nick' => l10n.nicknameRequired,
+    'room_configuration_failed' => l10n.roomSettingsSaveFailed,
     _ =>
       code == null || code.isEmpty
           ? l10n.createRoomFailed

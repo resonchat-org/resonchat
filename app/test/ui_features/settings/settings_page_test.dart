@@ -27,6 +27,7 @@ import 'package:resonchat/ui_core/layout/shell_overlay.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/text_scale.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_features/accounts/xmpp/account_profile_page.dart';
 import 'package:resonchat/ui_features/settings/auto_reply_rules.dart';
 import 'package:resonchat/ui_features/settings/automation_page.dart';
@@ -252,6 +253,7 @@ void main() {
     required Size size,
     required Locale locale,
     bool reduceMotion = true,
+    bool dark = true,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
@@ -266,7 +268,7 @@ void main() {
       ProviderScope(
         overrides: [hasXmppProvider.overrideWithValue(xmpp)],
         child: MaterialApp(
-          theme: AppThemeTokens.dark(),
+          theme: dark ? AppThemeTokens.dark() : AppThemeTokens.light(),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           locale: locale,
@@ -554,6 +556,68 @@ void main() {
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   for (final desktop in [true, false]) {
+    testWidgets(
+      'history slider belongs only to the selected option',
+      (tester) async {
+        final l = await openSettings(
+          tester,
+          xmpp: true,
+          size: Size(desktop ? 1100 : 350, 700),
+          dark: desktop,
+          locale: const Locale('zh'),
+        );
+        Future<void> tap(String text) async {
+          final target = find.text(text).last;
+          await tester.ensureVisible(target);
+          await tester.pumpAndSettle();
+          await tester.tap(target);
+          await tester.pumpAndSettle();
+        }
+
+        await tap(l.storageAndMedia);
+        await tap(l.historySyncTitle);
+        final title = find.text(l.historySyncTitle).last;
+        final context = tester.element(title);
+        final theme = Theme.of(context);
+        final header = DefaultTextStyle.of(context).style;
+        expect(header.fontSize, theme.textTheme.titleMedium!.fontSize);
+        expect(header.fontWeight, FontWeight.w600);
+        for (final label in [
+          l.historySyncByCount,
+          l.historySyncByDays,
+          l.historySyncOff,
+        ]) {
+          await tap(label);
+          final selected = find.widgetWithText(PickerOption, label);
+          expect(tester.widget<PickerOption>(selected).selected, isTrue);
+          if (label == l.historySyncOff) {
+            expect(find.byType(SettingSlider<int>), findsNothing);
+          } else {
+            final slider = find.descendant(
+              of: selected,
+              matching: find.byType(SettingSlider<int>),
+            );
+            expect(slider, findsOneWidget);
+            expect(
+              tester
+                  .element(slider)
+                  .findAncestorWidgetOfExactType<ColoredBox>(),
+              same(
+                tester
+                    .element(selected)
+                    .findAncestorWidgetOfExactType<ColoredBox>(),
+              ),
+            );
+          }
+        }
+        await tap(l.save);
+        expect(find.byType(PickerOption), findsNothing);
+      },
+      variant: TargetPlatformVariant.only(
+        desktop ? TargetPlatform.linux : TargetPlatform.android,
+      ),
+    );
+
     testWidgets(
       'setting editor scrolls and saves only on confirmation',
       (tester) async {

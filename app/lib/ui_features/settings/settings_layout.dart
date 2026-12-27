@@ -366,11 +366,14 @@ class _SettingsDirectory extends StatelessWidget {
                 itemCount: results.length,
                 itemBuilder: (_, index) {
                   final hit = results[index];
-                  return ListTile(
-                    leading: Icon(hit.page.icon),
-                    title: Text(hit.title),
-                    subtitle: Text(hit.subtitle),
-                    onTap: () => onOpen(hit.page),
+                  return Material(
+                    type: MaterialType.transparency,
+                    child: ListTile(
+                      leading: Icon(hit.page.icon),
+                      title: Text(hit.title),
+                      subtitle: Text(hit.subtitle),
+                      onTap: () => onOpen(hit.page),
+                    ),
                   );
                 },
               );
@@ -380,16 +383,19 @@ class _SettingsDirectory extends StatelessWidget {
                 for (final group in groups)
                   if (split)
                     for (final page in group)
-                      ListTile(
-                        selected: selected == page.id,
-                        selectedTileColor: colors.secondaryContainer,
-                        selectedColor: colors.onSecondaryContainer,
-                        leading: Icon(page.icon),
-                        title: Text(page.title),
-                        trailing: selected == page.id
-                            ? const Icon(Icons.check)
-                            : null,
-                        onTap: () => onOpen(page),
+                      Material(
+                        type: MaterialType.transparency,
+                        child: ListTile(
+                          selected: selected == page.id,
+                          selectedTileColor: colors.secondaryContainer,
+                          selectedColor: colors.onSecondaryContainer,
+                          leading: Icon(page.icon),
+                          title: Text(page.title),
+                          trailing: selected == page.id
+                              ? const Icon(Icons.check)
+                              : null,
+                          onTap: () => onOpen(page),
+                        ),
                       )
                   else
                     ExpressiveGroup(

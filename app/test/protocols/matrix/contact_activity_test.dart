@@ -89,6 +89,9 @@ void main() {
   test(
     'a late direct chat mapping starts presence and blocking clears it',
     () async {
+      final summary = client.rooms.single.summary
+        ..mJoinedMemberCount = 2
+        ..mInvitedMemberCount = 0;
       final statuses = <String?>[];
       final sub = watchMatrixPresence(
         session,
@@ -105,14 +108,34 @@ void main() {
       );
       session.refresh();
       await Future<void>.delayed(Duration.zero);
-      client.onPresenceChanged.add(
-        mx.CachedPresence.fromJson({
-          'user_id': peer,
-          'presence': 'online',
-          'status_msg': 'Here',
-        }),
-      );
-      await Future<void>.delayed(Duration.zero);
+      Future<void> online() async {
+        client.onPresenceChanged.add(
+          mx.CachedPresence.fromJson({
+            'user_id': peer,
+            'presence': 'online',
+            'status_msg': 'Here',
+          }),
+        );
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      await online();
+      expect(statuses.last, 'Here');
+      summary.mJoinedMemberCount = 1;
+      session.refresh();
+      await online();
+      expect(statuses.last, isNull);
+      summary.mJoinedMemberCount = 2;
+      session.refresh();
+      await online();
+      expect(statuses.last, 'Here');
+      summary.mInvitedMemberCount = 1;
+      session.refresh();
+      await online();
+      expect(statuses.last, isNull);
+      summary.mInvitedMemberCount = 0;
+      session.refresh();
+      await online();
       expect(statuses.last, 'Here');
       blockPeer();
       await Future<void>.delayed(Duration.zero);

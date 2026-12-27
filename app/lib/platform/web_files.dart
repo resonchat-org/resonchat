@@ -9,6 +9,32 @@ import 'package:web/web.dart' as web;
 
 import 'package:resonchat/persistence/encrypted_stream.dart';
 
+Future<web.FileSystemFileHandle> writePrivateFile(
+  web.FileSystemDirectoryHandle root,
+  String name,
+  Stream<Uint8List> bytes,
+) async {
+  final tmp = await root
+      .getFileHandle(name, web.FileSystemGetFileOptions(create: true))
+      .toDart;
+  try {
+    final sink = await tmp.createWritable().toDart;
+    try {
+      await for (final block in bytes) {
+        await sink.write(block.toJS).toDart;
+      }
+      await sink.close().toDart;
+    } catch (_) {
+      await sink.abort().toDart;
+      rethrow;
+    }
+    return tmp;
+  } catch (_) {
+    await root.removeEntry(name).toDart;
+    rethrow;
+  }
+}
+
 Stream<Uint8List> readBlob(web.Blob file) async* {
   for (var i = 0; i < file.size; i += streamBlockSize) {
     yield (await file.slice(i, i + streamBlockSize).arrayBuffer().toDart).toDart

@@ -99,6 +99,10 @@ class XmppConversations implements ConversationService {
       });
 
   Future<bool> leaveRoom(String id) async {
+    if (await db.roomDestroyed(id)) {
+      return xmpp.conferenceBookmark(id) == null ||
+          await xmpp.retractConferenceBookmark(id);
+    }
     if (xmpp.conferenceBookmark(id)?.autoJoin == true &&
         !await xmpp.publishConferenceBookmark(roomJid: id, autoJoin: false)) {
       return false;

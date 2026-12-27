@@ -1,15 +1,47 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:io';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/matrix/store.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
 
 void main() {
+  test('only a full Matrix history wipe removes attachments', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final root = await Directory.systemTemp.createTemp();
+    addTearDown(() => root.delete(recursive: true));
+    final dir = await Directory('${root.path}/media').create();
+    final file = await File('${dir.path}/1_photo').create();
+    final other = await File('${dir.path}/2_photo').create();
+    final store = DriftMatrixStore(
+      db,
+      media: MediaStore(supportDirectory: () async => root),
+    );
+    final api = mx.MatrixSdkDatabase('test', store);
+    await store.openBox<String>('media:!room:test').put('event', file.path);
+    final revision = store.historyRevision;
+    await api.clearCache();
+    await mx.Client('test', database: api).dispose();
+    expect(file.existsSync(), isTrue);
+    await api.clear();
+    expect(file.existsSync(), isFalse);
+    expect(other.existsSync(), isTrue);
+    final lateFile = await File('${dir.path}/3_late').create();
+    expect(
+      await store.attachDownload('!room:test', 'late', lateFile.path, revision),
+      isNull,
+    );
+    expect(lateFile.existsSync(), isFalse);
+  });
+
   test(
     'history uses replacement content from the original sender only',
     () async {

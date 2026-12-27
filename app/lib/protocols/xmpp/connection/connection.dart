@@ -9,6 +9,7 @@ import 'dart:async';
 import 'dart:convert' show jsonDecode, jsonEncode;
 import 'dart:math' show min;
 
+import 'package:collection/collection.dart' show ListEquality;
 import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:omemo_dart/omemo_dart.dart' as axolotl;
@@ -63,6 +64,8 @@ import 'package:resonchat/protocols/xmpp/roster/presence_privacy.dart';
 import 'package:resonchat/protocols/xmpp/roster/presence_store.dart';
 import 'package:resonchat/protocols/xmpp/roster/vcard.dart' as app_vcard;
 import 'package:resonchat/protocols/xmpp/roster/vcard4.dart';
+
+typedef _AffiliationRoster = ({List<Occupant> members, bool complete});
 
 /// Joined rooms can have a temporarily unavailable disco response.
 typedef RoomJoinResult = ({MUCError? error, RoomInformation? info});
@@ -821,7 +824,7 @@ class XmppService {
     if (epoch != _connectionEpoch) return null;
     final pending = _mucJoinsInFlight[key];
     if (pending != null) return (await pending).info;
-    if (state?.joined != true && !lastStreamResumed) return null;
+    if (state?.joined != true) return null;
     return queryRoomInformation(roomJid);
   }
 
@@ -904,7 +907,10 @@ class XmppService {
   /// Snapshot of what the self occupant may do in [roomJid].
   Future<RoomSelfCapabilities> roomSelfCapabilities(String roomJid) async {
     final bare = JID.fromString(roomJid).toBare().toString();
-    final state = await groupChatState(bare);
+    return _roomCapabilities(bare, await groupChatState(bare));
+  }
+
+  RoomSelfCapabilities _roomCapabilities(String bare, RoomState? state) {
     final affiliation = state?.affiliation?.value ?? 'none';
     final role = state?.role?.value ?? 'none';
     final joined = state?.joined ?? false;
@@ -1028,11 +1034,12 @@ class XmppService {
     final form = await fetchRoomConfigForm(roomJid);
     if (form == null) return false;
     final fields = <DataFormField>[];
-    final applied = <String>{};
+    var applied = false;
     for (final f in form.fields) {
       final key = f.varAttr;
-      if (key != null && options.containsKey(key)) {
-        applied.add(key);
+      if (key == null || f.type == 'fixed') continue;
+      if (options.containsKey(key)) {
+        applied = true;
         fields.add(
           DataFormField(
             varAttr: f.varAttr,
@@ -1048,18 +1055,7 @@ class XmppService {
         fields.add(f);
       }
     }
-    for (final entry in options.entries) {
-      if (applied.contains(entry.key)) continue;
-      fields.add(
-        DataFormField(
-          varAttr: entry.key,
-          type: entry.value is bool ? 'boolean' : 'text-single',
-          isRequired: false,
-          values: [roomConfigFormValue(entry.value)],
-          options: const [],
-        ),
-      );
-    }
+    if (!applied) return false;
     return submitRoomConfigForm(
       roomJid,
       DataForm(
@@ -1143,26 +1139,75 @@ class XmppService {
     if (joinNick.isEmpty) {
       return const CreateRoomResult.fail('no_nick');
     }
-    final joinErr = (await joinGroupChat(roomJid, joinNick)).error;
+    // A user-supplied channel address may already name a private group.
+    if (_mucJoinsInFlight.containsKey(_roomKey(roomJid)) ||
+        (await groupChatState(roomJid))?.joined == true) {
+      return const CreateRoomResult.fail('invalid_jid');
+    }
+    final joinErr = (await joinGroupChat(
+      roomJid,
+      joinNick,
+      creating: true,
+    )).error;
     if (joinErr != null) {
       return CreateRoomResult.fail('$joinErr');
     }
+    if ((await groupChatState(roomJid))?.created != true) {
+      await leaveGroupChat(roomJid);
+      return const CreateRoomResult.fail('invalid_jid');
+    }
     final configured = await applyRoomConfigOptions(roomJid, options);
-    if (!configured) {
-      _log.warning('create room $roomJid: config submit failed (room joined)');
+    final group = options['muc#roomconfig_membersonly'] == true;
+    final verified =
+        configured && await _verifyCreatedRoom(roomJid, group: group);
+    if (!verified) {
+      if (!configured) await cancelRoomConfigForm(roomJid);
+      await leaveGroupChat(roomJid);
+      return const CreateRoomResult.fail('room_configuration_failed');
     }
     for (final invitee in inviteeJids) {
       final jid = invitee.trim();
       if (jid.isEmpty) continue;
       await inviteToRoom(roomJid, jid);
     }
-    final features = await queryRoomFeatures(roomJid);
+    unawaited(refreshRoomMembership(roomJid, force: false));
     return CreateRoomResult.ok(
       roomJid: roomJid,
       nick: joinNick,
       title: (name != null && name.trim().isNotEmpty) ? name.trim() : roomJid,
-      privateNonAnonymous: isPrivateAndNonAnonymous(features),
+      privateNonAnonymous: group,
     );
+  }
+
+  Future<bool> _verifyCreatedRoom(String jid, {required bool group}) async {
+    final features = await queryRoomFeatures(jid);
+    if (features.contains('muc_fullyanonymous')) return false;
+    if (group) {
+      if (!isUnlistedPrivateGroup(features) ||
+          features.contains('muc_semianonymous')) {
+        return false;
+      }
+      if (features.contains('muc_hidden')) return true;
+    } else {
+      if (!features.contains('muc_open') ||
+          !features.contains('muc_semianonymous') ||
+          features.contains('muc_nonanonymous') ||
+          features.contains('muc_membersonly') ||
+          features.contains('muc_hidden')) {
+        return false;
+      }
+      if (features.contains('muc_public')) return true;
+    }
+    // Some services omit directory visibility from disco. Confirm it before
+    // inviting anyone instead of treating a missing flag as private.
+    final form = await fetchRoomConfigForm(jid);
+    final value = form
+        ?.getFieldByVar('muc#roomconfig_publicroom')
+        ?.values
+        .firstOrNull;
+    return group
+        ? value == '0' || value == 'false'
+        : value == '1' || value == 'true';
   }
 
   String _defaultMucNick() {
@@ -1370,6 +1415,7 @@ class XmppService {
         return false;
       }
       _clearRoomAffiliations(bare);
+      unawaited(refreshRoomMembership(bare));
       return true;
     } catch (e) {
       _log.warning('setAffiliation $affiliation for $user in $bare: $e');
@@ -1427,10 +1473,13 @@ class XmppService {
     _roomStableIds[key] = info.features.contains(stableIdXmlns);
     _membersOnly[bare] = info.features.contains('muc_membersonly');
     final encryptable = isPrivateAndNonAnonymous(info.features);
-    if (_privateNonAnonymous[bare] != encryptable) _clearRoomAffiliations(bare);
+    final previous = _privateNonAnonymous[bare];
+    if (previous != null && previous != encryptable) {
+      _clearRoomAffiliations(bare);
+    }
     _privateNonAnonymous[bare] = encryptable;
     _nonAnonymous[bare] = isNonAnonymousRoom(info.features);
-    if (privateRoomForPreviews(info.features)) {
+    if (isUnlistedPrivateGroup(info.features)) {
       _previewRooms.add(bare);
     } else {
       _previewRooms.remove(bare);
@@ -1463,65 +1512,73 @@ class XmppService {
         : pmField.values.first;
   }
 
-  /// Occupants currently known for [roomJid], with real JIDs when published.
-  Future<List<Occupant>> roomOccupantList(String roomJid) async {
-    final state = await groupChatState(roomJid);
-    if (state == null) return const [];
-    return state.members.values.map(Occupant.from).toList();
-  }
-
-  /// Live affiliation+presence merge for [roomJid] (may be empty / nick-only).
-  Future<List<Occupant>> _liveRoomMembers(String bare) async {
-    final online = await roomOccupantList(bare);
-    return roomMembersForDisplay(
-      includeOfflineAffiliates: _includeOfflineAffiliates[bare] ?? false,
-      affiliation: _affiliations[bare] ?? const [],
-      online: online,
+  // Owner/admin affiliation is known from self-presence even if disco fails.
+  // For other occupants, wait for the room's anonymity policy.
+  bool? _showAffiliates(String bare, RoomState state) {
+    final policy = _nonAnonymous[bare];
+    final visible = canSeeRoomMemberJids(
+      nonAnonymous: policy == true,
+      selfAffiliation: state.affiliation?.value ?? 'none',
     );
+    return visible || policy != null ? visible : null;
   }
 
-  /// Member list for the UI (members page, read rings, crypto targets).
-  ///
-  /// Always local-first via [resolveRoomRoster]: saved roster until live has
-  /// real JIDs (or any live when we never had JIDs).
-  Future<List<Occupant>> roomDisplayMembers(String roomJid) async {
-    final bare = JID.fromString(roomJid).toBare().toString();
-    final saved = savedRoomMembers(bare);
-    final live = await _liveRoomMembers(bare);
-    return resolveRoomRoster(live: live, saved: saved);
+  /// Display and persistence use the same snapshot. Encryption always uses
+  /// [roomCryptoMembers], which requires a fresh, complete affiliation list.
+  ({GroupChat chat, bool persist}) _roomSnapshot(String bare, RoomState state) {
+    final offline = _showAffiliates(bare, state);
+    final affiliations = _affiliations[bare];
+    final live = roomMembersForDisplay(
+      includeOfflineAffiliates: offline == true,
+      affiliation: affiliations?.members ?? const [],
+      online: state.members.values.map(Occupant.from).toList(),
+    );
+    // Never fall back to a privileged roster after losing access.
+    final saved = offline == false && state.joined
+        ? const <Occupant>[]
+        : savedRoomMembers(bare);
+    final supplement =
+        offline == true &&
+        affiliations != null &&
+        !affiliations.complete &&
+        saved.isNotEmpty &&
+        affiliations.members.isNotEmpty;
+    final roster = resolveRoomRoster(
+      live: live,
+      saved: supplement
+          ? mergeRoomMembers(affiliation: affiliations.members, online: saved)
+          : saved,
+      complete:
+          state.joined &&
+          (offline == false ||
+              (offline == true &&
+                  affiliations?.complete == true &&
+                  !_affiliationRequests.containsKey(bare))),
+    );
+    final chat = GroupChat(
+      roomJid: bare,
+      nick: state.nick ?? '',
+      occupants: roster.occupants,
+      subject: state.subject,
+      joined: state.joined,
+      capabilities: _roomCapabilities(bare, state),
+      canSeeMemberJids: offline ?? roomRosterHasRealJids(roster.occupants),
+    );
+    return (chat: chat, persist: roster.persist);
   }
 
-  /// Last display roster written for [roomJid], if any.
+  Future<List<Occupant>> roomDisplayMembers(String roomJid) async =>
+      (await roomChatForDisplay(roomJid))?.occupants ?? const [];
+
   List<Occupant> savedRoomMembers(String roomJid) =>
       List<Occupant>.of(_savedMembers[_roomKey(roomJid)] ?? const []);
 
-  /// [GroupChat] the UI should show (member list + read rings).
-  ///
-  /// Uses [roomDisplayMembers] so offline / pre-join opens still get the
-  /// persisted roster; live MUC state only supplies nick/subject/joined.
   Future<GroupChat?> roomChatForDisplay(String roomJid) async {
     final bare = JID.fromString(roomJid).toBare().toString();
-    final occupants = await roomDisplayMembers(bare);
     final state = await groupChatState(bare);
-    if (state == null) {
-      if (occupants.isEmpty) return null;
-      return GroupChat(
-        roomJid: bare,
-        nick: '',
-        occupants: occupants,
-        joined: false,
-        canSeeMemberJids: roomRosterHasRealJids(occupants),
-      );
-    }
-    return GroupChat(
-      roomJid: bare,
-      nick: state.nick ?? '',
-      occupants: occupants,
-      subject: state.subject,
-      joined: state.joined,
-      canSeeMemberJids:
-          roomCanSeeMemberJids(bare) || roomRosterHasRealJids(occupants),
-    );
+    return state == null
+        ? localRoomChat(bare, nick: '')
+        : _roomSnapshot(bare, state).chat;
   }
 
   /// Offline snapshot from the persisted roster (paint before join/disco).
@@ -1541,6 +1598,7 @@ class XmppService {
   /// Loads rosters saved by [onRoomRoster]. Called before connect so a marker
   /// that arrives with the first presence can already map nick → real JID.
   void restoreRoomMembers(Map<String, String> jsonByBareJid) {
+    _unsavedRosters.clear();
     _savedMembers
       ..clear()
       ..addAll({
@@ -1563,14 +1621,9 @@ class XmppService {
     final join = _mucJoinsInFlight[key];
     if (join != null && (await join).error != null) return const [];
     final state = await groupChatState(bare);
-    if (epoch != _connectionEpoch ||
-        (state?.joined != true && !lastStreamResumed)) {
-      return const [];
-    }
+    if (epoch != _connectionEpoch || state?.joined != true) return const [];
     // A profile refresh may already be learning that the room became public.
-    // A resumed stream can have occupancy without a new join presence.
-    if (_roomInfoRequests.containsKey(key) ||
-        (_privateNonAnonymous[bare] == null && lastStreamResumed)) {
+    if (_roomInfoRequests.containsKey(key)) {
       await queryRoomInformation(bare);
     }
     if (epoch != _connectionEpoch || _privateNonAnonymous[bare] != true) {
@@ -1578,28 +1631,40 @@ class XmppService {
     }
     final cached = _affiliations[bare];
     final affiliation =
-        cached != null && !_affiliationRequests.containsKey(bare)
+        cached?.complete == true && !_affiliationRequests.containsKey(bare)
         ? cached
         : await _fetchRoomAffiliations(bare);
     // A failed or invalidated roster must never shrink a send to online users.
-    if (affiliation == null || !identical(_affiliations[bare], affiliation)) {
+    if (affiliation == null ||
+        !affiliation.complete ||
+        !identical(_affiliations[bare]?.members, affiliation.members)) {
       return const [];
     }
     final online =
         state?.members.values.map(Occupant.from).toList() ?? const <Occupant>[];
-    return mergeRoomMembers(affiliation: affiliation, online: online);
+    return mergeRoomMembers(affiliation: affiliation.members, online: online);
   }
 
   /// After join/disco: fetch affiliations when we can see real JIDs
   /// (non-anonymous, or owner/admin) or when private+non-anonymous (OMEMO).
-  Future<void> refreshRoomMembership(String roomJid) async {
+  Future<void> refreshRoomMembership(
+    String roomJid, {
+    bool force = true,
+  }) async {
     final bare = JID.fromString(roomJid).toBare().toString();
     final epoch = _connectionEpoch;
-    final caps = await roomSelfCapabilities(bare);
-    if (!caps.joined || epoch != _connectionEpoch) return;
-    await _reconsiderOfflineAffiliates(bare, caps.affiliation, refresh: true);
-    if (epoch != _connectionEpoch) return;
-    await _emitRoomState(bare);
+    final state = await groupChatState(bare);
+    if (epoch != _connectionEpoch || state == null || !state.joined) return;
+    final includeOffline = _showAffiliates(bare, state);
+    if (includeOffline == false) _clearRoomAffiliations(bare);
+    final fetch =
+        includeOffline == true &&
+        (force || _affiliations[bare]?.complete != true);
+    final pending = fetch ? _fetchRoomAffiliations(bare) : null;
+    // Publish permissions before the admin IQs finish. All callers share
+    // the same request and its single completed roster update.
+    _publishSnapshot(bare, state);
+    await pending;
   }
 
   void _clearRoomAffiliations(String bare) {
@@ -1608,37 +1673,38 @@ class XmppService {
   }
 
   /// The member list, picker and send may all need the same pending roster.
-  Future<List<Occupant>?> _fetchRoomAffiliations(String bare) =>
+  Future<_AffiliationRoster?> _fetchRoomAffiliations(String bare) =>
       _affiliationRequests.putIfAbsent(bare, () {
-        late final Future<List<Occupant>?> request;
-        request = _queryRoomAffiliations(bare).then((members) {
+        late final Future<_AffiliationRoster?> request;
+        request = _queryRoomAffiliations(bare).then((members) async {
           if (!identical(_affiliationRequests[bare], request)) return null;
           _affiliationRequests.remove(bare);
-          if (members == null) {
-            _affiliations.remove(bare);
-          } else {
-            _affiliations[bare] = members;
-          }
+          _affiliations[bare] = members;
+          await _emitRoomState(bare);
           return members;
         });
         return request;
       });
 
   /// `muc#admin` queries for owner/admin/member (Conversations `fetchMembers`).
-  Future<List<Occupant>?> _queryRoomAffiliations(String bare) async {
+  Future<_AffiliationRoster> _queryRoomAffiliations(String bare) async {
     final collected = <String, Occupant>{};
     final lists = await Future.wait([
       for (final affiliation in const ['owner', 'admin', 'member'])
         _queryMucAffiliation(bare, affiliation),
     ]);
-    for (final items in lists) {
-      if (items == null) return null;
+    // Some servers return members but deny the owner or admin list. Display
+    // confirmed results without persisting them or using them for encryption.
+    for (final items in lists.nonNulls) {
       for (final o in items) {
         final key = o.realJid ?? 'nick:${o.nick}';
         collected[key] = o;
       }
     }
-    return collected.values.toList();
+    return (
+      members: collected.values.toList(),
+      complete: !lists.contains(null),
+    );
   }
 
   Future<List<Occupant>?> _queryMucAffiliation(
@@ -2113,6 +2179,8 @@ class XmppService {
     String roomJid,
     String nick, {
     Duration timeout = const Duration(seconds: 20),
+    bool resume = false,
+    bool creating = false,
   }) async {
     final bare = JID.fromString(roomJid).toBare().toString();
     final key = bare.toLowerCase();
@@ -2131,16 +2199,27 @@ class XmppService {
         if (cancelled()) return (error: RoomNotJoinedError(), info: null);
         final joining = already?.joined != true;
         if (joining) {
-          final error = await _joinGroupChatBody(bare, nick, timeout: timeout);
+          final error = await _joinGroupChatBody(
+            bare,
+            nick,
+            timeout: timeout,
+            resume: resume,
+          );
           if (cancelled()) return (error: RoomNotJoinedError(), info: null);
           if (error != null) return (error: error, info: null);
           _roomInfoRequests.remove(key);
+          _nonAnonymous.remove(bare);
           _clearRoomAffiliations(bare);
         }
+        // A locked room has no usable policy until the owner submits the form.
+        if (creating) return (error: null, info: null);
         // Some rooms disclose their policy only to occupants. Reuse this
         // post-join response for both MAM and encryption eligibility.
         final info = await queryRoomInformation(bare);
         if (cancelled()) return (error: RoomNotJoinedError(), info: null);
+        // Login may rejoin without changing the stored nick. No chat or
+        // profile needs to be open for membership to become current.
+        unawaited(refreshRoomMembership(bare, force: false));
         if (joining && (_roomMam[key] ?? false)) {
           unawaited(_catchUpRoomArchive(bare));
         }
@@ -2159,6 +2238,7 @@ class XmppService {
     String bare,
     String nick, {
     required Duration timeout,
+    required bool resume,
   }) async {
     final manager = muc;
     if (manager == null) return NoNicknameSpecified();
@@ -2173,7 +2253,12 @@ class XmppService {
     // that never returns. Bounded here rather than in moxxmpp so the reason
     // reaches the user as text.
     final result = await manager
-        .joinRoom(JID.fromString(bare), nick, maxHistoryStanzas: 0)
+        .joinRoom(
+          JID.fromString(bare),
+          nick,
+          maxHistoryStanzas: 0,
+          resume: resume,
+        )
         .timeout(
           timeout,
           // The one error type moxxmpp does not have, which is the point: a
@@ -2187,21 +2272,7 @@ class XmppService {
   /// Leaves a group chat.
   Future<void> leaveGroupChat(String roomJid) async {
     final bare = JID.fromString(roomJid).toBare().toString();
-    final key = _roomKey(bare);
-    _mucJoinsInFlight.remove(key);
-    _roomInfoRequests.remove(key);
-    _roomMam.remove(key);
-    _roomStableIds.remove(key);
-    _clearRoomAffiliations(bare);
-    _privateNonAnonymous.remove(bare);
-    _nonAnonymous.remove(bare);
-    _includeOfflineAffiliates.remove(bare);
-    _participantsCanChangeSubject.remove(bare);
-    _allowInvites.remove(bare);
-    _allowPmRaw.remove(bare);
-    _membersOnly.remove(bare);
-    _previewRooms.remove(bare);
-    _roomModeration.remove(bare);
+    _dropRoomState(bare);
     final manager = muc;
     if (manager == null) return;
     final result = await manager.leaveRoom(JID.fromString(bare));
@@ -2210,15 +2281,42 @@ class XmppService {
     }
   }
 
-  /// The room's occupants, updated as presence arrives.
-  ///
-  /// A stream rather than a getter because the membership is the thing that
-  /// changes: it moves on every join and every leave, including other people's
-  /// devices, and a cached snapshot is wrong within seconds.
-  Stream<GroupChat?> roomOccupants(String roomJid) {
-    final bare = JID.fromString(roomJid).toBare().toString();
-    return _roomOccupants.stream.where((chat) => chat?.roomJid == bare);
+  void _dropRoomState(String bare) {
+    final key = _roomKey(bare);
+    _mucJoinsInFlight.remove(key);
+    _roomInfoRequests.remove(key);
+    _roomMam.remove(key);
+    _roomStableIds.remove(key);
+    _clearRoomAffiliations(bare);
+    _privateNonAnonymous.remove(bare);
+    _nonAnonymous.remove(bare);
+    _participantsCanChangeSubject.remove(bare);
+    _allowInvites.remove(bare);
+    _allowPmRaw.remove(bare);
+    _membersOnly.remove(bare);
+    _previewRooms.remove(bare);
+    _roomModeration.remove(bare);
+    _roomOccupants.add(
+      localRoomChat(bare, nick: '') ??
+          GroupChat(roomJid: bare, nick: '', occupants: const []),
+    );
   }
+
+  /// Subscribe before reading so a late initial read cannot replace a newer
+  /// roster or permissions update.
+  Stream<GroupChat?> roomOccupants(String roomJid) => Stream.multi((out) {
+    final bare = JID.fromString(roomJid).toBare().toString();
+    var updated = false;
+    final sub = _roomOccupants.stream.listen((chat) {
+      if (chat != null && chat.roomJid != bare) return;
+      updated = true;
+      out.add(chat ?? localRoomChat(bare, nick: ''));
+    }, onDone: out.close);
+    out.onCancel = sub.cancel;
+    roomChatForDisplay(bare).then((chat) {
+      if (!updated) out.add(chat);
+    }, onError: out.addError);
+  });
 
   /// The current state of [roomJid], or null when we are not in it.
   Future<RoomState?> groupChatState(String roomJid) async =>
@@ -2519,7 +2617,7 @@ class XmppService {
   bool _carbonsEnabled = false;
 
   /// True when the last successful [connect] resumed SM (Conversations
-  /// `processResumed`). Hub skips PEP republish / bookmarks / MUC rejoin.
+  /// `processResumed`). The hub restores local room state separately.
   bool get lastStreamResumed => _lastStreamResumed;
 
   /// Waits until the post-login carbons/MAM/PEP bundle has finished or its
@@ -4408,6 +4506,17 @@ class XmppService {
     _connectionEpoch++;
     _affiliationRequests.clear();
     _affiliations.clear();
+    _nonAnonymous.clear();
+    _privateNonAnonymous.clear();
+    _participantsCanChangeSubject.clear();
+    _allowInvites.clear();
+    _allowPmRaw.clear();
+    _membersOnly.clear();
+    _previewRooms.clear();
+    _roomModeration.clear();
+    _roomMam.clear();
+    _roomStableIds.clear();
+    _roomOccupants.add(null);
     _roomInfoRequests.clear();
     _mucJoinsInFlight.clear();
     final ready = _streamReady;
@@ -4449,12 +4558,13 @@ class XmppService {
   final _roomOccupants = StreamController<GroupChat?>.broadcast();
 
   /// Affiliation stubs from `muc#admin` (owner/admin/member), keyed by bare room.
-  final _affiliations = <String, List<Occupant>>{};
-  final _affiliationRequests = <String, Future<List<Occupant>?>>{};
+  final _affiliations = <String, _AffiliationRoster>{};
+  final _affiliationRequests = <String, Future<_AffiliationRoster?>>{};
   final _roomInfoRequests = <String, Future<RoomInformation?>>{};
 
   /// Last non-empty display roster per lowercased bare room JID.
   final _savedMembers = <String, List<Occupant>>{};
+  final _unsavedRosters = <String>{};
 
   /// Writes that roster. Set by the account hub; the connection has no database.
   Future<void> Function(GroupChat room)? onRoomRoster;
@@ -4464,9 +4574,6 @@ class XmppService {
 
   /// Disco `muc_nonanonymous`.
   final _nonAnonymous = <String, bool>{};
-
-  /// Show offline affiliation stubs in the member list (JIDs visible to us).
-  final _includeOfflineAffiliates = <String, bool>{};
 
   /// Conversations `participantsCanChangeSubject` from disco roominfo/config.
   final _participantsCanChangeSubject = <String, bool>{};
@@ -4503,65 +4610,45 @@ class XmppService {
     if (roomJid == null) return;
     final bare = roomJid.toBare().toString();
     if (event is OwnDataChangedEvent) {
-      await _reconsiderOfflineAffiliates(bare, event.affiliation.value);
+      return refreshRoomMembership(bare, force: false);
     }
     await _emitRoomState(bare);
   }
 
-  /// Owner/admin promotion can unlock JIDs + affiliation list mid-session.
-  Future<void> _reconsiderOfflineAffiliates(
-    String bare,
-    String selfAffiliation, {
-    bool refresh = false,
-  }) async {
-    final nonAnonymous = _nonAnonymous[bare] ?? false;
-    final includeOffline = canSeeRoomMemberJids(
-      nonAnonymous: nonAnonymous,
-      selfAffiliation: selfAffiliation,
-    );
-    final was = _includeOfflineAffiliates[bare] ?? false;
-    _includeOfflineAffiliates[bare] = includeOffline;
-    if (!refresh && includeOffline == was) return;
-    if (includeOffline) {
-      await _fetchRoomAffiliations(bare);
-    } else {
-      _clearRoomAffiliations(bare);
+  Future<void> _emitRoomState(String bare) async {
+    final epoch = _connectionEpoch;
+    final state = await groupChatState(bare);
+    if (state == null || epoch != _connectionEpoch || _roomOccupants.isClosed) {
+      return;
     }
+    _publishSnapshot(bare, state);
   }
 
-  /// Emit display roster via [resolveRoomRoster] (local-first), then optionally
-  /// persist a usable live merge.
-  Future<void> _emitRoomState(String roomJid) async {
-    final bare = JID.fromString(roomJid).toBare().toString();
-    final state = await groupChatState(bare);
-    if (state == null || _roomOccupants.isClosed) return;
-    final online = state.members.values.map(Occupant.from).toList();
-    final live = roomMembersForDisplay(
-      includeOfflineAffiliates: _includeOfflineAffiliates[bare] ?? false,
-      affiliation: _affiliations[bare] ?? const [],
-      online: online,
-    );
-    final saved = savedRoomMembers(bare);
-    final occupants = resolveRoomRoster(live: live, saved: saved);
-    final chat = GroupChat(
-      roomJid: bare,
-      // A room with no nick is one we are not in; showing the member list of
-      // a room we only queried would be a list of people we are not talking
-      // to.
-      nick: state.nick ?? '',
-      occupants: occupants,
-      subject: state.subject,
-      joined: state.joined,
-      canSeeMemberJids:
-          (_includeOfflineAffiliates[bare] ?? false) ||
-          roomRosterHasRealJids(occupants),
-    );
+  void _publishSnapshot(String bare, RoomState state) {
+    final (:chat, :persist) = _roomSnapshot(bare, state);
     _roomOccupants.add(chat);
-    if (!shouldPersistRoomRoster(live: live, saved: saved)) return;
-    _savedMembers[_roomKey(bare)] = live;
-    final persist = onRoomRoster;
-    if (persist != null) {
-      unawaited(persist(chat.copyWith(occupants: live)));
+    if (!persist) return;
+    final key = _roomKey(bare);
+    if (!_unsavedRosters.remove(key) &&
+        const ListEquality<Occupant>().equals(
+          _savedMembers[key],
+          chat.occupants,
+        )) {
+      return;
+    }
+    _savedMembers[key] = chat.occupants;
+    unawaited(_saveRoster(key, chat));
+  }
+
+  Future<void> _saveRoster(String key, GroupChat chat) async {
+    try {
+      await onRoomRoster?.call(chat);
+    } catch (error, stack) {
+      // Keep the current roster usable and retry on the next complete snapshot.
+      if (identical(_savedMembers[key], chat.occupants)) {
+        _unsavedRosters.add(key);
+      }
+      _log.warning('Cannot save room members', error, stack);
     }
   }
 
@@ -4569,12 +4656,6 @@ class XmppService {
   bool isMembersOnly(String roomJid) {
     final bare = JID.fromString(roomJid).toBare().toString();
     return _membersOnly[bare] ?? false;
-  }
-
-  /// Whether the member list for [roomJid] includes offline affiliates.
-  bool roomCanSeeMemberJids(String roomJid) {
-    final bare = JID.fromString(roomJid).toBare().toString();
-    return _includeOfflineAffiliates[bare] ?? false;
   }
 
   void _reportStreamLoss(int epoch) {
@@ -4762,6 +4843,12 @@ class XmppService {
       _deliveryReceipts.add(
         DeliveryReceipt(from: event.from, stanzaId: event.id),
       );
+    } else if (event is MucRoomLeftEvent) {
+      _dropRoomState(event.roomJid.toBare().toString());
+    } else if (event is MucAffiliationsChangedEvent) {
+      final bare = event.roomJid.toBare().toString();
+      _clearRoomAffiliations(bare);
+      unawaited(refreshRoomMembership(bare));
     } else if (event is RoomSubjectChangedEvent ||
         event is MemberJoinedEvent ||
         event is MemberChangedEvent ||

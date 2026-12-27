@@ -247,7 +247,7 @@ bool isPrivateAndNonAnonymous(Iterable<String> discoFeatures) {
 }
 
 /// Publicly listed members-only rooms must not trigger external requests.
-bool privateRoomForPreviews(Iterable<String> features) =>
+bool isUnlistedPrivateGroup(Iterable<String> features) =>
     isPrivateAndNonAnonymous(features) &&
     !features.contains('muc_public') &&
     !features.contains('muc_open');
@@ -484,35 +484,18 @@ List<Occupant> roomMembersForDisplay({
 bool roomRosterHasRealJids(Iterable<Occupant> occupants) =>
     occupants.any((o) => (o.realJid ?? '').contains('@'));
 
-/// Local-first display roster for member lists and group read rings.
-///
-/// Prefer [live] when it is usable; otherwise keep [saved] so opening a room
-/// (or a nick-only presence snapshot) cannot blank the UI until the network
-/// affiliation / non-anonymous presence catches up.
-List<Occupant> resolveRoomRoster({
+/// A presence snapshot may be usable for display before it is safe to save.
+/// Once complete, a genuinely smaller roster must replace the old one.
+({List<Occupant> occupants, bool persist}) resolveRoomRoster({
   required List<Occupant> live,
   required List<Occupant> saved,
+  required bool complete,
 }) {
-  if (live.isEmpty) return List<Occupant>.of(saved);
-  if (!roomRosterHasRealJids(live) && roomRosterHasRealJids(saved)) {
-    return List<Occupant>.of(saved);
-  }
-  return List<Occupant>.of(live);
-}
-
-/// Whether a live merge should replace the persisted local roster.
-///
-/// Never overwrite a JID-bearing saved roster with an empty or nick-only live
-/// snapshot.
-bool shouldPersistRoomRoster({
-  required List<Occupant> live,
-  required List<Occupant> saved,
-}) {
-  if (live.isEmpty) return false;
-  if (!roomRosterHasRealJids(live) && roomRosterHasRealJids(saved)) {
-    return false;
-  }
-  return true;
+  final usable =
+      complete &&
+      live.isNotEmpty &&
+      (roomRosterHasRealJids(live) || !roomRosterHasRealJids(saved));
+  return (occupants: usable || saved.isEmpty ? live : saved, persist: usable);
 }
 
 /// A room we are in.
@@ -522,6 +505,7 @@ class GroupChat {
     required this.nick,
     required this.occupants,
     this.subject,
+    this.capabilities,
     this.joined = false,
     this.canSeeMemberJids = false,
   });
@@ -537,6 +521,7 @@ class GroupChat {
   final List<Occupant> occupants;
 
   final String? subject;
+  final RoomSelfCapabilities? capabilities;
 
   final bool joined;
 
@@ -577,6 +562,7 @@ class GroupChat {
       nick: nick,
       occupants: occupants ?? this.occupants,
       subject: subject ?? this.subject,
+      capabilities: capabilities,
       joined: joined ?? this.joined,
       canSeeMemberJids: canSeeMemberJids ?? this.canSeeMemberJids,
     );

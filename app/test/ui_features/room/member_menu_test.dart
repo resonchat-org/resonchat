@@ -6,10 +6,46 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
+import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 import 'package:resonchat/ui_features/room/member_list.dart';
 import 'package:resonchat/ui_features/room/xmpp/member_actions.dart';
 
 void main() {
+  testWidgets('member hover card stays outside the right sidebar', (
+    tester,
+  ) async {
+    const row = ValueKey('row');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomRight,
+            child: SizedBox(
+              width: 240,
+              child: MemberRow(
+                key: row,
+                name: 'Pat',
+                address: 'pat@example.org',
+                onSelected: () {},
+                avatarBuilder: (radius) => SizedBox.square(
+                  dimension: radius * 2,
+                  key: ValueKey(radius),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    tester.state<TooltipState>(find.byType(Tooltip)).ensureTooltipVisible();
+    await tester.pumpAndSettle();
+    final card = tester.getRect(find.byKey(const ValueKey<double>(24)));
+    expect(card.right, lessThan(tester.getTopLeft(find.byKey(row)).dx));
+    expect(card.bottom, lessThanOrEqualTo(600));
+    Tooltip.dismissAllToolTips();
+    await tester.pumpAndSettle();
+  });
+
   for (final desktop in [false, true]) {
     testWidgets(
       'member menu anchors to a row and respects live moderation permissions',
@@ -76,6 +112,8 @@ void main() {
         Future<void> open() async {
           await tester.tap(find.byKey(row));
           await tester.pumpAndSettle();
+          final bubble = tester.widget<MenuBubble>(find.byType(MenuBubble));
+          expect(bubble.edge, desktop ? AxisDirection.right : isNotNull);
           expect(find.byType(Dialog), findsNothing);
           expect(find.byType(BottomSheet), findsNothing);
           expect(find.text(l.privateChat), findsOneWidget);

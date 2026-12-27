@@ -32,7 +32,7 @@ final xmppRoomAvatarMembersProvider = Provider.autoDispose
       final room = chat.conversationId;
       final xmpp = session.xmpp;
       final occupants =
-          ref.watch(roomOccupantsProvider(chat.key)).value ??
+          ref.watch(roomStateProvider(chat.key)).value?.occupants ??
           xmpp.savedRoomMembers(room);
       final members = occupants
           .where((o) => o.affiliation != 'outcast' && o.nick.trim().isNotEmpty)

@@ -75,7 +75,6 @@ class AnchoredPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final insets = insetsOf(context);
-    final colors = Theme.of(context).colorScheme;
     return Padding(
       padding: insets,
       child: LayoutBuilder(
@@ -89,15 +88,7 @@ class AnchoredPanel extends StatelessWidget {
           if (preferBelow) {
             final attachAbove = pointerPreferAbove && target.top - gap >= 144;
             final panel = card
-                ? CustomPaint(
-                    painter: _PanelPainter(colors, null, .5),
-                    child: Material(
-                      type: MaterialType.transparency,
-                      borderRadius: BorderRadius.circular(AppDimens.cardRadius),
-                      clipBehavior: Clip.antiAlias,
-                      child: panelChild,
-                    ),
-                  )
+                ? MenuBubble(edge: null, child: panelChild)
                 : panelChild;
             final revealed =
                 revealBuilder?.call(
@@ -137,7 +128,8 @@ class AnchoredPanel extends StatelessWidget {
           final offset = attached
               ? (horizontal ? bounds.width : bounds.height) -
                     space +
-                    (horizontal ? (sideGap ?? gap) : gap)
+                    (horizontal ? (sideGap ?? gap) : gap) -
+                    (card && showTip ? _tipSize : 0)
               : 0.0;
           final fraction =
               (horizontal
@@ -162,19 +154,12 @@ class AnchoredPanel extends StatelessWidget {
             AxisDirection.up => EdgeInsets.only(top: offset),
             AxisDirection.down => EdgeInsets.only(bottom: offset),
           };
+          final tip = showTip && attached ? edge : null;
           final panel = card
-              ? CustomPaint(
-                  painter: _PanelPainter(
-                    colors,
-                    showTip && attached ? edge : null,
-                    fraction,
-                  ),
-                  child: Material(
-                    type: MaterialType.transparency,
-                    borderRadius: BorderRadius.circular(AppDimens.cardRadius),
-                    clipBehavior: Clip.antiAlias,
-                    child: panelChild,
-                  ),
+              ? MenuBubble(
+                  edge: tip,
+                  fraction: fraction,
+                  child: Padding(padding: _tipInsets(tip), child: panelChild),
                 )
               : panelChild;
           final revealed =
@@ -273,29 +258,45 @@ class _PointerMenuLayoutDelegate extends SingleChildLayoutDelegate {
       width != oldDelegate.width;
 }
 
-class _PanelPainter extends CustomPainter {
-  const _PanelPainter(this.colors, this.edge, this.fraction);
-  final ColorScheme colors;
+const _tipSize = 7.0;
+
+EdgeInsets _tipInsets(AxisDirection? edge) => switch (edge) {
+  AxisDirection.up => const EdgeInsets.only(top: _tipSize),
+  AxisDirection.down => const EdgeInsets.only(bottom: _tipSize),
+  AxisDirection.left => const EdgeInsets.only(left: _tipSize),
+  AxisDirection.right => const EdgeInsets.only(right: _tipSize),
+  null => EdgeInsets.zero,
+};
+
+class MenuBubble extends StatelessWidget {
+  const MenuBubble({
+    super.key,
+    required this.edge,
+    this.fraction = .5,
+    this.tipOffset,
+    required this.child,
+  });
   final AxisDirection? edge;
   final double fraction;
+  final double? tipOffset;
+  final Widget child;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final outline = _panelOutline(Offset.zero & size, edge, fraction);
-    canvas.drawShadow(outline, colors.shadow.withValues(alpha: .32), 5, false);
-    canvas.drawPath(outline, Paint()..color = colors.surfaceContainerHigh);
-    canvas.drawPath(
-      outline,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..color = colors.outlineVariant,
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceContainerHigh,
+      elevation: 5,
+      shape: RailBubbleBorder(
+        edge: edge,
+        fraction: fraction,
+        tipOffset: tipOffset,
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: child,
     );
   }
-
-  @override
-  bool shouldRepaint(_PanelPainter old) =>
-      colors != old.colors || edge != old.edge || fraction != old.fraction;
 }
 
 Path _panelOutline(
@@ -325,28 +326,39 @@ Path _panelOutline(
     AxisDirection.right => Offset(rect.right + out, rect.top + center + along),
   };
   final tip = Path()
-    ..addPolygon([point(-half, -1), point(0, 7), point(half, -1)], true);
+    ..addPolygon([point(-half, -1), point(0, _tipSize), point(half, -1)], true);
   return Path.combine(PathOperation.union, body, tip);
 }
 
 /// Keep the tip inside the menu's clip, with room reserved by the content padding.
 class RailBubbleBorder extends OutlinedBorder {
-  const RailBubbleBorder({super.side, this.tipOffset});
+  const RailBubbleBorder({
+    super.side,
+    this.tipOffset,
+    required this.edge,
+    required this.fraction,
+  });
+  final AxisDirection? edge;
+  final double fraction;
   final double? tipOffset;
 
   @override
-  RailBubbleBorder copyWith({BorderSide? side}) =>
-      RailBubbleBorder(side: side ?? this.side, tipOffset: tipOffset);
+  RailBubbleBorder copyWith({BorderSide? side}) => RailBubbleBorder(
+    side: side ?? this.side,
+    tipOffset: tipOffset,
+    edge: edge,
+    fraction: fraction,
+  );
 
   @override
   ShapeBorder scale(double t) => copyWith(side: side.scale(t));
 
   @override
   Path getOuterPath(Rect rect, {TextDirection? textDirection}) => _panelOutline(
-    const EdgeInsets.only(left: 7).deflateRect(rect),
-    AxisDirection.left,
-    .5,
-    radius: tipOffset == null ? 7 : AppDimens.controlRadius,
+    _tipInsets(edge).deflateRect(rect),
+    edge,
+    fraction,
+    radius: edge == null ? AppDimens.cardRadius : AppDimens.controlRadius,
     tipOffset: tipOffset,
   );
 

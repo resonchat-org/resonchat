@@ -40,9 +40,6 @@ abstract interface class CallService {
   /// Whether this account can offer a call in [conversationId].
   bool canCall(String conversationId);
 
-  /// Eligibility when the local calling switch is off, so the chat entry can
-  /// ask the user to enable calling instead of disappearing.
-  bool canCallWhenEnabled(String conversationId);
   bool get supportsVideo;
   bool ongoing(String conversationId);
 

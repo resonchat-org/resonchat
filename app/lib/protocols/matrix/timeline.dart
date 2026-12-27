@@ -398,6 +398,7 @@ class MatrixTimeline implements Timeline {
         (maxBytes <= 0 || !await allowsAutomaticPreviews(message))) {
       return;
     }
+    final revision = session.store.historyRevision;
     final event = await room.getEventById(mx.EventId(message.eventId));
     if (event == null || event.redacted || event.senderId != message.sender) {
       throw StateError('Attachment no longer available');
@@ -432,8 +433,14 @@ class MatrixTimeline implements Timeline {
       throw DownloadTooLarge(file.bytes.length);
     }
     final path = await mediaStore.writeBytes(file.bytes, file.name);
-    _paths[event.eventId] = path;
-    await session.store.openBox<String>('media:$id').put(event.eventId, path);
+    final retained = await session.store.attachDownload(
+      id,
+      event.eventId,
+      path,
+      revision,
+    );
+    if (retained == null) return;
+    _paths[event.eventId] = retained;
     refresh();
   }
 

@@ -23,7 +23,7 @@ final chatTrackResolutionProvider = FutureProvider.autoDispose
       final r = resolveChatKey(key);
       final xmpp = r.session.xmpp;
       if (isGroup) {
-        ref.watch(roomOccupantsProvider(key));
+        ref.watch(roomStateProvider(key));
         return xmpp.resolveGroupchatTrack(roomJid: r.jid, requested: track);
       }
       ref.watch(accountHubProvider);

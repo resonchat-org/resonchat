@@ -1163,8 +1163,29 @@ class AppDatabase extends _$AppDatabase {
   Stream<List<RoomActivity>> watchRoomActivity(String room) =>
       watchMetaValue('$_activityPrefix$room').map(_activities);
 
+  static const _destroyedPrefix = 'destroyedRoom:';
+
+  Future<Set<String>> destroyedRooms() async => {
+    for (final row in await metaEntriesWithPrefix(_destroyedPrefix))
+      row.key.substring(_destroyedPrefix.length),
+  };
+
+  Future<bool> roomDestroyed(String jid) async =>
+      await metaValue('$_destroyedPrefix$jid') != null;
+
+  Future<void> markRoomDestroyed(String jid) async {
+    await clearRoomNick(jid);
+    await setMetaValue('$_destroyedPrefix$jid', '1');
+  }
+
+  Future<void> clearRoomDestroyed(String jid) =>
+      deleteMetaValue('$_destroyedPrefix$jid');
+
   Future<void> recordRoomActivity(String room, List<RoomActivity> events) =>
       transaction(() async {
+        if (events.any((event) => event.kind == RoomActivityKind.destroyed)) {
+          await markRoomDestroyed(room);
+        }
         final key = '$_activityPrefix$room';
         final entries = _activities(await metaValue(key));
         // Keep same-time events in stanza order in one timeline update.
@@ -2413,6 +2434,7 @@ class AppDatabase extends _$AppDatabase {
   Future<MessageDeletion> deleteChat(String chatJid) {
     return transaction(() async {
       await deleteMetaValue('request:$chatJid');
+      await clearRoomDestroyed(chatJid);
       await deleteMetaValue('trusted:$chatJid');
       await deleteMetaValue('read_topic:$chatJid');
       final result = await _deleteHistory(chatJid);

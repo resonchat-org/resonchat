@@ -1,20 +1,20 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'dart:convert';
-
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/blog/blog_media.dart';
 import 'package:resonchat/ui_features/chat/media_viewer_page.dart';
 
-final _png = base64Decode(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lYV7WQAAAABJRU5ErkJggg==',
-);
+final _png = img.encodePng(img.Image(width: 120, height: 80));
 
 Widget wrap(Widget child) => MaterialApp(
   theme: AppThemeTokens.light(),
@@ -24,6 +24,71 @@ Widget wrap(Widget child) => MaterialApp(
 );
 
 void main() {
+  for (final mode in ['mobile', 'desktop', 'blog']) {
+    testWidgets('$mode viewer dismisses only on the backdrop', (tester) async {
+      final desktop = mode == 'desktop';
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = desktop
+          ? const Size(1280, 900)
+          : const Size(390, 800);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        wrap(
+          DesktopWindows(
+            child: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () {
+                    Widget viewer(BuildContext _) =>
+                        MediaViewerPage(bytes: _png, heroTag: 'photo');
+                    if (desktop) {
+                      DesktopWindows.maybeOf(context)!
+                          .showTask(DesktopTask.viewer, viewer);
+                    } else if (mode == 'blog') {
+                      showBlogImageViewer(context, _png);
+                    } else {
+                      Navigator.of(context)
+                          .push(MaterialPageRoute<void>(builder: viewer));
+                    }
+                  },
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () =>
+            precacheImage(MemoryImage(_png), tester.element(find.text('open'))),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      final viewer = find.byType(InteractiveViewer);
+      final kind = desktop ? PointerDeviceKind.mouse : PointerDeviceKind.touch;
+      await tester.tap(viewer, kind: kind);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(viewer, findsOneWidget);
+      await tester.tapAt(
+        tester.getRect(viewer).centerLeft + const Offset(20, 0),
+        kind: kind,
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(viewer, findsNothing);
+
+      if (desktop) {
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        expect(viewer, findsOneWidget);
+        await tester.tapAt(const Offset(10, 450), kind: kind);
+        await tester.pumpAndSettle();
+        expect(viewer, findsNothing);
+      }
+    });
+  }
+
   testWidgets('viewer saves, zooms on double tap and closes back', (
     tester,
   ) async {
@@ -63,11 +128,28 @@ void main() {
     expect(find.byType(InteractiveViewer), findsOneWidget);
     expect(find.byIcon(Icons.download_rounded), findsOneWidget);
 
+    final viewer = find.byType(InteractiveViewer);
+    await tester.tap(viewer);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(viewer);
+    await tester.pumpAndSettle();
+    final transform = tester
+        .widget<InteractiveViewer>(viewer)
+        .transformationController!;
+    expect(transform.value.getMaxScaleOnAxis(), greaterThan(1));
+
     await tester.tap(find.byIcon(Icons.download_rounded));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
+    final l10n = tester.element(viewer).l10n;
     expect(saves, 1);
-    expect(find.text('Saved to /tmp/photo.png'), findsOneWidget);
+    expect(
+      find.text(
+        kIsWeb ? l10n.downloadStarted : l10n.savedToPath('/tmp/photo.png'),
+      ),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();

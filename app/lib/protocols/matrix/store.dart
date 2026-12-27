@@ -8,23 +8,58 @@ import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/persistence/constants.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/media_store.dart';
 
 /// All box operations inherit Drift's transaction zone, including nested sync
 /// writes. No in-memory write cache can escape a rolled-back transaction.
 class DriftMatrixStore implements mx.MatrixStore {
-  DriftMatrixStore(this.db);
+  DriftMatrixStore(this.db, {MediaStore? media}) : _media = media ?? mediaStore;
+  final MediaStore _media;
   final AppDatabase db;
+  int _historyRevision = 0;
+  int get historyRevision => _historyRevision;
+
+  Future<String?> attachDownload(
+    String room,
+    String event,
+    String path,
+    int revision,
+  ) => _media.attachDownload(
+    path,
+    () => db.transaction(() async {
+      if (revision != _historyRevision) return null;
+      final box = openBox<String>('media:$room');
+      final existing = await box.get(event);
+      if (existing != null && _media.existsSync(existing)) return existing;
+      await box.put(event, path);
+      return path;
+    }),
+  );
+
   @override
   mx.Box<T> openBox<T>(String name) => _Box<T>(db, name);
   @override
   Future<void> transaction(Future<void> Function() action) =>
       db.transaction(action);
   @override
-  Future<void> clear() => transaction(() async {
-    await db.customStatement('DELETE FROM matrix_state');
-    await db.customStatement('DELETE FROM matrix_events');
-    await db.customStatement('DELETE FROM avatar_cache');
-  });
+  Future<void> clear() async {
+    // Only a full history wipe owns the attachments. Closing a session or
+    // clearing the SDK's disposable caches must keep them.
+    final paths = await db.transaction(() async {
+      final files = await db
+          .customSelect(
+            "SELECT DISTINCT value FROM matrix_state WHERE bucket GLOB 'media:!*'",
+          )
+          .map((row) => jsonDecode(row.read<String>('value')) as String)
+          .get();
+      await db.customStatement('DELETE FROM matrix_state');
+      await db.customStatement('DELETE FROM matrix_events');
+      await db.customStatement('DELETE FROM avatar_cache');
+      _historyRevision++;
+      return files;
+    });
+    await _media.deletePaths(paths);
+  }
 }
 
 class _Box<T> implements mx.Box<T> {

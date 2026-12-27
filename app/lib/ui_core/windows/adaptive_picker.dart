@@ -9,6 +9,77 @@ import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 import 'package:resonchat/ui_core/windows/context_menu.dart';
 
+/// A single choice with optional controls belonging to the selected option.
+class PickerOption extends StatelessWidget {
+  const PickerOption({
+    super.key,
+    required this.title,
+    required this.selected,
+    required this.onTap,
+    this.leading,
+    this.subtitle,
+    this.detail,
+    this.dense = false,
+  });
+  final Widget title;
+  final bool selected;
+  final VoidCallback? onTap;
+  final Widget? leading;
+  final Widget? subtitle;
+  final Widget? detail;
+  final bool dense;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final style = dense
+        ? theme.textTheme.bodyMedium
+        : theme.textTheme.bodyLarge;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      child: RepaintBoundary(
+        child: Material(
+          animationDuration: motionDuration(context, kMotionFast),
+          color: colors.secondaryContainer.withValues(
+            alpha: selected ? 0.55 : 0,
+          ),
+          borderRadius: BorderRadius.circular(12),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                dense: dense,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                leading: leading,
+                title: title,
+                titleTextStyle: style?.copyWith(
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: colors.onSurface,
+                ),
+                subtitle: subtitle,
+                subtitleTextStyle: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+                trailing: selected
+                    ? Icon(Icons.check, color: colors.primary, size: 20)
+                    : null,
+                onTap: onTap,
+              ),
+              if (selected && detail != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+                  child: RepaintBoundary(child: detail),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Pass the trigger's context, not the surrounding page's context.
 Future<T?> pickOption<T extends Object>(
   BuildContext context, {
@@ -25,15 +96,12 @@ Future<T?> pickOption<T extends Object>(
   final theme = Theme.of(context);
   final choices = options.toList();
   if (choices.isEmpty) return Future.value();
-  Widget row(T option, {VoidCallback? select}) => ListTile(
+  Widget row(T option, {VoidCallback? select}) => PickerOption(
     dense: desktop,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+    selected: current == option,
     leading: leading?.call(option),
     title: Text(label(option)),
     subtitle: subtitle == null ? null : Text(subtitle(option)),
-    trailing: current == option
-        ? Icon(Icons.check, color: theme.colorScheme.primary, size: 18)
-        : null,
     onTap: select,
   );
   final hint = description == null
@@ -61,6 +129,7 @@ Future<T?> pickOption<T extends Object>(
   return showMenu<T>(
     context: context,
     semanticLabel: title,
+    menuPadding: const EdgeInsets.only(bottom: 8),
     positionBuilder: (_, constraints) {
       final rect = anchor();
       return RelativeRect.fromSize(
@@ -72,6 +141,11 @@ Future<T?> pickOption<T extends Object>(
       width: subtitle == null && hint == null ? 248 : 340,
     ),
     items: [
+      PopupMenuItem<T>(
+        enabled: false,
+        padding: EdgeInsets.zero,
+        child: PanelHeader(title: Text(title)),
+      ),
       if (hint != null)
         PopupMenuItem<T>(enabled: false, padding: EdgeInsets.zero, child: hint),
       for (final option in choices)
@@ -132,6 +206,7 @@ Future<T?> showAnchoredPanel<T>({
   required String title,
   required WidgetBuilder builder,
   bool preferSide = false,
+  bool showTip = false,
   double width = 340,
 }) {
   final anchor = _anchor(context, null);
@@ -154,7 +229,7 @@ Future<T?> showAnchoredPanel<T>({
           animation: animation,
           width: width,
           preferSide: preferSide,
-          showTip: false,
+          showTip: showTip,
           child: Semantics(
             namesRoute: true,
             label: title,

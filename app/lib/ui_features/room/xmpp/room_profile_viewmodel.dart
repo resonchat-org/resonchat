@@ -8,7 +8,6 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_features/avatar/xmpp/avatar_provider.dart';
@@ -17,8 +16,6 @@ const Object _keep = Object();
 
 class RoomProfileUiState {
   const RoomProfileUiState({
-    this.caps,
-    this.loadingCaps = true,
     this.roomTitle,
     this.description,
     this.editedSubject,
@@ -26,8 +23,6 @@ class RoomProfileUiState {
     this.avatarBusy = false,
   });
 
-  final RoomSelfCapabilities? caps;
-  final bool loadingCaps;
   final String? roomTitle;
   final String? description;
   final String? editedSubject;
@@ -35,8 +30,6 @@ class RoomProfileUiState {
   final bool avatarBusy;
 
   RoomProfileUiState copyWith({
-    RoomSelfCapabilities? caps,
-    bool? loadingCaps,
     Object? roomTitle = _keep,
     Object? description = _keep,
     Object? editedSubject = _keep,
@@ -44,8 +37,6 @@ class RoomProfileUiState {
     bool? avatarBusy,
   }) {
     return RoomProfileUiState(
-      caps: caps ?? this.caps,
-      loadingCaps: loadingCaps ?? this.loadingCaps,
       roomTitle: identical(roomTitle, _keep)
           ? this.roomTitle
           : roomTitle as String?,
@@ -82,14 +73,10 @@ class RoomProfileViewModel extends Notifier<RoomProfileUiState> {
 
   Future<void> load() async {
     final session = resolveChatKey(chatKey).session;
-    final xmpp = session.xmpp;
     final db = session.db;
     final cached = await db.roomDescription(roomJid);
     if (!ref.mounted) return;
     state = state.copyWith(description: cached);
-    final caps = await xmpp.roomSelfCapabilities(roomJid);
-    if (!ref.mounted) return;
-    state = state.copyWith(caps: caps, loadingCaps: false);
     final chat = await ref.read(chatProvider(chatKey).future);
     if (!ref.mounted) return;
     final title = chat?.title.trim();
