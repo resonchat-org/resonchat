@@ -983,7 +983,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       source: source,
       asImage: asImage,
       threadId: _currentThreadId,
-      confirm: sendConfirmation(context),
+      confirm: sendConfirmation(context, chatJid: widget.chatJid),
       l10n: context.l10n,
     );
     if (!mounted) return;
@@ -1319,7 +1319,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       bytes,
       threadId: _vm.isMatrix ? _currentThreadId : '',
       fileName: fileName,
-      confirm: sendConfirmation(context),
+      confirm: sendConfirmation(context, chatJid: widget.chatJid),
       l10n: context.l10n,
       mimeOverride: mimeOverride,
     );
@@ -1638,7 +1638,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final result = await _vm.sendText(
       body,
       draft: submission.draft,
-      confirm: sendConfirmation(context),
+      confirm: sendConfirmation(context, chatJid: widget.chatJid),
       l10n: context.l10n,
       reply: reply,
       threadId: threadOn ? _currentThreadId : '',
@@ -1870,7 +1870,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       try {
         final ok = await _vm.retry(
           message,
-          sendConfirmation(context),
+          sendConfirmation(context, chatJid: widget.chatJid),
           l,
           edited: edited,
         );
@@ -2102,7 +2102,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final failure = await _vm.submitCorrection(
       targetId,
       body,
-      confirm: sendConfirmation(context),
+      confirm: sendConfirmation(context, chatJid: widget.chatJid),
       l10n: context.l10n,
     );
     if (!mounted || _editingId != targetId) return;
@@ -3213,7 +3213,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
           chatKey: widget.chatJid,
           onRetry: () => _vm.outbox.drain(
             only: _peerJid,
-            confirm: sendConfirmation(context),
+            confirm: sendConfirmation(context, chatJid: widget.chatJid),
           ),
         ),
         if (pinnedIds.isNotEmpty)

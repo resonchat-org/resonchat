@@ -184,6 +184,17 @@ void main() {
     expect(await sender.initialise(me), isTrue);
     pep.bundles[(me, sender.deviceId!)] = (await sender.manager!
         .bundleToPublish(null))!;
+    final self = await sender.encrypt(
+      recipients: [me],
+      to: me,
+      body: 'self',
+      acceptEmpty: true,
+    );
+    expect(
+      self.message,
+      isNotNull,
+      reason: 'a single-device self-chat is valid',
+    );
     final members = <Omemo2Manager>[];
     for (var i = 0; i < kBundleFetchConcurrency + 1; i++) {
       final member = await Omemo2Manager.open(

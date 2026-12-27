@@ -792,6 +792,22 @@ void main() {
       expect(target.attributes['target'], 'https://cdn.example/marsey.png');
     });
 
+    test('ordinary file metadata keeps the original fields in SFS', () {
+      final node = fileSharingNode(
+        source:
+            'aesgcm://upload.example/opaque#${List<String>.filled(44, 'ab').join()}',
+        name: 'report.pdf',
+        mediaType: 'application/pdf',
+        size: 42,
+      );
+      final file = node.child('file');
+      expect(node.xmlns, kSfsNamespace);
+      expect(file!.child('name')!.text, 'report.pdf');
+      expect(file.child('media-type')!.text, 'application/pdf');
+      expect(file.child('size')!.text, '42');
+      expect(node.descendant('url-data')!.attributes['target'], contains('#'));
+    });
+
     test('names the pack only when there is one', () {
       // XEP-0449 lets a sticker be sent with no pack at all, and inventing one
       // to hold a sticker the user picked by hand would publish something false.

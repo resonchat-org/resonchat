@@ -14,24 +14,27 @@ header describes future sends. `MessageSecurity` describes a specific message.
 ## XMPP send decisions
 
 A conversation override takes precedence over the global preference.
-`resolveTrack` checks that choice against a capability snapshot and keeps
-the requested value even when sending is blocked.
+`resolveTrack` checks that choice against a capability snapshot for presentation
+and keeps the requested value even when the snapshot is incomplete. The PQ
+message path still attempts encryption when discovery is inconclusive; the
+OMEMO2 manager reports the actual failure after trying to prepare the stanza.
 
 <Diagram
-  label="An encrypted send requires a reliable device list, compatible devices and trusted sessions. A failed check stops the send."
+  label="PQ sends attempt OMEMO2 encryption and report a failure when discovery or trust cannot prepare a stanza."
   chart={`flowchart TD
-    A[Encrypted send] --> B{Reliable device list?}
-    B -->|No| C[Retry discovery]
-    B -->|Yes| D{Compatible devices?}
-    D -->|No| E[Report unavailable mode]
-    D -->|Yes| F[Check sessions and trust]
-    F -->|Pending| G[Ask for a decision]
-    F -->|Ready| H[Encrypt and send]`}
+    A[Encrypted send] --> B{Selected track}
+    B -->|PQ| C[Attempt OMEMO2 encryption]
+    C --> D{Discovery, sessions and trust}
+    D -->|Failure| E[Keep a failed bubble]
+    D -->|Ready| F[Encrypt and send]
+    B -->|Classic OMEMO| G[Check capability snapshot]
+    G -->|Unavailable| H[Report unavailable mode]
+    G -->|Ready| I[Encrypt and send]`}
 />
 
 | Resolver result | Interpretation |
 | --- | --- |
-| `unknownPeers` | Discovery is missing or the selected list could not be read. |
+| `unknownPeers` | Discovery is missing or the selected list could not be read. This remains a presentation state; PQ still attempts the real encryptor. |
 | `unreachableDevices` | The classic device list has no reachable target. |
 | `standardUnavailable` | Classic OMEMO cannot cover the requested recipients. |
 | `pqUnavailable` | A reliable PQ device list is empty. |

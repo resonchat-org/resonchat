@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/own_fingerprints.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/xmpp/rooms.dart';
@@ -326,7 +327,7 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
   }
 
   /// Persist all staged trust choices and keyless-group consents.
-  Future<bool> commitTrusts() async {
+  Future<bool> commitTrusts({required Track track}) async {
     if (state.saving) return false;
     final rows = [...?state.peerRows, ...?state.ownRows];
     final changes = [
@@ -346,13 +347,15 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
       } catch (_) {}
     }
     final nextAccepted = <String>{};
+    bool trustedFor(PeerFingerprintRow row) =>
+        row.active &&
+        (track == Track.pq ? row.omemo2 : !row.omemo2) &&
+        (row.trust == FingerprintTrust.blind ||
+            row.trust == FingerprintTrust.verified);
     if (state.isGroup) {
       for (final jid in state.groupMembers) {
         final trusted = rows.any(
-          (r) =>
-              r.peerJid.toLowerCase() == jid.toLowerCase() &&
-              (r.trust == FingerprintTrust.blind ||
-                  r.trust == FingerprintTrust.verified),
+          (r) => r.peerJid.toLowerCase() == jid.toLowerCase() && trustedFor(r),
         );
         if (!trusted && state.acceptedKeyless.contains(jid)) {
           nextAccepted.add(jid);
@@ -379,9 +382,7 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
           for (final jid in nextAccepted)
             if (!rows.any(
               (r) =>
-                  r.peerJid.toLowerCase() == jid.toLowerCase() &&
-                  (r.trust == FingerprintTrust.blind ||
-                      r.trust == FingerprintTrust.verified),
+                  r.peerJid.toLowerCase() == jid.toLowerCase() && trustedFor(r),
             ))
               jid,
         ];

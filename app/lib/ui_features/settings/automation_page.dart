@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/message_schedule.dart';
 import 'package:resonchat/account/session.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
@@ -177,7 +178,16 @@ class _Schedules extends ConsumerWidget {
     final box = task.session.outbox;
     var ok = false;
     try {
-      ok = await box.schedule.confirm(m, sendConfirmation(context));
+      ok = await box.schedule.confirm(
+        m,
+        sendConfirmation(
+          context,
+          chatJid: ChatRef(
+            accountId: task.session.account.id,
+            conversationId: m.chat,
+          ).key,
+        ),
+      );
     } catch (_) {
       // Leave the original task available for review.
     }
@@ -372,7 +382,13 @@ Future<bool> editScheduledMessage(
                   l,
                   replacing: existing,
                   repeat: repeat,
-                  confirm: sendConfirmation(context),
+                  confirm: sendConfirmation(
+                    context,
+                    chatJid: ChatRef(
+                      accountId: session.account.id,
+                      conversationId: chat,
+                    ).key,
+                  ),
                 );
                 if (saved && context.mounted) Navigator.pop(ctx, true);
               } catch (_) {

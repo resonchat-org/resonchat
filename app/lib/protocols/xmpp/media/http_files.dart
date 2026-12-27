@@ -8,6 +8,7 @@
 // PUT/GET + Conversations aesgcm://: here (same split as Conversations
 // HttpUploadManager vs HttpUploadConnection / HttpDownloadConnection).
 
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -22,6 +23,11 @@ import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/xmpp/media/aesgcm_url.dart';
 
 final _log = Logger('HttpFiles');
+
+String _opaqueUploadName() => List<int>.generate(
+  16,
+  (_) => math.Random.secure().nextInt(256),
+).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
 
 /// Result of a successful upload ready to put in a message body / OOB.
 class UploadedFile {
@@ -106,6 +112,7 @@ class HttpFileService {
     Uint8List clear, {
     required String fileName,
     required bool encrypt,
+    bool opaque = false,
     String? mimeOverride,
     void Function(int sent, int total)? onProgress,
   }) async {
@@ -113,8 +120,12 @@ class HttpFileService {
     if (m == null) throw StateError('HttpFileUploadManager not registered');
 
     final name = p.basename(fileName);
-    final mime =
-        mimeOverride ?? lookupMimeType(fileName) ?? 'application/octet-stream';
+    final uploadName = opaque ? _opaqueUploadName() : name;
+    final mime = opaque
+        ? 'application/octet-stream'
+        : (mimeOverride ??
+              lookupMimeType(fileName) ??
+              'application/octet-stream');
 
     late final Uint8List body;
     Uint8List? keyIv;
@@ -126,7 +137,7 @@ class HttpFileService {
     }
 
     final slotResult = await m.requestUploadSlot(
-      name,
+      uploadName,
       body.length,
       contentType: mime,
     );

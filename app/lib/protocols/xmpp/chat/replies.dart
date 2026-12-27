@@ -21,6 +21,7 @@
 
 import 'package:moxxmpp/moxxmpp.dart' show JID, ReplyData, XMLNode;
 
+import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
@@ -101,6 +102,9 @@ Future<SendOutcome> sendReply(
   String? originId,
   String? threadId,
   String? threadParent,
+  String? oobUrl,
+  List<StickerStanzaNode> fileSharingNodes = const <StickerStanzaNode>[],
+  Future<bool> Function()? onTrustRequired,
 }) async {
   final outcome = await xmpp.sendOnTrack(
     to,
@@ -112,6 +116,9 @@ Future<SendOutcome> sendReply(
     originId: originId,
     threadId: threadId,
     threadParent: threadParent,
+    oobUrl: oobUrl,
+    fileSharingNodes: fileSharingNodes,
+    onTrustRequired: onTrustRequired,
   );
   return outcome;
 }

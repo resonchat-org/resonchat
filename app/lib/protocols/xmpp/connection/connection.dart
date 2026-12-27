@@ -6,7 +6,7 @@
 // omemo_dart; this class owns lifecycle and event fan-out.
 
 import 'dart:async';
-import 'dart:convert' show jsonDecode;
+import 'dart:convert' show jsonDecode, jsonEncode;
 import 'dart:math' show min;
 
 import 'package:logging/logging.dart';
@@ -129,6 +129,27 @@ class SendOutcome {
   /// True when a stanza went out.
   bool get sent => stanzaId != null;
 }
+
+class _PqMessageOutcome {
+  const _PqMessageOutcome({this.stanzaId, this.blocked});
+
+  final String? stanzaId;
+  final PqBlockReason? blocked;
+}
+
+TrackBlocked _trackBlockedForPq(PqBlockReason? reason) => switch (reason) {
+  PqBlockReason.deviceListUnreadable => TrackBlocked.unknownPeers,
+  PqBlockReason.noAnnouncedDevices => TrackBlocked.pqUnavailable,
+  PqBlockReason.notReady ||
+  PqBlockReason.invalidTarget ||
+  PqBlockReason.undecidedDevice ||
+  PqBlockReason.noTrustedDevice ||
+  null => TrackBlocked.pqUnavailable,
+};
+
+bool _pqTrustNeedsReview(PqBlockReason? reason) =>
+    reason == PqBlockReason.undecidedDevice ||
+    reason == PqBlockReason.noTrustedDevice;
 
 /// Classic OMEMO manager that keeps XEP-0449 sticker metadata on the stanza.
 ///
@@ -437,6 +458,15 @@ class XmppService {
     /// XEP-0449 sticker shape: marker + file-sharing travel with the body on
     /// the chosen track instead of an ordinary attachment.
     StickerSendShape? sticker,
+
+    /// XEP-0447 descriptions for ordinary attachments. PQ OMEMO2 places these
+    /// inside the SCE envelope; classic OMEMO intentionally does not expose
+    /// the metadata on the wire.
+    List<StickerStanzaNode> fileSharingNodes = const <StickerStanzaNode>[],
+
+    /// Opens the trust screen when PQ discovers a key that needs a decision.
+    /// A true result permits one retry on the same track.
+    Future<bool> Function()? onTrustRequired,
   }) async {
     // Groupchat: public/anonymous → plaintext; private+non-anonymous →
     // OMEMO (and PQ when every member is fully PQ-capable) to real JIDs.
@@ -453,6 +483,8 @@ class XmppService {
         correctionId: correctionId,
         originId: originId,
         sticker: sticker,
+        fileSharingNodes: fileSharingNodes,
+        onTrustRequired: onTrustRequired,
       );
     }
 
@@ -460,7 +492,12 @@ class XmppService {
     // no device list to read. Probing PEP here made a send wait on the network
     // even when the user had explicitly chosen the clear, and a lookup stuck
     // on a dying connection could keep it waiting indefinitely.
-    if (track != Track.none) {
+    if (track == Track.standard) {
+      // Classic OMEMO keeps its existing capability gate. PQ is different:
+      // monocles starts encryption and lets the OMEMO2 manager discover the
+      // recipient devices while preparing the stanza. A missing or unreadable
+      // PQ list must be reported by that real send attempt, not converted into
+      // a preflight refusal.
       final resolution = await resolveDirectTrack(to, track);
       if (!resolution.canSend) {
         _log.info(
@@ -493,9 +530,10 @@ class XmppService {
     final stickerNodes =
         sticker?.encryptedPayloadNodes ?? const <StickerStanzaNode>[];
     final String? stanzaId;
+    PqBlockReason? pqBlockReason;
     switch (track) {
       case Track.pq:
-        stanzaId = await sendPqMessage(
+        var result = await _sendPqMessage(
           to,
           actualBody,
           requestReceipt: requestReceipt,
@@ -507,7 +545,29 @@ class XmppService {
           correctionId: correctionId,
           originId: originId,
           stickerNodes: stickerNodes,
+          fileSharingNodes: fileSharingNodes,
         );
+        if (result.stanzaId == null &&
+            onTrustRequired != null &&
+            _pqTrustNeedsReview(result.blocked) &&
+            await onTrustRequired()) {
+          result = await _sendPqMessage(
+            to,
+            actualBody,
+            requestReceipt: requestReceipt,
+            replyTo: replyTo,
+            quoteBody: quoteBody,
+            replyFallback: fallback,
+            threadId: threadId,
+            threadParent: threadParent,
+            correctionId: correctionId,
+            originId: originId,
+            stickerNodes: stickerNodes,
+            fileSharingNodes: fileSharingNodes,
+          );
+        }
+        stanzaId = result.stanzaId;
+        pqBlockReason = result.blocked;
       case Track.standard:
         stanzaId = await sendOmemoMessage(
           to,
@@ -548,7 +608,7 @@ class XmppService {
         stanzaId: null,
         track: track,
         blocked: switch (track) {
-          Track.pq => TrackBlocked.pqUnavailable,
+          Track.pq => _trackBlockedForPq(pqBlockReason),
           Track.standard => TrackBlocked.standardUnavailable,
           Track.none => TrackBlocked.unreachableDevices,
         },
@@ -1644,26 +1704,55 @@ class XmppService {
     final trust = fingerprintTrust;
     if (db == null || trust == null) return targets;
     try {
-      final raw = await db.metaValue('keyless_excluded:$roomJid');
-      if (raw == null || raw.isEmpty) return targets;
-      final excluded = {
-        for (final jid in jsonDecode(raw) as List<dynamic>)
-          jid.toString().toLowerCase(),
+      final rawExcluded = await db.metaValue('keyless_excluded:$roomJid');
+      final rawAccepted = await db.metaValue('keyless_accepted:$roomJid');
+      final excluded = <String>{
+        if (rawExcluded != null && rawExcluded.isNotEmpty)
+          ...(jsonDecode(rawExcluded) as List<dynamic>).map(
+            (jid) => jid.toString().toLowerCase(),
+          ),
       };
-      if (excluded.isEmpty) return targets;
+      final accepted = <String>{
+        if (rawAccepted != null && rawAccepted.isNotEmpty)
+          ...(jsonDecode(rawAccepted) as List<dynamic>).map(
+            (jid) => jid.toString().toLowerCase(),
+          ),
+      };
+      if (excluded.isEmpty && accepted.isEmpty) return targets;
+      final originalExcluded = {...excluded};
+      final originalAccepted = {...accepted};
       final out = <String>[];
       for (final jid in targets) {
-        if (!excluded.contains(jid.toLowerCase())) {
+        final key = jid.toLowerCase();
+        if (!excluded.contains(key) && !accepted.contains(key)) {
           out.add(jid);
           continue;
         }
-        // Exclusion only holds while the member is actually keyless. Once a
-        // trusted key appears they are a normal recipient again.
-        final rows = await trust.identitiesFor(jid);
-        final trusted = rows.any(
-          (r) => r.active && OmemoTrust.parse(r.trust).allowsEncrypt,
+        // Consent to skip a keyless member expires as soon as an active PQ
+        // identity appears, even when the new identity still needs review.
+        // Remove both records so a later TrustKeys save cannot restore the old
+        // exclusion after this member has recovered a key.
+        final rows = await trust.identitiesFor(jid, omemo2: true);
+        if (rows.any((r) => r.active && r.deviceId != 0)) {
+          excluded.remove(key);
+          accepted.remove(key);
+          out.add(jid);
+          continue;
+        }
+        if (!excluded.contains(key)) out.add(jid);
+      }
+      if (excluded.length != originalExcluded.length ||
+          !excluded.containsAll(originalExcluded) ||
+          accepted.length != originalAccepted.length ||
+          !accepted.containsAll(originalAccepted)) {
+        await db.setMetaValue(
+          'keyless_excluded:$roomJid',
+          jsonEncode(excluded.toList()..sort()),
         );
-        if (trusted) out.add(jid);
+        await db.setMetaValue(
+          'keyless_accepted:$roomJid',
+          jsonEncode(accepted.toList()..sort()),
+        );
       }
       return out;
     } catch (_) {
@@ -1688,6 +1777,10 @@ class XmppService {
 
     /// XEP-0449 sticker shape, when the room message is a sticker.
     StickerSendShape? sticker,
+
+    /// XEP-0447 descriptions for ordinary attachments.
+    List<StickerStanzaNode> fileSharingNodes = const <StickerStanzaNode>[],
+    Future<bool> Function()? onTrustRequired,
   }) async {
     final fallback = replyTo == null || quoteBody == null
         ? null
@@ -1723,10 +1816,15 @@ class XmppService {
       return SendOutcome(stanzaId: stanzaId, track: Track.none);
     }
 
-    // Re-read membership after any confirmation dialog. Encrypt for the
-    // exact recipients checked by this send.
+    // Re-read membership after any confirmation dialog. PQ passes the current
+    // recipients to its encryptor, which owns device discovery and trust;
+    // classic OMEMO still validates the exact recipients here.
     final targets = await _groupCryptoTargets(roomBare.toString());
-    final resolution = await _resolveGroupTargets(targets, track);
+    final resolution = targets.isEmpty
+        ? TrackResolution(track: track, blocked: TrackBlocked.unknownPeers)
+        : track == Track.pq
+        ? const TrackResolution(track: Track.pq, blocked: null)
+        : await _resolveGroupTargets(targets, track);
     if (!resolution.canSend) {
       return SendOutcome(
         stanzaId: null,
@@ -1736,7 +1834,7 @@ class XmppService {
     }
 
     if (track == Track.pq) {
-      final stanzaId = await sendGroupPqMessage(
+      var result = await _sendGroupPqMessage(
         roomBare,
         actualBody,
         recipientJids: targets,
@@ -1748,12 +1846,33 @@ class XmppService {
         correctionId: correctionId,
         originId: originId,
         stickerNodes: stickerNodes,
+        fileSharingNodes: fileSharingNodes,
       );
+      if (result.stanzaId == null &&
+          onTrustRequired != null &&
+          _pqTrustNeedsReview(result.blocked) &&
+          await onTrustRequired()) {
+        result = await _sendGroupPqMessage(
+          roomBare,
+          actualBody,
+          recipientJids: targets,
+          replyTo: replyTo,
+          quoteBody: quoteBody,
+          replyFallback: fallback,
+          threadId: threadId,
+          threadParent: threadParent,
+          correctionId: correctionId,
+          originId: originId,
+          stickerNodes: stickerNodes,
+          fileSharingNodes: fileSharingNodes,
+        );
+      }
+      final stanzaId = result.stanzaId;
       if (stanzaId == null) {
-        return const SendOutcome(
+        return SendOutcome(
           stanzaId: null,
           track: Track.pq,
-          blocked: TrackBlocked.pqUnavailable,
+          blocked: _trackBlockedForPq(result.blocked),
         );
       }
       return SendOutcome(stanzaId: stanzaId, track: Track.pq);
@@ -1831,10 +1950,46 @@ class XmppService {
     String? correctionId,
     String? originId,
     List<StickerStanzaNode> stickerNodes = const <StickerStanzaNode>[],
+    List<StickerStanzaNode> fileSharingNodes = const <StickerStanzaNode>[],
+  }) async {
+    final result = await _sendGroupPqMessage(
+      roomBare,
+      body,
+      recipientJids: recipientJids,
+      replyTo: replyTo,
+      quoteBody: quoteBody,
+      replyFallback: replyFallback,
+      threadId: threadId,
+      threadParent: threadParent,
+      correctionId: correctionId,
+      originId: originId,
+      stickerNodes: stickerNodes,
+      fileSharingNodes: fileSharingNodes,
+    );
+    return result.stanzaId;
+  }
+
+  Future<_PqMessageOutcome> _sendGroupPqMessage(
+    JID roomBare,
+    String body, {
+    required List<String> recipientJids,
+    String? replyTo,
+    String? quoteBody,
+    ReplyFallback? replyFallback,
+    String? threadId,
+    String? threadParent,
+    String? correctionId,
+    String? originId,
+    List<StickerStanzaNode> stickerNodes = const <StickerStanzaNode>[],
+    List<StickerStanzaNode> fileSharingNodes = const <StickerStanzaNode>[],
   }) async {
     final track = bTrack;
-    if (track == null || !track.ready) return null;
-    if (recipientJids.isEmpty) return null;
+    if (track == null || !track.ready) {
+      return const _PqMessageOutcome(blocked: PqBlockReason.notReady);
+    }
+    if (recipientJids.isEmpty) {
+      return const _PqMessageOutcome(blocked: PqBlockReason.invalidTarget);
+    }
 
     // monocles encryptOmemo2 in a MUC: keys for every member's sessions (our
     // own other devices are always added), SCE <to> is the room.
@@ -1850,6 +2005,7 @@ class XmppService {
         threadParent: threadParent,
         correctionId: correctionId,
         stickerNodes: stickerNodes,
+        fileSharingNodes: fileSharingNodes,
       ),
     );
     final encrypted = result.message;
@@ -1858,7 +2014,9 @@ class XmppService {
         'PQ groupchat send to $room blocked: ${result.blockedReason?.name} '
         '${result.blockedJid ?? ''}',
       );
-      return null;
+      return _PqMessageOutcome(
+        blocked: result.blockedReason ?? PqBlockReason.noTrustedDevice,
+      );
     }
 
     final mm = _connection?.getManagerById<MessageManager>(messageManager);
@@ -1867,7 +2025,7 @@ class XmppService {
     // monocles generateOmemo2Chat: everything but routing lives inside the
     // SCE envelope. shouldEncrypt:false keeps classic OMEMO from wrapping
     // the fallback body.
-    return await _sendMessage(
+    final stanzaId = await _sendMessage(
       id,
       () => mm.sendMessage(
         roomBare,
@@ -1885,6 +2043,7 @@ class XmppService {
         shouldEncrypt: false,
       ),
     );
+    return _PqMessageOutcome(stanzaId: stanzaId);
   }
 
   /// OMEMO groupchat to [roomBare], keys for [recipientJids] (member real JIDs).
@@ -2539,6 +2698,10 @@ class XmppService {
       HttpFileUploadManager(),
       // XEP-0066 OOB URL parse + send callback.
       OOBManager(),
+      // XEP-0447 file-sharing metadata. PQ decrypt injects the encrypted SFS
+      // element before message extensions run, so this also covers SFS inside
+      // an OMEMO2 SCE envelope.
+      SFSManager(),
       // XEP-0380. Without it the received message carries no record of which
       // track the sender used, so every encrypted message from another client
       // would be labelled as unencrypted.
@@ -3821,6 +3984,7 @@ class XmppService {
     String? threadParent,
     String? correctionId,
     List<StickerStanzaNode> stickerNodes = const <StickerStanzaNode>[],
+    List<StickerStanzaNode> fileSharingNodes = const <StickerStanzaNode>[],
   }) {
     XmlElement element(XMLNode node) =>
         XmlDocument.parse(node.toXml()).rootElement;
@@ -3836,6 +4000,7 @@ class XmppService {
       if (threadId != null && threadId.isNotEmpty)
         element(threadNode(id: threadId, parent: threadParent ?? '')),
       for (final node in stickerNodes) _stickerNodeElement(node),
+      for (final node in fileSharingNodes) _stickerNodeElement(node),
     ];
   }
 
@@ -3860,8 +4025,9 @@ class XmppService {
     return real.toBare().toString();
   }
 
-  /// Encrypts and sends [body] on the PQ track when [to] has at least one
-  /// PQ-capable device; otherwise returns null so the caller can fall back.
+  /// Encrypts and sends [body] on the PQ track. Device discovery, session
+  /// setup and trust are part of this real send attempt; a failure returns
+  /// null to the compatibility wrapper while [sendOnTrack] keeps its reason.
   ///
   /// Keys go only to PQ devices. Non-PQ handsets of the same account simply
   /// do not receive a copy. If the peer has no PQ devices, or encryption
@@ -3879,9 +4045,43 @@ class XmppService {
     String? correctionId,
     String? originId,
     List<StickerStanzaNode> stickerNodes = const <StickerStanzaNode>[],
+    List<StickerStanzaNode> fileSharingNodes = const <StickerStanzaNode>[],
+  }) async {
+    final result = await _sendPqMessage(
+      to,
+      body,
+      requestReceipt: requestReceipt,
+      replyTo: replyTo,
+      quoteBody: quoteBody,
+      replyFallback: replyFallback,
+      threadId: threadId,
+      threadParent: threadParent,
+      correctionId: correctionId,
+      originId: originId,
+      stickerNodes: stickerNodes,
+      fileSharingNodes: fileSharingNodes,
+    );
+    return result.stanzaId;
+  }
+
+  Future<_PqMessageOutcome> _sendPqMessage(
+    JID to,
+    String body, {
+    bool requestReceipt = true,
+    String? replyTo,
+    String? quoteBody,
+    ReplyFallback? replyFallback,
+    String? threadId,
+    String? threadParent,
+    String? correctionId,
+    String? originId,
+    List<StickerStanzaNode> stickerNodes = const <StickerStanzaNode>[],
+    List<StickerStanzaNode> fileSharingNodes = const <StickerStanzaNode>[],
   }) async {
     final track = bTrack;
-    if (track == null || !track.ready) return null;
+    if (track == null || !track.ready) {
+      return const _PqMessageOutcome(blocked: PqBlockReason.notReady);
+    }
 
     final peer = to.toBare().toString();
     final withSelf = peer.toLowerCase() == myJid?.toLowerCase();
@@ -3896,6 +4096,7 @@ class XmppService {
         threadParent: threadParent,
         correctionId: correctionId,
         stickerNodes: stickerNodes,
+        fileSharingNodes: fileSharingNodes,
       ),
       acceptEmpty: withSelf,
     );
@@ -3905,7 +4106,9 @@ class XmppService {
         'PQ send to $peer blocked: ${result.blockedReason?.name} '
         '${result.blockedJid ?? ''}',
       );
-      return null;
+      return _PqMessageOutcome(
+        blocked: result.blockedReason ?? PqBlockReason.noTrustedDevice,
+      );
     }
 
     final mm = _connection?.getManagerById<MessageManager>(messageManager);
@@ -3916,7 +4119,7 @@ class XmppService {
     // element are inside the SCE envelope; outside is only routing, the
     // receipt request, markable, origin-id, the store hint and EME. Without
     // shouldEncrypt:false the OmemoManager re-wraps the fallback body.
-    return await _sendMessage(
+    final stanzaId = await _sendMessage(
       id,
       () => mm.sendMessage(
         to,
@@ -3935,6 +4138,7 @@ class XmppService {
         shouldEncrypt: false,
       ),
     );
+    return _PqMessageOutcome(stanzaId: stanzaId);
   }
 
   /// Sends on the standard OMEMO track.

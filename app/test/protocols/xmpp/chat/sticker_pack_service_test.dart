@@ -70,6 +70,7 @@ class _FakeHttpFiles extends Fake implements HttpFileService {
   final sources = <String, Uint8List>{};
   final fetched = <String>[];
   final stored = <(Uint8List, String?)>[];
+  final opaqueRequests = <bool>[];
 
   @override
   Future<Uint8List> fetchBytes(String url, {int? maxBytes}) async {
@@ -87,12 +88,16 @@ class _FakeHttpFiles extends Fake implements HttpFileService {
     Uint8List clear, {
     required String fileName,
     required bool encrypt,
+    bool opaque = false,
     String? mimeOverride,
     void Function(int sent, int total)? onProgress,
   }) async {
+    opaqueRequests.add(opaque);
     uploads.add(clear);
     return UploadedFile(
-      shareUrl: 'https://upload.example/$fileName',
+      shareUrl: encrypt
+          ? 'aesgcm://upload.example/$fileName#${List<String>.filled(44, 'ab').join()}'
+          : 'https://upload.example/$fileName',
       mime: mimeOverride ?? 'image/png',
       fileName: fileName,
       size: clear.length,
@@ -188,6 +193,17 @@ void main() {
     expect(pubsub.published, isEmpty);
     expect((await db.albumStickers()).single.image, original);
     expect(await db.select(db.stickerResources).get(), hasLength(1));
+  });
+
+  test('encrypted sticker uploads use an opaque upload name', () async {
+    final saved = await db.addSticker(image: _pngBytes(), mime: 'image/png');
+    final resource = (await db.stickerById(saved.resourceId))!;
+
+    expect(
+      await service.uploadResource(resource, StickerSendKind.pq),
+      isNotNull,
+    );
+    expect(http.opaqueRequests, [true]);
   });
 
   test(

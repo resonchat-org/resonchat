@@ -1111,6 +1111,55 @@ class StickerStanzaNode {
   }
 }
 
+/// Builds the XEP-0447 description used by a file whose source is carried in
+/// the message body or in an encrypted SCE payload.
+///
+/// PQ OMEMO2 keeps the original name, media type and size inside the envelope;
+/// the HTTP upload itself uses an opaque name and MIME type so the server does
+/// not learn those fields.
+StickerStanzaNode fileSharingNode({
+  required String source,
+  String? name,
+  String? mediaType,
+  int? size,
+}) {
+  final metadata = <StickerStanzaNode>[
+    if (name != null && name.isNotEmpty)
+      StickerStanzaNode('name', xmlns: kFileMetadataNamespace, text: name),
+    if (mediaType != null && mediaType.isNotEmpty)
+      StickerStanzaNode(
+        'media-type',
+        xmlns: kFileMetadataNamespace,
+        text: mediaType,
+      ),
+    if (size != null && size > 0)
+      StickerStanzaNode('size', xmlns: kFileMetadataNamespace, text: '$size'),
+  ];
+  return StickerStanzaNode(
+    'file-sharing',
+    xmlns: kSfsNamespace,
+    attributes: const <String, String>{'disposition': 'inline'},
+    children: <StickerStanzaNode>[
+      StickerStanzaNode(
+        'file',
+        xmlns: kFileMetadataNamespace,
+        children: metadata,
+      ),
+      StickerStanzaNode(
+        'sources',
+        xmlns: kSfsNamespace,
+        children: <StickerStanzaNode>[
+          StickerStanzaNode(
+            'url-data',
+            xmlns: kUrlDataNamespace,
+            attributes: <String, String>{'target': source},
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
 /// Everything one sticker send needs, and the decision about where it goes.
 class StickerSendShape {
   StickerSendShape._({

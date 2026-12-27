@@ -212,22 +212,24 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     }
   }
 
-  Future<void> _done() async {
+  Future<void> _done(Track track) async {
     final notifier = ref.read(
       securityViewModelProvider(widget.chatJid).notifier,
     );
-    final ok = await notifier.commitTrusts();
+    final ok = await notifier.commitTrusts(track: track);
     if (!mounted) return;
     if (!ok) {
       _snack(context.l10n.operationFailed);
       return;
     }
-    DesktopWindows.finish(context);
+    DesktopWindows.finish(context, true);
   }
 
-  static bool _rowTrusted(PeerFingerprintRow row) =>
-      row.trust == FingerprintTrust.blind ||
-      row.trust == FingerprintTrust.verified;
+  static bool _rowTrusted(PeerFingerprintRow row, Track track) =>
+      row.active &&
+      (track == Track.pq ? row.omemo2 : !row.omemo2) &&
+      (row.trust == FingerprintTrust.blind ||
+          row.trust == FingerprintTrust.verified);
 
   static bool _accepted(Set<String> accepted, String jid) =>
       accepted.any((entry) => entry.toLowerCase() == jid.toLowerCase());
@@ -284,7 +286,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     final hasKeys = hasOwnKeys || rows.isNotEmpty || keylessMembers.isNotEmpty;
     final busy = ui.peerLoading || ui.peerRefreshing || ui.saving;
     final peerBare = _chat.conversationId;
-    final canCommit = !busy && _canCommit(ui, rowsByPeer, peerBare);
+    final canCommit = !busy && _canCommit(ui, rowsByPeer, peerBare, track);
     final showError =
         !ui.peerLoading &&
         !ui.peerRefreshing &&
@@ -335,7 +337,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     Widget peerCard(String key) {
       final peerRows = rowsByPeer[key]!;
       final jid = peerTitle(key);
-      final trusted = peerRows.any(_rowTrusted);
+      final trusted = peerRows.any((row) => _rowTrusted(row, track));
       return _KeysCard(
         title: jid,
         children: [
@@ -453,7 +455,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
                   ),
                   const Spacer(),
                   FilledButton(
-                    onPressed: canCommit ? () => unawaited(_done()) : null,
+                    onPressed: canCommit ? () => unawaited(_done(track)) : null,
                     child: Text(busy ? l10n.fetchingKeys : l10n.done),
                   ),
                 ],
@@ -469,10 +471,11 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     SecurityUiState ui,
     Map<String, List<PeerFingerprintRow>> rowsByPeer,
     String peerBare,
+    Track track,
   ) {
     bool trustedOf(String jid) {
       final rows = rowsByPeer[jid.toLowerCase()] ?? const [];
-      return rows.any(_rowTrusted);
+      return rows.any((row) => _rowTrusted(row, track));
     }
 
     if (!ui.isGroup) return trustedOf(peerBare);

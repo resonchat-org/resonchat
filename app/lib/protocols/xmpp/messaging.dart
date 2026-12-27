@@ -50,16 +50,20 @@ typedef AskTrackSubstituteFn = Future<Track?> Function({
   required Track alternative,
 });
 
+typedef ReviewTrustFn = Future<bool> Function();
+
 /// The user-facing questions [ChatViewModel.resolveTrackForSend] may need
 /// answered. The page implements them (and must answer "no" once it is gone).
 class ChatTrackConfirm {
   const ChatTrackConfirm({
     required this.confirmPlaintext,
     required this.askTrackSubstitute,
+    this.reviewTrust,
   });
 
   final ConfirmPlaintextFn confirmPlaintext;
   final AskTrackSubstituteFn askTrackSubstitute;
+  final ReviewTrustFn? reviewTrust;
 }
 
 bool _neverDisposed() => false;
@@ -113,6 +117,7 @@ class XmppMessaging implements MessagingService {
   AppDatabase get _db => session.db;
   XmppService get _xmpp => session.xmpp;
   bool get _disposed => options.isDisposed();
+  Future<bool> Function()? get _onTrustRequired => options.confirm?.reviewTrust;
 
   @override
   Future<void> markRead(ChatMessage through) async {
@@ -137,8 +142,9 @@ class XmppMessaging implements MessagingService {
 
   /// Track resolution / plaintext confirm — shared by 1:1 and MUC.
   ///
-  /// When the chosen track cannot be used, asks via [confirm] (e.g. PQ
-  /// unavailable → offer standard), never silently downgrades. Returns null
+  /// Plaintext and classic OMEMO capability changes may ask via [confirm]. PQ
+  /// follows the selected track into the real encryptor, so an inconclusive
+  /// discovery does not prevent the send from being attempted. Returns null
   /// when the user declined or the view model is gone.
   Future<Track?> resolveTrackForSend(Track track) async {
     var chosen = track;
@@ -153,6 +159,12 @@ class XmppMessaging implements MessagingService {
     if (chosen == Track.none) {
       // Plaintext never needs a device list, including private room messages.
       resolution = const TrackResolution(track: Track.none, blocked: null);
+    } else if (chosen == Track.pq) {
+      // PQ follows monocles' send path: choosing PQ is enough to attempt the
+      // message. The B-track encryptor owns discovery, session setup and trust;
+      // a failed attempt becomes a failed bubble instead of a preflight dialog
+      // that prevents a send merely because discovery was inconclusive.
+      return chosen;
     } else if (isGroup) {
       resolution = await xmpp.resolveGroupchatTrack(
         roomJid: peer.toString(),
@@ -233,12 +245,10 @@ class XmppMessaging implements MessagingService {
 
     // Queue the row *before* resolving the track.
     //
-    // [resolveTrackForSend] reads the peer's PEP device list and probes a
-    // bundle per device, which on an account with a long history is tens of
-    // seconds. The message must not be invisible for that long, so the bubble
-    // goes up now carrying the track the composer is set to, and the
-    // resolution below either confirms it or rewrites it. The id is allocated
-    // first so the row and the stanza share one [stanzaId].
+    // Queue the row before any optional classic-OMEMO resolution. PQ goes
+    // straight to its encryptor, while the bubble still becomes visible before
+    // any network work. The id is allocated first so the row and stanza share
+    // one [stanzaId].
     final stanzaId = options.originId ?? xmpp.allocateStanzaId();
     await XmppMessageStore(_db).insertMessage(
       MessagesCompanion(
@@ -333,6 +343,7 @@ class XmppMessaging implements MessagingService {
               originId: stanzaId,
               threadId: threadId.isEmpty ? null : threadId,
               threadParent: threadParent.isEmpty ? null : threadParent,
+              onTrustRequired: _onTrustRequired,
             )
           : await sendReply(
               xmpp,
@@ -345,6 +356,7 @@ class XmppMessaging implements MessagingService {
               originId: stanzaId,
               threadId: threadId.isEmpty ? null : threadId,
               threadParent: threadParent.isEmpty ? null : threadParent,
+              onTrustRequired: _onTrustRequired,
             );
     } catch (e, st) {
       // Sending while the socket is down can throw (or the connection can be
@@ -566,6 +578,7 @@ class XmppMessaging implements MessagingService {
         requestReceipt: false,
         threadId: row.threadId.isEmpty ? null : row.threadId,
         threadParent: row.threadParent.isEmpty ? null : row.threadParent,
+        onTrustRequired: _onTrustRequired,
       );
       if (!outcome.sent) {
         return outcome.blocked?.localizedTitle(l10n) ?? l10n.unknownReason;
@@ -656,6 +669,7 @@ class XmppMessaging implements MessagingService {
         data,
         fileName: fileName,
         encrypt: fileTrack != Track.none,
+        opaque: fileTrack == Track.pq,
         mimeOverride: mimeOverride,
         onProgress: (sent, total) {
           final percent = total <= 0 ? 0 : sent * 100 ~/ total;
@@ -678,6 +692,17 @@ class XmppMessaging implements MessagingService {
         oobUrl: uploaded.shareUrl,
         messageType: messageType,
         originId: stanzaId,
+        fileSharingNodes: fileTrack == Track.pq
+            ? [
+                fileSharingNode(
+                  source: uploaded.shareUrl,
+                  name: fileLabel,
+                  mediaType: mime,
+                  size: data.length,
+                ),
+              ]
+            : const <StickerStanzaNode>[],
+        onTrustRequired: _onTrustRequired,
       );
       if (!outcome.sent) {
         final reason =
@@ -745,24 +770,30 @@ class XmppMessaging implements MessagingService {
     try {
       var text = edited ?? row.body;
       final file = row.localPath.isNotEmpty || row.mediaUrl.isNotEmpty;
+      var fileUrl = row.mediaUrl;
+      Uint8List? localBytes;
       if (file) {
-        text = row.mediaUrl;
-        if (text.isEmpty) {
-          final bytes = await mediaStore.readBytes(row.localPath);
-          if (bytes == null) throw StateError('Missing attachment');
+        if (fileUrl.isEmpty) {
+          localBytes = await mediaStore.readBytes(row.localPath);
+          if (localBytes == null) throw StateError('Missing attachment');
           final upload = await _xmpp.httpFiles.uploadBytes(
-            bytes,
+            localBytes,
             fileName: row.mediaName,
             encrypt: track != Track.none,
+            opaque: track == Track.pq,
             mimeOverride: row.mediaMime,
           );
-          text = upload.shareUrl;
+          fileUrl = upload.shareUrl;
           await _db.updateOutgoingFileUrl(
             peerJid,
             token,
-            body: text,
-            mediaUrl: text,
+            body: fileUrl,
+            mediaUrl: fileUrl,
           );
+        }
+        text = fileUrl;
+        if (track == Track.pq && row.localPath.isNotEmpty) {
+          localBytes = await mediaStore.readBytes(row.localPath);
         }
       } else if (edited != null) {
         await _db.updateOutgoingBody(peerJid, token, text);
@@ -773,12 +804,12 @@ class XmppMessaging implements MessagingService {
         final bytes = row.localPath.isNotEmpty
             ? await mediaStore.readBytes(row.localPath)
             : null;
-        if (bytes == null || row.mediaUrl.isEmpty) {
+        if (bytes == null || fileUrl.isEmpty) {
           throw StateError('Missing sticker');
         }
         final item = stickerItemForMessageMeta(
           stickerMeta,
-          sources: <String>[row.mediaUrl],
+          sources: <String>[fileUrl],
         );
         final pack = stickerMeta.packUri.isEmpty
             ? null
@@ -790,6 +821,16 @@ class XmppMessaging implements MessagingService {
         if (retrySticker == null) throw StateError('Sticker cannot be sent');
         text = retrySticker.cleartextBody;
       }
+      final fileSharingNodes = file && track == Track.pq && retrySticker == null
+          ? [
+              fileSharingNode(
+                source: fileUrl,
+                name: row.mediaName,
+                mediaType: row.mediaMime,
+                size: localBytes?.length,
+              ),
+            ]
+          : const <StickerStanzaNode>[];
       final outcome = row.replyTo.isEmpty
           ? await _xmpp.sendOnTrack(
               to,
@@ -797,10 +838,12 @@ class XmppMessaging implements MessagingService {
               track: track,
               messageType: type,
               originId: token,
-              oobUrl: file ? row.mediaUrl : null,
+              oobUrl: file ? fileUrl : null,
               threadId: row.threadId.isEmpty ? null : row.threadId,
               threadParent: row.threadParent.isEmpty ? null : row.threadParent,
               sticker: retrySticker,
+              fileSharingNodes: fileSharingNodes,
+              onTrustRequired: _onTrustRequired,
             )
           : await sendReply(
               _xmpp,
@@ -813,6 +856,9 @@ class XmppMessaging implements MessagingService {
               originId: token,
               threadId: row.threadId.isEmpty ? null : row.threadId,
               threadParent: row.threadParent.isEmpty ? null : row.threadParent,
+              oobUrl: file ? fileUrl : null,
+              fileSharingNodes: fileSharingNodes,
+              onTrustRequired: _onTrustRequired,
             );
       await _db.updateSendStatus(
         peerJid,
@@ -914,6 +960,7 @@ class XmppMessaging implements MessagingService {
 
       StickerSendShape? shape;
       final String sourceUrl, mime, name;
+      var fileSharingNodes = const <StickerStanzaNode>[];
       if (sticker.asImage) {
         mime = resource.mime;
         name = stickerUploadName(resource.id, mime);
@@ -936,6 +983,14 @@ class XmppMessaging implements MessagingService {
           return const ChatAttachResult(uploadUnavailable: true);
         }
         sourceUrl = url;
+        fileSharingNodes = [
+          fileSharingNode(
+            source: sourceUrl,
+            name: name,
+            mediaType: mime,
+            size: bytes.length,
+          ),
+        ];
       } else {
         final StickerItem item;
         if (pack == null) {
@@ -986,7 +1041,9 @@ class XmppMessaging implements MessagingService {
         messageType: messageType,
         originId: stanzaId,
         sticker: shape,
+        fileSharingNodes: track == Track.pq ? fileSharingNodes : const [],
         threadId: threadId.isEmpty ? null : threadId,
+        onTrustRequired: _onTrustRequired,
       );
       if (!outcome.sent) {
         final reason =

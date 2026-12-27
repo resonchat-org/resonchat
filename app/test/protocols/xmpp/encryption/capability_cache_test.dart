@@ -8,14 +8,18 @@
 
 import 'dart:async';
 
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
+import 'package:resonchat/domain/messaging/security.dart';
+import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
 import 'package:resonchat/protocols/xmpp/encryption/dual_track_manager.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
+import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 
 /// Thrown by the fake tracks() so we can count resolution attempts.
@@ -72,6 +76,9 @@ class _FakeTracks implements DualTrackManager {
 }
 
 class _RoomService extends XmppService {
+  _RoomService({AppDatabase? db, FingerprintTrustStore? trust})
+    : super(accountDb: db, fingerprintTrust: trust);
+
   @override
   bool get bTrackReady => true;
 
@@ -96,37 +103,62 @@ void main() {
 
   setUp(() => resolves = 0);
 
-  test(
-    'PQ preflight and send share the PQ list without probing classic devices',
-    () async {
-      var lists = 0;
-      final tracks = _FakeTracks(
-        devices: const {},
-        readable: false,
-        onResolve: () => resolves++,
-        pqFetch: (_) async {
-          lists++;
-          return (devices: <int>{}, listReadable: true);
-        },
-      );
-      final service = CapabilityService(
-        tracks: () => tracks,
-        ourDeviceId: () async => 42,
-      );
-      final xmpp = XmppService()..attachCapabilities(service);
-      final peer = JID.fromString('bob@example.org');
-      expect(
-        (await xmpp.resolveDirectTrack(peer, Track.pq)).blocked,
-        TrackBlocked.pqUnavailable,
-      );
-      expect(
-        (await xmpp.sendOnTrack(peer, 'hello', track: Track.pq)).blocked,
-        TrackBlocked.pqUnavailable,
-      );
-      expect(lists, 1);
-      expect(resolves, 0);
-    },
-  );
+  test('PQ sending does not repeat capability preflight', () async {
+    var lists = 0;
+    final tracks = _FakeTracks(
+      devices: const {},
+      readable: false,
+      onResolve: () => resolves++,
+      pqFetch: (_) async {
+        lists++;
+        return (devices: <int>{}, listReadable: true);
+      },
+    );
+    final service = CapabilityService(
+      tracks: () => tracks,
+      ourDeviceId: () async => 42,
+    );
+    final xmpp = XmppService()..attachCapabilities(service);
+    final peer = JID.fromString('bob@example.org');
+    expect(
+      (await xmpp.resolveDirectTrack(peer, Track.pq)).blocked,
+      TrackBlocked.pqUnavailable,
+    );
+    expect(
+      (await xmpp.sendOnTrack(peer, 'hello', track: Track.pq)).blocked,
+      TrackBlocked.pqUnavailable,
+    );
+    expect(lists, 1);
+    expect(resolves, 0);
+  });
+
+  test('a direct PQ send leaves discovery to the encryptor', () async {
+    var lists = 0;
+    final tracks = _FakeTracks(
+      devices: const {},
+      readable: false,
+      pqFetch: (_) async {
+        lists++;
+        return (devices: <int>{}, listReadable: false);
+      },
+    );
+    final service = CapabilityService(
+      tracks: () => tracks,
+      ourDeviceId: () async => 42,
+    );
+    final xmpp = XmppService()..attachCapabilities(service);
+
+    final result = await xmpp.sendOnTrack(
+      JID.fromString('bob@example.org'),
+      'hello',
+      track: Track.pq,
+    );
+
+    expect(result.sent, isFalse);
+    expect(result.blocked, TrackBlocked.pqUnavailable);
+    expect(lists, 0);
+    expect(resolves, 0);
+  });
 
   test('room PQ checks run concurrently within the IQ limit, including offline members', () async {
     var active = 0;
@@ -161,41 +193,36 @@ void main() {
   });
 
   for (final failure in ['empty', 'unreadable', 'exception']) {
-    test(
-      'one $failure list blocks a room PQ send without substitution',
-      () async {
-        final tracks = _FakeTracks(
-          devices: const {1},
-          readable: true,
-          pqFetch: (jid) async {
-            if (jid.toString() == 'user6@example.org') {
-              if (failure == 'exception') throw const _Boom();
-              return (devices: <int>{}, listReadable: failure == 'empty');
-            }
-            return (devices: {7}, listReadable: true);
-          },
-        );
-        final service = CapabilityService(
-          tracks: () => tracks,
-          ourDeviceId: () async => null,
-        );
-        final xmpp = _RoomService()..attachCapabilities(service);
-        final result = await xmpp.sendGroupchatOnTrack(
-          JID.fromString('room@conference.example.org'),
-          'hello',
-          track: Track.pq,
-        );
-        expect(result.stanzaId, isNull);
-        expect(result.track, Track.pq);
-        expect(
-          result.blocked,
-          failure == 'empty'
-              ? TrackBlocked.pqUnavailable
-              : TrackBlocked.unknownPeers,
-        );
-        expect(xmpp.rosterReads, 1);
-      },
-    );
+    test('one $failure list is left to the room PQ encryptor', () async {
+      var queried = 0;
+      final tracks = _FakeTracks(
+        devices: const {1},
+        readable: true,
+        pqFetch: (jid) async {
+          queried++;
+          if (jid.toString() == 'user6@example.org') {
+            if (failure == 'exception') throw const _Boom();
+            return (devices: <int>{}, listReadable: failure == 'empty');
+          }
+          return (devices: {7}, listReadable: true);
+        },
+      );
+      final service = CapabilityService(
+        tracks: () => tracks,
+        ourDeviceId: () async => null,
+      );
+      final xmpp = _RoomService()..attachCapabilities(service);
+      final result = await xmpp.sendGroupchatOnTrack(
+        JID.fromString('room@conference.example.org'),
+        'hello',
+        track: Track.pq,
+      );
+      expect(result.stanzaId, isNull);
+      expect(result.track, Track.pq);
+      expect(result.blocked, TrackBlocked.pqUnavailable);
+      expect(queried, 0);
+      expect(xmpp.rosterReads, 1);
+    });
   }
 
   CapabilityService build({Duration ttl = const Duration(minutes: 5)}) =>
@@ -253,7 +280,7 @@ void main() {
     expect(results.every((caps) => identical(caps, results.first)), isTrue);
   });
 
-  for (final track in [Track.standard, Track.pq]) {
+  for (final track in [Track.standard]) {
     test(
       'retry on ${track.name} refreshes its failed half of a partial snapshot',
       () async {
@@ -324,6 +351,67 @@ void main() {
     await service.forChat(jid);
     expect(resolves, 1, reason: 'PQ-only answer must be cacheable');
   });
+
+  test(
+    'keyless consent excludes members and is cleared when a PQ key returns',
+    () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final trust = FingerprintTrustStore(db);
+      const room = 'room@conference.example.org';
+      const recovered = 'user0@example.org';
+      await db.setMetaValue(
+        'keyless_excluded:$room',
+        '["$recovered", "user1@example.org"]',
+      );
+      await db.setMetaValue('keyless_accepted:$room', '["$recovered"]');
+      await trust.writeOmemo2Identity(
+        recovered,
+        'recovered-key',
+        deviceId: 7,
+        trust: FingerprintTrust.undecided,
+        active: true,
+      );
+
+      final service = _RoomService(db: db, trust: trust);
+      final result = await service.resolveGroupchatTrack(
+        roomJid: room,
+        requested: Track.standard,
+      );
+
+      expect(result.canSend, isTrue);
+      expect(
+        await db.metaValue('keyless_excluded:$room'),
+        '["user1@example.org"]',
+      );
+      expect(await db.metaValue('keyless_accepted:$room'), '[]');
+    },
+  );
+
+  test(
+    'a room with only explicitly skipped members has no PQ recipient',
+    () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      const room = 'room@conference.example.org';
+      await db.setMetaValue(
+        'keyless_excluded:$room',
+        '["user0@example.org", "user1@example.org", "user2@example.org", '
+            '"user3@example.org", "user4@example.org", "user5@example.org", '
+            '"user6@example.org"]',
+      );
+      final service = _RoomService(db: db, trust: FingerprintTrustStore(db));
+
+      final result = await service.sendGroupchatOnTrack(
+        JID.fromString(room),
+        'hello',
+        track: Track.pq,
+      );
+
+      expect(result.sent, isFalse);
+      expect(result.blocked, TrackBlocked.unknownPeers);
+    },
+  );
 
   test('a readable snapshot is reused until it expires', () async {
     var resolves = 0;

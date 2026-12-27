@@ -11,7 +11,8 @@
 // the user did not make, taken on their behalf, in the one place where
 // getting it wrong is silent — the message still goes out, it just goes out
 // readable. So:
-//   * PQ unavailable      -> do not send. Report, offer OM.
+//   * PQ unavailable      -> report it in capability UI; the send path still
+//                          attempts the selected PQ encryptor.
 //   * OMEMO unavailable   -> do not send. Report, offer NO.
 //   * NO chosen           -> send, having warned.
 //

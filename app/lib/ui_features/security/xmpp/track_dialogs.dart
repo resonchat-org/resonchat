@@ -21,8 +21,11 @@ import 'package:resonchat/protocols/xmpp/messaging.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
+import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/block_dialog.dart';
+import 'package:resonchat/ui_features/security/xmpp/security_page.dart';
 import 'package:resonchat/ui_features/security/xmpp/track_presentation.dart';
 
 /// The banner shown when a contact's capabilities changed.
@@ -307,7 +310,10 @@ Future<bool> confirmPlaintext(
 
 /// Dialog hooks for [ChatViewModel.resolveTrackForSend]. Both answer "no"
 /// once this page is gone, so nothing is sent without a decision.
-ChatTrackConfirm sendConfirmation(BuildContext context) => ChatTrackConfirm(
+ChatTrackConfirm sendConfirmation(
+  BuildContext context, {
+  required String chatJid,
+}) => ChatTrackConfirm(
   confirmPlaintext: ({required contact, required alternative}) async =>
       context.mounted &&
       await confirmPlaintext(
@@ -323,4 +329,12 @@ ChatTrackConfirm sendConfirmation(BuildContext context) => ChatTrackConfirm(
           alternative: alternative,
         )
       : null,
+  reviewTrust: () async {
+    if (!context.mounted) return false;
+    final result = await AppNavigator.of(context).openTaskForResult<bool>(
+      DesktopTask.security,
+      (_) => SecurityPage(chatJid: chatJid),
+    );
+    return result == true;
+  },
 );

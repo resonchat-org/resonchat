@@ -15,6 +15,7 @@ import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
@@ -24,6 +25,14 @@ class _Service extends Fake implements XmppService {
   Set<String> blockedJids = {};
   Completer<void>? pending;
   final corrections = <(String, String, Track, String?)>[];
+  Future<bool> Function()? trustCallback;
+  var trackResolutions = 0;
+  @override
+  Future<TrackResolution> resolveDirectTrack(JID to, Track requested) async {
+    trackResolutions++;
+    throw StateError('PQ sends must reach the encryptor without preflight');
+  }
+
   @override
   Future<SendOutcome> sendOnTrack(
     JID to,
@@ -40,8 +49,11 @@ class _Service extends Fake implements XmppService {
     String? originId,
     String messageType = 'chat',
     StickerSendShape? sticker,
+    List<StickerStanzaNode> fileSharingNodes = const <StickerStanzaNode>[],
+    Future<bool> Function()? onTrustRequired,
   }) async {
     corrections.add((to.toString(), messageType, track, correctionId));
+    trustCallback = onTrustRequired;
     await pending?.future;
     return SendOutcome(stanzaId: 'new', track: track);
   }
@@ -155,6 +167,79 @@ void main() {
       expect(await db.messageWithStanzaId(id, 'cancelled'), isNull);
     },
   );
+
+  test(
+    'PQ text sends reach the encryptor without a capability preflight',
+    () async {
+      final session = _Session()..db = db;
+      final service = XmppMessaging(
+        session,
+        id,
+        XmppSendOptions(
+          originId: 'pq-text',
+          pinnedTrack: Track.pq,
+          confirm: ChatTrackConfirm(
+            confirmPlaintext: ({
+              required contact,
+              required alternative,
+            }) async => false,
+            askTrackSubstitute: ({
+              required blocked,
+              required alternative,
+            }) async => null,
+          ),
+        ),
+      );
+
+      final result = await service.sendText(
+        'hello',
+        l10n: lookupAppLocalizations(const Locale('en')),
+        onQueued: () {},
+      );
+
+      expect(result.sent, isTrue);
+      expect(session.xmpp.trackResolutions, 0);
+      expect(session.xmpp.corrections, [
+        ('alice@example.org', 'chat', Track.pq, null),
+      ]);
+    },
+  );
+
+  test('PQ text forwards the trust review callback to the encryptor', () async {
+    final session = _Session()..db = db;
+    var reviews = 0;
+    final service = XmppMessaging(
+      session,
+      id,
+      XmppSendOptions(
+        originId: 'pq-trust',
+        pinnedTrack: Track.pq,
+        confirm: ChatTrackConfirm(
+          confirmPlaintext: ({required contact, required alternative}) async =>
+              false,
+          askTrackSubstitute: ({
+            required blocked,
+            required alternative,
+          }) async => null,
+          reviewTrust: () async {
+            reviews++;
+            return true;
+          },
+        ),
+      ),
+    );
+
+    final result = await service.sendText(
+      'hello',
+      l10n: lookupAppLocalizations(const Locale('en')),
+      onQueued: () {},
+    );
+
+    expect(result.sent, isTrue);
+    expect(session.xmpp.trustCallback, isNotNull);
+    expect(await session.xmpp.trustCallback!(), isTrue);
+    expect(reviews, 1);
+  });
 
   test('edits retain the room, private recipient and original track', () async {
     final session = _Session()..db = db;

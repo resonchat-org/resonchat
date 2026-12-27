@@ -132,14 +132,15 @@ class CapabilityService {
   ///
   /// Only a *reliable* answer is ever reused. "We could not read their device
   /// list" is a statement about the network at one instant, not a fact about
-  /// the contact — and an unreadable snapshot blocks sending — so serving one
-  /// from the cache for the whole [ttl] is how a single timeout turns into five
-  /// minutes of "this app will not send to this person". A fresh lookup costs
-  /// at most [DualTrackManager.deviceListDeadline], and callers that arrive
-  /// while one is running still share it.
+  /// the contact. Serving one from the cache for the whole [ttl] is how a
+  /// single timeout turns into five minutes of stale capability UI. A fresh
+  /// lookup costs at most [DualTrackManager.deviceListDeadline], and callers
+  /// that arrive while one is running still share it. PQ sends attempt their
+  /// encryptor even when this lookup is inconclusive.
   ///
-  /// A partial snapshot can serve the UI or the working track. A send
-  /// requiring the unreadable track must retry its lookup immediately.
+  /// A partial snapshot can serve the UI or the working track. Classic OMEMO
+  /// preflight retries an unreadable required track immediately; PQ send
+  /// attempts are decided by the B-track encryptor itself.
   Future<ChatCapabilities> forChat(JID jid, {Track? requiredTrack}) {
     final key = jid.toBare().toString();
     final cached = _cache[key];

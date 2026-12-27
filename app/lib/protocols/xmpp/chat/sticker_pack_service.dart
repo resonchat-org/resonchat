@@ -202,6 +202,7 @@ class StickerPackService {
       bytes,
       fileName: stickerUploadName(resource.id, mime),
       encrypt: kind != StickerSendKind.plain,
+      opaque: kind != StickerSendKind.plain,
       mimeOverride: mime,
     );
     final now = DateTime.now();

@@ -16,14 +16,31 @@ import 'package:resonchat/protocols/xmpp/inbound/reaction_update.dart';
 import 'package:resonchat/protocols/xmpp/inbound/reply_info.dart';
 import 'package:resonchat/protocols/xmpp/media/aesgcm_url.dart';
 
-({String url, String mime}) _attachment(MessageEvent event, String body) {
+({String url, String mime, String name}) _attachment(
+  MessageEvent event,
+  String body,
+) {
+  final sfs = event.get<StatelessFileSharingData>();
+  final sfsUrl = sfs?.getFirstUrlSource()?.url.trim() ?? '';
+  if (sfsUrl.isNotEmpty && AesGcmUrl.looksLikeFileUrl(sfsUrl)) {
+    return (
+      url: AesGcmUrl.primaryUrl(sfsUrl),
+      mime: sfs?.metadata.mediaType?.trim() ?? '',
+      name: sfs?.metadata.name?.trim() ?? '',
+    );
+  }
   final oob = event.get<OOBData>()?.url?.trim() ?? '';
   if (AesGcmUrl.looksLikeFileUrl(oob)) {
-    return (url: AesGcmUrl.primaryUrl(oob), mime: 'application/octet-stream');
+    return (
+      url: AesGcmUrl.primaryUrl(oob),
+      mime: 'application/octet-stream',
+      name: '',
+    );
   }
   return (
     url: AesGcmUrl.looksLikeFileUrl(body) ? AesGcmUrl.primaryUrl(body) : '',
     mime: '',
+    name: '',
   );
 }
 
@@ -65,7 +82,7 @@ InboundMessage? inboundFromMessageEvent(
   final attachment = _attachment(event, body);
   var mediaUrl = attachment.url;
   var mediaMime = attachment.mime;
-  var mediaName = '';
+  var mediaName = attachment.name;
   final sticker = error == null ? event.get<InboundStickerData>() : null;
   if (sticker != null) {
     final item = sticker.parsed.item;

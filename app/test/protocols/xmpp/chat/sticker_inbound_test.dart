@@ -93,6 +93,43 @@ void main() {
     expect(inbound, isNotNull);
     expect(StickerMessageMeta.parse(inbound!.mediaName), isNotNull);
   });
+
+  test('SFS metadata survives an encrypted attachment envelope', () {
+    final anchor = List<String>.filled(44, 'ab').join();
+    final url = 'aesgcm://upload.example/opaque#$anchor';
+    final sfs = StatelessFileSharingData.fromXML(
+      XMLNode.fromString('''
+<file-sharing xmlns='urn:xmpp:sfs:0'>
+  <file xmlns='urn:xmpp:file:metadata:0'>
+    <name>report.pdf</name>
+    <media-type>application/pdf</media-type>
+    <size>42</size>
+  </file>
+  <sources>
+    <url-data xmlns='http://jabber.org/protocol/url-data' target='$url' />
+  </sources>
+</file-sharing>
+'''),
+    );
+    final event = MessageEvent(
+      JID.fromString('romeo@montague.lit/pda'),
+      JID.fromString('juliet@shakespeare.lit'),
+      true,
+      TypedMap<StanzaHandlerExtension>.fromList([
+        sfs,
+        const MessageBodyData('Encrypted attachment'),
+      ]),
+      id: 'm3',
+      type: 'chat',
+    );
+
+    final inbound = inboundFromMessageEvent(event, roomStableIds: const {});
+    expect(inbound, isNotNull);
+    expect(inbound!.body, 'Encrypted attachment');
+    expect(inbound.mediaUrl, url);
+    expect(inbound.mediaMime, 'application/pdf');
+    expect(inbound.mediaName, 'report.pdf');
+  });
 }
 
 extension on StickerMessageMeta {
