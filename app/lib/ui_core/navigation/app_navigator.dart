@@ -35,8 +35,7 @@ class AppNavigator {
       route.settings.name == '/chats' || route.isFirst;
 
   void openConversation(OpenChatArgs args) {
-    final context = navigator.context;
-    if (AppLayout.of(context) != AppLayout.desktop) {
+    if (!AppLayout.isDesktop) {
       navigator.pushNamed('/chat', arguments: args);
       return;
     }

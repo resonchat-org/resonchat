@@ -5,6 +5,7 @@ import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 
 typedef MatrixRoomAudience = ({mx.UserId? peer, bool showMembers});
@@ -98,6 +99,46 @@ class MatrixRooms {
       via: via,
       reason: reason.isEmpty ? null : reason,
     );
+  }
+
+  String get aliasServer => mx.UserId(session.account.userId).domain!;
+
+  Future<void> setMainAlias(mx.Room room, mx.RoomAlias alias) async {
+    const type = mx.EventTypes.RoomCanonicalAlias;
+    // The SDK setter replaces the whole event, dropping alternate aliases.
+    final content = await client
+        .getRoomStateWithKey(room.id, type, '')
+        .catchError((Object error) {
+          if (error is mx.MatrixException && error.errcode == 'M_NOT_FOUND') {
+            return <String, dynamic>{};
+          }
+          throw error;
+        });
+    if (!(await client.getLocalAliases(room.id)).contains(alias)) {
+      await client.setRoomAlias(alias, room.id);
+    }
+    await client.setRoomStateWithKey(room.id, type, '', {
+      ...content,
+      'alias': alias,
+      if (content['alt_aliases'] case final List aliases)
+        'alt_aliases': aliases.where((item) => item != alias).toList(),
+    });
+  }
+
+  Future<ChatRef> createChannel(String name, String address) async {
+    final alias = localRoomAlias(address, aliasServer);
+    if (alias == null || name.trim().isEmpty) throw const FormatException();
+    // createGroupChat does not accept a room alias. Keep creation atomic.
+    final id = await client.createRoom(
+      name: name.trim(),
+      roomAliasName: alias.localpart,
+      visibility: mx.Visibility.public,
+      preset: mx.CreateRoomPreset.publicChat,
+    );
+    if (client.getRoomById(id) == null) {
+      await client.waitForRoomInSync(id, join: true);
+    }
+    return refFor(id);
   }
 
   Future<ChatRef> createGroup(String name, List<String> invite) async {

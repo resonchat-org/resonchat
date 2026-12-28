@@ -8,8 +8,22 @@ import 'package:resonchat/ui_core/layout/reorder_controls.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 
 void main() {
+  testWidgets('mobile uses drag handles even on tablets', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1100, 800);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReorderControls(index: 0, count: 2, onReorder: (_, _) {}),
+        ),
+      ),
+    );
+    expect(find.byIcon(Icons.drag_handle), findsOneWidget);
+  }, variant: TargetPlatformVariant.mobile());
+
   testWidgets(
-    'desktop order buttons respect list boundaries and mobile keeps the handle',
+    'desktop order buttons respect list boundaries even in narrow windows',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -73,8 +87,8 @@ void main() {
         expect(moves, [(1, 0), (1, 2)]);
         tester.view.physicalSize = const Size(390, 800);
         await tester.pumpAndSettle();
-        expect(find.byIcon(Icons.drag_handle), findsNWidgets(3));
-        expect(up, findsNothing);
+        expect(find.byIcon(Icons.drag_handle), findsNothing);
+        expect(up, findsNWidgets(3));
       }
     },
     variant: TargetPlatformVariant.only(TargetPlatform.linux),

@@ -108,6 +108,25 @@ void main() {
       await db.setTrackOverride(id, Track.standard);
     });
 
+    test('targeted reconnect sends only the selected anonymous room and rechecks room changes', () async {
+      const other = 'other@example.org';
+      session.outboxReady = false;
+      for (final room in [id, other]) {
+        await db.upsertChat(room, isGroup: true, mucNick: 'me');
+        await box.enqueue(room, room, l);
+      }
+      session.outboxReady = true;
+      await box.drain(only: id);
+      expect(session.sent, [(id, 'id1', Track.none)]);
+      expect(await db.plaintextAcknowledged(id), isFalse);
+      await db.upsertChat(other, mucPrivateNonAnonymous: true);
+      await box.drain();
+      expect(session.sent, hasLength(1));
+      await db.upsertChat(other, mucPrivateNonAnonymous: false);
+      await box.drain();
+      expect(session.sent.last, (other, 'id2', Track.none));
+    });
+
     test('queued stickers keep the chosen format through reconnect', () async {
       session.outboxReady = false;
       for (final image in [true, false]) {
@@ -316,6 +335,22 @@ void main() {
             .firstWhere((rows) => rows.isEmpty)
             .timeout(const Duration(seconds: 3));
         expect(sent, unorderedEquals([id, 'other@example.org']));
+      },
+    );
+
+    test(
+      'plaintext-only room schedules and delivers without a waiver',
+      () async {
+        await db.upsertChat(id, isGroup: true, mucNick: 'me');
+        final due = now.add(const Duration(milliseconds: 1));
+        expect(await box.scheduleText(id, 'room', due, l), isTrue);
+        now = due;
+        await box.schedule
+            .watch()
+            .firstWhere((rows) => rows.isEmpty)
+            .timeout(const Duration(seconds: 3));
+        expect(session.sent, [('room', 'id1', Track.none)]);
+        expect(await db.plaintextAcknowledged(id), isFalse);
       },
     );
 

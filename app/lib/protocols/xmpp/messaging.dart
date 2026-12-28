@@ -154,7 +154,9 @@ class XmppMessaging implements MessagingService {
 
     final confirm = options.confirm;
     if (confirm == null) return null;
-    if (isGroup && !mucEncryptable) chosen = Track.none;
+    // A plaintext-only room has no downgrade to confirm. Never persist a
+    // waiver that would survive a later change to an encryptable room.
+    if (isGroup && !mucEncryptable) return Track.none;
     final TrackResolution resolution;
     if (chosen == Track.none) {
       // Plaintext never needs a device list, including private room messages.
@@ -175,9 +177,7 @@ class XmppMessaging implements MessagingService {
     }
 
     if (chosen == Track.none) {
-      final alternative =
-          resolution.alternative ??
-          (mucEncryptable || !isGroup ? Track.standard : Track.none);
+      final alternative = resolution.alternative ?? Track.standard;
       // An already approved send can finish after the composer closes.
       final db = _db;
       final acknowledged = await db.plaintextAcknowledged(peerStr);

@@ -4,109 +4,149 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_controls.dart';
 import 'package:resonchat/ui_features/accounts/account_identity_editor.dart';
+import 'package:resonchat/ui_features/accounts/matrix/account_devices.dart';
 import 'package:resonchat/ui_features/accounts/matrix/account_profile_viewmodel.dart';
+import 'package:resonchat/ui_features/accounts/matrix/security_panel.dart';
+import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/avatar/matrix/avatar.dart';
+import 'package:resonchat/ui_features/contacts/blocked_contacts_page.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/profile/matrix/profile_actions.dart';
 import 'package:resonchat/ui_features/profile/profile_scaffold.dart';
-import 'package:resonchat/ui_features/room/create_group_sheet.dart';
-import 'package:resonchat/ui_features/settings/matrix/account_settings_page.dart';
 
-class MatrixAccountProfilePage extends ConsumerStatefulWidget {
-  const MatrixAccountProfilePage(
-    this.session, {
-    super.key,
-    required this.openChat,
-  });
-  final MatrixSession session;
-  final void Function(String key) openChat;
-  @override
-  ConsumerState<MatrixAccountProfilePage> createState() =>
-      _MatrixAccountProfilePageState();
-}
-
-class _MatrixAccountProfilePageState
-    extends ConsumerState<MatrixAccountProfilePage>
-    with MatrixProfileActions<MatrixAccountProfilePage> {
-  @override
-  MatrixSession get session => widget.session;
-
-  MatrixAccountProfileViewModel get model =>
-      ref.read(matrixAccountProfileProvider(session).notifier);
-  void open(String key) {
-    if (!mounted) return;
-    DesktopWindows.finish(context);
-    widget.openChat(key);
-  }
+class MatrixAccountProfilePage extends ConsumerWidget {
+  const MatrixAccountProfilePage({super.key, required this.accountId});
+  final String accountId;
 
   @override
-  Widget build(BuildContext context) {
-    final online = session.client.isLogged();
-    final identity = online
-        ? ref.watch(matrixAccountProfileProvider(session)).value
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final account = ref.watch(
+      accountHubProvider.select(
+        (hub) => hub.accounts.where((a) => a.id == accountId).firstOrNull,
+      ),
+    );
+    if (account == null) {
+      return ExpressiveScaffold(
+        title: l.editProfile,
+        body: ExpressiveEmptyState(
+          icon: Icons.person_off_outlined,
+          title: l.noAccountsYet,
+        ),
+      );
+    }
+    final owner = ref.watch(accountSessionProvider(accountId));
+    final active =
+        owner is MatrixSession &&
+            ref.watch(accountHubProvider.select((_) => owner.client.isLogged()))
+        ? owner
         : null;
     final desktop = DesktopWindows.isTaskRoot(context);
     return ProfileScaffold(
-      title: session.account.label,
-      busy: busy,
+      title: l.editProfile,
       sections: [
-        PageSection.list(l10n.account, Icons.person_outline, [
-          if (desktop) const SizedBox(height: 12),
-          if (online)
-            profileAvatar(
-              MatrixAvatar(
-                session,
-                identity?.avatar,
-                address: session.account.userId,
-                title: session.account.label,
+        PageSection.list(l.account, Icons.person_outline, [
+          if (active != null)
+            _Identity(active, key: ValueKey(('identity', active)))
+          else ...[
+            AccountIdentityCard(
+              account: account,
+              avatar: InitialAvatar(
+                title: account.label,
+                address: account.userId,
                 radius: 48,
               ),
-              publish: model.publishAvatar,
+              shareUri: matrixShareUri(account.userId),
+              enabled: false,
             ),
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: AccountIdentityEditor(
-              serverName: identity?.name,
-              account: session.account,
-              shareUri: matrixShareUri(session.account.userId),
-              enabled: !busy && online,
+            ListTile(
+              title: Text(
+                account.enabled ? l.matrixReconnect : l.accountDisabled,
+              ),
             ),
-          ),
-          if (!online) Text(l10n.matrixReconnect, textAlign: TextAlign.center),
+          ],
+          if (active?.client.homeserver case final host?)
+            ExpressiveGroup(
+              children: [
+                ListTile(
+                  leading: const ExpressiveIconBadge(icon: Icons.dns_outlined),
+                  title: Text(l.matrixHomeserver),
+                  subtitle: SelectableText(host.toString()),
+                ),
+              ],
+            ),
         ], keepAlive: true),
-        if (online || desktop)
-          PageSection.list(l10n.actions, Icons.more_horiz, [
-            if (online) ..._account(),
-            if (desktop)
-              DesktopAccountControls(session.account)
-            else
-              MatrixSettingsTile(session),
+        if (active != null || desktop)
+          PageSection.list(l.actions, Icons.more_horiz, [
+            if (!desktop) ExpressiveSectionLabel(l.actions),
+            if (active != null)
+              ExpressiveGroup(
+                children: [
+                  BlockedContactsTile(accountId: accountId, enabled: true),
+                ],
+              ),
+            if (desktop) DesktopAccountControls(account),
           ]),
-        if (desktop)
-          PageSection.pane(
-            l10n.matrixSettings,
-            Icons.settings_outlined,
-            MatrixSettingsPage(session, embedded: true),
-          ),
+        if (active != null) ...[
+          PageSection.list(l.encryption, Icons.lock_outline, [
+            if (!desktop)
+              ExpressiveSectionLabel(l.encryption, icon: Icons.lock_outline),
+            ExpressiveGroup(
+              children: [
+                MatrixSecurityPanel.recovery(active, key: ObjectKey(active)),
+              ],
+            ),
+          ]),
+          PageSection.list(l.devices, Icons.devices_other, [
+            if (!desktop)
+              ExpressiveSectionLabel(l.devices, icon: Icons.devices_other),
+            MatrixAccountDevices(active, key: ObjectKey(active)),
+          ]),
+        ],
       ],
     );
   }
+}
 
-  Iterable<Widget> _account() sync* {
-    yield prompt(l10n.matrixStartChat, (address) async {
-      open(await model.startChat(address));
-    }, hint: l10n.matrixAddressHint);
-    yield action(l10n.matrixCreateGroup, () async {
-      final room = await showCreatePrivateGroupSheet(
-        context,
-        accountId: session.account.id,
-        fixedAccount: true,
-      );
-      if (room != null) open(room.key);
-    });
+class _Identity extends ConsumerStatefulWidget {
+  const _Identity(this.session, {super.key});
+  final MatrixSession session;
+  @override
+  ConsumerState<_Identity> createState() => _IdentityState();
+}
+
+class _IdentityState extends ConsumerState<_Identity>
+    with MatrixProfileActions<_Identity> {
+  @override
+  MatrixSession get session => widget.session;
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = matrixAccountProfileProvider(session);
+    final identity = ref.watch(provider).value;
+    final account = session.account;
+    return AccountIdentityCard(
+      account: account,
+      avatar: profileAvatar(
+        MatrixAvatar(
+          session,
+          identity?.avatar,
+          address: account.userId,
+          title: account.label,
+          radius: 48,
+        ),
+        publish: ref.read(provider.notifier).publishAvatar,
+      ),
+      shareUri: matrixShareUri(account.userId),
+      serverName: identity?.name,
+      enabled: !busy,
+    );
   }
 }

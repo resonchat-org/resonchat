@@ -464,7 +464,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
     super.didChangeDependencies();
     if (_entranceStarted) return;
     _entranceStarted = true;
-    final desktop = AppLayout.of(context) == AppLayout.desktop;
+    final desktop = AppLayout.isDesktop;
     final enter = desktop
         ? desktopMenuShowDuration
         : widget.actions.canReact

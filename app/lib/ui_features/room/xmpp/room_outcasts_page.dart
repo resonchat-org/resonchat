@@ -13,6 +13,7 @@ import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_features/contacts/ban_list_tile.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/ban_list.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/room/xmpp/room_action.dart';
@@ -152,7 +153,7 @@ class _RoomOutcastsPageState extends ConsumerState<RoomOutcastsPage> {
                     children: [
                       for (final o in _outcasts)
                         BanListTile(
-                          jid: o.realJid ?? o.nick,
+                          address: o.realJid ?? o.nick,
                           detail: o.reason,
                           removeTooltip: l10n.unbanFromRoom,
                           enabled: !_busy,

@@ -10,8 +10,10 @@ import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/matrix/spaces.dart';
+import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/reorder_controls.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/navigation/mobile_tab_route.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
@@ -34,10 +36,52 @@ void showMatrixSpaces(
   );
 }
 
+class SpacesTab extends ConsumerWidget {
+  const SpacesTab({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sessions = ref.watch(spaceSessionsProvider);
+    if (sessions.isEmpty) return const SizedBox.shrink();
+    if (sessions.length == 1) {
+      return MatrixSpacesPage(
+        sessions.single,
+        null,
+        topLevel: true,
+        key: ObjectKey(sessions.single),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: Text(context.l10n.matrixSpaces),
+      ),
+      body: MobileTabBody(
+        child: ListView(
+          children: [
+            for (final session in sessions)
+              ListTile(
+                leading: const Icon(Icons.hub_outlined),
+                title: Text(session.account.label),
+                subtitle: Text(session.account.userId),
+                onTap: () => showMatrixSpaces(context, session),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 enum _LinkAction { suggest, parent, move, remove }
 
 class MatrixSpacesPage extends ConsumerStatefulWidget {
-  const MatrixSpacesPage(this.session, this.id, {super.key});
+  const MatrixSpacesPage(
+    this.session,
+    this.id, {
+    super.key,
+    this.topLevel = false,
+  });
+  final bool topLevel;
   final MatrixSession session;
   final String? id;
   @override
@@ -318,6 +362,7 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
             space?.canChangeStateEvent(mx.EventTypes.SpaceChild) == true;
         return Scaffold(
           appBar: AppBar(
+            automaticallyImplyLeading: !widget.topLevel,
             title: Text(
               space == null
                   ? l10n.matrixSpaces
@@ -348,82 +393,84 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
                 ),
             ],
           ),
-          body: ExpressiveBackdrop(
-            child: AbsorbPointer(
-              absorbing: busy,
-              child: ListView(
-                padding: const EdgeInsets.only(top: 4, bottom: 32),
-                children: [
-                  if (busy) const LinearProgressIndicator(),
-                  if (id == null) ...[
-                    ListTile(
-                      leading: const Icon(Icons.add),
-                      title: Text(l10n.matrixCreateSpace),
-                      onTap: () => run(create),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.login),
-                      title: Text(l10n.matrixJoinSpace),
-                      onTap: () => run(() async {
-                        final input = await showTextInputDialog(
-                          context,
-                          l10n.roomAddress,
-                          hint: '#space:example.org',
-                        );
-                        if (mounted && input != null && input.isNotEmpty) {
-                          await join(matrixScanAddress(input) ?? input);
-                        }
-                      }),
-                    ),
-                    for (final room in model.spaces)
+          body: MobileTabBody(
+            child: ExpressiveBackdrop(
+              child: AbsorbPointer(
+                absorbing: busy,
+                child: ListView(
+                  padding: const EdgeInsets.only(top: 4, bottom: 32),
+                  children: [
+                    if (busy) const LinearProgressIndicator(),
+                    if (id == null) ...[
                       ListTile(
-                        leading: MatrixAvatar.space(session, room.avatar),
-                        title: Text(session.rooms.displayName(room)),
-                        subtitle: Text(room.id),
-                        onTap: () =>
-                            showMatrixSpaces(context, session, room.id),
+                        leading: const Icon(Icons.add),
+                        title: Text(l10n.matrixCreateSpace),
+                        onTap: () => run(create),
                       ),
-                  ] else if (space != null &&
-                      space.isSpace &&
-                      space.membership == mx.Membership.join) ...[
-                    SelectableText(space.id, textAlign: TextAlign.center),
-                    if (space.topic.isNotEmpty)
-                      ListTile(title: Text(space.topic)),
-                    for (final parent in space.spaceParents)
-                      if (parent.roomId case final parentId?)
-                        if (session.room(parentId) case final room?
-                            when room.membership == mx.Membership.join &&
-                                room.isSpace)
-                          ListTile(
-                            leading: const Icon(Icons.arrow_upward),
-                            title: Text(session.rooms.displayName(room)),
-                            onTap: () =>
-                                showMatrixSpaces(context, session, parentId),
-                          ),
-                    if (edit) ...[
                       ListTile(
-                        leading: const Icon(Icons.create_new_folder_outlined),
-                        title: Text(l10n.createSubspace),
-                        onTap: () => run(() => create(space)),
+                        leading: const Icon(Icons.login),
+                        title: Text(l10n.matrixJoinSpace),
+                        onTap: () => run(() async {
+                          final input = await showTextInputDialog(
+                            context,
+                            l10n.roomAddress,
+                            hint: '#space:example.org',
+                          );
+                          if (mounted && input != null && input.isNotEmpty) {
+                            await join(matrixScanAddress(input) ?? input);
+                          }
+                        }),
                       ),
-                      if (space.spaceChildren.length > 1)
+                      for (final room in model.spaces)
                         ListTile(
-                          leading: const Icon(Icons.reorder),
-                          title: Text(l10n.spaceOrder),
-                          onTap: () => run(() => reorder(space)),
+                          leading: MatrixAvatar.space(session, room.avatar),
+                          title: Text(session.rooms.displayName(room)),
+                          subtitle: Text(room.id),
+                          onTap: () =>
+                              showMatrixSpaces(context, session, room.id),
                         ),
-                      ListTile(
-                        leading: const Icon(Icons.add_link),
-                        title: Text(l10n.matrixAddRoom),
-                        onTap: () => run(() => add(space)),
-                      ),
-                    ],
-                    for (final child in space.spaceChildren)
-                      if (child.roomId case final childId?)
-                        childTile(space, childId, child.via, edit),
-                  ] else
-                    ListTile(title: Text(l10n.matrixSpaceUnavailable)),
-                ],
+                    ] else if (space != null &&
+                        space.isSpace &&
+                        space.membership == mx.Membership.join) ...[
+                      SelectableText(space.id, textAlign: TextAlign.center),
+                      if (space.topic.isNotEmpty)
+                        ListTile(title: Text(space.topic)),
+                      for (final parent in space.spaceParents)
+                        if (parent.roomId case final parentId?)
+                          if (session.room(parentId) case final room?
+                              when room.membership == mx.Membership.join &&
+                                  room.isSpace)
+                            ListTile(
+                              leading: const Icon(Icons.arrow_upward),
+                              title: Text(session.rooms.displayName(room)),
+                              onTap: () =>
+                                  showMatrixSpaces(context, session, parentId),
+                            ),
+                      if (edit) ...[
+                        ListTile(
+                          leading: const Icon(Icons.create_new_folder_outlined),
+                          title: Text(l10n.createSubspace),
+                          onTap: () => run(() => create(space)),
+                        ),
+                        if (space.spaceChildren.length > 1)
+                          ListTile(
+                            leading: const Icon(Icons.reorder),
+                            title: Text(l10n.spaceOrder),
+                            onTap: () => run(() => reorder(space)),
+                          ),
+                        ListTile(
+                          leading: const Icon(Icons.add_link),
+                          title: Text(l10n.matrixAddRoom),
+                          onTap: () => run(() => add(space)),
+                        ),
+                      ],
+                      for (final child in space.spaceChildren)
+                        if (child.roomId case final childId?)
+                          childTile(space, childId, child.via, edit),
+                    ] else
+                      ListTile(title: Text(l10n.matrixSpaceUnavailable)),
+                  ],
+                ),
               ),
             ),
           ),

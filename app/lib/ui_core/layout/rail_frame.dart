@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/navigation/mobile_tabs.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 import 'package:resonchat/ui_features/home/count_badge.dart';
@@ -84,8 +85,9 @@ class _WorkspaceRail extends ConsumerWidget {
     final scheme = theme.colorScheme;
 
     final unread = ref.watch(totalUnreadProvider);
-    Widget chatsIcon(IconData icon) =>
-        CountBadge(count: unread, child: Icon(icon));
+    Widget tabIcon(MobileTab item, IconData icon) => item == MobileTab.chats
+        ? CountBadge(count: unread, child: Icon(icon))
+        : Icon(icon);
     return NavigationRail(
       selectedIndex: tab,
       onDestinationSelected: onSelect,
@@ -135,27 +137,12 @@ class _WorkspaceRail extends ConsumerWidget {
         ),
       ),
       destinations: [
-        NavigationRailDestination(
-          icon: chatsIcon(Icons.chat_bubble_outline),
-          selectedIcon: chatsIcon(Icons.chat_bubble),
-          label: Text(l10n.tabChats),
-        ),
-        NavigationRailDestination(
-          icon: const Icon(Icons.people_outline),
-          selectedIcon: const Icon(Icons.people),
-          label: Text(l10n.contacts),
-        ),
-        if (ref.watch(hasXmppProvider))
+        for (final item in ref.watch(mobileTabsProvider))
           NavigationRailDestination(
-            icon: const Icon(Icons.rss_feed_outlined),
-            selectedIcon: const Icon(Icons.rss_feed),
-            label: Text(l10n.blogs),
+            icon: tabIcon(item, item.outline),
+            selectedIcon: tabIcon(item, item.icon),
+            label: Text(item.label(l10n)),
           ),
-        NavigationRailDestination(
-          icon: const Icon(Icons.person_outline),
-          selectedIcon: const Icon(Icons.person),
-          label: Text(l10n.tabMe),
-        ),
       ],
     );
   }

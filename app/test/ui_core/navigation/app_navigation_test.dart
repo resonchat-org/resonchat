@@ -14,6 +14,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
+import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/desktop_shell.dart';
@@ -33,6 +34,8 @@ import 'package:resonchat/ui_features/accounts/account_qr_code.dart';
 import 'package:resonchat/ui_features/accounts/xmpp/account_profile_page.dart';
 import 'package:resonchat/ui_features/login/login_page.dart';
 import 'package:resonchat/ui_features/settings/settings_page.dart';
+
+class _Matrix extends Fake implements MatrixSession {}
 
 class _OfflineHub extends AccountHub {
   _OfflineHub() : super(protocols: []);
@@ -73,6 +76,7 @@ void main() {
     WidgetTester tester, {
     Size size = const Size(520, 840),
     bool blogs = false,
+    bool spaces = false,
     Widget workspace = const Scaffold(body: Text('workspace')),
   }) async {
     tester.view.devicePixelRatio = 1;
@@ -83,7 +87,10 @@ void main() {
     installAppPrefs(prefs);
     addTearDown(prefs.close);
     providers = ProviderContainer(
-      overrides: [hasXmppProvider.overrideWithValue(blogs)],
+      overrides: [
+        hasXmppProvider.overrideWithValue(blogs),
+        spaceSessionsProvider.overrideWithValue([if (spaces) _Matrix()]),
+      ],
     );
     addTearDown(providers.dispose);
     final chrome = ShellChrome();
@@ -107,6 +114,7 @@ void main() {
               detail: Scaffold(body: TextField(key: ValueKey('draft'))),
             ),
             '/contacts': (_) => const Scaffold(body: Text('contact page')),
+            '/spaces': (_) => const Scaffold(body: Text('spaces page')),
             '/blogs': (_) => const Scaffold(body: Text('blogs page')),
             '/me': (_) => const Scaffold(body: Text('accounts page')),
           },
@@ -134,7 +142,7 @@ void main() {
   }
 
   testWidgets(
-    'disabled Matrix account can be enabled directly from the avatar menu',
+    'disabled Matrix account uses the same Account and Actions sections as XMPP',
     (tester) async {
       final hub = _OfflineHub();
       await mountDesktop(tester, accounts: hub);
@@ -143,6 +151,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining(l.accountDisabled), findsOneWidget);
       await tester.tap(find.text('Bob'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AccountQrCode), findsOneWidget);
+      expect(find.text(l.accountDisabled), findsOneWidget);
+      await tester.tap(find.text(l.actions));
       await tester.pumpAndSettle();
       expect(find.text(l.removeAccount), findsOneWidget);
       expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
@@ -472,6 +484,10 @@ void main() {
         TickerMode.valuesOf(tester.element(find.text('workspace'))).enabled;
     expect(workspaceActive(), isFalse);
     final settings = tester.state(find.byType(SettingsPage));
+    tester.view.physicalSize = const Size(600, 720);
+    await tester.pumpAndSettle();
+    expect(find.byType(MobileShell), findsNothing);
+    expect(tester.state(find.byType(SettingsPage)), same(settings));
     tester.view.physicalSize = const Size(1280, 720);
     await tester.pumpAndSettle();
     actions.openSettings();
@@ -483,7 +499,7 @@ void main() {
     await tester.tap(find.text(l.archivedConversations));
     await tester.pumpAndSettle();
     expect(find.text(l.noArchivedConversations), findsOneWidget);
-    expect(find.byType(SettingsPage), findsNothing);
+    expect(tester.state(find.byType(SettingsPage)), same(settings));
     expect(key.currentState!.canPop(), isFalse);
     await tester.tap(find.byTooltip(l.close).last);
     await tester.pumpAndSettle();
@@ -493,7 +509,7 @@ void main() {
     await tester.tap(find.text(l.automatedSending));
     await tester.pumpAndSettle();
     expect(find.byType(TabBar), findsOneWidget);
-    expect(find.byType(SettingsPage), findsNothing);
+    expect(tester.state(find.byType(SettingsPage)), same(settings));
     final done = actions.openAutomation(review: true);
     await tester.pumpAndSettle();
     expect(find.text(l.noScheduledMessages), findsOneWidget);
@@ -666,6 +682,27 @@ void main() {
     expect(title, findsNothing);
     expect(selections, ['a']);
   });
+
+  testWidgets('spaces uses the same destination on the dock and rail', (
+    tester,
+  ) async {
+    await mount(tester, size: const Size(320, 820), blogs: true, spaces: true);
+    await tester.tap(find.byIcon(Icons.hub));
+    await tester.pumpAndSettle();
+    expect(find.text('spaces page'), findsOneWidget);
+    tester.view.physicalSize = const Size(1000, 800);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex,
+      3,
+    );
+    await tester.tap(find.byIcon(Icons.person_outline));
+    await tester.pumpAndSettle();
+    expect(find.text('accounts page'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.hub_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('spaces page'), findsOneWidget);
+  }, variant: TargetPlatformVariant.mobile());
 
   testWidgets('without XMPP the last mobile tab still opens accounts', (
     tester,

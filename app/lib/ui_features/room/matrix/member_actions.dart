@@ -9,7 +9,7 @@ import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_features/contacts/matrix/block_dialog.dart';
-import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
+import 'package:resonchat/ui_features/room/matrix/permissions.dart';
 import 'package:resonchat/ui_features/room/member_menu.dart';
 
 enum _Action { block, accept, chat, kick, ban, unban, power }
@@ -134,23 +134,25 @@ Future<String?> matrixMemberActions(
         if (await confirm(l10n.unbanFromRoom, id)) await member.unban();
       case _Action.power:
         final limit = room.ownPowerLevel.level;
-        if (level == -1 && context.mounted) {
-          final text = await showTextInputDialog(
+        if (level == -1) {
+          level = await editMatrixPowerLevel(
             context,
             l10n.matrixPowerLevel,
-            description: l10n.matrixLevelHint,
-            hint: '0 – $limit',
+            current: member.powerLevel.level,
+            limit: limit,
+            member: true,
           );
-          if (text == null) return null;
-          final parsed = int.parse(text);
-          if (parsed < 0 || parsed > limit) throw const FormatException();
-          level = parsed;
         }
         final chosen = level;
         if (chosen != null &&
             context.mounted &&
             await confirm(l10n.matrixPowerLevel, '$id → $chosen')) {
-          await room.setPower(id, chosen);
+          final live = room.unsafeGetUserFromMemoryOrFallback(id);
+          if (live.canChangeUserPowerLevel &&
+              chosen <= room.ownPowerLevel.level &&
+              live.powerLevel.level != chosen) {
+            await room.setPower(id, chosen);
+          }
         }
     }
   } catch (error) {

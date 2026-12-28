@@ -5,13 +5,13 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_features/chat/message_security.dart';
 
 String _status(AppLocalizations l, int value) => switch (value) {
   MessageSendStatus.send => l.deliverySent,
@@ -31,62 +31,178 @@ Future<void> showMessageDetails(
       ? await timeline.history(m)
       : await localChat(key).db.messageHistory(int.parse(m.id));
   if (!context.mounted) return;
-  final l = context.l10n;
-  final date = DateFormat('yyyy-MM-dd HH:mm:ss');
-  String stamp(DateTime at) => date.format(at.toLocal());
   await showAdaptivePanel<void>(
     context: context,
     size: FormSize.large,
     scrollable: false,
-    title: l.details,
-    builder: (ctx) => ListView(
-      shrinkWrap: true,
-      padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
-      children: [
-        ListTile(
-          title: Text(m.incoming ? m.sender : l.you),
-          subtitle: SelectableText(stamp(m.timestamp)),
-          trailing: Text(m.security.label),
-        ),
-        if (!m.incoming)
-          ListTile(
-            title: Text(_status(l, m.sendStatus)),
-            subtitle: m.deliveryError.isNotEmpty
-                ? SelectableText(m.deliveryError)
-                : m.sendStatus == MessageSendStatus.sendFailed
-                ? Text(l.unknownReason)
-                : null,
-          ),
-        for (final e in events.where((e) => e.kind != 'edit'))
-          ListTile(
-            title: Text(
-              e.kind == 'read'
-                  ? '${l.deliveryRead} · ${e.value}'
-                  : _status(l, int.parse(e.value)),
-            ),
-            subtitle: Text(stamp(e.at)),
-          ),
-        if (m.editedAt != null &&
-            !m.retracted &&
-            !m.security.decryptionFailed) ...[
-          const SizedBox(height: 12),
-          Text(l.editHistory, style: Theme.of(ctx).textTheme.titleMedium),
-          ListTile(
-            title: SelectableText(m.body),
-            subtitle: Text(stamp(m.editedAt!)),
-          ),
-          for (final e in events.reversed.where((e) => e.kind == 'edit'))
-            ListTile(
-              title: SelectableText(e.value),
-              subtitle: Text(stamp(e.at)),
-            ),
-        ],
-        if (m.eventId.isNotEmpty) SelectableText(m.eventId),
-        if (m.serverId.isNotEmpty && m.serverId != m.eventId)
-          SelectableText(m.serverId),
-      ],
-    ),
+    title: context.l10n.details,
+    builder: (_) => MessageDetails(message: m, events: events),
   );
+}
+
+class MessageDetails extends StatelessWidget {
+  const MessageDetails({
+    super.key,
+    required this.message,
+    required this.events,
+  });
+  final ChatMessage message;
+  final List<({String kind, String value, DateTime at})> events;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = message;
+    final l = context.l10n;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final secondary = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    final date = DateFormat('yyyy-MM-dd HH:mm:ss');
+    final time = DateFormat('HH:mm:ss');
+    final sent = m.timestamp.toLocal();
+    int? latestStatus;
+    final delivery = <({String label, DateTime at})>[];
+    for (final e in events) {
+      if (e.kind == 'read') {
+        delivery.add((label: '${l.deliveryRead} · ${e.value}', at: e.at));
+      } else if (e.kind == 'status') {
+        final status = int.tryParse(e.value);
+        if (status == null) continue;
+        latestStatus = status;
+        delivery.add((label: _status(l, status), at: e.at));
+      }
+    }
+    final edits =
+        m.editedAt != null && !m.retracted && !m.security.decryptionFailed
+        ? [
+            (value: m.body, at: m.editedAt!),
+            for (final e in events.reversed.where((e) => e.kind == 'edit'))
+              (value: e.value, at: e.at),
+          ]
+        : <({String value, DateTime at})>[];
+    final ids = {m.eventId, m.serverId}..remove('');
+    Widget event(String value, DateTime at) {
+      final local = at.toLocal();
+      final stamp = DateUtils.isSameDay(sent, local)
+          ? time.format(local)
+          : date.format(local);
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Flexible(
+            child: Tooltip(
+              message: value,
+              child: SelectionArea(
+                child: Text(
+                  value.replaceAll(RegExp(r'[\r\n]+'), ' '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            fit: FlexFit.loose,
+            child: Tooltip(
+              message: date.format(local),
+              child: Text(
+                stamp,
+                style: secondary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final header = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                m.incoming ? m.sender : l.you,
+                style: theme.textTheme.titleSmall,
+              ),
+            ),
+            Tooltip(
+              message: m.security.tooltip(l),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    m.security.icon,
+                    size: 16,
+                    color: m.security.decryptionFailed
+                        ? colors.error
+                        : colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(m.security.label, style: theme.textTheme.labelMedium),
+                ],
+              ),
+            ),
+          ],
+        ),
+        SelectableText(date.format(sent), style: secondary),
+        if (!m.incoming && latestStatus != m.sendStatus)
+          Text(_status(l, m.sendStatus), style: theme.textTheme.labelMedium),
+        if (!m.incoming &&
+            (m.deliveryError.isNotEmpty ||
+                m.sendStatus == MessageSendStatus.sendFailed))
+          SelectableText(
+            m.deliveryError.isEmpty ? l.unknownReason : m.deliveryError,
+            style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
+          ),
+      ],
+    );
+    return CustomScrollView(
+      shrinkWrap: true,
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              SliverToBoxAdapter(child: header),
+              SliverList.builder(
+                itemCount: delivery.length,
+                itemBuilder: (_, i) {
+                  final e = delivery[i];
+                  return event(e.label, e.at);
+                },
+              ),
+              if (edits.isNotEmpty) ...[
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text(
+                      l.editHistory,
+                      style: theme.textTheme.titleSmall,
+                    ),
+                  ),
+                ),
+                SliverList.builder(
+                  itemCount: edits.length,
+                  itemBuilder: (_, i) {
+                    final e = edits[i];
+                    return event(e.value, e.at);
+                  },
+                ),
+              ],
+              for (final id in ids)
+                SliverToBoxAdapter(child: SelectableText(id, style: secondary)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 Future<String?> failedMessageActions(
@@ -139,65 +255,4 @@ Future<String?> editFailedText(BuildContext context, String initial) {
       ],
     ),
   );
-}
-
-class OutboxBanner extends StatelessWidget {
-  const OutboxBanner({super.key, required this.chatKey, required this.onRetry});
-  final String chatKey;
-  final VoidCallback onRetry;
-  @override
-  Widget build(BuildContext context) {
-    final local = localChat(chatKey);
-    return StreamBuilder<String?>(
-      stream: local.db.watchMetaValue(Outbox.key(local.id)),
-      builder: (ctx, snapshot) {
-        final l = ctx.l10n;
-        final List<Map<String, dynamic>> entries;
-        try {
-          entries = Outbox.decode(snapshot.data);
-        } on FormatException {
-          return ListTile(
-            leading: const Icon(Icons.error_outline),
-            title: Text(l.outbox),
-          );
-        }
-        if (entries.isEmpty) return const SizedBox.shrink();
-        return ListTile(
-          dense: true,
-          leading: const Icon(Icons.outbox_outlined),
-          title: Text(
-            '${l.outbox} (${entries.length}) · ${entries.first['text']}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          subtitle: Text(l.outboxWaiting),
-          trailing: IconButton(
-            tooltip: l.retry,
-            onPressed: onRetry,
-            icon: const Icon(Icons.refresh),
-          ),
-          onTap: () => showAdaptivePanel<void>(
-            context: ctx,
-            size: FormSize.large,
-            scrollable: false,
-            title: l.outbox,
-            builder: (sheet) => ListView(
-              shrinkWrap: true,
-              children: [
-                for (final e in entries)
-                  ListTile(
-                    title: Text(
-                      e['text'],
-                      maxLines: 4,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(e['track']?.toString() ?? 'Matrix'),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
 }

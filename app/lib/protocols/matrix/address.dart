@@ -1,9 +1,30 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:convert';
+
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/protocols/matrix/config.dart';
+
+/// Accept a local name or a full alias on the account's Matrix server.
+mx.RoomAlias? localRoomAlias(String input, String server) {
+  final value = input.trim();
+  final alias = value.startsWith('#') ? value.substring(1) : value;
+  final result = alias.contains(':')
+      ? mx.RoomAlias('#$alias')
+      : mx.RoomAlias.fromParts(alias, server);
+  if (!result.isValid ||
+      result.domain != server ||
+      result.localpart.isEmpty ||
+      result.localpart.contains(
+        RegExp(r'[\s#\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]'),
+      ) ||
+      utf8.encode(result).length > 255) {
+    return null;
+  }
+  return result;
+}
 
 bool isMatrixRoomAddress(String value) =>
     !value.contains(RegExp(r'\s')) &&

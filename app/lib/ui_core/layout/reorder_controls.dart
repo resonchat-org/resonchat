@@ -20,7 +20,7 @@ class ReorderControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (AppLayout.of(context) != AppLayout.desktop) {
+    if (!AppLayout.isDesktop) {
       return ReorderableDragStartListener(
         index: index,
         child: Icon(

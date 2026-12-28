@@ -327,7 +327,7 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
   Widget build(BuildContext context) {
     final chats = ref.watch(chatsProvider);
     final l10n = context.l10n;
-    final desktop = AppLayout.of(context) == AppLayout.desktop;
+    final desktop = AppLayout.isDesktop;
     void openSearch() =>
         AppNavigator.of(context)
             .openSearch(accountId: _accountId, initial: _query.text);

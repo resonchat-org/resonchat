@@ -20,32 +20,30 @@ void main() {
     });
   }
 
-  testWidgets(
-    'native desktop switches to mobile layout below 840 and back to desktop',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      for (final (width, expected) in const [
-        (480.0, AppLayout.mobileCompact),
-        (839.99, AppLayout.mobileCompact),
-        (840.0, AppLayout.desktop),
-        (1200.0, AppLayout.desktop),
-      ]) {
-        tester.view.physicalSize = Size(width, 900);
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Builder(
-              builder: (context) {
-                expect(AppLayout.of(context), expected);
-                return const SizedBox.shrink();
-              },
-            ),
+  testWidgets('native desktop retains its workspace at every width', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final (width, expected) in const [
+      (480.0, AppLayout.desktop),
+      (839.99, AppLayout.desktop),
+      (840.0, AppLayout.desktop),
+      (1200.0, AppLayout.desktop),
+    ]) {
+      tester.view.physicalSize = Size(width, 900);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) {
+              expect(AppLayout.of(context), expected);
+              return const SizedBox.shrink();
+            },
           ),
-        );
-      }
-    },
-    variant: TargetPlatformVariant.desktop(),
-  );
+        ),
+      );
+    }
+  }, variant: TargetPlatformVariant.desktop());
 
   testWidgets('mobile switches by width irrespective of orientation', (
     tester,

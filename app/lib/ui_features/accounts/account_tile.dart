@@ -9,54 +9,21 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
-import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_controls.dart';
 import 'package:resonchat/ui_features/accounts/matrix/account_profile_page.dart';
 import 'package:resonchat/ui_features/accounts/remove_account_dialog.dart';
 import 'package:resonchat/ui_features/accounts/xmpp/account_profile_page.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
-import 'package:resonchat/ui_features/profile/profile_scaffold.dart';
 
 Future<void> openAccountProfile(
   AppNavigator navigator,
-  AccountHub hub,
   StoredAccount account,
 ) async {
-  final session = hub.session(account.id);
-  if (account.protocol == ProtocolId.matrix && session is! MatrixSession) {
-    await navigator.openTaskForResult<void>(
-      DesktopTask.accountProfile,
-      (context) => ProfileScaffold(
-        title: account.label,
-        sections: [
-          PageSection.list(context.l10n.actions, Icons.more_horiz, [
-            ListTile(
-              title: Text(account.label),
-              leading: ContactAvatar(
-                accountId: account.id,
-                jid: account.userId,
-                title: account.label,
-              ),
-            ),
-            DesktopAccountControls(account),
-          ]),
-        ],
-      ),
-    );
-    return;
-  }
   await navigator.openTaskForResult<void>(
     DesktopTask.accountProfile,
-    (_) => session is MatrixSession
-        ? MatrixAccountProfilePage(
-            session,
-            openChat: (key) {
-              if (navigator.navigator.mounted) {
-                openChat(navigator.navigator.context, key);
-              }
-            },
-          )
+    (_) => account.protocol == ProtocolId.matrix
+        ? MatrixAccountProfilePage(accountId: account.id)
         : AccountProfilePage(accountId: account.id),
   );
 }
@@ -86,9 +53,7 @@ class AccountTile extends StatelessWidget {
               : l10n.matrixReconnect)
         : _statusLabel(l10n, state, account.enabled);
     return ListTile(
-      onTap: account.protocol == ProtocolId.matrix && session == null
-          ? null
-          : () => openAccountProfile(AppNavigator.of(context), hub, account),
+      onTap: () => openAccountProfile(AppNavigator.of(context), account),
       onLongPress: () => confirmRemoveAccount(
         context,
         accountId: account.id,

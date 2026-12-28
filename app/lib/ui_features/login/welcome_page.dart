@@ -59,7 +59,7 @@ class _WelcomePageState extends ConsumerState<WelcomePage>
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final desktop = AppLayout.of(context) == AppLayout.desktop;
+    final desktop = AppLayout.isDesktop;
     return PopScope(
       canPop: _page == 0,
       onPopInvokedWithResult: (didPop, _) {
@@ -443,32 +443,21 @@ class _ActionPanel extends StatelessWidget {
         ? scheme.outlineVariant
         : scheme.onPrimaryContainer.withValues(alpha: 0.3);
     final last = page == pageCount - 1;
-    final buttonStyle = FilledButton.styleFrom(
-      minimumSize: const Size.fromHeight(50),
-    );
     final actions = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (last) ...[
           FilledButton(
-            style: buttonStyle,
             onPressed: onCreateAccount,
             child: Text(l10n.createAccount),
           ),
           const SizedBox(height: 10),
           OutlinedButton(
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(50),
-            ),
             onPressed: onSignIn,
             child: Text(l10n.onboardingSignIn),
           ),
         ] else
-          FilledButton(
-            style: buttonStyle,
-            onPressed: onNext,
-            child: Text(l10n.nextAction),
-          ),
+          FilledButton(onPressed: onNext, child: Text(l10n.nextAction)),
         const SizedBox(height: 2),
         restoreButton,
       ],

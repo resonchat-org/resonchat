@@ -136,7 +136,10 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [hasXmppProvider.overrideWithValue(false)],
+        overrides: [
+          hasXmppProvider.overrideWithValue(false),
+          spaceSessionsProvider.overrideWithValue([]),
+        ],
         child: wrap(
           RailFrame(
             tab: 0,

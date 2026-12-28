@@ -45,9 +45,7 @@ class AppMenuMetrics {
   });
 
   static AppMenuMetrics of(BuildContext context) =>
-      AppLayout.of(context) == AppLayout.desktop
-      ? desktopMetrics
-      : mobileMetrics;
+      AppLayout.isDesktop ? desktopMetrics : mobileMetrics;
 
   // Telegram Desktop `popupMenuWithIcons`: 8 px radius, 13 px text, compact rows.
   static const desktopMetrics = AppMenuMetrics._(
@@ -704,7 +702,7 @@ Future<T?> showAppContextMenu<T>(
   bool overlayFromTop = false,
 }) {
   if (entries.isEmpty) return Future<T?>.value();
-  final desktop = AppLayout.of(context) == AppLayout.desktop;
+  final desktop = AppLayout.isDesktop;
   final topOverlay = overlayFromTop && !desktop;
   final menuWidth =
       width ??

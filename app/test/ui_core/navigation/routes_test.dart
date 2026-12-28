@@ -9,7 +9,7 @@ import 'package:resonchat/ui_core/theme/motion.dart';
 
 void main() {
   test('workspace tabs use the shared mobile page route', () {
-    for (final name in ['/chats', '/contacts', '/blogs', '/me']) {
+    for (final name in ['/chats', '/contacts', '/blogs', '/spaces', '/me']) {
       final route = buildAppRoute(RouteSettings(name: name));
       expect(route, isA<AppPageRoute<void>>(), reason: name);
     }

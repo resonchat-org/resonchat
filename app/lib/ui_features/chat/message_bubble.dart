@@ -372,7 +372,7 @@ class MessageBubble extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final tg = context.appColors;
-    final desktop = AppLayout.of(context) == AppLayout.desktop;
+    final desktop = AppLayout.isDesktop;
     final mine = this.mine || side == BubbleSide.outgoing;
     final caption = translation;
     final hasTranslation = caption != null && !caption.isEmpty;
@@ -1082,7 +1082,7 @@ class _SendingClockState extends State<_SendingClock>
   // One animation cycle represents twelve accelerated minutes: the minute
   // hand makes twelve turns and the hour hand makes one, so the cycle closes
   // without either hand jumping back to its starting position.
-  static const _rotationDuration = Duration(milliseconds: 14400);
+  static const _rotationDuration = Duration(milliseconds: 43200);
 
   late final AnimationController _rotation = AnimationController(
     vsync: this,

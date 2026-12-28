@@ -7,29 +7,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
-import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
+import 'package:resonchat/ui_features/contacts/contact_actions.dart';
 import 'package:resonchat/ui_features/contacts/desktop_contacts.dart';
 import 'package:resonchat/ui_features/contacts/groups_bookmarks_page.dart';
 import 'package:resonchat/ui_features/contacts/last_seen.dart';
 import 'package:resonchat/ui_features/dialog_cell.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/home/workspace_list.dart';
-import 'package:resonchat/ui_features/room/channel_discovery_page.dart';
-import 'package:resonchat/ui_features/room/create_group_sheet.dart';
-import 'package:resonchat/ui_features/room/join_room_sheet.dart';
-import 'package:resonchat/ui_features/room/xmpp/create_channel_sheet.dart';
 
 TextStyle? _detailStyle(BuildContext context, Color color) {
   return Theme.of(context).textTheme.labelSmall
@@ -103,40 +97,11 @@ class IdleContactsList extends StatelessWidget {
           title: l10n.addContact,
           onTap: onAddContact,
         ),
-        if (sessions.isNotEmpty)
+        for (final action in roomActions(context, sessions, accountId))
           ContactActionTile(
-            icon: Icons.login,
-            title: l10n.joinRoom,
-            onTap: () => showJoinRoomSheet(context, accountId: accountId),
-          ),
-        if (sessions.isNotEmpty)
-          ContactActionTile(
-            icon: Icons.group_add_outlined,
-            title:
-                sessions.every((s) => s.account.protocol == ProtocolId.matrix)
-                ? l10n.matrixCreateGroup
-                : l10n.createPrivateGroup,
-            onTap: () async {
-              final room = await showCreatePrivateGroupSheet(
-                context,
-                accountId: accountId,
-              );
-              if (context.mounted && room != null) openChat(context, room.key);
-            },
-          ),
-        if (sessions.isNotEmpty)
-          ContactActionTile(
-            icon: Icons.travel_explore_outlined,
-            title: l10n.discoverChannels,
-            onTap: () =>
-                showChannelDiscoveryPage(context, accountId: accountId),
-          ),
-        if (sessions.whereType<XmppSession>().isNotEmpty)
-          ContactActionTile(
-            icon: Icons.campaign_outlined,
-            title: l10n.createPublicChannel,
-            onTap: () =>
-                showCreatePublicChannelSheet(context, accountId: accountId),
+            icon: action.icon,
+            title: action.title,
+            onTap: action.run,
           ),
       ],
       GroupsBookmarkEntry(

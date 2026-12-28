@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
+import 'package:resonchat/ui_core/navigation/mobile_tab_route.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/accounts/account_filter_overlay.dart';
 import 'package:resonchat/ui_features/expressive.dart';
@@ -54,8 +55,9 @@ class WorkspaceList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final desktop = AppLayout.of(context) == AppLayout.desktop;
+    final desktop = AppLayout.isDesktop;
     final selecting = selectionCount > 0;
+    final body = MobileTabBody(child: child);
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(
@@ -77,7 +79,7 @@ class WorkspaceList extends StatelessWidget {
       body: Material(
         color: Colors.transparent,
         child: selecting
-            ? child
+            ? body
             : AccountFilterOverlay(
                 accounts: accounts,
                 selectedAccountId: accountId,
@@ -107,7 +109,7 @@ class WorkspaceList extends StatelessWidget {
                         ],
                       ),
                     ),
-                    Expanded(child: child),
+                    Expanded(child: body),
                   ],
                 ),
               ),

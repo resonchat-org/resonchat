@@ -216,7 +216,7 @@ class _MediaViewerPageState extends State<MediaViewerPage>
 
   @override
   Widget build(BuildContext context) {
-    final desktop = AppLayout.of(context) == AppLayout.desktop;
+    final desktop = AppLayout.isDesktop;
     final opacity = (1 - (_drag.abs() / 420)).clamp(0.25, 1.0);
     final scale = (1 - (_drag.abs() / 1800)).clamp(0.82, 1.0);
     Widget image = Image.memory(

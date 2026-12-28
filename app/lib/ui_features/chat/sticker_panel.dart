@@ -352,7 +352,7 @@ class _StickerPanelState extends State<StickerPanel> {
     required int itemCount,
     required IndexedWidgetBuilder itemBuilder,
   }) {
-    final desktop = AppLayout.of(context) == AppLayout.desktop;
+    final desktop = AppLayout.isDesktop;
     return LayoutBuilder(
       builder: (context, constraints) {
         final columns = (constraints.maxWidth / (desktop ? 84 : 76))

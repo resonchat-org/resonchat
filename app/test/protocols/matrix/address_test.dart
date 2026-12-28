@@ -6,6 +6,24 @@ import 'package:test/test.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
 
 void main() {
+  test('channel addresses use the account domain, including its port', () {
+    const server = 'example.org:8448';
+    for (final input in ['News', '#News', '#News:$server']) {
+      expect(localRoomAlias(input, server), '#News:$server');
+    }
+    for (final input in [
+      '',
+      '#',
+      '#:example.org',
+      'a b',
+      '#x:other.org',
+      '##x',
+      '群' * 83,
+    ]) {
+      expect(localRoomAlias(input, server), isNull, reason: input);
+    }
+  });
+
   test('event links preserve case, event ID and routing hints', () {
     final link = parseMatrixLink(
       matrixEventLink('!Ab:example.org', r'$Event:example.org'),

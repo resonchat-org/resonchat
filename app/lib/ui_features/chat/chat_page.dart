@@ -101,14 +101,10 @@ import 'package:resonchat/ui_features/security/xmpp/track_dialogs.dart';
 import 'package:resonchat/ui_features/settings/automation_page.dart';
 
 class ChatPage extends ConsumerStatefulWidget {
-  ChatPage(this.selection, {this.embedded = false})
-    : super(key: ValueKey(selection.chatKey));
+  ChatPage(this.selection) : super(key: ValueKey(selection.chatKey));
 
   final OpenChatArgs selection;
   String get chatJid => selection.chatKey;
-
-  /// Shown in the home shell side pane (column mode); no route stack back.
-  final bool embedded;
 
   @override
   ConsumerState<ChatPage> createState() => _ChatPageState();
@@ -695,6 +691,37 @@ class _ChatPageState extends ConsumerState<ChatPage>
   // null means covered. A visible page can still be reading history or
   // a single thread. In that case new room messages must count as unread.
   bool? _visibleAtLatest;
+  bool _checkedPending = false;
+
+  // Background delivery cannot ask about encryption. Give pending XMPP
+  // sends one interactive attempt when this conversation is visible online.
+  void _checkPendingSends() {
+    if (_vm.xmpp == null) return;
+    final online = ref.watch(
+      accountHubProvider.select(
+        (hub) => hub.session(_chatRef.accountId)?.outbox.online == true,
+      ),
+    );
+    if (!online) {
+      _checkedPending = false;
+      return;
+    }
+    if (_checkedPending || !_routeVisible) return;
+    _checkedPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!_routeVisible) {
+        _checkedPending = false;
+        return;
+      }
+      unawaited(
+        _vm.outbox.drain(
+          only: _peerJid,
+          confirm: sendConfirmation(context, chatJid: widget.chatJid),
+        ),
+      );
+    });
+  }
 
   void _syncVisibility() {
     final latest = _routeVisible ? _atBottom && !_lockThread : null;
@@ -1834,7 +1861,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   Future<void> _openChatProfile() => openConversationProfile(
     context,
     chatJid: widget.chatJid,
-    embedded: widget.embedded,
+    embedded: AppLayout.isDesktop,
     focus: _focus,
     group: _ui.isGroup,
   );
@@ -2637,6 +2664,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final tg = context.appColors;
     final l10n = context.l10n;
     _syncVisibility();
+    _checkPendingSends();
     final ui = ref.watch(chatViewModelProvider(widget.chatJid));
     final peerTyping =
         ref.watch(contactTypingProvider(widget.chatJid)).value ??
@@ -2705,7 +2733,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
         ref.watch(uploadAvailableProvider(widget.chatJid)).value ?? false;
     final chatRow = ref.watch(conversationProvider(widget.chatJid));
     final title = chatRow?.conversationName ?? _peerJid;
-    final desktop = widget.embedded;
+    final desktop = AppLayout.isDesktop;
     // Read before the inner Scaffold consumes the keyboard insets.
     final visibleHeight =
         MediaQuery.sizeOf(context).height -
@@ -2948,8 +2976,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
         // Embedded panes are rounded cards now; a title flush with the
         // card's corner clipped the 40 dp avatar at the top-left arc.
         // The mobile route keeps its edge-to-edge title.
-        titleSpacing: _selectionMode ? null : (widget.embedded ? 12 : 0),
-        automaticallyImplyLeading: !widget.embedded && !_selectionMode,
+        titleSpacing: _selectionMode ? null : (AppLayout.isDesktop ? 12 : 0),
+        automaticallyImplyLeading: !AppLayout.isDesktop && !_selectionMode,
         leading: _selectionMode
             ? IconButton(
                 icon: const Icon(Icons.close),
@@ -3192,13 +3220,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
     Widget topBanners({bool withTopic = false}) => Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        OutboxBanner(
-          chatKey: widget.chatJid,
-          onRetry: () => _vm.outbox.drain(
-            only: _peerJid,
-            confirm: sendConfirmation(context, chatJid: widget.chatJid),
-          ),
-        ),
         if (pinnedIds.isNotEmpty)
           _PinnedMessageBanner(
             count: pinnedIds.length,

@@ -265,7 +265,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final l = context.l10n;
     final hasXmpp = ref.watch(hasXmppProvider);
     final showThreads = hasXmpp && ref.watch(showThreadFeatureProvider);
-    final showSwipe = AppLayout.of(context) != AppLayout.desktop;
+    final showSwipe = !AppLayout.isDesktop;
     final network = [
       if (!kIsWeb) l.socks5Proxy,
       if (AndroidKeepAlive.isSupported) l.ignoreBatteryOptimizations,

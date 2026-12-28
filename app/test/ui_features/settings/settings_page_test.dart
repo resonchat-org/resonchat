@@ -22,6 +22,7 @@ import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
+import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/layout/shell_chrome.dart';
 import 'package:resonchat/ui_core/layout/shell_overlay.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
@@ -216,7 +217,7 @@ void main() {
       await tester.pumpAndSettle();
       final slider = find.byType(Slider);
       final l = tester.element(find.byType(SettingsPage)).l10n;
-      if (size.width < 840) {
+      if (!AppLayout.resolve(platform, web: false, width: size.width).split) {
         expect(slider, findsNothing);
         await tester.tap(find.text(l.settingsAppearance));
         await tester.pumpAndSettle();
@@ -506,7 +507,7 @@ void main() {
       await tester.pumpAndSettle();
       tester.view.physicalSize = const Size(360, 640);
       await tester.pumpAndSettle();
-      expect(search, findsNothing);
+      expect(search, findsOneWidget);
       expect(find.text(l.deliveryReceipts), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();

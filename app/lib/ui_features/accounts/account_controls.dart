@@ -1,11 +1,13 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/remove_account_dialog.dart';
 
@@ -52,12 +54,13 @@ class _AccountSwitchState extends State<AccountSwitch> {
   );
 }
 
-class DesktopAccountControls extends StatelessWidget {
+class DesktopAccountControls extends ConsumerWidget {
   const DesktopAccountControls(this.account, {super.key});
   final Account account;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hub = ref.read(accountHubProvider);
     final l = context.l10n;
     final window = Navigator.of(context);
     return Column(
@@ -68,7 +71,7 @@ class DesktopAccountControls extends StatelessWidget {
           subtitle: Text(account.userId),
           trailing: AccountSwitch(
             account: account,
-            hub: accountHub,
+            hub: hub,
             onChanged: (_) => DesktopWindows.close(window.context),
           ),
         ),
@@ -82,7 +85,7 @@ class DesktopAccountControls extends StatelessWidget {
               jid: account.userId,
             );
             if (window.mounted &&
-                !accountHub.accounts.any((a) => a.id == account.id)) {
+                !hub.accounts.any((a) => a.id == account.id)) {
               DesktopWindows.close(window.context);
             }
           },

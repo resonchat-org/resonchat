@@ -60,13 +60,12 @@ and `PubSubManager`); persistence, policy and UI live in the app.
 
 | Target | Behavior |
 | --- | --- |
-| Native desktop | Desktop navigation at 840 dp and wider; compact mobile workspace below |
+| Native desktop | Desktop workspace at every width |
 | Mobile or web below 840 dp | Single column and bottom navigation |
 | Mobile or web at 840 dp and above | Expanded layout with a rail and split view |
 
 The desktop list starts at 320 dp. Drag its divider to resize or double-click
-to reset. Narrowing a desktop window below 840 dp switches to the compact
-mobile workspace so layouts can be checked at phone proportions. Narrow windows can temporarily constrain the list. Keep the user's
+to reset. Narrow windows can temporarily constrain the list. Keep the user's
 chosen width for when space returns. The group member panel remembers explicit
 visibility and width per account and room until restart. Direct chats hide it.
 
@@ -87,6 +86,8 @@ menu (pin, mute, mark read/unread, archive/restore, clear selection).
 
 ## Mobile chrome
 
+Matrix accounts expose Spaces in the mobile dock and tablet rail. With
+multiple active Matrix accounts, select an account before browsing its spaces.
 Compact layouts put search filters in the Chats search field, pending requests
 in the Contacts app bar and settings under **Me**. Blogs offers refresh in the
 app bar and by pulling down on the feed. Chats and Contacts keep the compose

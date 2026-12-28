@@ -318,8 +318,7 @@ PageTransitionSwitcherLayoutBuilder pageTransitionLayout({
 }) =>
     (entries) => Stack(alignment: alignment, children: entries);
 
-/// Page route with an explicit animations-package transition. Mobile pages,
-/// including top-level tabs, use shared-axis horizontal.
+/// Mobile page pushes default to a horizontal shared-axis transition.
 class AppPageRoute<T> extends MaterialPageRoute<T> {
   AppPageRoute({
     required super.builder,
@@ -346,7 +345,7 @@ class AppPageRoute<T> extends MaterialPageRoute<T> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    if (AppLayout.of(context) == AppLayout.desktop) return child;
+    if (AppLayout.isDesktop) return child;
     return AppPageTransitionsBuilder(transitionType: transitionType)
         .buildTransitions(this, context, animation, secondaryAnimation, child);
   }
@@ -397,7 +396,7 @@ class _MotionEntranceState extends State<MotionEntrance>
   void didChangeDependencies() {
     super.didChangeDependencies();
     if ((MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
-        AppLayout.of(context) == AppLayout.desktop) {
+        AppLayout.isDesktop) {
       if (!_controller.isCompleted) _controller.value = 1;
       return;
     }
@@ -420,9 +419,7 @@ class _MotionEntranceState extends State<MotionEntrance>
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.animate ||
-        _enteringWithPage ||
-        AppLayout.of(context) == AppLayout.desktop) {
+    if (!widget.animate || _enteringWithPage || AppLayout.isDesktop) {
       return widget.child;
     }
     return SharedAxisTransition(

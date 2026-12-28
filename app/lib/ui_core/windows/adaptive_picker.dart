@@ -92,7 +92,7 @@ Future<T?> pickOption<T extends Object>(
   Widget Function(T)? leading,
   String Function(T)? subtitle,
 }) {
-  final desktop = AppLayout.of(context) == AppLayout.desktop;
+  final desktop = AppLayout.isDesktop;
   final theme = Theme.of(context);
   final choices = options.toList();
   if (choices.isEmpty) return Future.value();
@@ -190,7 +190,7 @@ Future<T?> pickGrid<T>({
   required String title,
   required WidgetBuilder builder,
 }) {
-  if (AppLayout.of(context) != AppLayout.desktop) {
+  if (!AppLayout.isDesktop) {
     return showAdaptivePanel<T>(
       context: context,
       title: title,

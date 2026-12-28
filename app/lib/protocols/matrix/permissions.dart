@@ -10,7 +10,9 @@ int requiredPower(Map<String, Object?> content, String key) {
   }
   final events = content['events'] as Map?;
   final message =
-      key == mx.EventTypes.Message || key == mx.EventTypes.Encrypted;
+      key == mx.EventTypes.Message ||
+      key == mx.EventTypes.Encrypted ||
+      key == mx.EventTypes.Reaction;
   return events?[key] as int? ??
       content[message ? 'events_default' : 'state_default'] as int? ??
       (message ? 0 : 50);

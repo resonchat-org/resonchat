@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
@@ -33,9 +34,61 @@ import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/qr/qr_scan_page.dart';
 import 'package:resonchat/ui_features/qr/qr_scan_result.dart';
 import 'package:resonchat/ui_features/room/channel_discovery_page.dart';
+import 'package:resonchat/ui_features/room/create_channel_sheet.dart';
 import 'package:resonchat/ui_features/room/create_group_sheet.dart';
 import 'package:resonchat/ui_features/room/join_room_sheet.dart';
-import 'package:resonchat/ui_features/room/xmpp/create_channel_sheet.dart';
+
+typedef ContactAction = ({
+  IconData icon,
+  String title,
+  Future<void> Function() run,
+});
+
+/// Both contact shortcuts and the compose sheet use the same account filter.
+List<ContactAction> roomActions(
+  BuildContext context,
+  Iterable<AccountSession> sessions,
+  String? accountId,
+) {
+  if (sessions.isEmpty) return const [];
+  final l10n = context.l10n;
+  return [
+    (
+      icon: Icons.login,
+      title: l10n.joinRoom,
+      run: () => showJoinRoomSheet(context, accountId: accountId),
+    ),
+    (
+      icon: Icons.group_add_outlined,
+      title: sessions.every((s) => s.account.protocol == ProtocolId.matrix)
+          ? l10n.matrixCreateGroup
+          : l10n.createPrivateGroup,
+      run: () async {
+        final room = await showCreatePrivateGroupSheet(
+          context,
+          accountId: accountId,
+        );
+        if (context.mounted && room != null) openChat(context, room.key);
+      },
+    ),
+    (
+      icon: Icons.travel_explore_outlined,
+      title: l10n.discoverChannels,
+      run: () => showChannelDiscoveryPage(context, accountId: accountId),
+    ),
+    (
+      icon: Icons.campaign_outlined,
+      title: l10n.createPublicChannel,
+      run: () async {
+        final room = await showCreatePublicChannelSheet(
+          context,
+          accountId: accountId,
+        );
+        if (context.mounted && room != null) openChat(context, room.key);
+      },
+    ),
+  ];
+}
 
 /// A compact action sheet on phones/tablets with every way to start or join
 /// a conversation. Desktop keeps the inline contact shortcuts instead.
@@ -52,73 +105,40 @@ Future<void> showNewChatSheet(
       .toList();
   final xmpp = sessions.whereType<XmppSession>().map((s) => s.account).toList();
 
-  final entries =
-      <({IconData icon, String title, Future<void> Function() run})>[
-        (
-          icon: Icons.person_add_outlined,
-          title: l10n.addContact,
-          run: () => promptAddContact(context, ref, accountId: accountId),
-        ),
-        if (sessions.isNotEmpty)
-          (
-            icon: Icons.login,
-            title: l10n.joinRoom,
-            run: () => showJoinRoomSheet(context, accountId: accountId),
-          ),
-        if (sessions.isNotEmpty)
-          (
-            icon: Icons.group_add_outlined,
-            title:
-                sessions.every((s) => s.account.protocol == ProtocolId.matrix)
-                ? l10n.matrixCreateGroup
-                : l10n.createPrivateGroup,
-            run: () async {
-              final room = await showCreatePrivateGroupSheet(
-                context,
-                accountId: accountId,
-              );
-              if (context.mounted && room != null) openChat(context, room.key);
-            },
-          ),
-        if (sessions.isNotEmpty)
-          (
-            icon: Icons.travel_explore_outlined,
-            title: l10n.discoverChannels,
-            run: () => showChannelDiscoveryPage(context, accountId: accountId),
-          ),
-        if (xmpp.isNotEmpty) ...[
-          (
-            icon: Icons.campaign_outlined,
-            title: l10n.createPublicChannel,
-            run: () =>
-                showCreatePublicChannelSheet(context, accountId: accountId),
-          ),
-          (
-            icon: Icons.note_alt_outlined,
-            title: l10n.noteToSelf,
-            run: () async {
-              final selected = xmpp.length == 1
-                  ? xmpp.single
-                  : await pickOption(
-                      context,
-                      title: l10n.noteToSelf,
-                      options: xmpp,
-                      label: (account) => account.label,
-                      subtitle: (account) => account.userId,
-                      leading: (account) => AccountDot(account.id),
-                    );
-              if (selected == null || !context.mounted) return;
-              await openNoteToSelf(context, ref, accountId: selected.id);
-            },
-          ),
-        ],
-        if (supportsQrScan)
-          (
-            icon: Icons.qr_code_scanner,
-            title: l10n.scanQrCode,
-            run: () => scanContactQr(context, ref, accountId: accountId),
-          ),
-      ];
+  final entries = <ContactAction>[
+    (
+      icon: Icons.person_add_outlined,
+      title: l10n.addContact,
+      run: () => promptAddContact(context, ref, accountId: accountId),
+    ),
+    ...roomActions(context, sessions, accountId),
+    if (xmpp.isNotEmpty) ...[
+      (
+        icon: Icons.note_alt_outlined,
+        title: l10n.noteToSelf,
+        run: () async {
+          final selected = xmpp.length == 1
+              ? xmpp.single
+              : await pickOption(
+                  context,
+                  title: l10n.noteToSelf,
+                  options: xmpp,
+                  label: (account) => account.label,
+                  subtitle: (account) => account.userId,
+                  leading: (account) => AccountDot(account.id),
+                );
+          if (selected == null || !context.mounted) return;
+          await openNoteToSelf(context, ref, accountId: selected.id);
+        },
+      ),
+    ],
+    if (supportsQrScan)
+      (
+        icon: Icons.qr_code_scanner,
+        title: l10n.scanQrCode,
+        run: () => scanContactQr(context, ref, accountId: accountId),
+      ),
+  ];
 
   final picked = await showAdaptivePanel<int>(
     context: context,

@@ -88,6 +88,21 @@ void main() {
     );
 
     expect(find.byIcon(Icons.circle_outlined), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 300));
+    final clock = tester.widget<AnimatedBuilder>(
+      find
+          .descendant(
+            of: find
+                .ancestor(
+                  of: find.byIcon(Icons.circle_outlined),
+                  matching: find.byType(Stack),
+                )
+                .first,
+            matching: find.byType(AnimatedBuilder),
+          )
+          .first,
+    );
+    final rotation = clock.listenable as AnimationController;
+    await tester.pump(const Duration(milliseconds: 3600));
+    expect(rotation.value * 12, closeTo(1, 0.001));
   });
 }

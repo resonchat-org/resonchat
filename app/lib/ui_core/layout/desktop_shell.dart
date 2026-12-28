@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
@@ -16,11 +15,6 @@ import 'package:resonchat/ui_features/accounts/account_tile.dart';
 import 'package:resonchat/ui_features/accounts/desktop_account_menu.dart';
 import 'package:resonchat/ui_features/home/count_badge.dart';
 import 'package:resonchat/ui_features/home/shell_actions.dart';
-
-final spaceSessionsProvider = Provider<List<MatrixSession>>(
-  (ref) =>
-      ref.watch(activeSessionsProvider).whereType<MatrixSession>().toList(),
-);
 
 final desktopTabProvider = Provider<int>(
   (ref) => switch (ref.watch(homeTabIndexProvider)) {
@@ -210,7 +204,7 @@ class _AccountMenu extends ConsumerWidget {
       accounts: accounts,
       onAccount: (account) {
         final nav = actions();
-        if (nav != null) openAccountProfile(nav, hub, account);
+        if (nav != null) openAccountProfile(nav, account);
       },
       onAdd: () => actions()?.addAccount(),
       builder: (context, controller, _) => RailTooltip(

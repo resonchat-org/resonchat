@@ -4,7 +4,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/layout/desktop_shell.dart';
@@ -45,13 +44,12 @@ class _HomeShellState extends ConsumerState<HomeShell> with ChatSessionBinding {
   @override
   Widget build(BuildContext context) {
     remindPendingRequests(context, ref);
-    if (AppLayout.of(context) != AppLayout.desktop) {
+    if (!AppLayout.isDesktop) {
       return const MobileColumns(list: ChatsPage());
     }
 
     final chat = watchActiveChat(ref.watch(selectedChatArgsProvider));
     final index = ref.watch(desktopTabProvider);
-    final sessions = ref.watch(spaceSessionsProvider);
     Widget workspace(int position, Widget content) => TickerMode(
       enabled: index == position,
       child: ExcludeFocus(excluding: index != position, child: content),
@@ -67,7 +65,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with ChatSessionBinding {
             list: ChatsPage(activeChatKey: chat?.chatKey),
             detail: chat == null
                 ? const WorkspacePlaceholder.chat()
-                : ChatPage(chat, embedded: true),
+                : ChatPage(chat),
           ),
         ),
         workspace(1, const ContactsPage()),
@@ -75,28 +73,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with ChatSessionBinding {
           workspace(2, const BlogsPage())
         else
           const SizedBox.shrink(),
-        if (sessions.isNotEmpty && index == 3)
-          if (sessions.length == 1)
-            MatrixSpacesPage(
-              sessions.single,
-              null,
-              key: ObjectKey(sessions.single),
-            )
-          else
-            Scaffold(
-              appBar: AppBar(title: Text(context.l10n.matrixSpaces)),
-              body: ListView(
-                children: [
-                  for (final session in sessions)
-                    ListTile(
-                      leading: const Icon(Icons.hub_outlined),
-                      title: Text(session.account.label),
-                      subtitle: Text(session.account.userId),
-                      onTap: () => showMatrixSpaces(context, session),
-                    ),
-                ],
-              ),
-            ),
+        if (index == 3) const SpacesTab(),
       ],
     );
   }

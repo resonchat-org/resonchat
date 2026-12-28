@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/navigation/mobile_tabs.dart';
 import 'package:resonchat/ui_features/home/navigation_dock.dart';
 
 class CompactHome extends ConsumerWidget {
@@ -28,7 +29,7 @@ class CompactHome extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final blogs = ref.watch(hasXmppProvider);
+    final tabs = ref.watch(mobileTabsProvider);
     final unread = ref.watch(totalUnreadProvider);
 
     return Scaffold(
@@ -57,24 +58,12 @@ class CompactHome extends ConsumerWidget {
                     selectedIndex: tab,
                     onSelected: onSelect,
                     destinations: [
-                      NavigationDockDestination(
-                        icon: Icons.chat_bubble,
-                        label: l10n.tabChats,
-                        badge: unread,
-                      ),
-                      NavigationDockDestination(
-                        icon: Icons.people,
-                        label: l10n.contacts,
-                      ),
-                      if (blogs)
+                      for (final item in tabs)
                         NavigationDockDestination(
-                          icon: Icons.rss_feed,
-                          label: l10n.blogs,
+                          icon: item.icon,
+                          label: item.label(l10n),
+                          badge: item == MobileTab.chats ? unread : 0,
                         ),
-                      NavigationDockDestination(
-                        icon: Icons.person,
-                        label: l10n.tabMe,
-                      ),
                     ],
                   ),
                 ),

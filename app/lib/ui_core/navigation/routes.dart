@@ -5,8 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/layout/mobile_shell.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/navigation/mobile_tab_route.dart';
+import 'package:resonchat/ui_core/navigation/mobile_tabs.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_features/accounts/manage_accounts_page.dart';
 import 'package:resonchat/ui_features/blog/blogs_page.dart';
@@ -20,6 +23,7 @@ import 'package:resonchat/ui_features/login/welcome_page.dart';
 import 'package:resonchat/ui_features/room/xmpp/room_profile_page.dart';
 import 'package:resonchat/ui_features/security/xmpp/security_page.dart';
 import 'package:resonchat/ui_features/settings/settings_page.dart';
+import 'package:resonchat/ui_features/spaces/matrix/spaces_page.dart';
 
 Route<dynamic>? buildAppRoute(RouteSettings settings) {
   switch (settings.name) {
@@ -35,29 +39,37 @@ Route<dynamic>? buildAppRoute(RouteSettings settings) {
         builder: (_) => LoginPage(addAccountMode: addAccount),
       );
     case '/chats':
-      return AppPageRoute<void>(
+      return MobileTabRoute(
         settings: settings,
         builder: (_) => const HomeShell(),
       );
     case '/contacts':
-      return AppPageRoute<void>(
+      return MobileTabRoute(
         settings: settings,
         builder: (_) => const ContactsPage(),
       );
     case '/blogs':
-      return AppPageRoute<void>(
+      return MobileTabRoute(
         settings: settings,
-        builder: (_) => const BlogsPage(),
+        builder: (_) => const AccountTab(MobileTab.blogs, child: BlogsPage()),
+      );
+    case '/spaces':
+      if (AppLayout.isDesktop) return null;
+      return MobileTabRoute(
+        settings: settings,
+        builder: (_) => const AccountTab(MobileTab.spaces, child: SpacesTab()),
       );
     case '/me':
-      return AppPageRoute<void>(
+      if (AppLayout.isDesktop) return null;
+      return MobileTabRoute(
         settings: settings,
         builder: (_) => const ManageAccountsPage.me(),
       );
     case '/chat':
+      if (AppLayout.isDesktop) return null;
       final args = OpenChatArgs.parse(settings.arguments);
       if (args == null) return null;
-      return AppPageRoute<void>(
+      return MobileTabRoute(
         settings: settings,
         builder: (_) => _MobileConversation(args),
       );

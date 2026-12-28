@@ -103,6 +103,50 @@ void main() {
     room.manage = false;
     expect(presentation.invite, isNull);
   });
+
+  testWidgets(
+    'power editor keeps invalid input open and accepts the upper bound',
+    (tester) async {
+      int? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  result = await editMatrixPowerLevel(
+                    context,
+                    'Invite',
+                    current: 5,
+                    limit: 50,
+                  );
+                },
+                child: const Text('Power'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Power'));
+      await tester.pumpAndSettle();
+      final l = tester.element(find.byType(TextFormField)).l10n;
+      expect(find.text('5'), findsOneWidget);
+      for (final text in ['51', '-1', 'abc']) {
+        await tester.enterText(find.byType(TextFormField), text);
+        await tester.tap(find.text(l.save));
+        await tester.pumpAndSettle();
+        expect(find.byType(TextFormField), findsOneWidget);
+        expect(result, isNull);
+      }
+      await tester.enterText(find.byType(TextFormField), '50');
+      await tester.tap(find.text(l.save));
+      await tester.pumpAndSettle();
+      expect(result, 50);
+    },
+  );
+
   testWidgets('permissions expansion survives leaving the actions pane', (
     tester,
   ) async {

@@ -167,7 +167,7 @@ class ChatRow extends ConsumerWidget {
         ),
       ],
     ];
-    final desktop = AppLayout.of(context) == AppLayout.desktop;
+    final desktop = AppLayout.isDesktop;
 
     Widget flag(IconData icon, Color color) => Padding(
       padding: const EdgeInsetsDirectional.only(end: 2),

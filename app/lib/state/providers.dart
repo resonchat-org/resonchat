@@ -20,6 +20,7 @@ import 'package:resonchat/persistence/call_history.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/android_keepalive.dart';
+import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 
 /// The hub changes in place. Rebuilding a Provider with the same instance
@@ -49,6 +50,11 @@ final prefsDatabaseProvider = Provider<PrefsDatabase>((ref) => appPrefs);
 
 final androidNotificationAccessProvider = FutureProvider(
   (ref) => AndroidKeepAlive.notificationAccess(),
+);
+
+final spaceSessionsProvider = Provider<List<MatrixSession>>(
+  (ref) =>
+      ref.watch(activeSessionsProvider).whereType<MatrixSession>().toList(),
 );
 
 final hasXmppProvider = Provider<bool>(

@@ -23,7 +23,6 @@ import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
@@ -33,7 +32,7 @@ import 'package:resonchat/ui_features/accounts/xmpp/account_profile_viewmodel.da
 import 'package:resonchat/ui_features/avatar/avatar_editor.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/avatar/presence_status_dot.dart';
-import 'package:resonchat/ui_features/contacts/xmpp/blocked_contacts_page.dart';
+import 'package:resonchat/ui_features/contacts/blocked_contacts_page.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/profile/profile_scaffold.dart';
@@ -274,54 +273,37 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
           title: l10n.editProfile,
           sections: [
             PageSection.list(l10n.account, Icons.person_outline, [
-              ExpressiveEntrance(
-                child: ExpressiveCard(
-                  margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-                  child: Column(
+              AccountIdentityCard(
+                account: account,
+                shareUri: shareUri,
+                enabled: !ui.busy,
+                avatar: Padding(
+                  padding: avatarCameraBadgePadding(48),
+                  child: Stack(
+                    clipBehavior: Clip.none,
                     children: [
-                      Padding(
-                        padding: avatarCameraBadgePadding(48),
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            if (ui.avatarPreview != null)
-                              ClipOval(
-                                child: Image.memory(
-                                  ui.avatarPreview!,
-                                  width: 96,
-                                  height: 96,
-                                  fit: BoxFit.cover,
-                                ),
-                              )
-                            else
-                              ContactAvatar(
-                                accountId: account.id,
-                                jid: account.userId,
-                                title: account.label,
-                                radius: 48,
-                              ),
-                            AvatarCameraBadge(
-                              avatarRadius: 48,
-                              tooltip: l10n.changeAvatar,
-                              onPressed: ui.busy
-                                  ? null
-                                  : () => unawaited(_pickAvatar()),
-                            ),
-                          ],
+                      if (ui.avatarPreview != null)
+                        ClipOval(
+                          child: Image.memory(
+                            ui.avatarPreview!,
+                            width: 96,
+                            height: 96,
+                            fit: BoxFit.cover,
+                          ),
+                        )
+                      else
+                        ContactAvatar(
+                          accountId: account.id,
+                          jid: account.userId,
+                          title: account.label,
+                          radius: 48,
                         ),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        account.label,
-                        style: Theme.of(context).textTheme.headlineSmall
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 6),
-                      AccountIdentityEditor(
-                        account: account,
-                        shareUri: shareUri,
-                        enabled: !ui.busy,
+                      AvatarCameraBadge(
+                        avatarRadius: 48,
+                        tooltip: l10n.changeAvatar,
+                        onPressed: ui.busy
+                            ? null
+                            : () => unawaited(_pickAvatar()),
                       ),
                     ],
                   ),
@@ -370,20 +352,9 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
                           ? null
                           : () => unawaited(_changePassword()),
                     ),
-                    ExpressiveTile(
-                      icon: Icons.block_outlined,
-                      title: l10n.blockedContacts,
-                      subtitle: l10n.blockedContactsSummary,
-                      onTap: ui.busy
-                          ? null
-                          : () {
-                              AppNavigator.of(context).openTaskForResult<void>(
-                                DesktopTask.blocked,
-                                (_) => BlockedContactsPage(
-                                  accountId: widget.accountId,
-                                ),
-                              );
-                            },
+                    BlockedContactsTile(
+                      accountId: widget.accountId,
+                      enabled: !ui.busy,
                     ),
                     if (session is XmppSession) PeerTranslationTile(session),
                   ],

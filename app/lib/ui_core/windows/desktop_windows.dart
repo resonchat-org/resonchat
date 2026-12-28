@@ -17,7 +17,6 @@ const _authSize = Size(520, 620);
 
 enum DesktopTask {
   archive(Icons.inventory_2_outlined, _profileSize),
-  matrixSettings(Icons.settings_outlined, _profileSize),
   blocked(Icons.block, _profileSize),
   verification(Icons.verified_user_outlined, _profileSize),
   spaces(Icons.hub_outlined, _profileSize),
@@ -48,7 +47,6 @@ enum DesktopTask {
 
   String title(AppLocalizations l) => switch (this) {
     archive => l.archivedConversations,
-    matrixSettings => l.matrixSettings,
     blocked => l.blockedContacts,
     verification => l.matrixVerifications,
     spaces => l.matrixSpaces,
@@ -192,8 +190,7 @@ class DesktopWindowsState extends State<DesktopWindows> {
     if (oldWidget.workspaceModal && !widget.workspaceModal) _restoreFocus();
   }
 
-  // Offstage preserves page state, but ExcludeFocus releases keyboard focus.
-  // Wait until the parent is visible again before restoring keyboard navigation.
+  // Wait for ExcludeFocus to release the parent before requesting focus.
   void _restoreFocus() {
     final parent = _windows.lastOrNull;
     if (parent == null && _previousFocus == null) return;
@@ -239,12 +236,18 @@ class DesktopWindowsState extends State<DesktopWindows> {
         for (final window in _windows)
           Offstage(
             key: ObjectKey(window),
-            offstage: active != window,
-            child: ExcludeFocus(
-              excluding: active != window,
-              child: TickerMode(
-                enabled: active == window,
-                child: _TaskDialog(window, () => _close(window)),
+            offstage: widget.workspaceModal,
+            child: IgnorePointer(
+              ignoring: active != window,
+              child: ExcludeSemantics(
+                excluding: active != window,
+                child: ExcludeFocus(
+                  excluding: active != window,
+                  child: TickerMode(
+                    enabled: active == window,
+                    child: _TaskDialog(window, () => _close(window)),
+                  ),
+                ),
               ),
             ),
           ),

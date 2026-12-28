@@ -181,21 +181,9 @@ class _NetworkChoiceCard extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             if (featured)
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                ),
-                onPressed: onTap,
-                child: Text(buttonLabel),
-              )
+              FilledButton(onPressed: onTap, child: Text(buttonLabel))
             else
-              FilledButton.tonal(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                ),
-                onPressed: onTap,
-                child: Text(buttonLabel),
-              ),
+              FilledButton.tonal(onPressed: onTap, child: Text(buttonLabel)),
           ],
         ),
       ),

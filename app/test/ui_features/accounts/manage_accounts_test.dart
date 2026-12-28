@@ -13,7 +13,7 @@ import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_features/accounts/manage_accounts_page.dart';
-import 'package:resonchat/ui_features/settings/matrix/account_settings_page.dart';
+import 'package:resonchat/ui_features/accounts/matrix/account_profile_page.dart';
 
 class _Session extends Fake implements MatrixSession {
   _Session(this.account);
@@ -70,7 +70,7 @@ void main() {
   ) async {
     await tester.pumpWidget(_app(const ManageAccountsPage.me()));
     await tester.pumpAndSettle();
-    expect(find.byType(MatrixSettingsTile), findsNothing);
+    expect(find.byType(MatrixAccountProfilePage), findsNothing);
     expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
     expect(find.byType(Switch), findsNWidgets(3));
   });
@@ -103,27 +103,33 @@ void main() {
     expect(find.byType(BackButton), findsOneWidget);
   });
 
-  testWidgets('Matrix account settings stay bound to the selected session', (
-    tester,
-  ) async {
-    final session = _Hub().session('b')!;
-    await tester.pumpWidget(_app(Scaffold(body: MatrixSettingsTile(session))));
-    await tester.tap(find.byType(MatrixSettingsTile));
-    await tester.pumpAndSettle();
-    final page = find.byType(MatrixSettingsPage);
-    expect(tester.widget<MatrixSettingsPage>(page).session, same(session));
-    expect(
-      find.text(AppLocalizations.of(tester.element(page)).matrixReconnect),
-      findsOneWidget,
-    );
-  });
+  testWidgets(
+    'a closed Matrix session still exposes its own read-only profile',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(const MatrixAccountProfilePage(accountId: 'b')),
+      );
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(MatrixAccountProfilePage));
+      await tester.scrollUntilVisible(
+        find.text(context.l10n.matrixReconnect),
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text(context.l10n.matrixReconnect), findsOneWidget);
+      expect(find.text('@b:example.org'), findsWidgets);
+      expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
+      expect(find.text(context.l10n.matrixCreateGroup), findsNothing);
+      expect(find.text(context.l10n.createPublicChannel), findsNothing);
+    },
+  );
 
   testWidgets(
     'startup account management enters chats when an account is enabled',
     (tester) async {
       await tester.pumpWidget(_app(const ManageAccountsPage()));
       await tester.pumpAndSettle();
-      expect(find.byType(MatrixSettingsTile), findsNothing);
+      expect(find.byType(MatrixAccountProfilePage), findsNothing);
       await tester.tap(find.byType(Switch).last);
       await tester.pumpAndSettle();
       expect(find.text('chat shell'), findsOneWidget);

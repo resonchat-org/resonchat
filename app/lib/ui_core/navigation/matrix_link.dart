@@ -13,20 +13,14 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
-Future<void> openMatrixLink(
-  BuildContext context,
-  MatrixLink? link, {
-  MatrixSession? account,
-}) async {
+Future<void> openMatrixLink(BuildContext context, MatrixLink link) async {
   final l = context.l10n;
   Object? failure;
-  final sessions = account != null
-      ? [account]
-      : ProviderScope.containerOf(
-          context,
-          listen: false,
-        ).read(activeSessionsProvider).whereType<MatrixSession>().toList();
-  if (link != null && sessions.isNotEmpty) {
+  final sessions = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(activeSessionsProvider).whereType<MatrixSession>().toList();
+  if (sessions.isNotEmpty) {
     final selected = await showAdaptiveForm<MatrixSession>(
       context: context,
       builder: (ctx) => AdaptiveDialog(

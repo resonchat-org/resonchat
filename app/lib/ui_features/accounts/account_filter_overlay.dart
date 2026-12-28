@@ -55,7 +55,7 @@ class AccountFilterOverlay extends StatelessWidget {
       ),
       onPressed: onPressed,
     );
-    if (AppLayout.of(context) == AppLayout.desktop) {
+    if (AppLayout.isDesktop) {
       return builder(
         DesktopAccountMenu(
           accounts: accounts,

@@ -43,9 +43,4 @@ class MatrixAccountProfileViewModel extends AsyncNotifier<MatrixIdentity> {
       )),
     );
   }
-
-  Future<String> startChat(String address) async {
-    final result = await session.contacts.startChat(address);
-    return result.chatKey ?? (throw const FormatException());
-  }
 }

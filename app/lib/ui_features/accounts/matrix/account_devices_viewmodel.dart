@@ -7,13 +7,13 @@ import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/protocols/matrix/session.dart';
 
-final matrixSettingsProvider = AsyncNotifierProvider.autoDispose
-    .family<MatrixSettingsViewModel, String?, MatrixSession>(
-      MatrixSettingsViewModel.new,
+final matrixAccountDevicesProvider = AsyncNotifierProvider.autoDispose
+    .family<MatrixAccountDevicesViewModel, String?, MatrixSession>(
+      MatrixAccountDevicesViewModel.new,
     );
 
-class MatrixSettingsViewModel extends AsyncNotifier<String?> {
-  MatrixSettingsViewModel(this.session);
+class MatrixAccountDevicesViewModel extends AsyncNotifier<String?> {
+  MatrixAccountDevicesViewModel(this.session);
   final MatrixSession session;
 
   @override
@@ -22,8 +22,6 @@ class MatrixSettingsViewModel extends AsyncNotifier<String?> {
     final device = await session.client.getDevice(mx.DeviceId(deviceId));
     return device.displayName;
   }
-
-  String? get homeserver => session.client.homeserver?.toString();
 
   Future<void> rename(String name) async {
     if (name.isEmpty || name == state.value) return;

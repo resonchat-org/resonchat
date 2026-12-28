@@ -41,6 +41,11 @@ class RoomSetupViewModel {
     ]..sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
   }
 
+  String? aliasServer(String? id) {
+    final session = id == null ? null : hub.session(id);
+    return session is MatrixSession ? session.rooms.aliasServer : null;
+  }
+
   Future<String?> suggestAddress(String id) async =>
       hub.xmppSession(id)?.rooms.suggestAddress();
 
@@ -51,8 +56,10 @@ class RoomSetupViewModel {
     String? channelAddress,
   }) async {
     final session = id == null ? null : hub.session(id);
-    if (session is MatrixSession && channelAddress == null) {
-      final chat = await session.rooms.createGroup(name, invitees);
+    if (session is MatrixSession) {
+      final chat = channelAddress == null
+          ? await session.rooms.createGroup(name, invitees)
+          : await session.rooms.createChannel(name, channelAddress);
       return (chat: chat, error: null, inviteFailure: null);
     }
     if (session is! XmppSession) {

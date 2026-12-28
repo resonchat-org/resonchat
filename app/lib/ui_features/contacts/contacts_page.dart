@@ -184,7 +184,7 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
         unawaited(_addContact(address, accountId: actionId));
 
     final layout = AppLayout.of(context);
-    final desktop = layout == AppLayout.desktop;
+    final desktop = AppLayout.isDesktop;
     void submit(String _) {
       if (contact != null) {
         add(contact);

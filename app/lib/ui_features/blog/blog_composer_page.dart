@@ -528,9 +528,6 @@ class _BlogComposerPageState extends ConsumerState<BlogComposerPage> {
                       child: SizedBox(
                         width: double.infinity,
                         child: FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size.fromHeight(50),
-                          ),
                           onPressed: _busy ? null : () => unawaited(_publish()),
                           icon: _busy
                               ? const SizedBox.square(

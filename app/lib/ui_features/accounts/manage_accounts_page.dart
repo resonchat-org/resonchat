@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/navigation/mobile_tab_route.dart';
 import 'package:resonchat/ui_features/accounts/account_tile.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 
@@ -72,7 +73,7 @@ class ManageAccountsPage extends ConsumerWidget {
     return ExpressiveScaffold(
       title: _isMe ? l10n.tabMe : l10n.accounts,
       automaticallyImplyLeading: !_isMe,
-      body: body,
+      body: _isMe ? MobileTabBody(child: body) : body,
       actions: [
         IconButton(
           tooltip: l10n.addAccount,

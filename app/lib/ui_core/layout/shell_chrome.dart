@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/layout/desktop_shell.dart';
 import 'package:resonchat/ui_core/layout/mobile_shell.dart';
+import 'package:resonchat/ui_core/navigation/mobile_tab_route.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 
 /// Observe the actual root routes, including browser back and route replacement.
@@ -36,25 +37,30 @@ class ShellChrome extends NavigatorObserver {
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    MobileTabRoute.switchTabs(previousRoute, route);
     _routes.add(route);
     _publish();
   }
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    MobileTabRoute.switchTabs(route, previousRoute, back: true);
     _routes.remove(route);
     _publish();
   }
 
   @override
-  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
-      didPop(route, previousRoute);
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _routes.remove(route);
+    _publish();
+  }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
     if (oldRoute == null) return;
     final index = _routes.indexOf(oldRoute);
     if (index < 0) return;
+    MobileTabRoute.switchTabs(oldRoute, newRoute);
     _routes.removeAt(index);
     if (newRoute != null) _routes.insert(index, newRoute);
     _publish();
@@ -78,7 +84,7 @@ class ShellFrame extends StatelessWidget {
     valueListenable: chrome.layout,
     child: child,
     builder: (context, layout, navigator) {
-      if (AppLayout.of(context) == AppLayout.desktop) {
+      if (AppLayout.isDesktop) {
         return DesktopWindows(
           workspaceKey: navigatorKey,
           workspaceModal: layout.modalOpen,

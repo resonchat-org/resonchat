@@ -265,8 +265,10 @@ class _StartupShell extends StatelessWidget {
       themeMode: ThemeMode.system,
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
-      builder: (context, content) =>
-          DesktopTitleBar(child: content ?? const SizedBox.shrink()),
+      builder: AppLayout.isDesktop
+          ? (context, content) =>
+                DesktopTitleBar(child: content ?? const SizedBox.shrink())
+          : null,
       home: child,
     );
   }
@@ -456,13 +458,13 @@ class _AppState extends ConsumerState<App> {
             );
             final glazed = GlassHost(child: wired);
             return AppTextScale(
-              child: DesktopTitleBar(
-                child:
-                    nativeWindowsEnabled &&
-                        AppLayout.of(context) == AppLayout.desktop
-                    ? SettingsWindowHost(child: glazed)
-                    : glazed,
-              ),
+              child: !AppLayout.isDesktop
+                  ? glazed
+                  : DesktopTitleBar(
+                      child: nativeWindowsEnabled
+                          ? SettingsWindowHost(child: glazed)
+                          : glazed,
+                    ),
             );
           },
           initialRoute: initialAppRoute(

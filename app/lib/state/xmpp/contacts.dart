@@ -6,7 +6,6 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
-import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
@@ -80,16 +79,13 @@ class ContactState {
 ///
 /// Read from that account's store rather than the in-memory copy: this is what
 /// the UI draws, and the store is what survives a restart.
-final blockedJidsProvider = FutureProvider.family<Set<String>, String>((
-  ref,
-  accountId,
-) async {
-  ref.watch(blockRevisionProvider);
-  ref.watch(accountHubProvider);
-  final session = accountHub.xmppSession(accountId);
-  if (session == null) return const {};
-  return session.db.blockedJids();
-});
+final blockedJidsProvider = FutureProvider.autoDispose
+    .family<Set<String>, String>((ref, accountId) async {
+      ref.watch(blockRevisionProvider);
+      final session = ref.watch(accountSessionProvider(accountId));
+      if (session is! XmppSession) return const {};
+      return session.db.blockedJids();
+    });
 
 /// Bumped whenever the block list changes.
 final blockRevisionProvider = StateProvider<int>((ref) => 0);

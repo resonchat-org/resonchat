@@ -1,16 +1,13 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'package:flutter/foundation.dart';
-
 import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 
-bool get isDesktopSendShortcutHost =>
-    AppLayout.nativeDesktop(defaultTargetPlatform, web: kIsWeb);
+bool get isDesktopSendShortcutHost => AppLayout.isDesktop;
 
 final stickersAsImagesProvider = _toggle('pref_stickers_as_images');
 final sendWithEnterProvider = _toggle('pref_send_with_enter');

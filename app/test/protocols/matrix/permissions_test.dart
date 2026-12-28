@@ -15,6 +15,8 @@ void main() {
       'org.example': true,
     };
     expect(requiredPower(current, 'm.room.message'), 5);
+    expect(requiredPower(current, 'm.reaction'), 5);
+    expect(requiredPower(current, 'm.room.pinned_events'), 40);
     expect(requiredPower(current, 'm.room.topic'), 40);
     expect(updatePower(current, 'm.room.topic', 20, 50), {
       ...current,

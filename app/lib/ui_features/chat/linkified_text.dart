@@ -427,7 +427,7 @@ InlineSpan linkAwareSpan(
   );
 }
 
-/// Open a web / mailto / tel / geo URL, or handle an `xmpp:` URI in-app.
+/// Handle Matrix and XMPP links in-app and launch other supported URLs externally.
 Future<void> activateMessageLink(BuildContext context, String raw) async {
   if (parseMatrixLink(raw) case final link?) {
     return openMatrixLink(context, link);

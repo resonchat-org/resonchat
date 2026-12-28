@@ -27,7 +27,7 @@ PopupRoute<T> adaptiveFormRoute<T>({
     from: context,
     to: Navigator.of(context).context,
   );
-  if (AppLayout.of(context) == AppLayout.desktop) {
+  if (AppLayout.isDesktop) {
     return DialogRoute<T>(
       context: context,
       themes: themes,

@@ -96,7 +96,7 @@ class Outbox {
     body: body,
     send: (text) async {
       if (!online) return;
-      final entry = await _entry(
+      final (entry, _) = await _entry(
         conversationId,
         text,
         (localeFromPref(await appPrefs.getString(prefLocaleKey)) ??
@@ -124,8 +124,9 @@ class Outbox {
     ScheduleRepeat repeat = ScheduleRepeat.once,
     ChatTrackConfirm? confirm,
   }) async {
-    final entry = await _entry(id, text, l.localeName);
+    final (entry, plaintextOnly) = await _entry(id, text, l.localeName);
     if (session is XmppSession &&
+        !plaintextOnly &&
         entry['track'] == Track.none.stored &&
         !await db.plaintextAcknowledged(id)) {
       if (confirm == null ||
@@ -163,7 +164,7 @@ class Outbox {
     String? mime,
     OutgoingSticker? sticker,
   }) async {
-    final entry = await _entry(
+    final (entry, _) = await _entry(
       id,
       text,
       l.localeName,
@@ -198,7 +199,7 @@ class Outbox {
         : (s as MatrixSession).client.generateUniqueTransactionId();
   }
 
-  Future<Map<String, dynamic>> _entry(
+  Future<(Map<String, dynamic>, bool)> _entry(
     String id,
     String text,
     String language, {
@@ -211,23 +212,27 @@ class Outbox {
     final s = session;
     final chat = await db.getChat(id);
     final group = chat?.isGroup == true;
+    final plaintextOnly = group && chat?.mucPrivateNonAnonymous != true;
     final track = s is XmppSession
-        ? (group && chat?.mucPrivateNonAnonymous != true || pm != null
+        ? (plaintextOnly || pm != null
               ? Track.none
               : await db.trackOverride(id) ?? await appPrefs.globalTrack())
         : null;
-    return <String, dynamic>{
-      'id': _newId(),
-      'text': text,
-      'lang': language,
-      'thread': thread,
-      'parent': parent,
-      if (reply != null) 'reply': [reply.id, reply.author, reply.body],
-      if (track != null) 'track': track.stored,
-      'group': group,
-      'pm': ?pm,
-      if (s is MatrixSession) 'encrypted': s.room(id)?.encrypted != false,
-    };
+    return (
+      <String, dynamic>{
+        'id': _newId(),
+        'text': text,
+        'lang': language,
+        'thread': thread,
+        'parent': parent,
+        if (reply != null) 'reply': [reply.id, reply.author, reply.body],
+        if (track != null) 'track': track.stored,
+        'group': group,
+        'pm': ?pm,
+        if (s is MatrixSession) 'encrypted': s.room(id)?.encrypted != false,
+      },
+      plaintextOnly,
+    );
   }
 
   /// Deletes the queued item identified by [token] and its stored attachment.
@@ -253,9 +258,14 @@ class Outbox {
       _lock.synchronized(() async {
         if (!online) return;
         try {
-          for (final record in await db.metaEntriesWithPrefix('outbox:')) {
+          final records = only == null
+              ? await db.metaEntriesWithPrefix('outbox:')
+              : [
+                  if (await db.metaValue(key(only)) case final value?)
+                    MetaData(key: key(only), value: value),
+                ];
+          for (final record in records) {
             final id = record.key.substring('outbox:'.length);
-            if (only != null && only != id) continue;
             try {
               for (final item in decode(record.value)) {
                 if (!online) return;
@@ -302,19 +312,20 @@ class Outbox {
           s.xmpp.blockedJids.contains(id)) {
         return false;
       }
-      if (chat.isGroup &&
-          (!chat.mucPrivateNonAnonymous && track != Track.none ||
-              chat.mucNick.isEmpty)) {
+      final plaintextOnly = chat.isGroup && !chat.mucPrivateNonAnonymous;
+      if ((plaintextOnly && track != Track.none) ||
+          (chat.isGroup && chat.mucNick.isEmpty)) {
         return false;
       }
       if (item['at'] != null &&
           track == Track.none &&
-          (!chat.isGroup || chat.mucPrivateNonAnonymous) &&
+          !plaintextOnly &&
           (await db.trackOverride(id) ?? await appPrefs.globalTrack()) !=
               Track.none) {
         return false;
       }
       if (track == Track.none &&
+          !plaintextOnly &&
           confirm == null &&
           !await db.plaintextAcknowledged(id)) {
         return false;

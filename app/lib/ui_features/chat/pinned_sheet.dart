@@ -51,7 +51,7 @@ class PinnedSheet extends ConsumerWidget {
     final l = context.l10n;
     return Dismissible(
       key: ValueKey('pinned-$id'),
-      direction: AppLayout.of(context) == AppLayout.desktop
+      direction: AppLayout.isDesktop
           ? DismissDirection.none
           : DismissDirection.endToStart,
       background: Container(

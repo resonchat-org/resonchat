@@ -20,21 +20,13 @@ import 'package:resonchat/ui_features/room/room_setup_viewmodel.dart';
 Future<ChatRef?> showCreatePrivateGroupSheet(
   BuildContext context, {
   String? accountId,
-  bool fixedAccount = false,
 }) => showAdaptiveForm<ChatRef>(
   context: context,
-  builder: (_) => _CreatePrivateGroupSheet(
-    initialAccountId: accountId,
-    fixedAccount: fixedAccount,
-  ),
+  builder: (_) => _CreatePrivateGroupSheet(initialAccountId: accountId),
 );
 
 class _CreatePrivateGroupSheet extends ConsumerStatefulWidget {
-  const _CreatePrivateGroupSheet({
-    this.initialAccountId,
-    required this.fixedAccount,
-  });
-  final bool fixedAccount;
+  const _CreatePrivateGroupSheet({this.initialAccountId});
 
   final String? initialAccountId;
 
@@ -56,9 +48,7 @@ class _CreatePrivateGroupSheetState
   @override
   void initState() {
     super.initState();
-    _accountId = widget.fixedAccount
-        ? widget.initialAccountId
-        : defaultActionAccountId(preferred: widget.initialAccountId);
+    _accountId = defaultActionAccountId(preferred: widget.initialAccountId);
   }
 
   @override
@@ -108,18 +98,17 @@ class _CreatePrivateGroupSheetState
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!widget.fixedAccount)
-            AccountActionPicker(
-              selectedId: _accountId,
-              enabled: !_busy,
-              onChanged: (id) {
-                setState(() {
-                  _accountId = id;
-                  _selected = const [];
-                  _error = null;
-                });
-              },
-            ),
+          AccountActionPicker(
+            selectedId: _accountId,
+            enabled: !_busy,
+            onChanged: (id) {
+              setState(() {
+                _accountId = id;
+                _selected = const [];
+                _error = null;
+              });
+            },
+          ),
           TextField(
             controller: _name,
             enabled: !_busy,

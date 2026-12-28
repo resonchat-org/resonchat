@@ -155,7 +155,7 @@ class _Disguise2048PageState extends State<Disguise2048Page> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final desktop = AppLayout.of(context) == AppLayout.desktop;
+    final desktop = AppLayout.isDesktop;
     final page = PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {

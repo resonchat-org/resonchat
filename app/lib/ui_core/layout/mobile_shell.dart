@@ -4,10 +4,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/layout/rail_frame.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
+import 'package:resonchat/ui_core/navigation/mobile_tab_route.dart';
+import 'package:resonchat/ui_core/navigation/mobile_tabs.dart';
 import 'package:resonchat/ui_features/home/compact_home.dart';
 import 'package:resonchat/ui_features/home/workspace_placeholder.dart';
 
@@ -29,11 +30,9 @@ class MobileShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final expanded = AppLayout.of(context).split;
-    final blogs = ref.watch(hasXmppProvider);
-    final pages = ['/chats', '/contacts', if (blogs) '/blogs', '/me'];
-    final tab = pages.indexOf(
-      expanded && page == '/chat' ? '/chats' : page ?? '',
-    );
+    final tabs = ref.watch(mobileTabsProvider);
+    final path = expanded && page == '/chat' ? MobileTab.chats.path : page;
+    final tab = tabs.indexWhere((item) => item.path == path);
     if (tab < 0) return child;
 
     void select(int index) {
@@ -43,7 +42,7 @@ class MobileShell extends ConsumerWidget {
         nav.maybePop();
         return;
       }
-      final name = pages[index];
+      final name = tabs[index].path;
       if (tab == 0) {
         nav.pushNamed(name);
       } else {
@@ -129,8 +128,10 @@ class _MobileColumnsState extends State<MobileColumns> {
                   'detail',
                   showDetail,
                   wide ? width - listWidth : width,
-                  DetailPane(
-                    child: widget.detail ?? const WorkspacePlaceholder.chat(),
+                  MobileTabBody.detail(
+                    child: DetailPane(
+                      child: widget.detail ?? const WorkspacePlaceholder.chat(),
+                    ),
                   ),
                 ),
             ],

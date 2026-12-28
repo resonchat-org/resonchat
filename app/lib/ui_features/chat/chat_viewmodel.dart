@@ -83,7 +83,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
   late final _local = localChat(chatKey);
   String get conversationId => _local.id;
   AppDatabase get _db => _local.db;
-  Outbox get outbox => accountHub.outbox(ChatRef.tryParse(chatKey)!.accountId);
+  Outbox get outbox => _owner.outbox;
   bool get _offline => !outbox.online;
   Future<bool> _shouldQueue() => _offline
       ? Future.value(true)

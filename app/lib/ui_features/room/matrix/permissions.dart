@@ -10,6 +10,35 @@ import 'package:resonchat/persistence/local_cache.dart';
 import 'package:resonchat/protocols/matrix/permissions.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
 
+Future<int?> editMatrixPowerLevel(
+  BuildContext context,
+  String title, {
+  required int current,
+  required int limit,
+  bool member = false,
+}) async {
+  final l = context.l10n;
+  final range = '0 – $limit';
+  final text = await showTextInputDialog(
+    context,
+    title,
+    description: l.matrixLevelHint,
+    initialValue: '$current',
+    keyboardType: TextInputType.number,
+    hint: range,
+    submit: member ? l.continueAction : l.save,
+    validator: (value) {
+      final n = int.tryParse(value?.trim() ?? '', radix: 10);
+      return n == null || n < 0 || n > limit
+          ? '${l.matrixPowerLevel} · $range'
+          : null;
+    },
+  );
+  if (text == null) return null;
+  final value = int.parse(text, radix: 10);
+  return value == current ? null : value;
+}
+
 class RoomPermissions extends StatelessWidget {
   const RoomPermissions(this.room, this.run, {super.key, required this.busy});
   final mx.Room room;
@@ -30,7 +59,15 @@ class RoomPermissions extends StatelessWidget {
       mx.EventTypes.RoomName: l.editRoomName,
       mx.EventTypes.RoomTopic: l.editSubject,
       mx.EventTypes.RoomAvatar: l.changeAvatar,
-      mx.EventTypes.RoomJoinRules: l.roomSettingsAccess,
+      mx.EventTypes.RoomCanonicalAlias: l.matrixRoomAlias,
+      mx.EventTypes.GuestAccess: l.matrixGuests,
+      if (!room.isSpace) ...{
+        mx.EventTypes.Reaction: l.react,
+        mx.EventTypes.RoomPinnedEvents: l.pinnedMessages,
+        mx.EventTypes.HistoryVisibility: l.matrixHistoryVisibility,
+        if (!room.encrypted) mx.EventTypes.Encryption: l.matrixEnableEncryption,
+      },
+      mx.EventTypes.RoomJoinRules: l.matrixJoining,
       if (room.isSpace) mx.EventTypes.SpaceChild: l.manageChildren,
       mx.EventTypes.RoomPowerLevels: l.roomSettingsPermissions,
     };
@@ -51,22 +88,24 @@ class RoomPermissions extends StatelessWidget {
                 trailing: Text('$current'),
                 onTap: busy || !room.canChangePowerLevel || current > own
                     ? null
-                    : () => run(() async {
-                        final text = await showTextInputDialog(
+                    : () async {
+                        final next = await editMatrixPowerLevel(
                           context,
                           entry.value,
-                          description: l.matrixLevelHint,
-                          hint: '0 – $own',
-                          submit: l.save,
+                          current: current,
+                          limit: own,
                         );
-                        if (text == null || text == '$current') return;
-                        await setRequiredPower(
-                          room,
-                          entry.key,
-                          current,
-                          int.parse(text),
-                        );
-                      }),
+                        if (next != null && context.mounted) {
+                          await run(
+                            () => setRequiredPower(
+                              room,
+                              entry.key,
+                              current,
+                              next,
+                            ),
+                          );
+                        }
+                      },
               );
             },
           ),

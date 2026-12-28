@@ -241,6 +241,36 @@ void main() {
     expect(reviews, 1);
   });
 
+  test('only plaintext-only rooms bypass the downgrade prompt', () async {
+    final session = _Session()..db = db;
+    var prompts = 0;
+    XmppMessaging room(bool encryptable) => XmppMessaging(
+      session,
+      id,
+      XmppSendOptions(
+        isGroup: true,
+        mucEncryptable: encryptable,
+        confirm: ChatTrackConfirm(
+          confirmPlaintext: ({required contact, required alternative}) async {
+            prompts++;
+            return false;
+          },
+          askTrackSubstitute: ({
+            required blocked,
+            required alternative,
+          }) async => null,
+        ),
+      ),
+    );
+    for (final track in Track.values) {
+      expect(await room(false).resolveTrackForSend(track), Track.none);
+    }
+    expect(prompts, 0);
+    expect(await db.plaintextAcknowledged(id), isFalse);
+    expect(await room(true).resolveTrackForSend(Track.none), isNull);
+    expect(prompts, 1);
+  });
+
   test('edits retain the room, private recipient and original track', () async {
     final session = _Session()..db = db;
     await db.upsertChat(id, isGroup: true, mucNick: 'me');

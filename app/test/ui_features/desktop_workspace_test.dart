@@ -42,6 +42,7 @@ import 'package:resonchat/ui_core/windows/context_menu.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_filter_overlay.dart';
 import 'package:resonchat/ui_features/accounts/account_tile.dart';
+import 'package:resonchat/ui_features/accounts/desktop_account_menu.dart';
 import 'package:resonchat/ui_features/accounts/xmpp/account_profile_page.dart';
 import 'package:resonchat/ui_features/chat/chat_input_bar.dart';
 import 'package:resonchat/ui_features/chat/chat_page.dart';
@@ -191,6 +192,47 @@ void main() {
   }
 
   testWidgets(
+    'XMPP account actions open the shared block list with stored entries',
+    (tester) async {
+      await mount(tester, largeTextDark(const HomeShell()), openAccount: true);
+      await accountHub.database(account.id).addBlocked('blocked@example.org');
+      final context = tester.element(find.byType(HomeShell));
+      final l = context.l10n;
+      openAccountProfile(AppNavigator.of(context), account);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.actions));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.blockedContacts));
+      await tester.pumpAndSettle();
+      expect(find.text('blocked@example.org'), findsOneWidget);
+      expect(find.byTooltip(l.addBlockedContact), findsOneWidget);
+      expect(find.byType(AccountProfilePage), findsOneWidget);
+    },
+    variant: desktop,
+  );
+
+  testWidgets('offline text stays queued without a separate chat banner', (
+    tester,
+  ) async {
+    await mount(tester, largeTextDark(const HomeShell()), openAccount: true);
+    final box = accountHub.outbox(account.id);
+    final context = tester.element(find.byType(HomeShell));
+    const text = 'pending offline text';
+    await box.enqueue('peer@example.org', text, context.l10n);
+    openChat(context, chatKey);
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatPage), findsOneWidget);
+    expect(find.byIcon(Icons.outbox_outlined), findsNothing);
+    expect(find.textContaining(text), findsNothing);
+    expect(
+      await accountHub
+          .database(account.id)
+          .metaValue('outbox:peer@example.org'),
+      contains(text),
+    );
+  }, variant: desktop);
+
+  testWidgets(
     'a stale desktop selection never mounts a chat or reads its draft',
     (tester) async {
       final container = await mount(tester, largeTextDark(const HomeShell()));
@@ -227,7 +269,7 @@ void main() {
         'unsent',
       );
       await tester.pumpAndSettle();
-      openAccountProfile(AppNavigator.of(context), accountHub, account);
+      openAccountProfile(AppNavigator.of(context), account);
       await tester.pumpAndSettle();
       await tester.tap(find.text(l.actions));
       await tester.pumpAndSettle();
@@ -524,7 +566,7 @@ void main() {
     },
   );
 
-  testWidgets('switching to desktop dismisses the mobile account drawer', (
+  testWidgets('narrow desktop retains the desktop account menu', (
     tester,
   ) async {
     await mount(
@@ -542,6 +584,7 @@ void main() {
     }
 
     await resize(390);
+    final state = tester.state(find.byType(DesktopAccountMenu));
     final menu = find.byIcon(Icons.menu);
     final all = find.text(tester.element(menu).l10n.filterAllAccounts);
     await tester.tap(menu);
@@ -549,7 +592,7 @@ void main() {
     expect(all, findsOneWidget);
     await resize(1100);
     await resize(390);
-    expect(all, findsNothing);
+    expect(tester.state(find.byType(DesktopAccountMenu)), same(state));
   }, variant: desktop);
 
   testWidgets('desktop filter selects a single account and can reset to all', (

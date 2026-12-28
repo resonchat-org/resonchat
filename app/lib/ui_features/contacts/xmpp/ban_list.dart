@@ -1,48 +1,13 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Shared row + add-JID dialog for account blocklist and MUC outcasts.
+// Add-JID dialog for account blocklist and MUC outcasts.
 
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-
-/// One ban/block row: JID, optional detail (e.g. ban reason), unlock action.
-class BanListTile extends StatelessWidget {
-  const BanListTile({
-    super.key,
-    required this.jid,
-    required this.removeTooltip,
-    required this.onRemove,
-    this.detail,
-    this.enabled = true,
-  });
-
-  final String jid;
-  final String? detail;
-  final String removeTooltip;
-  final VoidCallback? onRemove;
-  final bool enabled;
-
-  @override
-  Widget build(BuildContext context) {
-    final tg = context.appColors;
-    final d = detail?.trim();
-    return ListTile(
-      leading: Icon(Icons.block, color: tg.danger),
-      title: Text(jid),
-      subtitle: d != null && d.isNotEmpty ? Text(d) : null,
-      trailing: IconButton(
-        tooltip: removeTooltip,
-        onPressed: enabled ? onRemove : null,
-        icon: const Icon(Icons.lock_open),
-      ),
-    );
-  }
-}
 
 /// Add a bare JID; set [askReason] for MUC bans.
 Future<({String jid, String reason})?> showAddBanJidDialog(

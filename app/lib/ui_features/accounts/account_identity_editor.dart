@@ -10,6 +10,50 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_qr_code.dart';
+import 'package:resonchat/ui_features/expressive.dart';
+
+class AccountIdentityCard extends StatelessWidget {
+  const AccountIdentityCard({
+    super.key,
+    required this.account,
+    required this.avatar,
+    required this.shareUri,
+    required this.enabled,
+    this.serverName,
+  });
+  final Account account;
+  final Widget avatar;
+  final String shareUri;
+  final bool enabled;
+  final String? serverName;
+
+  @override
+  Widget build(BuildContext context) => ExpressiveEntrance(
+    child: ExpressiveCard(
+      margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+      child: Column(
+        children: [
+          avatar,
+          const SizedBox(height: 10),
+          Text(
+            account.label,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.headlineSmall
+                ?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          AccountIdentityEditor(
+            account: account,
+            shareUri: shareUri,
+            enabled: enabled,
+            serverName: serverName,
+          ),
+        ],
+      ),
+    ),
+  );
+}
 
 class AccountIdentityEditor extends StatefulWidget {
   const AccountIdentityEditor({
