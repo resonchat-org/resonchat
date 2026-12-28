@@ -371,7 +371,7 @@ class XmppMessageStore {
             ));
 
     final encMode = msg.encryptionError != null
-        ? EncModeToken.error.wire
+        ? EncModeToken.failed(msg.track).wire
         : await _encWireForInbound(msg, fromMe: fromMe);
     final message = MessagesCompanion(
       chatJid: Value(chatJid),

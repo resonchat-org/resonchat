@@ -4,6 +4,7 @@
 import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart' as mx;
 
+import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 
 class MatrixRoomProfileViewModel {
@@ -26,7 +27,7 @@ class MatrixRoomProfileViewModel {
   }
 
   bool get canChangeAvatar =>
-      !_room.isDirectChat &&
+      matrixRoomAudience(_room).showMembers &&
       _room.canChangeStateEvent(mx.EventTypes.RoomAvatar);
   bool get canEnableEncryption =>
       !_room.encrypted && _room.canChangeStateEvent(mx.EventTypes.Encryption);
@@ -37,7 +38,6 @@ class MatrixRoomProfileViewModel {
   }
 
   Future<void> enableEncryption() => _room.enableEncryption();
-  Future<void> invite(String id) => _room.invite(mx.UserId(id));
   Future<void> rename(String name) async {
     await _room.setName(name);
   }

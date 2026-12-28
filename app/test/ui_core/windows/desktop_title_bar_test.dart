@@ -15,12 +15,16 @@ void main() {
     tester,
   ) async {
     final calls = <String>[];
+    final edges = <int>[];
     var maximized = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('org.resonchat.resonchat/window'),
           (call) async {
             calls.add(call.method);
+            if (call.method == 'beginResizeDrag') {
+              edges.add(call.arguments as int);
+            }
             if (call.method == 'toggleMaximize') {
               maximized = !maximized;
               return maximized;
@@ -55,6 +59,16 @@ void main() {
     expect(find.text('ResonChat'), findsOneWidget);
     expect(tester.getSize(find.byType(Scaffold)).height, 600 - 38);
 
+    for (final point in const [
+      Offset(1, 300),
+      Offset(799, 300),
+      Offset(400, 1),
+      Offset(400, 599),
+      Offset(799, 599),
+    ]) {
+      await tester.tapAt(point);
+    }
+    expect(edges, [3, 4, 1, 6, 7]);
     await tester.tap(find.byIcon(Icons.remove));
     await tester.tap(find.byIcon(Icons.crop_square_rounded));
     await tester.pumpAndSettle();

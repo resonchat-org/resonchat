@@ -179,10 +179,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(LoginPage), findsOneWidget);
       expect(find.byType(ExpressiveCard), findsNothing);
-      expect(
-        tester.widget<Dialog>(find.byType(Dialog)).constraints,
-        BoxConstraints.tight(DesktopTask.addAccount.size),
-      );
+      expect(tester.getSize(find.byType(Dialog)), DesktopTask.addAccount.size);
       expect(
         tester.getSize(find.byType(LoginPage)).width,
         DesktopTask.addAccount.size.width,
@@ -220,10 +217,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(RegisterPage), findsOneWidget);
       expect(find.byType(ExpressiveCard), findsNothing);
-      expect(
-        tester.widget<Dialog>(find.byType(Dialog)).constraints,
-        BoxConstraints.tight(DesktopTask.addAccount.size),
-      );
+      expect(tester.getSize(find.byType(Dialog)), DesktopTask.addAccount.size);
       expect(
         tester.getSize(find.byType(RegisterPage)).width,
         DesktopTask.addAccount.size.width,

@@ -163,8 +163,9 @@ class PqIncomingManager extends XmppManagerBase {
       state.stanza = state.stanza.copyWith(children: outerChildren);
       if (!isContentMessage) return state;
       final reason = 'post-quantum message could not be opened: $e';
-      state.encryptionError = reason;
-      _onFailure(PqDecryptFailure(stanza.id, reason));
+      final failure = PqDecryptFailure(stanza.id, reason);
+      state.encryptionError = failure;
+      _onFailure(failure);
       return state;
     }
 

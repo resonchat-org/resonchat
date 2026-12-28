@@ -4,14 +4,20 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 
 typedef Invitee = ({String jid, String label});
-typedef RoomCreation = ({ChatRef? chat, String? error});
+typedef RoomCreation = ({
+  ChatRef? chat,
+  Object? error,
+  InviteFailure? inviteFailure,
+});
 
 final roomSetupProvider = Provider(
   (ref) => RoomSetupViewModel(ref.watch(accountHubProvider)),
@@ -47,15 +53,18 @@ class RoomSetupViewModel {
     final session = id == null ? null : hub.session(id);
     if (session is MatrixSession && channelAddress == null) {
       final chat = await session.rooms.createGroup(name, invitees);
-      return (chat: chat, error: null);
+      return (chat: chat, error: null, inviteFailure: null);
     }
-    if (session is! XmppSession) return (chat: null, error: 'no_account');
+    if (session is! XmppSession) {
+      return (chat: null, error: 'no_account', inviteFailure: null);
+    }
     final result = channelAddress == null
         ? await session.rooms.createGroup(name, invitees)
         : await session.rooms.createChannel(name, channelAddress);
     return (
       chat: result.ok ? session.rooms.refFor(result.roomJid!) : null,
       error: result.error,
+      inviteFailure: result.inviteFailure,
     );
   }
 
@@ -66,29 +75,34 @@ class RoomSetupViewModel {
     String? title,
   }) async {
     final session = hub.session(accountId);
-    if (session is MatrixSession) {
-      final result = await session.contacts.startChat(address);
-      return (key: result.chatKey, error: null);
+    try {
+      if (session is MatrixSession) {
+        final result = await session.contacts.startChat(address);
+        return (key: result.chatKey, error: null);
+      }
+      if (session is! XmppSession) return (key: null, error: null);
+      final failure = await session.rooms.join(
+        address,
+        nick: nick,
+        title: title,
+      );
+      return (
+        key: failure == null ? session.rooms.refFor(address).key : null,
+        error: failure,
+      );
+    } catch (error) {
+      return (key: null, error: error);
     }
-    if (session is! XmppSession) return (key: null, error: null);
-    final failure = await session.rooms.join(address, nick: nick, title: title);
-    return (
-      key: failure == null ? session.rooms.refFor(address).key : null,
-      error: failure,
-    );
   }
 }
 
-String describeCreateError(AppLocalizations l10n, String? code) {
+String describeCreateError(AppLocalizations l10n, Object? code) {
   return switch (code) {
     'no_account' => l10n.noAccountReady,
     'no_muc_service' => l10n.noMucService,
     'invalid_jid' => l10n.invalidRoomAddress,
     'no_nick' => l10n.nicknameRequired,
     'room_configuration_failed' => l10n.roomSettingsSaveFailed,
-    _ =>
-      code == null || code.isEmpty
-          ? l10n.createRoomFailed
-          : l10n.createRoomFailedWithError(code),
+    _ => describeRoomError(l10n, code, l10n.createRoomFailed),
   };
 }

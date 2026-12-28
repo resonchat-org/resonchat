@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/persistence/local_cache.dart';
 import 'package:resonchat/protocols/matrix/permissions.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
@@ -37,6 +38,7 @@ class RoomPermissions extends StatelessWidget {
     if (content == null) return const SizedBox.shrink();
     final own = room.ownPowerLevel.level;
     return ExpansionTile(
+      key: PageStorageKey(('permissions', room.id)),
       title: Text(l.roomSettingsPermissions),
       children: [
         ListTile(subtitle: Text(l.matrixLevelHint)),
@@ -114,10 +116,14 @@ class _DirectoryVisibilityState extends State<DirectoryVisibility> {
                   );
                   cache.invalidate(room.id);
                   visibility = cache.read(room.id, () async => next);
-                } catch (_) {
+                } catch (error) {
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(l.matrixActionFailed)),
+                      SnackBar(
+                        content: Text(
+                          describeRoomError(l, error, l.matrixActionFailed),
+                        ),
+                      ),
                     );
                   }
                 } finally {

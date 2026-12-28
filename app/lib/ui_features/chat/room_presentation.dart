@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_features/room/invite_member_sheet.dart';
 
 typedef MemberIdentity = ({
   String address,
@@ -22,7 +23,8 @@ abstract interface class RoomPresentation {
   String get id;
   String? get subject;
   Iterable<String> get memberNames;
-  Widget memberList(MemberSelection onSelected);
+  RoomInvite? get invite;
+  Widget? memberList(MemberSelection onSelected);
 
   /// Keep the address for actions even if multiple members have the same name.
   MemberIdentity? memberIdentity(String sender);

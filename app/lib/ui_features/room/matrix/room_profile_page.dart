@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as mx;
 
+import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
@@ -43,6 +44,8 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
   @override
   Widget build(BuildContext context) {
     final room = model.room;
+    final audience = room == null ? null : matrixRoomAudience(room);
+    final peer = audience?.peer;
     final title = room == null
         ? widget.roomId
         : session.rooms.displayName(room);
@@ -59,7 +62,7 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
                   ? MatrixAvatar.space(session, room.avatar, radius: 48)
                   : ChatAvatar(
                       session.rooms.refFor(room.id),
-                      isGroup: !room.isDirectChat,
+                      isGroup: peer == null,
                       title: title,
                       radius: 48,
                     ),
@@ -75,7 +78,7 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
           if (room != null && !room.isSpace)
             CallButton.profile(
               session.rooms.refFor(room.id),
-              group: !room.isDirectChat,
+              group: peer == null,
             ),
         ]),
         if (room != null && !room.isSpace)
@@ -84,7 +87,7 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
             Icons.chat_bubble_outline,
             _messages(room).toList(),
           ),
-        if (desktop && room != null && room.directChatMatrixID == null)
+        if (desktop && room != null && audience!.showMembers)
           PageSection.pane(
             l10n.members,
             Icons.people_outline,
@@ -94,7 +97,7 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
           PageSection.list(
             l10n.actions,
             Icons.more_horiz,
-            _actions(room, desktop).toList(),
+            _actions(room, desktop, audience!).toList(),
           ),
       ],
     );
@@ -132,8 +135,12 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
     }
   }
 
-  Iterable<Widget> _actions(mx.Room room, bool desktop) sync* {
-    if (room.directChatMatrixID case final id?) {
+  Iterable<Widget> _actions(
+    mx.Room room,
+    bool desktop,
+    MatrixRoomAudience audience,
+  ) sync* {
+    if (audience.peer case final id?) {
       if (id != session.account.userId) {
         yield action(
           session.blocks.contains(id)
@@ -148,28 +155,10 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
           if (mounted) await showMatrixVerification(context, session, request);
         });
       }
-    } else {
-      if (room.canInvite) {
-        yield action(
-          l10n.inviteMember,
-          () => showInviteMemberSheet(
-            context,
-            accountId: session.account.id,
-            matrix: true,
-            excluded: {
-              session.account.userId,
-              for (final user in room.getParticipants([
-                mx.Membership.join,
-                mx.Membership.invite,
-              ]))
-                user.id,
-            },
-            invite: (id) async {
-              await model.invite(id);
-              return true;
-            },
-          ),
-        );
+    } else if (audience.showMembers) {
+      final invite = matrixRoomInvite(session, room);
+      if (invite != null) {
+        yield action(l10n.inviteMember, () => invite(context));
       }
       if (model.canRename) {
         yield prompt(l10n.editRoomName, model.rename, hint: room.name);

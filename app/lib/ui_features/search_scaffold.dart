@@ -8,6 +8,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/accounts/account_color.dart';
 
 class SearchScaffold extends StatelessWidget {
   const SearchScaffold({
@@ -87,9 +88,11 @@ class SearchScaffold extends StatelessWidget {
 
 Widget searchFilterChip(
   String label, {
+  Widget? avatar,
   VoidCallback? onPressed,
   VoidCallback? onDeleted,
 }) => InputChip(
+  avatar: avatar,
   label: ConstrainedBox(
     constraints: const BoxConstraints(maxWidth: 180),
     child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -110,16 +113,18 @@ Widget? searchAccountFilter(
     return searchFilterChip(
       accounts.where((a) => a.id == accountId).firstOrNull?.label ??
           context.l10n.account,
+      avatar: AccountDot(accountId),
       onDeleted: () => onChanged(null),
     );
   }
   final enabled = accounts.where((a) => a.enabled);
   if (enabled.length < 2) return null;
-  final labels = {for (final a in enabled) a.id: a.label};
+  final labels = {for (final a in enabled) a.id: accountLabel(a)};
   return OptionButton<String>(
     title: context.l10n.account,
     options: labels.keys,
     label: (id) => labels[id]!,
+    leading: (id) => AccountDot(id),
     onSelected: onChanged,
     child: Chip(label: Text(context.l10n.account)),
   );

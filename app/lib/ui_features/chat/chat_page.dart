@@ -26,6 +26,7 @@ import 'package:resonchat/domain/messaging/sticker_pack.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/platform/shared_files.dart';
@@ -47,6 +48,7 @@ import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_core/windows/context_menu.dart';
+import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/chat/appearance.dart';
@@ -2745,6 +2747,19 @@ class _ChatPageState extends ConsumerState<ChatPage>
               fallback: _vm.isMatrix ? ui.room?.subtitle(l10n) : null,
             ),
           );
+    Widget headerAvatar(double radius) => AccountRing(
+      accountId: _chatRef.accountId,
+      child: ChatAvatar(
+        _chatRef,
+        isGroup: ui.isGroup,
+        title: title,
+        radius: radius,
+        hero: !desktop,
+        showPresence: !ui.isGroup,
+        presence: presence?.show,
+      ),
+    );
+
     Widget mobileHeader() {
       final glassFill = chatBarGlassFill(scheme);
       final headerHeight = (toolbarHeight - 12).clamp(46.0, 64.0);
@@ -2838,15 +2853,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                 padding: const EdgeInsetsDirectional.fromSTEB(8, 0, 12, 0),
                 child: Row(
                   children: [
-                    ChatAvatar(
-                      _chatRef,
-                      isGroup: ui.isGroup,
-                      title: title,
-                      radius: 20,
-                      hero: true,
-                      showPresence: !ui.isGroup,
-                      presence: presence?.show,
-                    ),
+                    headerAvatar(20),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Column(
@@ -2958,15 +2965,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                 onTap: () => unawaited(_openChatProfile()),
                 child: Row(
                   children: [
-                    ChatAvatar(
-                      _chatRef,
-                      isGroup: ui.isGroup,
-                      title: title,
-                      radius: desktop ? 16 : AppDimens.avatarChat / 2,
-                      hero: !desktop,
-                      showPresence: !ui.isGroup,
-                      presence: presence?.show,
-                    ),
+                    headerAvatar(desktop ? 16 : AppDimens.avatarChat / 2),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
@@ -3350,12 +3349,24 @@ class _ChatPageState extends ConsumerState<ChatPage>
               : ui.needsRoomJoin
               ? Padding(
                   padding: const EdgeInsets.all(12),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: ui.joiningRoom ? null : _joinRoom,
-                      child: Text(ui.joiningRoom ? l10n.joining : l10n.join),
-                    ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (!ui.joiningRoom)
+                        if (_vm.xmpp?.rejoinFailure case final failure?)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              describeRoomJoinError(l10n, failure),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                      FilledButton(
+                        onPressed: ui.joiningRoom ? null : _joinRoom,
+                        child: Text(ui.joiningRoom ? l10n.joining : l10n.join),
+                      ),
+                    ],
                   ),
                 )
               : _editingId != null
@@ -3538,6 +3549,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       child: DesktopChatColumns(
         chat: _chatRef,
         conversation: conversation,
+        invite: ui.isGroup ? ui.room?.invite : null,
         members: ui.isGroup ? ui.room?.memberList(_openMemberActions) : null,
       ),
     );

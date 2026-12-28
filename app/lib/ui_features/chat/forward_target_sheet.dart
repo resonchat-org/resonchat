@@ -75,12 +75,19 @@ class ForwardTargetSheet extends ConsumerWidget {
                               radius: 20,
                             ),
                             title: Text(title),
-                            subtitle: Text(
-                              entry.account.userId,
-                              style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(
-                                    color: accountAccent(entry.account.userId),
+                            subtitle: Row(
+                              children: [
+                                AccountDot(entry.account.id),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    entry.account.userId,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall,
                                   ),
+                                ),
+                              ],
                             ),
                             onTap: () =>
                                 Navigator.of(context).pop(entry.ref.key),

@@ -10,6 +10,7 @@ import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_features/room/invite_member_sheet.dart';
 
 /// Chat shortcuts apply only while focus is in the conversation.
 class DesktopChatFrame extends StatelessWidget {
@@ -81,10 +82,12 @@ class DesktopChatColumns extends ConsumerWidget {
     required this.chat,
     required this.conversation,
     this.members,
+    this.invite,
   });
   final ChatRef chat;
   final Widget Function(Widget? toggle) conversation;
   final Widget? members;
+  final RoomInvite? invite;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -143,16 +146,28 @@ class DesktopChatColumns extends ConsumerWidget {
                     children: [
                       SizedBox(
                         height: desktopChatToolbarHeight(context),
-                        child: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: Text(
-                              l.members,
-                              style: Theme.of(context).textTheme.titleSmall,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.only(
+                            start: 16,
+                            end: 8,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  l.members,
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              if (invite case final open?)
+                                IconButton(
+                                  tooltip: l.inviteMember,
+                                  icon: const Icon(Icons.person_add_outlined),
+                                  onPressed: () => open(context),
+                                ),
+                            ],
                           ),
                         ),
                       ),

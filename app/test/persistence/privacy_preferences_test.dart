@@ -9,6 +9,19 @@ import 'package:resonchat/domain/notifications/quiet_hours.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 
 void main() {
+  test('app and OS sharing defaults apply to both protocols', () async {
+    final prefs = PrefsDatabase(NativeDatabase.memory());
+    addTearDown(prefs.close);
+    const option = StatusSharing.appInfo;
+    expect(option.appliesTo(ProtocolId.matrix), isTrue);
+    expect(option.appliesTo(ProtocolId.xmpp), isTrue);
+    expect(await option.read(prefs), isTrue);
+    expect(await StatusSharing.osInfo.read(prefs), isFalse);
+    await option.write(prefs, false);
+    expect(await option.read(prefs), isFalse);
+    expect(await StatusSharing.timeZone.read(prefs), isFalse);
+  });
+
   test(
     'sharing time is opt-in and independent of other status controls',
     () async {

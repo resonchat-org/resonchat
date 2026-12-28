@@ -278,7 +278,7 @@ class XmppContactProfilePage extends ConsumerWidget {
             ),
           ),
 
-          if (vcard != null) _VCardDetails(card: vcard),
+          if (vcard != null) ContactVCardDetails(card: vcard),
         ]),
         PageSection.list(l10n.messages, Icons.chat_bubble_outline, [
           ChatEncryptionSection(chatJid: chatJid),
@@ -379,8 +379,8 @@ Future<void> confirmDeleteContact(
   DesktopWindows.finish(context);
 }
 
-class _VCardDetails extends StatelessWidget {
-  const _VCardDetails({required this.card});
+class ContactVCardDetails extends StatelessWidget {
+  const ContactVCardDetails({super.key, required this.card});
 
   final VCard card;
 
@@ -388,11 +388,33 @@ class _VCardDetails extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
-    final rows = <({IconData icon, String value, String? label})>[];
-    void add(IconData icon, String? value, [String? label]) {
-      if (value != null && value.isNotEmpty) {
-        rows.add((icon: icon, value: value, label: label));
-      }
+    final rows = <Widget>[];
+    void add(IconData icon, String? value, [String? label, String? copyText]) {
+      if (value == null || value.isEmpty) return;
+      rows.add(
+        ListTile(
+          leading: Icon(icon, color: scheme.onSurfaceVariant),
+          title: Text(value),
+          subtitle: label == null
+              ? null
+              : Text(
+                  label,
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+          trailing: Icon(
+            Icons.copy_outlined,
+            size: 16,
+            color: scheme.onSurfaceVariant,
+          ),
+          onTap: () async {
+            await Clipboard.setData(ClipboardData(text: copyText ?? value));
+            if (!context.mounted) return;
+            ScaffoldMessenger.of(context)
+                .showSnackBar(SnackBar(content: Text(l10n.copied)));
+          },
+        ),
+      );
     }
 
     final full = card.formattedName ?? card.structuredName?.formatted;
@@ -404,12 +426,19 @@ class _VCardDetails extends StatelessWidget {
       add(Icons.info_outline, card.note, l10n.contactBiography);
     }
     add(Icons.schedule, card.timeZone, l10n.contactZone);
-    final org = [
-      if (card.organisation != null) card.organisation!,
-      if (card.jobTitle != null) card.jobTitle!,
-      if (card.role != null) card.role!,
-    ].join(' · ');
-    add(Icons.business_outlined, org);
+    final work = [
+      card.organisation,
+      card.jobTitle,
+      card.role,
+    ].nonNulls.toSet().toList();
+    if (work.isNotEmpty) {
+      add(
+        Icons.business_outlined,
+        work.first,
+        work.length > 1 ? work.skip(1).join('\n') : null,
+        work.join('\n'),
+      );
+    }
     add(Icons.alternate_email, card.email);
     add(Icons.phone_outlined, card.phone);
     add(Icons.link, card.url);
@@ -418,26 +447,7 @@ class _VCardDetails extends StatelessWidget {
     if (rows.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ChatProfileSectionTitle(l10n.contactDetails),
-        for (final row in rows)
-          ListTile(
-            leading: Icon(row.icon, color: scheme.onSurfaceVariant),
-            title: Text(row.value),
-            subtitle: row.label == null ? null : Text(row.label!),
-            trailing: Icon(
-              Icons.copy_outlined,
-              size: 16,
-              color: scheme.onSurfaceVariant,
-            ),
-            onTap: () async {
-              await Clipboard.setData(ClipboardData(text: row.value));
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(SnackBar(content: Text(l10n.copied)));
-            },
-          ),
-      ],
+      children: [ChatProfileSectionTitle(l10n.contactDetails), ...rows],
     );
   }
 }

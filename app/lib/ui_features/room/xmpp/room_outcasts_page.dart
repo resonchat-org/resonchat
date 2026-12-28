@@ -9,11 +9,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/ban_list.dart';
 import 'package:resonchat/ui_features/expressive.dart';
+import 'package:resonchat/ui_features/room/xmpp/room_action.dart';
 
 class RoomOutcastsPage extends ConsumerStatefulWidget {
   const RoomOutcastsPage({super.key, required this.chatKey});
@@ -58,7 +60,11 @@ class _RoomOutcastsPageState extends ConsumerState<RoomOutcastsPage> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = '$e';
+        _error = describeRoomError(
+          context.l10n,
+          e,
+          context.l10n.operationFailed,
+        );
       });
     }
   }
@@ -67,15 +73,14 @@ class _RoomOutcastsPageState extends ConsumerState<RoomOutcastsPage> {
     if (_busy) return;
     final l10n = context.l10n;
     setState(() => _busy = true);
-    final ok = await resolveChatKey(widget.chatKey).session.xmpp
-        .unbanJid(_roomJid, jid);
+    final ok = await runRoomAction(
+      context,
+      resolveChatKey(widget.chatKey).session.xmpp.unbanJid(_roomJid, jid),
+      failure: l10n.unbanFailed,
+    );
     if (!mounted) return;
     setState(() => _busy = false);
-    if (!ok) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.unbanFailed)));
-      return;
-    }
+    if (!ok) return;
     setState(() {
       _outcasts = _outcasts.where((x) => x.realJid != jid).toList();
     });
@@ -91,18 +96,18 @@ class _RoomOutcastsPageState extends ConsumerState<RoomOutcastsPage> {
     );
     if (result == null || !mounted) return;
     setState(() => _busy = true);
-    final ok = await resolveChatKey(widget.chatKey).session.xmpp.banJid(
-      _roomJid,
-      result.jid,
-      reason: result.reason.isEmpty ? null : result.reason,
+    final ok = await runRoomAction(
+      context,
+      resolveChatKey(widget.chatKey).session.xmpp.banJid(
+        _roomJid,
+        result.jid,
+        reason: result.reason.isEmpty ? null : result.reason,
+      ),
+      failure: l10n.banFailed,
     );
     if (!mounted) return;
     setState(() => _busy = false);
-    if (!ok) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.banFailed)));
-      return;
-    }
+    if (!ok) return;
     await _reload();
   }
 

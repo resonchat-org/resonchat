@@ -20,6 +20,7 @@ import 'package:resonchat/ui_core/layout/shell_overlay.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/chat/desktop_chat.dart';
 import 'package:resonchat/ui_features/chats/search.dart';
 import 'package:resonchat/ui_features/room/member_list.dart';
@@ -51,7 +52,9 @@ void main() {
       addTearDown(tester.view.reset);
       const draft = ValueKey('composer');
       const panel = ValueKey('members');
+      var invites = 0;
       Widget app({
+        bool canInvite = false,
         bool group = true,
         String chat = 'A',
         String account = 'one',
@@ -72,6 +75,11 @@ void main() {
                     const TextField(key: draft),
                   ],
                 ),
+                invite: canInvite
+                    ? (_) async {
+                        invites++;
+                      }
+                    : null,
                 members: group ? const SizedBox.expand(key: panel) : null,
               ),
             ),
@@ -81,6 +89,12 @@ void main() {
       await tester.pumpWidget(app());
       await tester.pumpAndSettle();
       expect(find.byKey(panel), findsOneWidget);
+      final button = find.byIcon(Icons.person_add_outlined);
+      expect(button, findsNothing);
+      await tester.pumpWidget(app(canInvite: true));
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      expect(invites, 1);
       await tester.enterText(find.byKey(draft), 'draft');
       expect(
         tester.getSize(find.byKey(panel)).width,
@@ -105,6 +119,7 @@ void main() {
       await tester.drag(divider, const Offset(180, 0));
       await tester.pumpAndSettle();
       expect(find.byKey(panel), findsNothing);
+      expect(button, findsNothing);
       await tester.drag(divider, const Offset(-180, 0));
       await tester.pumpAndSettle();
       expect(find.byKey(panel), findsOneWidget);
@@ -299,11 +314,14 @@ void main() {
       final l = tester.element(field).l10n;
       await tester.tap(find.widgetWithText(Chip, l.account));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Alice'));
+      await tester.tap(find.text('Alice · alice@example.org'));
       await tester.pumpAndSettle();
       expect(queries.last.account, 'a');
       final accountChip = find.widgetWithText(InputChip, 'Alice');
-      expect(tester.widget<InputChip>(accountChip).avatar, isNull);
+      expect(
+        (tester.widget<InputChip>(accountChip).avatar! as AccountDot).accountId,
+        'a',
+      );
       tester.widget<InputChip>(accountChip).onDeleted!();
       await tester.pumpAndSettle();
       expect(queries.last.account, isNull);

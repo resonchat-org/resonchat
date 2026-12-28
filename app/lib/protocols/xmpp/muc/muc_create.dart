@@ -6,6 +6,8 @@
 
 import 'dart:math';
 
+import 'package:resonchat/domain/contacts.dart';
+
 /// Conversations `CryptoHelper.pronounceable` — random localpart for private
 /// group JIDs (`name@conference.example`).
 String pronounceableRoomLocalpart([Random? random]) {
@@ -81,10 +83,12 @@ class CreateRoomResult {
     required this.nick,
     required this.title,
     required this.privateNonAnonymous,
+    this.inviteFailure,
   }) : error = null;
 
   const CreateRoomResult.fail(this.error)
-    : roomJid = null,
+    : inviteFailure = null,
+      roomJid = null,
       nick = null,
       title = null,
       privateNonAnonymous = false;
@@ -93,7 +97,8 @@ class CreateRoomResult {
   final String? nick;
   final String? title;
   final bool privateNonAnonymous;
-  final String? error;
+  final Object? error;
+  final InviteFailure? inviteFailure;
 
   bool get ok => roomJid != null && error == null;
 }

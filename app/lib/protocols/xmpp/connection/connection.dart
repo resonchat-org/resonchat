@@ -14,15 +14,19 @@ import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:omemo_dart/omemo_dart.dart' as axolotl;
 import 'package:omemo_pq/omemo_pq.dart' as pqo;
+import 'package:uuid/uuid.dart';
 import 'package:xml/xml.dart' show XmlDocument, XmlElement;
 
+import 'package:resonchat/account/client_identity.dart';
 import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/domain/profile/status_message.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/local_cache.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/platform/app_version.dart';
 import 'package:resonchat/protocols/xmpp/chat/history_sync.dart';
 import 'package:resonchat/protocols/xmpp/chat/peertrans_manager.dart';
 import 'package:resonchat/protocols/xmpp/chat/replies.dart';
@@ -186,22 +190,38 @@ List<XMLNode> _stickerNodesXml(List<StickerStanzaNode> nodes) => [
 ];
 
 class XmppService {
-  bool shareTimeZone = false, shareStatus = true;
+  final _identity = ClientIdentity();
+  set shareOsInfo(bool enabled) => _identity.shareOs = enabled;
+  bool _shareTimeZone = false, _shareStatus = true;
+  Identity get _discoIdentity =>
+      Identity(category: 'client', type: xmppClientType, name: _identity.app);
   Future<bool> Function(String)? knownContact;
-  Future<void> updatePrivacy({required bool time, required bool status}) async {
-    if (time == shareTimeZone && status == shareStatus) return;
-    shareStatus = status;
-    if (time == shareTimeZone) {
-      if (_state == ConnectionStatus.connected) await sendAvailablePresence();
-      return;
-    }
-    shareTimeZone = time;
-    if (time) {
-      disco?.addFeatures([entityTimeNamespace]);
-    } else {
-      disco?.removeFeatures([entityTimeNamespace]);
-    }
-    await _refreshPresenceFeatures();
+
+  Future<void> setShareAppInfo(bool enabled) async {
+    if (_identity.shareApp == enabled) return;
+    _identity.shareApp = enabled;
+    final connection = _connection ?? _pendingConnection;
+    if (connection != null) await _updateIdentity(connection);
+  }
+
+  Future<void> setShareTimeZone(bool enabled) async {
+    if (_shareTimeZone == enabled) return;
+    _shareTimeZone = enabled;
+    await _setFeatures([entityTimeNamespace], enabled);
+  }
+
+  Future<void> setShareStatus(bool enabled) async {
+    if (_shareStatus == enabled) return;
+    _shareStatus = enabled;
+    if (_state == ConnectionStatus.connected) await sendAvailablePresence();
+  }
+
+  Future<bool> canShareAppInfo(String bare) async {
+    if (!_identity.shareApp || blockedJids.contains(bare)) return false;
+    final entry = await accountDb?.rosterEntry(bare);
+    return _identity.shareApp &&
+        !blockedJids.contains(bare) &&
+        (entry?.subscription == 'from' || entry?.subscription == 'both');
   }
 
   Future<Duration?> contactOffset(String bare) async {
@@ -219,20 +239,38 @@ class XmppService {
   Future<bool> Function(String, XMLNode)? onJingle;
   JingleManager? get jingle =>
       _connection?.getManagerById<JingleManager>('jingle-audio');
-  Future<void> refreshCallFeatures() async {
-    if (callsEnabled?.call() == true) {
-      disco?.addFeatures(JingleManager.features);
-    } else {
-      disco?.removeFeatures(JingleManager.features);
-    }
-    await _refreshPresenceFeatures();
+  Future<void> refreshCallFeatures() =>
+      _setFeatures(JingleManager.features, callsEnabled?.call() == true);
+
+  Future<void> _updateIdentity(XmppConnection connection) {
+    final dm = connection.getManagerById<DiscoManager>(discoManager)!;
+    dm.identities[0] = _discoIdentity;
+    return _setFeatures(
+      [softwareVersionXmlns],
+      _identity.shareApp,
+      target: connection,
+    );
   }
 
-  Future<void> _refreshPresenceFeatures() async {
-    if (_state != ConnectionStatus.connected) return;
-    await _connection
-        ?.getManagerById<EntityCapabilitiesManager>(entityCapabilitiesManager)
-        ?.refreshFeatures();
+  Future<void> _setFeatures(
+    List<String> features,
+    bool enabled, {
+    XmppConnection? target,
+  }) async {
+    final connection = target ?? _connection ?? _pendingConnection;
+    if (connection == null) return;
+    final dm = connection.getManagerById<DiscoManager>(discoManager);
+    if (enabled) {
+      dm?.addFeatures(features);
+    } else {
+      dm?.removeFeatures(features);
+    }
+    await connection
+        .getManagerById<EntityCapabilitiesManager>(entityCapabilitiesManager)
+        ?.refreshFeatures(node: _identity.capsNode);
+    if (_state != ConnectionStatus.connected || connection != _connection) {
+      return;
+    }
     await sendAvailablePresence();
   }
 
@@ -429,7 +467,7 @@ class XmppService {
 
   /// Allocates a locally-unique origin-id before the row is inserted
   /// (Conversations creates the message UUID first, then sends).
-  String allocateStanzaId() => _nextStanzaId();
+  String allocateStanzaId() => const Uuid().v4();
 
   /// Sends [body] to [to] on exactly [track], or refuses.
   ///
@@ -647,7 +685,7 @@ class XmppService {
         StanzaDetails(
           Stanza.message(
             to: to.toString(),
-            id: _nextStanzaId(),
+            id: allocateStanzaId(),
             type: 'chat',
             children: [MessageReactionsData(targetId, emojis).toXML()],
           ),
@@ -686,7 +724,7 @@ class XmppService {
         StanzaDetails(
           Stanza.message(
             to: to.toString(),
-            id: _nextStanzaId(),
+            id: allocateStanzaId(),
             type: groupchat ? 'groupchat' : 'chat',
             children: messageRetractionNodes(targetId),
           ),
@@ -914,7 +952,7 @@ class XmppService {
     final affiliation = state?.affiliation?.value ?? 'none';
     final role = state?.role?.value ?? 'none';
     final joined = state?.joined ?? false;
-    final membersOnly = _membersOnly[bare] ?? false;
+    final membersOnly = _membersOnly[bare];
     final allowInvites = _allowInvites[bare] ?? false;
     return RoomSelfCapabilities(
       affiliation: affiliation,
@@ -1150,28 +1188,35 @@ class XmppService {
       creating: true,
     )).error;
     if (joinErr != null) {
-      return CreateRoomResult.fail('$joinErr');
+      return CreateRoomResult.fail(joinErr);
     }
     if ((await groupChatState(roomJid))?.created != true) {
       await leaveGroupChat(roomJid);
       return const CreateRoomResult.fail('invalid_jid');
     }
-    final configured = await applyRoomConfigOptions(roomJid, options);
     final group = options['muc#roomconfig_membersonly'] == true;
-    final verified =
-        configured && await _verifyCreatedRoom(roomJid, group: group);
-    if (!verified) {
+    var configured = false;
+    Object? failure;
+    try {
+      configured = await applyRoomConfigOptions(roomJid, options);
+      if (!configured || !await _verifyCreatedRoom(roomJid, group: group)) {
+        failure = 'room_configuration_failed';
+      }
+    } catch (error) {
+      failure = error;
+    }
+    if (failure != null) {
       if (!configured) await cancelRoomConfigForm(roomJid);
       await leaveGroupChat(roomJid);
-      return const CreateRoomResult.fail('room_configuration_failed');
+      return CreateRoomResult.fail(failure);
     }
-    for (final invitee in inviteeJids) {
-      final jid = invitee.trim();
-      if (jid.isEmpty) continue;
-      await inviteToRoom(roomJid, jid);
-    }
+    final inviteFailure = await inviteRoomMembers(
+      inviteeJids,
+      (jid) => inviteToRoom(roomJid, jid),
+    );
     unawaited(refreshRoomMembership(roomJid, force: false));
     return CreateRoomResult.ok(
+      inviteFailure: inviteFailure,
       roomJid: roomJid,
       nick: joinNick,
       title: (name != null && name.trim().isNotEmpty) ? name.trim() : roomJid,
@@ -1217,67 +1262,46 @@ class XmppService {
     return at > 0 ? bare.substring(0, at) : bare;
   }
 
-  /// XEP-0045 §10.9 destroy room (Conversations `MultiUserChatManager.destroy`).
-  /// Owner-only on the server.
+  // A refusal is actionable for interactive operations. Background roster
+  // refreshes handle partial failures separately.
+  Future<XMLNode?> _roomRequest(StanzaDetails request) async {
+    final current = connection;
+    if (current == null) throw RoomNotJoinedError();
+    final reply = await current
+        .sendStanza(request)
+        .timeout(const Duration(seconds: 20));
+    if (current != connection) throw RoomNotJoinedError();
+    if (reply?.attributes['type'] == 'error') {
+      throw MUCRequestException.fromStanza(reply!);
+    }
+    return reply?.attributes['type'] == 'result' ? reply : null;
+  }
+
   Future<bool> destroyRoom(String roomJid) async {
-    final connection = _connection;
-    if (connection == null) return false;
     final bare = JID.fromString(roomJid).toBare().toString();
-    try {
-      final result = await connection
-          .sendStanza(mucRequest(bare, mucOwnerDestroyQuery()))
-          .timeout(const Duration(seconds: 20));
-      if (result == null || result.attributes['type'] != 'result') {
-        return false;
-      }
-      await leaveGroupChat(bare);
-      return true;
-    } catch (e) {
-      _log.warning('destroyRoom $bare: $e');
+    if (await _roomRequest(mucRequest(bare, mucOwnerDestroyQuery())) == null) {
       return false;
     }
+    await leaveGroupChat(bare);
+    return true;
   }
 
-  /// XEP-0045 §10.2 — request the room configuration data form (`muc#owner`).
-  ///
-  /// [lang] is sent as `xml:lang` so servers that localize forms (e.g. ejabberd)
-  /// can return translated labels; Prosody often returns English only.
   Future<DataForm?> fetchRoomConfigForm(String roomJid, {String? lang}) async {
-    final connection = _connection;
-    if (connection == null) return null;
     final bare = JID.fromString(roomJid).toBare().toString();
-    try {
-      final result = await connection
-          .sendStanza(
-            mucRequest(bare, mucOwnerGetQuery(), read: true, language: lang),
-          )
-          .timeout(const Duration(seconds: 20));
-      if (result == null || result.attributes['type'] != 'result') return null;
-      return parseMucOwnerConfigForm(result);
-    } catch (e) {
-      _log.warning('fetchRoomConfigForm $bare: $e');
-      return null;
-    }
+    final result = await _roomRequest(
+      mucRequest(bare, mucOwnerGetQuery(), read: true, language: lang),
+    );
+    return result == null ? null : parseMucOwnerConfigForm(result);
   }
 
-  /// Submit a filled room configuration form (`type=submit`).
   Future<bool> submitRoomConfigForm(String roomJid, DataForm form) async {
-    final connection = _connection;
-    if (connection == null) return false;
     final bare = JID.fromString(roomJid).toBare().toString();
-    try {
-      final result = await connection
-          .sendStanza(mucRequest(bare, mucOwnerSubmitQuery(form)))
-          .timeout(const Duration(seconds: 20));
-      if (connection != _connection || result?.attributes['type'] != 'result') {
-        return false;
-      }
-      _roomInfoRequests.remove(_roomKey(bare));
-      return true;
-    } catch (e) {
-      _log.warning('submitRoomConfigForm $bare: $e');
+    if (await _roomRequest(mucRequest(bare, mucOwnerSubmitQuery(form))) ==
+        null) {
       return false;
     }
+    _roomInfoRequests.remove(_roomKey(bare));
+    return true;
   }
 
   /// Cancel an in-progress room configuration session.
@@ -1372,11 +1396,13 @@ class XmppService {
     if (connection == null) return false;
     final bare = JID.fromString(roomJid).toBare().toString();
     final caps = await roomSelfCapabilities(bare);
-    if (!caps.canInvite) return false;
+    if (!caps.canInvite) throw MUCRequestException('forbidden');
     final invitee = JID.fromString(inviteeBareJid).toBare().toString();
-    // Members-only rooms need affiliation before the invite is useful.
-    if (_membersOnly[bare] ?? false) {
-      await setRoomAffiliation(bare, invitee, 'member');
+    // Ordinary members can send mediated invitations when allowed, but
+    // only admins and owners may grant membership themselves.
+    if ((_membersOnly[bare] ?? false) &&
+        (caps.affiliation == 'admin' || caps.affiliation == 'owner')) {
+      if (!await setRoomAffiliation(bare, invitee, 'member')) return false;
     }
     final manager = muc;
     if (manager == null) return false;
@@ -1396,38 +1422,29 @@ class XmppService {
     String affiliation, {
     String? reason,
   }) async {
-    final connection = _connection;
-    if (connection == null) return false;
     final bare = JID.fromString(roomJid).toBare().toString();
     final user = JID.fromString(userBareJid).toBare().toString();
-    try {
-      final result = await connection.sendStanza(
-        mucRequest(
-          bare,
-          mucAdminSetAffiliationQuery(
-            userBareJid: user,
-            affiliation: affiliation,
-            reason: reason,
-          ),
+    final result = await _roomRequest(
+      mucRequest(
+        bare,
+        mucAdminSetAffiliationQuery(
+          userBareJid: user,
+          affiliation: affiliation,
+          reason: reason,
         ),
-      );
-      if (connection != _connection || result?.attributes['type'] != 'result') {
-        return false;
-      }
-      _clearRoomAffiliations(bare);
-      unawaited(refreshRoomMembership(bare));
-      return true;
-    } catch (e) {
-      _log.warning('setAffiliation $affiliation for $user in $bare: $e');
-      return false;
-    }
+      ),
+    );
+    if (result == null) return false;
+    _clearRoomAffiliations(bare);
+    unawaited(refreshRoomMembership(bare));
+    return true;
   }
 
   /// Gajim Outcasts: `muc#admin` get affiliation=outcast (on demand).
   Future<List<Occupant>> fetchRoomOutcasts(String roomJid) async {
     final bare = JID.fromString(roomJid).toBare().toString();
     final caps = await roomSelfCapabilities(bare);
-    if (!caps.canManageOutcasts) return const [];
+    if (!caps.canManageOutcasts) throw MUCRequestException('forbidden');
     return await _queryMucAffiliation(bare, 'outcast') ?? const [];
   }
 
@@ -1453,18 +1470,11 @@ class XmppService {
 
   /// `muc#admin` set role (Conversations `setRole`).
   Future<bool> setRoomRole(String roomJid, String nick, String role) async {
-    final connection = _connection;
-    if (connection == null) return false;
     final bare = JID.fromString(roomJid).toBare().toString();
-    try {
-      final result = await connection.sendStanza(
-        mucRequest(bare, mucAdminSetRoleQuery(nick: nick, role: role)),
-      );
-      return result != null && result.attributes['type'] == 'result';
-    } catch (e) {
-      _log.warning('setRole $role for $nick in $bare: $e');
-      return false;
-    }
+    return await _roomRequest(
+          mucRequest(bare, mucAdminSetRoleQuery(nick: nick, role: role)),
+        ) !=
+        null;
   }
 
   void _cacheRoomPolicy(String bare, RoomInformation info) {
@@ -1500,11 +1510,13 @@ class XmppService {
         subjectField.values.isNotEmpty &&
         subjectField.values.first == '1';
 
-    final inviteField = form.getFieldByVar('muc#roomconfig_allowinvites');
+    final inviteField =
+        form.getFieldByVar('muc#roomconfig_allowinvites') ??
+        form.getFieldByVar('muc#roominfo_allowinvites');
     _allowInvites[bare] =
         inviteField != null &&
         inviteField.values.isNotEmpty &&
-        inviteField.values.first == '1';
+        const {'1', 'true'}.contains(inviteField.values.first);
 
     final pmField = form.getFieldByVar('muc#roomconfig_allowpm');
     _allowPmRaw[bare] = (pmField == null || pmField.values.isEmpty)
@@ -1711,20 +1723,17 @@ class XmppService {
     String roomJid,
     String affiliation,
   ) async {
-    final connection = this.connection;
-    if (connection == null) return null;
     try {
-      final result = await connection
-          .sendStanza(
-            mucRequest(
-              roomJid,
-              mucAdminGetAffiliationQuery(affiliation),
-              read: true,
-            ),
-          )
-          .timeout(const Duration(seconds: 20));
+      final result = await _roomRequest(
+        mucRequest(
+          roomJid,
+          mucAdminGetAffiliationQuery(affiliation),
+          read: true,
+        ),
+      );
       return parseMucAdminOccupants(result);
     } catch (e) {
+      if (affiliation == 'outcast') rethrow;
       _log.info('muc#admin $affiliation for $roomJid failed: $e');
       return null;
     }
@@ -2087,7 +2096,7 @@ class XmppService {
 
     final mm = _connection?.getManagerById<MessageManager>(messageManager);
     if (mm == null) throw StateError('not connected');
-    final id = originId ?? _nextStanzaId();
+    final id = originId ?? allocateStanzaId();
     // monocles generateOmemo2Chat: everything but routing lives inside the
     // SCE envelope. shouldEncrypt:false keeps classic OMEMO from wrapping
     // the fallback body.
@@ -2129,7 +2138,7 @@ class XmppService {
     final connection = _connection;
     if (connection == null) throw StateError('not connected');
     if (recipientJids.isEmpty) return null;
-    final id = originId ?? _nextStanzaId();
+    final id = originId ?? allocateStanzaId();
     final children = <XMLNode>[
       MessageBodyData(body).toXML(),
       StableIdData(id, const []).toOriginIdElement(),
@@ -2241,7 +2250,7 @@ class XmppService {
     required bool resume,
   }) async {
     final manager = muc;
-    if (manager == null) return NoNicknameSpecified();
+    if (manager == null) return RoomNotJoinedError();
     // Always request empty XEP-0045 history
     // (maxstanzas=0): MAM rooms catch up via [_catchUpRoomArchive]; omitting
     // <history/> lets the MUC dump its default discussion history (Gajim
@@ -2511,7 +2520,7 @@ class XmppService {
       status: _ownStatus.isEmpty ? null : _ownStatus,
       clearStatus: _ownStatus.isEmpty,
     );
-    if (shareStatus && _state == ConnectionStatus.connected) {
+    if (_shareStatus && _state == ConnectionStatus.connected) {
       await manager.sendPresence(
         show: show,
         status: _ownStatus.isEmpty ? null : _ownStatus,
@@ -2531,7 +2540,7 @@ class XmppService {
       status: clean.isEmpty ? null : clean,
       clearStatus: clean.isEmpty,
     );
-    if (shareStatus && _state == ConnectionStatus.connected) {
+    if (_shareStatus && _state == ConnectionStatus.connected) {
       await manager.sendPresence(
         show: _ownShow,
         status: clean.isEmpty ? null : clean,
@@ -2704,9 +2713,13 @@ class XmppService {
         : null;
     // Reconnect is owned by AccountConnectionController — never arm moxxmpp's
     // parallel backoff clock (see plan: delete dual timers).
-    final sm = accountDb != null
-        ? DriftStreamManagementManager(accountDb!)
-        : null;
+    final db = accountDb;
+    final resource = db == null
+        ? null
+        : _identity.resource(await ClientIdentity.suffix(db));
+    final sm = db == null
+        ? null
+        : DriftStreamManagementManager(db, requestedResource: resource);
     final connection =
         XmppConnection(
             NeverReconnectPolicy(),
@@ -2749,9 +2762,21 @@ class XmppService {
       // XEP-0319 idle timestamp on presence (parsed in moxxmpp).
       IdleManager(),
       DelayedDeliveryManager(),
+      SoftwareVersionManager(
+        enabled: () => _identity.shareApp,
+        allowed: canShareAppInfo,
+        operatingSystem: () => _identity.os,
+        software: () async {
+          final version = await installedAppVersion();
+          final name = _identity.app;
+          return version == null || name == null
+              ? null
+              : (name: name, version: version);
+        },
+      ),
       PresencePrivacyManager(
-        () => shareTimeZone,
-        () => shareStatus,
+        () => _shareTimeZone,
+        () => _shareStatus,
         (bare) async =>
             await knownContact?.call(bare) == true &&
             !blockedJids.contains(bare),
@@ -2767,11 +2792,9 @@ class XmppService {
       // Conversations DiscoManager identity + Entity Caps on presence
       // (`http://conversations.im` → our node). Managers' getDiscoFeatures
       // (incl. avatar/nick/bookmarks +notify) register into this disco.
-      DiscoManager(const [
-        Identity(category: 'client', type: 'phone', name: 'ResonChat'),
-      ]),
+      DiscoManager([_discoIdentity]),
       // XEP-0115: injects <c/> on presence; answers disco#info on ver node.
-      EntityCapabilitiesManager('https://resonchat.org'),
+      EntityCapabilitiesManager(_identity.capsNode),
       JingleManager(
         () => callsEnabled?.call() == true,
         (from, node) async =>
@@ -2880,7 +2903,7 @@ class XmppService {
       // the whole roster fetch dies - which is the first thing the login
       // flow does.
       RosterFeatureNegotiator(),
-      ResourceBindingNegotiator(),
+      ResourceBindingNegotiator(resource: resource),
       if (sm != null)
         StreamManagementNegotiator(), // negotiator has no null form
     ]);
@@ -2906,6 +2929,8 @@ class XmppService {
       pubsubSocialFeedNamespace,
       '$pubsubSocialFeedNamespace+notify',
     ]);
+    // Include late registrations in the capabilities sent on first presence.
+    await _updateIdentity(connection);
 
     final eventEpoch = _connectionEpoch;
     if (connectEpoch != eventEpoch) {
@@ -4049,7 +4074,7 @@ class XmppService {
         Stanza.message(
           to: bareJid,
           type: 'chat',
-          id: _nextStanzaId(),
+          id: allocateStanzaId(),
           children: [
             PqEncryptedData(message).toXml(),
             pqStoreHint(),
@@ -4211,7 +4236,7 @@ class XmppService {
 
     final mm = _connection?.getManagerById<MessageManager>(messageManager);
     if (mm == null) throw StateError('not connected');
-    final id = originId ?? _nextStanzaId();
+    final id = originId ?? allocateStanzaId();
 
     // monocles generateOmemo2Chat: reply, thread and every other content
     // element are inside the SCE envelope; outside is only routing, the
@@ -4263,7 +4288,7 @@ class XmppService {
   }) async {
     final mm = _connection?.getManagerById<MessageManager>(messageManager);
     if (mm == null) throw StateError('not connected');
-    final id = originId ?? _nextStanzaId();
+    final id = originId ?? allocateStanzaId();
     final thread = _threadExt(threadId, threadParent);
     return await _sendMessage(
       id,
@@ -4308,7 +4333,7 @@ class XmppService {
   }) async {
     final connection = _connection;
     if (connection == null) throw StateError('not connected');
-    final id = originId ?? _nextStanzaId();
+    final id = originId ?? allocateStanzaId();
     final isGroup = messageType == 'groupchat';
     final children = <XMLNode>[
       // XEP-0297 §3.2: outer message SHOULD contain a body (may be empty).
@@ -4357,7 +4382,7 @@ class XmppService {
   }) async {
     final connection = _connection;
     if (connection == null) throw StateError('not connected');
-    final id = originId ?? _nextStanzaId();
+    final id = originId ?? allocateStanzaId();
 
     // Built here rather than through MessageManager so `shouldEncrypt: false`
     // is stated on the stanza itself.
@@ -4459,14 +4484,6 @@ class XmppService {
       ]),
       type: groupchat ? 'groupchat' : 'chat',
     );
-  }
-
-  var _stanzaCounter = 0;
-
-  /// Locally-unique stanza id. XEP-0184 receipts reference this value.
-  String _nextStanzaId() {
-    _stanzaCounter++;
-    return 'resonchat-${DateTime.now().microsecondsSinceEpoch}-$_stanzaCounter';
   }
 
   /// Optional [ThreadData] for MessageManager extension maps.
@@ -4795,12 +4812,11 @@ class XmppService {
         if (!blockedJids.contains(bare)) typing.apply(bare, typingState);
       }
 
-      final hasContent = messageEventHasContent(event);
-      // Chat-state-only stanzas are not stored (Conversations treats them as
-      // presence-like notifications).
-      if (chatState != null && !hasContent) {
-        return;
-      }
+      final inbound = inboundFromMessageEvent(
+        event,
+        roomStableIds: _roomStableIds,
+      );
+      if (inbound == null) return;
 
       // XEP-0184: answer `<request/>` like Conversations DeliveryReceiptManager.
       // Live → send immediately; catch-up → postpone until processPostponed.
@@ -4811,7 +4827,7 @@ class XmppService {
           event.id != null &&
           event.id!.isNotEmpty &&
           !isCarbon &&
-          hasContent) {
+          inbound.peerTrans == null) {
         if (mam != null || _mamCatchingUp) {
           _pendingReceiptRequests.add((to: event.from, id: event.id!));
         } else {
@@ -4819,11 +4835,6 @@ class XmppService {
         }
       }
 
-      final inbound = inboundFromMessageEvent(
-        event,
-        roomStableIds: _roomStableIds,
-      );
-      if (inbound == null) return;
       _inbound.add(inbound);
     } else if (event is ChatMarkerEvent) {
       // XEP-0333: <received/> is delivery; <displayed/> is read

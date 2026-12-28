@@ -17,6 +17,27 @@ import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 
 void main() {
+  test(
+    'private room invitations require permission even while disco is pending',
+    () {
+      bool canInvite(
+        bool? membersOnly, {
+        bool allow = false,
+        String role = 'participant',
+      }) => canInviteToRoom(
+        joined: true,
+        membersOnly: membersOnly,
+        allowInvites: allow,
+        selfRole: role,
+      );
+      expect(canInvite(null), isFalse);
+      expect(canInvite(true), isFalse);
+      expect(canInvite(true, allow: true), isTrue);
+      expect(canInvite(true, role: 'moderator'), isTrue);
+      expect(canInvite(false), isTrue);
+    },
+  );
+
   group('private non-anonymous (Conversations)', () {
     test('both muc_membersonly and muc_nonanonymous are required', () {
       expect(

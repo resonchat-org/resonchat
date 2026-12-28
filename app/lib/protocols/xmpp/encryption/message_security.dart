@@ -7,10 +7,13 @@ import 'package:resonchat/protocols/xmpp/encryption/trust.dart';
 
 /// The token stored in `messages.enc_mode`.
 ///
-/// Wire: [Track.stored], optional `:{trust}` (`OM:verified`, `PQ:blind`, …).
+/// Successful messages use [Track.stored] with optional trust. Failures use
+/// `error`, `error:OM` or `error:PQ` and never expose a usable [track].
 class EncModeToken {
   MessageSecurity get security => switch (track) {
-    null => const MessageSecurity.failed(),
+    null => MessageSecurity.failed(
+      _failedTrack?.scheme ?? EncryptionScheme.unknown,
+    ),
     Track.none => const MessageSecurity.plaintext(),
     final track => MessageSecurity.encrypted(
       track.scheme,
@@ -18,14 +21,33 @@ class EncModeToken {
     ),
   };
 
-  const EncModeToken._(this.track, [this.trust]);
+  const EncModeToken._(this.track, [this.trust]) : _failedTrack = null;
+  const EncModeToken._failed(this._failedTrack) : track = null, trust = null;
+
+  final Track? _failedTrack;
 
   static const none = EncModeToken._(Track.none);
   static const standard = EncModeToken._(Track.standard);
   static const pq = EncModeToken._(Track.pq);
-  static const error = EncModeToken._(null);
+  static const error = EncModeToken._failed(null);
 
-  /// The track this token records, or null for [error].
+  static const _standardError = EncModeToken._failed(Track.standard);
+  static const _pqError = EncModeToken._failed(Track.pq);
+
+  static EncModeToken failed(Track? track) => switch (track) {
+    Track.standard => _standardError,
+    Track.pq => _pqError,
+    _ => error,
+  };
+
+  static final _failures = {
+    for (final token in values)
+      if (token.track == null) token.wire: token,
+  };
+
+  static Iterable<String> get failureWires => _failures.keys;
+
+  /// The track this token records, or null on failure.
   final Track? track;
 
   /// Snapshot of fingerprint trust when the message was stored, if known.
@@ -33,7 +55,9 @@ class EncModeToken {
 
   /// Wire form written to SQL.
   String get wire {
-    if (track == null) return 'error';
+    if (track == null) {
+      return _failedTrack == null ? 'error' : 'error:${_failedTrack.stored}';
+    }
     if (track == Track.none) return track!.stored;
     final base = track!.stored;
     final t = trust;
@@ -62,7 +86,7 @@ class EncModeToken {
   /// Reads the stored track and its optional trust snapshot.
   static EncModeToken parse(String? value) {
     if (value == null || value.isEmpty) return EncModeToken.none;
-    if (value == 'error') return EncModeToken.error;
+    if (_failures[value] case final failure?) return failure;
     final colon = value.indexOf(':');
     final track = Track.fromStored(
       colon < 0 ? value : value.substring(0, colon),
@@ -75,12 +99,22 @@ class EncModeToken {
     return EncModeToken.of(track, trust: trust);
   }
 
-  static const List<EncModeToken> values = [none, standard, pq, error];
+  static const List<EncModeToken> values = [
+    none,
+    standard,
+    pq,
+    error,
+    _standardError,
+    _pqError,
+  ];
 
   @override
   bool operator ==(Object other) =>
-      other is EncModeToken && other.track == track && other.trust == trust;
+      other is EncModeToken &&
+      other.track == track &&
+      other.trust == trust &&
+      other._failedTrack == _failedTrack;
 
   @override
-  int get hashCode => Object.hash(track, trust);
+  int get hashCode => Object.hash(track, trust, _failedTrack);
 }

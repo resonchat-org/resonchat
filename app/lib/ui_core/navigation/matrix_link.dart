@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/security/app_lock.dart';
@@ -18,6 +19,7 @@ Future<void> openMatrixLink(
   MatrixSession? account,
 }) async {
   final l = context.l10n;
+  Object? failure;
   final sessions = account != null
       ? [account]
       : ProviderScope.containerOf(
@@ -68,10 +70,12 @@ Future<void> openMatrixLink(
         openChat(context, key, focusMessageAnchor: link.event);
         return;
       }
-    } catch (_) {
-      if (!context.mounted) return;
+    } catch (error) {
+      if (!context.mounted || AppLock.instance.needsDisguise) return;
+      failure = error;
     }
   }
-  ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(l.operationFailed)));
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text(describeRoomError(l, failure, l.operationFailed))),
+  );
 }

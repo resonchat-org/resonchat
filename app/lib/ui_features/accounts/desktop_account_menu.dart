@@ -8,6 +8,7 @@ import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 import 'package:resonchat/ui_core/windows/context_menu.dart';
+import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 
 Widget accountMenuAvatar(StoredAccount account, {double radius = 16}) =>
@@ -195,10 +196,19 @@ class _DesktopAccountMenuState extends State<DesktopAccountMenu>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    account.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AccountDot(account.id),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          account.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
                   if (!account.enabled || account.label != account.userId)
                     Text(

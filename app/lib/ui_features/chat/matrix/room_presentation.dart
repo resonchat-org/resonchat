@@ -6,10 +6,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_features/avatar/matrix/avatar.dart';
 import 'package:resonchat/ui_features/chat/group_read_sheet.dart';
 import 'package:resonchat/ui_features/chat/room_presentation.dart';
+import 'package:resonchat/ui_features/room/invite_member_sheet.dart';
 import 'package:resonchat/ui_features/room/matrix/member_actions.dart';
 import 'package:resonchat/ui_features/room/matrix/members_page.dart';
 import 'package:resonchat/ui_features/room/member_grid.dart';
@@ -23,8 +25,12 @@ class MatrixRoomPresentation implements RoomPresentation {
   @override
   String get subject => room.topic;
   @override
-  Widget memberList(MemberSelection onSelected) =>
-      MatrixMembers(session, room, compact: true);
+  RoomInvite? get invite => matrixRoomInvite(session, room);
+  @override
+  Widget? memberList(MemberSelection onSelected) =>
+      matrixRoomAudience(room).showMembers
+      ? MatrixMembers(session, room, compact: true)
+      : null;
   @override
   Iterable<String> get memberNames =>
       room.getParticipants().map((member) => member.id);
@@ -49,7 +55,9 @@ class MatrixRoomPresentation implements RoomPresentation {
 
   @override
   String subtitle(AppLocalizations l10n) =>
-      room.isDirectChat && room.topic.isNotEmpty ? room.topic : room.id;
+      room.topic.isNotEmpty && matrixDisplayPeer(room) != null
+      ? room.topic
+      : room.id;
 
   late final _roster = _readRoster();
 

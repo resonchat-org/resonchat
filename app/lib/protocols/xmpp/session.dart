@@ -121,10 +121,14 @@ class XmppSession implements AccountSession {
         xmpp.sendReadReceipts = enabled;
       case StatusSharing.typing:
         xmpp.sendTypingNotifications = enabled;
+      case StatusSharing.appInfo:
+        await xmpp.setShareAppInfo(enabled);
+      case StatusSharing.osInfo:
+        xmpp.shareOsInfo = enabled;
       case StatusSharing.timeZone:
-        await xmpp.updatePrivacy(time: enabled, status: xmpp.shareStatus);
+        await xmpp.setShareTimeZone(enabled);
       case StatusSharing.presence:
-        await xmpp.updatePrivacy(time: xmpp.shareTimeZone, status: enabled);
+        await xmpp.setShareStatus(enabled);
     }
   }
 

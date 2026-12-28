@@ -22,6 +22,16 @@ class PrivacyControls extends StatefulWidget {
     AppLocalizations l,
     StatusSharing key,
   ) => switch (key) {
+    StatusSharing.appInfo => (
+      Icons.info_outline,
+      l.shareAppInfo,
+      l.shareAppInfoHint,
+    ),
+    StatusSharing.osInfo => (
+      Icons.devices_outlined,
+      l.shareOsInfo,
+      l.shareOsInfoHint,
+    ),
     StatusSharing.timeZone => (
       Icons.public,
       l.shareTimeZone,
@@ -92,12 +102,17 @@ class _PrivacyControlsState extends State<PrivacyControls> {
       context.l10n,
       key,
     );
-    return SwitchListTile(
-      secondary: Icon(icon),
-      title: Text(title),
-      subtitle: Text(hint),
-      value: sharing[key]!,
-      onChanged: (v) => _sharing(key, v),
+    final child = key == StatusSharing.osInfo;
+    final enabled = !child || sharing[StatusSharing.appInfo]!;
+    return Padding(
+      padding: EdgeInsetsDirectional.only(start: child ? 24 : 0),
+      child: SwitchListTile(
+        secondary: Icon(icon),
+        title: Text(title),
+        subtitle: Text(hint),
+        value: enabled && sharing[key]!,
+        onChanged: enabled ? (v) => _sharing(key, v) : null,
+      ),
     );
   }
 

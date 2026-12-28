@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/chat/forward_target_sheet.dart';
 import 'package:resonchat/ui_features/chat/matrix/chat_actions.dart';
@@ -28,8 +29,12 @@ Future<void> reportMatrixEvent(
   try {
     await actions.report(message, reason);
     messenger.showSnackBar(SnackBar(content: Text(l10n.reportSent)));
-  } catch (_) {
-    messenger.showSnackBar(SnackBar(content: Text(l10n.matrixActionFailed)));
+  } catch (error) {
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(describeRoomError(l10n, error, l10n.matrixActionFailed)),
+      ),
+    );
   }
 }
 

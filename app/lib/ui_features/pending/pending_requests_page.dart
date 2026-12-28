@@ -14,6 +14,7 @@ import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/state/matrix/pending.dart';
 import 'package:resonchat/state/pending.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
@@ -72,11 +73,19 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
     setState(() => _busy.add(id));
     try {
       await action();
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.l10n.operationFailed)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              describeRoomError(
+                context.l10n,
+                error,
+                context.l10n.operationFailed,
+              ),
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy.remove(id));
@@ -108,8 +117,7 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
     }
     final message = switch (result) {
       null => l.noAccountReady,
-      AcceptInviteResult(reason: final reason?) => l.joinRoomFailed(reason),
-      _ => l.matrixJoinFailed,
+      AcceptInviteResult(:final reason) => describeRoomJoinError(l, reason),
     };
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));

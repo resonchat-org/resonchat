@@ -4,11 +4,14 @@
 // MessageEvent → InboundMessage. Pure mapping; no connection or DB.
 
 import 'package:moxxmpp/moxxmpp.dart';
+import 'package:omemo_dart/omemo_dart.dart' as axolotl;
 
 import 'package:resonchat/protocols/xmpp/chat/peertrans.dart';
 import 'package:resonchat/protocols/xmpp/chat/stanza_id.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_inbound.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_pack_xml.dart';
+import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_incoming.dart'
+    show PqDecryptFailure;
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/inbound/forward_info.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
@@ -17,10 +20,10 @@ import 'package:resonchat/protocols/xmpp/inbound/reply_info.dart';
 import 'package:resonchat/protocols/xmpp/media/aesgcm_url.dart';
 
 ({String url, String mime, String name}) _attachment(
-  MessageEvent event,
+  TypedMap<StanzaHandlerExtension>? payload,
   String body,
 ) {
-  final sfs = event.get<StatelessFileSharingData>();
+  final sfs = payload?.get<StatelessFileSharingData>();
   final sfsUrl = sfs?.getFirstUrlSource()?.url.trim() ?? '';
   if (sfsUrl.isNotEmpty && AesGcmUrl.looksLikeFileUrl(sfsUrl)) {
     return (
@@ -29,7 +32,7 @@ import 'package:resonchat/protocols/xmpp/media/aesgcm_url.dart';
       name: sfs?.metadata.name?.trim() ?? '',
     );
   }
-  final oob = event.get<OOBData>()?.url?.trim() ?? '';
+  final oob = payload?.get<OOBData>()?.url?.trim() ?? '';
   if (AesGcmUrl.looksLikeFileUrl(oob)) {
     return (
       url: AesGcmUrl.primaryUrl(oob),
@@ -53,37 +56,39 @@ InboundMessage? inboundFromMessageEvent(
   MessageEvent event, {
   required Map<String, bool> roomStableIds,
 }) {
-  final error = event.encryptionError;
+  final eme = event.get<ExplicitEncryptionType>();
+  // The decryptor knows the envelope even if the sender omitted EME.
+  final track = switch (event.encryptionError) {
+    PqDecryptFailure() => Track.pq,
+    OmemoError() || axolotl.OmemoError() => Track.standard,
+    _ => Track.fromEme(eme),
+  };
+  final error = event.encryptionError ?? (track == null ? eme : null);
   final isCarbon = event.get<CarbonsData>()?.isCarbon ?? false;
-  if (isCarbon && error != null) {
-    return null;
-  }
+  if (isCarbon && error != null) return null;
 
   final mam = event.get<MAMData>();
-  final chatState = event.get<ChatState>();
-  final eme = event.get<ExplicitEncryptionType>();
-  final foreign = Track.isForeignEncryption(eme);
-  final reactionData = event.get<MessageReactionsData>();
   final stable = event.get<StableIdData>();
-  final replyData = event.get<ReplyData>();
-  final threadData = event.get<ThreadData>();
-  final forwardData = event.get<UserForwardedData>();
+  // Keep envelope IDs for deduplication. A failed payload cannot edit,
+  // retract or supply fallback content for another message.
+  final payload = error == null ? event.extensions : null;
+  final reactionData = payload?.get<MessageReactionsData>();
+  final replyData = payload?.get<ReplyData>();
+  final threadData = payload?.get<ThreadData>();
+  final forwardData = payload?.get<UserForwardedData>();
   final forward = ForwardInfo.fromUserForwarded(forwardData);
-  final retraction = event.get<MessageRetractionData>();
-  final moderation = event.get<MessageModerationData>();
+  final retraction = payload?.get<MessageRetractionData>();
+  final moderation = payload?.get<MessageModerationData>();
   if (moderation?.spoofed ?? false) return null;
-  final correction = event.get<LastMessageCorrectionData>();
-  final peerTrans = event.get<PeerTransData>();
-  var body = error != null
-      ? ''
-      : (reactionData != null
-            ? ''
-            : (event.get<MessageBodyData>()?.body ?? ''));
-  final attachment = _attachment(event, body);
+  final correction = payload?.get<LastMessageCorrectionData>();
+  final peerTrans = payload?.get<PeerTransData>();
+  final rawBody = payload?.get<MessageBodyData>()?.body;
+  var body = reactionData == null ? rawBody ?? '' : '';
+  final attachment = _attachment(payload, body);
   var mediaUrl = attachment.url;
   var mediaMime = attachment.mime;
   var mediaName = attachment.name;
-  final sticker = error == null ? event.get<InboundStickerData>() : null;
+  final sticker = payload?.get<InboundStickerData>();
   if (sticker != null) {
     final item = sticker.parsed.item;
     final desc = item?.description.trim() ?? '';
@@ -119,9 +124,6 @@ InboundMessage? inboundFromMessageEvent(
       (moderation != null && moderation.spoofed == false) ||
       correction != null ||
       peerTrans != null;
-  if (chatState != null && !hasContent) {
-    return null;
-  }
   if (!hasContent) return null;
 
   final tombstone =
@@ -165,10 +167,7 @@ InboundMessage? inboundFromMessageEvent(
   final wireBody = body.isNotEmpty ? body : mediaUrl;
   final reply = replyData == null
       ? null
-      : ReplyInfo.from(
-          replyData,
-          event.get<MessageBodyData>()?.body ?? wireBody,
-        );
+      : ReplyInfo.from(replyData, rawBody ?? wireBody);
   final displayBody = tombstone
       ? ''
       : (replyData != null ? stripFallback(replyData, wireBody) : wireBody);
@@ -188,7 +187,7 @@ InboundMessage? inboundFromMessageEvent(
     archiveTimestamp: stamp != null && stamp.isAfter(now) ? now : stamp,
     archiveId: mam?.archiveId,
     markable: event.get<MarkableData>()?.isMarkable ?? false,
-    track: foreign ? null : Track.fromEme(eme),
+    track: track,
     originId: stable?.originId,
     retracts: retractId,
     retractionTombstone: tombstone,
@@ -208,7 +207,7 @@ InboundMessage? inboundFromMessageEvent(
         ? const []
         : [
             for (final t
-                in event.get<LangTransData>()?.translations ??
+                in payload?.get<LangTransData>()?.translations ??
                     const <LanguageTranslation>[])
               if (t.text.trim().isNotEmpty)
                 InboundTranslation(
@@ -232,28 +231,4 @@ InboundMessage? inboundFromMessageEvent(
             emojis: reactionData.emojis,
           ),
   );
-}
-
-/// Whether [event] carries enough content that a delivery receipt should fire.
-bool messageEventHasContent(MessageEvent event) {
-  final error = event.encryptionError;
-  final reactionData = event.get<MessageReactionsData>();
-  final retraction = event.get<MessageRetractionData>();
-  final moderation = event.get<MessageModerationData>();
-  final correction = event.get<LastMessageCorrectionData>();
-  final forward = ForwardInfo.fromUserForwarded(event.get<UserForwardedData>());
-  final body = error != null
-      ? ''
-      : (reactionData != null
-            ? ''
-            : (event.get<MessageBodyData>()?.body ?? ''));
-  return body.isNotEmpty ||
-      _attachment(event, body).url.isNotEmpty ||
-      event.get<InboundStickerData>() != null ||
-      forward != null ||
-      error != null ||
-      reactionData != null ||
-      retraction != null ||
-      (moderation != null && moderation.spoofed == false) ||
-      correction != null;
 }

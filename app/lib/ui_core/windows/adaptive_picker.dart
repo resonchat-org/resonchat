@@ -360,6 +360,7 @@ class OptionButton<T extends Object> extends StatelessWidget {
     required this.label,
     required this.onSelected,
     this.current,
+    this.leading,
     this.child,
   });
   final String title;
@@ -367,6 +368,7 @@ class OptionButton<T extends Object> extends StatelessWidget {
   final String Function(T) label;
   final ValueChanged<T> onSelected;
   final T? current;
+  final Widget Function(T)? leading;
   final Widget? child;
 
   @override
@@ -378,6 +380,7 @@ class OptionButton<T extends Object> extends StatelessWidget {
         options: options,
         current: current,
         label: label,
+        leading: leading,
       );
       if (context.mounted && selected != null) onSelected(selected);
     }

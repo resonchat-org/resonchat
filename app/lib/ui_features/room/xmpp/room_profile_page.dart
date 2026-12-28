@@ -41,6 +41,7 @@ import 'package:resonchat/ui_features/profile/xmpp/chat_profile_sections.dart';
 import 'package:resonchat/ui_features/room/invite_member_sheet.dart';
 import 'package:resonchat/ui_features/room/xmpp/member_actions.dart';
 import 'package:resonchat/ui_features/room/xmpp/occupant_grid.dart';
+import 'package:resonchat/ui_features/room/xmpp/room_action.dart';
 import 'package:resonchat/ui_features/room/xmpp/room_config_page.dart';
 import 'package:resonchat/ui_features/room/xmpp/room_outcasts_page.dart';
 import 'package:resonchat/ui_features/room/xmpp/room_profile_viewmodel.dart';
@@ -146,12 +147,11 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
       maxLines: 1,
     );
     if (trimmed == null || !mounted) return;
-    final ok = await _model.saveRoomName(trimmed);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(ok ? l10n.roomNameSaved : l10n.roomNameSaveFailed),
-      ),
+    await runRoomAction(
+      context,
+      _model.saveRoomName(trimmed),
+      success: l10n.roomNameSaved,
+      failure: l10n.roomNameSaveFailed,
     );
   }
 
@@ -190,14 +190,11 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
         .read(roomProfileViewModelProvider(widget.chatJid))
         .description;
     if (trimmed == (current ?? '').trim()) return;
-    final ok = await _model.saveDescription(trimmed);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          ok ? l10n.roomDescriptionSaved : l10n.roomDescriptionSaveFailed,
-        ),
-      ),
+    await runRoomAction(
+      context,
+      _model.saveDescription(trimmed),
+      success: l10n.roomDescriptionSaved,
+      failure: l10n.roomDescriptionSaveFailed,
     );
   }
 
@@ -216,26 +213,6 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
     if (trimmed == null || !mounted) return;
     if (trimmed == (current ?? '').trim()) return;
     await _model.saveSubject(trimmed);
-  }
-
-  Future<void> _invite() async {
-    final caps = _caps;
-    if (caps == null || !caps.canInvite) return;
-    final (:session, jid: room) = resolveChatKey(widget.chatJid);
-    await showInviteMemberSheet(
-      context,
-      accountId: session.account.id,
-      matrix: false,
-      excluded: {
-        session.account.userId,
-        room,
-        for (final o
-            in ref.read(roomStateProvider(widget.chatJid)).value?.occupants ??
-                const [])
-          if (o.realJid case final id?) id.split('/').first,
-      },
-      invite: (id) => session.xmpp.inviteToRoom(room, id),
-    );
   }
 
   Future<void> _onOccupantTap(
@@ -273,6 +250,7 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
     final roomAsync = ref.watch(roomStateProvider(widget.chatJid));
     final room = roomAsync.value;
     final caps = room?.capabilities;
+    final invite = room == null ? null : xmppRoomInvite(widget.chatJid, room);
 
     final storedTitle = chatRow?.title ?? '';
     final roomTitle = storedTitle.trim().isNotEmpty
@@ -507,11 +485,11 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
         PageSection.list(l10n.actions, Icons.more_horiz, [
           if (!desktop) _section(l10n.actions),
           ChatHistoryActions(chatJid: widget.chatJid),
-          if (caps?.canInvite ?? false)
+          if (invite != null)
             ListTile(
               leading: const Icon(Icons.person_add_outlined),
               title: Text(l10n.inviteMember),
-              onTap: () => unawaited(_invite()),
+              onTap: () => unawaited(invite(context)),
             ),
           if (caps?.canConfigureRoom ?? false)
             ListTile(

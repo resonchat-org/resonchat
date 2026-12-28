@@ -17,6 +17,7 @@ import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/matrix/encryption/megolm.dart';
 import 'package:resonchat/protocols/matrix/polls.dart';
 import 'package:resonchat/protocols/matrix/room_activity.dart';
+import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 
 bool isVerificationEvent(mx.Event event) =>
@@ -91,7 +92,7 @@ MessagePreview matrixMessagePreview(mx.Event event) {
   return messagePreview(
     body: isAttachment ? event.body : matrixBody(event),
     own: own,
-    senderName: message && !own && !event.room.isDirectChat
+    senderName: message && !own && matrixDisplayPeer(event.room) == null
         ? matrixSenderName(event)
         : '',
     retracted: event.redacted,
@@ -311,7 +312,7 @@ class MatrixTimeline implements Timeline {
   @override
   Stream<List<RoomActivity>> watchRoomActivity() =>
       _watch<RoomActivity>((timeline) {
-        if (room.isDirectChat || room.isSpace) return [];
+        if (matrixDisplayPeer(room) != null || room.isSpace) return [];
         final seen = <String>{};
         return [
           for (final event in timeline.events.reversed)

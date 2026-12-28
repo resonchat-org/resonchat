@@ -43,7 +43,7 @@ class MatrixConversations implements ConversationService {
                 id: room.id,
                 conversationName: rooms.displayName(room),
                 lastActivity: room.latestEventReceivedTime,
-                isGroup: !room.isDirectChat,
+                isGroup: matrixDisplayPeer(room) == null,
                 pinned: room.isFavourite,
                 archived: archived,
                 canEncrypt: room.encrypted,

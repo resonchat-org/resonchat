@@ -68,53 +68,67 @@ void main() {
     });
   }
 
-  testWidgets('fixed modal fits the viewport and blocks workspace input', (
-    tester,
-  ) async {
-    await mount(tester);
-    await tester.enterText(editor, 'draft');
-    windows.showTask(
-      DesktopTask.settings,
-      (_) => const Scaffold(body: Text('settings body')),
-    );
-    await tester.pumpAndSettle();
-    void checkCloseButton() {
-      final frame = tester.getRect(find.byType(Scaffold).last);
-      final button = tester.getRect(find.byType(IconButton));
-      final shape =
-          tester.widget<Dialog>(find.byType(Dialog)).shape!
-              as RoundedRectangleBorder;
-      final radius = shape.borderRadius.resolve(TextDirection.ltr).topRight.x;
-      expect(radius, lessThanOrEqualTo(28));
-      expect(frame.right - button.right, greaterThanOrEqualTo(8));
-    }
+  testWidgets(
+    'movable and resizable task fits the viewport and blocks workspace input',
+    (tester) async {
+      await mount(tester);
+      await tester.enterText(editor, 'draft');
+      windows.showTask(
+        DesktopTask.settings,
+        (_) => const Scaffold(body: Text('settings body')),
+      );
+      await tester.pumpAndSettle();
+      void checkCloseButton() {
+        final frame = tester.getRect(find.byType(Scaffold).last);
+        final button = tester.getRect(find.byType(IconButton));
+        final shape =
+            tester.widget<Dialog>(find.byType(Dialog)).shape!
+                as RoundedRectangleBorder;
+        final radius = shape.borderRadius.resolve(TextDirection.ltr).topRight.x;
+        expect(radius, lessThanOrEqualTo(28));
+        expect(frame.right - button.right, greaterThanOrEqualTo(8));
+      }
 
-    checkCloseButton();
-    final title = find.text(l.settings);
-    final body = find.byType(Scaffold).last;
-    final before = tester.getRect(body);
-    await tester.drag(title, const Offset(100, 60));
-    await tester.pumpAndSettle();
-    expect(tester.getRect(body), before);
-    expect(find.byType(IconButton), findsOneWidget);
-    expect(
-      tester
-          .state<EditableTextState>(find.byType(EditableText))
-          .widget
-          .focusNode
-          .hasFocus,
-      isFalse,
-    );
-    tester.view.physicalSize = const Size(460, 360);
-    await tester.pumpAndSettle();
-    checkCloseButton();
-    expect(tester.getRect(body).right, lessThanOrEqualTo(460));
-    expect(tester.getRect(body).bottom, lessThanOrEqualTo(360));
-    await tester.tapAt(tester.getBottomLeft(editor) + const Offset(6, -6));
-    await tester.pumpAndSettle();
-    expect(find.text('draft'), findsOneWidget);
-    expect(find.text('settings body'), findsNothing);
-  });
+      checkCloseButton();
+      final title = find.text(l.settings);
+      final body = find.byType(Scaffold).last;
+      final before = tester.getRect(body);
+      await tester.drag(title, const Offset(100, 60));
+      await tester.pumpAndSettle();
+      final moved = before.shift(const Offset(100, 60));
+      expect(tester.getRect(body), moved);
+      await tester.dragFrom(moved.bottomRight, const Offset(55, 35));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(body),
+        Rect.fromPoints(
+          moved.topLeft,
+          moved.bottomRight + const Offset(55, 35),
+        ),
+      );
+      await tester.dragFrom(moved.centerLeft, const Offset(50, 0));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(body).left, moved.left + 50);
+      expect(find.byType(IconButton), findsOneWidget);
+      expect(
+        tester
+            .state<EditableTextState>(find.byType(EditableText))
+            .widget
+            .focusNode
+            .hasFocus,
+        isFalse,
+      );
+      tester.view.physicalSize = const Size(460, 360);
+      await tester.pumpAndSettle();
+      checkCloseButton();
+      expect(tester.getRect(body).right, lessThanOrEqualTo(460));
+      expect(tester.getRect(body).bottom, lessThanOrEqualTo(360));
+      await tester.tapAt(tester.getBottomLeft(editor) + const Offset(6, -6));
+      await tester.pumpAndSettle();
+      expect(find.text('draft'), findsOneWidget);
+      expect(find.text('settings body'), findsNothing);
+    },
+  );
 
   testWidgets('dismiss only the foreground task and preserve its parent', (
     tester,

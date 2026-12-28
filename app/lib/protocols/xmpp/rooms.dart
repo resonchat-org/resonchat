@@ -5,10 +5,17 @@ import 'dart:async';
 
 import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart'
-    show ConferenceBookmark, MUCError, RoomInformation, RoomNotJoinedError;
+    show
+        ConferenceBookmark,
+        MUCError,
+        MUCJoinError,
+        RoomInformation,
+        RoomNotJoinedError;
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/persistence/media_store.dart';
+import 'package:resonchat/protocols/xmpp/connection/connection.dart'
+    show RoomJoinResult;
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc_create.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
@@ -111,6 +118,9 @@ class XmppRooms {
         }
       }
     });
+    _rejoinFailures.removeWhere(
+      (jid, _) => xmpp.conferenceBookmark(jid)?.autoJoin != true,
+    );
     session.changed();
     for (final jid in leave) {
       if (epoch != xmpp.connectionEpoch) return;
@@ -135,16 +145,41 @@ class XmppRooms {
     ]);
   }
 
+  // Show background failures only in the affected room, until the next attempt.
+  final _rejoinFailures = <String, MUCError>{};
+  MUCError? rejoinFailure(String jid) => _rejoinFailures[jid];
+
+  // A transport exception must not abort the remaining bookmark joins.
+  Future<RoomJoinResult> _join(
+    String jid,
+    String nick, {
+    bool resume = false,
+  }) async {
+    try {
+      return await session.xmpp.joinGroupChat(jid, nick, resume: resume);
+    } on MUCJoinError catch (error) {
+      return (error: error, info: null);
+    } on Exception catch (error) {
+      Logger('XmppRooms').fine('join transport failed: ${error.runtimeType}');
+      return (error: MucServiceUnresponsive(jid), info: null);
+    }
+  }
+
   Future<void> _rejoin(String jid, String nick, {bool resume = false}) async {
     final xmpp = session.xmpp;
     if (xmpp.conferenceBookmark(jid)?.autoJoin != true) return;
     final epoch = xmpp.connectionEpoch;
-    final (:error, :info) = await xmpp.joinGroupChat(jid, nick, resume: resume);
+    final (:error, :info) = await _join(jid, nick, resume: resume);
     // A previous socket can time out after a successful rejoin with the same nick.
     if (epoch != xmpp.connectionEpoch || error is RoomNotJoinedError) return;
+    _rejoinFailures.remove(jid);
     if (error != null) {
-      Logger('XmppRooms').info('rejoin $jid failed: $error');
-      if (!resume) await session.db.clearRoomNick(jid, expectedNick: nick);
+      Logger('XmppRooms').info('rejoin failed: ${error.runtimeType}');
+      // On resume, silence is not proof that the server dropped our occupancy.
+      if (resume && error is! MUCJoinError) return;
+      if (xmpp.conferenceBookmark(jid)?.autoJoin != true) return;
+      _rejoinFailures[jid] = error;
+      await session.db.clearRoomNick(jid, expectedNick: nick);
     } else if (xmpp.conferenceBookmark(jid)?.autoJoin != true) {
       if ((await xmpp.groupChatState(jid))?.joined == true) {
         await xmpp.leaveGroupChat(jid);
@@ -163,8 +198,9 @@ class XmppRooms {
     final epoch = xmpp.connectionEpoch;
     final bookmark = xmpp.conferenceBookmark(jid);
     final joinNick = nick ?? _nick(bookmark);
-    final (:error, :info) = await xmpp.joinGroupChat(jid, joinNick);
+    final (:error, :info) = await _join(jid, joinNick);
     if (epoch != xmpp.connectionEpoch) return RoomNotJoinedError();
+    _rejoinFailures.remove(jid);
     if (error != null) return error;
     final name = info?.name.trim() ?? '';
     return _save(

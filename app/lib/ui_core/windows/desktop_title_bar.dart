@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/platform/tiling_desktop.dart';
+import 'package:resonchat/ui_core/windows/window_frame.dart';
 import 'package:resonchat/ui_features/resonchat_logo.dart';
 
 const _windowChannel = MethodChannel('org.resonchat.resonchat/window');
@@ -43,10 +44,10 @@ class _DesktopTitleBarState extends State<DesktopTitleBar> {
     if (_available) _invoke('isMaximized');
   }
 
-  Future<void> _invoke(String method) async {
+  Future<void> _invoke(String method, [int? edge]) async {
     if (!_available) return;
     try {
-      final result = await _windowChannel.invokeMethod<Object?>(method);
+      final result = await _windowChannel.invokeMethod<Object?>(method, edge);
       if (!mounted) return;
       if (result is bool) {
         setState(() => _maximized = result);
@@ -120,24 +121,29 @@ class _DesktopTitleBarState extends State<DesktopTitleBar> {
         ),
       ),
     );
-    return Column(
-      children: [
-        titleBar,
-        Expanded(
-          child: MediaQuery(
-            data: media.copyWith(
-              size: Size(
-                media.size.width,
-                (media.size.height - _titleBarHeight).clamp(
-                  0.0,
-                  double.infinity,
+    return WindowFrame(
+      onStart: _maximized
+          ? null
+          : (edge) => _invoke('beginResizeDrag', edge.index),
+      child: Column(
+        children: [
+          titleBar,
+          Expanded(
+            child: MediaQuery(
+              data: media.copyWith(
+                size: Size(
+                  media.size.width,
+                  (media.size.height - _titleBarHeight).clamp(
+                    0.0,
+                    double.infinity,
+                  ),
                 ),
               ),
+              child: widget.child,
             ),
-            child: widget.child,
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

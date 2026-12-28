@@ -32,11 +32,7 @@ extension MessageSecurityPresentation on MessageSecurity {
       trust == FingerprintTrust.untrusted;
 
   IconData get icon {
-    if (decryptionFailed) {
-      return scheme == EncryptionScheme.megolm
-          ? Icons.lock_reset
-          : Icons.error_outline;
-    }
+    if (decryptionFailed) return Icons.error_outline;
     if (plaintext) return Icons.lock_open;
     final om = scheme == EncryptionScheme.omemo;
     return switch (trust) {
@@ -50,11 +46,7 @@ extension MessageSecurityPresentation on MessageSecurity {
   }
 
   String tooltip(AppLocalizations l10n) {
-    if (decryptionFailed) {
-      return scheme == EncryptionScheme.megolm
-          ? l10n.matrixDecryptionFailed
-          : l10n.unableToDecrypt;
-    }
+    if (decryptionFailed) return l10n.unableToDecrypt;
     final name = scheme.localizedShortLabel(l10n);
     final trustLabel = switch (trust) {
       null => null,

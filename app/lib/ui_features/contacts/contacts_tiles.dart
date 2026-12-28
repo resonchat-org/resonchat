@@ -11,7 +11,6 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
@@ -19,7 +18,6 @@ import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
-import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/contacts/desktop_contacts.dart';
@@ -28,12 +26,10 @@ import 'package:resonchat/ui_features/contacts/last_seen.dart';
 import 'package:resonchat/ui_features/dialog_cell.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/home/workspace_list.dart';
+import 'package:resonchat/ui_features/room/channel_discovery_page.dart';
 import 'package:resonchat/ui_features/room/create_group_sheet.dart';
 import 'package:resonchat/ui_features/room/join_room_sheet.dart';
-import 'package:resonchat/ui_features/room/matrix/directory_page.dart';
-import 'package:resonchat/ui_features/room/xmpp/channel_discovery_page.dart';
 import 'package:resonchat/ui_features/room/xmpp/create_channel_sheet.dart';
-import 'package:resonchat/ui_features/spaces/matrix/spaces_page.dart';
 
 TextStyle? _detailStyle(BuildContext context, Color color) {
   return Theme.of(context).textTheme.labelSmall
@@ -128,37 +124,20 @@ class IdleContactsList extends StatelessWidget {
               if (context.mounted && room != null) openChat(context, room.key);
             },
           ),
-        for (final session in sessions.whereType<MatrixSession>()) ...[
-          ContactActionTile(
-            icon: Icons.travel_explore_outlined,
-            title: sessions.length == 1
-                ? l10n.publicDirectory
-                : '${l10n.publicDirectory} · ${session.account.label}',
-            onTap: () => showMatrixDirectory(context, session),
-          ),
-
-          ContactActionTile(
-            icon: Icons.hub_outlined,
-            title: sessions.length == 1
-                ? l10n.matrixSpaces
-                : '${l10n.matrixSpaces} · ${session.account.label}',
-            onTap: () => showMatrixSpaces(context, session),
-          ),
-        ],
-        if (sessions.whereType<XmppSession>().isNotEmpty) ...[
+        if (sessions.isNotEmpty)
           ContactActionTile(
             icon: Icons.travel_explore_outlined,
             title: l10n.discoverChannels,
             onTap: () =>
                 showChannelDiscoveryPage(context, accountId: accountId),
           ),
+        if (sessions.whereType<XmppSession>().isNotEmpty)
           ContactActionTile(
             icon: Icons.campaign_outlined,
             title: l10n.createPublicChannel,
             onTap: () =>
                 showCreatePublicChannelSheet(context, accountId: accountId),
           ),
-        ],
       ],
       GroupsBookmarkEntry(
         count: bookmarkCount,
@@ -227,6 +206,23 @@ Widget _actionAvatar(IconData icon) {
   return ExpressiveIconBadge(icon: icon, size: 44, iconSize: 22);
 }
 
+class _SectionCount extends StatelessWidget {
+  const _SectionCount(this.count);
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Badge(
+      backgroundColor: theme.colorScheme.surfaceContainerHighest,
+      textColor: theme.colorScheme.onSurfaceVariant,
+      textStyle: theme.textTheme.labelMedium,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      label: Text('$count'),
+    );
+  }
+}
+
 class SearchSectionHeader extends StatelessWidget {
   const SearchSectionHeader({super.key, required this.title, this.count});
 
@@ -236,7 +232,7 @@ class SearchSectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final count = this.count;
-    final label = count == null ? title : '$title · $count';
+    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppDimens.chatsHorizontalPadding,
@@ -244,12 +240,19 @@ class SearchSectionHeader extends StatelessWidget {
         AppDimens.chatsHorizontalPadding,
         4,
       ),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-          color: Theme.of(context).colorScheme.primary,
-          fontWeight: FontWeight.w600,
-        ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: theme.colorScheme.primary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (count != null) _SectionCount(count),
+        ],
       ),
     );
   }
@@ -299,15 +302,12 @@ class ContactRosterTile extends ConsumerWidget {
 
   final AccountContact entry;
 
-  /// Account halo and via label. Off when the list is filtered to one account.
+  /// Account halo. Off when the list is filtered to one account.
   final bool showAccountColor;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
-    final multi =
-        showAccountColor && ref.watch(accountHubProvider).accounts.length > 1;
-    final accent = accountAccent(entry.account.userId);
     final presence = ref.watch(contactPresenceProvider(entry.ref.key)).value;
     final seen = lastSeenLine(context.l10n, presence?.idleSince);
     final chat = ref.watch(chatProvider(entry.ref.key)).value;
@@ -326,9 +326,9 @@ class ContactRosterTile extends ConsumerWidget {
       roundedSelection: true,
       onTap: preview == null ? open : () => preview.select(selection),
       onDoubleTap: preview == null ? null : open,
-      leading: accountAvatarRing(
-        show: multi,
-        accent: accent,
+      leading: AccountRing(
+        show: showAccountColor,
+        accountId: entry.account.id,
         child: ContactAvatar(
           jid: entry.userId,
           chatKey: entry.ref.key,
@@ -343,7 +343,6 @@ class ContactRosterTile extends ConsumerWidget {
         leading: seen,
         leadingColor: scheme.onSurfaceVariant,
         rest: [
-          if (multi) accountViaText(context, entry.account.userId, accent),
           if (jid != null)
             Text(
               jid,
@@ -481,11 +480,12 @@ class _GroupsBookmarkEntryState extends State<GroupsBookmarkEntry> {
           ContactPreview.maybeOf(context)?.selection == null,
       leading: _actionAvatar(Icons.groups),
       title: l10n.groupsAndChannels,
-      subtitle: Text(
-        count == 0 ? l10n.roomBookmarksEmpty : l10n.roomBookmarksCount(count),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: _detailStyle(context, scheme.onSurfaceVariant),
+      titleTrailing: Semantics(
+        label: count == 0
+            ? l10n.roomBookmarksEmpty
+            : l10n.roomBookmarksCount(count),
+        excludeSemantics: true,
+        child: _SectionCount(count),
       ),
       trailing: animation == null
           ? Icon(Icons.chevron_right, color: scheme.onSurfaceVariant)

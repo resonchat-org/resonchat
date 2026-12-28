@@ -39,7 +39,8 @@ static void window_method_call_cb(FlMethodChannel* channel,
     g_autoptr(FlValue) result =
         fl_value_new_bool(gtk_window_is_maximized(window));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
-  } else if (g_strcmp0(method, "beginMoveDrag") == 0) {
+  } else if (g_strcmp0(method, "beginMoveDrag") == 0 ||
+             g_strcmp0(method, "beginResizeDrag") == 0) {
     GdkWindow* gdk_window = gtk_widget_get_window(GTK_WIDGET(window));
     GdkDisplay* display = gdk_window != nullptr
                               ? gdk_window_get_display(gdk_window)
@@ -52,7 +53,20 @@ static void window_method_call_cb(FlMethodChannel* channel,
     if (pointer != nullptr) {
       gdk_device_get_position(pointer, nullptr, &x, &y);
     }
-    gtk_window_begin_move_drag(window, 1, x, y, gtk_get_current_event_time());
+    const guint32 time = gtk_get_current_event_time();
+    if (g_strcmp0(method, "beginMoveDrag") == 0) {
+      gtk_window_begin_move_drag(window, 1, x, y, time);
+    } else if (!gtk_window_is_maximized(window)) {
+      FlValue* arg = fl_method_call_get_args(method_call);
+      if (arg != nullptr && fl_value_get_type(arg) == FL_VALUE_TYPE_INT) {
+        const auto edge = fl_value_get_int(arg);
+        if (edge >= GDK_WINDOW_EDGE_NORTH_WEST &&
+            edge <= GDK_WINDOW_EDGE_SOUTH_EAST) {
+          gtk_window_begin_resize_drag(window, static_cast<GdkWindowEdge>(edge),
+                                       1, x, y, time);
+        }
+      }
+    }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());

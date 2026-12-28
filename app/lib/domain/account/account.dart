@@ -35,6 +35,8 @@ enum StatusSharing {
   readReceipts('pref_read_receipts'),
   typing('pref_chat_states'),
   deliveryReceipts('pref_delivery_receipts', xmppOnly: true),
+  appInfo('share_app_info'),
+  osInfo('share_os_info', defaultValue: false),
   timeZone('share_zone', xmppOnly: true, defaultValue: false);
 
   const StatusSharing(

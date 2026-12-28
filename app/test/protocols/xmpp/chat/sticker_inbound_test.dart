@@ -67,7 +67,6 @@ void main() {
     expect(packUri.itemId, 'EpRv28DHHzFrE4zd+xaNpVb4');
     expect(meta.integrity, isNotNull);
     expect(meta.integrity!.algorithm, 'sha-256');
-    expect(messageEventHasContent(event), isTrue);
   });
 
   test('a sticker with no body still counts as content', () {
@@ -88,7 +87,6 @@ void main() {
       id: 'm2',
       type: 'chat',
     );
-    expect(messageEventHasContent(event), isTrue);
     final inbound = inboundFromMessageEvent(event, roomStableIds: const {});
     expect(inbound, isNotNull);
     expect(StickerMessageMeta.parse(inbound!.mediaName), isNotNull);

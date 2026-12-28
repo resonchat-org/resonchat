@@ -22,7 +22,7 @@ class MatrixContacts implements ContactService {
   Stream<List<AccountBookmark>> watchBookmarks() => rooms.watchRooms(
     () => [
       for (final room in rooms.joined)
-        if (!room.isDirectChat)
+        if (matrixDisplayPeer(room) == null)
           AccountBookmark(
             account: session.account,
             roomId: room.id,
@@ -37,7 +37,7 @@ class MatrixContacts implements ContactService {
     // Multiple DMs can exist for one Matrix user. Open the most recent one.
     final chats = <String, mx.Room>{};
     for (final room in rooms.joined) {
-      final user = room.directChatMatrixID;
+      final user = matrixDisplayPeer(room);
       if (user == null) continue;
       final old = chats[user];
       if (old == null ||
@@ -196,8 +196,8 @@ class MatrixContacts implements ContactService {
           .join(waitForSync: true)
           .timeout(const Duration(seconds: 30));
       return AcceptInviteResult.joined(rooms.refFor(invite.roomId).key);
-    } catch (_) {
-      return const AcceptInviteResult.failed();
+    } catch (error) {
+      return AcceptInviteResult.failed(error);
     }
   }
 }

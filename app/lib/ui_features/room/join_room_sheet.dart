@@ -5,15 +5,14 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
-import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
@@ -147,9 +146,7 @@ class _JoinRoomSheetState extends ConsumerState<JoinRoomSheet> {
         _error = matrix ? l10n.matrixInvalidAddress : l10n.noAccountReady;
       }
     } catch (e) {
-      _error = matrix
-          ? l10n.matrixActionFailed
-          : describeRoomJoinError(l10n, e);
+      _error = describeRoomJoinError(l10n, e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -165,7 +162,7 @@ class _JoinRoomSheetState extends ConsumerState<JoinRoomSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           AccountActionPicker(
-            accounts: accountsReadyForActions(protocol: _prefillProtocol),
+            protocol: _prefillProtocol,
             selectedId: _accountId,
             enabled: !_busy,
             onChanged: (id) {
@@ -229,22 +226,4 @@ class _JoinRoomSheetState extends ConsumerState<JoinRoomSheet> {
       ),
     );
   }
-}
-
-/// One sentence per refusal.
-///
-/// Matched on the error *type* rather than on its text: moxxmpp's own
-/// `toString()` is not a contract, and a message that has to be rewritten
-/// every time it changes is a message that will be wrong for one release.
-String describeRoomJoinError(AppLocalizations l10n, Object error) {
-  if (error is BookmarkSyncFailed) return l10n.bookmarkSyncFailed;
-  if (error is NicknameTakenError) return l10n.nicknameTaken;
-  if (error is PasswordRequiredError) return l10n.roomNeedsPassword;
-  if (error is BannedFromRoomError) return l10n.bannedFromRoom;
-  if (error is RoomFullError) return l10n.roomFull;
-  if (error is JoinForbiddenError) return l10n.joinForbidden;
-  if (error is NoNicknameSpecified) return l10n.nicknameRequired;
-  if (error is RoomNotFoundError) return l10n.roomNotFound;
-  if (error is MucServiceUnresponsive) return l10n.mucUnresponsive;
-  return l10n.joinRoomFailed('$error');
 }

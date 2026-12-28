@@ -7,25 +7,46 @@ import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 
-/// m.direct is a local label. A lazy-loaded roster alone cannot prove
-/// that a room still contains just the original two participants.
-bool isMatrixDirectPeer(mx.Room room, String peer) {
-  if (room.membership != mx.Membership.join ||
-      room.isSpace ||
-      room.directChatMatrixID != peer ||
-      room.summary.mJoinedMemberCount != 2 ||
-      room.summary.mInvitedMemberCount != 0) {
-    return false;
-  }
-  final membership = room.getState(mx.EventTypes.RoomMember, peer);
-  if (membership != null && membership.content['membership'] != 'join') {
-    return false;
-  }
+typedef MatrixRoomAudience = ({mx.UserId? peer, bool showMembers});
+
+/// m.direct identifies the intended peer even when we created the room.
+/// Missing lazy-sync counts are unknown. Explicit membership changes win.
+MatrixRoomAudience matrixRoomAudience(mx.Room room) {
+  const group = (peer: null, showMembers: true);
+  const empty = (peer: null, showMembers: false);
+  final peer = room.directChatMatrixID;
+  if (peer == null || room.isSpace) return group;
   final self = room.client.userID;
-  return room
-      .getParticipants([mx.Membership.join, mx.Membership.invite])
-      .every((user) => user.id == self || user.id == peer);
+  final joined = room.summary.mJoinedMemberCount;
+  if ((joined ?? 0) > 2 || (room.summary.mInvitedMemberCount ?? 0) > 0) {
+    return group;
+  }
+  for (final user in room.getParticipants(const [
+    mx.Membership.join,
+    mx.Membership.invite,
+  ])) {
+    if (user.id != self && user.id != peer) return group;
+  }
+  final membership = room
+      .getState(mx.EventTypes.RoomMember, peer)
+      ?.content['membership'];
+  if (membership == 'invite') return group;
+  if (peer == self ||
+      room.membership != mx.Membership.join ||
+      (joined != null && joined != 2) ||
+      (membership != null && membership != 'join')) {
+    return empty;
+  }
+  return (peer: peer, showMembers: false);
 }
+
+mx.UserId? matrixDisplayPeer(mx.Room room) => matrixRoomAudience(room).peer;
+
+/// Calls, automatic replies and scheduled sends require positive confirmation.
+bool isMatrixDirectPeer(mx.Room room, String peer) =>
+    room.summary.mJoinedMemberCount == 2 &&
+    room.summary.mInvitedMemberCount == 0 &&
+    matrixDisplayPeer(room) == peer;
 
 /// SDK-generated room names need the same locale as the inbox.
 class _RoomLabels extends mx.MatrixDefaultLocalizations {

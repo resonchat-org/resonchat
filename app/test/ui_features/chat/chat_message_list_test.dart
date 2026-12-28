@@ -44,7 +44,13 @@ void main() {
               timestamp: DateTime(2026, 1, 1, 12, i),
               security: i.isEven
                   ? const MessageSecurity.plaintext()
-                  : const MessageSecurity.failed(),
+                  : MessageSecurity.failed(
+                      i == 1
+                          ? EncryptionScheme.megolm
+                          : group
+                          ? EncryptionScheme.pqOmemo
+                          : EncryptionScheme.omemo,
+                    ),
               incoming: true,
               sendStatus: MessageSendStatus.received,
             ),
@@ -125,6 +131,9 @@ void main() {
           expect(bubble.onSwipeReply, isNull);
         }
         expect(find.text(l10n.unableToDecrypt), findsNWidgets(2));
+        expect(find.byIcon(Icons.error_outline), findsNWidgets(2));
+        expect(find.text('OLM'), findsOneWidget);
+        expect(find.text(group ? 'PQ' : 'OM'), findsOneWidget);
         expect(find.text(l10n.retry), findsNothing);
         expect(find.byType(TextButton), findsNothing);
       },

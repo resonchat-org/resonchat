@@ -72,11 +72,34 @@ class GroupInvitation {
   final InvitationKind kind;
 }
 
+/// A partial failure must not abort subsequent invitations or room creation.
+class InviteFailure {
+  const InviteFailure(this.reason);
+  final Object? reason;
+}
+
+Future<InviteFailure?> inviteRoomMembers(
+  Iterable<String> targets,
+  Future<bool> Function(String) invite,
+) async {
+  InviteFailure? failure;
+  for (final target in targets) {
+    final address = target.trim();
+    if (address.isEmpty) continue;
+    try {
+      if (!await invite(address)) failure ??= const InviteFailure(null);
+    } catch (error) {
+      if (failure?.reason == null) failure = InviteFailure(error);
+    }
+  }
+  return failure;
+}
+
 class AcceptInviteResult {
   const AcceptInviteResult.joined(this.chatKey) : reason = null;
   const AcceptInviteResult.failed([this.reason]) : chatKey = null;
   final String? chatKey;
-  final String? reason;
+  final Object? reason;
 }
 
 /// Watches contacts, bookmarks, invitations and contact requests.

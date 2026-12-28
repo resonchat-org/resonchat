@@ -21,7 +21,6 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/matrix_link.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/contacts/contact_actions.dart';
 import 'package:resonchat/ui_features/contacts/contacts_match.dart';
@@ -274,35 +273,6 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
             ),
           ),
         if (!layout.split) const PendingRequestsButton(),
-        if (desktop &&
-            hub.sessions.any(
-              (s) =>
-                  s.account.protocol == ProtocolId.xmpp &&
-                  (filterId == null || filterId == s.account.id),
-            ))
-          Builder(
-            builder: (anchor) => IconButton(
-              tooltip: l10n.noteToSelf,
-              icon: const Icon(Icons.note_alt_outlined),
-              onPressed: () async {
-                final accounts = accountsReadyForActions(
-                  protocol: ProtocolId.xmpp,
-                ).where((a) => filterId == null || filterId == a.id).toList();
-                if (accounts.isEmpty) return;
-                final picked = accounts.length == 1
-                    ? accounts.first.id
-                    : (await pickOption(
-                        anchor,
-                        title: l10n.account,
-                        options: accounts,
-                        label: (a) => a.label,
-                        subtitle: (a) => a.userId,
-                      ))?.id;
-                if (picked == null || !context.mounted) return;
-                await openNoteToSelf(context, ref, accountId: picked);
-              },
-            ),
-          ),
         if (desktop && supportsQrScan)
           IconButton(
             icon: const Icon(Icons.qr_code_scanner),

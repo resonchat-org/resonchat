@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart' as mx;
 import 'package:synchronized/synchronized.dart';
+import 'package:uuid/uuid.dart';
 
 import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/account/session.dart';
@@ -28,6 +29,7 @@ import 'package:resonchat/protocols/matrix/calls.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/matrix/contacts.dart';
 import 'package:resonchat/protocols/matrix/conversations.dart';
+import 'package:resonchat/protocols/matrix/device_names.dart';
 import 'package:resonchat/protocols/matrix/login_failure.dart';
 import 'package:resonchat/protocols/matrix/messaging.dart';
 import 'package:resonchat/protocols/matrix/polls.dart';
@@ -37,6 +39,25 @@ import 'package:resonchat/protocols/matrix/rtc/matrix_live_kit_call_member.dart'
 import 'package:resonchat/protocols/matrix/store.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
 import 'package:resonchat/protocols/protocol.dart';
+
+/// Keep the local database identifier out of transactions, including SDK
+/// initiated requests such as verification and room key requests.
+class MatrixClient extends mx.Client {
+  MatrixClient(super.clientName, DriftMatrixStore store, http.Client network)
+    : super(
+        database: mx.MatrixSdkDatabase(clientName, store),
+        httpClient: network,
+        importantStateEvents: {MatrixRtcCallMember.eventType},
+        receiptsPublicByDefault: false,
+        verificationMethods: {
+          KeyVerificationMethod.emoji,
+          KeyVerificationMethod.numbers,
+        },
+      );
+
+  @override
+  String generateUniqueTransactionId() => const Uuid().v4();
+}
 
 /// Creates Matrix clients with the account database and shared network route.
 class MatrixProtocol implements Protocol {
@@ -69,17 +90,7 @@ class MatrixProtocol implements Protocol {
     // on proxy changes without discarding the SDK session or its sync token.
     final network = appNetwork.createHttpClient();
     final store = DriftMatrixStore(db);
-    final client = mx.Client(
-      account.id,
-      database: mx.MatrixSdkDatabase(account.id, store),
-      httpClient: network,
-      importantStateEvents: {MatrixRtcCallMember.eventType},
-      receiptsPublicByDefault: false,
-      verificationMethods: {
-        KeyVerificationMethod.emoji,
-        KeyVerificationMethod.numbers,
-      },
-    );
+    final client = MatrixClient(account.id, store, network);
     final session = MatrixSession(account, client, network, store, visibility);
     await session.loadSharing(appPrefs);
     return session;
@@ -97,6 +108,7 @@ class MatrixProtocol implements Protocol {
 class MatrixSession implements AccountSession {
   @override
   late final outbox = Outbox(this, store.db);
+  late final deviceNames = MatrixDeviceNames(client, store.db);
 
   @override
   late final MatrixCalls calls;
@@ -261,6 +273,12 @@ class MatrixSession implements AccountSession {
       case StatusSharing.typing:
         sendTypingNotifications = enabled;
         return;
+      case StatusSharing.appInfo:
+        deviceNames.identity.shareApp = enabled;
+        return deviceNames.sync();
+      case StatusSharing.osInfo:
+        deviceNames.identity.shareOs = enabled;
+        return deviceNames.sync();
       case StatusSharing.deliveryReceipts:
       case StatusSharing.timeZone:
         return;
@@ -321,7 +339,12 @@ class MatrixSession implements AccountSession {
   void _status(ConnectionStatus next) {
     if (closed || status == next) return;
     status = next;
-    if (next != ConnectionStatus.connected) typing.clear();
+    if (next != ConnectionStatus.connected) {
+      typing.clear();
+    } else {
+      // Retry offline preference changes once when sync recovers.
+      unawaited(deviceNames.sync().catchError((Object _) {}));
+    }
     calls.availabilityChanged();
     _changes.add(null);
   }
@@ -421,7 +444,7 @@ class MatrixSession implements AccountSession {
           mx.LoginType.mLoginPassword,
           identifier: mx.AuthenticationUserIdentifier(user: config.userId),
           password: config.password,
-          initialDeviceDisplayName: 'ResonChat',
+          initialDeviceDisplayName: await deviceNames.automaticName(),
           onInitStateChanged: trackInit,
         );
       }
@@ -457,6 +480,7 @@ class MatrixSession implements AccountSession {
     client.backgroundSync = false;
     network.close();
     await _connecting;
+    await deviceNames.close();
     await client.dispose();
     await typing.close();
     await _refresh.close();

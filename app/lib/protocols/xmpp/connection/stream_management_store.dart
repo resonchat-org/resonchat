@@ -14,9 +14,16 @@ const smStateMetaKey = 'sm_state';
 
 /// [StreamManagementManager] that commits counters / resumption id to [db].
 class DriftStreamManagementManager extends StreamManagementManager {
-  DriftStreamManagementManager(this._db, {super.ackTimeout});
+  DriftStreamManagementManager(
+    this._db, {
+    this.requestedResource,
+    super.ackTimeout,
+  });
 
   final AppDatabase _db;
+  // The server may assign a different resource. Resume only if our own
+  // requested name (including its disclosure policy) has not changed.
+  final String? requestedResource;
   final _log = Logger('DriftStreamManagementManager');
 
   @override
@@ -38,6 +45,7 @@ class DriftStreamManagementManager extends StreamManagementManager {
     }
     final payload = jsonEncode({
       'resource': s.resource,
+      'requestedResource': requestedResource,
       'c2s': s.c2s,
       's2c': s.s2c,
       'streamResumptionId': s.streamResumptionId,
@@ -56,6 +64,7 @@ class DriftStreamManagementManager extends StreamManagementManager {
       final raw = await _db.metaValue(smStateMetaKey);
       if (raw == null || raw.isEmpty) return;
       final map = jsonDecode(raw) as Map<String, dynamic>;
+      if (map['requestedResource'] != requestedResource) return;
       final c2s = map['c2s'];
       final s2c = map['s2c'];
       final id = map['streamResumptionId'];

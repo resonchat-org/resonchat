@@ -26,7 +26,6 @@ import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/context_menu.dart';
-import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
@@ -52,7 +51,7 @@ class ChatRow extends ConsumerWidget {
   final AccountChat entry;
   final VoidCallback onOpen;
 
-  /// Account halo and via label when the list mixes more than one account.
+  /// Account halo when the list mixes more than one account.
   final bool showAccountChrome;
 
   /// Column-mode highlight for the open conversation, or the row's check state
@@ -78,8 +77,6 @@ class ChatRow extends ConsumerWidget {
     final scheme = theme.colorScheme;
     final chat = entry.chat;
     final chatKey = entry.ref.key;
-    final accent = accountAccent(entry.account.userId);
-    final multi = ref.watch(accountHubProvider).accounts.length > 1;
     final title = chat.conversationName;
     final locked = ref.watch(
       conversationEncryptionProvider((chatKey, chat.canEncrypt))
@@ -203,8 +200,7 @@ class ChatRow extends ConsumerWidget {
       leading: _AccountAvatar(
         entry: entry,
         title: title,
-        accent: accent,
-        ring: multi && showAccountChrome,
+        ring: showAccountChrome,
       ),
       title: title,
       titleWeight: hasUnread && !silenced ? FontWeight.w700 : FontWeight.w500,
@@ -227,42 +223,23 @@ class ChatRow extends ConsumerWidget {
           fontWeight: hasUnread && !silenced ? FontWeight.w600 : null,
         ),
       ),
-      subtitle: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+      subtitle: Row(
         children: [
-          if (multi && showAccountChrome)
-            Text(
-              accountViaLabel(entry.account.userId),
+          Expanded(
+            child: Text.rich(
+              typing
+                  ? colorEmojiSpan(l10n.typingIndicator, style: previewStyle)
+                  : preview?.span(
+                          l10n,
+                          style: previewStyle,
+                          isGroup: chat.isGroup,
+                        ) ??
+                        const TextSpan(),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: accent,
-                fontWeight: FontWeight.w600,
-              ),
             ),
-          Row(
-            children: [
-              Expanded(
-                child: Text.rich(
-                  typing
-                      ? colorEmojiSpan(
-                          l10n.typingIndicator,
-                          style: previewStyle,
-                        )
-                      : preview?.span(
-                              l10n,
-                              style: previewStyle,
-                              isGroup: chat.isGroup,
-                            ) ??
-                            const TextSpan(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              _UnreadIndicators(chat: chat, muted: silenced),
-            ],
           ),
+          _UnreadIndicators(chat: chat, muted: silenced),
         ],
       ),
     );
@@ -432,13 +409,11 @@ class _AccountAvatar extends ConsumerWidget {
   const _AccountAvatar({
     required this.entry,
     required this.title,
-    required this.accent,
     required this.ring,
   });
 
   final AccountChat entry;
   final String title;
-  final Color accent;
   final bool ring;
 
   @override
@@ -455,7 +430,7 @@ class _AccountAvatar extends ConsumerWidget {
       showPresence: !group,
       presence: presence,
     );
-    return accountAvatarRing(show: ring, accent: accent, child: child);
+    return AccountRing(accountId: entry.account.id, show: ring, child: child);
   }
 }
 

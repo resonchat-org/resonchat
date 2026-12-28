@@ -41,6 +41,11 @@ void main() {
           ),
         ),
       );
+      expect(find.text('2'), findsOneWidget);
+      expect(
+        tester.getCenter(find.text('2')).dx,
+        greaterThan(tester.getCenter(find.byType(DialogCell).last).dx),
+      );
       final rows = find.byType(DialogCell);
       final height = tester.getSize(rows.first).height;
       expect(tester.getSize(rows.last).height, height);
@@ -53,7 +58,7 @@ void main() {
     });
   }
 
-  testWidgets('two-line rows grow with large text', (tester) async {
+  testWidgets('group counts stay visible with large text', (tester) async {
     await tester.pumpWidget(
       wrap(
         const MediaQuery(

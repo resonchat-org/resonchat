@@ -49,6 +49,8 @@ void main() {
         if (key.startsWith('@') || key == 'stickerPackSummary') continue;
         if (key.endsWith('Summary') ||
             const {
+              'shareAppInfoHint',
+              'shareOsInfoHint',
               'shareTimeZoneHint',
               'sharePresenceHint',
               'callPrivacy',

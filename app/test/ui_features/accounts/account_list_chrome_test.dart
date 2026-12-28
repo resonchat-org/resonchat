@@ -13,12 +13,10 @@ void main() {
     'account halo touches the avatar and fades into the row padding',
     (tester) async {
       const avatar = SizedBox.square(dimension: 44);
-      Widget ring(bool show) => accountAvatarRing(
+      final ring = accountAvatarRing(
         child: avatar,
         accent: const Color(0xff2368ee),
-        show: show,
       );
-      expect(ring(false), same(avatar));
       final boundary = GlobalKey();
       await tester.pumpWidget(
         Directionality(
@@ -26,10 +24,7 @@ void main() {
           child: Center(
             child: RepaintBoundary(
               key: boundary,
-              child: SizedBox.square(
-                dimension: 64,
-                child: Center(child: ring(true)),
-              ),
+              child: SizedBox.square(dimension: 64, child: Center(child: ring)),
             ),
           ),
         ),
@@ -44,8 +39,8 @@ void main() {
         int alpha(int radius) =>
             bytes.getUint8(4 * (32 * 64 + 32 + radius) + 3);
         expect(alpha(22), greaterThan(240));
-        expect(alpha(26), inExclusiveRange(alpha(30), alpha(22)));
-        expect(alpha(31), lessThan(25));
+        expect(alpha(24), inExclusiveRange(alpha(25), alpha(22)));
+        expect(alpha(26), isZero);
       });
     },
   );

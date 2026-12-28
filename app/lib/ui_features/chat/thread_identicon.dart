@@ -6,10 +6,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/ui_core/theme/visual_hash.dart';
-import 'package:resonchat/ui_features/accounts/account_color.dart';
 
-/// Stable color for [threadId] (XEP-0392-ish hash via [accountAccent]).
-Color threadIdenticonColor(String threadId) => accountAccent(threadId);
+/// Deterministic vivid color from [threadId].
+Color threadIdenticonColor(String threadId) {
+  final key = threadId.trim().toLowerCase();
+  if (key.isEmpty) return const Color(0xFF3D9BD4);
+  final hue = (visualHash(key) % 360).toDouble();
+  return HSLColor.fromAHSL(1, hue, 0.55, 0.48).toColor();
+}
 
 /// 5×5 mirrored Github identicon for [threadId].
 class ThreadIdenticon extends StatelessWidget {

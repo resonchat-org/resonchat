@@ -20,6 +20,7 @@ import 'package:resonchat/state/xmpp/rooms.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chats/chats_viewmodel.dart';
 import 'package:resonchat/ui_features/room/member_menu.dart';
+import 'package:resonchat/ui_features/room/xmpp/room_action.dart';
 
 enum OccupantAction {
   privateChat,
@@ -199,12 +200,12 @@ Future<bool> applyOccupantAction({
         actionLabel: l10n.removeMember,
       );
       if (!confirmed || !context.mounted) return false;
-      final ok = await xmpp.kickOccupant(roomJid, live);
-      if (!context.mounted) return false;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(ok ? l10n.kickSucceeded : l10n.kickFailed)),
+      return runRoomAction(
+        context,
+        xmpp.kickOccupant(roomJid, live),
+        success: l10n.kickSucceeded,
+        failure: l10n.kickFailed,
       );
-      return ok;
     case OccupantAction.ban:
       if (realJid == null || realJid.isEmpty) return false;
       final confirmed = await confirmMemberAction(
@@ -214,28 +215,22 @@ Future<bool> applyOccupantAction({
         actionLabel: l10n.banFromRoom,
       );
       if (!confirmed || !context.mounted) return false;
-      final ok = await xmpp.banOccupant(roomJid, live);
-      if (!context.mounted) return false;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(ok ? l10n.banSucceeded : l10n.banFailed)),
+      return runRoomAction(
+        context,
+        xmpp.banOccupant(roomJid, live),
+        success: l10n.banSucceeded,
+        failure: l10n.banFailed,
       );
-      return ok;
     case OccupantAction.grantVoice:
     case OccupantAction.revokeVoice:
       if (!live.isOnline) return false;
       final grant = action == OccupantAction.grantVoice;
-      final ok = await xmpp.setOccupantVoice(roomJid, live, grant: grant);
-      if (!context.mounted) return false;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            ok
-                ? l10n.speakingPermissionChanged
-                : l10n.speakingPermissionChangeFailed,
-          ),
-        ),
+      return runRoomAction(
+        context,
+        xmpp.setOccupantVoice(roomJid, live, grant: grant),
+        success: l10n.speakingPermissionChanged,
+        failure: l10n.speakingPermissionChangeFailed,
       );
-      return ok;
     case OccupantAction.makeOwner:
     case OccupantAction.makeAdmin:
     case OccupantAction.makeMember:
@@ -247,16 +242,12 @@ Future<bool> applyOccupantAction({
         OccupantAction.makeMember => 'member',
         _ => 'none',
       };
-      final ok = await xmpp.setOccupantAffiliation(roomJid, live, affiliation);
-      if (!context.mounted) return false;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            ok ? l10n.affiliationChanged : l10n.affiliationChangeFailed,
-          ),
-        ),
+      return runRoomAction(
+        context,
+        xmpp.setOccupantAffiliation(roomJid, live, affiliation),
+        success: l10n.affiliationChanged,
+        failure: l10n.affiliationChangeFailed,
       );
-      return ok;
   }
 }
 
@@ -307,7 +298,7 @@ Future<({String? privateChatJid, String? mucPmNick})?> runOccupantActions({
         xmpp: xmpp,
         action: action,
       );
-      if (refreshed) {
+      if (refreshed && context.mounted) {
         ref.invalidate(roomStateProvider(chatKey));
       }
       return null;

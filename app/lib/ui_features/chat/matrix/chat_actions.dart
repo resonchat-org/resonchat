@@ -7,6 +7,7 @@ import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/generated/app_localizations.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_features/chat/chat_ui_state.dart';
 import 'package:resonchat/ui_features/chat/matrix/room_presentation.dart';
@@ -21,7 +22,7 @@ class MatrixChatActions {
     final room = session.room(conversationId);
     if (room == null) return current;
     return current.copyWith(
-      isGroup: !room.isDirectChat,
+      isGroup: matrixDisplayPeer(room) == null,
       canModerate: room.canRedact,
       room: MatrixRoomPresentation(session, room),
       mucNick: session.account.userId,

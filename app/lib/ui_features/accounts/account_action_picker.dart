@@ -10,12 +10,15 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 
 /// Enabled accounts that currently have an open session.
-List<StoredAccount> accountsReadyForActions({ProtocolId? protocol}) {
-  final hub = accountHub;
+List<StoredAccount> accountsReadyForActions({ProtocolId? protocol}) =>
+    _readyAccounts(accountHub, protocol);
+
+List<StoredAccount> _readyAccounts(AccountHub hub, ProtocolId? protocol) {
   return [
     for (final a in hub.accounts)
       if ((protocol == null || a.protocol == protocol) &&
@@ -44,18 +47,17 @@ String? defaultActionAccountId({String? preferred, ProtocolId? protocol}) {
 
 /// Dropdown to pick which account performs an outbound action.
 ///
-/// Hidden when there is at most one ready account — no choice to make.
+/// Keep the field visible if the previous selection is no longer available.
 class AccountActionPicker extends ConsumerWidget {
   const AccountActionPicker({
     super.key,
     required this.selectedId,
     required this.onChanged,
-    this.accounts,
+    this.protocol,
     this.enabled = true,
   });
 
-  /// Ready accounts; defaults to [accountsReadyForActions].
-  final List<StoredAccount>? accounts;
+  final ProtocolId? protocol;
 
   final String? selectedId;
   final ValueChanged<String> onChanged;
@@ -63,25 +65,26 @@ class AccountActionPicker extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final list = accounts ?? accountsReadyForActions();
-    if (list.length <= 1) return const SizedBox.shrink();
-    final l10n = context.l10n;
-
-    final colors = ref.watch(accountPickerColorsProvider);
+    ref.watch(accountHubProvider.select((hub) => hub.sessionRevision));
+    final list = _readyAccounts(ref.read(accountHubProvider), protocol);
     final byId = {for (final a in list) a.id: a};
+    final current = byId[selectedId];
+    if (list.isEmpty || (list.length == 1 && current != null)) {
+      return const SizedBox.shrink();
+    }
+    final l10n = context.l10n;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: OptionField<String>(
         title: l10n.account,
-        value: byId.containsKey(selectedId) ? selectedId : list.first.id,
+        value: current?.id,
+        hint: l10n.accountPickerHint,
         options: byId.keys,
-        decoration: InputDecoration(helperText: l10n.accountPickerHint),
-        leading: (id) => Container(
-          width: 10,
-          height: 10,
-          decoration: BoxDecoration(color: colors[id], shape: BoxShape.circle),
+        decoration: InputDecoration(
+          helperText: current == null ? null : l10n.accountPickerHint,
         ),
-        label: (id) => '${byId[id]!.label} · ${byId[id]!.userId}',
+        leading: (id) => AccountDot(id),
+        label: (id) => accountLabel(byId[id]!),
         onChanged: enabled ? onChanged : null,
       ),
     );

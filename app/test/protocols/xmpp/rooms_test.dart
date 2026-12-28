@@ -17,7 +17,12 @@ import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart'
-    show BookmarkSyncFailed, GroupChat, Occupant, encodeRoomMembers;
+    show
+        BookmarkSyncFailed,
+        GroupChat,
+        MucServiceUnresponsive,
+        Occupant,
+        encodeRoomMembers;
 import 'package:resonchat/protocols/xmpp/rooms.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 
@@ -119,6 +124,8 @@ class _Creator extends _Service {
       : null;
   final invited = <String>[];
   bool accepts = true;
+  MUCRequestException? configFailure;
+  String? rejectedInvite;
   List<String> features = const [
     'muc_hidden',
     'muc_membersonly',
@@ -156,6 +163,7 @@ class _Creator extends _Service {
       );
   @override
   Future<bool> submitRoomConfigForm(String roomJid, DataForm form) async {
+    if (configFailure case final failure?) throw failure;
     submitted = {for (final f in form.fields) f.varAttr: f.values.single};
     return accepts;
   }
@@ -164,6 +172,9 @@ class _Creator extends _Service {
   Future<List<String>> queryRoomFeatures(String roomJid) async => features;
   @override
   Future<bool> inviteToRoom(String roomJid, String inviteeBareJid) async {
+    if (inviteeBareJid == rejectedInvite) {
+      throw MUCRequestException('forbidden');
+    }
     invited.add(inviteeBareJid);
     return true;
   }
@@ -214,9 +225,11 @@ class _Connection extends Fake implements XmppConnection {
   final started = Completer<void>();
   var members = Completer<XMLNode?>();
   bool denyOwners = false;
+  XMLNode? rejection;
 
   @override
   Future<XMLNode?> sendStanza(StanzaDetails details) async {
+    if (rejection != null) return rejection;
     final query = details.stanza.firstTag('query', xmlns: mucAdminXmlns)!;
     final affiliation =
         query.firstTag('item')!.attributes['affiliation'] as String;
@@ -329,6 +342,58 @@ void main() {
     expect((await creator.createPublicChannel(roomJid: jid)).ok, isFalse);
     expect(creator.joined[jid], 'me');
   });
+
+  test('room management keeps server refusals separate from bans', () async {
+    final service = _LiveService();
+    service.connection.rejection = Stanza.iq(
+      type: 'error',
+      children: [
+        XMLNode(
+          tag: 'error',
+          children: [
+            XMLNode.xmlns(tag: 'forbidden', xmlns: fullStanzaXmlns),
+            XMLNode.xmlns(
+              tag: 'text',
+              xmlns: fullStanzaXmlns,
+              text: 'Owners only',
+            ),
+          ],
+        ),
+      ],
+    );
+    await expectLater(
+      service.destroyRoom(jid),
+      throwsA(
+        isA<MUCRequestException>()
+            .having((e) => e.condition, 'condition', 'forbidden')
+            .having((e) => e.text, 'text', 'Owners only'),
+      ),
+    );
+  });
+
+  test('a configuration refusal cleans up and preserves its reason', () async {
+    final creator = _Creator()
+      ..configFailure = MUCRequestException('forbidden');
+    final result = await creator.createPrivateGroupChat(
+      inviteeJids: ['a@test'],
+    );
+    expect(result.error, same(creator.configFailure));
+    expect(creator.left, hasLength(1));
+    expect(creator.invited, isEmpty);
+  });
+
+  test(
+    'an invitation refusal does not undo creation or skip later invites',
+    () async {
+      final creator = _Creator()..rejectedInvite = 'a@test';
+      final result = await creator.createPrivateGroupChat(
+        inviteeJids: ['a@test', 'b@test'],
+      );
+      expect(result.ok, isTrue);
+      expect(result.inviteFailure?.reason, isA<MUCRequestException>());
+      expect(creator.invited, ['b@test']);
+    },
+  );
 
   test('rejected or ineffective configuration never invites', () async {
     final creator = _Creator()..accepts = false;
@@ -866,13 +931,44 @@ void main() {
       await session.rooms.syncBookmarks();
       expect(await nicks().first, isEmpty);
       expect(xmpp.conferenceBookmark(jid)!.autoJoin, isTrue);
+      expect(session.rooms.rejoinFailure(jid), same(xmpp.failure));
       await session.rooms.openBookmark(auto);
       expect(await nicks().first, isEmpty);
       xmpp.failure = null;
       await session.rooms.syncBookmarks(onLogin: true);
       expect(xmpp.joined[jid], 'nick');
+      expect(session.rooms.rejoinFailure(jid), isNull);
     },
   );
+
+  test('a thrown timeout does not abort later bookmark joins', () async {
+    const other = ConferenceBookmark(
+      jid: 'other@conference.example.org',
+      nick: 'nick',
+      autoJoin: true,
+    );
+    xmpp.cachedBookmarks = [auto, other];
+    xmpp.pendingJoin = () async {
+      xmpp.pendingJoin = null;
+      throw TimeoutException('join');
+    };
+    await session.rooms.syncBookmarks(onLogin: true);
+    expect(session.rooms.rejoinFailure(jid), isA<MucServiceUnresponsive>());
+    expect(await nicks().first, isEmpty);
+    expect(xmpp.joined[other.jid], 'nick');
+  });
+
+  test('resume distinguishes an explicit refusal from silence', () async {
+    xmpp.cachedBookmarks = [auto];
+    await db.upsertChat(jid, isGroup: true, mucNick: 'nick');
+    xmpp.failure = MucServiceUnresponsive(jid);
+    await session.rooms.resumeRooms();
+    expect((await db.watchRoomAccess(jid).first).nick, 'nick');
+    xmpp.failure = BannedFromRoomError('Removed');
+    await session.rooms.resumeRooms();
+    expect(await nicks().first, isEmpty);
+    expect(session.rooms.rejoinFailure(jid), same(xmpp.failure));
+  });
 
   test(
     'bookmark changes update the title but keep the live occupant nick',

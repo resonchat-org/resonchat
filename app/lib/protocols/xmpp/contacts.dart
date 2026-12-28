@@ -168,7 +168,7 @@ class XmppContacts implements ContactService {
     required String nick,
   }) async {
     final failure = await session.rooms.join(invite.roomId, nick: nick);
-    if (failure != null) return AcceptInviteResult.failed('$failure');
+    if (failure != null) return AcceptInviteResult.failed(failure);
     await session.db.removeRoomInvitation(invite.roomId);
     return AcceptInviteResult.joined(session.rooms.refFor(invite.roomId).key);
   }

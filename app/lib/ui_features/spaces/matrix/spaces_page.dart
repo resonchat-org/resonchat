@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/matrix/spaces.dart';
@@ -63,10 +64,15 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(l10n.spacePartial)));
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.matrixActionFailed)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              describeRoomError(l10n, error, l10n.matrixActionFailed),
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => busy = false);

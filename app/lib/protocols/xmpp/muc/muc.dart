@@ -325,13 +325,13 @@ bool canKickOccupant({
 /// Conversations `MucOptions.canInvite`.
 bool canInviteToRoom({
   required bool joined,
-  required bool membersOnly,
+  required bool? membersOnly,
   required bool allowInvites,
   required String selfRole,
 }) {
-  if (!joined) return false;
-  final hasPermission = !membersOnly || selfRole == 'moderator' || allowInvites;
-  return hasPermission;
+  // Unknown room policy must not grant invitations while disco is pending.
+  return joined &&
+      (membersOnly == false || selfRole == 'moderator' || allowInvites);
 }
 
 /// Conversations `MucOptions.allowPm` with the live self role.

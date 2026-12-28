@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
@@ -80,13 +81,18 @@ class _CreatePrivateGroupSheetState
           .create(_accountId, _name.text.trim(), invitees: invitees);
       if (!mounted) return;
       if (result.chat case final chat?) {
+        if (result.inviteFailure case final failure?) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(describeInviteFailure(l10n, failure))),
+          );
+        }
         Navigator.pop(context, chat);
         return;
       }
       _error = describeCreateError(l10n, result.error);
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        _error = _matrix ? l10n.matrixActionFailed : l10n.createRoomFailed;
+        _error = describeCreateError(l10n, error);
       }
     } finally {
       if (mounted) setState(() => _busy = false);

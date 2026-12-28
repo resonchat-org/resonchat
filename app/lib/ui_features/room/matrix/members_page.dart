@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/persistence/local_cache.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/state/conversation.dart';
@@ -98,7 +99,13 @@ class _MatrixMembersState extends State<MatrixMembers> {
             if (!snapshot.hasData && participants.isEmpty) {
               return Center(
                 child: snapshot.hasError
-                    ? Text(l10n.matrixActionFailed)
+                    ? Text(
+                        describeRoomError(
+                          l10n,
+                          snapshot.error,
+                          l10n.matrixActionFailed,
+                        ),
+                      )
                     : const CircularProgressIndicator(),
               );
             }

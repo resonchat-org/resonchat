@@ -10,10 +10,10 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/accounts/account_filter_overlay.dart';
 import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
+import 'package:resonchat/ui_features/contacts/auto_join_indicator.dart';
 import 'package:resonchat/ui_features/contacts/desktop_contacts.dart';
 import 'package:resonchat/ui_features/dialog_cell.dart';
 import 'package:resonchat/ui_features/expressive.dart';
@@ -119,10 +119,6 @@ class GroupBookmarkTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tg = context.appColors;
-    final l10n = context.l10n;
-    final multi =
-        showAccountColor && ref.watch(accountHubProvider).accounts.length > 1;
-    final accent = accountAccent(row.account.userId);
     final chat = ref.watch(chatProvider(row.ref.key)).value;
     final title = conversationDisplayName(
       storedLocalNickname: chat?.localNickname,
@@ -130,9 +126,6 @@ class GroupBookmarkTile extends ConsumerWidget {
       jid: row.roomId,
       isRoom: true,
     );
-    final detail = row.autoJoin
-        ? '${row.roomId} · ${l10n.bookmarkAutoJoin}'
-        : row.roomId;
     final detailStyle = Theme.of(context).textTheme.labelSmall
         ?.copyWith(color: tg.textSecondary, height: 1.15);
     final preview = ContactPreview.maybeOf(context);
@@ -145,30 +138,21 @@ class GroupBookmarkTile extends ConsumerWidget {
       onLongPress: row.remove == null
           ? null
           : () => _confirmRemove(context, title),
-      leading: accountAvatarRing(
-        show: multi,
-        accent: accent,
+      leading: AccountRing(
+        show: showAccountColor,
+        accountId: row.account.id,
         child: ChatAvatar(row.ref, isGroup: true),
       ),
       title: title,
-      subtitle: Row(
-        children: [
-          if (multi) ...[
-            Flexible(
-              child: accountViaText(context, row.account.userId, accent),
-            ),
-            const SizedBox(width: 8),
-          ],
-          Flexible(
-            child: Text(
-              detail,
+      trailing: row.autoJoin ? const AutoJoinIndicator() : null,
+      subtitle: title == row.roomId
+          ? null
+          : Text(
+              row.roomId,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: detailStyle,
             ),
-          ),
-        ],
-      ),
     );
   }
 

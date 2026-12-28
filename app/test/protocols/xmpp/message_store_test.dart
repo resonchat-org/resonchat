@@ -6,8 +6,11 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
+import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
+import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_incoming.dart'
+    show PqDecryptFailure;
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_mapper.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
@@ -206,6 +209,63 @@ void main() {
         expect(rows.single.mediaUrl, isEmpty);
       },
     );
+
+    test(
+      'unsupported encryption never stores the plaintext fallback',
+      () async {
+        final event = MessageEvent(
+          JID.fromString('peer@example.org/phone'),
+          null,
+          false,
+          TypedMap<StanzaHandlerExtension>.fromList([
+            ExplicitEncryptionType.openPGP,
+            const MessageBodyData('fallback'),
+          ]),
+          id: 'foreign',
+        );
+        final msg = inboundFromMessageEvent(event, roomStableIds: const {})!;
+        await service.storeInbound(msg);
+        final row = (await db.watchMessages('peer@example.org').first).single;
+        expect(row.body, isEmpty);
+        expect(row.encMode, 'error');
+      },
+    );
+
+    for (final (error, track) in [
+      (UnknownOmemoError(), Track.standard),
+      (const PqDecryptFailure('id', 'missing key'), Track.pq),
+    ]) {
+      test(
+        'failed $track retains the envelope without trusting or indexing it',
+        () async {
+          final event = MessageEvent(
+            JID.fromString('peer@example.org/phone'),
+            null,
+            true,
+            TypedMap<StanzaHandlerExtension>.fromList([
+              const LastMessageCorrectionData('other'),
+              const OOBData('https://example.org/file', null),
+            ]),
+            id: 'id',
+            encryptionError: error,
+          );
+          final msg = inboundFromMessageEvent(event, roomStableIds: const {})!;
+          expect(msg.corrects, isNull);
+          expect(msg.mediaUrl, isEmpty);
+          await service.storeInbound(msg);
+          final row = (await db.watchMessages('peer@example.org').first).single;
+          final token = EncModeToken.parse(row.encMode);
+          expect(token.track, isNull);
+          expect(token.security.decryptionFailed, isTrue);
+          expect(token.security.scheme, track.scheme);
+          expect(token.security.trust, isNull);
+          expect(
+            (await db.watchLastMessage('peer@example.org').first)?.kind,
+            PreviewKind.decryptionFailed,
+          );
+        },
+      );
+    }
 
     for (final (track, expected) in [
       (Track.pq, EncModeToken.pq),

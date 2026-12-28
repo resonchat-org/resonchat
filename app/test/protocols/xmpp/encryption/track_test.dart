@@ -39,17 +39,7 @@ void main() {
         ExplicitEncryptionType.unknown,
       ]) {
         expect(Track.fromEme(foreign), isNull, reason: '$foreign');
-        expect(Track.isForeignEncryption(foreign), isTrue, reason: '$foreign');
       }
-    });
-
-    test('our own tracks are not treated as foreign', () {
-      expect(
-        Track.isForeignEncryption(ExplicitEncryptionType.pomemo0),
-        isFalse,
-      );
-      expect(Track.isForeignEncryption(ExplicitEncryptionType.omemo), isFalse);
-      expect(Track.isForeignEncryption(null), isFalse);
     });
   });
 

@@ -23,6 +23,7 @@ import 'package:resonchat/persistence/database_connection.dart';
 import 'package:resonchat/protocols/xmpp/chat/group_read.dart';
 import 'package:resonchat/protocols/xmpp/chat/peertrans.dart'
     show prefPeertransAdminsOnlyKey;
+import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/muc/occupant_nick.dart';
 
@@ -2230,7 +2231,7 @@ class AppDatabase extends _$AppDatabase {
         (m) =>
             m.chatJid.isNotInQuery(_requestJids()) &
             m.retracted.equals(false) &
-            m.encMode.equals('error').not(),
+            m.encMode.isNotIn(EncModeToken.failureWires),
       )
       ..orderBy([
         (m) => OrderingTerm.desc(m.timestamp),
@@ -2791,7 +2792,9 @@ class AppDatabase extends _$AppDatabase {
                   mediaUrl: row.mediaUrl,
                   mediaMime: row.mediaMime,
                   mediaName: row.mediaName,
-                  decryptionFailed: row.encMode == 'error',
+                  decryptionFailed: EncModeToken.failureWires.contains(
+                    row.encMode,
+                  ),
                   retracted: row.retracted,
                 ),
         )

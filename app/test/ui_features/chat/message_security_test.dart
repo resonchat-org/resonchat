@@ -28,7 +28,7 @@ void main() {
     expect(encrypted.label, 'OLM');
     expect(encrypted.icon, Icons.lock);
     expect(encrypted.emphasizeWarning, isFalse);
-    expect(missingKey.icon, Icons.lock_reset);
+    expect(missingKey.icon, Icons.error_outline);
     expect(missingKey.emphasizeWarning, isTrue);
   });
 }

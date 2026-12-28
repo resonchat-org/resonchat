@@ -201,7 +201,7 @@ void main() {
       final m = _manager((_, _, _) async => throw StateError('bad key'));
       final state = await _run(m.manager, _pqMessage(id: 'abc-123'));
       expect(state.encrypted, isFalse);
-      expect(state.encryptionError, contains('bad key'));
+      expect(state.encryptionError, same(m.failures.single));
       expect(state.stanza.firstTag('body'), isNull);
       expect(m.failures, hasLength(1));
       expect(m.failures.single.stanzaId, 'abc-123');

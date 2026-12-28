@@ -122,25 +122,26 @@ void main() {
       );
     });
 
-    test('the encrypted placeholder itself', () async {
-      // Stored exactly as the app stores an unopenable message: placeholder
-      // body, enc_mode = error. A body search that ignores the second half of
-      // that pair fills the results with the same sentence, once per message
-      // nobody could read.
-      await db.upsertChat('a@example.org');
-      await db.insertMessageRow(
-        MessagesCompanion.insert(
-          chatJid: 'a@example.org',
-          sender: 'a@example.org/x',
-          body: encryptedBodyFallbackText,
-          incoming: true,
-          encMode: Value('error'),
-        ),
-      );
-      expect(await db.searchMessages('encrypted').first, isEmpty);
-      expect(await db.searchMessages('supported client').first, isEmpty);
-    });
-
+    for (final mode in ['error', 'error:OM', 'error:PQ']) {
+      test('the encrypted placeholder itself ($mode)', () async {
+        // Stored exactly as the app stores an unopenable message: placeholder
+        // body, enc_mode = error. A body search that ignores the second half of
+        // that pair fills the results with the same sentence, once per message
+        // nobody could read.
+        await db.upsertChat('a@example.org');
+        await db.insertMessageRow(
+          MessagesCompanion.insert(
+            chatJid: 'a@example.org',
+            sender: 'a@example.org/x',
+            body: encryptedBodyFallbackText,
+            incoming: true,
+            encMode: Value(mode),
+          ),
+        );
+        expect(await db.searchMessages('encrypted').first, isEmpty);
+        expect(await db.searchMessages('supported client').first, isEmpty);
+      });
+    }
     test('a retracted message', () async {
       // The body is kept for the sender's own record, so a bare body search
       // would keep surfacing something the user deliberately removed.

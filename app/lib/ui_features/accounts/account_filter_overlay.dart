@@ -4,7 +4,6 @@
 // Account filter shared by Chats / Contacts / Groups.
 // Display-only: chooses which account’s rows the list shows.
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
@@ -45,7 +44,15 @@ class AccountFilterOverlay extends StatelessWidget {
             ? scheme.onSecondaryContainer
             : scheme.onSurfaceVariant,
       ),
-      icon: const Icon(Icons.menu, size: 20),
+      icon: Badge(
+        isLabelVisible: selected,
+        padding: EdgeInsets.zero,
+        backgroundColor: Colors.transparent,
+        label: selectedAccountId == null
+            ? null
+            : AccountDot(selectedAccountId!),
+        child: const Icon(Icons.menu, size: 20),
+      ),
       onPressed: onPressed,
     );
     if (AppLayout.of(context) == AppLayout.desktop) {
@@ -167,7 +174,7 @@ class _MobileAccountFilterState extends State<_MobileAccountFilter>
   );
 }
 
-class _AccountDrawer extends ConsumerWidget {
+class _AccountDrawer extends StatelessWidget {
   const _AccountDrawer({
     required this.accounts,
     required this.selectedAccountId,
@@ -183,11 +190,9 @@ class _AccountDrawer extends ConsumerWidget {
   static const double width = 280;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(accountPickerColorsProvider);
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final tg = context.appColors;
     final l10n = context.l10n;
     // Show disabled accounts too — filtering them out made the drawer look
     // empty after the only account was turned off (and clear-cache cannot
@@ -219,7 +224,7 @@ class _AccountDrawer extends ConsumerWidget {
               _AccountTile(
                 title: l10n.filterAllAccounts,
                 subtitle: null,
-                accent: tg.accent,
+                accountId: null,
                 selected: selectedAccountId == null,
                 onTap: () => onSelected(null),
               ),
@@ -229,9 +234,7 @@ class _AccountDrawer extends ConsumerWidget {
                   subtitle: a.enabled
                       ? a.userId
                       : '${a.userId}\n${l10n.accountDisabled}',
-                  accent: a.enabled
-                      ? colors[a.id] ?? tg.accent
-                      : tg.textSecondary,
+                  accountId: a.id,
                   selected: selectedAccountId == a.id,
                   onTap: a.enabled ? () => onSelected(a.id) : null,
                 ),
@@ -247,14 +250,14 @@ class _AccountTile extends StatelessWidget {
   const _AccountTile({
     required this.title,
     required this.subtitle,
-    required this.accent,
+    required this.accountId,
     required this.selected,
     this.onTap,
   });
 
   final String title;
   final String? subtitle;
-  final Color accent;
+  final String? accountId;
   final bool selected;
   final VoidCallback? onTap;
 
@@ -271,11 +274,18 @@ class _AccountTile extends StatelessWidget {
             ? scheme.onSecondaryContainer.withValues(alpha: 0.14)
             : scheme.surfaceContainerHighest,
         child: Icon(
-          selected ? Icons.check : Icons.person_outline,
+          selected
+              ? Icons.check
+              : accountId == null
+              ? Icons.people_outline
+              : Icons.person_outline,
           size: 18,
-          color: selected ? scheme.onSecondaryContainer : accent,
+          color: selected
+              ? scheme.onSecondaryContainer
+              : scheme.onSurfaceVariant,
         ),
       ),
+      trailing: accountId == null ? null : AccountDot(accountId!),
       title: Text(
         title,
         style: theme.textTheme.titleSmall?.copyWith(

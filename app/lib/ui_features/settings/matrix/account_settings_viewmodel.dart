@@ -27,7 +27,7 @@ class MatrixSettingsViewModel extends AsyncNotifier<String?> {
 
   Future<void> rename(String name) async {
     if (name.isEmpty || name == state.value) return;
-    await session.client.updateDevice(mx.DeviceId(deviceId), displayName: name);
+    await session.deviceNames.rename(mx.DeviceId(deviceId), name);
     if (ref.mounted) state = AsyncData(name);
   }
 

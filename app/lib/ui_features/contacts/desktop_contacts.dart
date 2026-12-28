@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
@@ -15,8 +16,11 @@ import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/chat/conversation_profile.dart';
+import 'package:resonchat/ui_features/contacts/auto_join_indicator.dart';
 import 'package:resonchat/ui_features/contacts/contacts_viewmodel.dart';
 import 'package:resonchat/ui_features/contacts/last_seen.dart';
 import 'package:resonchat/ui_features/home/workspace_placeholder.dart';
@@ -169,12 +173,8 @@ class _DesktopContactsState extends ConsumerState<DesktopContacts> {
                 ),
               const SizedBox(height: 12),
               if (title != id) address,
-              Text(
-                '${l.account} · ${account.userId}',
-                style: theme.textTheme.bodySmall,
-                textAlign: TextAlign.center,
-              ),
-              if (group?.autoJoin == true) Text(l.bookmarkAutoJoin),
+              if (group?.autoJoin == true) const AutoJoinIndicator(),
+              ContactOwnerAccount(account: account),
               const SizedBox(height: 24),
               Wrap(
                 alignment: WrapAlignment.center,
@@ -215,6 +215,61 @@ class _DesktopContactsState extends ConsumerState<DesktopContacts> {
       detail: detail == null
           ? const WorkspacePlaceholder.contacts()
           : Material(child: detail),
+    );
+  }
+}
+
+class ContactOwnerAccount extends ConsumerWidget {
+  const ContactOwnerAccount({super.key, required this.account});
+  final Account account;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final visible = ref.watch(
+      accountMarkersProvider.select((markers) => markers.length > 1),
+    );
+    if (!visible) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final secondary = theme.colorScheme.onSurfaceVariant;
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      constraints: const BoxConstraints(maxWidth: 320),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(AppDimens.controlRadius),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            context.l10n.contactOwnerAccount,
+            style: theme.textTheme.labelMedium?.copyWith(color: secondary),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              AccountDot(account.id),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(account.label, style: theme.textTheme.titleSmall),
+                    if (account.label != account.userId)
+                      SelectableText(
+                        account.userId,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: secondary,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

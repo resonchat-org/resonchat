@@ -93,8 +93,8 @@ class _CreatePublicChannelSheetState
         return;
       }
       _error = describeCreateError(l10n, result.error);
-    } catch (_) {
-      _error = l10n.createRoomFailed;
+    } catch (error) {
+      _error = describeCreateError(l10n, error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -110,7 +110,7 @@ class _CreatePublicChannelSheetState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           AccountActionPicker(
-            accounts: accountsReadyForActions(protocol: ProtocolId.xmpp),
+            protocol: ProtocolId.xmpp,
             selectedId: _accountId,
             enabled: !_busy,
             onChanged: (id) {

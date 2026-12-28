@@ -767,6 +767,7 @@ void main() {
       account: account,
       roomId: 'group@example.org',
       displayName: 'Group',
+      autoJoin: true,
       open: () async {
         opened++;
       },
@@ -787,6 +788,9 @@ void main() {
     );
     final row = find.byType(GroupBookmarkTile);
     final header = find.byType(GroupsBookmarkEntry);
+    final labels = tester.element(header).l10n;
+    expect(find.text(labels.bookmarkAutoJoin), findsOneWidget);
+    expect(find.text(group.roomId), findsOneWidget);
     final list = find.byType(IdleContactsList);
     final cells = find.descendant(of: list, matching: find.byType(DialogCell));
     final groupCells = find.descendant(
@@ -814,6 +818,8 @@ void main() {
     await tester.tap(row);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
+    expect(find.text(labels.bookmarkAutoJoin), findsNWidgets(2));
+    expect(find.text(labels.contactOwnerAccount), findsNothing);
     expect(find.byType(SelectableText), findsWidgets);
     expect(opened, 0);
     expect(tester.widget<DialogCell>(groupCells.first).selected, isFalse);

@@ -10,8 +10,8 @@ import 'package:resonchat/domain/presence/contact_presence.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 
-ContactPresence? _matrixPresence(mx.CachedPresence? p) {
-  if (p == null) return null;
+ContactPresence _matrixPresence(mx.CachedPresence? p) {
+  if (p == null) return const ContactPresence(show: null);
   return ContactPresence(
     show: switch (p.presence) {
       mx.PresenceType.online => PresenceShow.online,
@@ -29,9 +29,7 @@ Stream<ContactPresence?> watchMatrixPresence(
   String roomId,
 ) => _watchPresence(session, () {
   final room = session.room(roomId);
-  if (room == null) return null;
-  final peer = room.directChatMatrixID;
-  return peer != null && isMatrixDirectPeer(room, peer) ? peer : null;
+  return room == null ? null : matrixDisplayPeer(room);
 });
 
 Stream<ContactPresence?> watchMatrixMemberPresence(

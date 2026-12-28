@@ -19,6 +19,32 @@ void main() {
   tearDown(() => db.close());
 
   test(
+    'changing the requested resource prevents resuming a branded login',
+    () async {
+      await DriftStreamManagementManager(
+        db,
+        requestedResource: 'ResonChat.abc',
+      ).setState(
+        const StreamManagementState(
+          1,
+          2,
+          resource: 'server-assigned',
+          streamResumptionId: 'old',
+        ),
+      );
+      final next = DriftStreamManagementManager(db, requestedResource: 'abc');
+      await next.loadState();
+      expect(next.state.streamResumptionId, isNull);
+      final unchanged = DriftStreamManagementManager(
+        db,
+        requestedResource: 'ResonChat.abc',
+      );
+      await unchanged.loadState();
+      expect(unchanged.state.streamResumptionId, 'old');
+    },
+  );
+
+  test(
     'a fresh manager resumes both counters and clears the stored session',
     () async {
       await DriftStreamManagementManager(db).setState(

@@ -9,6 +9,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/navigation/routes.dart';
 import 'package:resonchat/ui_core/windows/settings_window.dart';
 import 'package:resonchat/ui_core/windows/window_entrance.dart';
+import 'package:resonchat/ui_core/windows/window_frame.dart';
 
 const _searchSize = Size(760, 600);
 const _profileSize = Size(760, 620);
@@ -31,7 +32,6 @@ enum DesktopTask {
   polls(Icons.poll_outlined, _profileSize),
   security(Icons.fingerprint, _profileSize),
   addAccount(Icons.person_add_alt_1, _authSize),
-  publicDirectory(Icons.travel_explore_outlined, _searchSize),
   channelDiscovery(Icons.travel_explore_outlined, _searchSize),
   contactSearch(Icons.person_search_outlined, _searchSize),
   accountProfile(Icons.manage_accounts_outlined, _profileSize),
@@ -63,7 +63,6 @@ enum DesktopTask {
     polls => l.pollList,
     security => l.encryptionDetails,
     addAccount => l.addAccount,
-    publicDirectory => l.publicDirectory,
     channelDiscovery => l.discoverChannels,
     contactSearch => l.searchContacts,
     accountProfile => l.editProfile,
@@ -275,7 +274,12 @@ class _TaskDialog extends StatelessWidget {
             if (context.mounted) close();
           },
         ),
-        WindowEntrance(child: _dialog(context)),
+        WindowEntrance(
+          child: TaskWindowFrame(
+            initialSize: window.task.size,
+            child: _dialog(context),
+          ),
+        ),
       ],
     );
   }
@@ -284,9 +288,9 @@ class _TaskDialog extends StatelessWidget {
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.all(Radius.circular(28)),
     ),
-    insetPadding: const EdgeInsets.all(16),
+    insetPadding: EdgeInsets.zero,
     clipBehavior: Clip.antiAlias,
-    constraints: BoxConstraints.tight(window.task.size),
+    constraints: const BoxConstraints(),
     child: _TaskScope(
       close: (result) {
         window.result = result;
@@ -296,7 +300,7 @@ class _TaskDialog extends StatelessWidget {
         autofocus: true,
         child: Column(
           children: [
-            _titleBar(context),
+            TaskWindowDragArea(child: _titleBar(context)),
             Expanded(child: LayoutBuilder(builder: _content)),
           ],
         ),

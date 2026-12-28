@@ -54,17 +54,6 @@ enum Track {
     _ => null,
   };
 
-  /// True when [type] is an encryption namespace we do not implement.
-  static bool isForeignEncryption(ExplicitEncryptionType? type) =>
-      switch (type) {
-        null => false,
-        ExplicitEncryptionType.otr ||
-        ExplicitEncryptionType.legacyOpenPGP ||
-        ExplicitEncryptionType.openPGP ||
-        ExplicitEncryptionType.unknown => true,
-        _ => false,
-      };
-
   /// The token written to `chats.track_override` and to the global default.
   ///
   /// Exactly [label], so a stored value is what the user would have read off

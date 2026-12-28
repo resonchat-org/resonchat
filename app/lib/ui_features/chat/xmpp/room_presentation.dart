@@ -12,6 +12,7 @@ import 'package:resonchat/ui_features/avatar/xmpp/avatar.dart';
 import 'package:resonchat/ui_features/chat/chat_nicks.dart';
 import 'package:resonchat/ui_features/chat/group_read_sheet.dart';
 import 'package:resonchat/ui_features/chat/room_presentation.dart';
+import 'package:resonchat/ui_features/room/invite_member_sheet.dart';
 import 'package:resonchat/ui_features/room/member_list.dart';
 import 'package:resonchat/ui_features/room/xmpp/member_actions.dart';
 import 'package:resonchat/ui_features/room/xmpp/occupant_grid.dart';
@@ -30,6 +31,8 @@ class XmppRoomPresentation implements RoomPresentation {
   // the panel is visible and reuse the order while the conversation rebuilds.
   late final _roster = groupOccupantsForRoster(room.occupants);
 
+  @override
+  RoomInvite? get invite => xmppRoomInvite(chatKey, room);
   @override
   Widget memberList(MemberSelection onSelected) => _Occupants(this, onSelected);
   @override

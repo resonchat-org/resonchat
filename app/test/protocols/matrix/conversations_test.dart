@@ -37,6 +37,8 @@ void main() {
         },
       );
       expect(isMatrixDirectPeer(room, peer), isFalse);
+      expect(matrixDisplayPeer(room), peer);
+      expect(matrixRoomAudience(room).showMembers, isFalse);
       room.summary
         ..mJoinedMemberCount = 2
         ..mInvitedMemberCount = 0;
@@ -44,6 +46,8 @@ void main() {
       expect(isMatrixDirectPeer(room, '@other:example.org'), isFalse);
       room.summary.mInvitedMemberCount = 1;
       expect(isMatrixDirectPeer(room, peer), isFalse);
+      expect(matrixDisplayPeer(room), isNull);
+      expect(matrixRoomAudience(room).showMembers, isTrue);
       room.summary.mInvitedMemberCount = 0;
       // Inject the membership update before the next summary, as in a sync.
       // ignore: invalid_use_of_internal_member
@@ -59,6 +63,8 @@ void main() {
         ),
       );
       expect(isMatrixDirectPeer(room, peer), isFalse);
+      expect(matrixDisplayPeer(room), isNull);
+      expect(matrixRoomAudience(room).showMembers, isTrue);
     },
   );
 

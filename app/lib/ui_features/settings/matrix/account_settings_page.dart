@@ -93,6 +93,7 @@ class _MatrixSettingsPageState extends ConsumerState<MatrixSettingsPage>
       );
     }
     yield ExpansionTile(
+      key: const PageStorageKey('blocked-contacts'),
       title: Text(l10n.blockedContacts),
       subtitle: Text(l10n.blockedContactsSummary),
       children: [

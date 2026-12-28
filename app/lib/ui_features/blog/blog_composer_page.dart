@@ -256,7 +256,6 @@ class _BlogComposerPageState extends ConsumerState<BlogComposerPage> {
     final title = _comment
         ? l10n.addComment
         : (_edit ? l10n.editPost : l10n.newPost);
-    final readyAccounts = accountsReadyForActions(protocol: ProtocolId.xmpp);
     final attachmentHasImage =
         (_attachmentBytes != null &&
             (_attachmentMime ?? '').startsWith('image/')) ||
@@ -385,10 +384,10 @@ class _BlogComposerPageState extends ConsumerState<BlogComposerPage> {
                   ],
                 ),
               ),
-              if (!_edit && readyAccounts.length > 1) ...[
+              if (!_edit) ...[
                 const SizedBox(height: 12),
                 AccountActionPicker(
-                  accounts: readyAccounts,
+                  protocol: ProtocolId.xmpp,
                   selectedId: _accountId,
                   enabled: !_busy,
                   onChanged: (id) => setState(() => _accountId = id),

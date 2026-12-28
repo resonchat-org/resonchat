@@ -71,6 +71,10 @@
   "lockDelaySummary": "Choose how long the app can stay in the background before it locks, or lock only on launch.",
   "lockNow": "Immediately",
   "lockOnLaunch": "On next launch only",
+  "shareAppInfo": "Share app information",
+  "shareAppInfoHint": "Include the app name in XMPP resources, service discovery and automatic Matrix device names. Answer version requests from contacts subscribed to your presence. XMPP resources change at next login.",
+  "shareOsInfo": "Share operating system information",
+  "shareOsInfoHint": "Include the system name without its version in XMPP version replies and automatic Matrix device names.",
   "shareTimeZone": "Share time zone (XMPP)",
   "shareTimeZoneHint": "Answer contact time requests with your UTC offset and current time.",
   "contactTime": "Contact local time",
@@ -438,7 +442,6 @@
   "joinRequested": "Request sent",
   "joinByRequest": "Approval required",
   "publicJoin": "Anyone can join",
-  "publicDirectory": "Public directory",
   "customLevel": "Custom level",
   "matrixLevelHint": "Minimum power level. Typical values are 0 for members, 50 for moderators and 100 for admins.",
   "manageChildren": "Manage rooms and subspaces",
@@ -523,9 +526,22 @@
       }
     }
   },
-  "matrixJoinFailed": "Could not join the room. Check the invitation and try again.",
+  "roomJoinFailed": "Could not join the room.",
+  "roomMembersOnly": "Only members can join this room. Ask a moderator for an invitation.",
+  "roomNicknameReserved": "This nickname is reserved. Try another nickname.",
+  "roomGone": "This room has been closed or moved.",
+  "roomUnavailable": "Room not found or inaccessible. Check the address or invitation.",
+  "roomVersionUnsupported": "Your server does not support this room version.",
+  "roomJoinAuthorizationFailed": "The server could not verify or authorize your membership.",
+  "roomAddressTaken": "This room address is already in use.",
+  "roomPermissionDenied": "You do not have permission to perform this action.",
+  "roomStateChanged": "The current room state does not allow this action.",
+  "requestRateLimited": "Too many requests. Try again later.",
+  "requestTimedOut": "The request timed out. Check your connection and try again.",
+  "serverUnreachable": "Could not reach the server. Check the server address and connection.",
+  "serverExplanation": "Server: {reason}",
+  "@serverExplanation": { "placeholders": { "reason": { "type": "String" } } },
   "matrixEncrypted": "Encrypted with Megolm",
-  "matrixDecryptionFailed": "Could not decrypt this Megolm message.",
   "hostOptional": "Host (optional)",
   "hostOptionalWebHint": "Leave empty to use host-meta, or enter wss://…",
   "connect": "Connect",
@@ -611,12 +627,6 @@
   "noMucService": "No multi-user chat service found on this server",
   "invalidRoomAddress": "Enter a valid room address",
   "createRoomFailed": "Could not create room",
-  "createRoomFailedWithError": "Could not create room: {error}",
-  "@createRoomFailedWithError": {
-    "placeholders": {
-      "error": { "type": "String" }
-    }
-  },
   "destroyRoom": "Destroy room",
   "destroyRoomConfirm": "Destroy this room on the server? This cannot be undone.",
   "destroyRoomFailed": "Could not destroy room",
@@ -673,16 +683,10 @@
   "roomNeedsPassword": "This room needs a password, which this client does not support yet.",
   "bannedFromRoom": "You are banned from this room.",
   "roomFull": "This room is full.",
-  "joinForbidden": "The room refused the join without saying why.",
+  "joinForbidden": "The server does not allow you to create or enter this room.",
   "nicknameRequired": "A nickname is required to join.",
   "roomNotFound": "Room not found. Check the room address, for example room@conference.example.org.",
   "mucUnresponsive": "No response. Check the room address, for example room@conference.example.org.",
-  "joinRoomFailed": "Could not join: {error}",
-  "@joinRoomFailed": {
-    "placeholders": {
-      "error": { "type": "String" }
-    }
-  },
   "noConversationsYet": "No conversations yet",
   "noUnreadConversations": "No unread conversations",
   "messages": "Messages",
@@ -719,6 +723,7 @@
       "count": { "type": "int" }
     }
   },
+  "contactOwnerAccount": "Your account",
   "bookmarkAutoJoin": "Auto-join",
   "removeBookmark": "Remove bookmark",
   "removeBookmarkConfirm": "Remove {name} from bookmarks on the server?",

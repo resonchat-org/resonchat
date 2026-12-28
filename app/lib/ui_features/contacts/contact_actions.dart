@@ -15,9 +15,9 @@ import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
-import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
@@ -25,17 +25,17 @@ import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/matrix_link.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
+import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/contacts/contacts_viewmodel.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/qr/qr_scan_page.dart';
 import 'package:resonchat/ui_features/qr/qr_scan_result.dart';
+import 'package:resonchat/ui_features/room/channel_discovery_page.dart';
 import 'package:resonchat/ui_features/room/create_group_sheet.dart';
 import 'package:resonchat/ui_features/room/join_room_sheet.dart';
-import 'package:resonchat/ui_features/room/matrix/directory_page.dart';
-import 'package:resonchat/ui_features/room/xmpp/channel_discovery_page.dart';
 import 'package:resonchat/ui_features/room/xmpp/create_channel_sheet.dart';
-import 'package:resonchat/ui_features/spaces/matrix/spaces_page.dart';
 
 /// A compact action sheet on phones/tablets with every way to start or join
 /// a conversation. Desktop keeps the inline contact shortcuts instead.
@@ -50,10 +50,7 @@ Future<void> showNewChatSheet(
       .sessions
       .where((s) => accountId == null || s.account.id == accountId)
       .toList();
-  final matrix = sessions.whereType<MatrixSession>().toList();
-  final xmpp = sessions.whereType<XmppSession>().toList();
-  String labelled(String title, String label, int count) =>
-      count <= 1 ? title : '$title · $label';
+  final xmpp = sessions.whereType<XmppSession>().map((s) => s.account).toList();
 
   final entries =
       <({IconData icon, String title, Future<void> Function() run})>[
@@ -83,65 +80,38 @@ Future<void> showNewChatSheet(
               if (context.mounted && room != null) openChat(context, room.key);
             },
           ),
-        for (final session in matrix)
+        if (sessions.isNotEmpty)
           (
             icon: Icons.travel_explore_outlined,
-            title: labelled(
-              l10n.publicDirectory,
-              session.account.label,
-              matrix.length,
-            ),
-            run: () => showMatrixDirectory(context, session),
+            title: l10n.discoverChannels,
+            run: () => showChannelDiscoveryPage(context, accountId: accountId),
           ),
-        for (final session in matrix)
-          (
-            icon: Icons.hub_outlined,
-            title: labelled(
-              l10n.matrixSpaces,
-              session.account.label,
-              matrix.length,
-            ),
-            run: () async {
-              showMatrixSpaces(context, session);
-            },
-          ),
-        for (final session in xmpp)
-          (
-            icon: Icons.travel_explore_outlined,
-            title: labelled(
-              l10n.discoverChannels,
-              session.account.label,
-              xmpp.length,
-            ),
-            run: () => showChannelDiscoveryPage(
-              context,
-              accountId: session.account.id,
-            ),
-          ),
-        for (final session in xmpp)
+        if (xmpp.isNotEmpty) ...[
           (
             icon: Icons.campaign_outlined,
-            title: labelled(
-              l10n.createPublicChannel,
-              session.account.label,
-              xmpp.length,
-            ),
-            run: () => showCreatePublicChannelSheet(
-              context,
-              accountId: session.account.id,
-            ),
+            title: l10n.createPublicChannel,
+            run: () =>
+                showCreatePublicChannelSheet(context, accountId: accountId),
           ),
-        for (final session in xmpp)
           (
             icon: Icons.note_alt_outlined,
-            title: labelled(
-              l10n.noteToSelf,
-              session.account.label,
-              xmpp.length,
-            ),
-            run: () =>
-                openNoteToSelf(context, ref, accountId: session.account.id),
+            title: l10n.noteToSelf,
+            run: () async {
+              final selected = xmpp.length == 1
+                  ? xmpp.single
+                  : await pickOption(
+                      context,
+                      title: l10n.noteToSelf,
+                      options: xmpp,
+                      label: (account) => account.label,
+                      subtitle: (account) => account.userId,
+                      leading: (account) => AccountDot(account.id),
+                    );
+              if (selected == null || !context.mounted) return;
+              await openNoteToSelf(context, ref, accountId: selected.id);
+            },
           ),
+        ],
         if (supportsQrScan)
           (
             icon: Icons.qr_code_scanner,
@@ -243,10 +213,19 @@ Future<void> addContactFromAddress(
     result = await ref
         .read(contactsViewModelProvider.notifier)
         .addContactByJid(raw, accountId: effectiveAccount);
-  } catch (_) {
+  } catch (error) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.contactAddFailed)));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            describeRoomError(
+              context.l10n,
+              error,
+              context.l10n.contactAddFailed,
+            ),
+          ),
+        ),
+      );
     }
     return;
   }
@@ -395,9 +374,7 @@ class _AddContactSheetState extends State<_AddContactSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           AccountActionPicker(
-            accounts: widget.matrixId == null
-                ? null
-                : accountsReadyForActions(protocol: ProtocolId.matrix),
+            protocol: widget.matrixId == null ? null : ProtocolId.matrix,
             selectedId: _accountId,
             onChanged: (id) => setState(() => _accountId = id),
           ),

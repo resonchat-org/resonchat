@@ -40,6 +40,41 @@ while Matrix retains the full user ID. A conversation uses a separate pair,
 provider keys, drafts and notification targets. Two accounts can both join the
 same room. A room ID alone cannot select the right local history.
 
+## Client identity and privacy
+
+**Settings → Privacy** applies to all accounts. **Share app information** defaults
+to on. An explicit opt-out survives upgrades. **Share operating system
+information** defaults to off and only takes effect while app sharing is on.
+Turning off the parent suspends the saved OS choice. The OS value is a platform
+family such as Linux or Android. It excludes versions, hostnames and models.
+
+| Surface and audience | App sharing on | App sharing off |
+| --- | --- | --- |
+| XMPP resource, visible to the server and anyone who receives the full JID | `ResonChat.7e319abc` | `7e319abc` |
+| XMPP service discovery, visible to clients querying disco info | Identity name `ResonChat` | Name omitted |
+| [XMPP capabilities](https://xmpp.org/extensions/xep-0115.html), sent with presence | Node `https://resonchat.org` | Fixed opaque UUID URI shared by installations |
+| [XMPP software queries](https://xmpp.org/extensions/xep-0092.html), restricted to unblocked contacts with a `from` or `both` subscription | App name and installed version, plus OS if enabled | No feature advertisement or software details |
+| [Matrix device display name](https://spec.matrix.org/latest/client-server-api/#device-management), visible to the homeserver and potentially other clients through device key queries | `ResonChat.7e319abc`, or `ResonChat.7e319abc on Linux` with OS sharing | `Device 7e319abc` |
+
+`ClientIdentity` stores an independent eight-character random suffix in each
+account database. The examples use the same suffix to illustrate a settings
+change. The suffix survives restarts and is excluded from chat history exports.
+
+- XMPP updates discovery and query responses on the active connection. A bound
+  resource changes at the next login. Skip stream resumption if the requested
+  resource changed. On a resource conflict, retry with server assignment and
+  use the full JID the server actually returned.
+- Matrix sets the initial display name at login. Before updating it, compare the
+  server value with the last automatic name or the legacy default `ResonChat`.
+  Preserve custom names and retry pending changes when sync reconnects.
+- New XMPP message IDs and Matrix transaction IDs use UUID v4 in both modes.
+  Keep the original ID on retry. Leave server-assigned IDs, Matrix device IDs,
+  OMEMO device IDs and encryption keys unchanged.
+
+These controls limit explicit disclosure. Stable suffixes, device classes
+and feature combinations can still identify a client. They do not govern
+HTTP headers sent to third-party services or erase previously shared names.
+
 ## Boundaries
 
 `domain/` defines shared models and service contracts. The adapters in

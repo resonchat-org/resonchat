@@ -12,11 +12,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/protocols/xmpp/muc/room_config_translator.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/expressive.dart';
+import 'package:resonchat/ui_features/room/xmpp/room_action.dart';
 import 'package:resonchat/ui_features/room/xmpp/room_config_viewmodel.dart';
 
 /// Full-screen room configuration editor (owners only).
@@ -87,7 +89,11 @@ class _RoomConfigPageState extends ConsumerState<RoomConfigPage> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = context.l10n.roomSettingsLoadFailed;
+        _error = describeRoomError(
+          context.l10n,
+          e,
+          context.l10n.roomSettingsLoadFailed,
+        );
       });
     }
   }
@@ -103,21 +109,15 @@ class _RoomConfigPageState extends ConsumerState<RoomConfigPage> {
       reported: const [],
       items: const [],
     );
-    var ok = false;
-    try {
-      ok = await _vm.submitForm(widget.chatKey, form);
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-    if (!mounted) return;
     final l10n = context.l10n;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          ok ? l10n.roomSettingsSaved : l10n.roomSettingsSaveFailed,
-        ),
-      ),
+    final ok = await runRoomAction(
+      context,
+      _vm.submitForm(widget.chatKey, form),
+      success: l10n.roomSettingsSaved,
+      failure: l10n.roomSettingsSaveFailed,
     );
+    if (!mounted) return;
+    setState(() => _saving = false);
     if (ok) {
       _formLoaded = false;
       DesktopWindows.finish(context);

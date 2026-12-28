@@ -63,7 +63,8 @@ enum ChatMemberEffectKind {
 }
 
 class ChatMemberEffect {
-  const ChatMemberEffect(this.kind, {this.jid});
+  const ChatMemberEffect(this.kind, {this.jid, this.error});
+  final Object? error;
 
   final ChatMemberEffectKind kind;
 
@@ -88,11 +89,18 @@ class XmppRoomActions {
     String? mucPmNick,
   }) async {
     if (destroyed) {
-      return ChatMemberEffect(switch (await session.rooms.destroy(roomJid)) {
-        DestroyRoomResult.failed => ChatMemberEffectKind.destroyFailed,
-        DestroyRoomResult.syncFailed => ChatMemberEffectKind.syncFailed,
-        DestroyRoomResult.destroyed => ChatMemberEffectKind.left,
-      });
+      try {
+        return ChatMemberEffect(switch (await session.rooms.destroy(roomJid)) {
+          DestroyRoomResult.failed => ChatMemberEffectKind.destroyFailed,
+          DestroyRoomResult.syncFailed => ChatMemberEffectKind.syncFailed,
+          DestroyRoomResult.destroyed => ChatMemberEffectKind.left,
+        });
+      } catch (error) {
+        return ChatMemberEffect(
+          ChatMemberEffectKind.destroyFailed,
+          error: error,
+        );
+      }
     }
     if (leaving) {
       if (!await session.conversations.leaveRoom(roomJid)) {
@@ -225,6 +233,8 @@ class XmppChatActions {
       }
     });
   }
+
+  Object? get rejoinFailure => session.rooms.rejoinFailure(peerJid);
 
   Future<Object?> joinRoom() async {
     if (state.joiningRoom || !state.needsRoomJoin) return null;

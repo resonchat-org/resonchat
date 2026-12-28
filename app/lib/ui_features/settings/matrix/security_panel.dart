@@ -86,6 +86,7 @@ class _MatrixSecurityPanelState extends ConsumerState<MatrixSecurityPanel>
     void Function() refresh,
     List<Widget> Function(T) content,
   ) => ExpansionTile(
+    key: PageStorageKey(title),
     title: Text(title),
     onExpansionChanged: (open) {
       if (open && !busy) setState(refresh);
@@ -107,8 +108,14 @@ class _MatrixSecurityPanelState extends ConsumerState<MatrixSecurityPanel>
     ],
   );
 
+  // Expansion must not outlive the device and recovery requests it reveals.
+  final _storage = PageStorageBucket();
+
   @override
-  Widget build(BuildContext _) => PopScope(
+  Widget build(BuildContext _) =>
+      PageStorage(bucket: _storage, child: _panels());
+
+  Widget _panels() => PopScope(
     canPop: !busy,
     child: Column(
       children: [

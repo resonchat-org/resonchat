@@ -11,6 +11,7 @@ import 'package:matrix/matrix.dart' as mx;
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/blocks.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/ui_core/layout/section_layout.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/avatar/matrix/avatar.dart';
@@ -18,6 +19,7 @@ import 'package:resonchat/ui_features/avatar/presence_status_dot.dart';
 import 'package:resonchat/ui_features/chat/matrix/room_presentation.dart';
 import 'package:resonchat/ui_features/chat/message_bubble.dart';
 import 'package:resonchat/ui_features/room/matrix/members_page.dart';
+import 'package:resonchat/ui_features/room/matrix/permissions.dart';
 import 'package:resonchat/ui_features/room/member_grid.dart';
 
 class _Database extends Fake implements mx.DatabaseApi {
@@ -89,6 +91,75 @@ class _Room extends mx.Room {
 }
 
 void main() {
+  test('the invitation shortcut follows Matrix invite permissions', () {
+    final client = mx.Client(
+      'invite',
+      httpClient: mx.FakeMatrixApi(),
+      database: _Database(),
+    );
+    final room = _Room(client);
+    final presentation = MatrixRoomPresentation(_Session(client), room);
+    expect(presentation.invite, isNotNull);
+    room.manage = false;
+    expect(presentation.invite, isNull);
+  });
+  testWidgets('permissions expansion survives leaving the actions pane', (
+    tester,
+  ) async {
+    final room = _Room(
+      mx.Client(
+        'permissions',
+        httpClient: mx.FakeMatrixApi(),
+        database: _Database(),
+      ),
+    );
+    // ignore: invalid_use_of_internal_member
+    room.setState(
+      mx.Event(
+        room: room,
+        type: mx.EventTypes.RoomPowerLevels,
+        stateKey: '',
+        senderId: const mx.UserId('@admin:test'),
+        content: {'invite': 0},
+        eventId: const mx.EventId(r'$levels'),
+        originServerTs: DateTime.utc(2026),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SectionLayout(
+            sections: [
+              PageSection('Details', Icons.info, const SizedBox()),
+              PageSection(
+                'Actions',
+                Icons.settings,
+                RoomPermissions(room, (fn) => fn(), busy: true),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    for (final target in [
+      find.text('Actions'),
+      find.byType(ExpansionTile),
+      find.text('Details'),
+      find.text('Actions'),
+    ]) {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+    expect(tester.takeException(), isNull);
+    expect(
+      find.text(
+        tester.element(find.byType(ExpansionTile)).l10n.matrixLevelHint,
+      ),
+      findsOneWidget,
+    );
+  });
   for (final dark in [false, true]) {
     testWidgets(
       'Matrix fallback avatar mentions the sender and outgoing avatars stay on the right (dark: $dark)',

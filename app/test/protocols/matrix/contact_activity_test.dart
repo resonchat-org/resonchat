@@ -12,6 +12,7 @@ import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/matrix/blocks.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/matrix/contact_presence.dart';
+import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 
 import 'session_fixture.dart';
@@ -83,6 +84,77 @@ void main() {
         TypingState.composing,
         TypingState.inactive,
       ]);
+    },
+  );
+
+  test(
+    'a DM without counts or cached presence shows a dot until the peer leaves',
+    () async {
+      client.accountData['m.direct'] = mx.BasicEvent(
+        type: 'm.direct',
+        content: {
+          peer: [room],
+        },
+      );
+      final visible = <bool>[];
+      final sub = watchMatrixPresence(
+        session,
+        room,
+      ).listen((p) => visible.add(p != null));
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
+      expect(visible.last, isTrue);
+      final current = client.rooms.single;
+      // ignore: invalid_use_of_internal_member
+      current.setState(
+        mx.Event(
+          room: current,
+          type: mx.EventTypes.RoomMember,
+          stateKey: peer,
+          senderId: const mx.UserId(peer),
+          content: {'membership': 'leave'},
+          eventId: const mx.EventId(r'$leave'),
+          originServerTs: DateTime.utc(2026),
+        ),
+      );
+      session.refresh();
+      await pumpEventQueue();
+      expect(visible.last, isFalse);
+      expect(matrixRoomAudience(current).showMembers, isFalse);
+    },
+  );
+
+  test(
+    'Matrix last activity is visible until the contact is active again',
+    () async {
+      final seen = <DateTime?>[];
+      final sub = watchMatrixMemberPresence(
+        session,
+        peer,
+      ).listen((p) => seen.add(p?.idleSince));
+      addTearDown(sub.cancel);
+      final event = mx.CachedPresence(
+        mx.PresenceType.offline,
+        60000,
+        null,
+        false,
+        const mx.UserId(peer),
+      );
+      client.onPresenceChanged.add(event);
+      await pumpEventQueue();
+      expect(seen.last, isNotNull);
+      expect(seen.last, event.lastActiveTimestamp);
+      client.onPresenceChanged.add(
+        mx.CachedPresence(
+          mx.PresenceType.online,
+          1000,
+          null,
+          true,
+          const mx.UserId(peer),
+        ),
+      );
+      await pumpEventQueue();
+      expect(seen.last, isNull);
     },
   );
 
