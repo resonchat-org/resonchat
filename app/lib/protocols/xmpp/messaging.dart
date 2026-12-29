@@ -23,15 +23,15 @@ import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/reactions.dart';
-import 'package:resonchat/protocols/xmpp/chat/replies.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_image.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_link.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_pack_xml.dart';
 import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/encryption/encrypted_send.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
+import 'package:resonchat/protocols/xmpp/encryption/send_review.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
-import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 import 'package:resonchat/protocols/xmpp/inbound/reaction_update.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
@@ -43,26 +43,16 @@ typedef ConfirmPlaintextFn = Future<bool> Function({
   required Track alternative,
 });
 
-/// Asks the user which track to use instead of one that cannot be used.
-/// Implemented by the page with `askTrackSubstitute` from track_dialogs.dart.
-typedef AskTrackSubstituteFn = Future<Track?> Function({
-  required TrackBlocked blocked,
-  required Track alternative,
-});
-
-typedef ReviewTrustFn = Future<bool> Function();
-
-/// The user-facing questions [ChatViewModel.resolveTrackForSend] may need
-/// answered. The page implements them (and must answer "no" once it is gone).
+/// Interactive decisions are absent for unattended outbox deliveries.
 class ChatTrackConfirm {
   const ChatTrackConfirm({
     required this.confirmPlaintext,
-    required this.askTrackSubstitute,
+    this.retryKeys,
     this.reviewTrust,
   });
 
   final ConfirmPlaintextFn confirmPlaintext;
-  final AskTrackSubstituteFn askTrackSubstitute;
+  final Future<bool> Function()? retryKeys;
   final ReviewTrustFn? reviewTrust;
 }
 
@@ -117,7 +107,7 @@ class XmppMessaging implements MessagingService {
   AppDatabase get _db => session.db;
   XmppService get _xmpp => session.xmpp;
   bool get _disposed => options.isDisposed();
-  Future<bool> Function()? get _onTrustRequired => options.confirm?.reviewTrust;
+  ReviewTrustFn? get _onTrustRequired => options.confirm?.reviewTrust;
 
   @override
   Future<void> markRead(ChatMessage through) async {
@@ -140,77 +130,41 @@ class XmppMessaging implements MessagingService {
     );
   }
 
-  /// Track resolution / plaintext confirm — shared by 1:1 and MUC.
-  ///
-  /// Plaintext and classic OMEMO capability changes may ask via [confirm]. PQ
-  /// follows the selected track into the real encryptor, so an inconclusive
-  /// discovery does not prevent the send from being attempted. Returns null
-  /// when the user declined or the view model is gone.
+  /// An encrypted send stays on its selected track through review and retry.
   Future<Track?> resolveTrackForSend(Track track) async {
-    var chosen = track;
-    final xmpp = _xmpp;
-    final peerStr = peerJid;
-    final peer = JID.fromString(peerStr).toBare();
-
     final confirm = options.confirm;
     if (confirm == null) return null;
-    // A plaintext-only room has no downgrade to confirm. Never persist a
-    // waiver that would survive a later change to an encryptable room.
     if (isGroup && !mucEncryptable) return Track.none;
-    final TrackResolution resolution;
-    if (chosen == Track.none) {
-      // Plaintext never needs a device list, including private room messages.
-      resolution = const TrackResolution(track: Track.none, blocked: null);
-    } else if (chosen == Track.pq) {
-      // PQ follows monocles' send path: choosing PQ is enough to attempt the
-      // message. The B-track encryptor owns discovery, session setup and trust;
-      // a failed attempt becomes a failed bubble instead of a preflight dialog
-      // that prevents a send merely because discovery was inconclusive.
-      return chosen;
-    } else if (isGroup) {
-      resolution = await xmpp.resolveGroupchatTrack(
-        roomJid: peer.toString(),
-        requested: chosen,
-      );
-    } else {
-      resolution = await xmpp.resolveDirectTrack(peer, chosen);
-    }
-
-    if (chosen == Track.none) {
-      final alternative = resolution.alternative ?? Track.standard;
-      // An already approved send can finish after the composer closes.
-      final db = _db;
-      final acknowledged = await db.plaintextAcknowledged(peerStr);
-      if (!acknowledged) {
-        if (_disposed) return null;
-        final agreed = await confirm.confirmPlaintext(
-          contact: peerStr,
-          alternative: alternative,
-        );
-        if (!agreed || _disposed) return null;
-        await db.acknowledgePlaintext(peerStr);
+    if (track != Track.none) {
+      while (!_disposed) {
+        try {
+          final recipients = await _xmpp.prepareEncryptedSend(
+            peerJid,
+            track,
+            group: isGroup,
+            review: _onTrustRequired,
+          );
+          return recipients == null || _disposed ? null : track;
+        } on SendKeysUnavailable {
+          final retry = confirm.retryKeys;
+          if (retry == null) rethrow;
+          if (_disposed || !await retry()) return null;
+        }
       }
-    } else if (!resolution.canSend) {
-      // Refuse and explain. Nothing is sent here, and nothing is sent on
-      // another track without a separate decision from the user.
-      final alternative = resolution.alternative ?? Track.standard;
-      if (_disposed || resolution.blocked == null) return null;
-      final substituted = await confirm.askTrackSubstitute(
-        blocked: resolution.blocked!,
-        alternative: alternative,
-      );
-      if (substituted == null || _disposed) return null;
-      if (substituted == Track.none) {
-        // Deliberate downgrade to plaintext from the substitute dialog.
-        final agreed = await confirm.confirmPlaintext(
-          contact: peerStr,
-          alternative: Track.standard,
-        );
-        if (!agreed || _disposed) return null;
-      }
-      chosen = substituted;
+      return null;
     }
-    return chosen;
+    if (!await _db.plaintextAcknowledged(peerJid)) {
+      if (_disposed ||
+          !await confirm.confirmPlaintext(
+            contact: peerJid,
+            alternative: Track.omemo,
+          ) ||
+          _disposed) {
+        return null;
+      }
+      await _db.acknowledgePlaintext(peerJid);
+    }
+    return track;
   }
 
   @override
@@ -243,12 +197,16 @@ class XmppMessaging implements MessagingService {
     final messageType = mucPm ? 'chat' : (isGroup ? 'groupchat' : 'chat');
     if (mucPm) chosen = Track.none;
 
-    // Queue the row *before* resolving the track.
-    //
-    // Queue the row before any optional classic-OMEMO resolution. PQ goes
-    // straight to its encryptor, while the bubble still becomes visible before
-    // any network work. The id is allocated first so the row and stanza share
-    // one [stanzaId].
+    // A cancelled review leaves the composer and any queued job untouched.
+    if (chosen != Track.none) {
+      try {
+        if (await resolveTrackForSend(chosen) == null) {
+          return const ChatSendResult();
+        }
+      } on SendKeysUnavailable {
+        return ChatSendResult(failureReason: l10n.trustKeysErrorBundle);
+      }
+    }
     final stanzaId = options.originId ?? xmpp.allocateStanzaId();
     await XmppMessageStore(_db).insertMessage(
       MessagesCompanion(
@@ -274,10 +232,12 @@ class XmppMessaging implements MessagingService {
     // wait on the first one's round-trips.
     onQueued();
 
-    // Only now the part that may need the network, and may need to ask.
+    // Plaintext keeps its existing acknowledgement and draft handoff.
     final Track? resolved;
     try {
-      resolved = await resolveTrackForSend(chosen);
+      resolved = chosen == Track.none
+          ? await resolveTrackForSend(chosen)
+          : chosen;
     } catch (e, st) {
       // A lookup that throws must not strand the placeholder row on the clock.
       // The composer has already been cleared, so the visible failure belongs
@@ -301,15 +261,6 @@ class XmppMessaging implements MessagingService {
 
     final SendOutcome outcome;
     try {
-      if (resolved != chosen) {
-        chosen = resolved;
-        await _db.updateEncMode(
-          peerStr,
-          stanzaId,
-          EncModeToken.forOutgoing(chosen).wire,
-        );
-      }
-
       final prepared = options.autoReply
           ? OutgoingText(text)
           : await translationService.prepareOutgoingText(
@@ -334,30 +285,18 @@ class XmppMessaging implements MessagingService {
           await prepared.saveOriginal(_db, peerStr, stanzaId);
         });
       }
-      outcome = reply == null
-          ? await xmpp.sendOnTrack(
-              sendTo,
-              prepared.text,
-              track: chosen,
-              messageType: messageType,
-              originId: stanzaId,
-              threadId: threadId.isEmpty ? null : threadId,
-              threadParent: threadParent.isEmpty ? null : threadParent,
-              onTrustRequired: _onTrustRequired,
-            )
-          : await sendReply(
-              xmpp,
-              to: sendTo,
-              body: prepared.text,
-              targetId: reply.id,
-              track: chosen,
-              quoteBody: reply.body,
-              messageType: messageType,
-              originId: stanzaId,
-              threadId: threadId.isEmpty ? null : threadId,
-              threadParent: threadParent.isEmpty ? null : threadParent,
-              onTrustRequired: _onTrustRequired,
-            );
+      outcome = await xmpp.sendOnTrack(
+        sendTo,
+        prepared.text,
+        track: chosen,
+        replyTo: reply == null || reply.id.isEmpty ? null : reply.id,
+        quoteBody: reply?.body,
+        messageType: messageType,
+        originId: stanzaId,
+        threadId: threadId.isEmpty ? null : threadId,
+        threadParent: threadParent.isEmpty ? null : threadParent,
+        onTrustRequired: _onTrustRequired,
+      );
     } catch (e, st) {
       // Sending while the socket is down can throw (or the connection can be
       // torn down between the row insert and the write). Keeping the row as
@@ -488,7 +427,7 @@ class XmppMessaging implements MessagingService {
     final xmpp = session.xmpp;
     if (row.incoming) {
       if (!group || row.roomStanzaId.isEmpty) return false;
-      if (!await xmpp.canModerate(peerJid)) return false;
+      if (!await xmpp.membership.canModerate(peerJid)) return false;
       final sent = await xmpp.moderateMessage(
         JID.fromString(peerJid).toBare(),
         stanzaId: row.roomStanzaId,
@@ -519,9 +458,8 @@ class XmppMessaging implements MessagingService {
   /// Edits and retries must keep the original recipient and encryption track,
   /// even if the user has switched tracks or selected a different occupant.
   Future<({Track track, JID to, String type})?> _originalTarget(
-    Message row, {
-    bool retry = false,
-  }) async {
+    Message row,
+  ) async {
     final chat = await _db.getChat(peerJid);
     if (chat == null ||
         chat.isGroup != isGroup ||
@@ -537,9 +475,7 @@ class XmppMessaging implements MessagingService {
     if (nick != null && (!isGroup || nick.isEmpty || requested != Track.none)) {
       return null;
     }
-    final track = retry || requested == Track.none
-        ? await resolveTrackForSend(requested)
-        : requested;
+    final track = await resolveTrackForSend(requested);
     if (track == null || track != requested || _disposed) return null;
     final to = JID.fromString(nick == null ? peerJid : '$peerJid/$nick');
     return (
@@ -622,7 +558,6 @@ class XmppMessaging implements MessagingService {
           : options.pinnedTrack ??
                 await _db.trackOverride(peerJid) ??
                 await appPrefs.globalTrack();
-      // Same resolve / substitute dialog as text (incl. MUC PQ → standard).
       final fileTrack = await resolveTrackForSend(track);
       if (fileTrack == null) return const ChatAttachResult();
 
@@ -669,7 +604,7 @@ class XmppMessaging implements MessagingService {
         data,
         fileName: fileName,
         encrypt: fileTrack != Track.none,
-        opaque: fileTrack == Track.pq,
+        opaque: fileTrack == Track.pqOmemo,
         mimeOverride: mimeOverride,
         onProgress: (sent, total) {
           final percent = total <= 0 ? 0 : sent * 100 ~/ total;
@@ -692,7 +627,7 @@ class XmppMessaging implements MessagingService {
         oobUrl: uploaded.shareUrl,
         messageType: messageType,
         originId: stanzaId,
-        fileSharingNodes: fileTrack == Track.pq
+        fileSharingNodes: fileTrack == Track.pqOmemo
             ? [
                 fileSharingNode(
                   source: uploaded.shareUrl,
@@ -718,6 +653,8 @@ class XmppMessaging implements MessagingService {
 
       await _db.updateSendStatus(peerStr, stanzaId, MessageSendStatus.send);
       return const ChatAttachResult(sent: true, queued: true);
+    } on SendKeysUnavailable {
+      return ChatAttachResult(failureReason: l10n.trustKeysErrorBundle);
     } catch (e) {
       final id = placedId;
       if (id != null) {
@@ -754,7 +691,12 @@ class XmppMessaging implements MessagingService {
         _xmpp.blockedJids.contains(peerJid)) {
       return false;
     }
-    final target = await _originalTarget(row, retry: true);
+    final ({Track track, JID to, String type})? target;
+    try {
+      target = await _originalTarget(row);
+    } on SendKeysUnavailable {
+      return false;
+    }
     if (target == null) return false;
     final (:to, :type, :track) = target;
     final claimed = await _db.customUpdate(
@@ -780,7 +722,7 @@ class XmppMessaging implements MessagingService {
             localBytes,
             fileName: row.mediaName,
             encrypt: track != Track.none,
-            opaque: track == Track.pq,
+            opaque: track == Track.pqOmemo,
             mimeOverride: row.mediaMime,
           );
           fileUrl = upload.shareUrl;
@@ -792,7 +734,7 @@ class XmppMessaging implements MessagingService {
           );
         }
         text = fileUrl;
-        if (track == Track.pq && row.localPath.isNotEmpty) {
+        if (track == Track.pqOmemo && row.localPath.isNotEmpty) {
           localBytes = await mediaStore.readBytes(row.localPath);
         }
       } else if (edited != null) {
@@ -821,7 +763,8 @@ class XmppMessaging implements MessagingService {
         if (retrySticker == null) throw StateError('Sticker cannot be sent');
         text = retrySticker.cleartextBody;
       }
-      final fileSharingNodes = file && track == Track.pq && retrySticker == null
+      final fileSharingNodes =
+          file && track == Track.pqOmemo && retrySticker == null
           ? [
               fileSharingNode(
                 source: fileUrl,
@@ -831,35 +774,22 @@ class XmppMessaging implements MessagingService {
               ),
             ]
           : const <StickerStanzaNode>[];
-      final outcome = row.replyTo.isEmpty
-          ? await _xmpp.sendOnTrack(
-              to,
-              text,
-              track: track,
-              messageType: type,
-              originId: token,
-              oobUrl: file ? fileUrl : null,
-              threadId: row.threadId.isEmpty ? null : row.threadId,
-              threadParent: row.threadParent.isEmpty ? null : row.threadParent,
-              sticker: retrySticker,
-              fileSharingNodes: fileSharingNodes,
-              onTrustRequired: _onTrustRequired,
-            )
-          : await sendReply(
-              _xmpp,
-              to: to,
-              body: text,
-              targetId: row.replyTo,
-              quoteBody: row.replyBody,
-              track: track,
-              messageType: type,
-              originId: token,
-              threadId: row.threadId.isEmpty ? null : row.threadId,
-              threadParent: row.threadParent.isEmpty ? null : row.threadParent,
-              oobUrl: file ? fileUrl : null,
-              fileSharingNodes: fileSharingNodes,
-              onTrustRequired: _onTrustRequired,
-            );
+      final replying = row.replyTo.isNotEmpty;
+      final outcome = await _xmpp.sendOnTrack(
+        to,
+        text,
+        track: track,
+        replyTo: replying ? row.replyTo : null,
+        quoteBody: replying ? row.replyBody : null,
+        messageType: type,
+        originId: token,
+        oobUrl: file ? fileUrl : null,
+        threadId: row.threadId.isEmpty ? null : row.threadId,
+        threadParent: row.threadParent.isEmpty ? null : row.threadParent,
+        sticker: replying ? null : retrySticker,
+        fileSharingNodes: fileSharingNodes,
+        onTrustRequired: _onTrustRequired,
+      );
       await _db.updateSendStatus(
         peerJid,
         token,
@@ -900,6 +830,8 @@ class XmppMessaging implements MessagingService {
           : options.pinnedTrack ??
                 await _db.trackOverride(peerJid) ??
                 await appPrefs.globalTrack();
+      final track = await resolveTrackForSend(selected);
+      if (track == null) return const ChatAttachResult();
       final pack = sticker.pack?.pack;
       final resource = await _db.outgoingStickerResource(sticker);
       final bytes = resource.image;
@@ -939,25 +871,6 @@ class XmppMessaging implements MessagingService {
       placedId = stanzaId;
       onQueued?.call();
 
-      // Device discovery can take seconds on a large account. The local echo
-      // above makes the cached sticker visible before track resolution or an
-      // HTTP upload begins.
-      final track = await resolveTrackForSend(selected);
-      if (track == null) {
-        await _db.deleteOutgoingByStanzaId(peerStr, stanzaId);
-        await mediaStore.deletePath(cached.path);
-        placedId = null;
-        cachedPath = null;
-        return const ChatAttachResult();
-      }
-      if (track != selected) {
-        await _db.updateEncMode(
-          peerStr,
-          stanzaId,
-          EncModeToken.forOutgoing(track).wire,
-        );
-      }
-
       StickerSendShape? shape;
       final String sourceUrl, mime, name;
       var fileSharingNodes = const <StickerStanzaNode>[];
@@ -966,8 +879,8 @@ class XmppMessaging implements MessagingService {
         name = stickerUploadName(resource.id, mime);
         final kind = switch (track) {
           Track.none => StickerSendKind.plain,
-          Track.standard => StickerSendKind.omemo,
-          Track.pq => StickerSendKind.pq,
+          Track.omemo => StickerSendKind.omemo,
+          Track.pqOmemo => StickerSendKind.pq,
         };
         final original = kind == StickerSendKind.plain
             ? pack?.items.single.sources
@@ -1041,7 +954,7 @@ class XmppMessaging implements MessagingService {
         messageType: messageType,
         originId: stanzaId,
         sticker: shape,
-        fileSharingNodes: track == Track.pq ? fileSharingNodes : const [],
+        fileSharingNodes: track == Track.pqOmemo ? fileSharingNodes : const [],
         threadId: threadId.isEmpty ? null : threadId,
         onTrustRequired: _onTrustRequired,
       );
@@ -1058,6 +971,8 @@ class XmppMessaging implements MessagingService {
       }
       await _db.updateSendStatus(peerStr, stanzaId, MessageSendStatus.send);
       return const ChatAttachResult(sent: true, queued: true);
+    } on SendKeysUnavailable {
+      return ChatAttachResult(failureReason: l10n.trustKeysErrorBundle);
     } catch (e) {
       final id = placedId;
       if (id != null) {

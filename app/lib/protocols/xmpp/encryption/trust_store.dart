@@ -90,18 +90,22 @@ class FingerprintTrustStore {
   /// The blind-trust-before-verification preference.
   Future<bool> blindTrustEnabled() => _blindTrustEnabled();
 
-  /// Gajim `get_default_trust` for a newly seen identity under [jid].
-  Future<FingerprintTrust> defaultTrustFor(String jid) async {
-    if (!await _blindTrustEnabled()) return FingerprintTrust.undecided;
+  /// A verified key on either stack ends blind trust. Also preserve any
+  /// earlier decision to withhold trust, even for an inactive identity.
+  Future<bool> requiresReview(String jid) async {
     final bare = jid.toLowerCase();
     final cautious =
         await (_db.select(_db.omemoIdentities)..where(
-              (t) =>
-                  t.bareJid.equals(bare) &
-                  (t.trust.equals('untrusted') | t.trust.equals('undecided')),
+              (t) => t.bareJid.equals(bare) & t.trust.equals('blind').not(),
             ))
             .get();
-    if (cautious.isEmpty) return FingerprintTrust.blind;
+    return cautious.isNotEmpty;
+  }
+
+  Future<FingerprintTrust> defaultTrustFor(String jid) async {
+    if (await _blindTrustEnabled() && !await requiresReview(jid)) {
+      return FingerprintTrust.blind;
+    }
     return FingerprintTrust.undecided;
   }
 
@@ -215,8 +219,13 @@ class FingerprintTrustStore {
     if (fp.isEmpty) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     final existing = await identity(bare, fp);
+    final previous = deviceId == 0
+        ? null
+        : await fingerprintOfDevice(bare, deviceId, omemo2: omemo2);
     final trust = existing != null
         ? OmemoTrust.parse(existing.trust)
+        : previous != null && previous != fp
+        ? FingerprintTrust.undecided
         : await defaultTrustFor(bare);
     final lastAct = existing == null || !existing.active
         ? now

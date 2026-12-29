@@ -11,7 +11,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/locale_controller.dart';
 
 Map<String, dynamic> _catalog(String language) =>
-    jsonDecode(File('lib/l10n/app_$language.arb').readAsStringSync());
+    jsonDecode(File('lib/l10n/lang/$language.arb').readAsStringSync());
 
 void main() {
   test('each locale supplies the template messages and their arguments', () {

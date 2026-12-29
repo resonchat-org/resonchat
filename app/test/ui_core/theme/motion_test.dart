@@ -74,6 +74,37 @@ void main() {
     expect(maxEffects, lessThanOrEqualTo(1.0), reason: 'effects are damped');
   });
 
+  testWidgets('collapse reverses without replacing or duplicating its child', (
+    tester,
+  ) async {
+    Widget host(bool visible, {bool reduced = false}) => MaterialApp(
+      home: MediaQuery(
+        data: MediaQueryData(disableAnimations: reduced),
+        child: Center(
+          child: MotionCollapse(
+            visible: visible,
+            child: visible
+                ? const SizedBox(width: 200, height: 80, child: Text('pane'))
+                : const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(host(true));
+    final pane = tester.element(find.text('pane'));
+    await tester.pumpWidget(host(false));
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(tester.element(find.text('pane')), same(pane));
+    expect(find.text('pane').hitTestable(), findsNothing);
+    await tester.pumpWidget(host(true));
+    await tester.pumpAndSettle();
+    expect(tester.element(find.text('pane')), same(pane));
+    expect(tester.getSize(find.byType(SizeTransition)).width, 200);
+    await tester.pumpWidget(host(false, reduced: true));
+    expect(find.text('pane'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('collapse keeps content at its natural cross-axis width', (
     tester,
   ) async {

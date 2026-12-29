@@ -26,7 +26,7 @@ flutter test --no-pub
 Versions: Flutter 3.50.x / Dart 3.13.x, Material 3 Expressive via
 `package:material_ui/material_ui.dart`, Riverpod 2.x, Drift 2.x.
 Generated files: `lib/persistence/*.g.dart`, `lib/l10n/generated/*`,
-`lib/ui_features/chat/generated/emoji_catalogue.dart` — never hand-edit.
+`lib/ui_features/chat/emoji/generated/emoji_catalogue.dart` — never hand-edit.
 
 ## Repository rules
 
@@ -99,7 +99,7 @@ Follow `docs/src/content/docs/development/design.mdx`.
   `schema_version.dart`.
 - `flutter_rust_bridge` / `omemo_pq` builds Rust on native; keep pure-Dart
   tests injectable so they don't require the hook.
-- In `lib/l10n/app_en.arb` / `app_zh.arb`, braces like `{z}` are ICU
+- In `lib/l10n/lang/en.arb` / `zh.arb`, braces like `{z}` are ICU
   placeholders; escape/avoid literal braces or add placeholder metadata, then
   run `flutter gen-l10n`.
 - New user prefs live in `PrefsDatabase` key/value helpers; never read

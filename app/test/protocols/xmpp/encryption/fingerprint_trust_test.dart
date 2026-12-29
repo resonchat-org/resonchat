@@ -25,6 +25,41 @@ void main() {
 
   tearDown(() => db.close());
 
+  test('verification on PQ ends blind trust for new classic devices', () async {
+    const jid = 'alice@example.org';
+    await store.writeOmemo2Identity(
+      jid,
+      'aa',
+      deviceId: 1,
+      trust: FingerprintTrust.verified,
+      active: false,
+    );
+    await store.rememberDevice(
+      jid: jid,
+      deviceId: 2,
+      fingerprint: 'bb',
+      omemo2: false,
+    );
+    expect(await store.getTrust(jid, 'bb'), FingerprintTrust.undecided);
+  });
+
+  test(
+    'replacement identity needs approval even with blind trust on',
+    () async {
+      const jid = 'alice@example.org';
+      for (final fp in ['aa', 'bb']) {
+        await store.rememberDevice(
+          jid: jid,
+          deviceId: 1,
+          fingerprint: fp,
+          omemo2: false,
+        );
+      }
+      expect(await store.getTrust(jid, 'bb'), FingerprintTrust.undecided);
+      expect(await store.mayEncryptToActive(jid, 'aa'), isFalse);
+    },
+  );
+
   test(
     'unseen fingerprints follow blind-trust policy (Gajim default)',
     () async {

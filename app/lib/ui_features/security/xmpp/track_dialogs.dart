@@ -16,7 +16,6 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/track_label.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_advice.dart';
-import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
@@ -133,7 +132,7 @@ class _TrackPicker extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final current = ref.watch(chatTrackProvider(chatJid)).value;
-    final global = ref.watch(globalTrackProvider).value ?? Track.standard;
+    final global = ref.watch(globalTrackProvider).value ?? Track.omemo;
     final override = ref.watch(chatTrackOverrideProvider(chatJid)).value;
     final resolution = current == null
         ? null
@@ -238,46 +237,30 @@ class _TrackOption extends StatelessWidget {
   }
 }
 
-/// Asks the user what to do when their chosen track cannot be used.
-///
-/// Returns the track to send on instead, or null to cancel. There is no
-/// "send anyway" button here: falling through to another track is the user's
-/// call, and pressing cancel leaves the text in the box.
-Future<Track?> askTrackSubstitute(
-  BuildContext context, {
-  required TrackBlocked blocked,
-  required Track alternative,
-}) {
+/// Retry discovery on the original track without offering a downgrade.
+Future<bool> _retryKeys(BuildContext context) async {
   final l10n = context.l10n;
-  return showAdaptiveForm<Track>(
-    size: FormSize.confirmation,
-    context: context,
-    builder: (context) => AdaptiveDialog(
-      title: Text(blocked.localizedTitle(l10n)),
-      content: Text(
-        '${blocked.localizedConsequence(l10n)}\n\n'
-        '${blocked.localizedOutcome(l10n)}',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(l10n.cancel),
+  return await showAdaptiveForm<bool>(
+        size: FormSize.confirmation,
+        context: context,
+        builder: (context) => AdaptiveDialog(
+          title: Text(l10n.messageNotSent),
+          content: Text(l10n.trustKeysErrorBundle),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(l10n.retry),
+            ),
+          ],
         ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(alternative),
-          child: Text(l10n.sendWithTrack(alternative.label)),
-        ),
-      ],
-    ),
-  );
+      ) ??
+      false;
 }
 
-/// Confirms a choice of plaintext, then returns true if the user agreed.
-///
-/// Called every time plaintext is selected, not once per conversation. The
-/// consequence is per message and depends on who is on the other end, and a
-/// confirmation the user has already dismissed teaches them that the prompt
-/// is not a real question.
 Future<bool> confirmPlaintext(
   BuildContext context, {
   required String contact,
@@ -308,8 +291,7 @@ Future<bool> confirmPlaintext(
   return agreed ?? false;
 }
 
-/// Dialog hooks for [ChatViewModel.resolveTrackForSend]. Both answer "no"
-/// once this page is gone, so nothing is sent without a decision.
+/// Closing the originating page cancels any outstanding decision.
 ChatTrackConfirm sendConfirmation(
   BuildContext context, {
   required String chatJid,
@@ -321,20 +303,13 @@ ChatTrackConfirm sendConfirmation(
         contact: contact,
         alternative: alternative,
       ),
-  askTrackSubstitute: ({required blocked, required alternative}) async =>
-      context.mounted
-      ? await askTrackSubstitute(
-          context,
-          blocked: blocked,
-          alternative: alternative,
-        )
-      : null,
-  reviewTrust: () async {
+  retryKeys: () async => context.mounted && await _retryKeys(context),
+  reviewTrust: (review) async {
     if (!context.mounted) return false;
     final result = await AppNavigator.of(context).openTaskForResult<bool>(
       DesktopTask.security,
-      (_) => SecurityPage(chatJid: chatJid),
+      (_) => SecurityPage(chatJid: chatJid, review: review),
     );
-    return result == true;
+    return context.mounted && result == true;
   },
 );

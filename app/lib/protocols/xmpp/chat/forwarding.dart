@@ -14,6 +14,8 @@ import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/protocols/xmpp/chat/replies.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/encryption/encrypted_send.dart';
+import 'package:resonchat/protocols/xmpp/encryption/send_review.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
 /// Why a forward could not be sent.
@@ -30,30 +32,41 @@ enum ForwardRefusal {
 
 /// The outcome of one forward (resend or XEP-0297).
 class ForwardOutcome {
-  const ForwardOutcome({
-    required this.forwarded,
-    this.refused,
-    this.stanzaId = const [],
-    this.wireBodies = const [],
-    this.persisted = const [],
-  });
+  const ForwardOutcome({this.sent = const [], this.refused});
 
-  /// How many messages actually went out.
-  final int forwarded;
-
-  /// Null when everything was sent.
+  final List<SentForward> sent;
   final ForwardRefusal? refused;
 
-  /// Stanza ids of what was sent.
-  final List<String> stanzaId;
-
-  /// Wire bodies for resend persistence (parallel to [stanzaId]).
-  final List<String> wireBodies;
-
-  /// XEP-0297 rows to insert locally (parallel to [stanzaId]).
-  final List<ForwardPersisted> persisted;
-
+  int get forwarded => sent.length;
   bool get ok => refused == null;
+}
+
+/// Stop on refusal or transport failure and retain all confirmed messages.
+Future<ForwardOutcome> _forwardBatch<T>(
+  List<T> items,
+  Future<SentForward?> Function(T) send,
+) async {
+  if (items.isEmpty) {
+    return const ForwardOutcome(refused: ForwardRefusal.nothingSelected);
+  }
+  final sent = <SentForward>[];
+  for (final item in items) {
+    final SentForward? message;
+    try {
+      message = await send(item);
+    } on Exception {
+      break;
+    } on StateError {
+      // The connection may have closed since the previous send.
+      break;
+    }
+    if (message == null) break;
+    sent.add(message);
+  }
+  return ForwardOutcome(
+    sent: sent,
+    refused: sent.length == items.length ? null : ForwardRefusal.trackBlocked,
+  );
 }
 
 // --- Resend (multi-select) ---------------------------------------------------
@@ -88,8 +101,8 @@ String forwardAttribution(String originJid) => 'Forwarded from $originJid';
 String forwardWireBody(ForwardItem item) {
   if (item.preformatted) return item.body;
   // Attribution after the quote (same shape as a reply fallback): readers see
-  // the quoted content first, then the label. Must not go through sendReply
-  // with an empty targetId — that path drops the quote when replyTo is null.
+  // the quoted content first, then the label. A forward has no reply target,
+  // so include the quotation directly in the body.
   return buildReplyFallback(
     item.body,
     forwardAttribution(item.chatJid),
@@ -107,37 +120,14 @@ Future<ForwardOutcome> runForward({
   required List<ForwardItem> items,
   required Track track,
   required ForwardSender send,
-}) async {
-  if (items.isEmpty) {
-    return const ForwardOutcome(
-      forwarded: 0,
-      refused: ForwardRefusal.nothingSelected,
-    );
-  }
-  final sent = <String>[];
-  final bodies = <String>[];
-  for (final item in items) {
-    final wire = forwardWireBody(item);
-    final outcome = await send(wire, track);
-    if (!outcome.sent) {
-      return ForwardOutcome(
-        forwarded: sent.length,
-        refused: ForwardRefusal.trackBlocked,
-        stanzaId: sent,
-        wireBodies: bodies,
-      );
-    }
-    if (outcome.stanzaId != null) {
-      sent.add(outcome.stanzaId!);
-      bodies.add(wire);
-    }
-  }
-  return ForwardOutcome(
-    forwarded: sent.length,
-    stanzaId: sent,
-    wireBodies: bodies,
-  );
-}
+}) => _forwardBatch(items, (item) async {
+  final wire = forwardWireBody(item);
+  final outcome = await send(wire, track);
+  final id = outcome.stanzaId;
+  return id == null
+      ? null
+      : SentForward(stanzaId: id, body: wire, track: outcome.track);
+});
 
 /// Forwards [items] into the conversation with [toJid] as new messages.
 Future<ForwardOutcome> forwardMessages(
@@ -146,36 +136,44 @@ Future<ForwardOutcome> forwardMessages(
   required List<ForwardItem> items,
   required Track track,
   String messageType = 'chat',
+  ReviewTrustFn? review,
 }) {
   return runForward(
     items: items,
     track: track,
-    send: (wireBody, t) =>
-        xmpp.sendOnTrack(toJid, wireBody, track: t, messageType: messageType),
+    send: (wireBody, t) => xmpp.sendOnTrack(
+      toJid,
+      wireBody,
+      track: t,
+      messageType: messageType,
+      onTrustRequired: review,
+    ),
   );
 }
 
 // --- XEP-0297 (long-press) ---------------------------------------------------
 
-/// What the sender's own history should store for one XEP-0297 forward.
-class ForwardPersisted {
-  const ForwardPersisted({
-    required this.forwardFromJid,
-    required this.forwardAuthor,
-    required this.forwardBody,
+/// A confirmed message and its optional XEP-0297 attribution.
+class SentForward {
+  const SentForward({
+    required this.stanzaId,
+    required this.body,
+    required this.track,
+    this.forwardFromJid = '',
+    this.forwardAuthor = '',
+    this.forwardBody = '',
     this.forwardOriginId = '',
     this.forwardStamp,
-    this.outerBody = '',
   });
 
+  final String stanzaId;
+  final String body;
+  final Track track;
   final String forwardFromJid;
   final String forwardAuthor;
   final String forwardBody;
   final String forwardOriginId;
   final DateTime? forwardStamp;
-
-  /// Optional comment on the outer message (shown under the forward card).
-  final String outerBody;
 }
 
 /// One plaintext message chosen for XEP-0297 `<forwarded/>`.
@@ -257,50 +255,34 @@ Future<ForwardOutcome> runPlaintextForward({
 }) async {
   final refusal = refuseStanzaForward(items);
   if (refusal != null) {
-    return ForwardOutcome(forwarded: 0, refused: refusal);
+    return ForwardOutcome(refused: refusal);
   }
 
-  final sent = <String>[];
-  final persisted = <ForwardPersisted>[];
-  for (final item in items) {
+  return _forwardBatch(items, (item) async {
     final original = stanzaForwardInner(item);
     final stanzaId = await send(
       original: original,
       receivedAt: item.receivedAt,
       outerBody: outerBody,
     );
-    if (stanzaId == null) {
-      return ForwardOutcome(
-        forwarded: sent.length,
-        refused: ForwardRefusal.trackBlocked,
-        stanzaId: sent,
-        persisted: persisted,
-      );
-    }
-    sent.add(stanzaId);
-    final from = original.from;
-    persisted.add(
-      ForwardPersisted(
-        forwardFromJid: forwardOriginJid(
-          from: from,
-          type: item.messageType,
-          fallback: item.originChatJid,
-        ),
-        forwardAuthor: item.author,
-        forwardBody: item.body,
-        forwardOriginId: item.messageType == 'groupchat'
-            ? (item.originId?.trim() ?? '')
-            : '',
-        forwardStamp: item.receivedAt,
-        outerBody: outerBody,
+    if (stanzaId == null) return null;
+    return SentForward(
+      stanzaId: stanzaId,
+      body: outerBody,
+      track: Track.none,
+      forwardFromJid: forwardOriginJid(
+        from: original.from,
+        type: item.messageType,
+        fallback: item.originChatJid,
       ),
+      forwardAuthor: item.author,
+      forwardBody: item.body,
+      forwardOriginId: item.messageType == 'groupchat'
+          ? (item.originId?.trim() ?? '')
+          : '',
+      forwardStamp: item.receivedAt,
     );
-  }
-  return ForwardOutcome(
-    forwarded: sent.length,
-    stanzaId: sent,
-    persisted: persisted,
-  );
+  });
 }
 
 /// Sends [items] as plaintext XEP-0297 forwards to [toJid].

@@ -36,7 +36,10 @@ void main() {
                   ),
                   body: Column(
                     children: [
-                      Text('search $name'),
+                      SizedBox(
+                        height: name == '/contacts' ? 56 : 32,
+                        child: Text('search $name'),
+                      ),
                       Expanded(
                         child: MobileTabBody(
                           child: Center(child: Text('list $name')),
@@ -53,6 +56,7 @@ void main() {
         final nav = key.currentState!;
         double x(String text) => tester.getCenter(find.text(text)).dx;
         final center = x('list /chats');
+        final original = tester.element(find.text('list /chats'));
         Future<void> check(
           String from,
           String to,
@@ -60,17 +64,27 @@ void main() {
           bool back = false,
         }) async {
           await tester.pump();
-          await tester.pump(
-            (back ? kPageReverseTransitionDuration : kPageTransitionDuration) ~/
-                2,
-          );
-          expect(x('search $to'), center);
+          // During Hero layout the destination can still be offstage.
+          if (find.text('list $to').evaluate().isEmpty) {
+            expect(x('list $from'), center);
+            expect(x('search $from'), center);
+            await tester.pump();
+          }
           if (!reduced) {
-            final oldX = x('list $from');
-            final newX = x('list $to');
-            expect((newX - center) * direction, greaterThan(0));
-            expect((oldX - center) * direction, lessThan(0));
-            expect((newX - oldX) * direction, closeTo(center * 2, 1));
+            final duration = back
+                ? kPageReverseTransitionDuration
+                : kPageTransitionDuration;
+            var remaining = center * 2;
+            for (var frame = 0; frame < 10; frame++) {
+              if (frame > 0) await tester.pump(duration ~/ 10);
+              expect(x('search $to'), center);
+              final oldX = x('list $from');
+              final newX = x('list $to');
+              final distance = (newX - center) * direction;
+              expect(distance, inInclusiveRange(-0.01, remaining + 0.01));
+              expect((newX - oldX) * direction, closeTo(center * 2, 0.01));
+              remaining = distance;
+            }
           } else {
             expect(x('list $to'), center);
           }
@@ -85,6 +99,7 @@ void main() {
         await check('/me', '/contacts', -1);
         nav.pop();
         await check('/contacts', '/chats', -1, back: true);
+        expect(tester.element(find.text('list /chats')), same(original));
 
         nav.pushNamed('/contacts');
         await tester.pump();

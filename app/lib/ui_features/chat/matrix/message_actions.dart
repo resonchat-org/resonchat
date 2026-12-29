@@ -7,7 +7,7 @@ import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_features/chat/forward_target_sheet.dart';
+import 'package:resonchat/ui_features/chat/actions/forward_target_sheet.dart';
 import 'package:resonchat/ui_features/chat/matrix/chat_actions.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
 

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Sending the B track.
+// Sending PQ OMEMO.
 //
 // These tests exist because of a bug that was invisible from the inside: the
 // PQ ciphertext was handed to moxxmpp as a stanza extension, and moxxmpp
@@ -36,7 +36,7 @@ pqo.Omemo2EncryptedMessage _payload({int sid = 1}) {
   );
 }
 
-const _eme = EmeData(Track.pq, name: pqo.omemo2EmeName);
+const _eme = EmeData(Track.pqOmemo, name: pqo.omemo2EmeName);
 
 void main() {
   group('pqSendingCallback', () {
@@ -77,8 +77,8 @@ void main() {
       expect(nodes.last.tag, 'encryption');
     });
 
-    test('leaves a message with no B-track payload alone', () {
-      // Otherwise every A-track and plaintext message would grow a stray
+    test('leaves a message with no PQ OMEMO payload alone', () {
+      // Otherwise every OMEMO and plaintext message would grow a stray
       // <encrypted /> element it has no business carrying.
       expect(
         pqSendingCallback(
@@ -93,7 +93,7 @@ void main() {
   });
 
   group('extractPqPayload', () {
-    test('an A-track OMEMO message is not mistaken for a B-track one', () {
+    test('an OMEMO message is not mistaken for a PQ OMEMO one', () {
       // Both tracks use the tag <encrypted />. Getting this wrong would have
       // us feeding standard OMEMO ciphertext to the PQ decryptor, which fails
       // noisily and looks like a key problem rather than a routing one.

@@ -16,24 +16,24 @@ import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
-import 'package:resonchat/protocols/xmpp/encryption/dual_track_manager.dart';
+import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 
-/// Thrown by the fake tracks() so we can count resolution attempts.
+/// Thrown by the fake omemoPubSub() so we can count resolution attempts.
 class _Boom implements Exception {
   const _Boom();
 }
 
-/// A [DualTrackManager] whose two lookups this file controls.
+/// A [OmemoPubSub] whose two lookups this file controls.
 ///
 /// `implements` plus `noSuchMethod` rather than a real manager: only these two
 /// methods are reached, and satisfying the superclass constructor would mean
 /// building an [OmemoManager], which needs a live connection for no benefit.
-class _FakeTracks implements DualTrackManager {
-  _FakeTracks({
+class _FakeOmemoPubSub implements OmemoPubSub {
+  _FakeOmemoPubSub({
     required this.devices,
     required this.readable,
     this.pqDevices = const <int>{},
@@ -54,11 +54,9 @@ class _FakeTracks implements DualTrackManager {
   final Future<({Set<int> devices, bool listReadable})> Function(JID)? pqFetch;
 
   @override
-  Future<({Set<int> devices, bool listReadable})> resolveOmemoDevices(
-    JID jid,
-  ) async {
+  Future<ClassicDeviceList> resolveOmemoDevices(JID jid) async {
     onResolve?.call();
-    return (devices: devices, listReadable: readable);
+    return ClassicDeviceList(devices, listReadable: readable);
   }
 
   @override
@@ -80,7 +78,7 @@ class _RoomService extends XmppService {
     : super(accountDb: db, fingerprintTrust: trust);
 
   @override
-  bool get bTrackReady => true;
+  bool get pqOmemoReady => true;
 
   int rosterReads = 0;
   @override
@@ -105,7 +103,7 @@ void main() {
 
   test('PQ sending does not repeat capability preflight', () async {
     var lists = 0;
-    final tracks = _FakeTracks(
+    final omemoPubSub = _FakeOmemoPubSub(
       devices: const {},
       readable: false,
       onResolve: () => resolves++,
@@ -115,18 +113,18 @@ void main() {
       },
     );
     final service = CapabilityService(
-      tracks: () => tracks,
+      omemoPubSub: () => omemoPubSub,
       ourDeviceId: () async => 42,
     );
     final xmpp = XmppService()..attachCapabilities(service);
     final peer = JID.fromString('bob@example.org');
     expect(
-      (await xmpp.resolveDirectTrack(peer, Track.pq)).blocked,
-      TrackBlocked.pqUnavailable,
+      (await xmpp.resolveDirectTrack(peer, Track.pqOmemo)).blocked,
+      TrackBlocked.pqOmemoUnavailable,
     );
     expect(
-      (await xmpp.sendOnTrack(peer, 'hello', track: Track.pq)).blocked,
-      TrackBlocked.pqUnavailable,
+      (await xmpp.sendOnTrack(peer, 'hello', track: Track.pqOmemo)).blocked,
+      TrackBlocked.pqOmemoUnavailable,
     );
     expect(lists, 1);
     expect(resolves, 0);
@@ -134,7 +132,7 @@ void main() {
 
   test('a direct PQ send leaves discovery to the encryptor', () async {
     var lists = 0;
-    final tracks = _FakeTracks(
+    final omemoPubSub = _FakeOmemoPubSub(
       devices: const {},
       readable: false,
       pqFetch: (_) async {
@@ -143,7 +141,7 @@ void main() {
       },
     );
     final service = CapabilityService(
-      tracks: () => tracks,
+      omemoPubSub: () => omemoPubSub,
       ourDeviceId: () async => 42,
     );
     final xmpp = XmppService()..attachCapabilities(service);
@@ -151,11 +149,11 @@ void main() {
     final result = await xmpp.sendOnTrack(
       JID.fromString('bob@example.org'),
       'hello',
-      track: Track.pq,
+      track: Track.pqOmemo,
     );
 
     expect(result.sent, isFalse);
-    expect(result.blocked, TrackBlocked.pqUnavailable);
+    expect(result.blocked, TrackBlocked.pqOmemoUnavailable);
     expect(lists, 0);
     expect(resolves, 0);
   });
@@ -164,7 +162,7 @@ void main() {
     var active = 0;
     var peak = 0;
     final queried = <String>[];
-    final tracks = _FakeTracks(
+    final omemoPubSub = _FakeOmemoPubSub(
       devices: const {},
       readable: false,
       onResolve: () => resolves++,
@@ -178,13 +176,13 @@ void main() {
       },
     );
     final service = CapabilityService(
-      tracks: () => tracks,
+      omemoPubSub: () => omemoPubSub,
       ourDeviceId: () async => null,
     );
     final xmpp = _RoomService()..attachCapabilities(service);
     final result = await xmpp.resolveGroupchatTrack(
       roomJid: 'room@conference.example.org',
-      requested: Track.pq,
+      requested: Track.pqOmemo,
     );
     expect(result.canSend, isTrue);
     expect(peak, kBundleFetchConcurrency);
@@ -195,7 +193,7 @@ void main() {
   for (final failure in ['empty', 'unreadable', 'exception']) {
     test('one $failure list is left to the room PQ encryptor', () async {
       var queried = 0;
-      final tracks = _FakeTracks(
+      final omemoPubSub = _FakeOmemoPubSub(
         devices: const {1},
         readable: true,
         pqFetch: (jid) async {
@@ -208,18 +206,18 @@ void main() {
         },
       );
       final service = CapabilityService(
-        tracks: () => tracks,
+        omemoPubSub: () => omemoPubSub,
         ourDeviceId: () async => null,
       );
       final xmpp = _RoomService()..attachCapabilities(service);
       final result = await xmpp.sendGroupchatOnTrack(
         JID.fromString('room@conference.example.org'),
         'hello',
-        track: Track.pq,
+        track: Track.pqOmemo,
       );
       expect(result.stanzaId, isNull);
-      expect(result.track, Track.pq);
-      expect(result.blocked, TrackBlocked.pqUnavailable);
+      expect(result.track, Track.pqOmemo);
+      expect(result.blocked, TrackBlocked.pqOmemoUnavailable);
       expect(queried, 0);
       expect(xmpp.rosterReads, 1);
     });
@@ -227,7 +225,7 @@ void main() {
 
   CapabilityService build({Duration ttl = const Duration(minutes: 5)}) =>
       CapabilityService(
-        tracks: () {
+        omemoPubSub: () {
           resolves++;
           throw const _Boom();
         },
@@ -249,7 +247,7 @@ void main() {
 
   test('a zero TTL disables reuse of a successful lookup', () async {
     final service = CapabilityService(
-      tracks: () => _FakeTracks(
+      omemoPubSub: () => _FakeOmemoPubSub(
         devices: const {7},
         readable: true,
         onResolve: () => resolves++,
@@ -265,7 +263,7 @@ void main() {
 
   test('concurrent full and bare JIDs share one lookup', () async {
     final service = CapabilityService(
-      tracks: () => _FakeTracks(
+      omemoPubSub: () => _FakeOmemoPubSub(
         devices: const {7},
         readable: true,
         onResolve: () => resolves++,
@@ -280,16 +278,16 @@ void main() {
     expect(results.every((caps) => identical(caps, results.first)), isTrue);
   });
 
-  for (final track in [Track.standard]) {
+  for (final track in [Track.omemo]) {
     test(
       'retry on ${track.name} refreshes its failed half of a partial snapshot',
       () async {
         var recovered = false;
         final service = CapabilityService(
-          tracks: () => _FakeTracks(
+          omemoPubSub: () => _FakeOmemoPubSub(
             devices: const {},
-            readable: recovered || track != Track.standard,
-            pqReadable: recovered || track != Track.pq,
+            readable: recovered || track != Track.omemo,
+            pqReadable: recovered || track != Track.pqOmemo,
           ),
           ourDeviceId: () async => 100,
         );
@@ -301,9 +299,9 @@ void main() {
         final retry = await xmpp.sendOnTrack(jid, 'hello', track: track);
         expect(
           retry.blocked,
-          track == Track.standard
+          track == Track.omemo
               ? TrackBlocked.unreachableDevices
-              : TrackBlocked.pqUnavailable,
+              : TrackBlocked.pqOmemoUnavailable,
         );
       },
     );
@@ -315,7 +313,7 @@ void main() {
     // will not send to this person" for the whole TTL.
     var resolves = 0;
     final service = CapabilityService(
-      tracks: () => _FakeTracks(
+      omemoPubSub: () => _FakeOmemoPubSub(
         devices: const {},
         readable: false,
         pqReadable: false,
@@ -333,7 +331,7 @@ void main() {
   test('PQ-only peer is reliable without a classic list', () async {
     var resolves = 0;
     final service = CapabilityService(
-      tracks: () => _FakeTracks(
+      omemoPubSub: () => _FakeOmemoPubSub(
         devices: const {},
         readable: false,
         pqDevices: const {7},
@@ -374,12 +372,15 @@ void main() {
       );
 
       final service = _RoomService(db: db, trust: trust);
-      final result = await service.resolveGroupchatTrack(
+      await service.resolveGroupchatTrack(
         roomJid: room,
-        requested: Track.standard,
+        requested: Track.omemo,
       );
-
-      expect(result.canSend, isTrue);
+      expect(await db.metaValue('keyless_accepted:$room'), '["$recovered"]');
+      await service.resolveGroupchatTrack(
+        roomJid: room,
+        requested: Track.pqOmemo,
+      );
       expect(
         await db.metaValue('keyless_excluded:$room'),
         '["user1@example.org"]',
@@ -405,7 +406,7 @@ void main() {
       final result = await service.sendGroupchatOnTrack(
         JID.fromString(room),
         'hello',
-        track: Track.pq,
+        track: Track.pqOmemo,
       );
 
       expect(result.sent, isFalse);
@@ -416,7 +417,7 @@ void main() {
   test('a readable snapshot is reused until it expires', () async {
     var resolves = 0;
     final service = CapabilityService(
-      tracks: () => _FakeTracks(
+      omemoPubSub: () => _FakeOmemoPubSub(
         devices: const {1},
         readable: true,
         onResolve: () => resolves++,
@@ -444,7 +445,7 @@ void main() {
     final gate = Completer<({Set<int> devices, bool listReadable})>();
     var calls = 0;
     final service = CapabilityService(
-      tracks: () => _FakeTracks(
+      omemoPubSub: () => _FakeOmemoPubSub(
         devices: const {},
         readable: false,
         pqFetch: (_) {
@@ -471,7 +472,7 @@ void main() {
   test('PQ snapshot TTL expiry forces a fresh read', () async {
     var calls = 0;
     final service = CapabilityService(
-      tracks: () => _FakeTracks(
+      omemoPubSub: () => _FakeOmemoPubSub(
         devices: const {},
         readable: false,
         pqFetch: (_) async {
@@ -492,7 +493,7 @@ void main() {
   test('an unreadable PQ snapshot is not cached', () async {
     var calls = 0;
     final service = CapabilityService(
-      tracks: () => _FakeTracks(
+      omemoPubSub: () => _FakeOmemoPubSub(
         devices: const {},
         readable: false,
         pqFetch: (_) async {
@@ -515,7 +516,7 @@ void main() {
       final gate = Completer<({Set<int> devices, bool listReadable})>();
       var calls = 0;
       final service = CapabilityService(
-        tracks: () => _FakeTracks(
+        omemoPubSub: () => _FakeOmemoPubSub(
           devices: const {},
           readable: false,
           pqFetch: (_) {

@@ -14,7 +14,7 @@ class PqDeviceListSnapshot {
     required this.generation,
   });
 
-  /// Device ids advertised on the B-track PEP node.
+  /// Device ids advertised on the PQ OMEMO PEP node.
   final Set<int> devices;
 
   final DateTime fetchedAt;

@@ -18,7 +18,7 @@ const modules = [
   'MigrationInput',
   'AppNetwork',
   'MatrixAccountSecurity',
-  'BTrackManager',
+  'PqOmemoManager',
   'AppColors',
   'ChatViewModel',
 ];

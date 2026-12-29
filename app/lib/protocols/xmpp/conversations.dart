@@ -87,7 +87,7 @@ class XmppConversations implements ConversationService {
           ),
         );
         return [
-          for (final m in filter.calendar ? matches : matches.take(200))
+          for (final m in filter.allMatches ? matches : matches.take(200))
             MessageMatch(
               ref: ChatRef(accountId: accountId, conversationId: m.chatJid),
               anchor: m.stanzaId.isEmpty ? '__row_${m.id}' : m.stanzaId,

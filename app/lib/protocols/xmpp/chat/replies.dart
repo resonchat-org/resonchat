@@ -19,11 +19,7 @@
 // the thing most likely to disappear (a retraction is one tap away), and a
 // quote that empties out when its target is deleted is a broken quote.
 
-import 'package:moxxmpp/moxxmpp.dart' show JID, ReplyData, XMLNode;
-
-import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
-import 'package:resonchat/protocols/xmpp/connection/connection.dart';
-import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:moxxmpp/moxxmpp.dart' show ReplyData, XMLNode;
 
 /// The quoted text plus the offsets that say where the quote ends.
 ///
@@ -79,46 +75,4 @@ List<XMLNode> replyNodes({
   required ReplyFallback fallback,
 }) {
   return ReplyData(targetId, start: fallback.start, end: fallback.end).toXML();
-}
-
-/// Sends [body] as a reply to the message addressed by [targetId].
-///
-/// Returns an outcome with `sent == false` when the chosen track was blocked;
-/// nothing goes out in that case and the caller's text stays where it is. A
-/// reply that silently became a plain message would lose the only thing that
-/// made it a reply, and the reader would have no way to know.
-///
-/// [quoteBody] is copied onto the stored row so the quote survives its target
-/// being retracted or never loaded. Callers store it themselves; this function
-/// only decides what goes on the wire.
-Future<SendOutcome> sendReply(
-  XmppService xmpp, {
-  required JID to,
-  required String body,
-  required String targetId,
-  required Track track,
-  String? quoteBody,
-  String messageType = 'chat',
-  String? originId,
-  String? threadId,
-  String? threadParent,
-  String? oobUrl,
-  List<StickerStanzaNode> fileSharingNodes = const <StickerStanzaNode>[],
-  Future<bool> Function()? onTrustRequired,
-}) async {
-  final outcome = await xmpp.sendOnTrack(
-    to,
-    body,
-    track: track,
-    replyTo: targetId.isEmpty ? null : targetId,
-    quoteBody: quoteBody,
-    messageType: messageType,
-    originId: originId,
-    threadId: threadId,
-    threadParent: threadParent,
-    oobUrl: oobUrl,
-    fileSharingNodes: fileSharingNodes,
-    onTrustRequired: onTrustRequired,
-  );
-  return outcome;
 }

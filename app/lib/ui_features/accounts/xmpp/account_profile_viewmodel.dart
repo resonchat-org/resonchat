@@ -113,10 +113,10 @@ class AccountProfileViewModel extends Notifier<AccountProfileUiState> {
       final device = om != null ? await om.getDevice() : await store.load();
       if (device == null) return;
       final id = await device.deviceId;
-      final omemo2Ik = session.xmpp.bTrack?.identityKey;
+      final omemo2Ik = session.xmpp.pqOmemo?.identityKey;
       final fps = await loadOwnFingerprints(
         legacyDevice: device,
-        hybrid: session.xmpp.bTrack?.hybridFingerprint,
+        hybrid: session.xmpp.pqOmemo?.hybridFingerprint,
       );
       final hybrid = fps.hybrid.isEmpty ? null : fps.hybrid;
       final legacy = fps.legacy;
@@ -127,10 +127,9 @@ class AccountProfileViewModel extends Notifier<AccountProfileUiState> {
       // read). PEP for other devices refreshes afterwards and must not
       // delay that paint.
       await loadFingerprintsLocalThenRefresh(
-        loadLocal: () => session.xmpp.ownOtherDeviceFingerprintRows(
-          refreshFromNetwork: false,
-        ),
-        refresh: session.xmpp.ownOtherDeviceFingerprintRows,
+        loadLocal: () =>
+            session.xmpp.fingerprints.otherDevices(refreshFromNetwork: false),
+        refresh: session.xmpp.fingerprints.otherDevices,
         onLocal: (rows) {
           state = AccountProfileUiState(
             busy: state.busy,
@@ -188,7 +187,7 @@ class AccountProfileViewModel extends Notifier<AccountProfileUiState> {
     state = state.copyWith(busy: true);
     try {
       final result = pq
-          ? await session.xmpp.regenerateOmemo2Keys()
+          ? await session.xmpp.regeneratePqOmemoKeys()
           : await session.xmpp.regenerateOmemoKeys();
       final ok = pq ? result == true : true;
       if (ok) await load();
@@ -206,7 +205,7 @@ class AccountProfileViewModel extends Notifier<AccountProfileUiState> {
     state = state.copyWith(busy: true);
     try {
       final ok = pq
-          ? await session.xmpp.wipeOtherOmemo2Devices()
+          ? await session.xmpp.wipeOtherPqOmemoDevices()
           : await session.xmpp.wipeOtherOmemoDevices();
       if (ok) await load();
       return ok;
@@ -228,7 +227,7 @@ class AccountProfileViewModel extends Notifier<AccountProfileUiState> {
     final session = _session;
     if (session == null) return false;
     try {
-      await session.xmpp.removePeerFingerprint(
+      await session.xmpp.fingerprints.remove(
         bareJid: row.peerJid,
         fingerprint: row.fingerprint,
       );
@@ -256,7 +255,7 @@ class AccountProfileViewModel extends Notifier<AccountProfileUiState> {
   ) async {
     final session = _session;
     if (session == null) return;
-    await session.xmpp.setPeerFingerprintTrust(
+    await session.xmpp.fingerprints.setTrust(
       bareJid: row.peerJid,
       fingerprint: row.fingerprint,
       trust: trust,

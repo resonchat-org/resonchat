@@ -1,7 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Inbound B-track handling.
+// Inbound PQ OMEMO handling.
 //
 // The failure this guards against is quiet: without a handler, a PQ message
 // reaches the UI as the literal fallback body and nothing anywhere says the
@@ -77,7 +77,7 @@ Future<StanzaHandlerData> _run(PqIncomingManager manager, Stanza stanza) {
 void main() {
   group('handler registration', () {
     test('only claims the PQ namespace, not every <encrypted />', () {
-      // The A track uses the same tag. Matching on tag alone would hand
+      // OMEMO uses the same tag. Matching on tag alone would hand
       // standard OMEMO ciphertext to the PQ decryptor, which fails noisily
       // and looks like a key problem rather than a routing one.
       final m = _manager((_, _, _) async => _content('x')).manager;

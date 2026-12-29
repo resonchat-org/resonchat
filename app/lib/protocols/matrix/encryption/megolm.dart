@@ -17,9 +17,29 @@ MessageSecurity matrixMessageSecurity(mx.Event display) {
       : const MessageSecurity.plaintext();
 }
 
-/// Throws [StateError] if [room] requires encryption but the SDK lacks it.
-void requireEncryptionIfNeeded(mx.Room room) {
-  if (room.encrypted && !room.client.encryptionEnabled) {
+class MatrixNoEligibleDevice implements Exception {
+  const MatrixNoEligibleDevice();
+}
+
+/// Let the SDK fetch missing participants, rotate Megolm and distribute keys
+/// before creating a local echo or uploading media. It checks again at send.
+Future<void> prepareMatrixSend(mx.Room room) async {
+  if (!room.encrypted) return;
+  final client = room.client;
+  final encryption = client.encryption;
+  if (!client.encryptionEnabled || encryption == null) {
     throw StateError('Encryption unavailable');
+  }
+  await encryption.keyManager.prepareOutboundGroupSession(room.id);
+  final peer = room.directChatMatrixID;
+  if (peer == null || peer == client.userID) return;
+  final devices = client.userDeviceKeys[peer];
+  if (devices == null || devices.outdated) {
+    throw StateError('Device list unavailable');
+  }
+  if (!devices.deviceKeys.values.any(
+    (key) => key.isValid && key.encryptToDevice,
+  )) {
+    throw const MatrixNoEligibleDevice();
   }
 }

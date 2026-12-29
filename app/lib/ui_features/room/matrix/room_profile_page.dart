@@ -8,8 +8,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/protocols/matrix/address.dart';
+import 'package:resonchat/protocols/matrix/notify_settings.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/ui_core/layout/section_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
@@ -228,12 +230,34 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
     yield ChatNotifySection(
       mode: session.conversations.notifyMode(room),
       onTap: (anchor) async {
-        final mode = await pickNotifyMode(
+        final settings = MatrixNotifySettings(room);
+        final selection = await pickNotifySettings(
           anchor,
           session.conversations.notifyMode(room),
+          except: settings.except,
+          loadPeople: matrixDisplayPeer(room) != null
+              ? null
+              : () async {
+                  final members = await room.requestParticipants(
+                    const [mx.Membership.join],
+                    true,
+                    true,
+                  );
+                  return [
+                    for (final member in members)
+                      if (member.id != room.client.userID)
+                        (
+                          key: member.id,
+                          nick: member.calcDisplayname(),
+                          address: member.id,
+                        ),
+                  ];
+                },
         );
-        if (mode != null && mounted) {
-          await run(() => session.conversations.setNotifyMode(room.id, mode));
+        if (selection != null && mounted) {
+          await run(
+            () => settings.save(selection.mode, except: selection.except),
+          );
         }
       },
     );

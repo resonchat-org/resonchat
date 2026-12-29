@@ -202,7 +202,7 @@ Future<bool> applyOccupantAction({
       if (!confirmed || !context.mounted) return false;
       return runRoomAction(
         context,
-        xmpp.kickOccupant(roomJid, live),
+        xmpp.membership.kickOccupant(roomJid, live),
         success: l10n.kickSucceeded,
         failure: l10n.kickFailed,
       );
@@ -217,7 +217,7 @@ Future<bool> applyOccupantAction({
       if (!confirmed || !context.mounted) return false;
       return runRoomAction(
         context,
-        xmpp.banOccupant(roomJid, live),
+        xmpp.membership.banOccupant(roomJid, live),
         success: l10n.banSucceeded,
         failure: l10n.banFailed,
       );
@@ -227,7 +227,7 @@ Future<bool> applyOccupantAction({
       final grant = action == OccupantAction.grantVoice;
       return runRoomAction(
         context,
-        xmpp.setOccupantVoice(roomJid, live, grant: grant),
+        xmpp.membership.setOccupantVoice(roomJid, live, grant: grant),
         success: l10n.speakingPermissionChanged,
         failure: l10n.speakingPermissionChangeFailed,
       );
@@ -244,7 +244,7 @@ Future<bool> applyOccupantAction({
       };
       return runRoomAction(
         context,
-        xmpp.setOccupantAffiliation(roomJid, live, affiliation),
+        xmpp.membership.setOccupantAffiliation(roomJid, live, affiliation),
         success: l10n.affiliationChanged,
         failure: l10n.affiliationChangeFailed,
       );
@@ -261,7 +261,7 @@ Future<({String? privateChatJid, String? mucPmNick})?> runOccupantActions({
   required XmppService xmpp,
 }) async {
   if (occupant.nick == room.nick) return null;
-  final caps = await xmpp.roomSelfCapabilities(room.roomJid);
+  final caps = await xmpp.membership.selfCapabilities(room.roomJid);
   if (!context.mounted) return null;
   final live = occupantByNick(room, occupant.nick) ?? occupant;
   final accountId = resolveChatKey(chatKey).session.account.id;

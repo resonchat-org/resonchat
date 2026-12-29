@@ -17,6 +17,7 @@ import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
+import 'package:resonchat/protocols/xmpp/muc/room_membership.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
@@ -38,15 +39,17 @@ Occupant _member(String nick, [String? jid]) => Occupant(
   role: 'participant',
 );
 
-class _Service extends Fake implements XmppService {
+class _Service extends Fake implements XmppService, RoomMembership {
+  @override
+  RoomMembership get membership => this;
   final live = StreamController<GroupChat?>.broadcast();
   List<Occupant> saved = [];
   @override
   Set<String> blockedJids = {'blocked@example.org'};
   @override
-  List<Occupant> savedRoomMembers(String roomJid) => saved;
+  List<Occupant> savedMembers(String roomJid) => saved;
   @override
-  Stream<GroupChat?> roomOccupants(String roomJid) {
+  Stream<GroupChat?> occupants(String roomJid) {
     expect(roomJid, _chat.conversationId);
     return live.stream;
   }

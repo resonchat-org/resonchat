@@ -14,7 +14,7 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_core/windows/settings_window.dart';
-import 'package:resonchat/ui_features/chat/chat_input_bar.dart';
+import 'package:resonchat/ui_features/chat/composer/chat_input_bar.dart';
 import 'package:resonchat/ui_features/settings/settings_page.dart';
 
 /// Run the real shell and settings with no accounts or persistent preferences.

@@ -6,16 +6,7 @@
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
-import 'package:record/record.dart';
 import 'package:web/web.dart' as web;
-
-import 'package:resonchat/platform/linux_cli_types.dart';
-
-Future<StopCapture?> startLinuxVoiceCapture(
-  RecordConfig config,
-  String path, {
-  Future<void>? cancelled,
-}) async => null;
 
 /// Empty path — MediaRecorder writes to an in-memory blob.
 Future<String> prepareRecordingPath(String extension) async => '';

@@ -24,7 +24,7 @@ Read this page before changing the theme or shared controls. The
 | Shape and spacing | `AppDimens`, `ThemeData` component themes | Use the shared shape tokens; do not pass arbitrary radii per screen |
 | Motion | `app/lib/ui_core/theme/motion.dart` | Animate natural movement and expansion (menus, drawers, window openings, collapse/expand, dock, call minimize); content and task switches are instant. Follow Nagram on mobile and Telegram Desktop on desktop; use shared motion tokens and honor reduced motion |
 | Shared expressive widgets | `app/lib/ui_features/expressive.dart` | Reuse `ExpressiveScaffold`, `ExpressiveCard`, `ExpressiveGroup`, `ExpressiveTile`, `ExpressiveEmptyState` and related primitives |
-| Mobile Nagram glass | `app/lib/ui_core/windows/glass_surface.dart`, `app/lib/ui_features/chat/glass_panel.dart` | Use `GlassSurface`/`GlassPanel`/`GlassHost` over the isolated `prism_ui` `LiquidGlass` engine for mobile chat chrome and menus; do not hand-roll blur or hard-code colors per screen |
+| Mobile Nagram glass | `app/lib/ui_core/windows/glass_surface.dart`, `app/lib/ui_features/chat/layout/glass_panel.dart` | Use `GlassSurface`/`GlassPanel`/`GlassHost` over the isolated `prism_ui` `LiquidGlass` engine for mobile chat chrome and menus; do not hand-roll blur or hard-code colors per screen |
 | Layout | `app/lib/ui_core/layout/app_layout.dart` | Resolve desktop, tablet and phone layout before feature views render |
 
 Existing Telegram-era names such as `AppColors` and `AppTextStyles` remain for

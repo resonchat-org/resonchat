@@ -7,7 +7,7 @@ import 'package:moxxmpp/moxxmpp.dart';
 import 'package:test/test.dart';
 
 import 'package:resonchat/protocols/xmpp/chat/forwarding.dart';
-import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/encryption/encrypted_send.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 import 'package:resonchat/protocols/xmpp/inbound/forward_info.dart';
@@ -23,8 +23,8 @@ class _Recorder {
     if (calls.length > failAfter) {
       return const SendOutcome(
         stanzaId: null,
-        track: Track.standard,
-        blocked: TrackBlocked.pqUnavailable,
+        track: Track.omemo,
+        blocked: TrackBlocked.pqOmemoUnavailable,
       );
     }
     return SendOutcome(stanzaId: 'stanza-${calls.length}', track: track);
@@ -40,7 +40,7 @@ void main() {
   group('resend (multi-select)', () {
     test('each message quotes the original text', () async {
       final r = _Recorder();
-      await runForward(items: _items, track: Track.standard, send: r.send);
+      await runForward(items: _items, track: Track.omemo, send: r.send);
       expect(r.calls.first.wireBody, contains('> the first thing'));
       expect(
         r.calls.first.wireBody,
@@ -66,7 +66,7 @@ void main() {
             preformatted: true,
           ),
         ],
-        track: Track.standard,
+        track: Track.omemo,
         send: r.send,
       );
       expect(r.calls.single.wireBody, text);
@@ -74,15 +74,15 @@ void main() {
 
     test('the track asked for is the track used', () async {
       final r = _Recorder();
-      await runForward(items: _items, track: Track.pq, send: r.send);
-      expect(r.calls.every((c) => c.track == Track.pq), isTrue);
+      await runForward(items: _items, track: Track.pqOmemo, send: r.send);
+      expect(r.calls.every((c) => c.track == Track.pqOmemo), isTrue);
     });
 
     test('empty selection is a refusal', () async {
       final r = _Recorder();
       final outcome = await runForward(
         items: const [],
-        track: Track.standard,
+        track: Track.omemo,
         send: r.send,
       );
       expect(outcome.ok, isFalse);
@@ -95,7 +95,7 @@ void main() {
       final r = _Recorder()..failAfter = 1;
       final outcome = await runForward(
         items: _items,
-        track: Track.standard,
+        track: Track.omemo,
         send: r.send,
       );
       expect(outcome.ok, isFalse);
@@ -103,15 +103,33 @@ void main() {
       expect(r.calls.length, 2);
     });
 
+    test(
+      'disconnect preserves the confirmed prefix and its encryption mode',
+      () async {
+        var calls = 0;
+        final outcome = await runForward(
+          items: _items,
+          track: Track.pqOmemo,
+          send: (body, track) async {
+            if (++calls == 2) throw StateError('disconnected');
+            return SendOutcome(stanzaId: 'sent', track: track);
+          },
+        );
+        expect(outcome.ok, isFalse);
+        expect(outcome.sent.single.body, forwardWireBody(_items.first));
+        expect(outcome.sent.single.track, Track.pqOmemo);
+      },
+    );
+
     test('never falls back to another track', () async {
       final r = _Recorder()..failAfter = 0;
       final outcome = await runForward(
         items: _items,
-        track: Track.pq,
+        track: Track.pqOmemo,
         send: r.send,
       );
       expect(outcome.ok, isFalse);
-      expect(r.calls.every((c) => c.track == Track.pq), isTrue);
+      expect(r.calls.every((c) => c.track == Track.pqOmemo), isTrue);
     });
   });
 
@@ -174,14 +192,14 @@ void main() {
             },
       );
       expect(outcome.ok, isTrue);
-      expect(outcome.stanzaId, ['fwd-1']);
+      expect(outcome.sent.single.stanzaId, 'fwd-1');
       expect(packed?.tag, 'forwarded');
       expect(
         packed?.firstTag('message')?.firstTag('body')?.innerText(),
         'hello',
       );
-      expect(outcome.persisted.single.forwardBody, 'hello');
-      expect(outcome.persisted.single.forwardFromJid, 'alice@capulet.lit');
+      expect(outcome.sent.single.forwardBody, 'hello');
+      expect(outcome.sent.single.forwardFromJid, 'alice@capulet.lit');
     });
 
     test('stops when send returns null', () async {
@@ -204,6 +222,7 @@ void main() {
       expect(outcome.ok, isFalse);
       expect(outcome.forwarded, 1);
       expect(outcome.refused, ForwardRefusal.trackBlocked);
+      expect(outcome.sent.single.forwardBody, 'one');
     });
   });
 

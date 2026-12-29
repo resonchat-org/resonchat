@@ -9,7 +9,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_features/avatar/matrix/avatar.dart';
-import 'package:resonchat/ui_features/chat/group_read_sheet.dart';
+import 'package:resonchat/ui_features/chat/actions/group_read_sheet.dart';
 import 'package:resonchat/ui_features/chat/room_presentation.dart';
 import 'package:resonchat/ui_features/room/invite_member_sheet.dart';
 import 'package:resonchat/ui_features/room/matrix/member_actions.dart';

@@ -49,8 +49,8 @@ class _RoomOutcastsPageState extends ConsumerState<RoomOutcastsPage> {
       _error = null;
     });
     try {
-      final list = await resolveChatKey(widget.chatKey).session.xmpp
-          .fetchRoomOutcasts(_roomJid);
+      final list = await resolveChatKey(widget.chatKey).session.xmpp.membership
+          .fetchOutcasts(_roomJid);
       list.sort((a, b) => (a.realJid ?? a.nick).compareTo(b.realJid ?? b.nick));
       if (!mounted) return;
       setState(() {
@@ -76,7 +76,8 @@ class _RoomOutcastsPageState extends ConsumerState<RoomOutcastsPage> {
     setState(() => _busy = true);
     final ok = await runRoomAction(
       context,
-      resolveChatKey(widget.chatKey).session.xmpp.unbanJid(_roomJid, jid),
+      resolveChatKey(widget.chatKey).session.xmpp.membership
+          .unbanJid(_roomJid, jid),
       failure: l10n.unbanFailed,
     );
     if (!mounted) return;
@@ -99,7 +100,7 @@ class _RoomOutcastsPageState extends ConsumerState<RoomOutcastsPage> {
     setState(() => _busy = true);
     final ok = await runRoomAction(
       context,
-      resolveChatKey(widget.chatKey).session.xmpp.banJid(
+      resolveChatKey(widget.chatKey).session.xmpp.membership.banJid(
         _roomJid,
         result.jid,
         reason: result.reason.isEmpty ? null : result.reason,

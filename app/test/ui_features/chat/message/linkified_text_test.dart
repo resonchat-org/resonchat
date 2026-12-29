@@ -1,0 +1,51 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/protocols/matrix/config.dart';
+import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_features/chat/message/linkified_text.dart';
+
+class _Matrix extends Fake implements MatrixSession {
+  @override
+  final account = const StoredAccount(
+    id: 'm',
+    config: MatrixConfig('@me:test'),
+  );
+}
+
+void main() {
+  for (final url in [
+    'matrix:r/news:example.org',
+    'https://matrix.to/#/%23news:example.org',
+  ]) {
+    testWidgets('tap $url to confirm in-app', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            activeSessionsProvider.overrideWithValue([_Matrix()]),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Center(
+                child: LinkifiedText(text: url, style: const TextStyle()),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(LinkifiedText));
+      await tester.pumpAndSettle();
+      expect(find.text('#news:example.org'), findsOneWidget);
+      expect(find.text('@me:test'), findsOneWidget);
+    });
+  }
+}

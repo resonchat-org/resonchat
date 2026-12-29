@@ -25,6 +25,7 @@ import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/rooms.dart';
+import 'package:resonchat/ui_core/layout/section_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
@@ -376,7 +377,7 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
                 ),
                 // Anyone-can-join rooms only: hide when disco
                 // muc_membersonly (ignore nonanonymous).
-                if (!_xmpp.isMembersOnly(_roomJid)) ...[
+                if (!_xmpp.membership.isMembersOnly(_roomJid)) ...[
                   const SizedBox(height: 8),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 24),

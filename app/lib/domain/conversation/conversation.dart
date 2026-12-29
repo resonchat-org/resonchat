@@ -73,14 +73,14 @@ typedef HistoryFilter = ({
   DateTime? start,
   DateTime? end,
   HistoryType type,
-  bool calendar,
+  bool allMatches,
 });
 const HistoryFilter noFilter = (
   sender: '',
   start: null,
   end: null,
   type: HistoryType.any,
-  calendar: false,
+  allMatches: false,
 );
 
 extension HistoryMatching on HistoryFilter {

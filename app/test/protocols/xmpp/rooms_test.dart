@@ -23,6 +23,7 @@ import 'package:resonchat/protocols/xmpp/muc/muc.dart'
         MucServiceUnresponsive,
         Occupant,
         encodeRoomMembers;
+import 'package:resonchat/protocols/xmpp/muc/room_lifecycle.dart';
 import 'package:resonchat/protocols/xmpp/rooms.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 
@@ -38,7 +39,7 @@ class _Service extends XmppService {
   final left = <String>[];
   MUCError? failure;
   RoomInformation? info;
-  Completer<void>? membership;
+  Completer<void>? pendingRoster;
   Future<RoomJoinResult> Function()? pendingJoin;
   @override
   int connectionEpoch = 0;
@@ -47,11 +48,9 @@ class _Service extends XmppService {
   Future<RoomInformation?> joinedRoomInformation(String roomJid) async => info;
 
   @override
-  Future<void> refreshRoomMembership(
-    String roomJid, {
-    bool force = true,
-  }) async {
-    await membership?.future;
+  Future<RoomState?> groupChatState(String roomJid) async {
+    await pendingRoster?.future;
+    return null;
   }
 
   @override
@@ -221,6 +220,9 @@ class _Muc extends Fake implements MUCManager {
 }
 
 class _Connection extends Fake implements XmppConnection {
+  @override
+  T? getManagerById<T extends XmppManagerBase>(String id) => null;
+
   final requests = <String>[];
   final started = Completer<void>();
   var members = Completer<XMLNode?>();
@@ -495,9 +497,9 @@ void main() {
           nick: 'me',
         )..affiliation = admin;
         wire.members.complete(wire.roster('offline@example.org'));
-        await service.refreshRoomMembership(jid);
+        await service.membership.refresh(jid);
         expect(
-          (await service.roomDisplayMembers(jid)).single.realJid,
+          (await service.membership.displayMembers(jid)).single.realJid,
           'offline@example.org',
         );
         expect(await service.roomCryptoMembers(jid), isEmpty);
@@ -518,20 +520,20 @@ void main() {
     await joining;
     await pumpEventQueue();
     expect(
-      (await service.roomDisplayMembers(jid)).map((o) => o.nick),
+      (await service.membership.displayMembers(jid)).map((o) => o.nick),
       contains('offline'),
     );
-    expect(service.savedRoomMembers(jid), isEmpty);
+    expect(service.membership.savedMembers(jid), isEmpty);
     expect(await service.roomCryptoMembers(jid), isEmpty);
     wire.denyOwners = false;
-    await service.refreshRoomMembership(jid, force: false);
+    await service.membership.refresh(jid, force: false);
     expect(
-      service.savedRoomMembers(jid).map((o) => o.nick),
+      service.membership.savedMembers(jid).map((o) => o.nick),
       contains('offline'),
     );
     service.muc.room!.affiliation = Affiliation.member;
-    await service.refreshRoomMembership(jid);
-    expect((await service.roomDisplayMembers(jid)).map((o) => o.nick), [
+    await service.membership.refresh(jid);
+    expect((await service.membership.displayMembers(jid)).map((o) => o.nick), [
       'online',
     ]);
     expect(wire.requests, hasLength(6));
@@ -542,16 +544,16 @@ void main() {
     () async {
       final service = await joinedService();
       var writes = 0;
-      service.onRoomRoster = (chat) async {
+      service.membership.onRoster = (chat) async {
         if (++writes == 1) throw StateError('storage full');
       };
       service.connection.members.complete(
         service.connection.roster('offline@example.org'),
       );
       await pumpEventQueue();
-      expect(service.savedRoomMembers(jid), hasLength(2));
-      await service.refreshRoomMembership(jid, force: false);
-      await service.refreshRoomMembership(jid, force: false);
+      expect(service.membership.savedMembers(jid), hasLength(2));
+      await service.membership.refresh(jid, force: false);
+      await service.membership.refresh(jid, force: false);
       expect(writes, 2);
       expect(service.connection.requests, hasLength(3));
     },
@@ -563,11 +565,11 @@ void main() {
       final service = _LiveService();
       final updates = <GroupChat>[];
       final saved = <GroupChat>[];
-      final sub = service.roomOccupants(jid).listen((chat) {
+      final sub = service.membership.occupants(jid).listen((chat) {
         if (chat != null) updates.add(chat);
       });
       addTearDown(sub.cancel);
-      service.onRoomRoster = (chat) async => saved.add(chat);
+      service.membership.onRoster = (chat) async => saved.add(chat);
       final old = [
         for (final nick in ['a', 'b', 'c'])
           Occupant(
@@ -577,11 +579,11 @@ void main() {
             realJid: '$nick@example.org',
           ),
       ];
-      service.restoreRoomMembers({jid: encodeRoomMembers(old)});
+      service.membership.restore({jid: encodeRoomMembers(old)});
       final joining = service.joinGroupChat(jid, 'nick');
       await pumpEventQueue();
       service.muc.room!.role = Role.moderator;
-      expect(await service.roomDisplayMembers(jid), old);
+      expect(await service.membership.displayMembers(jid), old);
       service.muc.discoveries.single.complete(privateRoom);
       await joining;
       await service.connection.started.future;
@@ -591,17 +593,17 @@ void main() {
       expect(saved, isEmpty);
       service.connection.members.complete(Stanza.iq(type: 'error'));
       await pumpEventQueue();
-      expect(await service.roomDisplayMembers(jid), old);
+      expect(await service.membership.displayMembers(jid), old);
       expect(saved, isEmpty);
       service.connection.members = Completer<XMLNode?>()
         ..complete(service.connection.roster('offline@example.org'));
-      await service.refreshRoomMembership(jid);
+      await service.membership.refresh(jid);
       await pumpEventQueue();
       expect(
         updates.last.occupants.map((m) => m.realJid),
         unorderedEquals(['online@example.org', 'offline@example.org']),
       );
-      expect(service.savedRoomMembers(jid), updates.last.occupants);
+      expect(service.membership.savedMembers(jid), updates.last.occupants);
       expect(saved.single.occupants, updates.last.occupants);
       await service.leaveGroupChat(jid);
       await pumpEventQueue();
@@ -660,7 +662,7 @@ void main() {
     () async {
       await session.rooms.openBookmark(auto);
       xmpp.info = privateRoom;
-      final roster = xmpp.membership = Completer<void>();
+      final roster = xmpp.pendingRoster = Completer<void>();
       final refreshed = session.rooms.refreshMembership(
         jid,
         'nick',
@@ -682,7 +684,7 @@ void main() {
 
   test('a profile refresh updates the stored policy without waiting for the roster', () async {
     await session.rooms.openBookmark(auto);
-    xmpp.membership = Completer<void>();
+    xmpp.pendingRoster = Completer<void>();
     xmpp.info = privateRoom;
     expect(await session.rooms.refreshDescription(jid, 'nick'), isEmpty);
     expect((await db.watchRoomAccess(jid).first).encryptable, isTrue);
@@ -741,9 +743,9 @@ void main() {
       expect(await chat, same(privateRoom));
       discoveries.first.complete(policy(['muc_open']));
       expect(await early, isNull);
-      expect(service.isMembersOnly(jid), isTrue);
+      expect(service.membership.isMembersOnly(jid), isTrue);
       await service.connection.started.future;
-      final refresh = service.refreshRoomMembership(jid);
+      final refresh = service.membership.refresh(jid);
       final picker = service.roomCryptoMembers(jid);
       await pumpEventQueue();
       expect(
@@ -776,7 +778,7 @@ void main() {
       wire.members.complete(Stanza.iq(type: 'error'));
       final result = await service.resolveGroupchatTrack(
         roomJid: jid,
-        requested: Track.standard,
+        requested: Track.omemo,
       );
       expect(result.blocked, TrackBlocked.unknownPeers);
       wire.members = Completer<XMLNode?>()..complete(Stanza.iq(type: 'result'));
@@ -797,7 +799,7 @@ void main() {
     final policyChange = service.queryRoomInformation(jid);
     final check = service.resolveGroupchatTrack(
       roomJid: jid,
-      requested: Track.standard,
+      requested: Track.omemo,
     );
     await pumpEventQueue();
     service.muc.discoveries.last.complete(
@@ -806,6 +808,25 @@ void main() {
     await policyChange;
     expect((await check).canSend, isFalse);
     expect(service.connection.requests, hasLength(3));
+  });
+
+  test('a disconnected join cannot overwrite the next room policy', () async {
+    final service = _LiveService();
+    final pending = service.joinGroupChat(jid, 'nick');
+    await pumpEventQueue();
+    final first = service.muc.discoveries.single;
+    await service.disconnect();
+    final current = service.joinGroupChat(jid, 'nick');
+    await pumpEventQueue();
+    final latest = policy(['muc_open', stableIdXmlns]);
+    service.muc.discoveries.last.complete(latest);
+    expect((await current).info, same(latest));
+    first.complete(privateRoom);
+    expect((await pending).error, isA<RoomNotJoinedError>());
+    expect(service.membership.isMembersOnly(jid), isFalse);
+    expect(service.roomStableIds[jid], isTrue);
+    await service.disconnect();
+    expect(service.roomStableIds, isEmpty);
   });
 
   test(
@@ -824,7 +845,7 @@ void main() {
       expect(await targets, isEmpty);
       expect(await info, isNull);
       expect(await duplicate, isNull);
-      expect(service.isMembersOnly(jid), isFalse);
+      expect(service.membership.isMembersOnly(jid), isFalse);
     },
   );
 

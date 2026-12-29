@@ -163,7 +163,12 @@ class ContactActionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DialogCell(onTap: onTap, leading: _actionAvatar(icon), title: title);
+    return DialogCell(
+      density: DialogCellDensity.shortcut,
+      onTap: onTap,
+      leading: _actionAvatar(icon),
+      title: title,
+    );
   }
 }
 
@@ -287,6 +292,7 @@ class ContactRosterTile extends ConsumerWidget {
     final selection = (key: entry.ref.key, group: false);
     void open() => openRosterContact(context, ref, entry);
     return DialogCell(
+      density: DialogCellDensity.contact,
       selected: preview?.selection == selection,
       roundedSelection: true,
       onTap: preview == null ? open : () => preview.select(selection),
@@ -332,6 +338,7 @@ class AddJidTile extends StatelessWidget {
     final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
     return DialogCell(
+      density: DialogCellDensity.contact,
       onTap: onTap,
       leading: _actionAvatar(Icons.person_add),
       title: l10n.addContact,
@@ -357,6 +364,7 @@ class AddGroupTile extends StatelessWidget {
     final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
     return DialogCell(
+      density: DialogCellDensity.contact,
       onTap: onTap,
       leading: _actionAvatar(Icons.group_add_outlined),
       title: l10n.joinRoom,
@@ -437,6 +445,7 @@ class _GroupsBookmarkEntryState extends State<GroupsBookmarkEntry> {
     final scheme = Theme.of(context).colorScheme;
     final count = widget.inlineGroups?.length ?? widget.count;
     return DialogCell(
+      density: DialogCellDensity.shortcut,
       onTap: animation == null ? _openGroups : _controller.toggle,
       roundedSelection: true,
       selected:

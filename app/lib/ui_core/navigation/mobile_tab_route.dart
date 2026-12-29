@@ -21,10 +21,7 @@ class MobileTabRoute extends AppPageRoute<void> {
   int get _index =>
       paths.indexOf(settings.name == '/chat' ? '/chats' : settings.name!);
   final _body = GlobalKey();
-  GlobalKey? _destination;
-  Animation<double>? _driver;
-  bool _incoming = false;
-  double _direction = 1;
+  _TabSlide? _slide;
 
   static void switchTabs(
     Route<dynamic>? from,
@@ -42,35 +39,33 @@ class MobileTabRoute extends AppPageRoute<void> {
     // Hero measurement can set the route animation to completed for one frame.
     final animation = (back ? from : to).controller!.view;
     if (!animation.status.isAnimating) return;
-    final direction = newIndex > oldIndex ? 1.0 : -1.0;
-    from._destination = to._body;
-    from._start(animation, direction, incoming: false);
-    to._start(animation, direction, incoming: true);
+    final slide = _TabSlide(
+      animation,
+      to,
+      forward: newIndex > oldIndex,
+      back: back,
+    );
+    from._start(slide);
+    to._start(slide);
   }
 
-  void _start(
-    Animation<double> driver,
-    double direction, {
-    required bool incoming,
-  }) {
-    _driver?.removeStatusListener(_finish);
-    _incoming = incoming;
-    _direction = direction;
-    _driver = driver..addStatusListener(_finish);
+  void _start(_TabSlide slide) {
+    _slide?.animation.removeStatusListener(_finish);
+    _slide = slide;
+    slide.animation.addStatusListener(_finish);
     changedInternalState();
   }
 
   void _finish(AnimationStatus status) {
     if (status.isAnimating) return;
-    _driver?.removeStatusListener(_finish);
-    _driver = null;
-    _destination = null;
+    _slide?.animation.removeStatusListener(_finish);
+    _slide = null;
     changedInternalState();
   }
 
   @override
   void dispose() {
-    _driver?.removeStatusListener(_finish);
+    _slide?.animation.removeStatusListener(_finish);
     super.dispose();
   }
 
@@ -81,8 +76,8 @@ class MobileTabRoute extends AppPageRoute<void> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    final driver = _driver;
-    if (driver == null) {
+    final slide = _slide;
+    if (slide == null) {
       return super.buildTransitions(
         context,
         animation,
@@ -90,27 +85,25 @@ class MobileTabRoute extends AppPageRoute<void> {
         child,
       );
     }
+    final incoming = identical(this, slide.destination);
     if (MediaQuery.disableAnimationsOf(context)) {
-      return Offstage(offstage: !_incoming, child: child);
+      // A push covers the old page only after Hero measurement finishes.
+      return Offstage(offstage: !incoming && slide.back, child: child);
     }
+    // Only the upper route needs a moving clip. The lower route paints
+    // an uninterrupted background, even when the two headers differ in height.
     return LayoutBuilder(
-      builder: (_, bounds) => AnimatedBuilder(
-        animation: driver,
-        child: child,
-        builder: (context, page) {
-          final progress = Curves.easeInOutCubic.transform(
-            driver.status == AnimationStatus.reverse
-                ? 1 - driver.value
-                : driver.value,
-          );
-          final dx = (_incoming ? 1 - progress : -progress) * _direction;
-          return IgnorePointer(
-            child: ClipPath(
-              clipper: _TabClip(_body, dx, _incoming ? null : _destination),
-              child: _TabOffset(dx: dx * bounds.maxWidth, child: page!),
-            ),
-          );
-        },
+      builder: (_, bounds) => IgnorePointer(
+        child: ClipPath(
+          clipBehavior: Clip.hardEdge,
+          clipper: _TabClip(_body, slide, incoming),
+          child: _TabOffset(
+            slide: slide,
+            incoming: incoming,
+            width: bounds.maxWidth,
+            child: child,
+          ),
+        ),
       ),
     );
   }
@@ -127,28 +120,45 @@ class MobileTabBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final route = ModalRoute.of(context);
     if (route is! MobileTabRoute || AppLayout.isDesktop) return child;
-    final dx =
-        context.dependOnInheritedWidgetOfExactType<_TabOffset>()?.dx ?? 0;
-    return Transform.translate(
+    final motion = context.dependOnInheritedWidgetOfExactType<_TabOffset>();
+    return AnimatedBuilder(
       key: _detail ? null : route._body,
-      offset: Offset(dx, 0),
-      child: child,
+      animation: motion?.slide.animation ?? kAlwaysCompleteAnimation,
+      child: RepaintBoundary(child: child),
+      builder: (_, pane) => Transform.translate(
+        offset: Offset(
+          motion?.slide.offset(motion.width, incoming: motion.incoming) ?? 0,
+          0,
+        ),
+        child: pane,
+      ),
     );
   }
 }
 
 class _TabOffset extends InheritedWidget {
-  const _TabOffset({required this.dx, required super.child});
-  final double dx;
+  const _TabOffset({
+    required this.slide,
+    required this.incoming,
+    required this.width,
+    required super.child,
+  });
+  final _TabSlide slide;
+  final bool incoming;
+  final double width;
   @override
-  bool updateShouldNotify(_TabOffset oldWidget) => dx != oldWidget.dx;
+  bool updateShouldNotify(_TabOffset oldWidget) =>
+      slide != oldWidget.slide ||
+      incoming != oldWidget.incoming ||
+      width != oldWidget.width;
 }
 
 class _TabClip extends CustomClipper<Path> {
-  const _TabClip(this.body, this.dx, this.destination);
+  _TabClip(this.body, this.slide, this.incoming)
+    : super(reclip: slide.animation);
   final GlobalKey body;
-  final double dx;
-  final GlobalKey? destination;
+  final _TabSlide slide;
+  final bool incoming;
 
   double _top(GlobalKey key) {
     final context = key.currentContext;
@@ -160,20 +170,43 @@ class _TabClip extends CustomClipper<Path> {
 
   @override
   Path getClip(Size size) {
-    // On back, the outgoing route is above the destination. Keep the
-    // destination's search row clear even if the old page had no search.
-    final top = _top(body).clamp(
-      destination == null ? 0.0 : _top(destination!).clamp(0.0, size.height),
-      size.height,
-    );
+    // Flutter measures a new route offstage for Hero flights. Until it
+    // paints, the source still owns the whole viewport, including its header.
+    if (slide.destination.offstage) return Path()..addRect(Offset.zero & size);
+    final header = incoming ? 0.0 : _top(slide.destination._body);
+    final top = _top(body).clamp(header.clamp(0.0, size.height), size.height);
+    final upper = incoming != slide.back;
+    final dx = upper ? slide.offset(size.width, incoming: incoming) : 0.0;
     final path = Path();
-    if (destination == null) path.addRect(Rect.fromLTWH(0, 0, size.width, top));
-    path.addRect(
-      Rect.fromLTWH(dx * size.width, top, size.width, size.height - top),
-    );
+    if (incoming) path.addRect(Rect.fromLTWH(0, 0, size.width, top));
+    path.addRect(Rect.fromLTWH(dx, top, size.width, size.height - top));
     return path;
   }
 
   @override
   bool shouldReclip(_TabClip oldClipper) => true;
+}
+
+/// Two full-width panes share one moving edge. The route or pane host owns
+/// the clock. Direction is fixed at the start, including the last reverse frame.
+class _TabSlide {
+  const _TabSlide(
+    this.animation,
+    this.destination, {
+    required this.forward,
+    required this.back,
+  });
+
+  final Animation<double> animation;
+  final MobileTabRoute destination;
+  final bool forward;
+  final bool back;
+
+  double offset(double width, {required bool incoming}) {
+    final progress = Curves.easeInOutCubic.transform(
+      back ? 1 - animation.value : animation.value,
+    );
+    final edge = (forward ? 1 - progress : progress) * width;
+    return incoming == forward ? edge : edge - width;
+  }
 }

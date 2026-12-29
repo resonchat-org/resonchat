@@ -9,6 +9,7 @@ import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/encryption/fingerprint.dart';
+import 'package:resonchat/protocols/xmpp/encryption/send_review.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
@@ -62,7 +63,81 @@ class _Devices extends SecurityViewModel {
   );
 }
 
+class _Review extends SecurityViewModel {
+  _Review(super.chatKey);
+  @override
+  SecurityUiState build() => SecurityUiState(
+    peerLoading: false,
+    peerRows: [
+      for (var i = 0; i < 3; i++)
+        PeerFingerprintRow(
+          peerJid: 'bob@example.org',
+          deviceId: i + 1,
+          fingerprint: _Devices.fingerprint(i),
+          omemo2: i != 0,
+          active: true,
+          trust: i == 2 ? FingerprintTrust.undecided : FingerprintTrust.blind,
+        ),
+    ],
+  );
+}
+
 void main() {
+  testWidgets(
+    'review shows only the pinned track and requires an explicit device decision',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(340, 820);
+      addTearDown(tester.view.reset);
+      final key = const ChatRef(
+        accountId: 'account',
+        conversationId: 'bob@example.org',
+      ).key;
+      const review = SendReview(
+        track: Track.pqOmemo,
+        members: ['bob@example.org'],
+        group: false,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sendReviewProvider((key, review)).overrideWith(() => _Review(key)),
+            chatTrackProvider.overrideWith((_, _) async => Track.omemo),
+          ],
+          child: MaterialApp(
+            theme: AppThemeTokens.dark(),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(340, 820),
+                textScaler: TextScaler.linear(1.3),
+              ),
+              child: SecurityPage(chatJid: key, review: review),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(formatFingerprint(_Devices.fingerprint(0))),
+        findsNothing,
+      );
+      expect(find.text('Not decided'), findsWidgets);
+      final done = find.widgetWithText(FilledButton, 'Done');
+      expect(tester.widget<FilledButton>(done).onPressed, isNull);
+      final reject = find.descendant(
+        of: find.byType(Scrollable),
+        matching: find.byTooltip('Distrust device'),
+      );
+      await tester.ensureVisible(reject);
+      await tester.pumpAndSettle();
+      await tester.tap(reject);
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(done).onPressed, isNotNull);
+    },
+  );
+
   testWidgets(
     'one peer with many devices builds only visible rows and layout samples',
     (tester) async {
@@ -79,7 +154,7 @@ void main() {
         ProviderScope(
           overrides: [
             securityViewModelProvider(key).overrideWith(() => _Devices(key)),
-            chatTrackProvider.overrideWith((_, _) async => Track.standard),
+            chatTrackProvider.overrideWith((_, _) async => Track.omemo),
           ],
           child: MaterialApp(
             theme: AppThemeTokens.light(),
@@ -137,7 +212,7 @@ void main() {
         overrides: [
           securityViewModelProvider(key)
               .overrideWith(() => _GroupSecurity(key)),
-          chatTrackProvider.overrideWith((_, _) async => Track.standard),
+          chatTrackProvider.overrideWith((_, _) async => Track.omemo),
         ],
         child: MaterialApp(
           theme: AppThemeTokens.dark(),
@@ -178,7 +253,7 @@ void main() {
           ProviderScope(
             overrides: [
               securityViewModelProvider(key).overrideWith(() => _Security(key)),
-              chatTrackProvider.overrideWith((_, _) async => Track.standard),
+              chatTrackProvider.overrideWith((_, _) async => Track.omemo),
             ],
             child: MaterialApp(
               theme: desktop ? AppThemeTokens.light() : AppThemeTokens.dark(),

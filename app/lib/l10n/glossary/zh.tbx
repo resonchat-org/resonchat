@@ -1,0 +1,327 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE martif PUBLIC "ISO 12200:1999A//DTD MARTIF core (DXFcdV04)//EN" "TBXcdv04.dtd">
+<martif type="TBX" xml:lang="en">
+  <martifHeader>
+    <fileDesc>
+      <sourceDesc>
+        <p>ResonChat</p>
+      </sourceDesc>
+    </fileDesc>
+  </martifHeader>
+  <text>
+    <body>
+      <termEntry>
+        <descrip>Generic actions, addresses, keys and rooms of unknown type. Directory visibility, join permissions and automatic preview permissions are independent.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Room</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>房间</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>Private group conversation.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Group chat</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>群聊</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>Public room.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Channel</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>频道</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>A separate one-to-one conversation on XMPP or Matrix.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Direct chat</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>私聊</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>A message to one occupant inside an XMPP room. The sender stays in the room.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Private message</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>私信</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>Matrix collection of rooms and other spaces.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Space</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>空间</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>Directory of discoverable rooms.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Public directory</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>公开目录</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>Matrix server hosting the account.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Homeserver</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>主服务器</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>Room owner.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Owner</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>所有者</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>Room administrator.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Admin</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>管理员</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>Room moderation role.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Moderator</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>协管员</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>Room membership. In XMPP this is an affiliation.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Member</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>成员</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>XMPP room role with permission to speak.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Participant</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>参与者</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>XMPP room role without permission to speak.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Visitor</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>访客</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>XMPP affiliation for a banned user.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Outcast</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>被驱逐者</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>Personal block on a contact.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Block</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>屏蔽</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>Remove someone from the room without banning them.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Remove member</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>移除成员</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>Prevent a user from joining the room.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Ban</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>封禁</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>Lift a room ban.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Unban</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>解除封禁</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>Conversation attached to a message.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Thread</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>消息串</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>Reply to a message.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Reply</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>回复</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>Emoji reaction to a message.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Reaction</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>回应</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>XMPP presence status.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Free for chat</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>有空聊天</term>
+          </tig>
+        </langSet>
+      </termEntry>
+      <termEntry>
+        <descrip>Encryption trust setting.</descrip>
+        <langSet xml:lang="en">
+          <tig>
+            <term>Blind trust</term>
+          </tig>
+        </langSet>
+        <langSet xml:lang="zh">
+          <tig>
+            <term>盲目信任</term>
+          </tig>
+        </langSet>
+      </termEntry>
+    </body>
+  </text>
+</martif>

@@ -6,8 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/ui_core/layout/section_layout.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 
-export 'package:resonchat/ui_core/layout/section_layout.dart' show PageSection;
-
 /// Share the actual controls across the mobile list and the desktop categories.
 class ProfileScaffold extends StatelessWidget {
   const ProfileScaffold({

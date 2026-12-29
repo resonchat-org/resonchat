@@ -13,14 +13,13 @@ import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
-import 'package:resonchat/protocols/xmpp/encryption/dual_track_manager.dart';
+import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
-class _FakeTracks implements DualTrackManager {
+class _FakeOmemoPubSub implements OmemoPubSub {
   @override
-  Future<({Set<int> devices, bool listReadable})> resolveOmemoDevices(
-    JID jid,
-  ) async => (devices: const {1}, listReadable: true);
+  Future<ClassicDeviceList> resolveOmemoDevices(JID jid) async =>
+      ClassicDeviceList(const {1}, listReadable: true);
 
   @override
   Future<({Set<int> devices, bool listReadable})> fetchPqDeviceIds(
@@ -38,9 +37,9 @@ void main() {
     final xmpp = XmppService()
       ..attachCapabilities(
         CapabilityService(
-          tracks: () {
+          omemoPubSub: () {
             lookups++;
-            return _FakeTracks();
+            return _FakeOmemoPubSub();
           },
           ourDeviceId: () async => 100,
           ourPqDevices: () async => const {100},

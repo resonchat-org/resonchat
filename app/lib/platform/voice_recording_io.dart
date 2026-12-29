@@ -7,9 +7,6 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-export 'package:resonchat/platform/linux_voice_capture.dart'
-    show startLinuxVoiceCapture;
-
 Future<String> prepareRecordingPath(String extension) async {
   final dir = await getTemporaryDirectory();
   return p.join(

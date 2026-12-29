@@ -47,10 +47,10 @@ class TrackAdvice {
   /// that went away, and offering it here is how a capability change turns
   /// into a downgrade the user accepts without reading.
   Track get suggestion => switch (blocked) {
-    null => Track.pq,
+    null => Track.pqOmemo,
     _ =>
       resolveTrack(requested: track, capabilities: null).alternative ??
-          Track.standard,
+          Track.omemo,
   };
 }
 

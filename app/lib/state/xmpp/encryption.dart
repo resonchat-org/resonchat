@@ -30,7 +30,7 @@ final chatTrackResolutionProvider = FutureProvider.autoDispose
       return xmpp.resolveDirectTrack(JID.fromString(r.jid), track);
     });
 
-/// Outbound [Track] for a chat, or [Track.standard] while resolving.
+/// Outbound [Track] for a chat, or [Track.omemo] while resolving.
 ///
 /// The track messages in [chatJid] go out on: the per-conversation override
 /// if the user set one, otherwise the global default.
@@ -40,7 +40,7 @@ final chatTrackResolutionProvider = FutureProvider.autoDispose
 /// them would silently change what the user asked for whenever a capability
 /// lookup came back different.
 ///
-/// The default is [Track.standard]: it is the only track a third-party client
+/// The default is [Track.omemo]: it is the only track a third-party client
 /// can read, and a fresh install that starts on plaintext would hand every new
 /// conversation to anyone with access to the server.
 final chatTrackProvider = FutureProvider.family<Track, String>((

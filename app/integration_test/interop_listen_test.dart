@@ -20,7 +20,7 @@ import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
-import 'package:resonchat/protocols/xmpp/encryption/dual_track_manager.dart';
+import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/roster/roster_state.dart';
 
 void main() {
@@ -52,10 +52,7 @@ void main() {
       print('connected=$ok ${xmpp.lastFailure ?? ''}');
       expect(ok, isTrue);
 
-      xmpp.tracks = DualTrackManager(
-        aTrack: xmpp.moxxOmemo!,
-        pubsubOf: () => xmpp.pubsub!,
-      );
+      xmpp.attachOmemoPubSub(OmemoPubSub(xmpp.pubsub!));
       final deviceId = await xmpp.ensureOmemoDevice();
       await xmpp.replenishPrekeys();
       // ignore: avoid_print

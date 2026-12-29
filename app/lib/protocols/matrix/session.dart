@@ -49,6 +49,7 @@ class MatrixClient extends mx.Client {
         httpClient: network,
         importantStateEvents: {MatrixRtcCallMember.eventType},
         receiptsPublicByDefault: false,
+        shareKeysWith: mx.ShareKeysWith.crossVerified,
         verificationMethods: {
           KeyVerificationMethod.emoji,
           KeyVerificationMethod.numbers,

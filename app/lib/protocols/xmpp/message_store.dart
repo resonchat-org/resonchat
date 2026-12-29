@@ -10,6 +10,7 @@ import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/protocols/xmpp/chat/forwarding.dart' show SentForward;
 import 'package:resonchat/protocols/xmpp/chat/message_expiry.dart';
 import 'package:resonchat/protocols/xmpp/chat/peertrans_apply.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
@@ -156,6 +157,32 @@ class XmppMessageStore {
       emojis: update.emojis,
       at: at,
     );
+  }
+
+  Future<void> storeForwards(String chatJid, List<SentForward> sent) async {
+    if (sent.isEmpty) return;
+    final now = DateTime.now();
+    await _db.transaction(() async {
+      for (final (index, message) in sent.indexed) {
+        await _insertMessage(
+          MessagesCompanion.insert(
+            chatJid: chatJid,
+            sender: 'me',
+            incoming: false,
+            stanzaId: Value(message.stanzaId),
+            body: message.body,
+            forwardFromJid: Value(message.forwardFromJid),
+            forwardAuthor: Value(message.forwardAuthor),
+            forwardBody: Value(message.forwardBody),
+            forwardOriginId: Value(message.forwardOriginId),
+            forwardStamp: Value(message.forwardStamp),
+            timestamp: Value(now.add(Duration(milliseconds: index))),
+            encMode: Value(EncModeToken.forOutgoing(message.track).wire),
+            sendStatus: const Value(MessageSendStatus.send),
+          ),
+        );
+      }
+    });
   }
 
   /// Inserts [message], applying any held pending correction first.
@@ -475,7 +502,7 @@ class XmppMessageStore {
     if (fromMe) return EncModeToken.forOutgoing(track).wire;
     final trust = await FingerprintTrustStore(_db).aggregateActiveTrust(
       msg.from.toBare().toString(),
-      omemo2: track == Track.pq,
+      omemo2: track == Track.pqOmemo,
     );
     return EncModeToken.of(track, trust: trust).wire;
   }

@@ -42,9 +42,9 @@ import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/chat_page.dart';
 import 'package:resonchat/ui_features/chat/chat_ui_state.dart';
 import 'package:resonchat/ui_features/chat/chat_viewmodel.dart';
-import 'package:resonchat/ui_features/chat/media_attachment.dart';
-import 'package:resonchat/ui_features/chat/voice_message.dart';
-import 'package:resonchat/ui_features/chat/voice_playback.dart';
+import 'package:resonchat/ui_features/chat/media/media_attachment.dart';
+import 'package:resonchat/ui_features/chat/media/voice_message.dart';
+import 'package:resonchat/ui_features/chat/media/voice_playback.dart';
 import 'package:resonchat/ui_features/chats/chats_page.dart';
 import 'package:resonchat/ui_features/home/home_shell.dart';
 

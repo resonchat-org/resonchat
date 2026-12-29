@@ -21,8 +21,8 @@ import 'package:resonchat/domain/messaging/security.dart';
 enum Track {
   /// Plaintext. Anyone with access to the server's storage can read it.
   none(EncryptionScheme.plaintext),
-  standard(EncryptionScheme.omemo),
-  pq(EncryptionScheme.pqOmemo);
+  omemo(EncryptionScheme.omemo),
+  pqOmemo(EncryptionScheme.pqOmemo);
 
   const Track(this.scheme);
   final EncryptionScheme scheme;
@@ -31,8 +31,8 @@ enum Track {
   /// The EME namespace declared for this track (XEP-0380).
   String? get emeNamespace => switch (this) {
     Track.none => null,
-    Track.standard => emeOmemo,
-    Track.pq => emePomemo0,
+    Track.omemo => emeOmemo,
+    Track.pqOmemo => emePomemo0,
   };
 
   /// Recovers the track from a received EME declaration.
@@ -42,12 +42,12 @@ enum Track {
   /// not claimed encryption.
   static Track? fromEme(ExplicitEncryptionType? type) => switch (type) {
     null => Track.none,
-    ExplicitEncryptionType.pomemo0 => Track.pq,
+    ExplicitEncryptionType.pomemo0 => Track.pqOmemo,
     // `omemo` is the namespace Conversations and Signal actually send;
     // `omemo1`/`omemo2` are the XEP-0384 spellings.
     ExplicitEncryptionType.omemo ||
     ExplicitEncryptionType.omemo1 ||
-    ExplicitEncryptionType.omemo2 => Track.standard,
+    ExplicitEncryptionType.omemo2 => Track.omemo,
     // OTR, OpenPGP and anything unknown land here. They are encrypted,
     // just not by us, and we cannot read them — which the caller signals
     // separately as a decryption failure rather than a track.

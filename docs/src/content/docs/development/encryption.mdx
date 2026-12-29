@@ -36,8 +36,8 @@ OMEMO2 manager reports the actual failure after trying to prepare the stanza.
 | --- | --- |
 | `unknownPeers` | Discovery is missing or the selected list could not be read. This remains a presentation state; PQ still attempts the real encryptor. |
 | `unreachableDevices` | The classic device list has no reachable target. |
-| `standardUnavailable` | Classic OMEMO cannot cover the requested recipients. |
-| `pqUnavailable` | A reliable PQ device list is empty. |
+| `omemoUnavailable` | Classic OMEMO cannot cover the requested recipients. |
+| `pqOmemoUnavailable` | A reliable PQ device list is empty. |
 
 An alternative in a dialog requires a user decision. Plaintext bypasses device
 discovery and has its own acknowledgement. Capability changes can refresh a
@@ -47,7 +47,7 @@ banner without changing any preference.
 
 Classic OMEMO uses `moxxmpp` and `omemo_dart`. ResonChat integrates
 [PQ-OMEMO2 by monocles](https://codeberg.org/monocles/monocles_chat)
-through `BTrackManager` and the `omemo_pq` bindings.
+through `PqOmemoManager` and the `omemo_pq` bindings.
 Device numbers can coincide across the two lists.
 Keep identity keys, fingerprints and sessions separate.
 

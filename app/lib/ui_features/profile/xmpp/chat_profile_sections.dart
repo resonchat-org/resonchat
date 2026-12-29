@@ -8,7 +8,6 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/domain/messaging/chat_export.dart';
@@ -26,9 +25,9 @@ import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
-import 'package:resonchat/ui_features/chat/chat_media_page.dart';
 import 'package:resonchat/ui_features/chat/chat_preferences.dart';
-import 'package:resonchat/ui_features/chat/thread_identicon.dart';
+import 'package:resonchat/ui_features/chat/media/chat_media_page.dart';
+import 'package:resonchat/ui_features/chat/timeline/thread_identicon.dart';
 import 'package:resonchat/ui_features/chats/xmpp/notify_mode_sheet.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/profile/chat_profile_sections.dart';
@@ -222,8 +221,8 @@ String protectionSentence(TrackResolution? resolution, BuildContext context) {
     );
   }
   return switch (track) {
-    Track.pq => l10n.protectedPq,
-    Track.standard => l10n.protectedStandard,
+    Track.pqOmemo => l10n.protectedPq,
+    Track.omemo => l10n.protectedStandard,
     Track.none => l10n.protectedNone,
   };
 }
@@ -232,11 +231,7 @@ Future<void> loadChatHistory(BuildContext context, String chatJid) async {
   final resolved = resolveChatKey(chatJid);
   final messenger = ScaffoldMessenger.of(context);
   final l10n = context.l10n;
-  final chat = await resolved.session.db.getChat(resolved.jid);
-  final count = await resolved.session.xmpp.fetchHistory(
-    JID.fromString(resolved.jid),
-    group: chat?.isGroup ?? false,
-  );
+  final count = await resolved.session.timeline(resolved.jid).loadHistory();
   messenger.showSnackBar(
     SnackBar(
       content: Text(

@@ -184,24 +184,8 @@ Curve motionCurve(BuildContext context, Curve curve) =>
     ? Curves.linear
     : curve;
 
-/// Outgoing children may still paint while fading, but only the incoming
-/// control should accept taps, keyboard focus and accessibility actions.
-AnimatedSwitcherLayoutBuilder switcherLayout({
-  AlignmentGeometry alignment = Alignment.center,
-}) =>
-    (current, previous) => Stack(
-      alignment: alignment,
-      children: [
-        for (final child in previous)
-          IgnorePointer(
-            child: ExcludeFocus(child: ExcludeSemantics(child: child)),
-          ),
-        ?current,
-      ],
-    );
-
 /// An inline surface that grows, shrinks, and fades as [visible] changes.
-class MotionCollapse extends StatelessWidget {
+class MotionCollapse extends StatefulWidget {
   const MotionCollapse({
     super.key,
     required this.visible,
@@ -216,29 +200,79 @@ class MotionCollapse extends StatelessWidget {
   final Duration duration;
 
   @override
+  State<MotionCollapse> createState() => _MotionCollapseState();
+}
+
+/// Keep a single child mounted until fully closed. Reversing mid-flight
+/// must preserve its state, including scroll positions and subscriptions.
+class _MotionCollapseState extends State<MotionCollapse>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _extent;
+  Widget? _closing;
+
+  @override
+  void initState() {
+    super.initState();
+    _extent = AnimationController(vsync: this, value: widget.visible ? 1 : 0)
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.dismissed && _closing != null) {
+          setState(() => _closing = null);
+        }
+      });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _extent.value = widget.visible ? 1 : 0;
+    }
+  }
+
+  @override
+  void didUpdateWidget(MotionCollapse oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.visible == widget.visible) return;
+    _extent.duration = motionDuration(context, widget.duration);
+    if (widget.visible) {
+      _closing = null;
+      _extent.animateTo(1, curve: kMotionEnter);
+    } else {
+      _closing = _extent.value == 0 ? null : oldWidget.child;
+      _extent.animateBack(0, curve: kMotionExit);
+    }
+  }
+
+  @override
+  void dispose() {
+    _extent.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return AnimatedSwitcher(
-      duration: motionDuration(context, duration),
-      switchInCurve: motionCurve(context, kMotionEnter),
-      switchOutCurve: motionCurve(context, kMotionExit),
-      layoutBuilder: switcherLayout(),
-      transitionBuilder: (child, animation) {
-        return FadeTransition(
-          opacity: animation,
-          child: SizeTransition(
-            sizeFactor: animation,
-            axis: axis,
-            fixedCrossAxisSizeFactor: 1.0,
-            alignment: axis == Axis.vertical
-                ? Alignment.topCenter
-                : Alignment.centerLeft,
-            child: child,
+    final child = widget.visible ? widget.child : _closing;
+    if (child == null) return const SizedBox.shrink();
+    return IgnorePointer(
+      ignoring: !widget.visible,
+      child: ExcludeFocus(
+        excluding: !widget.visible,
+        child: ExcludeSemantics(
+          excluding: !widget.visible,
+          child: FadeTransition(
+            opacity: _extent,
+            child: SizeTransition(
+              sizeFactor: _extent,
+              axis: widget.axis,
+              fixedCrossAxisSizeFactor: 1,
+              alignment: widget.axis == Axis.vertical
+                  ? Alignment.topCenter
+                  : Alignment.centerLeft,
+              child: child,
+            ),
           ),
-        );
-      },
-      child: visible
-          ? KeyedSubtree(key: const ValueKey('visible'), child: child)
-          : const SizedBox.shrink(key: ValueKey('hidden')),
+        ),
+      ),
     );
   }
 }
@@ -250,6 +284,12 @@ class MotionCollapse extends StatelessWidget {
 /// outgoing page visible while the incoming page settles.
 const Duration kPageTransitionDuration = Duration(milliseconds: 300);
 const Duration kPageReverseTransitionDuration = Duration(milliseconds: 250);
+
+/// Material tabs keep native swipe handling. Programmatic switches follow
+/// the same desktop and accessibility policy across all tab controllers.
+Duration tabSwitchDuration(BuildContext context) => AppLayout.isDesktop
+    ? Duration.zero
+    : motionDuration(context, kPageTransitionDuration);
 
 /// Desktop apps switch pages and tasks without transition animations.
 class InstantPageTransitionsBuilder extends PageTransitionsBuilder {

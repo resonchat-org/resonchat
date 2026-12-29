@@ -121,7 +121,7 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
-              globalTrackProvider.overrideWith((ref) => Track.standard),
+              globalTrackProvider.overrideWith((ref) => Track.omemo),
               conversationProvider(room.key).overrideWith((ref) => null),
             ],
             child: MaterialApp(
@@ -166,40 +166,38 @@ void main() {
         db.updatePolicy(true);
         await tester.pumpAndSettle();
         expect(enabled(), isTrue);
-        expect(hub.owner.xmpp.checks, contains(Track.standard));
+        expect(hub.owner.xmpp.checks, contains(Track.omemo));
         await tester.tap(
           find.text(
-            l10n.thisConversationTrack(
-              Track.standard.localizedDescription(l10n),
-            ),
+            l10n.thisConversationTrack(Track.omemo.localizedDescription(l10n)),
           ),
         );
         await tester.pumpAndSettle();
         await tester.tap(
           find.text(
-            '${Track.pq.label}  ${Track.pq.localizedDescription(l10n)}',
+            '${Track.pqOmemo.label}  ${Track.pqOmemo.localizedDescription(l10n)}',
           ),
         );
         await tester.pumpAndSettle();
-        expect(db.chosen, Track.pq);
-        expect(hub.owner.xmpp.checks.last, Track.pq);
+        expect(db.chosen, Track.pqOmemo);
+        expect(hub.owner.xmpp.checks.last, Track.pqOmemo);
         hub.owner.xmpp.members.complete(
-          const TrackResolution(track: Track.pq, blocked: null),
+          const TrackResolution(track: Track.pqOmemo, blocked: null),
         );
         await tester.pumpAndSettle();
         expect(find.text(l10n.protectedPq), findsOneWidget);
         await tester.tap(
           find.text(
-            l10n.thisConversationTrack(Track.pq.localizedDescription(l10n)),
+            l10n.thisConversationTrack(
+              Track.pqOmemo.localizedDescription(l10n),
+            ),
           ),
         );
         await tester.pumpAndSettle();
         db.write = Completer<void>();
-        await tester.tap(
-          find.text(l10n.useGlobalDefault(Track.standard.label)),
-        );
+        await tester.tap(find.text(l10n.useGlobalDefault(Track.omemo.label)));
         await tester.pumpAndSettle();
-        expect(db.chosen, Track.pq);
+        expect(db.chosen, Track.pqOmemo);
         db.updatePolicy(false);
         await tester.pumpAndSettle();
         expect(enabled(), isFalse);
@@ -211,7 +209,7 @@ void main() {
         expect(db.chosen, isNull);
         expect(
           await container.read(chatTrackProvider(room.key).future),
-          Track.standard,
+          Track.omemo,
         );
       },
     );

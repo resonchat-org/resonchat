@@ -4,12 +4,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/state/chat_selection.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/layout/desktop_shell.dart';
 import 'package:resonchat/ui_core/layout/mobile_shell.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
-import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/external_input.dart';
 import 'package:resonchat/ui_features/blog/blogs_page.dart';
 import 'package:resonchat/ui_features/chat/chat_page.dart';

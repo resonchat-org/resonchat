@@ -416,11 +416,11 @@ class _DefaultEncryptionDialog extends StatelessWidget {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context, Track.standard),
+          onPressed: () => Navigator.pop(context, Track.omemo),
           child: Text(l10n.keepStandardOmemo),
         ),
         FilledButton(
-          onPressed: () => Navigator.pop(context, Track.pq),
+          onPressed: () => Navigator.pop(context, Track.pqOmemo),
           child: Text(l10n.useRecommendedPq),
         ),
       ],

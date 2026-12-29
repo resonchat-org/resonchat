@@ -30,7 +30,6 @@ class XmppInbound {
   final _lastCapabilities = <String, ChatCapabilities>{};
   final _advice = StreamController<TrackAdvice>.broadcast();
   Stream<TrackAdvice> get advice => _advice.stream;
-  CapabilityService? _caps;
   Future<void> dispose() => _advice.close();
 
   /// 1:1 markers name the peer's bare JID. A room marker's `from` is
@@ -54,7 +53,7 @@ class XmppInbound {
     }
     if (chat == null || nick.isEmpty || !chat.mucPrivateNonAnonymous) return;
     if (nick == chat.mucNick) return;
-    final members = await session.xmpp.roomDisplayMembers(bare);
+    final members = await session.xmpp.membership.displayMembers(bare);
     String? real;
     for (final occupant in members) {
       final jid = occupant.realJid?.trim() ?? '';
@@ -73,24 +72,6 @@ class XmppInbound {
     );
   }
 
-  void attachCapabilities() {
-    final xmpp = session.xmpp;
-    final tracks = session.tracks;
-    if (tracks == null) return;
-    final caps = CapabilityService(
-      tracks: () => tracks,
-      ourDeviceId: () async => xmpp.omemo?.getDeviceId(),
-      ourPqDevices: () async {
-        final b = xmpp.bTrack;
-        final id = b?.deviceId;
-        return (b?.ready ?? false) && id != null ? {id} : const <int>{};
-      },
-    );
-    xmpp.attachCapabilities(caps);
-
-    _caps = caps;
-  }
-
   Future<void> bind() async {
     final db = session.db;
     final xmpp = session.xmpp;
@@ -100,7 +81,6 @@ class XmppInbound {
     await session.refreshBlockedContacts();
     subscriptions.add(
       xmpp.capabilityChanges.listen((jid) {
-        _caps?.invalidate(jid);
         unawaited(_noticeCapabilityChange(session, jid));
       }),
     );
@@ -330,7 +310,7 @@ class XmppInbound {
     final except = decodeNotifyExcept(chat.notifyExcept);
     if (except.isEmpty || nick.isEmpty) return false;
     String? realJid;
-    final members = await session.xmpp.roomDisplayMembers(roomJid);
+    final members = await session.xmpp.membership.displayMembers(roomJid);
     for (final occupant in members) {
       if (occupant.nick == nick) {
         realJid = occupant.realJid;

@@ -96,8 +96,7 @@ class PrefsDatabase extends _$PrefsDatabase {
       Track.fromStored(await getString(_globalTrackKey) ?? '');
 
   /// Missing or corrupt settings must never opt the user into plaintext.
-  Future<Track> globalTrack() async =>
-      await storedGlobalTrack() ?? Track.standard;
+  Future<Track> globalTrack() async => await storedGlobalTrack() ?? Track.omemo;
 
   Future<void> setGlobalTrack(Track track) =>
       setString(_globalTrackKey, track.stored);

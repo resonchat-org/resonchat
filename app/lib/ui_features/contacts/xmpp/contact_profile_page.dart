@@ -29,6 +29,7 @@ import 'package:resonchat/state/blog_providers.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
+import 'package:resonchat/ui_core/layout/section_layout.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';

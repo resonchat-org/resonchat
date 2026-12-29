@@ -35,7 +35,7 @@ import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_features/chat/chat_ui_state.dart';
 import 'package:resonchat/ui_features/chat/matrix/chat_actions.dart';
-import 'package:resonchat/ui_features/chat/upload_progress.dart';
+import 'package:resonchat/ui_features/chat/media/upload_progress.dart';
 import 'package:resonchat/ui_features/chat/xmpp/chat_actions.dart';
 
 enum StickerChoice { crop, image, skip }

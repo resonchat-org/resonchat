@@ -72,7 +72,7 @@ class AppOmemo2Store implements Omemo2Store {
       ],
       Omemo2RecordKind.pin => await _loadPin(jid, key.fingerprint),
       Omemo2RecordKind.identity => await _loadIdentity(jid, key.fingerprint),
-      Omemo2RecordKind.hasVerified => await trust.hasVerifiedKeys(jid),
+      Omemo2RecordKind.hasVerified => await trust.requiresReview(jid),
       Omemo2RecordKind.blindTrust => await trust.blindTrustEnabled(),
     };
     return value as T?;

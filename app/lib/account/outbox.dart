@@ -132,7 +132,7 @@ class Outbox {
       if (confirm == null ||
           !await confirm.confirmPlaintext(
             contact: id,
-            alternative: Track.standard,
+            alternative: Track.omemo,
           )) {
         return false;
       }
@@ -347,10 +347,6 @@ class Outbox {
                   required contact,
                   required alternative,
                 }) async => false,
-                askTrackSubstitute: ({
-                  required blocked,
-                  required alternative,
-                }) async => null,
               ),
         ),
       );

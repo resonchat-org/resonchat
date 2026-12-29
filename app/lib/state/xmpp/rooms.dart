@@ -14,6 +14,6 @@ final roomStateProvider = StreamProvider.autoDispose.family<GroupChat?, String>(
     final chat = ChatRef.tryParse(chatKey)!;
     final session = ref.watch(accountSessionProvider(chat.accountId));
     if (session is! XmppSession) return Stream.value(null);
-    return session.xmpp.roomOccupants(chat.conversationId);
+    return session.xmpp.membership.occupants(chat.conversationId);
   },
 );

@@ -12,7 +12,7 @@ import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_features/chat/appearance.dart';
+import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
 import 'package:resonchat/ui_features/chats/notify_mode.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/profile/chat_preferences.dart';

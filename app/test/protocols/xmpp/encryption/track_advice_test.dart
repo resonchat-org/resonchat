@@ -23,19 +23,19 @@ void main() {
   test('new PQ support suggests an upgrade for the affected chat', () {
     final advice = compareCapabilities(
       chatJid: jid,
-      chosen: Track.standard,
+      chosen: Track.omemo,
       previous: classic,
       current: one,
     )!;
     expect(advice.chatJid, jid);
     expect(advice.blocked, isNull);
-    expect(advice.suggestion, Track.pq);
+    expect(advice.suggestion, Track.pqOmemo);
   });
 
   test('loss of the chosen track warns without suggesting plaintext', () {
     for (final (track, previous, current) in [
-      (Track.standard, classic, incomplete),
-      (Track.pq, all, classic),
+      (Track.omemo, classic, incomplete),
+      (Track.pqOmemo, all, classic),
     ]) {
       final advice = compareCapabilities(
         chatJid: jid,
@@ -45,19 +45,19 @@ void main() {
       )!;
       expect(advice.blocked, isNotNull, reason: track.name);
       expect(advice.track, track);
-      expect(advice.suggestion, Track.standard);
+      expect(advice.suggestion, Track.omemo);
     }
   });
 
   test('unchanged availability and unreliable lookups produce no advice', () {
     for (final (label, track, previous, current) in [
-      ('spare PQ added', Track.standard, one, all),
-      ('unused PQ lost', Track.standard, all, classic),
-      ('one PQ still available', Track.pq, all, one),
-      ('already blocked', Track.standard, incomplete, incomplete),
-      ('recovered', Track.standard, unknown, all),
-      ('lost lookup', Track.standard, classic, unknown),
-      ('both unknown', Track.pq, unknown, unknown),
+      ('spare PQ added', Track.omemo, one, all),
+      ('unused PQ lost', Track.omemo, all, classic),
+      ('one PQ still available', Track.pqOmemo, all, one),
+      ('already blocked', Track.omemo, incomplete, incomplete),
+      ('recovered', Track.omemo, unknown, all),
+      ('lost lookup', Track.omemo, classic, unknown),
+      ('both unknown', Track.pqOmemo, unknown, unknown),
     ]) {
       expect(
         compareCapabilities(

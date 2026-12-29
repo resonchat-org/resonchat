@@ -16,14 +16,14 @@ void main() {
       () async {
         final prefs = PrefsDatabase(NativeDatabase.memory());
         addTearDown(prefs.close);
-        expect(await prefs.globalTrack(), Track.standard);
+        expect(await prefs.globalTrack(), Track.omemo);
         for (final track in Track.values) {
           await prefs.setGlobalTrack(track);
           expect(await prefs.getString('global_track'), track.label);
           expect(await prefs.globalTrack(), track);
         }
         await prefs.setString('global_track', 'broken');
-        expect(await prefs.globalTrack(), Track.standard);
+        expect(await prefs.globalTrack(), Track.omemo);
       },
     );
 
@@ -65,8 +65,8 @@ void main() {
     test('a conversation with no row yet can still be pinned', () async {
       // The settings UI offers a track for any chat the user can see,
       // including one that has no messages and therefore no row yet.
-      await db.setTrackOverride('new@example.org', Track.standard);
-      expect(await db.trackOverride('new@example.org'), Track.standard);
+      await db.setTrackOverride('new@example.org', Track.omemo);
+      expect(await db.trackOverride('new@example.org'), Track.omemo);
       // And the row it created must be a real chat, so the choice survives
       // being read back after a restart.
       expect(
@@ -111,7 +111,7 @@ void main() {
         expect(await db.plaintextAcknowledged(bob), isFalse);
         await db.acknowledgePlaintext(carol);
         expect(await db.plaintextAcknowledged(bob), isFalse);
-        for (final track in [Track.standard, null]) {
+        for (final track in [Track.omemo, null]) {
           await db.acknowledgePlaintext(bob);
           expect(await db.plaintextAcknowledged(bob), isTrue);
           await db.setTrackOverride(bob, track);
@@ -123,7 +123,7 @@ void main() {
 
     test('a failed warning reset rolls back the track change', () async {
       const jid = 'bob@example.org';
-      await db.setTrackOverride(jid, Track.pq);
+      await db.setTrackOverride(jid, Track.pqOmemo);
       await db.acknowledgePlaintext(jid);
       await db.customStatement('''
       CREATE TRIGGER fail_reset BEFORE DELETE ON meta
@@ -135,7 +135,7 @@ void main() {
           predicate<Object>((e) => e.toString().contains('reset failed')),
         ),
       );
-      expect(await db.trackOverride(jid), Track.pq);
+      expect(await db.trackOverride(jid), Track.pqOmemo);
       expect(await db.plaintextAcknowledged(jid), isTrue);
     });
   });

@@ -219,7 +219,7 @@ final historySearchProvider = StreamProvider.autoDispose
           ),
         ),
         (a, b) => b.timestamp.compareTo(a.timestamp),
-      ).map((rows) => q.filter.calendar ? rows : rows.take(200).toList());
+      ).map((rows) => q.filter.allMatches ? rows : rows.take(200).toList());
     });
 
 /// Global unread badge for the Chats destination (muted chats excluded).

@@ -13,8 +13,8 @@ void main() {
   test('a direct message keeps the requested track or reports the specific blocker', () {
     const unknown = TrackBlocked.unknownPeers;
     const unreachable = TrackBlocked.unreachableDevices;
-    const noPq = TrackBlocked.pqUnavailable;
-    const noClassic = TrackBlocked.standardUnavailable;
+    const noPq = TrackBlocked.pqOmemoUnavailable;
+    const noClassic = TrackBlocked.omemoUnavailable;
     final cases = [
       ('missing snapshot', null, unknown, unknown),
       (
@@ -54,8 +54,8 @@ void main() {
     ];
     for (final (label, snapshot, classic, pq) in cases) {
       for (final (track, expected) in [
-        (Track.standard, classic),
-        (Track.pq, pq),
+        (Track.omemo, classic),
+        (Track.pqOmemo, pq),
         (Track.none, null),
       ]) {
         final result = resolveTrack(requested: track, capabilities: snapshot);
@@ -65,7 +65,7 @@ void main() {
         expect(result.canSend, expected == null, reason: reason);
         expect(
           result.alternative,
-          expected == null ? null : Track.standard,
+          expected == null ? null : Track.omemo,
           reason: reason,
         );
       }
@@ -74,11 +74,8 @@ void main() {
 
   test('a PQ negotiation verdict cannot override a standard selection', () {
     final snapshot = caps(devices: {1, 2}, pq: {1}, mode: EncMode.pqOmemo);
-    final result = resolveTrack(
-      requested: Track.standard,
-      capabilities: snapshot,
-    );
-    expect(result.track, Track.standard);
+    final result = resolveTrack(requested: Track.omemo, capabilities: snapshot);
+    expect(result.track, Track.omemo);
     expect(result.canSend, isTrue);
   });
 }

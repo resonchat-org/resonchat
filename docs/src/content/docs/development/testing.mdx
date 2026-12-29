@@ -111,7 +111,7 @@ logs. Match each observation to the layer that produced it.
 | --- | --- |
 | What did the server publish? | `tool/peek_pep.dart` and `tool/interop_probe.dart` |
 | Can a third-party client decrypt the message? | `tool/m2_verify_conversations.sh` |
-| Can two accounts exchange encrypted messages? | `integration_test/a_track_interop_test.dart` and `b_track_interop_test.dart` |
+| Can two accounts exchange encrypted messages? | `integration_test/omemo_interop_test.dart` and `pq_omemo_interop_test.dart` |
 | Does discovery agree with a real client? | `integration_test/m2_interop_test.dart` |
 | Does group routing preserve the sender? | `integration_test/muc_interop_test.dart` |
 
@@ -186,10 +186,11 @@ Record the actual build commit if it differs from the tag.
 ### Nightly builds
 
 The [Nightly workflow](https://github.com/resonchat-org/resonchat/blob/main/.github/workflows/nightly.yml)
-runs at 22:00 Asia/Shanghai (14:00 UTC) and can also be started manually with
-`gh workflow run Nightly`. It checks `main` against the previous `nightly-*`
-tag; if there are no non-documentation changes, or today's tag already exists,
-it exits without creating a release.
+runs daily at 22:00 Asia/Shanghai (14:00 UTC) and schedules builds every
+other day, counting from 2020-01-01. Manual runs with `gh workflow run Nightly`
+bypass the date check. Both paths compare `main` with the previous `nightly-*`
+tag and skip the release if only documentation changed, there are no new
+commits, or today's tag already exists.
 
 A nightly run publishes a pre-release tagged `nightly-YYYYMMDD` with version
 `0.0.7-nightly.YYYYMMDD` built from the checked commit. Only the Android arm64

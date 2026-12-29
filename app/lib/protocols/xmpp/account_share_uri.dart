@@ -4,8 +4,8 @@
 // Conversations / monocles `Account.getShareableUri` / `XmppUri`:
 // `xmpp:` + light-escaped bare JID + fingerprint query params joined by `;`.
 //
-// Legacy OMEMO (A-track): `omemo-sid-<id>=` classical IK hex without `05`.
-// PQ OMEMO2 (B-track, proto-XEP §10.1): `omemo-pq-sid-<id>=` classical IK
+// Legacy OMEMO: `omemo-sid-<id>=` classical IK hex without `05`.
+// PQ OMEMO2 (proto-XEP §10.1): `omemo-pq-sid-<id>=` classical IK
 // without `05`, plus `omemo-pq-hfp-<id>=` hybrid SHA3-512 hex (128 chars).
 
 import 'dart:convert';
@@ -23,7 +23,7 @@ XmppUri? parseXmppLink(String raw) {
 
 /// Share URI encoded the way monocles builds `XmppUri.getFingerprintUri`.
 ///
-/// [deviceId] with [legacyFingerprint] → `omemo-sid-*` (A-track).
+/// [deviceId] with [legacyFingerprint] → `omemo-sid-*`.
 /// [deviceId] with [omemo2ClassicalFingerprint] → `omemo-pq-sid-*`; when
 /// [hybridFingerprint] is also set, appends `omemo-pq-hfp-*`.
 /// [verifiedOwnDevices] / [verifiedOwnPqDevices] are other own sessions

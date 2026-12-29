@@ -12,6 +12,8 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:record/record.dart';
 
 import 'package:resonchat/platform/linux_cli_types.dart';
+import 'package:resonchat/platform/linux_voice_capture.dart'
+    if (dart.library.js_interop) 'package:resonchat/platform/linux_voice_capture_stub.dart';
 import 'package:resonchat/platform/voice_mic_check_io.dart'
     if (dart.library.js_interop) 'package:resonchat/platform/voice_mic_check_stub.dart';
 import 'package:resonchat/platform/voice_recording_io.dart'

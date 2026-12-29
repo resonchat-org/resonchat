@@ -476,7 +476,7 @@ void main() {
         occupantOmemoDevices: {1, 2, 3},
         devicesReadable: true,
       );
-      expect(r.track, Track.standard);
+      expect(r.track, Track.omemo);
       expect(r.canSend, isTrue);
     });
 

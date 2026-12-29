@@ -79,7 +79,7 @@ final conversationEncryptionProvider =
         return encrypted ? EncryptionScheme.megolm : EncryptionScheme.plaintext;
       }
       final track = canEncrypt
-          ? ref.watch(chatTrackProvider(key)).value ?? Track.standard
+          ? ref.watch(chatTrackProvider(key)).value ?? Track.omemo
           : Track.none;
       return track.scheme;
     });

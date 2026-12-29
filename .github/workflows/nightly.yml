@@ -1,7 +1,7 @@
 # Build a nightly pre-release when main gained non-documentation changes since
 # the previous nightly tag. CD selects the common pre-release packages.
 #
-# Schedule: 22:00 Asia/Shanghai (14:00 UTC) every day.
+# Schedule: check daily at 22:00 Asia/Shanghai (14:00 UTC), build every other day.
 # Manual:   gh workflow run Nightly
 
 name: Nightly
@@ -58,6 +58,12 @@ jobs:
           # Days since 2020-01-01 plus 20000: monotonic, > pubspec build codes,
           # and fits the 16-bit Windows FILEVERSION component until 2143.
           day_index=$(( ($(date -d "${date_display} 00:00:00" +%s) - $(date -d '2020-01-01 00:00:00' +%s)) / 86400 ))
+          # A day-of-month cron step would restart the cadence each month.
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]] && (( day_index % 2 != 0 )); then
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping ${date_display} on the alternate-day schedule." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           build_number=$((20000 + day_index))
 
           head_sha="$(git rev-parse HEAD)"

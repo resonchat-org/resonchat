@@ -20,7 +20,7 @@ import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
-import 'package:resonchat/protocols/xmpp/encryption/dual_track_manager.dart';
+import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
 void main() {
@@ -50,10 +50,7 @@ void main() {
       print('connected=$ok ${xmpp.lastFailure ?? ''}');
       expect(ok, isTrue);
 
-      xmpp.tracks = DualTrackManager(
-        aTrack: xmpp.moxxOmemo!,
-        pubsubOf: () => xmpp.pubsub!,
-      );
+      xmpp.attachOmemoPubSub(OmemoPubSub(xmpp.pubsub!));
 
       final deviceId = await xmpp.ensureOmemoDevice();
       await xmpp.replenishPrekeys();
@@ -70,11 +67,7 @@ void main() {
       await Future<void>.delayed(const Duration(seconds: 6));
 
       final body = '$marker$unicodeSuffix';
-      final stanzaId = await xmpp.sendOnTrack(
-        peer,
-        body,
-        track: Track.standard,
-      );
+      final stanzaId = await xmpp.sendOnTrack(peer, body, track: Track.omemo);
       // ignore: avoid_print
       print('stanzaId=$stanzaId');
 

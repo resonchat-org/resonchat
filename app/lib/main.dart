@@ -40,8 +40,8 @@ import 'package:resonchat/ui_core/windows/desktop_title_bar.dart';
 import 'package:resonchat/ui_core/windows/glass_surface.dart';
 import 'package:resonchat/ui_core/windows/settings_window.dart';
 import 'package:resonchat/ui_features/calls/call_ui.dart';
-import 'package:resonchat/ui_features/chat/emoji_data.dart';
-import 'package:resonchat/ui_features/chat/map_prefs.dart';
+import 'package:resonchat/ui_features/chat/emoji/emoji_data.dart';
+import 'package:resonchat/ui_features/chat/location/map_prefs.dart';
 import 'package:resonchat/ui_features/disguise/disguise_2048_page.dart';
 import 'package:resonchat/ui_features/settings/automation_page.dart';
 

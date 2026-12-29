@@ -50,7 +50,7 @@ Future<void> main(List<String> args) async {
     if (!ok) failures++;
   }
 
-  // --- A track wiring -------------------------------------------------
+  // --- OMEMO wiring -------------------------------------------------
   axolotl.AxolotlOmemoManager? oom;
   final moxxOmemo = OmemoManager(
     () async => oom!,

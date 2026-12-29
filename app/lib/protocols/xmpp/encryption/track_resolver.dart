@@ -43,10 +43,10 @@ enum TrackBlocked {
   unreachableDevices,
 
   /// Some recipient device has no usable standard OMEMO bundle.
-  standardUnavailable,
+  omemoUnavailable,
 
   /// The peer publishes no device with a usable PQ bundle.
-  pqUnavailable,
+  pqOmemoUnavailable,
 }
 
 /// The outcome of resolving a choice against what the peer supports.
@@ -83,8 +83,8 @@ class TrackResolution {
     // not a decision. MUC holds the same line in its own test.
     TrackBlocked.unknownPeers ||
     TrackBlocked.unreachableDevices ||
-    TrackBlocked.standardUnavailable ||
-    TrackBlocked.pqUnavailable => Track.standard,
+    TrackBlocked.omemoUnavailable ||
+    TrackBlocked.pqOmemoUnavailable => Track.omemo,
   };
 }
 
@@ -113,13 +113,13 @@ TrackResolution resolveTrack({
     );
   }
 
-  // A and B are independent (monocles deviceIds vs omemo2DeviceIds). Do not
+  // OMEMO and PQ OMEMO are independent (monocles deviceIds vs omemo2DeviceIds). Do not
   // let an empty classic list block PQ, or an empty PQ list block standard.
   switch (requested) {
     case Track.none:
       return const TrackResolution(track: Track.none, blocked: null);
 
-    case Track.standard:
+    case Track.omemo:
       if (!caps.classicReliable) {
         return TrackResolution(
           track: requested,
@@ -128,7 +128,7 @@ TrackResolution resolveTrack({
       }
       if (caps.peerDevices.isEmpty) {
         return const TrackResolution(
-          track: Track.standard,
+          track: Track.omemo,
           blocked: TrackBlocked.unreachableDevices,
         );
       }
@@ -136,14 +136,14 @@ TrackResolution resolveTrack({
         caps.omemoDevices.contains,
       );
       if (allReachable) {
-        return const TrackResolution(track: Track.standard, blocked: null);
+        return const TrackResolution(track: Track.omemo, blocked: null);
       }
       return const TrackResolution(
-        track: Track.standard,
-        blocked: TrackBlocked.standardUnavailable,
+        track: Track.omemo,
+        blocked: TrackBlocked.omemoUnavailable,
       );
 
-    case Track.pq:
+    case Track.pqOmemo:
       return resolvePqTrack(caps.pqReliable ? caps.pqDevices : null);
   }
 }
@@ -151,10 +151,10 @@ TrackResolution resolveTrack({
 /// A null list is unreadable. A readable list only establishes that we can
 /// attempt PQ; session setup and trust checks still run at encryption time.
 TrackResolution resolvePqTrack(Set<int>? devices) => TrackResolution(
-  track: Track.pq,
+  track: Track.pqOmemo,
   blocked: switch (devices) {
     null => TrackBlocked.unknownPeers,
-    Set<int>(isEmpty: true) => TrackBlocked.pqUnavailable,
+    Set<int>(isEmpty: true) => TrackBlocked.pqOmemoUnavailable,
     _ => null,
   },
 );

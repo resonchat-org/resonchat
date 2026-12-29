@@ -28,6 +28,7 @@ import 'package:resonchat/protocols/xmpp/connection/account_connection_controlle
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/app_wiring.dart';
+import 'package:resonchat/state/chat_selection.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/pending.dart';
 import 'package:resonchat/state/providers.dart'
@@ -44,10 +45,10 @@ import 'package:resonchat/ui_features/accounts/account_filter_overlay.dart';
 import 'package:resonchat/ui_features/accounts/account_tile.dart';
 import 'package:resonchat/ui_features/accounts/desktop_account_menu.dart';
 import 'package:resonchat/ui_features/accounts/xmpp/account_profile_page.dart';
-import 'package:resonchat/ui_features/chat/chat_input_bar.dart';
 import 'package:resonchat/ui_features/chat/chat_page.dart';
-import 'package:resonchat/ui_features/chat/glass_panel.dart';
-import 'package:resonchat/ui_features/chat/message_bubble.dart';
+import 'package:resonchat/ui_features/chat/composer/chat_input_bar.dart';
+import 'package:resonchat/ui_features/chat/layout/glass_panel.dart';
+import 'package:resonchat/ui_features/chat/message/message_bubble.dart';
 import 'package:resonchat/ui_features/chats/chat_row.dart';
 import 'package:resonchat/ui_features/chats/chats_filter_bar.dart';
 import 'package:resonchat/ui_features/chats/chats_page.dart';
@@ -380,6 +381,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(sentence.hitTestable(), findsOneWidget);
         final chat = find.byType(ChatPage);
+        if (isDesktop) {
+          final l = tester.element(chat).l10n;
+          expect(find.byIcon(Icons.calendar_month), findsNothing);
+          expect(find.byTooltip(l.searchInChat), findsOneWidget);
+        }
         final header = find.descendant(of: chat, matching: find.byType(AppBar));
         final bounds = tester.getRect(target);
         expect(bounds.top, greaterThanOrEqualTo(tester.getRect(header).bottom));
@@ -423,6 +429,7 @@ void main() {
     await tester.tap(find.byType(ChatRow));
     await tester.pumpAndSettle();
     final l = tester.element(find.byType(ChatPage)).l10n;
+    expect(find.byIcon(Icons.calendar_month), findsNothing);
     expect(find.text(l.reply), findsOneWidget);
     expect(find.textContaining('Nested line'), findsOneWidget);
     expect(find.text('First line\r\nSecond line'), findsOneWidget);
@@ -538,6 +545,7 @@ void main() {
     await tester.tap(find.text('Weekend club'));
     await tester.pumpAndSettle();
     expect(find.text(l.searchInChat), findsOneWidget);
+    expect(find.byTooltip(l.filterDate), findsOneWidget);
     expect(find.text('Weekend club'), findsOneWidget);
     expect(find.text(l.filterSender), findsOneWidget);
     tester
@@ -842,10 +850,8 @@ void main() {
     );
     expect(groupCells, findsNWidgets(2));
     for (final cell in tester.renderObjectList<RenderBox>(cells)) {
-      expect(
-        cell.size,
-        Size(tester.getSize(list).width, AppDimens.chatsRowHeight),
-      );
+      expect(cell.size.width, tester.getSize(list).width);
+      expect(cell.size.height, cell == tester.renderObject(row) ? 60 : 56);
     }
     expect(tester.widget<DialogCell>(groupCells.first).selected, isTrue);
     final arrow = find.descendant(

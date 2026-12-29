@@ -66,7 +66,7 @@ PrivateRoomSend priv({
   String ourNick = 'me',
   String targetNick = 'alice',
   Occupant? target = alice,
-  Track requested = Track.standard,
+  Track requested = Track.omemo,
 }) => resolvePrivateToOccupant(
   roomJid: roomJid,
   ourNick: ourNick,
@@ -121,7 +121,7 @@ void main() {
         if (expected != null) {
           expect(
             result.alternative,
-            isIn([Track.standard, Track.pq]),
+            isIn([Track.omemo, Track.pqOmemo]),
             reason: reason,
           );
         }
@@ -161,7 +161,7 @@ void main() {
   test(
     'private messages use the occupant address and encrypt for its real JID',
     () {
-      for (final track in [Track.standard, Track.pq]) {
+      for (final track in [Track.omemo, Track.pqOmemo]) {
         final result = priv(snapshot: room(members), requested: track);
         expect(result.canSend, isTrue);
         expect(result.address, 'room@conference.example.org/me/alice');

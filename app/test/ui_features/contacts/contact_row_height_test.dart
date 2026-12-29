@@ -1,8 +1,5 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//
-// Contact rows share one height: one-line shortcuts and two-line rows
-// (title plus a single second line) both use the chat-list row height.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,9 +9,9 @@ import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/contacts/contacts_tiles.dart';
 import 'package:resonchat/ui_features/dialog_cell.dart';
 
-Widget wrap(Widget child) => MaterialApp(
+Widget wrap(Widget child, {bool dark = false}) => MaterialApp(
   debugShowCheckedModeBanner: false,
-  theme: AppThemeTokens.light(),
+  theme: dark ? AppThemeTokens.dark() : AppThemeTokens.light(),
   localizationsDelegates: AppLocalizations.localizationsDelegates,
   supportedLocales: AppLocalizations.supportedLocales,
   locale: const Locale('zh'),
@@ -22,7 +19,7 @@ Widget wrap(Widget child) => MaterialApp(
 );
 
 void main() {
-  for (final scale in [0.85, 1.15, 1.3]) {
+  for (final scale in [0.85, 1.0, 1.15, 1.3]) {
     testWidgets('contact rows stay aligned at $scale', (tester) async {
       await tester.pumpWidget(
         wrap(
@@ -39,6 +36,7 @@ void main() {
               ],
             ),
           ),
+          dark: scale > 1,
         ),
       );
       expect(find.text('2'), findsOneWidget);
@@ -49,12 +47,7 @@ void main() {
       final rows = find.byType(DialogCell);
       final height = tester.getSize(rows.first).height;
       expect(tester.getSize(rows.last).height, height);
-      expect(
-        height,
-        scale < 1
-            ? lessThan(AppDimens.chatsRowHeight)
-            : greaterThan(AppDimens.chatsRowHeight),
-      );
+      expect(height, AppDimens.twoLineHeight(tester.element(rows.first), 56));
     });
   }
 
@@ -73,7 +66,7 @@ void main() {
     );
   });
 
-  testWidgets('one-line and two-line contact rows are the same height', (
+  testWidgets('shortcuts are slightly tighter than contact rows', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -99,7 +92,7 @@ void main() {
         .map((box) => box.size.height)
         .toList();
     expect(heights, hasLength(4));
-    expect(heights.toSet(), {AppDimens.chatsRowHeight});
+    expect(heights, [56, 60, 60, 56]);
   });
 
   testWidgets('list rows are flat full-width items, not rounded cards', (

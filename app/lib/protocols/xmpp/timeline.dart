@@ -75,20 +75,25 @@ class XmppTimeline implements Timeline {
   Future<void> setOlderHistoryExhausted(bool exhausted) =>
       db.setMamOlderExhausted(id, exhausted);
   @override
-  Future<int?> loadHistory() async => xmpp.fetchHistory(
-    JID.fromString(id),
-    group: (await db.getChat(id))?.isGroup ?? false,
-  );
+  Future<int?> loadHistory() async {
+    final group = (await db.getChat(id))?.isGroup ?? false;
+    return xmpp.archive?.fetchHistory(JID.fromString(id), group: group);
+  }
+
   @override
   Future<HistoryPage?> loadOlder({
     required DateTime end,
     String? beforeId,
-  }) async => xmpp.fetchOlderHistory(
-    JID.fromString(id),
-    group: (await db.getChat(id))?.isGroup ?? false,
-    end: end,
-    beforeId: beforeId,
-  );
+  }) async {
+    final group = (await db.getChat(id))?.isGroup ?? false;
+    return xmpp.archive?.fetchOlderHistory(
+      JID.fromString(id),
+      group: group,
+      end: end,
+      beforeId: beforeId,
+    );
+  }
+
   @override
   Future<bool> allowsAutomaticPreviews(ChatMessage message) async {
     if (message.conversationId != id ||

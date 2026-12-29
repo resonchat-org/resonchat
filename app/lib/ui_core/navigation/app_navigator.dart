@@ -17,8 +17,6 @@ import 'package:resonchat/ui_features/qr/qr_scan_page.dart';
 import 'package:resonchat/ui_features/settings/automation_page.dart';
 import 'package:resonchat/ui_features/settings/settings_page.dart';
 
-export 'package:resonchat/state/chat_selection.dart';
-
 class AppNavigator {
   const AppNavigator(this.navigator);
   factory AppNavigator.of(BuildContext context) =>
@@ -74,15 +72,9 @@ class AppNavigator {
     String? accountId,
     String? chatJid,
     String initial = '',
-    bool calendar = false,
   }) => openTaskForResult<SearchHit>(
     DesktopTask.search,
-    (_) => SearchPage(
-      accountId: accountId,
-      chatJid: chatJid,
-      initial: initial,
-      calendar: calendar,
-    ),
+    (_) => SearchPage(accountId: accountId, chatJid: chatJid, initial: initial),
   );
 
   Future<void> openPendingRequests() =>

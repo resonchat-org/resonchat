@@ -59,8 +59,8 @@ InboundMessage? inboundFromMessageEvent(
   final eme = event.get<ExplicitEncryptionType>();
   // The decryptor knows the envelope even if the sender omitted EME.
   final track = switch (event.encryptionError) {
-    PqDecryptFailure() => Track.pq,
-    OmemoError() || axolotl.OmemoError() => Track.standard,
+    PqDecryptFailure() => Track.pqOmemo,
+    OmemoError() || axolotl.OmemoError() => Track.omemo,
     _ => Track.fromEme(eme),
   };
   final error = event.encryptionError ?? (track == null ? eme : null);

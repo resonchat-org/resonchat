@@ -9,7 +9,7 @@ import 'package:omemo_dart/omemo_dart.dart';
 class OwnFingerprints {
   const OwnFingerprints({required this.hybrid, required this.legacy});
 
-  /// SHA3-512 hybrid hex (128 chars), empty before the B track is up.
+  /// SHA3-512 hybrid hex (128 chars), empty before PQ OMEMO is up.
   /// Display with [formatFingerprint].
   final String hybrid;
 
@@ -20,8 +20,8 @@ class OwnFingerprints {
 
 /// Resolve both fingerprints.
 ///
-/// [legacyDevice] is the A-track / Conversations identity. [hybrid] comes from
-/// the OMEMO2 device; it never falls back to the A-track key, the stacks stay
+/// [legacyDevice] is the OMEMO identity. [hybrid] comes from
+/// the OMEMO2 device; it never falls back to the OMEMO key, the stacks stay
 /// separate (monocles).
 Future<OwnFingerprints> loadOwnFingerprints({
   required AxolotlDevice legacyDevice,

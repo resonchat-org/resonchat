@@ -152,7 +152,7 @@ class MatrixPoll {
     String type,
     Map<String, dynamic> content,
   ) async {
-    requireEncryptionIfNeeded(room);
+    await prepareMatrixSend(room);
     if (room.membership != mx.Membership.join ||
         !room.canSendEvent(room.encrypted ? mx.EventTypes.Encrypted : type)) {
       throw StateError('Cannot send this event');

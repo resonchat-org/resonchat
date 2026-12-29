@@ -168,7 +168,7 @@ Future<void> _applyVerifiedOmemoFingerprints(
   if (xmpp == null) return;
   for (final item in fingerprints) {
     final fp = fingerprintForTrustStore(item.fingerprint);
-    await xmpp.setPeerFingerprintTrust(
+    await xmpp.fingerprints.setTrust(
       bareJid: bare,
       fingerprint: fp,
       trust: FingerprintTrust.verified,
@@ -186,11 +186,11 @@ Future<void> _applyVerifiedOmemoPqFingerprints(
   required String accountId,
 }) async {
   final xmpp = accountHub.xmppSession(accountId)?.xmpp;
-  final track = xmpp?.bTrack;
-  if (track == null || fingerprints.isEmpty) return;
+  final pq = xmpp?.pqOmemo;
+  if (pq == null || fingerprints.isEmpty) return;
   for (final item in fingerprints) {
     try {
-      await track.verifyUriFingerprint(
+      await pq.verifyUriFingerprint(
         owner: bare,
         classical: fingerprintForTrustStore(item.classical),
         deviceId: item.deviceId,

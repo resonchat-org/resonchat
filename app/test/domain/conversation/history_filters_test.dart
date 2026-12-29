@@ -12,7 +12,7 @@ void main() {
       start: DateTime(2026, 1, 2),
       end: DateTime(2026, 1, 3),
       type: HistoryType.image,
-      calendar: false,
+      allMatches: false,
     );
     bool match(int day, String author, String mime) => filter.matches(
       author: author,

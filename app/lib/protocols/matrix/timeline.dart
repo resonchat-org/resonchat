@@ -179,32 +179,59 @@ class MatrixTimeline implements Timeline {
   mx.Timeline? _timeline;
   final _ticks = StreamController<void>.broadcast();
   final _paths = <String, String>{};
-  Future<mx.Timeline> _load() =>
-      _loading ??= room.getTimeline(onUpdate: refresh).then((value) async {
-        _paths.addAll(
-          await session.store.openBox<String>('media:$id').getAllValues(),
-        );
-        if (_ticks.isClosed) value.cancelSubscriptions();
-        return _timeline = value;
-      });
   final _roots = <String, mx.Event>{};
 
+  Future<mx.Timeline> _load() async {
+    if (_ticks.isClosed) throw StateError('Timeline closed');
+    final current = _timeline;
+    if (current != null) return current;
+    return _loading ??= _open().whenComplete(() {
+      _loading = null;
+    });
+  }
+
+  Future<mx.Timeline> _open() async {
+    final timeline = await room.getTimeline(onUpdate: refresh);
+    try {
+      if (_ticks.isClosed) throw StateError('Timeline closed');
+      final paths = await session.store
+          .openBox<String>('media:$id')
+          .getAllValues();
+      if (_ticks.isClosed) throw StateError('Timeline closed');
+      _paths.addAll(paths);
+      return _timeline = timeline;
+    } catch (_) {
+      timeline.cancelSubscriptions();
+      rethrow;
+    }
+  }
+
   Future<void> loadThread(String root) async {
-    final timeline = await _load();
+    final mx.Timeline timeline;
+    try {
+      timeline = await _load();
+    } catch (_) {
+      // The message stream reports load failures. Thread prefetch is optional.
+      return;
+    }
     if (!identical(_timeline, timeline)) return;
     final id = mx.EventId(root);
     if (!_roots.containsKey(root) &&
         !timeline.events.any((e) => e.eventId == root)) {
       try {
         final event = await room.getEventById(id);
-        if (!identical(_timeline, timeline)) return;
-        if (event != null && event.eventId == id) _roots[root] = event;
+        if (identical(_timeline, timeline) &&
+            event != null &&
+            event.eventId == id) {
+          _roots[root] = event;
+        }
       } catch (_) {
         // History visibility may exclude the root but allow the replies.
       }
     }
+    if (!identical(_timeline, timeline)) return;
     await timeline.fetchAggregatedEvents(id, 'm.thread');
-    refresh();
+    if (identical(_timeline, timeline)) refresh();
   }
 
   Iterable<mx.Event> _related(String root) =>
@@ -253,9 +280,16 @@ class MatrixTimeline implements Timeline {
     return mx.EventId(last?.eventId ?? root);
   }
 
-  void close() {
+  void _release() {
     _timeline?.cancelSubscriptions();
+    _timeline = null;
+    _roots.clear();
+  }
+
+  void close() {
     _ticks.close();
+    _release();
+    _paths.clear();
   }
 
   void refresh() {
@@ -328,12 +362,7 @@ class MatrixTimeline implements Timeline {
       yield rows(timeline);
       yield* _ticks.stream.map((_) => rows(timeline));
     } finally {
-      if (--_watchers == 0) {
-        _timeline?.cancelSubscriptions();
-        _timeline = null;
-        _roots.clear();
-        _loading = null;
-      }
+      if (--_watchers == 0) _release();
     }
   }
 
@@ -475,7 +504,13 @@ class MatrixTimeline implements Timeline {
         session.blocks.contains(room.directChatMatrixID)) {
       return false;
     }
-    requireEncryptionIfNeeded(room);
+    try {
+      await prepareMatrixSend(room);
+    } on MatrixNoEligibleDevice {
+      return false;
+    } on StateError {
+      return false;
+    }
     if (edited == null) return await event.sendAgain() != null;
     return await room.sendEvent(
           {...event.content, 'body': edited}

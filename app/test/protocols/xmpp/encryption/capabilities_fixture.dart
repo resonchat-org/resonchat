@@ -11,7 +11,7 @@ ChatCapabilities caps({
   Set<int> pq = const {},
   bool classicReliable = true,
   bool pqReliable = true,
-  EncMode mode = EncMode.standardOmemo,
+  EncMode mode = EncMode.omemo,
 }) => ChatCapabilities(
   mode: mode,
   recipientDevices: devices,

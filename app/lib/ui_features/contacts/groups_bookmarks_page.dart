@@ -132,6 +132,7 @@ class GroupBookmarkTile extends ConsumerWidget {
     final selection = (key: row.ref.key, group: true);
     void open() => openBookmark(context, row);
     return DialogCell(
+      density: DialogCellDensity.contact,
       selected: preview?.selection == selection,
       onTap: preview == null ? open : () => preview.select(selection),
       onDoubleTap: preview == null ? null : open,

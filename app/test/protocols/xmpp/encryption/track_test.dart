@@ -16,17 +16,17 @@ void main() {
     });
 
     test('our post-quantum namespace maps to PQ OMEMO2', () {
-      expect(Track.fromEme(ExplicitEncryptionType.pomemo0), Track.pq);
-      expect(Track.pq.emeNamespace, 'urn:monocles:omemo-pq:1');
+      expect(Track.fromEme(ExplicitEncryptionType.pomemo0), Track.pqOmemo);
+      expect(Track.pqOmemo.emeNamespace, 'urn:monocles:omemo-pq:1');
     });
 
     test('every OMEMO spelling maps to OM', () {
       // `omemo` is the namespace Conversations and Signal actually send; the
       // other two are the XEP-0384 spellings. Missing any of them would
       // label a real client's encrypted messages as unencrypted.
-      expect(Track.fromEme(ExplicitEncryptionType.omemo), Track.standard);
-      expect(Track.fromEme(ExplicitEncryptionType.omemo1), Track.standard);
-      expect(Track.fromEme(ExplicitEncryptionType.omemo2), Track.standard);
+      expect(Track.fromEme(ExplicitEncryptionType.omemo), Track.omemo);
+      expect(Track.fromEme(ExplicitEncryptionType.omemo1), Track.omemo);
+      expect(Track.fromEme(ExplicitEncryptionType.omemo2), Track.omemo);
     });
 
     test('a namespace we cannot read is not mislabelled as plaintext', () {
@@ -45,19 +45,22 @@ void main() {
 
   group('outgoing EME element', () {
     test('carries the namespace of the track it was given', () {
-      final xml = const EmeData(Track.pq, name: 'PQ OMEMO2').toXML().toXml();
+      final xml = const EmeData(
+        Track.pqOmemo,
+        name: 'PQ OMEMO2',
+      ).toXML().toXml();
       expect(xml, contains('urn:xmpp:eme:0'));
       expect(xml, contains('urn:monocles:omemo-pq:1'));
       expect(xml, contains('PQ OMEMO2'));
     });
 
     test('standard uses the namespace real clients send', () {
-      final xml = const EmeData(Track.standard).toXML().toXml();
+      final xml = const EmeData(Track.omemo).toXML().toXml();
       expect(xml, contains('eu.siacs.conversations.axolotl'));
     });
 
     test('the name is optional', () {
-      final xml = const EmeData(Track.standard).toXML().toXml();
+      final xml = const EmeData(Track.omemo).toXML().toXml();
       expect(xml, isNot(contains('name=')));
     });
 
@@ -73,14 +76,14 @@ void main() {
       expect(EncModeToken.none.security.label, 'NO');
       expect(
         EncModeToken.of(
-          Track.standard,
+          Track.omemo,
           trust: FingerprintTrust.verified,
         ).security.label,
         'OM',
       );
       expect(
         EncModeToken.of(
-          Track.pq,
+          Track.pqOmemo,
           trust: FingerprintTrust.untrusted,
         ).security.label,
         'PQ',
@@ -109,17 +112,17 @@ void main() {
     test('error is a condition, not a track', () {
       expect(EncModeToken.error.track, isNull);
       expect(EncModeToken.none.track, Track.none);
-      expect(EncModeToken.standard.track, Track.standard);
-      expect(EncModeToken.pq.track, Track.pq);
+      expect(EncModeToken.omemo.track, Track.omemo);
+      expect(EncModeToken.pqOmemo.track, Track.pqOmemo);
     });
 
     test('Gajim: outgoing encrypted is always Verified', () {
       expect(
-        EncModeToken.forOutgoing(Track.standard).trust,
+        EncModeToken.forOutgoing(Track.omemo).trust,
         FingerprintTrust.verified,
       );
       expect(
-        EncModeToken.forOutgoing(Track.pq).trust,
+        EncModeToken.forOutgoing(Track.pqOmemo).trust,
         FingerprintTrust.verified,
       );
       expect(EncModeToken.forOutgoing(Track.none), EncModeToken.none);

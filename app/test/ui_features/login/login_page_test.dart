@@ -311,8 +311,8 @@ void main() {
       },
     );
 
-    for (final choice in [Track.standard, Track.pq]) {
-      final desktop = choice == Track.standard;
+    for (final choice in [Track.omemo, Track.pqOmemo]) {
+      final desktop = choice == Track.omemo;
       testWidgets(
         'choosing ${choice.name} saves the default and survives account removal',
         (tester) async {
@@ -340,10 +340,7 @@ void main() {
             expect(matrix.success, isTrue);
             expect(matrix.chooseXmppEncryption, isFalse);
           }
-          expect(
-            await container.read(globalTrackProvider.future),
-            Track.standard,
-          );
+          expect(await container.read(globalTrackProvider.future), Track.omemo);
           const chats = Scaffold(body: Text('chats'));
           final login = LoginPage(
             addAccountMode: desktop,
@@ -382,7 +379,7 @@ void main() {
           ]);
           expect(await prefs.storedGlobalTrack(), isNull);
           final button = find.text(
-            choice == Track.pq ? l.useRecommendedPq : l.keepStandardOmemo,
+            choice == Track.pqOmemo ? l.useRecommendedPq : l.keepStandardOmemo,
           );
           await tester.ensureVisible(button);
           await tester.pumpAndSettle();

@@ -4,7 +4,7 @@
 // M2 acceptance: interoperate with a real OMEMO client.
 //
 // Everything before this has been self-consistency — our code talking to
-// our code. This is the only test that can prove the A track really is
+// our code. This is the only test that can prove OMEMO really is
 // standard OMEMO. It runs on a device, drives the production code paths
 // (XmppService, CapabilityService, omemo_dart, our own bundle parser), and
 // exchanges messages with the reference client running on the other end.
@@ -30,10 +30,9 @@ import 'package:moxxmpp/moxxmpp.dart' show JID, RosterManager, rosterManager;
 
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
-import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
-import 'package:resonchat/protocols/xmpp/encryption/dual_track_manager.dart';
 import 'package:resonchat/protocols/xmpp/encryption/negotiation.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo/defacto.dart';
+import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/roster/roster_state.dart';
 
@@ -91,11 +90,8 @@ void main() {
       check('local OMEMO device created', true, 'pending');
 
       // --- capability service, wired exactly as the app wires it --------
-      final tracks = DualTrackManager(
-        aTrack: xmpp.moxxOmemo!,
-        pubsubOf: () => xmpp.pubsub!,
-      );
-      xmpp.tracks = tracks;
+      final omemoPubSub = OmemoPubSub(xmpp.pubsub!);
+      final caps = xmpp.attachOmemoPubSub(omemoPubSub);
 
       final deviceId = await xmpp.ensureOmemoDevice();
       // ignore: avoid_print
@@ -105,14 +101,6 @@ void main() {
       expect(deviceId, isNotNull);
       await xmpp.replenishPrekeys();
       check('one-time prekeys replenished', true);
-      final caps = CapabilityService(
-        tracks: () => tracks,
-        ourDeviceId: () async => deviceId,
-        // No PQ device in this probe, so the A track must be chosen.
-        ourPqDevices: () async => const <int>{},
-      );
-      xmpp.attachCapabilities(caps);
-
       // --- roster + presence so the reference client will talk to us ---
       final roster = xmpp.connection!.getManagerById<RosterManager>(
         rosterManager,
@@ -144,7 +132,7 @@ void main() {
       // This is the first time our parser sees foreign data, so any wire
       // format assumption fails here rather than in the field.
       await Future<void>.delayed(const Duration(seconds: 5));
-      final peerDevices = (await tracks.resolveOmemoDevices(peer)).devices;
+      final peerDevices = (await omemoPubSub.resolveOmemoDevices(peer)).devices;
       check(
         'peer publishes readable OMEMO devices',
         peerDevices.isNotEmpty,
@@ -153,7 +141,7 @@ void main() {
       expect(peerDevices, isNotEmpty);
 
       for (final id in peerDevices) {
-        final bundle = await tracks.getOmemoBundle(peer, id);
+        final bundle = await omemoPubSub.getOmemoBundle(peer, id);
         final detail = bundle == null
             ? 'could not parse'
             : 'spk ${_len(bundle.signedPreKeyPublicEncoded)}B '
@@ -177,8 +165,8 @@ void main() {
             'devices ${capabilities.recipientDevices.toList()}',
       );
       check(
-        'a standard client negotiates onto the A track',
-        capabilities.mode == EncMode.standardOmemo,
+        'a standard client negotiates onto OMEMO',
+        capabilities.mode == EncMode.omemo,
         capabilities.mode.name,
       );
 
@@ -189,7 +177,7 @@ void main() {
       final outcome = await xmpp.sendOnTrack(
         peer,
         plaintext,
-        track: Track.standard,
+        track: Track.omemo,
       );
       final stanzaId = outcome.stanzaId;
       check(
@@ -242,7 +230,7 @@ void main() {
         // ignore: avoid_print
         print('nothing live; asking the archive (MAM) for $peer');
         try {
-          final archived = await xmpp.fetchHistory(peer);
+          final archived = await xmpp.archive?.fetchHistory(peer);
           // ignore: avoid_print
           print('archive returned $archived message(s)');
         } catch (e) {

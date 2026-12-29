@@ -5,13 +5,13 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/generated/app_localizations.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
-import 'package:resonchat/ui_features/chat/message_security.dart';
+import 'package:resonchat/ui_features/chat/message/message_security.dart';
 
 extension TrackPresentation on Track {
   IconData get icon => switch (this) {
     Track.none => Icons.close,
-    Track.standard => Icons.shield_outlined,
-    Track.pq => Icons.shield,
+    Track.omemo => Icons.shield_outlined,
+    Track.pqOmemo => Icons.shield,
   };
   String localizedDescription(AppLocalizations l10n) =>
       scheme.localizedDescription(l10n);

@@ -99,7 +99,7 @@ class MatrixMessaging implements MessagingService {
   }) async {
     String? token;
     try {
-      requireEncryptionIfNeeded(room);
+      await prepareMatrixSend(room);
       final target = reply == null
           ? null
           : await room.getEventById(mx.EventId(reply.id));
@@ -156,6 +156,8 @@ class MatrixMessaging implements MessagingService {
       }
       onQueued();
       return const ChatSendResult(sent: true, queued: true);
+    } on MatrixNoEligibleDevice {
+      return ChatSendResult(failureReason: l10n.matrixNoEligibleDevice);
     } catch (_) {
       return ChatSendResult(
         queued: token != null && await hasLocalEcho(token),
@@ -175,7 +177,7 @@ class MatrixMessaging implements MessagingService {
   }) async {
     String? token;
     try {
-      requireEncryptionIfNeeded(room);
+      await prepareMatrixSend(room);
       final file = mx.MatrixFile.fromMimeType(
         bytes: Uint8List.fromList(bytes),
         name: fileName,
@@ -197,6 +199,8 @@ class MatrixMessaging implements MessagingService {
         );
       }
       return const ChatAttachResult(sent: true, queued: true);
+    } on MatrixNoEligibleDevice {
+      return ChatAttachResult(failureReason: l10n.matrixNoEligibleDevice);
     } catch (_) {
       return ChatAttachResult(
         queued: token != null && await hasLocalEcho(token),
@@ -215,7 +219,7 @@ class MatrixMessaging implements MessagingService {
     final bytes = sticker.bytes;
     String? token;
     try {
-      requireEncryptionIfNeeded(room);
+      await prepareMatrixSend(room);
       final info = stickerImageHeader(bytes);
       if (info == null && !sticker.asImage) {
         return ChatAttachResult(failureReason: l10n.stickerNeedsImage);
@@ -308,6 +312,8 @@ class MatrixMessaging implements MessagingService {
       }
       onQueued?.call();
       return const ChatAttachResult(sent: true, queued: true);
+    } on MatrixNoEligibleDevice {
+      return ChatAttachResult(failureReason: l10n.matrixNoEligibleDevice);
     } catch (_) {
       return ChatAttachResult(
         queued: token != null && await hasLocalEcho(token),
@@ -345,7 +351,7 @@ class MatrixMessaging implements MessagingService {
     required AppLocalizations l10n,
   }) async {
     try {
-      requireEncryptionIfNeeded(room);
+      await prepareMatrixSend(room);
       if (await room.sendTextEvent(
             body,
             editEventId: mx.EventId(targetId),
@@ -403,7 +409,7 @@ class MatrixMessaging implements MessagingService {
           );
           if (!result.sent) break;
         } else {
-          requireEncryptionIfNeeded(room);
+          await prepareMatrixSend(room);
           final sent = await room.sendTextEvent(
             transcript ?? message.body,
             parseMarkdown: false,

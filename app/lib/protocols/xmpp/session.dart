@@ -31,11 +31,11 @@ import 'package:resonchat/protocols/xmpp/connection/connectivity_plus_manager.da
 import 'package:resonchat/protocols/xmpp/contacts.dart';
 import 'package:resonchat/protocols/xmpp/conversations.dart';
 import 'package:resonchat/protocols/xmpp/encryption/blind_trust_prefs.dart';
-import 'package:resonchat/protocols/xmpp/encryption/dual_track_manager.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo/device_store.dart';
-import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/b_track_manager.dart';
+import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/device_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pin_store.dart';
+import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_omemo_manager.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/inbound.dart';
@@ -134,7 +134,6 @@ class XmppSession implements AccountSession {
 
   int? _readyEpoch;
   bool get outboxReady => _readyEpoch == xmpp.connectionEpoch;
-  DualTrackManager? tracks;
   final List<StreamSubscription<Object?>> subs = [];
 
   final XmppProtocol owner;
@@ -266,10 +265,8 @@ class XmppProtocol implements Protocol {
       db,
       blindTrustEnabled: loadOmemoBlindTrust,
     );
-    final bTrack = BTrackManager(
-      tracks: () => xmpp.tracks!,
-      pubsubOf: () => xmpp.pubsub,
-      accountId: accountId,
+    final pqOmemo = PqOmemoManager(
+      omemoPubSub: () => xmpp.omemoPubSub,
       store: AppOmemo2Store(
         sealed: omemo2Store,
         pins: Omemo2PqPinDatabase(db),
@@ -278,12 +275,12 @@ class XmppProtocol implements Protocol {
     );
     xmpp = XmppService(
       deviceStore: deviceStore,
-      bTrack: bTrack,
+      pqOmemo: pqOmemo,
       fingerprintTrust: fingerprintTrust,
       accountDb: db,
       connectivityManager: _connectivity,
     );
-    xmpp.onRoomRoster = (room) =>
+    xmpp.membership.onRoster = (room) =>
         db.saveRoomMembers(room.roomJid, encodeRoomMembers(room.occupants));
     return xmpp;
   }
@@ -298,7 +295,7 @@ class XmppProtocol implements Protocol {
 
     await db.failInterruptedSends();
     final xmpp = _buildXmpp(db, account.id);
-    xmpp.restoreRoomMembers(await db.roomMemberBlobs());
+    xmpp.membership.restore(await db.roomMemberBlobs());
     final session = XmppSession(
       owner: this,
       visibility: visibility,
@@ -406,8 +403,7 @@ class XmppProtocol implements Protocol {
     if (manageControllerState) {
       _controller.setState(accountId, AccountConnectionState.online);
     }
-    _wireTracks(session);
-    session.inbound.attachCapabilities();
+    _configureOmemoPubSub(session);
     session.changed();
 
     return true;
@@ -467,30 +463,37 @@ class XmppProtocol implements Protocol {
     final xmpp = session.xmpp;
     final db = session.db;
     final label = session.account.userId;
+    final epoch = xmpp.connectionEpoch;
     try {
       // A resumed stream keeps the roster and bookmarks. The new MUC
       // manager still needs to recover local room membership.
       //
       // Crypto stacks are NOT skipped on resume. Classic OMEMO can lazy-load
-      // via the encrypt hook; B-track cannot — `_session` stays null until
-      // [initialiseBTrack], so a resume-only cold start never publishes
-      // `urn:monocles:omemo-pq:1:devices` and peers report pqUnavailable.
+      // via the encrypt hook; PQ OMEMO cannot — `_session` stays null until
+      // [initialisePqOmemo], so a resume-only cold start never publishes
+      // `urn:monocles:omemo-pq:1:devices` and peers report pqOmemoUnavailable.
       // Both ensures use publish-if-needed (no PEP write when already current).
       final resumed = xmpp.lastStreamResumed;
       await xmpp.ensureOmemoDevice();
+      if (epoch != xmpp.connectionEpoch) return;
       await xmpp.replenishPrekeys();
-      final pqOk = await xmpp.initialiseBTrack();
+      if (epoch != xmpp.connectionEpoch) return;
+      final pqOk = await xmpp.initialisePqOmemo();
+      if (epoch != xmpp.connectionEpoch) return;
       if (!pqOk) {
         _log.warning(
-          'B-track init/publish failed for $label '
+          'PQ OMEMO init/publish failed for $label '
           '(peers will see no PQ devices)',
         );
       }
       if (!resumed) {
         final items = await xmpp.requestRoster();
+        if (epoch != xmpp.connectionEpoch) return;
         await xmpp.fetchBookmarks();
+        if (epoch != xmpp.connectionEpoch) return;
         final knownRoomJids = await db.groupChatJids();
         for (final item in items) {
+          if (epoch != xmpp.connectionEpoch) return;
           // Never materialise a MUC as a 1:1 chat row from the roster.
           if (knownRoomJids.contains(item.jid) ||
               xmpp.conferenceBookmark(item.jid) != null) {
@@ -499,28 +502,26 @@ class XmppProtocol implements Protocol {
           }
           await db.upsertChat(item.jid, title: item.name ?? item.jid);
         }
+        if (epoch != xmpp.connectionEpoch) return;
         await session.rooms.syncBookmarks(onLogin: true);
       } else {
         await session.rooms.resumeRooms();
       }
       final afterId = await db.metaValue(XmppService.mamCatchupIdKey);
       final startRaw = await db.metaValue(XmppService.mamCatchupTsKey);
-      final metaTs = startRaw != null ? DateTime.tryParse(startRaw) : null;
-      final dbTs = await db.latestMessageTimestamp();
-      // Always pass the anchor so a day-window catch-up can drop a cursor
-      // that is older than the threshold. Private rooms use that same window.
-      final DateTime? start;
-      if (metaTs != null && dbTs != null) {
-        start = metaTs.isAfter(dbTs) ? metaTs : dbTs;
-      } else {
-        start = metaTs ?? dbTs;
-      }
+      // Only a completed archive query can establish a time boundary. Live
+      // messages and room history can arrive before the first account sync.
+      final start = startRaw == null ? null : DateTime.tryParse(startRaw);
+      if (epoch != xmpp.connectionEpoch) return;
       await xmpp.catchUpHistory(
         afterId: afterId,
         start: start,
-        saveCursor: (id, ts) async {
+        saveCursor: (id, ts) => db.transaction(() async {
+          if (epoch != xmpp.connectionEpoch) return;
           if (id != null && id.isNotEmpty) {
             await db.setMetaValue(XmppService.mamCatchupIdKey, id);
+          } else {
+            await db.deleteMetaValue(XmppService.mamCatchupIdKey);
           }
           if (ts != null) {
             await db.setMetaValue(
@@ -528,29 +529,27 @@ class XmppProtocol implements Protocol {
               ts.toUtc().toIso8601String(),
             );
           }
-        },
+        }),
       );
     } catch (e, st) {
       _log.severe('bootstrap failed for $label: $e', e, st);
     }
   }
 
-  void _wireTracks(XmppSession session) {
+  void _configureOmemoPubSub(XmppSession session) {
     final xmpp = session.xmpp;
-    final moxxOmemo = xmpp.moxxOmemo;
     final pubsub = xmpp.pubsub;
-    if (moxxOmemo == null || pubsub == null) return;
-    final tracks = DualTrackManager(aTrack: moxxOmemo, pubsubOf: () => pubsub);
-    xmpp.tracks = tracks;
-    session.tracks = tracks;
-    tracks.omemoDeviceMemory = PublishedDeviceMemory(
-      load: () => session.db.publishedOmemoDeviceIds(),
-      save: (ids) => session.db.savePublishedOmemoDeviceIds(ids),
+    if (pubsub == null) return;
+    final omemoPubSub = OmemoPubSub(pubsub);
+    omemoPubSub.omemoDeviceMemory = PublishedDeviceMemory(
+      load: session.db.publishedOmemoDeviceIds,
+      save: session.db.savePublishedOmemoDeviceIds,
     );
-    tracks.pqDeviceMemory = PublishedDeviceMemory(
-      load: () => session.db.publishedPqDeviceIds(),
-      save: (ids) => session.db.savePublishedPqDeviceIds(ids),
+    omemoPubSub.pqDeviceMemory = PublishedDeviceMemory(
+      load: session.db.publishedPqDeviceIds,
+      save: session.db.savePublishedPqDeviceIds,
     );
+    xmpp.attachOmemoPubSub(omemoPubSub);
   }
 
   /// Last failure from [addAndConnect], if any. The UI renders it in its own

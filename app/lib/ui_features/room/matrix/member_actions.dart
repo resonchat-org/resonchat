@@ -4,9 +4,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as mx;
 
+import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_features/contacts/matrix/block_dialog.dart';
 import 'package:resonchat/ui_features/room/matrix/permissions.dart';
@@ -33,22 +35,27 @@ Future<String?> matrixMemberActions(
     name: member.calcDisplayname(),
     address: id,
     actions: (menu) {
+      Color? danger(_Action action) =>
+          action == _Action.ban || action == _Action.kick
+          ? menu.appColors.danger
+          : null;
       Widget tile(_Action action, IconData icon, String title) => ListTile(
-        leading: Icon(icon),
-        title: Text(title),
+        leading: Icon(icon, color: danger(action)),
+        title: Text(title, style: TextStyle(color: danger(action))),
         onTap: () => Navigator.pop(menu, action),
       );
       return (
         general: [
+          if (!blocked && !knocking && !banned)
+            tile(_Action.chat, Icons.chat_bubble_outline, l10n.privateChat),
           tile(
             _Action.block,
             Icons.block,
             blocked ? l10n.unblockContact(id) : l10n.blockContact(id),
           ),
-          if (!blocked && !knocking && !banned)
-            tile(_Action.chat, Icons.chat_outlined, l10n.sendMessage),
         ],
-        moderation: [
+        moderation: const [],
+        administration: [
           if (knocking && room.canInvite)
             tile(_Action.accept, Icons.check, l10n.accept),
           if (member.canKick)
@@ -57,8 +64,6 @@ Future<String?> matrixMemberActions(
               Icons.person_remove_outlined,
               knocking ? l10n.decline : l10n.removeMember,
             ),
-        ],
-        administration: [
           if (!knocking && !banned && member.canChangeUserPowerLevel)
             Builder(
               builder: (anchor) => ListTile(
@@ -115,7 +120,8 @@ Future<String?> matrixMemberActions(
           await room.invite(id);
         }
       case _Action.chat:
-        return await room.client.startDirectChat(id, enableEncryption: true);
+        final result = await session.contacts.startChat(id);
+        return ChatRef.tryParse(result.chatKey)?.conversationId;
       case _Action.kick:
         if (await confirm(
           knocking ? l10n.decline : l10n.removeMember,
@@ -124,14 +130,30 @@ Future<String?> matrixMemberActions(
           final live = room.unsafeGetUserFromMemoryOrFallback(id);
           if (live.membership == member.membership && live.canKick) {
             await live.kick();
+            if (!knocking && context.mounted) {
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(SnackBar(content: Text(l10n.kickSucceeded)));
+            }
           }
         }
       case _Action.ban:
-        if (await confirm(l10n.banFromRoom, l10n.banFromRoomConfirm(id))) {
-          await member.ban();
-        }
       case _Action.unban:
-        if (await confirm(l10n.unbanFromRoom, id)) await member.unban();
+        if (await confirm(
+          banned ? l10n.unbanFromRoom : l10n.banFromRoom,
+          banned ? id : l10n.banFromRoomConfirm(id),
+        )) {
+          final live = room.unsafeGetUserFromMemoryOrFallback(id);
+          if (live.membership != member.membership || !live.canBan) return null;
+          if (banned) {
+            await live.unban();
+          } else {
+            await live.ban();
+            if (context.mounted) {
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(SnackBar(content: Text(l10n.banSucceeded)));
+            }
+          }
+        }
       case _Action.power:
         final limit = room.ownPowerLevel.level;
         if (level == -1) {

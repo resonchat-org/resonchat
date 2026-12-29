@@ -108,7 +108,9 @@ class _DesktopContactsState extends ConsumerState<DesktopContacts> {
       final summary = switch (session) {
         MatrixSession() when group != null => session.room(id)?.topic,
         XmppSession() when group != null =>
-          session.xmpp.localRoomChat(id, nick: chat?.mucNick ?? '')?.subject,
+          session.xmpp.membership
+              .localChat(id, nick: chat?.mucNick ?? '')
+              ?.subject,
         _ => presence?.status,
       }?.trim();
       final theme = Theme.of(context);

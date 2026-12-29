@@ -14,10 +14,10 @@ import 'package:moxxmpp/moxxmpp.dart'
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/persistence/media_store.dart';
-import 'package:resonchat/protocols/xmpp/connection/connection.dart'
-    show RoomJoinResult;
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc_create.dart';
+import 'package:resonchat/protocols/xmpp/muc/room_lifecycle.dart'
+    show RoomJoinResult;
 import 'package:resonchat/protocols/xmpp/session.dart';
 
 enum DestroyRoomResult { failed, syncFailed, destroyed }
@@ -236,7 +236,7 @@ class XmppRooms {
         : await _refreshPolicy(jid, nick);
     if (info == null) return null;
     if (nick.isNotEmpty) {
-      unawaited(session.xmpp.refreshRoomMembership(jid, force: false));
+      unawaited(session.xmpp.membership.refresh(jid, force: false));
     }
     return info.description?.trim() ?? '';
   }
@@ -259,7 +259,7 @@ class XmppRooms {
       }
     }
     if (epoch != xmpp.connectionEpoch) return false;
-    await xmpp.refreshRoomMembership(jid, force: discover);
+    await xmpp.membership.refresh(jid, force: discover);
     return titleChanged;
   }
 

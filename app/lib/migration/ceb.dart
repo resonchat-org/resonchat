@@ -73,8 +73,8 @@ Future<int> importCeb(
         incoming ? 1 : 0,
         importedSendStatus(status),
         switch ('${v['encryption']}') {
-          '5' => Track.standard.stored,
-          '8' => Track.pq.stored,
+          '5' => Track.omemo.stored,
+          '8' => Track.pqOmemo.stored,
           _ => Track.none.stored,
         },
         local,

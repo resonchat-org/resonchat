@@ -10,11 +10,12 @@ import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/timed_label.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
-import 'package:resonchat/ui_features/chat/tracking_dialog.dart';
+import 'package:resonchat/ui_features/chat/actions/tracking_dialog.dart';
 import 'package:resonchat/ui_features/chats/conversation_picker.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/security/xmpp/track_dialogs.dart';
@@ -63,6 +64,7 @@ class AutomationPage extends StatelessWidget {
       ],
     );
     return DefaultTabController(
+      animationDuration: tabSwitchDuration(context),
       length: 2,
       initialIndex: review ? 1 : 0,
       child: Scaffold(

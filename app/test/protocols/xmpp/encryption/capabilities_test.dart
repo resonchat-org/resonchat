@@ -10,11 +10,11 @@ void main() {
     for (final (devices, pq, classic, expected)
         in <(Set<int>, Set<int>, Set<int>, EncMode)>[
           ({}, {}, {}, EncMode.none),
-          ({1}, {}, {1}, EncMode.standardOmemo),
+          ({1}, {}, {1}, EncMode.omemo),
           ({1}, {1}, {}, EncMode.pqOmemo),
           ({1, 2}, {1, 2}, {1, 2}, EncMode.pqOmemo),
           ({1, 2}, {1, 2}, {1}, EncMode.pqOmemo),
-          ({1, 2}, {2}, {1, 2}, EncMode.standardOmemo),
+          ({1, 2}, {2}, {1, 2}, EncMode.omemo),
           ({1, 2}, {1}, {1}, EncMode.none),
           ({1, 2, 3}, {1, 2}, {1, 2}, EncMode.none),
         ]) {

@@ -3,12 +3,12 @@
 //
 // Per-conversation capability resolution.
 //
-// Classic OMEMO (A) and OMEMO2/PQ (B) are independent stacks — same model as
+// OMEMO and PQ OMEMO are independent stacks — same model as
 // monocles `deviceIds` vs `omemo2DeviceIds`. Separate PEP nodes, separate
 // lists, no intersection. A contact can be PQ-capable with an empty classic
 // list and vice versa.
 //
-// CapabilityService is also the sole owner of the B-track device-list cache.
+// CapabilityService is also the sole owner of the PQ OMEMO device-list cache.
 // Sending and the PqPeerResolver go through [pqSnapshotFor]; neither reads the
 // PEP node directly.
 
@@ -17,8 +17,8 @@ import 'dart:async';
 import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
-import 'package:resonchat/protocols/xmpp/encryption/dual_track_manager.dart';
 import 'package:resonchat/protocols/xmpp/encryption/negotiation.dart';
+import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/device_list_snapshot.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
@@ -32,14 +32,15 @@ class ChatCapabilities {
     required this.pqDevices,
     required this.checkedAt,
     required this.reliable,
+    this.classicList,
     this.classicReliable = true,
     this.pqReliable = true,
   });
 
-  /// Legacy auto-track verdict (A/B mix). UI track choice uses [resolveTrack].
+  /// Legacy auto-track verdict (both protocols). UI track choice uses [resolveTrack].
   final EncMode mode;
 
-  /// Classic A-track recipients (peer classic devices + our classic id).
+  /// Classic OMEMO recipients (peer classic devices + our classic id).
   final Set<int> recipientDevices;
 
   /// Peer's classic OMEMO devices only (never mixed with OMEMO2 ids).
@@ -48,7 +49,7 @@ class ChatCapabilities {
   /// Devices supporting standard OMEMO (classic list + our id).
   final Set<int> omemoDevices;
 
-  /// Peer's OMEMO2 / PQ device ids from the B-track PEP list alone.
+  /// Peer's OMEMO2 / PQ device ids from the PQ OMEMO PEP list alone.
   ///
   /// Independent of [peerDevices] / [omemoDevices]. Non-empty means monocles
   /// (or us) published on `urn:monocles:omemo-pq:1:devices`.
@@ -61,6 +62,7 @@ class ChatCapabilities {
 
   /// Classic axolotl list answered (possibly empty).
   final bool classicReliable;
+  final ClassicDeviceList? classicList;
 
   /// OMEMO2 device list answered (possibly empty).
   final bool pqReliable;
@@ -69,7 +71,7 @@ class ChatCapabilities {
 /// Resolves and caches which track each conversation uses.
 class CapabilityService {
   CapabilityService({
-    required this.tracks,
+    required this.omemoPubSub,
     required this.ourDeviceId,
     this.ourPqDevices = _noPqDevices,
     this.ttl = const Duration(minutes: 5),
@@ -77,13 +79,13 @@ class CapabilityService {
 
   final Logger _log = Logger('CapabilityService');
 
-  /// Resolves the dual-track managers for the live connection.
-  final DualTrackManager Function() tracks;
+  /// Resolves the OMEMO publisher for the live connection.
+  final OmemoPubSub Function() omemoPubSub;
 
   /// Our own classic OMEMO device id, or null before the device exists.
   final Future<int?> Function() ourDeviceId;
 
-  /// Our own B-track device ids once published (independent of classic id).
+  /// Our own PQ OMEMO device ids once published (independent of classic id).
   final Future<Set<int>> Function() ourPqDevices;
 
   static Future<Set<int>> _noPqDevices() async => const <int>{};
@@ -93,7 +95,7 @@ class CapabilityService {
   final _cache = <String, ChatCapabilities>{};
   final _inflight = <String, Future<ChatCapabilities>>{};
 
-  /// B-track device-list snapshots. Only [pqSnapshotFor] reads or writes this.
+  /// PQ OMEMO device-list snapshots. Only [pqSnapshotFor] reads or writes this.
   final _pqCache = <String, PqDeviceListSnapshot>{};
   final _pqInflight = <String, Future<PqDeviceListSnapshot>>{};
 
@@ -105,6 +107,10 @@ class CapabilityService {
   int _generation = 0;
 
   int _generationOf(String key) => _peerGeneration[key] ?? 0;
+
+  /// A send spans several async lookups. Only relevant device changes or a
+  /// replacement of this stream's cache should invalidate the whole review.
+  Object revision(String bare) => (this, _generation, _generationOf(bare));
 
   /// Drops any cached answer for [jid] (call on PEP change events).
   void invalidate(JID jid) {
@@ -134,20 +140,20 @@ class CapabilityService {
   /// list" is a statement about the network at one instant, not a fact about
   /// the contact. Serving one from the cache for the whole [ttl] is how a
   /// single timeout turns into five minutes of stale capability UI. A fresh
-  /// lookup costs at most [DualTrackManager.deviceListDeadline], and callers
+  /// lookup costs at most [kDeviceListDeadline], and callers
   /// that arrive while one is running still share it. PQ sends attempt their
   /// encryptor even when this lookup is inconclusive.
   ///
   /// A partial snapshot can serve the UI or the working track. Classic OMEMO
   /// preflight retries an unreadable required track immediately; PQ send
-  /// attempts are decided by the B-track encryptor itself.
+  /// attempts are decided by the PQ OMEMO encryptor itself.
   Future<ChatCapabilities> forChat(JID jid, {Track? requiredTrack}) {
     final key = jid.toBare().toString();
     final cached = _cache[key];
     if (cached != null &&
         cached.reliable &&
-        (requiredTrack != Track.standard || cached.classicReliable) &&
-        (requiredTrack != Track.pq || cached.pqReliable) &&
+        (requiredTrack != Track.omemo || cached.classicReliable) &&
+        (requiredTrack != Track.pqOmemo || cached.pqReliable) &&
         DateTime.now().difference(cached.checkedAt) < ttl) {
       return Future.value(cached);
     }
@@ -204,7 +210,7 @@ class CapabilityService {
     final generation = _generation;
     final peerGeneration = _generationOf(key);
 
-    final result = await tracks().fetchPqDeviceIds(bare);
+    final result = await omemoPubSub().fetchPqDeviceIds(bare);
     final now = DateTime.now();
     final snapshot = PqDeviceListSnapshot(
       devices: Set<int>.unmodifiable(result.devices),
@@ -234,10 +240,10 @@ class CapabilityService {
     // Two independent PEP reads — never gate one on the other. Both are
     // started together; the PQ half is the shared snapshot, not a second read.
     final results = await Future.wait<Object?>([
-      tracks().resolveOmemoDevices(bare),
+      omemoPubSub().resolveOmemoDevices(bare),
       pqSnapshotFor(bare),
     ]);
-    final classic = results[0]! as ({Set<int> devices, bool listReadable});
+    final classic = results[0]! as ClassicDeviceList;
     final pqSnapshot = results[1]! as PqDeviceListSnapshot;
 
     final peerClassic = <int>{...classic.devices};
@@ -247,11 +253,11 @@ class CapabilityService {
     if (ourId != null) ours.add(ourId);
 
     final omemo = <int>{...peerClassic, ...ours};
-    // A-track recipients only. B-track ids stay in [pqDevices].
+    // OMEMO recipients only. PQ OMEMO ids stay in [pqDevices].
     final recipientDevices = <int>{...peerClassic, ...ours};
 
     // Auto-mode still needs a combined view for carbons / mixed chats, but
-    // [pqDevices] itself stays peer-B-only for UI and resolveTrack.
+    // [pqDevices] itself stays limited to the peer’s PQ devices for UI and resolveTrack.
     final modeDevices = <int>{...recipientDevices, ...peerPq, ...ourPq};
     final modePq = <int>{...peerPq, ...ourPq};
     final mode = decideEncMode(
@@ -272,6 +278,7 @@ class CapabilityService {
       pqDevices: peerPq,
       checkedAt: DateTime.now(),
       reliable: reliable,
+      classicList: classic,
       classicReliable: classicReliable,
       pqReliable: pqReliable,
     );

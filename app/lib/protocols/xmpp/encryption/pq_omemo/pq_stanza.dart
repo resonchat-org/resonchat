@@ -1,11 +1,11 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Carries a B-track (PQ-OMEMO2) `<encrypted>` element through moxxmpp's
+// Carries a PQ OMEMO `<encrypted>` element through moxxmpp's
 // stanza pipeline.
 //
-// moxxmpp's own OMEMO manager only knows the A-track namespace, so the
-// B track plugs in as an opaque extension.
+// moxxmpp's own OMEMO manager only knows the OMEMO namespace, so the
+// PQ OMEMO plugs in as an opaque extension.
 
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:omemo_pq/omemo_pq.dart';
@@ -13,7 +13,7 @@ import 'package:xml/xml.dart';
 
 import 'package:resonchat/protocols/xmpp/encryption/eme.dart';
 
-/// Stanza extension holding a B-track encrypted element.
+/// Stanza extension holding a PQ OMEMO encrypted element.
 class PqEncryptedData implements StanzaHandlerExtension {
   const PqEncryptedData(this.message);
 
@@ -25,7 +25,7 @@ class PqEncryptedData implements StanzaHandlerExtension {
 /// XEP-0334 `<store/>`: monocles puts it on every OMEMO2 message.
 XMLNode pqStoreHint() => MessageProcessingHint.store.toXML();
 
-/// Serialises the B track's ciphertext, its store hint and its EME
+/// Serialises PQ OMEMO's ciphertext, its store hint and its EME
 /// declaration into the outgoing `<message />` (monocles
 /// `generateOmemo2Chat`).
 ///
@@ -33,7 +33,7 @@ XMLNode pqStoreHint() => MessageProcessingHint.store.toXML();
 /// serialise the extensions it ships with. Without this the ciphertext is
 /// dropped and the stanza leaves in plaintext wearing the fallback body.
 ///
-/// Emits nothing when no B-track payload is attached, so A-track and
+/// Emits nothing when no PQ OMEMO payload is attached, so OMEMO and
 /// plaintext messages are untouched.
 List<XMLNode> pqSendingCallback(TypedMap<StanzaHandlerExtension> extensions) {
   final payload = extensions.get<PqEncryptedData>();
@@ -42,7 +42,7 @@ List<XMLNode> pqSendingCallback(TypedMap<StanzaHandlerExtension> extensions) {
   return <XMLNode>[payload.toXml(), pqStoreHint(), ?eme?.toXML()];
 }
 
-/// Finds and parses the B-track `<encrypted>` element in a stanza's XML.
+/// Finds and parses the PQ OMEMO `<encrypted>` element in a stanza's XML.
 /// Null when there is none or it does not parse.
 Omemo2EncryptedMessage? extractPqPayload(Stanza stanza) {
   for (final child in stanza.children) {

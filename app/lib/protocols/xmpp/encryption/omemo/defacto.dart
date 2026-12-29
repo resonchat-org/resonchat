@@ -3,7 +3,7 @@
 //
 // The two OMEMO wire dialects for PEP discovery.
 //
-// A-track crypto is Conversations axolotl (OMEMO 0.3.0). Bundle key material
+// OMEMO crypto is Conversations axolotl (OMEMO 0.3.0). Bundle key material
 // is libsignal serialize() output (33-byte public keys with 0x05 prefix).
 
 import 'dart:convert';
@@ -212,5 +212,5 @@ bool omemoBundleLooksSane(AxolotlBundle b) {
 /// verify — otherwise makes the contact permanently unmessageable, because
 /// the session builder refuses the device and the send is cancelled as a
 /// whole. Conversations skips such devices and delivers to the rest; so do we
-/// (see `DualTrackManager.getOmemoBundle`).
+/// (see `OmemoPubSub.getOmemoBundle`).
 bool omemoBundleUsable(AxolotlBundle b) => b.isUsable;

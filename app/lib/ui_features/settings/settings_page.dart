@@ -38,7 +38,7 @@ import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/archive/archive_page.dart';
 import 'package:resonchat/ui_features/calls/call_settings.dart';
 import 'package:resonchat/ui_features/chat/chat_preferences.dart';
-import 'package:resonchat/ui_features/chat/map_prefs.dart';
+import 'package:resonchat/ui_features/chat/location/map_prefs.dart';
 import 'package:resonchat/ui_features/chats/swipe_action.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
@@ -566,7 +566,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               Consumer(
                 builder: (context, ref, _) {
                   final current =
-                      ref.watch(globalTrackProvider).value ?? Track.standard;
+                      ref.watch(globalTrackProvider).value ?? Track.omemo;
                   return ListTile(
                     leading: Icon(
                       Icons.lock_outline,

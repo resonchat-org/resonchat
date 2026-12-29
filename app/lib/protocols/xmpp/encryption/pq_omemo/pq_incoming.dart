@@ -1,16 +1,16 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Inbound post-quantum (B-track) messages.
+// Inbound post-quantum messages.
 //
-// moxxmpp's stanza pipeline knows only the A track. Without a handler of this
+// moxxmpp's stanza pipeline knows only OMEMO. Without a handler of this
 // kind a PQ message reaches the UI as the literal fallback body with no error
 // attached, which is indistinguishable from a successful delivery.
 //
-// The handler sits *before* the standard handlers and replaces the B-track
+// The handler sits *before* the standard handlers and replaces the PQ OMEMO
 // ciphertext with the decrypted SCE content (monocles `parseOmemo2Chat`).
 // Everything downstream (EME reading, carbon handling, MAM, storage) then
-// works exactly as it does for the A track.
+// works exactly as it does for OMEMO.
 
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:omemo_pq/omemo_pq.dart';
@@ -28,7 +28,7 @@ class PqIncomingResult {
   final bool ignore;
 }
 
-/// Opens a stanza's B-track payload. Throws when it cannot be opened.
+/// Opens a stanza's PQ OMEMO payload. Throws when it cannot be opened.
 ///
 /// [stanzaTimestamp] is the sending time from MAM/delay when known; null for
 /// live stanzas (SCE `<time>` then uses receive time).
@@ -122,7 +122,7 @@ class PqIncomingManager extends XmppManagerBase {
       stanzaTag: 'message',
       tagName: 'encrypted',
       tagXmlns: omemo2Xmlns,
-      // Ahead of the A-track handler, though the two never collide:
+      // Ahead of the OMEMO handler, though the two never collide:
       // both use the tag <encrypted />, separated by namespace.
       priority: pqDecryptPriority,
       callback: _onIncoming,

@@ -14,18 +14,41 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/encryption/encrypted_send.dart';
+import 'package:resonchat/protocols/xmpp/encryption/send_review.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/protocols/xmpp/timeline.dart';
 
 class _Service extends Fake implements XmppService {
   @override
   Set<String> blockedJids = {};
   Completer<void>? pending;
   final corrections = <(String, String, Track, String?)>[];
-  Future<bool> Function()? trustCallback;
+  final replies = <(String?, String?, String?)>[];
+  ReviewTrustFn? trustCallback;
+  bool needsReview = false;
+  @override
+  Future<List<String>?> prepareEncryptedSend(
+    String target,
+    Track track, {
+    required bool group,
+    ReviewTrustFn? review,
+    bool warmOnly = false,
+  }) async {
+    if (needsReview &&
+        (review == null ||
+            !await review(
+              SendReview(track: track, members: [target], group: group),
+            ))) {
+      return null;
+    }
+    return [target];
+  }
+
   var trackResolutions = 0;
   @override
   Future<TrackResolution> resolveDirectTrack(JID to, Track requested) async {
@@ -50,9 +73,10 @@ class _Service extends Fake implements XmppService {
     String messageType = 'chat',
     StickerSendShape? sticker,
     List<StickerStanzaNode> fileSharingNodes = const <StickerStanzaNode>[],
-    Future<bool> Function()? onTrustRequired,
+    ReviewTrustFn? onTrustRequired,
   }) async {
     corrections.add((to.toString(), messageType, track, correctionId));
+    replies.add((replyTo, quoteBody, originId));
     trustCallback = onTrustRequired;
     await pending?.future;
     return SendOutcome(stanzaId: 'new', track: track);
@@ -78,6 +102,76 @@ void main() {
   tearDown(() => db.close());
 
   test(
+    'first send and retry keep the reply target, quote and origin id',
+    () async {
+      final session = _Session()..db = db;
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      final service = XmppMessaging(
+        session,
+        id,
+        XmppSendOptions(
+          originId: 'reply-1',
+          pinnedTrack: Track.pqOmemo,
+          confirm: ChatTrackConfirm(
+            confirmPlaintext: ({required contact, required alternative}) =>
+                fail('downgrade'),
+          ),
+        ),
+      );
+      final result = await service.sendText(
+        'answer',
+        l10n: l10n,
+        onQueued: () {},
+        reply: (id: 'original', body: 'question', author: 'Alice'),
+      );
+      expect(result.sent, isTrue);
+      await db.updateSendStatus(id, 'reply-1', MessageSendStatus.sendFailed);
+      final row = await db.messageWithStanzaId(id, 'reply-1');
+      expect(await service.retry(mapXmppMessage(row!), l10n), isTrue);
+      expect(
+        session.xmpp.replies,
+        List.filled(2, ('original', 'question', 'reply-1')),
+      );
+    },
+  );
+
+  for (final track in [Track.omemo, Track.pqOmemo]) {
+    test(
+      'cancelled or unattended ${track.name} review keeps the draft and queue',
+      () async {
+        final session = _Session()..db = db;
+        session.xmpp.needsReview = true;
+        await db.setDraft(id, '  unsent  ');
+        for (final background in [false, true]) {
+          final service = XmppMessaging(
+            session,
+            id,
+            XmppSendOptions(
+              originId: 'pending',
+              pinnedTrack: track,
+              confirm: ChatTrackConfirm(
+                confirmPlaintext: ({required contact, required alternative}) =>
+                    fail('downgrade'),
+                reviewTrust: background ? null : (_) async => false,
+              ),
+            ),
+          );
+          final result = await service.sendText(
+            'unsent',
+            l10n: lookupAppLocalizations(const Locale('en')),
+            submittedDraft: '  unsent  ',
+            onQueued: () => fail('queued before approval'),
+          );
+          expect(result.sent || result.queued, isFalse);
+          expect(await db.messageWithStanzaId(id, 'pending'), isNull);
+          expect(await db.draft(id), '  unsent  ');
+          expect(session.xmpp.corrections, isEmpty);
+        }
+      },
+    );
+  }
+
+  test(
     'reopening a chat during handoff shows only the pending bubble',
     () async {
       final session = _Session()..db = db;
@@ -100,10 +194,6 @@ void main() {
               required contact,
               required alternative,
             }) async => false,
-            askTrackSubstitute: ({
-              required blocked,
-              required alternative,
-            }) async => null,
           ),
         ),
       );
@@ -149,10 +239,6 @@ void main() {
               expect(await db.messageWithStanzaId(id, 'cancelled'), isNotNull);
               return false;
             },
-            askTrackSubstitute: ({
-              required blocked,
-              required alternative,
-            }) async => null,
           ),
         ),
       );
@@ -177,16 +263,12 @@ void main() {
         id,
         XmppSendOptions(
           originId: 'pq-text',
-          pinnedTrack: Track.pq,
+          pinnedTrack: Track.pqOmemo,
           confirm: ChatTrackConfirm(
             confirmPlaintext: ({
               required contact,
               required alternative,
             }) async => false,
-            askTrackSubstitute: ({
-              required blocked,
-              required alternative,
-            }) async => null,
           ),
         ),
       );
@@ -200,28 +282,27 @@ void main() {
       expect(result.sent, isTrue);
       expect(session.xmpp.trackResolutions, 0);
       expect(session.xmpp.corrections, [
-        ('alice@example.org', 'chat', Track.pq, null),
+        ('alice@example.org', 'chat', Track.pqOmemo, null),
       ]);
     },
   );
 
-  test('PQ text forwards the trust review callback to the encryptor', () async {
+  test('PQ text reviews the pinned track before the local echo', () async {
     final session = _Session()..db = db;
+    session.xmpp.needsReview = true;
     var reviews = 0;
     final service = XmppMessaging(
       session,
       id,
       XmppSendOptions(
         originId: 'pq-trust',
-        pinnedTrack: Track.pq,
+        pinnedTrack: Track.pqOmemo,
         confirm: ChatTrackConfirm(
           confirmPlaintext: ({required contact, required alternative}) async =>
               false,
-          askTrackSubstitute: ({
-            required blocked,
-            required alternative,
-          }) async => null,
-          reviewTrust: () async {
+          reviewTrust: (review) async {
+            expect(review.track, Track.pqOmemo);
+            expect(await db.messageWithStanzaId(id, 'pq-trust'), isNull);
             reviews++;
             return true;
           },
@@ -237,7 +318,6 @@ void main() {
 
     expect(result.sent, isTrue);
     expect(session.xmpp.trustCallback, isNotNull);
-    expect(await session.xmpp.trustCallback!(), isTrue);
     expect(reviews, 1);
   });
 
@@ -255,10 +335,6 @@ void main() {
             prompts++;
             return false;
           },
-          askTrackSubstitute: ({
-            required blocked,
-            required alternative,
-          }) async => null,
         ),
       ),
     );
@@ -285,10 +361,6 @@ void main() {
         confirm: ChatTrackConfirm(
           confirmPlaintext: ({required contact, required alternative}) async =>
               false,
-          askTrackSubstitute: ({
-            required blocked,
-            required alternative,
-          }) async => null,
         ),
       ),
     );

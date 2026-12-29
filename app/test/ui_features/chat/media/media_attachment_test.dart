@@ -1,0 +1,415 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/gestures.dart';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:material_ui/material_ui.dart';
+
+import 'package:resonchat/domain/messaging/message_preview.dart';
+import 'package:resonchat/domain/messaging/security.dart';
+import 'package:resonchat/domain/messaging/sticker.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
+import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/media/video_cover.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_features/chat/media/media_attachment.dart';
+import 'package:resonchat/ui_features/chat/message/linkified_text.dart';
+import 'package:resonchat/ui_features/chat/message/message_bubble.dart';
+import 'package:resonchat/ui_features/chat/stickers/sticker_message_view.dart';
+
+void main() {
+  test('video inference respects explicit audio and opaque cache names', () {
+    expect(attachmentMimeType('VIDEO/MP4; codecs=avc1', 'file'), 'video/mp4');
+    expect(
+      attachmentMimeType(
+        'application/octet-stream',
+        'movie.mp4',
+        fallback: 'cache',
+      ),
+      'video/mp4',
+    );
+    expect(
+      attachmentMimeType('', '', fallback: '123_movie.webm'),
+      'video/webm',
+    );
+    expect(attachmentMimeType('audio/mp4', 'recording.mp4'), 'audio/mp4');
+  });
+
+  testWidgets('only remote media show a download row with a filename', (
+    tester,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final path = (File('${dir.path}/clip.mp4')..createSync()).path;
+    Widget attachment(String localPath, [String name = 'clip.mp4']) =>
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppThemeTokens.light(),
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: MediaAttachment(
+                autoDownload: false,
+                message: ChatMessage(
+                  id: 'video',
+                  conversationId: 'chat',
+                  body: '',
+                  sender: 'sender',
+                  timestamp: DateTime(2026),
+                  security: const MessageSecurity.plaintext(),
+                  incoming: true,
+                  sendStatus: 3,
+                  mediaName: name,
+                  mediaUrl: 'https://example.org/$name',
+                  localPath: localPath,
+                ),
+              ),
+            ),
+          ),
+        );
+    await tester.pumpWidget(attachment(''));
+    expect(find.byIcon(Icons.videocam_outlined), findsOneWidget);
+    expect(find.byType(MediaPreview), findsNothing);
+    final frame = (await tester.runAsync(createTestImage))!;
+    final cover = VideoCover(path, 'video/mp4');
+    imageCache.putIfAbsent(
+      cover,
+      () => OneFrameImageStreamCompleter(Future.value(ImageInfo(image: frame))),
+    );
+    await tester.pumpWidget(attachment(path));
+    await tester.pumpAndSettle();
+    expect(tester.widget<MediaPreview>(find.byType(MediaPreview)).cover, cover);
+    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+    await tester.pumpWidget(attachment(''));
+    expect(find.byType(MediaPreview), findsNothing);
+    final photo = (File('${dir.path}/photo.jpg')..createSync()).path;
+    await tester.pumpWidget(attachment(photo, 'photo.jpg'));
+    expect(find.byType(MediaPreview), findsOneWidget);
+    expect(find.text('photo.jpg'), findsNothing);
+  });
+
+  for (final outgoing in [false, true]) {
+    testWidgets(
+      'single files and stickers sit flush against the avatar gutter, outgoing=$outgoing',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(outgoing ? 1000 : 320, 700);
+        addTearDown(tester.view.reset);
+        const avatar = ValueKey('avatar');
+        const url = 'https://example.org/file.pdf';
+        Future<void> show({
+          bool sticker = false,
+          String text = url,
+          String link = url,
+          String reply = '',
+        }) async {
+          final message = ChatMessage(
+            id: 'file',
+            conversationId: 'chat',
+            sender: 'sender',
+            body: text,
+            timestamp: DateTime(2026),
+            security: const MessageSecurity.plaintext(),
+            incoming: !outgoing,
+            sendStatus: 3,
+            mediaName: sticker
+                ? const StickerMessageMeta(description: 'Cat').encode()
+                : '',
+            mediaUrl: link,
+          );
+          await tester.pumpWidget(
+            ProviderScope(
+              child: MaterialApp(
+                theme: outgoing
+                    ? AppThemeTokens.dark()
+                    : AppThemeTokens.light(),
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: MediaQuery(
+                  data: MediaQueryData(
+                    size: tester.view.physicalSize,
+                    textScaler: const TextScaler.linear(1.3),
+                    disableAnimations: true,
+                  ),
+                  child: Scaffold(
+                    body: MessageBubble(
+                      message: message,
+                      text: message.body,
+                      time: message.timestamp,
+                      side: outgoing
+                          ? BubbleSide.outgoing
+                          : BubbleSide.incoming,
+                      leadingAvatar: const SizedBox.square(
+                        key: avatar,
+                        dimension: 36,
+                      ),
+                      replyTo: reply,
+                      replyBody: reply,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+
+        for (final sticker in [false, true]) {
+          await show(sticker: sticker);
+          final content = find.byType(
+            sticker ? StickerMessageView : MediaAttachment,
+          );
+          final rect = tester.getRect(content);
+          final photo = tester.getRect(find.byKey(avatar));
+          expect(rect.top, photo.top);
+          expect(
+            outgoing ? photo.left - rect.right : rect.left - photo.right,
+            6,
+          );
+          final paint = find
+              .ancestor(of: content, matching: find.byType(CustomPaint))
+              .first;
+          expect(tester.widget<CustomPaint>(paint).painter, isNull);
+        }
+        await show(text: '$url\nCaption');
+        expect(find.text('Caption', findRichText: true), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.byType(MediaAttachment)).dy,
+          greaterThan(tester.getTopLeft(find.byKey(avatar)).dy),
+        );
+        await show(reply: 'quoted');
+        expect(find.text('quoted', findRichText: true), findsOneWidget);
+        const page = 'https://example.org/news';
+        await show(text: page, link: page);
+        expect(find.byType(MediaAttachment), findsNothing);
+        expect(
+          tester.widget<LinkifiedText>(find.byType(LinkifiedText)).text,
+          page,
+        );
+      },
+    );
+  }
+
+  testWidgets(
+    'video follows the chat pane when resized and hides the filename body',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync();
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = (File('${dir.path}/movie.mp4')..createSync()).path;
+      final frame = (await tester.runAsync(
+        () => createTestImage(width: 900, height: 600),
+      ))!;
+      imageCache.putIfAbsent(
+        VideoCover(path, 'video/mp4'),
+        () =>
+            OneFrameImageStreamCompleter(Future.value(ImageInfo(image: frame))),
+      );
+      final message = ChatMessage(
+        id: 'movie',
+        conversationId: 'room',
+        sender: 'sender',
+        timestamp: DateTime(2026),
+        body: 'movie.mp4',
+        mediaUrl: 'https://example.org/movie.mp4?token=private',
+        localPath: path,
+        mediaMime: 'video/mp4',
+        security: const MessageSecurity.plaintext(),
+        incoming: true,
+        sendStatus: 3,
+      );
+      Future<Size> resize(double width) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: AppThemeTokens.light(),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                body: SizedBox(
+                  width: width,
+                  child: MessageBubble(
+                    message: message,
+                    time: message.timestamp,
+                    text: message.body,
+                    side: BubbleSide.incoming,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('movie.mp4', findRichText: true), findsNothing);
+        expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        return tester.getSize(find.byType(RawImage));
+      }
+
+      final narrow = await resize(320);
+      final wide = await resize(750);
+      expect(narrow.width, closeTo(320 - 16, .01));
+      expect(narrow.width, lessThan(wide.width));
+      expect(wide.width, lessThanOrEqualTo(400));
+      expect(wide.aspectRatio, closeTo(1.5, .01));
+      expect(narrow.aspectRatio, closeTo(1.5, .01));
+    },
+  );
+
+  for (final video in [false, true]) {
+    testWidgets(
+      'portrait preview fits its bubble and hover preserves layout, video=$video',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(video ? 1200 : 360, 700);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final cover = MemoryImage(Uint8List(1));
+        final frame = (await tester.runAsync(
+          () => createTestImage(width: 450, height: 900),
+        ))!;
+        imageCache.putIfAbsent(
+          cover,
+          () => OneFrameImageStreamCompleter(
+            Future.value(ImageInfo(image: frame)),
+          ),
+        );
+        var taps = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: video ? AppThemeTokens.dark() : AppThemeTokens.light(),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Center(
+                child: IntrinsicWidth(
+                  child: MediaPreview(
+                    video: video,
+                    cover: cover,
+                    name: 'portrait',
+                    heroTag: video ? null : 'photo',
+                    onOpen: () => taps++,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final preview = find.byType(MediaPreview);
+        final before = tester.getRect(preview);
+        expect(before.height, lessThanOrEqualTo(392.01));
+        expect(before.width / before.height, closeTo(.5, .01));
+        expect(find.text('portrait'), findsNothing);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer();
+        addTearDown(mouse.removePointer);
+        await mouse.moveTo(before.center);
+        await tester.pumpAndSettle();
+        expect(taps, 0);
+        final label = find.text('portrait');
+        expect(label, findsOneWidget);
+        final hint = TooltipTheme.of(tester.element(label));
+        expect(tester.widget<Text>(label).style!.color, hint.textStyle!.color);
+        final strip = find
+            .ancestor(of: label, matching: find.byType(ColoredBox))
+            .first;
+        expect(
+          tester.widget<ColoredBox>(strip).color,
+          (hint.decoration! as BoxDecoration).color,
+        );
+        expect(tester.getRect(strip).bottomLeft, before.bottomLeft);
+        expect(tester.getRect(strip).bottomRight, before.bottomRight);
+        expect(tester.getRect(preview), before);
+        expect(
+          tester.getBottomLeft(find.text('portrait')).dy,
+          lessThanOrEqualTo(before.bottom),
+        );
+        await tester.tapAt(tester.getCenter(find.text('portrait')));
+        expect(taps, 1);
+        await mouse.moveTo(Offset.zero);
+        await tester.pumpAndSettle();
+        expect(find.text('portrait'), findsNothing);
+        expect(tester.getRect(preview), before);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final available in [true, false]) {
+    testWidgets(
+      'video opens externally from cover or fallback, frame=$available',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(available ? 320 : 1200, 700);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        var opened = 0;
+        final cover = MemoryImage(
+          available
+              ? img.encodeJpg(img.Image(width: 64, height: 36))
+              : Uint8List(0),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: available ? AppThemeTokens.light() : AppThemeTokens.dark(),
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Center(
+                child: MediaPreview(
+                  video: true,
+                  cover: cover,
+                  name: 'clip.mp4',
+                  onOpen: () => opened++,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.runAsync(
+          () => precacheImage(
+            cover,
+            tester.element(find.byType(MediaPreview)),
+            onError: (_, _) {},
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byType(RawImage),
+          available ? findsOneWidget : findsNothing,
+        );
+        expect(find.text('clip.mp4'), findsNothing);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer();
+        addTearDown(mouse.removePointer);
+        await mouse.moveTo(tester.getCenter(find.byType(MediaPreview)));
+        await tester.pumpAndSettle();
+        expect(find.text('clip.mp4'), findsOneWidget);
+        expect(opened, 0);
+        await tester.tapAt(
+          tester.getCenter(find.byIcon(Icons.play_arrow_rounded)),
+        );
+        expect(opened, 1);
+        await tester.tapAt(tester.getCenter(find.text('clip.mp4')));
+        expect(opened, 2);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+}

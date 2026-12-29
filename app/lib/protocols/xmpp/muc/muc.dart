@@ -27,6 +27,10 @@ import 'package:moxxmpp/moxxmpp.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 
+/// Storage and in-flight lookups share the lowercased bare room address.
+String roomCacheKey(String roomJid) =>
+    JID.fromString(roomJid).toBare().toString().toLowerCase();
+
 /// A MUC service that did not answer a join at all.
 ///
 /// Not one of moxxmpp's error types, on purpose: "the service did not reply" and
@@ -603,7 +607,7 @@ class GroupChat {
 TrackResolution resolveRoomTrack({
   required Set<int> occupantOmemoDevices,
   required bool devicesReadable,
-  Track requested = Track.standard,
+  Track requested = Track.omemo,
 }) {
   if (requested == Track.none) {
     return const TrackResolution(track: Track.none, blocked: null);
@@ -620,14 +624,14 @@ TrackResolution resolveRoomTrack({
       blocked: TrackBlocked.unreachableDevices,
     );
   }
-  if (requested == Track.pq) {
+  if (requested == Track.pqOmemo) {
     // Device snapshot alone cannot prove members are PQ-capable; the send
     // path loads each member's bundles (group still requires every member
     // device — stricter than 1:1's "one peer device" rule). Treat as
     // sendable here so the UI can offer the track; send may still refuse.
-    return const TrackResolution(track: Track.pq, blocked: null);
+    return const TrackResolution(track: Track.pqOmemo, blocked: null);
   }
-  return const TrackResolution(track: Track.standard, blocked: null);
+  return const TrackResolution(track: Track.omemo, blocked: null);
 }
 
 /// Roster change worth showing in the room's member list.

@@ -17,16 +17,16 @@ bool peertransCryptoAllowsMerge({
   final parent = EncModeToken.parse(parentEncMode ?? EncModeToken.none.wire);
   final parentTrack = parent.track;
 
-  // A-track (legacy OMEMO) parents: never merge.
-  if (parentTrack == Track.standard) return false;
+  // OMEMO parents: never merge.
+  if (parentTrack == Track.omemo) return false;
 
   final child = peertransTrack ?? Track.none;
 
   if (parentTrack == Track.none) {
     return child == Track.none;
   }
-  if (parentTrack == Track.pq) {
-    return child == Track.pq;
+  if (parentTrack == Track.pqOmemo) {
+    return child == Track.pqOmemo;
   }
   return false;
 }

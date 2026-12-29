@@ -147,7 +147,7 @@ void main() {
       expect(
         peertransCryptoAllowsMerge(
           parentEncMode: EncModeToken.none.wire,
-          peertransTrack: Track.pq,
+          peertransTrack: Track.pqOmemo,
         ),
         isFalse,
       );
@@ -158,22 +158,22 @@ void main() {
       () {
         expect(
           peertransCryptoAllowsMerge(
-            parentEncMode: EncModeToken.pq.wire,
-            peertransTrack: Track.pq,
+            parentEncMode: EncModeToken.pqOmemo.wire,
+            peertransTrack: Track.pqOmemo,
           ),
           isTrue,
         );
         expect(
           peertransCryptoAllowsMerge(
-            parentEncMode: EncModeToken.standard.wire,
+            parentEncMode: EncModeToken.omemo.wire,
             peertransTrack: Track.none,
           ),
           isFalse,
         );
         expect(
           peertransCryptoAllowsMerge(
-            parentEncMode: EncModeToken.standard.wire,
-            peertransTrack: Track.pq,
+            parentEncMode: EncModeToken.omemo.wire,
+            peertransTrack: Track.pqOmemo,
           ),
           isFalse,
         );

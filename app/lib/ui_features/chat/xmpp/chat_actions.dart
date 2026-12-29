@@ -8,30 +8,27 @@
 
 import 'dart:async';
 
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
-import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/chat/forwarding.dart';
 import 'package:resonchat/protocols/xmpp/chat/threads.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
-import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_advice.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
+import 'package:resonchat/protocols/xmpp/muc/occupant_nick.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/protocols/xmpp/rooms.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
-import 'package:resonchat/ui_features/chat/chat_nicks.dart';
 import 'package:resonchat/ui_features/chat/chat_ui_state.dart';
 import 'package:resonchat/ui_features/chat/xmpp/room_presentation.dart';
 
@@ -167,9 +164,37 @@ class XmppChatActions {
   StreamSubscription<({String nick, bool encryptable})>? _accessSub;
   StreamSubscription<TrackAdvice>? _adviceSub;
 
+  StreamSubscription<JID>? _keyChanges;
+  Timer? _warmTimer;
+  Set<String> _owners = {};
+
+  void _warmKeys() {
+    _warmTimer?.cancel();
+    _warmTimer = Timer(const Duration(milliseconds: 200), () async {
+      if (_disposed || state.isGroup && !state.mucEncryptable) return;
+      try {
+        final track = await ref.read(chatTrackProvider(chatKey).future);
+        if (_disposed || track == Track.none) return;
+        final group = state.isGroup;
+        final members = await _xmpp.prepareEncryptedSend(
+          peerJid,
+          track,
+          group: group,
+          warmOnly: true,
+        );
+        if (!_disposed) _owners = {...?members, ?_xmpp.myJid};
+      } catch (_) {
+        // Offline or still joining. The send itself retries and reports errors.
+      }
+    });
+  }
+
   void bind() {
     final peer = peerJid;
 
+    _keyChanges = _xmpp.capabilityChanges.listen((jid) {
+      if (_owners.contains(jid.toBare().toString())) _warmKeys();
+    });
     _failureSub = session.deliveryFailures.listen((f) {
       if (!_disposed && f.from.toBare().toString() == peer) {
         _failureCtl.add(f.reason);
@@ -181,6 +206,8 @@ class XmppChatActions {
 
   void dispose() {
     _disposed = true;
+    _warmTimer?.cancel();
+    _keyChanges?.cancel();
     _failureSub?.cancel();
     _adviceSub?.cancel();
     _roomSub?.cancel();
@@ -197,15 +224,21 @@ class XmppChatActions {
       if (_disposed) return;
       row = await session.db.getChat(peerJid);
     }
-    if (_disposed || row == null || !row.isGroup) return;
-    _roomSub = _xmpp.roomOccupants(peerJid).listen((chat) {
+    if (_disposed || row == null) return;
+    if (!row.isGroup) {
+      _warmKeys();
+      return;
+    }
+    _roomSub = _xmpp.membership.occupants(peerJid).listen((chat) {
       if (_disposed || chat == null || state.mucNick.isEmpty) return;
+      _warmKeys();
       state = state.copyWith(room: XmppRoomPresentation(chatKey, chat));
       unawaited(refreshCanModerate());
     });
     _accessSub = _db.watchRoomAccess(peerJid).listen((access) {
       if (_disposed) return;
       final (:nick, :encryptable) = access;
+      if (encryptable && nick.isNotEmpty) _warmKeys();
       final opening = !state.isGroup;
       if (!opening) {
         ref.invalidate(chatProvider(chatKey));
@@ -218,7 +251,7 @@ class XmppChatActions {
       }
       final local = nick.isEmpty
           ? null
-          : _xmpp.localRoomChat(peerJid, nick: nick);
+          : _xmpp.membership.localChat(peerJid, nick: nick);
       state = state.copyWith(
         isGroup: true,
         mucNick: nick,
@@ -252,7 +285,7 @@ class XmppChatActions {
   Future<void> refreshCanModerate() async {
     if (!state.isGroup) return;
     final jid = peerJid;
-    final can = await _xmpp.canModerate(jid);
+    final can = await _xmpp.membership.canModerate(jid);
     if (_disposed || can == state.canModerate) return;
     state = state.copyWith(canModerate: can);
   }
@@ -341,6 +374,7 @@ class XmppChatActions {
   /// Multi-select resend: new messages on the destination track (not XEP-0297).
   Future<ChatForwardResult> forwardToChat({
     required List<String> items,
+    required ChatTrackConfirm confirm,
     required String targetKey,
   }) async {
     final dest = resolveChatKey(targetKey);
@@ -365,25 +399,10 @@ class XmppChatActions {
           ForwardItem(body: text, chatJid: peerJid, preformatted: true),
       ],
       track: track,
+      review: confirm.reviewTrust,
       messageType: messageType,
     );
-    if (outcome.ok) {
-      final now = DateTime.now();
-      for (var i = 0; i < outcome.stanzaId.length; i++) {
-        await dest.session.messages.insertMessage(
-          MessagesCompanion(
-            chatJid: Value(destPeer),
-            sender: const Value('me'),
-            stanzaId: Value(outcome.stanzaId[i]),
-            body: Value(outcome.wireBodies[i]),
-            timestamp: Value(now.add(Duration(milliseconds: i))),
-            encMode: Value(EncModeToken.forOutgoing(track).wire),
-            incoming: const Value(false),
-            sendStatus: const Value(MessageSendStatus.send),
-          ),
-        );
-      }
-    }
+    await dest.session.messages.storeForwards(destPeer, outcome.sent);
     return ChatForwardResult(destPeer: destPeer, outcome: outcome);
   }
 
@@ -415,29 +434,7 @@ class XmppChatActions {
       messageType: messageType,
       outerBody: outerBody,
     );
-    if (outcome.ok) {
-      final now = DateTime.now();
-      for (var i = 0; i < outcome.stanzaId.length; i++) {
-        final persisted = outcome.persisted[i];
-        await dest.session.messages.insertMessage(
-          MessagesCompanion(
-            chatJid: Value(destPeer),
-            sender: const Value('me'),
-            stanzaId: Value(outcome.stanzaId[i]),
-            body: Value(persisted.outerBody),
-            forwardFromJid: Value(persisted.forwardFromJid),
-            forwardAuthor: Value(persisted.forwardAuthor),
-            forwardBody: Value(persisted.forwardBody),
-            forwardOriginId: Value(persisted.forwardOriginId),
-            forwardStamp: Value(persisted.forwardStamp),
-            timestamp: Value(now.add(Duration(milliseconds: i))),
-            encMode: Value(EncModeToken.forOutgoing(Track.none).wire),
-            incoming: const Value(false),
-            sendStatus: const Value(MessageSendStatus.send),
-          ),
-        );
-      }
-    }
+    await dest.session.messages.storeForwards(destPeer, outcome.sent);
     return ChatForwardResult(destPeer: destPeer, outcome: outcome);
   }
 }

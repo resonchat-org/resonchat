@@ -11,19 +11,19 @@ import 'package:resonchat/ui_features/security/xmpp/track_presentation.dart';
 void main() {
   group('labels', () {
     test('each track has a distinct two-letter code', () {
-      expect(Track.pq.label, 'PQ');
-      expect(Track.standard.label, 'OM');
+      expect(Track.pqOmemo.label, 'PQ');
+      expect(Track.omemo.label, 'OM');
       expect(Track.none.label, 'NO');
       expect(
-        {Track.pq.label, Track.standard.label, Track.none.label}.length,
+        {Track.pqOmemo.label, Track.omemo.label, Track.none.label}.length,
         3,
       );
     });
 
     test('each track has its own icon', () {
-      expect(Track.pq.icon, isNot(Track.standard.icon));
-      expect(Track.pq.icon, isNot(Track.none.icon));
-      expect(Track.standard.icon, isNot(Track.none.icon));
+      expect(Track.pqOmemo.icon, isNot(Track.omemo.icon));
+      expect(Track.pqOmemo.icon, isNot(Track.none.icon));
+      expect(Track.omemo.icon, isNot(Track.none.icon));
     });
 
     test('each track explains itself without jargon alone', () {
@@ -31,8 +31,8 @@ void main() {
       for (final track in Track.values) {
         expect(track.localizedDescription(l10n), isNotEmpty);
       }
-      expect(Track.pq.localizedDescription(l10n), contains('monocles'));
-      expect(Track.standard.localizedDescription(l10n), contains('OMEMO'));
+      expect(Track.pqOmemo.localizedDescription(l10n), contains('monocles'));
+      expect(Track.omemo.localizedDescription(l10n), contains('OMEMO'));
     });
   });
 }

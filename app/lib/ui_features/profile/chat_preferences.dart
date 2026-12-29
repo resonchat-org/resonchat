@@ -9,7 +9,7 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
-import 'package:resonchat/ui_features/chat/appearance.dart';
+import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
 
 /// How [chatKey] looks: wallpaper, bubble shape, accent.
 final chatAppearanceProvider = FutureProvider.autoDispose

@@ -17,21 +17,21 @@ extension TrackBlockedMessage on TrackBlocked {
   String localizedTitle(AppLocalizations l10n) => switch (this) {
     TrackBlocked.unknownPeers => l10n.trackBlockedUnknownPeersTitle,
     TrackBlocked.unreachableDevices => l10n.trackBlockedUnreachableTitle,
-    TrackBlocked.standardUnavailable => l10n.trackBlockedStandardTitle,
-    TrackBlocked.pqUnavailable => l10n.trackBlockedPqTitle,
+    TrackBlocked.omemoUnavailable => l10n.trackBlockedStandardTitle,
+    TrackBlocked.pqOmemoUnavailable => l10n.trackBlockedPqTitle,
   };
 
   String localizedConsequence(AppLocalizations l10n) => switch (this) {
     TrackBlocked.unknownPeers => l10n.trackBlockedUnknownPeersConsequence,
     TrackBlocked.unreachableDevices => l10n.trackBlockedUnreachableConsequence,
-    TrackBlocked.standardUnavailable => l10n.trackBlockedStandardConsequence,
-    TrackBlocked.pqUnavailable => l10n.trackBlockedPqConsequence,
+    TrackBlocked.omemoUnavailable => l10n.trackBlockedStandardConsequence,
+    TrackBlocked.pqOmemoUnavailable => l10n.trackBlockedPqConsequence,
   };
 
   String localizedOutcome(AppLocalizations l10n) => switch (this) {
     TrackBlocked.unknownPeers => l10n.trackBlockedUnknownPeersOutcome,
     TrackBlocked.unreachableDevices => l10n.trackBlockedUnreachableOutcome,
-    TrackBlocked.standardUnavailable => l10n.trackBlockedStandardOutcome,
-    TrackBlocked.pqUnavailable => l10n.trackBlockedPqOutcome,
+    TrackBlocked.omemoUnavailable => l10n.trackBlockedStandardOutcome,
+    TrackBlocked.pqOmemoUnavailable => l10n.trackBlockedPqOutcome,
   };
 }

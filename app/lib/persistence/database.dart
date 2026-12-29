@@ -558,7 +558,7 @@ class OmemoIdentities extends Table {
   /// PEP device id last associated with this fingerprint.
   IntColumn get deviceId => integer()();
 
-  /// True for the PQ OMEMO2 stack; false for legacy A-track.
+  /// True for the PQ OMEMO2 stack; false for legacy OMEMO.
   BoolColumn get omemo2 => boolean()();
 
   /// Gajim trust wire: `untrusted` / `undecided` / `blind` / `verified`
@@ -1469,14 +1469,14 @@ class AppDatabase extends _$AppDatabase {
     )..where((r) => r.roomJid.equals(roomJid))).go();
   }
 
-  /// Classic OMEMO (A-track) device ids this installation has published.
+  /// Classic OMEMO device ids this installation has published.
   Future<Set<int>> publishedOmemoDeviceIds() =>
       _publishedDeviceIds('omemo_published_ids');
 
   Future<void> savePublishedOmemoDeviceIds(Set<int> ids) =>
       setMetaValue('omemo_published_ids', ids.join(','));
 
-  /// OMEMO2 / PQ (B-track) device ids this installation has published.
+  /// OMEMO2 / PQ device ids this installation has published.
   Future<Set<int>> publishedPqDeviceIds() =>
       _publishedDeviceIds('omemo2_published_ids');
 
@@ -2755,22 +2755,6 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> setOwnPresenceShowWire(String show) =>
       setMetaValue('pref_presence_show', show);
-
-  /// Newest message timestamp across all chats.
-  ///
-  /// Conversations `getLastMessageReceived` — used as the MAM catch-up
-  /// `start` when no archive id cursor is stored yet.
-  Future<DateTime?> latestMessageTimestamp() async {
-    final row =
-        await (select(messages)
-              ..orderBy([
-                (m) => OrderingTerm.desc(m.timestamp),
-                (m) => OrderingTerm.desc(m.id),
-              ])
-              ..limit(1))
-            .getSingleOrNull();
-    return row?.timestamp;
-  }
 
   Stream<MessagePreview?> watchLastMessage(String chatJid) {
     final query = select(messages)

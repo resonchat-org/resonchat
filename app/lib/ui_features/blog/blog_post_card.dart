@@ -25,7 +25,7 @@ import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/blog/blog_composer_page.dart';
 import 'package:resonchat/ui_features/blog/blog_media.dart';
-import 'package:resonchat/ui_features/chat/linkified_text.dart';
+import 'package:resonchat/ui_features/chat/message/linkified_text.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/expressive.dart';
 

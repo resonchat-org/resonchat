@@ -11,7 +11,7 @@ enum EncMode {
   none,
 
   /// Standard OMEMO interop track (Conversations / legacy).
-  standardOmemo,
+  omemo,
 
   /// monocles PQ-OMEMO2 track.
   pqOmemo,
@@ -21,12 +21,12 @@ enum EncMode {
 ///
 /// - `allDevices`: every recipient device id, **including our own other
 ///   devices** (Carbons fan-out).
-/// - `pqCapable`: devices with a retrievable B-track bundle.
+/// - `pqCapable`: devices with a retrievable PQ OMEMO bundle.
 /// - `omemoCapable`: devices supporting standard OMEMO.
 ///
 /// A device counts as reachable when it is on *either* track. Auto mode
-/// still prefers B only when every device is PQ-capable (including our
-/// own), otherwise A so mixed chats stay readable. A device on neither
+/// still prefers PQ OMEMO only when every device is PQ-capable (including our
+/// own), otherwise OMEMO so mixed chats stay readable. A device on neither
 /// track yields [EncMode.none].
 EncMode decideEncMode({
   required Set<int> allDevices,
@@ -36,7 +36,7 @@ EncMode decideEncMode({
   if (allDevices.isEmpty) return EncMode.none;
 
   // Invariant 1: unreachable by both tracks blocks sending.
-  // PQ-only devices (no usable classic bundle) are still reachable on B.
+  // PQ-only devices (no usable classic bundle) are still reachable via PQ OMEMO.
   if (!allDevices.every(
     (d) => omemoCapable.contains(d) || pqCapable.contains(d),
   )) {
@@ -44,5 +44,5 @@ EncMode decideEncMode({
   }
 
   if (allDevices.every(pqCapable.contains)) return EncMode.pqOmemo;
-  return EncMode.standardOmemo;
+  return EncMode.omemo;
 }

@@ -12,9 +12,19 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 
+enum DialogCellDensity {
+  chat(AppDimens.chatsRowHeight, 6),
+  contact(60, 6),
+  shortcut(56, 4);
+
+  const DialogCellDensity(this.height, this.padding);
+  final double height, padding;
+}
+
 class DialogCell extends StatefulWidget {
   const DialogCell({
     super.key,
+    this.density = DialogCellDensity.chat,
     required this.leading,
     required this.title,
     this.titleWeight = FontWeight.w500,
@@ -30,6 +40,7 @@ class DialogCell extends StatefulWidget {
     this.roundedSelection = false,
   });
 
+  final DialogCellDensity density;
   final Widget leading;
   final String title;
   final FontWeight titleWeight;
@@ -75,10 +86,13 @@ class _DialogCellState extends State<DialogCell> {
       duration: motionDuration(context, kMotionFast),
       curve: kMotionFastCurve,
       constraints: BoxConstraints(
-        minHeight: AppDimens.twoLineHeight(context, AppDimens.chatsRowHeight),
+        minHeight: AppDimens.twoLineHeight(context, widget.density.height),
       ),
       color: widget.roundedSelection ? Colors.transparent : background,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      padding: EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: widget.density.padding,
+      ),
       child: Row(
         children: [
           RepaintBoundary(child: widget.leading),

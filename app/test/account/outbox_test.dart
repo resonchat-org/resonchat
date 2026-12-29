@@ -105,7 +105,7 @@ void main() {
         ..outboxReady = true;
       box = Outbox(session, db, now: () => now);
       addTearDown(() => box.close());
-      await db.setTrackOverride(id, Track.standard);
+      await db.setTrackOverride(id, Track.omemo);
     });
 
     test('targeted reconnect sends only the selected anonymous room and rechecks room changes', () async {
@@ -162,7 +162,7 @@ void main() {
           await box.onMessage(conversationId: id, eventId: '1', body: 'hello');
         }
         await box.drain();
-        expect(session.sent, [('away', 'id1', Track.standard)]);
+        expect(session.sent, [('away', 'id1', Track.omemo)]);
       },
     );
 
@@ -193,7 +193,7 @@ void main() {
           ScheduleRepeat.once,
           ScheduleRepeat.daily,
         ]);
-        expect(session.sent, [('daily', 'id3', Track.standard)]);
+        expect(session.sent, [('daily', 'id3', Track.omemo)]);
         await box.schedule.refresh();
         expect(await box.schedule.confirm(rows[1]), isTrue);
         expect(await box.schedule.confirm(rows[1]), isFalse);
@@ -201,7 +201,7 @@ void main() {
         final next = (await box.schedule.watch().first).single;
         expect(next.id, rows.last.id);
         expect(next.at, DateTime(2026, 3, 8, 9));
-        expect(session.sent.last, ('daily', 'id2', Track.standard));
+        expect(session.sent.last, ('daily', 'id2', Track.omemo));
         expect(session.sent, hasLength(2));
       },
     );
@@ -360,7 +360,7 @@ void main() {
       now = due;
       await box.schedule.watch().firstWhere((messages) => messages.isEmpty);
       await box.schedule.refresh();
-      expect(session.sent, [('on time', 'id1', Track.standard)]);
+      expect(session.sent, [('on time', 'id1', Track.omemo)]);
     });
 
     test(
@@ -372,7 +372,7 @@ void main() {
         expect(await box.schedule.watch().first, isEmpty);
         await db.acknowledgePlaintext(id);
         expect(await box.scheduleText(id, 'plaintext', due, l), isTrue);
-        await db.setTrackOverride(id, Track.pq);
+        await db.setTrackOverride(id, Track.pqOmemo);
         now = due;
         await box.schedule.refresh();
         final task = (await box.schedule.watch().first).single;
@@ -411,7 +411,7 @@ void main() {
           ]),
           [true, false],
         );
-        expect(session.sent, [('late', 'id1', Track.standard)]);
+        expect(session.sent, [('late', 'id1', Track.omemo)]);
         expect(await box.schedule.watch().first, isEmpty);
       },
     );
@@ -464,7 +464,7 @@ void main() {
         await box.enqueue(id, 'regular', l);
         session.status = ConnectionStatus.connected;
         await box.drain();
-        expect(session.sent, [('regular', 'id3', Track.standard)]);
+        expect(session.sent, [('regular', 'id3', Track.omemo)]);
         expect((await box.schedule.watch().first).single.text, 'new');
         await db.clearOutbox(id);
         await box.schedule.refresh();
@@ -495,12 +495,12 @@ void main() {
     final broken = Outbox.key('aaa');
     await db.setMetaValue(broken, '[{}]');
     final l = lookupAppLocalizations(const Locale('en'));
-    await db.setTrackOverride(id, Track.standard);
+    await db.setTrackOverride(id, Track.omemo);
     await outbox.enqueue(id, 'ok', l);
     session.status = ConnectionStatus.connected;
     session.outboxReady = true;
     await outbox.drain();
-    expect(session.sent, [('ok', 'id1', Track.standard)]);
+    expect(session.sent, [('ok', 'id1', Track.omemo)]);
     expect(await db.metaValue(broken), '[{}]');
     outbox.close();
   });
@@ -534,7 +534,7 @@ void main() {
         final session = _Session();
         final outbox = Outbox(session, db);
         addTearDown(outbox.close);
-        await db.setTrackOverride(id, Track.standard);
+        await db.setTrackOverride(id, Track.omemo);
         await outbox.enqueue(
           id,
           'pending',
@@ -551,7 +551,7 @@ void main() {
         session.outboxReady = true;
         outbox.update();
         await outbox.drain();
-        expect(session.sent, [('pending', 'id1', Track.standard)]);
+        expect(session.sent, [('pending', 'id1', Track.omemo)]);
       },
     );
   }
@@ -564,9 +564,9 @@ void main() {
       addTearDown(outbox.close);
       final l = lookupAppLocalizations(const Locale('en'));
       for (final (text, track) in [
-        ('first', Track.standard),
+        ('first', Track.omemo),
         ('second', Track.none),
-        ('third', Track.pq),
+        ('third', Track.pqOmemo),
       ]) {
         await db.setTrackOverride(id, track);
         await outbox.enqueue(id, text, l);
@@ -574,13 +574,13 @@ void main() {
       session.status = ConnectionStatus.connected;
       session.outboxReady = true;
       await outbox.drain();
-      expect(session.sent, [('first', 'id1', Track.standard)]);
+      expect(session.sent, [('first', 'id1', Track.omemo)]);
       await db.acknowledgePlaintext(id);
       await Future.wait([outbox.drain(), outbox.drain()]);
       expect(session.sent, [
-        ('first', 'id1', Track.standard),
+        ('first', 'id1', Track.omemo),
         ('second', 'id2', Track.none),
-        ('third', 'id3', Track.pq),
+        ('third', 'id3', Track.pqOmemo),
       ]);
     },
   );

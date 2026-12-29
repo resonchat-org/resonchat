@@ -6,7 +6,6 @@
 
 import 'dart:async';
 
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import 'package:cross_file/cross_file.dart';
@@ -24,7 +23,6 @@ import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/sticker_pack.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
-import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/persistence/media_store.dart';
@@ -32,7 +30,8 @@ import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/platform/shared_files.dart';
 import 'package:resonchat/platform/voice_recorder.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
-import 'package:resonchat/state/conversation.dart';
+import 'package:resonchat/protocols/xmpp/muc/occupant_nick.dart';
+import 'package:resonchat/state/chat_selection.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
 import 'package:resonchat/translate/translatable_text.dart';
@@ -43,58 +42,51 @@ import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/external_input.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
-import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
-import 'package:resonchat/ui_core/windows/context_menu.dart';
-import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
-import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
-import 'package:resonchat/ui_features/calls/call_button.dart';
-import 'package:resonchat/ui_features/chat/appearance.dart';
-import 'package:resonchat/ui_features/chat/attachment_preview.dart';
-import 'package:resonchat/ui_features/chat/chat_composer.dart';
-import 'package:resonchat/ui_features/chat/chat_input_bar.dart';
-import 'package:resonchat/ui_features/chat/chat_message_list.dart';
-import 'package:resonchat/ui_features/chat/chat_nicks.dart';
+import 'package:resonchat/ui_features/chat/actions/forward_target_sheet.dart';
+import 'package:resonchat/ui_features/chat/actions/message_actions.dart';
+import 'package:resonchat/ui_features/chat/actions/message_selection.dart';
+import 'package:resonchat/ui_features/chat/actions/pinned_sheet.dart';
+import 'package:resonchat/ui_features/chat/actions/tracking_dialog.dart';
+import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
+import 'package:resonchat/ui_features/chat/appearance/chat_wallpaper.dart';
 import 'package:resonchat/ui_features/chat/chat_preferences.dart';
-import 'package:resonchat/ui_features/chat/chat_scroll.dart';
-import 'package:resonchat/ui_features/chat/chat_status_banner.dart';
-import 'package:resonchat/ui_features/chat/chat_topic_banner.dart';
 import 'package:resonchat/ui_features/chat/chat_ui_state.dart';
 import 'package:resonchat/ui_features/chat/chat_viewmodel.dart';
-import 'package:resonchat/ui_features/chat/chat_wallpaper.dart';
-import 'package:resonchat/ui_features/chat/conference_mention.dart';
+import 'package:resonchat/ui_features/chat/composer/chat_composer.dart';
+import 'package:resonchat/ui_features/chat/composer/chat_composer_panel.dart';
+import 'package:resonchat/ui_features/chat/composer/chat_input_bar.dart';
+import 'package:resonchat/ui_features/chat/composer/chat_nicks.dart';
+import 'package:resonchat/ui_features/chat/composer/conference_mention.dart';
 import 'package:resonchat/ui_features/chat/conversation_profile.dart';
-import 'package:resonchat/ui_features/chat/desktop_chat.dart';
-import 'package:resonchat/ui_features/chat/forward_target_sheet.dart';
-import 'package:resonchat/ui_features/chat/glass_panel.dart';
+import 'package:resonchat/ui_features/chat/emoji/reaction_recents.dart';
+import 'package:resonchat/ui_features/chat/layout/chat_banners.dart';
+import 'package:resonchat/ui_features/chat/layout/chat_header.dart';
+import 'package:resonchat/ui_features/chat/layout/chat_topic_banner.dart';
+import 'package:resonchat/ui_features/chat/layout/desktop_chat.dart';
+import 'package:resonchat/ui_features/chat/layout/mobile_chat_layout.dart';
+import 'package:resonchat/ui_features/chat/location/location_input_dialog.dart';
 import 'package:resonchat/ui_features/chat/matrix/event_context.dart';
 import 'package:resonchat/ui_features/chat/matrix/message_actions.dart';
-import 'package:resonchat/ui_features/chat/matrix/polls_page.dart';
-import 'package:resonchat/ui_features/chat/media_viewer_page.dart';
-import 'package:resonchat/ui_features/chat/message_actions.dart';
-import 'package:resonchat/ui_features/chat/message_details.dart';
-import 'package:resonchat/ui_features/chat/message_selection.dart';
-import 'package:resonchat/ui_features/chat/message_sticker_actions.dart';
-import 'package:resonchat/ui_features/chat/photo_editor.dart';
-import 'package:resonchat/ui_features/chat/pinned_sheet.dart';
-import 'package:resonchat/ui_features/chat/quoted_transcript.dart';
-import 'package:resonchat/ui_features/chat/reaction_recents.dart';
-import 'package:resonchat/ui_features/chat/sticker_album_dialogs.dart';
-import 'package:resonchat/ui_features/chat/sticker_panel.dart';
-import 'package:resonchat/ui_features/chat/thread_identicon.dart';
-import 'package:resonchat/ui_features/chat/tracking_dialog.dart';
-import 'package:resonchat/ui_features/chat/transcript_rows.dart';
-import 'package:resonchat/ui_features/chat/voice_message.dart';
-import 'package:resonchat/ui_features/chat/voice_playback.dart';
-import 'package:resonchat/ui_features/chat/voice_preview.dart';
-import 'package:resonchat/ui_features/chat/xmpp/chat_subscription_banner.dart';
+import 'package:resonchat/ui_features/chat/media/attachment_preview.dart';
+import 'package:resonchat/ui_features/chat/media/media_viewer_page.dart';
+import 'package:resonchat/ui_features/chat/media/photo_editor.dart';
+import 'package:resonchat/ui_features/chat/media/voice_playback.dart';
+import 'package:resonchat/ui_features/chat/media/voice_preview.dart';
+import 'package:resonchat/ui_features/chat/message/message_details.dart';
+import 'package:resonchat/ui_features/chat/message/quoted_transcript.dart';
+import 'package:resonchat/ui_features/chat/stickers/message_sticker_actions.dart';
+import 'package:resonchat/ui_features/chat/stickers/sticker_album_dialogs.dart';
+import 'package:resonchat/ui_features/chat/stickers/sticker_panel.dart';
+import 'package:resonchat/ui_features/chat/timeline/chat_message_list.dart';
+import 'package:resonchat/ui_features/chat/timeline/chat_scroll.dart';
+import 'package:resonchat/ui_features/chat/timeline/chat_transcript.dart';
+import 'package:resonchat/ui_features/chat/timeline/transcript_rows.dart';
 import 'package:resonchat/ui_features/chats/chats_viewmodel.dart';
 import 'package:resonchat/ui_features/chats/search.dart';
 import 'package:resonchat/ui_features/chats/unread.dart';
-import 'package:resonchat/ui_features/contacts/last_seen.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/profile/chat_preferences.dart';
 import 'package:resonchat/ui_features/room/join_room_sheet.dart';
 import 'package:resonchat/ui_features/security/xmpp/track_dialogs.dart';
@@ -310,9 +302,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
     });
   }
 
-  Future<void> _openInChatSearch({bool calendar = false}) async {
+  Future<void> _openInChatSearch() async {
     final hit = await AppNavigator.of(context)
-        .openSearch(chatJid: widget.chatJid, calendar: calendar);
+        .openSearch(chatJid: widget.chatJid);
     if (!mounted || hit == null) return;
     if (hit.chatKey != widget.chatJid) {
       openChat(context, hit.chatKey, focusMessageAnchor: hit.messageAnchor);
@@ -360,53 +352,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
   /// In-memory translations for the open chat, keyed by stanza id.
   final Map<String, BubbleTranslation> _translations = {};
 
-  /// Translations already on the stanza whose language matches the UI.
-  ///
-  /// Shown in the same place as a long-press translation, without asking the
-  /// user to translate again. A long-press result in [_translations] wins.
-  Map<String, BubbleTranslation> _stanzaTranslations(BuildContext context) {
-    final rows =
-        ref.watch(messageTranslationsProvider(widget.chatJid)).value ??
-        const [];
-    final uiLang = Localizations.localeOf(context).languageCode;
-    final byId = <String, List<TranslationDisplayRow>>{};
-    for (final row in rows) {
-      if (row.lang == kLocalOriginalLang) continue;
-      byId.putIfAbsent(row.stanzaId, () => []).add((
-        lang: row.lang,
-        text: row.body,
-        engine: row.engine,
-        by: row.by,
-      ));
-    }
-    final shown = <String, BubbleTranslation>{};
-    for (final entry in byId.entries) {
-      final match = translationMatchingUi(entry.value, uiLang);
-      if (match == null) continue;
-      // Direct (by empty): engine only. Peertrans: engine(nick).
-      shown[entry.key] = BubbleTranslation(
-        text: match.text,
-        engine: match.engine,
-        source: match.by,
-      );
-    }
-    return shown;
-  }
-
-  /// Typed text kept under a message this device replaced before sending.
-  Map<String, String> _outgoingOriginals() {
-    final rows =
-        ref.watch(messageTranslationsProvider(widget.chatJid)).value ??
-        const [];
-    final shown = <String, String>{};
-    for (final row in rows) {
-      if (row.lang != kLocalOriginalLang) continue;
-      if (row.body.trim().isEmpty) continue;
-      shown[row.stanzaId] = row.body;
-    }
-    return shown;
-  }
-
   /// Stanza ids with a Translate request in flight.
   final Set<String> _translating = {};
 
@@ -452,7 +397,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
     _bindViewModel();
     sharedDraft.addListener(_checkShare);
     _checkShare();
-    unawaited(_loadOlderExhausted());
+    // A missing history hint leaves the first pull eligible to try again.
+    _loadOlderExhausted().ignore();
     unawaited(_restoreQuickReactions());
     HardwareKeyboard.instance.addHandler(_onSelectionHardwareKey);
     WidgetsBinding.instance.addObserver(this);
@@ -632,22 +578,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
     super.dispose();
   }
 
-  /// AppBar subtitle: typing, or presence plus last-seen when every resource
-  /// is idle (XEP-0319).
-  String _peerStatusSubtitle(
-    BuildContext context,
-    String name,
-    TypingState peerTyping, {
-    required String status,
-  }) {
-    final l10n = context.l10n;
-    return switch (peerTyping) {
-      TypingState.composing => l10n.contactIsTyping(name),
-      TypingState.paused => l10n.contactStoppedTyping(name),
-      TypingState.inactive => status,
-    };
-  }
-
   Future<void> _loadOlderExhausted() async {
     final exhausted = await _vm.timeline.olderHistoryExhausted();
     if (mounted && exhausted) _olderExhausted = true;
@@ -805,7 +735,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     setState(() => _loadingOlder = false);
     if (result?.complete == true) {
       _olderExhausted = true;
-      unawaited(_vm.timeline.setOlderHistoryExhausted(true));
+      _vm.timeline.setOlderHistoryExhausted(true).ignore();
     }
   }
 
@@ -1260,7 +1190,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   Future<void> _shareLocation() async {
     final point = await showAdaptiveForm<GeoPoint>(
       context: context,
-      builder: (_) => const _LocationInputDialog(),
+      builder: (_) => const LocationInputDialog(),
     );
     if (point == null || !mounted) return;
     await _send(location: point);
@@ -2474,6 +2404,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final messenger = ScaffoldMessenger.of(context);
     final l10n = context.l10n;
     final result = await _vm.xmpp!.forwardToChat(
+      confirm: sendConfirmation(context, chatJid: target),
       items: items,
       targetKey: target,
     );
@@ -2666,12 +2597,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
     _syncVisibility();
     _checkPendingSends();
     final ui = ref.watch(chatViewModelProvider(widget.chatJid));
-    final peerTyping =
-        ref.watch(contactTypingProvider(widget.chatJid)).value ??
-        TypingState.inactive;
-    final presence = ui.isGroup
-        ? null
-        : ref.watch(contactPresenceProvider(widget.chatJid)).value;
     final messages = ref.watch(messagesProvider(widget.chatJid));
     final activities = _showRoomActivity
         ? ref.watch(roomActivityProvider(widget.chatJid)).value
@@ -2679,18 +2604,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final history = _showCallHistory
         ? ref.watch(callHistoryProvider(widget.chatJid)).value
         : null;
-    final callEntry = ref.watch(callEntryProvider(_chatRef));
-    final pinnedIds =
-        ref.watch(pinnedIdsProvider(widget.chatJid)).value ?? const <String>[];
-    ChatMessage? pinnedPreview;
-    if (pinnedIds.isNotEmpty) {
-      for (final message in messages.value ?? const <ChatMessage>[]) {
-        if (!message.retracted && pinnedIds.contains(message.eventId)) {
-          pinnedPreview = message;
-          break;
-        }
-      }
-    }
     _renderedLatest = messages.value?.lastOrNull;
     final threadsOn =
         _vm.isMatrix ||
@@ -2716,15 +2629,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
       _followNewest = false;
       _followToBottom();
     });
-    // The chosen track, not the negotiated one. The header says what the user
-    // picked; whether it can actually be used is decided at send time and
-    // explained there if not.
-    final track = ref.watch(
-      conversationEncryptionProvider((
-        widget.chatJid,
-        !ui.isGroup || ui.mucEncryptable,
-      )),
-    );
     final appearance =
         ref.watch(chatAppearanceProvider(widget.chatJid)).value ??
         const ChatAppearance();
@@ -2739,374 +2643,17 @@ class _ChatPageState extends ConsumerState<ChatPage>
         MediaQuery.sizeOf(context).height -
         MediaQuery.viewInsetsOf(context).vertical;
     final stickerHeight = (visibleHeight * .45).clamp(180.0, 280.0);
-    final tools = [
-      if (!desktop)
-        (Icons.search, l10n.searchInChat, () => _openInChatSearch()),
-      if (_vm.isMatrix)
-        (
-          Icons.poll_outlined,
-          l10n.pollList,
-          () => openPolls(context, widget.chatJid),
-        ),
-      (
-        Icons.calendar_month,
-        l10n.searchCalendar,
-        () => _openInChatSearch(calendar: true),
-      ),
-      (Icons.push_pin_outlined, l10n.pinnedMessages, _showPinned),
-    ];
-    // Use the remaining pane width after resizing the list.
-    final toolbarHeight = desktop
-        ? desktopChatToolbarHeight(context)
-        : AppDimens.twoLineHeight(context, 60);
-    final subtitle = ui.needsRoomJoin
-        ? (ui.joiningRoom ? l10n.joining : l10n.notJoined)
-        : ui.isGroup
-        ? (peerTyping == TypingState.composing
-              ? l10n.typingIndicator
-              : ui.room?.subtitle(l10n) ?? l10n.joining)
-        : _peerStatusSubtitle(
-            context,
-            title,
-            peerTyping,
-            status: contactStatus(
-              l10n,
-              presence,
-              fallback: _vm.isMatrix ? ui.room?.subtitle(l10n) : null,
-            ),
-          );
-    Widget headerAvatar(double radius) => AccountRing(
-      accountId: _chatRef.accountId,
-      child: ChatAvatar(
-        _chatRef,
-        isGroup: ui.isGroup,
-        title: title,
-        radius: radius,
-        hero: !desktop,
-        showPresence: !ui.isGroup,
-        presence: presence?.show,
-      ),
-    );
-
-    Widget mobileHeader() {
-      final glassFill = chatBarGlassFill(scheme);
-      final headerHeight = (toolbarHeight - 12).clamp(46.0, 64.0);
-      const buttonSize = 44.0;
-      const edgeInset = 8.0;
-      Widget headerButton({
-        required IconData icon,
-        required String tooltip,
-        required VoidCallback onPressed,
-      }) => SizedBox.square(
-        dimension: buttonSize,
-        child: GlassPanel(
-          radius: buttonSize / 2,
-          fill: glassFill,
-          child: IconButton(
-            padding: EdgeInsets.zero,
-            icon: Icon(icon, size: 22),
-            tooltip: tooltip,
-            onPressed: onPressed,
-          ),
-        ),
-      );
-
-      final entries = <({IconData icon, String label, VoidCallback run})>[
-        if (callEntry != null)
-          (
-            icon: callEntry.active
-                ? Icons.phone_in_talk
-                : ui.isGroup
-                ? Icons.groups_outlined
-                : Icons.call_outlined,
-            label: callEntry.label(l10n, group: ui.isGroup),
-            run: () => unawaited(callEntry.dial(context, group: ui.isGroup)),
-          ),
-        if (_vm.xmpp == null || !ui.isGroup || ui.mucEncryptable)
-          (
-            icon: (track?.enabled ?? false)
-                ? Icons.lock_outline
-                : Icons.lock_open_outlined,
-            label: track?.label ?? l10n.encryption,
-            run: () {
-              if (_vm.xmpp == null) {
-                unawaited(_openChatProfile());
-              } else {
-                unawaited(
-                  showTrackPicker(
-                    context,
-                    ref,
-                    widget.chatJid,
-                    isGroup: ui.isGroup,
-                  ),
-                );
-              }
-            },
-          ),
-        for (final (icon, label, run) in tools)
-          (icon: icon, label: label, run: run),
-        (icon: Icons.info_outline, label: l10n.details, run: _openChatProfile),
-      ];
-      return AppBar(
-        toolbarHeight: toolbarHeight,
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        automaticallyImplyLeading: false,
-        leadingWidth: edgeInset + buttonSize,
-        leading: AppLayout.of(context).split
-            ? null
-            : Padding(
-                padding: const EdgeInsetsDirectional.only(start: edgeInset),
-                child: Center(
-                  child: headerButton(
-                    icon: Icons.arrow_back,
-                    tooltip: MaterialLocalizations.of(context)
-                        .backButtonTooltip,
-                    onPressed: () => Navigator.of(context).maybePop(),
-                  ),
-                ),
-              ),
-        centerTitle: true,
-        titleSpacing: 6,
-        title: GlassPanel(
-          radius: 24,
-          fill: glassFill,
-          child: InkWell(
-            onTap: () => unawaited(_openChatProfile()),
-            child: SizedBox(
-              height: headerHeight,
-              child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(8, 0, 12, 0),
-                child: Row(
-                  children: [
-                    headerAvatar(20),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              height: 1.12,
-                              color: scheme.onSurface,
-                            ),
-                          ),
-                          Text(
-                            subtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontWeight: FontWeight.w400,
-                              height: 1.15,
-                              color: scheme.onSurfaceVariant,
-                              fontStyle: peerTyping != TypingState.inactive
-                                  ? FontStyle.italic
-                                  : FontStyle.normal,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        actionsPadding: const EdgeInsetsDirectional.only(end: edgeInset),
-        actions: [
-          Builder(
-            builder: (anchorContext) => headerButton(
-              icon: Icons.more_vert,
-              tooltip: MaterialLocalizations.of(context).showMenuTooltip,
-              onPressed: () async {
-                final trigger = anchorContext.findRenderObject() as RenderBox?;
-                final overlay =
-                    Overlay.of(context).context.findRenderObject()
-                        as RenderBox?;
-                if (trigger == null || overlay == null) return;
-                final anchor = Rect.fromPoints(
-                  trigger.localToGlobal(Offset.zero, ancestor: overlay),
-                  trigger.localToGlobal(
-                    trigger.size.bottomRight(Offset.zero),
-                    ancestor: overlay,
-                  ),
-                );
-                final picked = await showAppContextMenu<VoidCallback>(
-                  context,
-                  anchor: anchor,
-                  semanticLabel: l10n.details,
-                  entries: [
-                    for (final entry in entries)
-                      AppMenuEntry<VoidCallback>(
-                        value: entry.run,
-                        label: entry.label,
-                        icon: entry.icon,
-                      ),
-                  ],
-                  overlayFromTop: true,
-                );
-                picked?.call();
-              },
-            ),
-          ),
-        ],
-      );
-    }
-
-    Widget header(bool compact, Widget? membersToggle) {
-      if (!desktop && !_selectionMode) return mobileHeader();
-      return AppBar(
-        toolbarHeight: toolbarHeight,
-        backgroundColor: desktop ? scheme.surface : null,
-        foregroundColor: desktop ? scheme.onSurface : null,
-        titleTextStyle: desktop
-            ? theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)
-            : null,
-        actionsIconTheme: desktop
-            ? IconThemeData(size: 20, color: scheme.onSurfaceVariant)
-            : null,
-        // Embedded panes are rounded cards now; a title flush with the
-        // card's corner clipped the 40 dp avatar at the top-left arc.
-        // The mobile route keeps its edge-to-edge title.
-        titleSpacing: _selectionMode ? null : (AppLayout.isDesktop ? 12 : 0),
-        automaticallyImplyLeading: !AppLayout.isDesktop && !_selectionMode,
-        leading: _selectionMode
-            ? IconButton(
-                icon: const Icon(Icons.close),
-                tooltip: l10n.cancel,
-                onPressed: _clearSelection,
-              )
-            : null,
-        // Telegram createActionMode: count title + bulk actions.
-        title: _selectionMode
-            ? Text(l10n.selectedCount(_selection.length))
-            : GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => unawaited(_openChatProfile()),
-                child: Row(
-                  children: [
-                    headerAvatar(desktop ? 16 : AppDimens.avatarChat / 2),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Text(
-                            subtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontWeight: FontWeight.w400,
-                              color: scheme.onSurfaceVariant,
-                              fontStyle: peerTyping != TypingState.inactive
-                                  ? FontStyle.italic
-                                  : FontStyle.normal,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-        actions: _selectionMode
-            ? [
-                IconButton(
-                  icon: const Icon(Icons.copy),
-                  tooltip: l10n.copyText,
-                  onPressed: _copySelectedMessages,
-                ),
-                Builder(
-                  builder: (anchor) => IconButton(
-                    icon: const Icon(Icons.forward),
-                    tooltip: l10n.forward,
-                    onPressed: () => _forwardSelection(anchor),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.undo),
-                  tooltip: l10n.retractMine,
-                  onPressed: _deleteSelection,
-                ),
-              ]
-            : [
-                if (!ui.isGroup || _vm.xmpp == null)
-                  CallButton(_chatRef, group: ui.isGroup),
-                if (_vm.xmpp == null || !ui.isGroup || ui.mucEncryptable)
-                  EncBadge(
-                    compact: compact,
-                    label: track?.label ?? '',
-                    locked: track?.enabled ?? false,
-                    onTap: _vm.xmpp == null
-                        ? null
-                        : () => showTrackPicker(
-                            context,
-                            ref,
-                            widget.chatJid,
-                            isGroup: ui.isGroup,
-                          ),
-                  ),
-                if (desktop)
-                  IconButton(
-                    tooltip: l10n.searchInChat,
-                    icon: const Icon(Icons.search),
-                    onPressed: _openInChatSearch,
-                  ),
-                if (!compact)
-                  for (final (icon, label, run) in tools)
-                    IconButton(
-                      icon: Icon(icon),
-                      tooltip: label,
-                      onPressed: run,
-                    ),
-                ?membersToggle,
-                if (compact)
-                  PopupMenuButton<VoidCallback>(
-                    icon: const Icon(Icons.more_vert),
-                    onSelected: (action) => action(),
-                    itemBuilder: (context) => [
-                      for (final (icon, label, run) in [
-                        ...tools,
-                        (Icons.info_outline, l10n.details, _openChatProfile),
-                      ])
-                        PopupMenuItem(
-                          value: run,
-                          child: Row(
-                            children: [
-                              Icon(icon),
-                              const SizedBox(width: 12),
-                              Flexible(child: Text(label)),
-                            ],
-                          ),
-                        ),
-                    ],
-                  )
-                else
-                  IconButton(
-                    icon: const Icon(Icons.more_vert),
-                    tooltip: l10n.details,
-                    onPressed: _openChatProfile,
-                  ),
-              ],
-      );
-    }
-
+    final toolbarHeight = ChatHeader.height(context);
     final scrollButton = !_selectionMode && !_atBottom
-        ? _scrollButton(tg, chatRow?.unreadCount ?? 0)
+        ? ChatScrollButton(
+            returning: _returnOffset != null,
+            hasUnreadDivider:
+                (chatRow?.unreadCount ?? 0) > 0 &&
+                _transcript?.unreadIndex != null,
+            onReturn: _returnToPreviousPosition,
+            onUnread: _jumpToRow,
+            onLatest: _followToBottom,
+          )
         : null;
     final topicBanner =
         ui.isGroup && (ui.room?.subject?.trim().isNotEmpty ?? false)
@@ -3120,347 +2667,179 @@ class _ChatPageState extends ConsumerState<ChatPage>
         ? 0.0
         : MediaQuery.paddingOf(context).bottom;
 
-    Widget transcriptContent(EdgeInsets listPadding) => Stack(
-      clipBehavior: Clip.none,
-      children: [
-        messages.when(
-          data: (list) {
-            final TranscriptSource source = (
-              messages: list,
-              thread: _lockThread ? _currentThreadId : null,
-              history: history ?? const [],
-              activities: activities ?? const [],
-              readAt: chatRow?.lastReadAt,
-              unreadCount: chatRow?.unreadCount ?? 0,
-              loadingOlder: _loadingOlder,
-            );
-            if (_transcript?.source != source) {
-              _transcript = Transcript(source, _visibleMessages(list));
-            }
-            final transcript = _transcript!;
-            if (transcript.rows.isEmpty) {
-              final focus = _focusMessageAnchor;
-              if (!_didInitialScroll && focus != null) {
-                _didInitialScroll = true;
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted) unawaited(_missingFocus(focus));
-                });
-              }
-              return ExpressiveEmptyState(
-                icon: Icons.chat_bubble_outline,
-                title: context.l10n.noMessagesYet,
-              );
-            }
-            if (!_didInitialScroll) {
-              _ensureInitialScroll();
-            } else if (!_lockThread && _routeVisible) {
-              _scheduleReadCheck();
-            }
-            return ChatMessageList(
-              chatKey: widget.chatJid,
-              transcript: transcript,
-              onSwipeReply: _startReply,
-              showThreadFeature: threadsOn,
-              scroll: _scroll,
-              padding: listPadding,
-              onReact: _toggleReaction,
-              onMenu: _showMessageMenu,
-              onLongSelect: _longPressMessage,
-              onSecondaryMenu: _showMessageSecondaryMenu,
-              onToggleSelected: _toggleSelected,
-              onMentionNick: _mentionOccupant,
-              onOccupantAvatarLongPress: _openMemberActions,
-              selectionMode: _selectionMode,
-              selectedIds: _selection,
-              translations: _translations,
-              incomingTranslations: _stanzaTranslations(context),
-              outgoingOriginals: _outgoingOriginals(),
-              translatingIds: _translating,
-              unreadDividerKey: _unreadDividerKey,
-              focusMessageAnchor: _focusMessageAnchor,
-              focusMessageKey: _focusMessageKey,
-              highlightMessageAnchor: _replyHighlightAnchor,
-              onReplyTap: _jumpToReply,
-              onForwardTap: (jid, roomStanzaId) => unawaited(
-                _openForwardOrigin(jid, roomStanzaId: roomStanzaId),
-              ),
-              bubbleStyle: appearance.bubble,
-              isGroup: ui.isGroup,
-              groupReads: ui.isGroup && (_vm.isMatrix || ui.mucEncryptable),
-              room: ui.room,
-              highlightNicks: highlightNicksFor(
-                mucNick: ui.mucNick,
-                chatKey: widget.chatJid,
-              ),
-              peerName: title,
-              selfNick: ui.mucNick,
-            );
-          },
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, _) => Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(
-                '$e',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-          ),
+    Widget transcriptContent(EdgeInsets listPadding) => ChatTranscript(
+      chatKey: widget.chatJid,
+      messages: messages,
+      topic: desktop ? topicBanner : null,
+      scrollButton: desktop ? scrollButton : null,
+      resolve: (list) {
+        final TranscriptSource source = (
+          messages: list,
+          thread: _lockThread ? _currentThreadId : null,
+          history: history ?? const [],
+          activities: activities ?? const [],
+          readAt: chatRow?.lastReadAt,
+          unreadCount: chatRow?.unreadCount ?? 0,
+          loadingOlder: _loadingOlder,
+        );
+        if (_transcript?.source != source) {
+          _transcript = Transcript(source, _visibleMessages(list));
+        }
+        final transcript = _transcript!;
+        if (transcript.rows.isEmpty) {
+          final focus = _focusMessageAnchor;
+          if (!_didInitialScroll && focus != null) {
+            _didInitialScroll = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) unawaited(_missingFocus(focus));
+            });
+          }
+          return transcript;
+        }
+        if (!_didInitialScroll) {
+          _ensureInitialScroll();
+        } else if (!_lockThread && _routeVisible) {
+          _scheduleReadCheck();
+        }
+        return transcript;
+      },
+      listBuilder: (transcript, incoming, originals) => ChatMessageList(
+        chatKey: widget.chatJid,
+        transcript: transcript,
+        onSwipeReply: _startReply,
+        showThreadFeature: threadsOn,
+        scroll: _scroll,
+        padding: listPadding,
+        onReact: _toggleReaction,
+        onMenu: _showMessageMenu,
+        onLongSelect: _longPressMessage,
+        onSecondaryMenu: _showMessageSecondaryMenu,
+        onToggleSelected: _toggleSelected,
+        onMentionNick: _mentionOccupant,
+        onOccupantAvatarLongPress: _openMemberActions,
+        selectionMode: _selectionMode,
+        selectedIds: _selection,
+        translations: _translations,
+        incomingTranslations: incoming,
+        outgoingOriginals: originals,
+        translatingIds: _translating,
+        unreadDividerKey: _unreadDividerKey,
+        focusMessageAnchor: _focusMessageAnchor,
+        focusMessageKey: _focusMessageKey,
+        highlightMessageAnchor: _replyHighlightAnchor,
+        onReplyTap: _jumpToReply,
+        onForwardTap: (jid, roomStanzaId) =>
+            unawaited(_openForwardOrigin(jid, roomStanzaId: roomStanzaId)),
+        bubbleStyle: appearance.bubble,
+        isGroup: ui.isGroup,
+        groupReads: ui.isGroup && (_vm.isMatrix || ui.mucEncryptable),
+        room: ui.room,
+        highlightNicks: highlightNicksFor(
+          mucNick: ui.mucNick,
+          chatKey: widget.chatJid,
         ),
-        if (desktop && topicBanner != null)
-          Positioned(top: 6, left: 10, right: 10, child: topicBanner),
-        if (desktop && scrollButton != null)
-          Positioned(right: 16, bottom: 12, child: scrollButton),
-      ],
+        peerName: title,
+        selfNick: ui.mucNick,
+      ),
     );
 
-    Widget topBanners({bool withTopic = false}) => Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (pinnedIds.isNotEmpty)
-          _PinnedMessageBanner(
-            count: pinnedIds.length,
-            body: pinnedPreview?.body.trim().isNotEmpty == true
-                ? pinnedPreview!.body.trim()
-                : pinnedPreview?.mediaName.isNotEmpty == true
-                ? pinnedPreview!.mediaName
-                : null,
-            onTap: () => unawaited(_showPinned()),
-            glass: !desktop,
-          ),
-        if (_vm.isMatrix && ui.isGroup) CallButton.groupBanner(_chatRef),
-        // Rooms are not roster contacts — no subscription banner.
-        if (_vm.xmpp != null && !ui.isGroup)
-          ChatSubscriptionBanner(chatJid: widget.chatJid),
-        if (!ui.isGroup)
-          ChatPinnedStatusBanner(
-            chatJid: widget.chatJid,
-            onTap: () => unawaited(_openChatProfile()),
-          ),
-        if (ui.advice != null)
-          TrackAdviceBanner(
-            advice: ui.advice!,
-            onSwitch: _vm.xmpp!.adoptAdvice,
-            onDismiss: _vm.xmpp!.dismissAdvice,
-          ),
-        if (withTopic && topicBanner != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
-            child: topicBanner,
-          ),
-      ],
+    final banners = ChatBanners(
+      chat: _chatRef,
+      onProfile: _openChatProfile,
+      onPinned: _showPinned,
+      topic: desktop ? null : topicBanner,
     );
-
-    Widget animateComposerSize({required Widget child}) {
-      final duration = motionDuration(context, kMotionBase);
-      // A zero-duration AnimatedSize can request layout during its own layout.
-      if (duration == Duration.zero) return child;
-      return AnimatedSize(
-        duration: duration,
-        curve: kMotionBaseCurve,
-        alignment: Alignment.bottomCenter,
-        child: child,
-      );
-    }
-
-    Widget bottomChrome() => Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // Editing replaces the input bar rather than sitting above it: two
-        // text fields in one chat is ambiguous about which one a keystroke
-        // goes to.
-        MotionCollapse(
-          visible: ui.mucPmNick != null,
-          child: Material(
-            color: scheme.secondaryContainer,
-            child: ListTile(
-              dense: true,
-              leading: Icon(
-                Icons.lock_outline,
-                color: scheme.onSecondaryContainer,
-                size: 20,
-              ),
-              title: Text(
-                l10n.privateMessageTo(ui.mucPmNick ?? ''),
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: scheme.onSecondaryContainer,
-                ),
-              ),
-              trailing: IconButton(
-                icon: const Icon(Icons.close, size: 18),
-                tooltip: l10n.cancel,
-                onPressed: () => _vm.setMucPmNick(null),
-              ),
+    final reply = _replyingTo;
+    final notice = _notice;
+    final composer = ChatComposerPanel(
+      ui: ui,
+      selectionMode: _selectionMode,
+      onClearRecipient: () => _vm.setMucPmNick(null),
+      onJoin: _joinRoom,
+      joinFailure: _vm.xmpp?.rejoinFailure,
+      thread: threadsOn && (!_vm.isMatrix || _lockThread)
+          ? (
+              id: _currentThreadId,
+              locked: _lockThread,
+              onTap: _lockThread ? _unlockThread : _newThread,
+              clear: _clearThread,
+            )
+          : null,
+      reply: reply == null
+          ? null
+          : ReplyPreview(
+              author: reply.author,
+              body: reply.body,
+              onCancel: _clearReply,
+              onTap: () => _jumpToReply(reply.id),
             ),
-          ),
-        ),
-        // Always visible when the feature is on so users can start a thread
-        // (tap) without hunting for a menu.
-        MotionCollapse(
-          visible: threadsOn && (!_vm.isMatrix || _lockThread),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-            child: Row(
-              children: [
-                GestureDetector(
-                  onTap: () {
-                    if (_lockThread) {
-                      _unlockThread();
-                    } else {
-                      _newThread();
-                    }
-                  },
-                  onLongPress: _clearThread,
-                  child: _currentThreadId.isEmpty
-                      ? Icon(
-                          Icons.add_box_outlined,
-                          size: 22,
-                          color: scheme.primary,
-                        )
-                      : ThreadIdenticon(
-                          threadId: _currentThreadId,
-                          size: 22,
-                          locked: _lockThread,
-                        ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _lockThread
-                        ? l10n.onlyThisThread
-                        : (_currentThreadId.isEmpty
-                              ? l10n.tapToStartThread
-                              : l10n.longPressClearThread),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ],
+      notice: notice == null
+          ? null
+          : ChatNoticeBanner(
+              message: notice.message,
+              onDetails: notice.onDetails,
+              onDismiss: _clearNotice,
             ),
-          ),
-        ),
-        const VoiceMiniPlayer(),
-        MotionCollapse(
-          visible: _replyingTo != null && _editingId == null,
-          child: ReplyPreview(
-            author: _replyingTo?.author ?? '',
-            body: _replyingTo?.body ?? '',
-            onCancel: () => setState(() => _replyingTo = null),
-            onTap: () => _jumpToReply(_replyingTo!.id),
-          ),
-        ),
-        MotionCollapse(
-          visible: _notice != null,
-          child: _ChatNoticeBanner(
-            message: _notice?.message ?? '',
-            onDetails: _notice?.onDetails,
-            onDismiss: _clearNotice,
-          ),
-        ),
-        // Selection actions live in the AppBar (Telegram action mode).
-        // The composer stays hidden so keystrokes cannot go to a draft
-        // while the user is picking messages.
-        animateComposerSize(
-          child: _selectionMode
-              ? const SizedBox.shrink(key: ValueKey('selection-composer'))
-              : ui.needsRoomJoin
-              ? Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (!ui.joiningRoom)
-                        if (_vm.xmpp?.rejoinFailure case final failure?)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Text(
-                              describeRoomJoinError(l10n, failure),
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                      FilledButton(
-                        onPressed: ui.joiningRoom ? null : _joinRoom,
-                        child: Text(ui.joiningRoom ? l10n.joining : l10n.join),
-                      ),
-                    ],
-                  ),
-                )
-              : _editingId != null
-              ? EditComposer(
-                  key: const ValueKey('edit-composer'),
-                  desktop: desktop,
-                  initialText: _editingBody,
-                  onSubmit: _submitCorrection,
-                  onCancel: () => setState(() {
-                    _editingId = null;
-                    _editingBody = '';
-                  }),
-                )
-              : ChatInputBar(
-                  key: const ValueKey('message-composer'),
-                  desktop: desktop,
-                  availableHeight:
-                      visibleHeight - (_stickersOpen ? stickerHeight : 0),
-                  controller: _input,
-                  focusNode: _focus,
-                  onChanged: _vm.onInputChanged,
-                  onSend: _send,
-                  onSchedule:
-                      _replyingTo == null &&
-                          ui.mucPmNick == null &&
-                          !(_threadsEnabled && _currentThreadId.isNotEmpty)
-                      ? _schedule
-                      : null,
-                  onAttach: (anchor) => unawaited(_showAttachMenu(anchor)),
-                  onVoice: _sendVoice,
-                  onPaste: () => _paste(textFallback: true),
-                  onStickers: _toggleStickers,
-                  stickersOpen: _stickersOpen,
-                  attachEnabled: attachEnabled,
-                  onEditLast: _editLastMessage,
-                  onReplyCycle: _cycleReply,
-                  onEscape: _onComposerEscape,
-                ),
-        ),
-        MotionCollapse(
-          visible:
-              _stickersOpen &&
-              !ui.needsRoomJoin &&
-              !_selectionMode &&
-              _editingId == null,
-          child: SizedBox(
-            height: stickerHeight,
-            child: Padding(
-              padding: EdgeInsets.zero,
-              child: StickerPanel(
-                key: ValueKey(_vm.stickerLibrary),
-                library: _vm.stickerLibrary,
-                desktop: desktop,
-                packs: _stickerPacks,
-                onInsert: _insertText,
-                asImage: _nextAsImage ?? ref.watch(stickersAsImagesProvider),
-                onModeChanged: (value) => setState(() => _nextAsImage = value),
-                onSend: _sendSticker,
-                onAdd: _addStickerFromFile,
-                onLoadPackItem: _vm.stickerPackItemBytes,
-                onSavePackItem: (bytes) =>
-                    unawaited(_saveStickerBytes(bytes, stickerMimeType(bytes))),
-                onImportPack: _vm.isMatrix
-                    ? null
-                    : () => unawaited(_importStickerPack()),
-                onPublishAlbum: _vm.isMatrix ? null : _publishStickerAlbum,
-                onRemovePack: (record) => unawaited(_removeStickerPack(record)),
-                onSharePack: (record) => unawaited(_shareStickerPack(record)),
-              ),
+      editor: _editingId == null
+          ? null
+          : EditComposer(
+              key: const ValueKey('edit-composer'),
+              desktop: desktop,
+              initialText: _editingBody,
+              onSubmit: _submitCorrection,
+              onCancel: () => setState(() {
+                _editingId = null;
+                _editingBody = '';
+              }),
             ),
-          ),
+      input: ChatInputBar(
+        key: const ValueKey('message-composer'),
+        desktop: desktop,
+        availableHeight: visibleHeight - (_stickersOpen ? stickerHeight : 0),
+        controller: _input,
+        focusNode: _focus,
+        onChanged: _vm.onInputChanged,
+        onSend: _send,
+        onSchedule:
+            reply == null &&
+                ui.mucPmNick == null &&
+                !(_threadsEnabled && _currentThreadId.isNotEmpty)
+            ? _schedule
+            : null,
+        onAttach: (anchor) => unawaited(_showAttachMenu(anchor)),
+        onVoice: _sendVoice,
+        onPaste: () => _paste(textFallback: true),
+        onStickers: _toggleStickers,
+        stickersOpen: _stickersOpen,
+        attachEnabled: attachEnabled,
+        onEditLast: _editLastMessage,
+        onReplyCycle: _cycleReply,
+        onEscape: _onComposerEscape,
+      ),
+      stickersOpen: _stickersOpen,
+      stickers: SizedBox(
+        height: stickerHeight,
+        child: StickerPanel(
+          key: ValueKey(_vm.stickerLibrary),
+          library: _vm.stickerLibrary,
+          desktop: desktop,
+          packs: _stickerPacks,
+          onInsert: _insertText,
+          asImage: _nextAsImage ?? ref.watch(stickersAsImagesProvider),
+          onModeChanged: (value) => setState(() => _nextAsImage = value),
+          onSend: _sendSticker,
+          onAdd: _addStickerFromFile,
+          onLoadPackItem: _vm.stickerPackItemBytes,
+          onSavePackItem: (bytes) =>
+              unawaited(_saveStickerBytes(bytes, stickerMimeType(bytes))),
+          onImportPack: _vm.isMatrix
+              ? null
+              : () => unawaited(_importStickerPack()),
+          onPublishAlbum: _vm.isMatrix ? null : _publishStickerAlbum,
+          onRemovePack: (record) => unawaited(_removeStickerPack(record)),
+          onSharePack: (record) => unawaited(_shareStickerPack(record)),
         ),
-      ],
+      ),
     );
 
     // Telegram ChatAction mode: back clears selection. Monocles: back also
@@ -3482,7 +2861,25 @@ class _ChatPageState extends ConsumerState<ChatPage>
             appBar: PreferredSize(
               preferredSize: Size.fromHeight(toolbarHeight),
               child: LayoutBuilder(
-                builder: (_, box) => header(box.maxWidth < 740, membersToggle),
+                builder: (_, box) => ChatHeader(
+                  chat: _chatRef,
+                  title: title,
+                  compact: box.maxWidth < 740,
+                  toolbarHeight: toolbarHeight,
+                  membersToggle: membersToggle,
+                  onProfile: _openChatProfile,
+                  onSearch: _openInChatSearch,
+                  onPinned: _showPinned,
+                  selection: _selectionMode
+                      ? (
+                          count: _selection.length,
+                          clear: _clearSelection,
+                          copy: _copySelectedMessages,
+                          forward: _forwardSelection,
+                          retract: _deleteSelection,
+                        )
+                      : null,
+                ),
               ),
             ),
             body: DropTarget(
@@ -3509,25 +2906,25 @@ class _ChatPageState extends ConsumerState<ChatPage>
                     child: desktop
                         ? Column(
                             children: [
-                              topBanners(),
+                              banners,
                               Expanded(
                                 child: transcriptContent(
                                   const EdgeInsets.symmetric(vertical: 8),
                                 ),
                               ),
-                              bottomChrome(),
+                              composer,
                             ],
                           )
-                        : _MobileChatChromeLayout(
+                        : MobileChatLayout(
                             topInset:
                                 toolbarHeight +
                                 MediaQuery.paddingOf(context).top,
-                            top: topBanners(withTopic: true),
+                            top: banners,
                             bottom: Padding(
                               padding: EdgeInsets.only(
                                 bottom: mobileBottomInset,
                               ),
-                              child: bottomChrome(),
+                              child: composer,
                             ),
                             scrollButton: scrollButton,
                             transcriptBuilder: transcriptContent,
@@ -3573,402 +2970,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
         invite: ui.isGroup ? ui.room?.invite : null,
         members: ui.isGroup ? ui.room?.memberList(_openMemberActions) : null,
       ),
-    );
-  }
-
-  /// The scroll button, which is one of two things depending on whether there is
-  /// anything unread.
-  Widget _scrollButton(AppColors tg, int unread) {
-    final l10n = context.l10n;
-    final returning = _returnOffset != null;
-    final hasUnreadDivider =
-        !returning && unread > 0 && _transcript?.unreadIndex != null;
-    final scheme = Theme.of(context).colorScheme;
-    final background = returning
-        ? scheme.secondaryContainer
-        : hasUnreadDivider
-        ? scheme.primary
-        : scheme.surfaceContainerHigh;
-    final foreground = returning
-        ? scheme.onSecondaryContainer
-        : hasUnreadDivider
-        ? scheme.onPrimary
-        : scheme.primary;
-    final label = returning
-        ? l10n.returnToPreviousPosition
-        : hasUnreadDivider
-        ? l10n.jumpToFirstUnread
-        : l10n.scrollToLatest;
-    final key = returning
-        ? 'scroll-to-previous'
-        : hasUnreadDivider
-        ? 'scroll-to-unread'
-        : 'scroll-to-latest';
-    return Tooltip(
-      key: ValueKey(key),
-      message: label,
-      child: Material(
-        color: background,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: Semantics(
-          button: true,
-          label: label,
-          child: InkWell(
-            onTap: returning
-                ? _returnToPreviousPosition
-                : hasUnreadDivider
-                ? () => _jumpToRow()
-                : _followToBottom,
-            customBorder: const CircleBorder(),
-            child: SizedBox(
-              width: 40,
-              height: 40,
-              child: Icon(
-                returning
-                    ? Icons.undo
-                    : hasUnreadDivider
-                    ? Icons.keyboard_double_arrow_up
-                    : Icons.keyboard_arrow_down,
-                size: 20,
-                color: foreground,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Nagram-style pinned-message capsule: glass strip with an accent bar.
-class _PinnedMessageBanner extends StatelessWidget {
-  const _PinnedMessageBanner({
-    required this.count,
-    required this.body,
-    required this.onTap,
-    this.glass = true,
-  });
-
-  final int count;
-  final String? body;
-  final VoidCallback onTap;
-  final bool glass;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final l10n = context.l10n;
-    final preview = (body ?? '').trim().isNotEmpty
-        ? body!.trim()
-        : l10n.pinnedMessageUnavailable;
-    final content = Padding(
-      padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),
-      child: Row(
-        children: [
-          Container(
-            width: 3,
-            height: 32,
-            decoration: BoxDecoration(
-              color: scheme.primary,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  count > 1
-                      ? '${l10n.pinnedMessages} · $count'
-                      : l10n.pinnedMessages,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  preview,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: scheme.onSurface,
-                    height: 1.25,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Icon(
-            Icons.push_pin_outlined,
-            size: 20,
-            color: scheme.onSurfaceVariant,
-          ),
-        ],
-      ),
-    );
-    final card = glass
-        ? GlassPanel(
-            radius: 22,
-            fill: glassFillColor(scheme),
-            child: InkWell(onTap: onTap, child: content),
-          )
-        : Material(
-            color: scheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(22),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(onTap: onTap, child: content),
-          );
-    return Padding(padding: const EdgeInsets.fromLTRB(8, 4, 8, 4), child: card);
-  }
-}
-
-/// Mobile chat chrome overlays the transcript: the header, pinned strip and
-/// composer stay fixed while messages scroll underneath them.
-class _MobileChatChromeLayout extends StatefulWidget {
-  const _MobileChatChromeLayout({
-    required this.topInset,
-    required this.top,
-    required this.bottom,
-    required this.transcriptBuilder,
-    this.scrollButton,
-  });
-
-  final double topInset;
-  final Widget top;
-  final Widget bottom;
-  final Widget Function(EdgeInsets padding) transcriptBuilder;
-  final Widget? scrollButton;
-
-  @override
-  State<_MobileChatChromeLayout> createState() =>
-      _MobileChatChromeLayoutState();
-}
-
-class _MobileChatChromeLayoutState extends State<_MobileChatChromeLayout> {
-  double _topHeight = 0;
-  double _bottomHeight = 0;
-
-  void _onTopSize(Size size) {
-    if (!mounted || (size.height - _topHeight).abs() < 0.5) return;
-    setState(() => _topHeight = size.height);
-  }
-
-  void _onBottomSize(Size size) {
-    if (!mounted || (size.height - _bottomHeight).abs() < 0.5) return;
-    setState(() => _bottomHeight = size.height);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        widget.transcriptBuilder(
-          EdgeInsets.fromLTRB(
-            0,
-            widget.topInset + _topHeight + 8,
-            0,
-            _bottomHeight + 8,
-          ),
-        ),
-        Positioned(
-          top: widget.topInset,
-          left: 0,
-          right: 0,
-          child: _MeasureSize(onChange: _onTopSize, child: widget.top),
-        ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: _MeasureSize(onChange: _onBottomSize, child: widget.bottom),
-        ),
-        if (widget.scrollButton != null)
-          Positioned(
-            right: 16,
-            bottom: _bottomHeight + 12,
-            child: widget.scrollButton!,
-          ),
-      ],
-    );
-  }
-}
-
-class _MeasureSize extends SingleChildRenderObjectWidget {
-  const _MeasureSize({required this.onChange, super.child});
-
-  final ValueChanged<Size> onChange;
-
-  @override
-  RenderObject createRenderObject(BuildContext context) =>
-      _RenderMeasureSize(onChange);
-
-  @override
-  void updateRenderObject(BuildContext context, _RenderMeasureSize render) {
-    render.onChange = onChange;
-  }
-}
-
-class _RenderMeasureSize extends RenderProxyBox {
-  _RenderMeasureSize(this.onChange);
-
-  ValueChanged<Size> onChange;
-  Size? _last;
-
-  @override
-  void performLayout() {
-    super.performLayout();
-    final next = size;
-    if (next == _last) return;
-    _last = next;
-    WidgetsBinding.instance.addPostFrameCallback((_) => onChange(next));
-  }
-}
-
-/// Inline transient notice shown above the composer.
-///
-/// A fixed [SnackBar] is laid out by the [Scaffold] at the bottom of the body
-/// and does not avoid the floating input island, so it covers the composer it
-/// is warning about. This banner lives in the body column above the island, so
-/// it can never hide the field, and is dismissed by hand or by its timer.
-class _ChatNoticeBanner extends StatelessWidget {
-  const _ChatNoticeBanner({
-    required this.message,
-    required this.onDismiss,
-    this.onDetails,
-  });
-
-  final String message;
-  final VoidCallback onDismiss;
-  final VoidCallback? onDetails;
-
-  @override
-  Widget build(BuildContext context) {
-    final tg = context.appColors;
-    final l10n = context.l10n;
-    return Material(
-      color: tg.danger.withValues(alpha: 0.12),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-        child: Row(
-          children: [
-            Icon(Icons.error_outline, size: 18, color: tg.danger),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                message,
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(color: Theme.of(context).colorScheme.onSurface),
-              ),
-            ),
-            if (onDetails != null)
-              TextButton(onPressed: onDetails, child: Text(l10n.details)),
-            IconButton(
-              onPressed: onDismiss,
-              icon: const Icon(Icons.close, size: 18),
-              tooltip: l10n.close,
-              color: tg.textSecondary,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Manual coordinate entry for a static `geo:` location message. Kept simple
-/// and permission-free: no GPS plugin, works identically on desktop and web.
-class _LocationInputDialog extends StatefulWidget {
-  const _LocationInputDialog();
-
-  @override
-  State<_LocationInputDialog> createState() => _LocationInputDialogState();
-}
-
-class _LocationInputDialogState extends State<_LocationInputDialog> {
-  final _lat = TextEditingController();
-  final _lon = TextEditingController();
-  String? _error;
-
-  @override
-  void dispose() {
-    _lat.dispose();
-    _lon.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final lat = double.tryParse(_lat.text.trim().replaceAll(',', '.'));
-    final lon = double.tryParse(_lon.text.trim().replaceAll(',', '.'));
-    if (lat == null ||
-        lon == null ||
-        lat < -90 ||
-        lat > 90 ||
-        lon < -180 ||
-        lon > 180) {
-      setState(() => _error = context.l10n.locationInvalid);
-      return;
-    }
-    Navigator.pop(context, GeoPoint(latitude: lat, longitude: lon, zoom: 15));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return AdaptiveDialog(
-      title: Text(l10n.shareLocationTitle),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _lat,
-            autofocus: true,
-            keyboardType: const TextInputType.numberWithOptions(
-              decimal: true,
-              signed: true,
-            ),
-            decoration: InputDecoration(
-              labelText: l10n.latitude,
-              hintText: '35.6762',
-            ),
-            onSubmitted: (_) => _submit(),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _lon,
-            keyboardType: const TextInputType.numberWithOptions(
-              decimal: true,
-              signed: true,
-            ),
-            decoration: InputDecoration(
-              labelText: l10n.longitude,
-              hintText: '139.6503',
-            ),
-            onSubmitted: (_) => _submit(),
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 10),
-            Text(
-              _error!,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: Theme.of(context).colorScheme.error),
-            ),
-          ],
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(onPressed: _submit, child: Text(l10n.sendAction)),
-      ],
     );
   }
 }

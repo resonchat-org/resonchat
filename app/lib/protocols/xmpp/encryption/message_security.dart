@@ -27,16 +27,16 @@ class EncModeToken {
   final Track? _failedTrack;
 
   static const none = EncModeToken._(Track.none);
-  static const standard = EncModeToken._(Track.standard);
-  static const pq = EncModeToken._(Track.pq);
+  static const omemo = EncModeToken._(Track.omemo);
+  static const pqOmemo = EncModeToken._(Track.pqOmemo);
   static const error = EncModeToken._failed(null);
 
-  static const _standardError = EncModeToken._failed(Track.standard);
-  static const _pqError = EncModeToken._failed(Track.pq);
+  static const _omemoError = EncModeToken._failed(Track.omemo);
+  static const _pqOmemoError = EncModeToken._failed(Track.pqOmemo);
 
   static EncModeToken failed(Track? track) => switch (track) {
-    Track.standard => _standardError,
-    Track.pq => _pqError,
+    Track.omemo => _omemoError,
+    Track.pqOmemo => _pqOmemoError,
     _ => error,
   };
 
@@ -70,8 +70,8 @@ class EncModeToken {
     if (track == Track.none || trust == null) {
       return switch (track) {
         Track.none => EncModeToken.none,
-        Track.standard => EncModeToken.standard,
-        Track.pq => EncModeToken.pq,
+        Track.omemo => EncModeToken.omemo,
+        Track.pqOmemo => EncModeToken.pqOmemo,
       };
     }
     return EncModeToken._(track, trust);
@@ -101,11 +101,11 @@ class EncModeToken {
 
   static const List<EncModeToken> values = [
     none,
-    standard,
-    pq,
+    omemo,
+    pqOmemo,
     error,
-    _standardError,
-    _pqError,
+    _omemoError,
+    _pqOmemoError,
   ];
 
   @override

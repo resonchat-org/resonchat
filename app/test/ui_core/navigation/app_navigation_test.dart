@@ -16,6 +16,7 @@ import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
+import 'package:resonchat/state/chat_selection.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/desktop_shell.dart';
 import 'package:resonchat/ui_core/layout/mobile_shell.dart';

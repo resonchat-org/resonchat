@@ -5,6 +5,7 @@ import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
+import 'package:resonchat/protocols/matrix/notify_settings.dart';
 import 'package:resonchat/protocols/matrix/polls.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
@@ -58,11 +59,7 @@ class MatrixConversations implements ConversationService {
       rooms.room(id).setFavourite(pinned);
   @override
   Future<void> setNotifyMode(String id, ChatNotifyMode mode) =>
-      rooms.room(id).setPushRuleState(switch (mode) {
-        ChatNotifyMode.never => mx.PushRuleState.dontNotify,
-        ChatNotifyMode.highlights => mx.PushRuleState.mentionsOnly,
-        ChatNotifyMode.all => mx.PushRuleState.notify,
-      });
+      MatrixNotifySettings(rooms.room(id)).save(mode);
   @override
   Future<void> archive(String id) async {
     final at = rooms.room(id).latestEventReceivedTime;
@@ -145,7 +142,7 @@ class MatrixConversations implements ConversationService {
         }
       }
       result.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-      return filter.calendar ? result : result.take(200).toList();
+      return filter.allMatches ? result : result.take(200).toList();
     });
   }
 }

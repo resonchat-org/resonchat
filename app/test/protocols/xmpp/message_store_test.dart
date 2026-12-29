@@ -8,6 +8,7 @@ import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/protocols/xmpp/chat/forwarding.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_incoming.dart'
     show PqDecryptFailure;
@@ -19,6 +20,44 @@ import 'package:resonchat/protocols/xmpp/message_store.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
 
 void main() {
+  test(
+    'the confirmed part of a stopped forward is stored with its attribution',
+    () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      const chat = 'peer@example.org';
+      await db.upsertChat(chat);
+      var calls = 0;
+      final outcome = await runPlaintextForward(
+        items: const [
+          StanzaForwardItem(
+            body: 'first',
+            originChatJid: 'a@test',
+            author: 'a@test',
+          ),
+          StanzaForwardItem(
+            body: 'second',
+            originChatJid: 'b@test',
+            author: 'b@test',
+          ),
+        ],
+        outerBody: 'comment',
+        send: ({
+          required original,
+          required receivedAt,
+          required outerBody,
+        }) async => ++calls == 1 ? 'confirmed' : null,
+      );
+      expect(outcome.ok, isFalse);
+      await XmppMessageStore(db).storeForwards(chat, outcome.sent);
+      final row = await db.messageWithStanzaId(chat, 'confirmed');
+      expect(row?.body, 'comment');
+      expect(row?.forwardBody, 'first');
+      expect(row?.forwardAuthor, 'a@test');
+      expect(row?.encMode, Track.none.stored);
+    },
+  );
+
   group('inbound storage is idempotent', () {
     late AppDatabase db;
     late XmppMessageStore service;
@@ -232,8 +271,8 @@ void main() {
     );
 
     for (final (error, track) in [
-      (UnknownOmemoError(), Track.standard),
-      (const PqDecryptFailure('id', 'missing key'), Track.pq),
+      (UnknownOmemoError(), Track.omemo),
+      (const PqDecryptFailure('id', 'missing key'), Track.pqOmemo),
     ]) {
       test(
         'failed $track retains the envelope without trusting or indexing it',
@@ -268,8 +307,8 @@ void main() {
     }
 
     for (final (track, expected) in [
-      (Track.pq, EncModeToken.pq),
-      (Track.standard, EncModeToken.standard),
+      (Track.pqOmemo, EncModeToken.pqOmemo),
+      (Track.omemo, EncModeToken.omemo),
       (null, EncModeToken.none),
     ]) {
       test(
@@ -423,10 +462,8 @@ void main() {
     });
 
     test('direct edits can switch devices but cannot downgrade an encrypted message', () async {
-      await service.storeInbound(
-        message(body: 'original', track: Track.standard),
-      );
-      for (final track in [Track.none, Track.standard]) {
+      await service.storeInbound(message(body: 'original', track: Track.omemo));
+      for (final track in [Track.none, Track.omemo]) {
         await service.storeInbound(
           InboundMessage(
             from: JID.fromString('$peer/tablet'),
@@ -438,7 +475,7 @@ void main() {
         );
         final row = (await db.watchMessages(peer).first).single;
         expect(row.body, track == Track.none ? 'original' : 'edited');
-        expect(EncModeToken.parse(row.encMode).track, Track.standard);
+        expect(EncModeToken.parse(row.encMode).track, Track.omemo);
       }
     });
 
