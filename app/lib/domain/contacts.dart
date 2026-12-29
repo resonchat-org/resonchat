@@ -30,14 +30,16 @@ class AccountBookmark {
     required this.roomId,
     required this.displayName,
     required this.open,
-    this.autoJoin = false,
+    this.autoJoin,
     this.remove,
   });
 
   final Account account;
   final String roomId;
   final String displayName;
-  final bool autoJoin;
+
+  /// Null for joined rooms without a separate auto-join preference.
+  final bool? autoJoin;
   final Future<void> Function() open;
   final Future<bool> Function()? remove;
   ChatRef get ref => ChatRef(accountId: account.id, conversationId: roomId);

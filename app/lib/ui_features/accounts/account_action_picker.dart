@@ -83,7 +83,7 @@ class AccountActionPicker extends ConsumerWidget {
         decoration: InputDecoration(
           helperText: current == null ? null : l10n.accountPickerHint,
         ),
-        leading: (id) => AccountDot(id),
+        labelBuilder: (id) => AccountInlineLabel.forAccount(byId[id]!),
         label: (id) => accountLabel(byId[id]!),
         onChanged: enabled ? onChanged : null,
       ),

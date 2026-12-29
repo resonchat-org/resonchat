@@ -326,6 +326,7 @@ void main() {
     creator.features = ['muc_public', 'muc_open', 'muc_semianonymous'];
     final channel = await creator.createPublicChannel(roomJid: jid);
     expect(channel.ok, isTrue);
+    expect(channel.title, jid);
     expect(channel.privateNonAnonymous, isFalse);
     expect(creator.submitted, {
       'FORM_TYPE': 'original',

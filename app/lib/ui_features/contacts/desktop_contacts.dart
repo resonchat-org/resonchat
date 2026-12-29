@@ -20,9 +20,9 @@ import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/chat/conversation_profile.dart';
-import 'package:resonchat/ui_features/contacts/auto_join_indicator.dart';
 import 'package:resonchat/ui_features/contacts/contacts_viewmodel.dart';
 import 'package:resonchat/ui_features/contacts/last_seen.dart';
+import 'package:resonchat/ui_features/contacts/manual_join_indicator.dart';
 import 'package:resonchat/ui_features/home/workspace_placeholder.dart';
 
 Future<void> openRosterContact(
@@ -175,7 +175,7 @@ class _DesktopContactsState extends ConsumerState<DesktopContacts> {
                 ),
               const SizedBox(height: 12),
               if (title != id) address,
-              if (group?.autoJoin == true) const AutoJoinIndicator(),
+              if (group?.autoJoin == false) const ManualJoinIndicator(),
               ContactOwnerAccount(account: account),
               const SizedBox(height: 24),
               Wrap(

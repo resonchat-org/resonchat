@@ -65,6 +65,13 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byIcon(Icons.lock), findsOneWidget);
+        expect(find.text('A very long participant name'), findsOneWidget);
+        expect(
+          find.text(
+            tester.element(find.byType(MessageDetails)).l10n.deliveryRead,
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Sent'), findsOneWidget);
         expect(find.text('2026-01-02 10:00:00'), findsOneWidget);
         expect(find.text('invalid'), findsNothing);

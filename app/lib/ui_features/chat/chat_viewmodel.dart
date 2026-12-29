@@ -317,6 +317,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
   Future<ChatAttachResult> sendAttachmentBytes(
     List<int> bytes, {
     String threadId = '',
+    String threadParent = '',
     required String fileName,
     required ChatTrackConfirm confirm,
     required AppLocalizations l10n,
@@ -334,6 +335,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
           fileName,
           l10n,
           thread: threadId,
+          parent: threadParent,
           bytes: bytes,
           mime: mimeOverride,
           pm: recipient,
@@ -346,6 +348,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
         fileName: fileName,
         l10n: l10n,
         threadId: threadId,
+        threadParent: threadParent,
         mimeOverride: mimeOverride,
         progress: (id, sent, total) {
           if (!ref.mounted) return;
@@ -367,6 +370,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
     required bool asImage,
     required ReviewSticker review,
     String threadId = '',
+    String threadParent = '',
     required ChatTrackConfirm confirm,
     required AppLocalizations l10n,
   }) async {
@@ -426,6 +430,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
           selection.asImage ? l10n.sendAsImage : l10n.sendAsSticker,
           l10n,
           thread: threadId,
+          parent: threadParent,
           sticker: selection,
           pm: recipient,
         );
@@ -436,6 +441,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
       return await messaging.sendSticker(
         selection,
         threadId: threadId,
+        threadParent: threadParent,
         l10n: l10n,
         onQueued: releaseComposer,
       );

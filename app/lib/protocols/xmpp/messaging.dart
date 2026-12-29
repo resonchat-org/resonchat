@@ -539,6 +539,7 @@ class XmppMessaging implements MessagingService {
   Future<ChatAttachResult> sendAttachmentBytes(
     List<int> bytes, {
     String threadId = '',
+    String threadParent = '',
     required String fileName,
     required UploadProgress progress,
     required AppLocalizations l10n,
@@ -593,6 +594,7 @@ class XmppMessaging implements MessagingService {
           mediaName: Value(fileLabel),
           localPath: Value(cached.path),
           threadId: Value(threadId),
+          threadParent: Value(threadParent),
         ),
         privateRecipient: mucPm ? pmNick : null,
       );
@@ -625,6 +627,8 @@ class XmppMessaging implements MessagingService {
         uploaded.shareUrl,
         track: fileTrack,
         oobUrl: uploaded.shareUrl,
+        threadId: threadId.isEmpty ? null : threadId,
+        threadParent: threadParent.isEmpty ? null : threadParent,
         messageType: messageType,
         originId: stanzaId,
         fileSharingNodes: fileTrack == Track.pqOmemo
@@ -814,6 +818,7 @@ class XmppMessaging implements MessagingService {
   Future<ChatAttachResult> sendSticker(
     OutgoingSticker sticker, {
     String threadId = '',
+    String threadParent = '',
     required AppLocalizations l10n,
     void Function()? onQueued,
   }) async {
@@ -865,6 +870,7 @@ class XmppMessaging implements MessagingService {
           mediaName: Value(provisional.name),
           localPath: Value(cached.path),
           threadId: Value(threadId),
+          threadParent: Value(threadParent),
         ),
         privateRecipient: mucPm ? pmNick : null,
       );
@@ -956,6 +962,7 @@ class XmppMessaging implements MessagingService {
         sticker: shape,
         fileSharingNodes: track == Track.pqOmemo ? fileSharingNodes : const [],
         threadId: threadId.isEmpty ? null : threadId,
+        threadParent: threadParent.isEmpty ? null : threadParent,
         onTrustRequired: _onTrustRequired,
       );
       if (!outcome.sent) {

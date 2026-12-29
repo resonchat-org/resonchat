@@ -72,9 +72,9 @@ Future<String?> matrixMemberActions(
                 onTap: () async {
                   final labels = {
                     -1: l10n.customLevel,
-                    100: '100 · ${l10n.makeAdmin}',
-                    50: '50 · ${l10n.roomModerator}',
-                    0: '0 · ${l10n.makeMember}',
+                    100: l10n.makeAdmin,
+                    50: l10n.roomModerator,
+                    0: l10n.makeMember,
                   };
                   final selected = await pickOption(
                     anchor,
@@ -85,7 +85,19 @@ Future<String?> matrixMemberActions(
                           n <= room.ownPowerLevel.level &&
                               n != member.powerLevel.level,
                     ),
-                    label: (n) => labels[n]!,
+                    label: (n) => n < 0 ? labels[n]! : '${labels[n]} $n',
+                    labelBuilder: (n) => Row(
+                      children: [
+                        Expanded(child: Text(labels[n]!)),
+                        if (n >= 0) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                            '$n',
+                            style: Theme.of(anchor).textTheme.bodySmall,
+                          ),
+                        ],
+                      ],
+                    ),
                   );
                   if (selected != null && menu.mounted) {
                     level = selected;

@@ -9,6 +9,7 @@ import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:synchronized/synchronized.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/calls/calls.dart';
@@ -19,14 +20,19 @@ import 'package:resonchat/logging/dev_log.dart';
 import 'package:resonchat/logging/dev_log_prefs.dart';
 import 'package:resonchat/logging/log_line.dart';
 import 'package:resonchat/net/app_network.dart';
+import 'package:resonchat/net/socks5_config.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/platform/chat_shortcuts.dart';
 import 'package:resonchat/platform/system_color_emoji_font.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/security/app_lock.dart';
+import 'package:resonchat/security/envelope_store_io.dart'
+    if (dart.library.js_interop) 'package:resonchat/security/envelope_store_web.dart';
+import 'package:resonchat/security/lock_method.dart';
 import 'package:resonchat/state/app_wiring.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
@@ -39,6 +45,7 @@ import 'package:resonchat/ui_core/theme/text_scale.dart';
 import 'package:resonchat/ui_core/windows/desktop_title_bar.dart';
 import 'package:resonchat/ui_core/windows/glass_surface.dart';
 import 'package:resonchat/ui_core/windows/settings_window.dart';
+import 'package:resonchat/ui_features/app_lock/password_form.dart';
 import 'package:resonchat/ui_features/calls/call_ui.dart';
 import 'package:resonchat/ui_features/chat/emoji/emoji_data.dart';
 import 'package:resonchat/ui_features/chat/location/map_prefs.dart';
@@ -48,15 +55,13 @@ import 'package:resonchat/ui_features/settings/automation_page.dart';
 /// Root navigator — used to remap `/chat` ↔ column pane across resizes.
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
-/// True while `/chats` is still in the root stack (landscape rail).
-final shellChrome = ShellChrome();
-
 void main() {
   LicenseRegistry.addLicense(() async* {
     yield const LicenseEntryWithLineBreaks(['Unicode Emoji'], unicodeLicense);
     yield const LicenseEntryWithLineBreaks(['Kaomojikan'], kaomojiLicense);
   });
   WidgetsFlutterBinding.ensureInitialized();
+  installVault();
 
   if (kDebugMode) {
     Logger.root.level = Level.ALL;
@@ -112,6 +117,7 @@ Future<StartupResult> bootApp() async {
   await mediaStore.initialize();
   await refreshMapPreviewSettings(prefs);
   await AppLock.instance.load(prefs);
+  _checkUnlocked();
   await ChatShortcuts.clearIfLocked();
 
   // Developer log mode, before the first session: the connect sequence and the
@@ -120,6 +126,8 @@ Future<StartupResult> bootApp() async {
     await devLog.start();
   }
 
+  _checkUnlocked();
+  appNetwork.resume();
   // Load the outbound route before constructing either protocol's clients.
   appNetwork.config = await prefs.socks5Proxy();
   final policy = await prefs.callPolicy().catchError(
@@ -131,19 +139,18 @@ Future<StartupResult> bootApp() async {
     cacheLimitMb: await prefs.cacheLimitMb(),
   );
   installAccountHub(hub);
-  await hub.openSessions();
+  _checkUnlocked();
+  await hub.openSessions(strict: true);
 
+  _checkUnlocked();
   AppNotifications.instance.onOpenChat = _openExternalChat;
   await AppNotifications.instance.ensureReady();
-  final launchChatKey = await AppNotifications.instance.launchChatKey();
+  final launchChatKey = AppLock.instance.enabled
+      ? null
+      : await AppNotifications.instance.launchChatKey();
 
-  // Skip opening a chat under the disguise gate.
-  if (!AppLock.instance.needsDisguise) {
-    await hub.connectAll();
-  } else {
-    // Still connect in the background; UI stays on 2048 until unlock.
-    unawaited(hub.connectAll());
-  }
+  _checkUnlocked();
+  await hub.connectAll();
 
   return StartupResult(
     hasAccounts: hub.hasAccounts,
@@ -152,10 +159,29 @@ Future<StartupResult> bootApp() async {
   );
 }
 
-/// Boots the app, or explains why it could not.
-///
-/// UI rule (same as [App] after mount): while [AppLock.needsDisguise], only
-/// 2048 is shown — progress / "could not start" wait until unlock.
+void _checkUnlocked() {
+  if (AppLock.instance.locked) throw StateError('Locked');
+}
+
+Future<void> _closeRuntime() async {
+  appNetwork.suspend();
+  AndroidKeepAlive.onWake = null;
+  try {
+    await Future.wait([
+      closeAccountHub(),
+      AppNotifications.instance.suspend(),
+      if (AndroidKeepAlive.isSupported) AndroidKeepAlive.stop(),
+      mediaStore.clearViewerFiles(),
+      devLog.stop(),
+    ]);
+  } finally {
+    appNetwork.config = Socks5ProxyConfig.disabled;
+    imageCache.clear();
+    imageCache.clearLiveImages();
+    await closeAppPrefs();
+  }
+}
+
 class StartupGate extends StatefulWidget {
   const StartupGate({super.key, this.boot = bootApp});
 
@@ -166,27 +192,47 @@ class StartupGate extends StatefulWidget {
   State<StartupGate> createState() => _StartupGateState();
 }
 
-class _StartupGateState extends State<StartupGate> {
+class _StartupGateState extends State<StartupGate> with WidgetsBindingObserver {
   StartupResult? _booted;
   Object? _error;
   bool _running = true;
+  final _runtime = Lock();
+  bool get _nativeBoot => widget.boot == bootApp;
 
   @override
   void initState() {
     super.initState();
-    // [bootApp] loads AppLock early; rebuild so 2048 can cover mid-boot.
+    WidgetsBinding.instance.addObserver(this);
+    if (_nativeBoot) {
+      AppLock.instance.onClose = () => _runtime.synchronized(_closeRuntime);
+    }
     AppLock.instance.addListener(_onLockChanged);
     unawaited(_run());
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      AppLock.instance.background();
+    } else if (state == AppLifecycleState.resumed) {
+      AppLock.instance.resume();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (_nativeBoot) AppLock.instance.onClose = null;
     AppLock.instance.removeListener(_onLockChanged);
     super.dispose();
   }
 
   void _onLockChanged() {
-    if (mounted) setState(() {});
+    if (mounted && AppLock.instance.locked) {
+      appNetwork.suspend();
+      setState(() => _booted = null);
+    }
   }
 
   Future<void> _run() async {
@@ -196,8 +242,24 @@ class _StartupGateState extends State<StartupGate> {
       _booted = null;
     });
     try {
-      final booted = await widget.boot();
-      if (!mounted) return;
+      final booted = await _runtime.synchronized(() async {
+        await AppLock.instance.prepare();
+        if (AppLock.instance.locked) {
+          if (_nativeBoot) {
+            await _closeRuntime();
+            await ChatShortcuts.clearIfLocked();
+          }
+          return null;
+        }
+        if (!_nativeBoot) return widget.boot();
+        try {
+          return await widget.boot();
+        } catch (_) {
+          await _closeRuntime();
+          rethrow;
+        }
+      });
+      if (!mounted || AppLock.instance.locked) return;
       setState(() {
         _booted = booted;
         _running = false;
@@ -214,10 +276,11 @@ class _StartupGateState extends State<StartupGate> {
 
   @override
   Widget build(BuildContext context) {
-    // Same condition [App] uses — one gate everywhere.
-    if (AppLock.instance.needsDisguise) {
+    if (AppLock.instance.locked) {
       return _StartupShell(
-        child: Disguise2048Page(onUnlocked: () => setState(() {})),
+        child: AppLock.instance.method == LockMethod.pin
+            ? Disguise2048Page(onUnlocked: _run)
+            : PasswordLockPage(onUnlocked: _run),
       );
     }
 
@@ -250,7 +313,7 @@ class _StartupGateState extends State<StartupGate> {
   }
 }
 
-/// Minimal MaterialApp for pre-[App] chrome (2048 or boot status).
+/// Minimal MaterialApp for unlocking and startup status.
 class _StartupShell extends StatelessWidget {
   const _StartupShell({required this.child});
 
@@ -360,6 +423,7 @@ class App extends ConsumerStatefulWidget {
 }
 
 class _AppState extends ConsumerState<App> {
+  final shellChrome = ShellChrome();
   ChatShortcuts? _shortcuts;
 
   @override
@@ -384,9 +448,7 @@ class _AppState extends ConsumerState<App> {
       }, fireImmediately: true);
     }
     final key = widget.initialChatKey;
-    if (key != null &&
-        widget.hasEnabledAccounts &&
-        !AppLock.instance.needsDisguise) {
+    if (key != null && widget.hasEnabledAccounts && !AppLock.instance.locked) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _openExternalChat(key);
       });
@@ -427,33 +489,17 @@ class _AppState extends ConsumerState<App> {
           builder: (context, child) {
             final navigator = child ?? const SizedBox.shrink();
             final wired = AppWiring(
-              child: ListenableBuilder(
-                listenable: AppLock.instance,
-                builder: (context, _) {
-                  final frame = ShellFrame(
-                    chrome: shellChrome,
+              child: ShellOverlay(
+                child: CallLayer(
+                  child: ScheduleReminder(
                     navigatorKey: appNavigatorKey,
-                    child: navigator,
-                  );
-                  final body = ShellOverlay(
-                    child: CallLayer(
-                      child: ScheduleReminder(
-                        navigatorKey: appNavigatorKey,
-                        child: frame,
-                      ),
+                    child: ShellFrame(
+                      chrome: shellChrome,
+                      navigatorKey: appNavigatorKey,
+                      child: navigator,
                     ),
-                  );
-                  if (!AppLock.instance.needsDisguise) return body;
-                  // Keep navigator mounted under the disguise so unlock
-                  // restores the previous route tree.
-                  return Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Offstage(child: body),
-                      Disguise2048Page(onUnlocked: () {}),
-                    ],
-                  );
-                },
+                  ),
+                ),
               ),
             );
             final glazed = GlassHost(child: wired);

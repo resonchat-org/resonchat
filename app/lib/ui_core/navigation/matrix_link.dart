@@ -12,14 +12,15 @@ import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_features/accounts/account_color.dart';
 
 Future<void> openMatrixLink(BuildContext context, MatrixLink link) async {
   final l = context.l10n;
   Object? failure;
-  final sessions = ProviderScope.containerOf(
-    context,
-    listen: false,
-  ).read(activeSessionsProvider).whereType<MatrixSession>().toList();
+  final container = ProviderScope.containerOf(context, listen: false);
+  final sessions = container
+      .read(activeSessionsProvider)
+      .whereType<MatrixSession>();
   if (sessions.isNotEmpty) {
     final selected = await showAdaptiveForm<MatrixSession>(
       context: context,
@@ -36,11 +37,20 @@ Future<void> openMatrixLink(BuildContext context, MatrixLink link) async {
                 textDirection: TextDirection.ltr,
               ),
             ),
-            for (final s in sessions)
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(ctx, s),
-                child: Text(s.account.userId),
+            Consumer(
+              builder: (_, ref, _) => Column(
+                children: [
+                  for (final session
+                      in ref
+                          .watch(activeSessionsProvider)
+                          .whereType<MatrixSession>())
+                    ListTile(
+                      title: AccountInlineLabel.forAccount(session.account),
+                      onTap: () => Navigator.pop(ctx, session),
+                    ),
+                ],
               ),
+            ),
             SimpleDialogOption(
               onPressed: () => Navigator.pop(ctx),
               child: Text(l.cancel),
@@ -49,9 +59,15 @@ Future<void> openMatrixLink(BuildContext context, MatrixLink link) async {
         ),
       ),
     );
-    if (selected == null ||
-        !context.mounted ||
-        AppLock.instance.needsDisguise) {
+    if (selected == null || !context.mounted || AppLock.instance.locked) {
+      return;
+    }
+    if (!identical(
+      container.read(accountSessionProvider(selected.account.id)),
+      selected,
+    )) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l.noAccountReady)));
       return;
     }
     try {
@@ -59,13 +75,13 @@ Future<void> openMatrixLink(BuildContext context, MatrixLink link) async {
         link.address,
         via: link.via.isEmpty ? null : link.via,
       );
-      if (!context.mounted || AppLock.instance.needsDisguise) return;
+      if (!context.mounted || AppLock.instance.locked) return;
       if (result.chatKey case final key?) {
         openChat(context, key, focusMessageAnchor: link.event);
         return;
       }
     } catch (error) {
-      if (!context.mounted || AppLock.instance.needsDisguise) return;
+      if (!context.mounted || AppLock.instance.locked) return;
       failure = error;
     }
   }

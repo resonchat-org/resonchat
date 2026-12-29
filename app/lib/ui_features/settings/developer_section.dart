@@ -9,7 +9,6 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/logging/dev_log.dart';
 import 'package:resonchat/logging/dev_log_prefs.dart';
 import 'package:resonchat/platform/save_destination.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 
 class DeveloperSection extends StatefulWidget {
   const DeveloperSection({super.key});
@@ -67,7 +66,7 @@ class _DeveloperSectionState extends State<DeveloperSection> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return ExpressiveGroup(
+    return Column(
       children: [
         SwitchListTile(
           secondary: const Icon(Icons.bug_report_outlined),

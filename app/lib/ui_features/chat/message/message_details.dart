@@ -62,15 +62,15 @@ class MessageDetails extends StatelessWidget {
     final time = DateFormat('HH:mm:ss');
     final sent = m.timestamp.toLocal();
     int? latestStatus;
-    final delivery = <({String label, DateTime at})>[];
+    final delivery = <({String label, String? reader, DateTime at})>[];
     for (final e in events) {
       if (e.kind == 'read') {
-        delivery.add((label: '${l.deliveryRead} · ${e.value}', at: e.at));
+        delivery.add((label: l.deliveryRead, reader: e.value, at: e.at));
       } else if (e.kind == 'status') {
         final status = int.tryParse(e.value);
         if (status == null) continue;
         latestStatus = status;
-        delivery.add((label: _status(l, status), at: e.at));
+        delivery.add((label: _status(l, status), reader: null, at: e.at));
       }
     }
     final edits =
@@ -82,7 +82,7 @@ class MessageDetails extends StatelessWidget {
           ]
         : <({String value, DateTime at})>[];
     final ids = {m.eventId, m.serverId}..remove('');
-    Widget event(String value, DateTime at) {
+    Widget event(String value, DateTime at, {String? reader}) {
       final local = at.toLocal();
       final stamp = DateUtils.isSameDay(sent, local)
           ? time.format(local)
@@ -91,16 +91,23 @@ class MessageDetails extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Flexible(
-            child: Tooltip(
-              message: value,
-              child: SelectionArea(
-                child: Text(
-                  value.replaceAll(RegExp(r'[\r\n]+'), ' '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Tooltip(
+                  message: value,
+                  child: SelectionArea(
+                    child: Text(
+                      value.replaceAll(RegExp(r'[\r\n]+'), ' '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ),
                 ),
-              ),
+                if (reader != null && reader.isNotEmpty)
+                  SelectableText(reader, style: secondary),
+              ],
             ),
           ),
           const SizedBox(width: 8),
@@ -174,7 +181,7 @@ class MessageDetails extends StatelessWidget {
                 itemCount: delivery.length,
                 itemBuilder: (_, i) {
                   final e = delivery[i];
-                  return event(e.label, e.at);
+                  return event(e.label, e.at, reader: e.reader);
                 },
               ),
               if (edits.isNotEmpty) ...[

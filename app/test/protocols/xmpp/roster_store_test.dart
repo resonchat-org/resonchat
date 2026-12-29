@@ -12,6 +12,46 @@ import 'package:resonchat/protocols/xmpp/roster/roster_state.dart';
 import 'package:resonchat/protocols/xmpp/roster_store.dart';
 
 void main() {
+  test(
+    'roster approvals resolve only the matching pending direction',
+    () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      const states = ['none', 'both', 'to', 'from'];
+      for (final state in states) {
+        await db.addIncomingRequest('$state@example.org');
+        await db.addOutgoingRequest('$state@example.org');
+      }
+      await DriftRosterStateManager(db).commitRoster('v1', [], [], [
+        for (final state in states)
+          XmppRosterItem(jid: '$state@example.org', subscription: state),
+      ]);
+      final pending = await db.watchSubscriptionRequests().first;
+      expect(
+        pending.map((r) => (r.jid, r.outgoing)),
+        unorderedEquals([
+          ('none@example.org', true),
+          ('none@example.org', false),
+          ('to@example.org', false),
+          ('from@example.org', true),
+        ]),
+      );
+    },
+  );
+
+  test('complete unversioned response replaces a versioned roster before returning', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final manager = DriftRosterStateManager(db)..register((_) {});
+    const old = XmppRosterItem(jid: 'old@example.org', subscription: 'both');
+    await manager.handleRosterFetch(RosterRequestResult([old], 'v1'));
+    expect(await db.rosterVersion(), 'v1');
+    await manager.handleRosterFetch(RosterRequestResult([], null));
+    expect(await db.allRosterEntries(), isEmpty);
+    expect(await db.rosterVersion(), isNull);
+    expect(await db.watchRosterReady().first, isTrue);
+  });
+
   test('only a complete roster can confirm a missing contact', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);

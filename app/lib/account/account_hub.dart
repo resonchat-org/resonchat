@@ -199,24 +199,31 @@ class AccountHub extends ChangeNotifier {
 
   /// Restores enabled accounts and opens their stores before network startup.
   ///
-  /// Logs failures per account so an unavailable store cannot block the others.
-  Future<void> openSessions() => _storeLock.synchronized(() async {
-    final loaded = await _store.loadAll();
-    if (_store.lastLoadError != null && _accounts.isNotEmpty) return;
-    _accounts = loaded;
-    _scheduleCacheSweep();
-    final identities = <AccountIdentity>{};
-    final ids = <String>{};
-    for (final account in accounts.where((a) => a.enabled)) {
-      if (!ids.add(account.id) || !identities.add(account.identity)) continue;
-      try {
-        await _ensureSession(account);
-      } catch (error, stack) {
-        _log.severe('Unable to open account ${account.id}', error, stack);
+  /// Startup uses [strict] so an unreadable profile goes to retry instead
+  /// of looking like a new installation.
+  Future<void> openSessions({bool strict = false}) => _storeLock.synchronized(
+    () async {
+      final loaded = await _store.loadAll();
+      if (strict && _store.lastLoadError != null) {
+        throw StateError('Unable to read accounts');
       }
-    }
-    _changed();
-  });
+      if (_store.lastLoadError != null && _accounts.isNotEmpty) return;
+      _accounts = loaded;
+      _scheduleCacheSweep();
+      final identities = <AccountIdentity>{};
+      final ids = <String>{};
+      for (final account in accounts.where((a) => a.enabled)) {
+        if (!ids.add(account.id) || !identities.add(account.identity)) continue;
+        try {
+          await _ensureSession(account);
+        } catch (error, stack) {
+          if (strict) rethrow;
+          _log.severe('Unable to open account ${account.id}', error, stack);
+        }
+      }
+      _changed();
+    },
+  );
 
   Future<AccountSession> _ensureSession(StoredAccount account) async {
     final current = session(account.id);
@@ -361,20 +368,21 @@ class AccountHub extends ChangeNotifier {
         ?.updateAccount(_accounts.firstWhere((a) => a.id == account.id));
   }
 
-  /// Persists profile changes without changing identity or enabled state.
-  ///
-  /// Use [setEnabled] when the change also requires opening or closing a
-  /// session.
-  Future<void> updateAccount(StoredAccount account) =>
-      _storeLock.synchronized(() async {
-        final current = _accounts.firstWhere((a) => a.id == account.id);
-        if (current.identity != account.identity ||
-            current.enabled != account.enabled) {
-          throw ArgumentError('Invalid account update');
-        }
-        await _persist(account);
-        _changed();
-      });
+  /// Merge only the edited fields after preceding account writes have finished.
+  /// Use [setEnabled] for changes that open or close a session.
+  Future<void> updateAccount(
+    String id, {
+    AccountConfig? config,
+    String? displayName,
+  }) => _storeLock.synchronized(() async {
+    final current = _accounts.firstWhere((a) => a.id == id);
+    final updated = current.copyWith(config: config, displayName: displayName);
+    if (current.identity != updated.identity) {
+      throw ArgumentError('Invalid account update');
+    }
+    await _persist(updated);
+    _changed();
+  });
 
   /// Runs [action] with exclusive access to the account database.
   ///
@@ -457,10 +465,10 @@ class AccountHub extends ChangeNotifier {
   ///
   /// A failed publication leaves the local change in place.
   Future<bool> setDisplayName(String id, String name) async {
-    final account = _accounts.where((a) => a.id == id).firstOrNull;
-    if (account == null) return false;
-    await updateAccount(account.copyWith(displayName: name.trim()));
-    return await session(id)?.publishDisplayName(name.trim()) ?? true;
+    if (!_accounts.any((a) => a.id == id)) return false;
+    final trimmed = name.trim();
+    await updateAccount(id, displayName: trimmed);
+    return await session(id)?.publishDisplayName(trimmed) ?? true;
   }
 
   /// Removes local credentials and closes the session, leaving history on disk.
@@ -532,12 +540,22 @@ class AccountHub extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
     _cacheTimer?.cancel();
-    final closing = _active.values.toList();
-    _active.clear();
-    unawaited(_shutdown(closing));
     super.dispose();
+    _shutdownFuture = _storeLock.synchronized(() {
+      final closing = _active.values.toList();
+      _active.clear();
+      _accounts = [];
+      return _shutdown(closing);
+    });
+  }
+
+  Future<void>? _shutdownFuture;
+  Future<void> shutdown() {
+    dispose();
+    return _shutdownFuture!;
   }
 
   Future<void> _shutdown(List<_ActiveAccount> closing) async {
@@ -587,6 +605,13 @@ AccountHub get accountHub {
   final h = _hubSingleton;
   if (h == null) throw StateError('AccountHub not started');
   return h;
+}
+
+Future<void> closeAccountHub() async {
+  final hub = _hubSingleton;
+  if (hub == null) return;
+  await hub.shutdown();
+  if (identical(hub, _hubSingleton)) _hubSingleton = null;
 }
 
 void installAccountHub(AccountHub hub) => _hubSingleton = hub;

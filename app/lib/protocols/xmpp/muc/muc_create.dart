@@ -2,32 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Conversations MultiUserChatManager.createPrivateGroupChat /
-// createPublicChannel defaults and pronounceable room localparts.
-
-import 'dart:math';
+// createPublicChannel defaults.
 
 import 'package:resonchat/domain/contacts.dart';
-
-/// Conversations `CryptoHelper.pronounceable` — random localpart for private
-/// group JIDs (`name@conference.example`).
-String pronounceableRoomLocalpart([Random? random]) {
-  final rng = random ?? Random.secure();
-  const vowels = 'aeiou';
-  const consonants = 'bcdfghjklmnpqrstvwxyz';
-  final rand = rng.nextInt(4);
-  final length = rand * 2 + (5 - rand);
-  var vowel = rng.nextBool();
-  final out = StringBuffer();
-  for (var i = 0; i < length; i++) {
-    out.write(
-      vowel
-          ? vowels[rng.nextInt(vowels.length)]
-          : consonants[rng.nextInt(consonants.length)],
-    );
-    vowel = !vowel;
-  }
-  return out.toString();
-}
 
 /// Conversations `defaultGroupChatConfiguration` (+ optional room name).
 Map<String, Object> defaultGroupChatConfiguration({String? name}) {

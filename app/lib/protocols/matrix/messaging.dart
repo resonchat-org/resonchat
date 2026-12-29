@@ -170,6 +170,7 @@ class MatrixMessaging implements MessagingService {
   Future<ChatAttachResult> sendAttachmentBytes(
     List<int> bytes, {
     String threadId = '',
+    String threadParent = '',
     required String fileName,
     required UploadProgress progress,
     required AppLocalizations l10n,
@@ -213,6 +214,7 @@ class MatrixMessaging implements MessagingService {
   Future<ChatAttachResult> sendSticker(
     OutgoingSticker sticker, {
     String threadId = '',
+    String threadParent = '',
     required AppLocalizations l10n,
     void Function()? onQueued,
   }) async {

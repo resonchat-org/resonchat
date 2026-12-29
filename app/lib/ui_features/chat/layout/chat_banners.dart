@@ -130,14 +130,26 @@ class _PinnedMessageBanner extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  count > 1
-                      ? '${l10n.pinnedMessages} · $count'
-                      : l10n.pinnedMessages,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        l10n.pinnedMessages,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (count > 1) ...[
+                      const SizedBox(width: 6),
+                      Badge(
+                        label: Text('$count'),
+                        backgroundColor: scheme.secondaryContainer,
+                        textColor: scheme.onSecondaryContainer,
+                      ),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 1),
                 Text(

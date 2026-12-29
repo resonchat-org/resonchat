@@ -9,7 +9,7 @@ import 'package:resonchat/state/providers.dart';
 
 String accountLabel(Account account) => account.label == account.userId
     ? account.userId
-    : '${account.label} · ${account.userId}';
+    : '${account.label} ${account.userId}';
 
 typedef AccountMarker = ({Color color, String label, String userId});
 
@@ -48,6 +48,73 @@ class AccountDot extends ConsumerWidget {
       width: 10,
       height: 10,
       decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    );
+  }
+}
+
+/// Compact account identity shared by hover hints and account choices.
+class AccountInlineLabel extends StatelessWidget {
+  const AccountInlineLabel({
+    super.key,
+    required this.accountId,
+    required this.label,
+    required this.userId,
+    this.foreground,
+  });
+
+  AccountInlineLabel.forAccount(Account account, {Key? key})
+    : this(
+        key: key,
+        accountId: account.id,
+        label: account.label,
+        userId: account.userId,
+      );
+
+  final String accountId, label, userId;
+  final Color? foreground;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final hasName = label != userId;
+    final foreground =
+        this.foreground ??
+        DefaultTextStyle.of(context).style.color ??
+        theme.colorScheme.onSurface;
+    final secondary =
+        this.foreground?.withValues(alpha: .8) ??
+        theme.colorScheme.onSurfaceVariant;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AccountDot(accountId),
+        const SizedBox(width: 8),
+        if (hasName) ...[
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: foreground,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+        Flexible(
+          flex: 2,
+          child: Text(
+            userId,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: hasName ? secondary : foreground,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:drift/drift.dart' show Value;
@@ -18,12 +19,39 @@ import 'package:resonchat/protocols/xmpp/encryption/encrypted_send.dart';
 import 'package:resonchat/protocols/xmpp/encryption/send_review.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
+import 'package:resonchat/protocols/xmpp/media/http_files.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/protocols/xmpp/timeline.dart';
 
+class _Files extends Fake implements HttpFileService {
+  @override
+  Future<CachedMedia> cacheLocalBytes(
+    Uint8List bytes, {
+    String? preferredName,
+  }) async => const CachedMedia('local');
+  @override
+  Future<UploadedFile> uploadBytes(
+    Uint8List clear, {
+    required String fileName,
+    required bool encrypt,
+    bool opaque = false,
+    String? mimeOverride,
+    void Function(int sent, int total)? onProgress,
+  }) async => UploadedFile(
+    shareUrl: 'https://example.org/file',
+    mime: 'text/plain',
+    fileName: fileName,
+    size: clear.length,
+    encrypted: encrypt,
+  );
+}
+
 class _Service extends Fake implements XmppService {
+  @override
+  final httpFiles = _Files();
+  final threads = <(String?, String?)>[];
   @override
   Set<String> blockedJids = {};
   Completer<void>? pending;
@@ -75,6 +103,7 @@ class _Service extends Fake implements XmppService {
     List<StickerStanzaNode> fileSharingNodes = const <StickerStanzaNode>[],
     ReviewTrustFn? onTrustRequired,
   }) async {
+    threads.add((threadId, threadParent));
     corrections.add((to.toString(), messageType, track, correctionId));
     replies.add((replyTo, quoteBody, originId));
     trustCallback = onTrustRequired;
@@ -100,6 +129,39 @@ void main() {
     await db.upsertChat(id);
   });
   tearDown(() => db.close());
+
+  test(
+    'attachment keeps its thread and parent on first send and retry',
+    () async {
+      final session = _Session()..db = db;
+      final l = lookupAppLocalizations(const Locale('en'));
+      final service = XmppMessaging(
+        session,
+        id,
+        XmppSendOptions(
+          originId: 'file-1',
+          pinnedTrack: Track.omemo,
+          confirm: ChatTrackConfirm(
+            confirmPlaintext: ({required contact, required alternative}) =>
+                fail('downgrade'),
+          ),
+        ),
+      );
+      final result = await service.sendAttachmentBytes(
+        [1],
+        fileName: 'a.txt',
+        threadId: 'topic',
+        threadParent: 'parent',
+        progress: (_, _, _) {},
+        l10n: l,
+      );
+      expect(result.sent, isTrue, reason: result.error);
+      await db.updateSendStatus(id, 'file-1', MessageSendStatus.sendFailed);
+      final row = await db.messageWithStanzaId(id, 'file-1');
+      expect(await service.retry(mapXmppMessage(row!), l), isTrue);
+      expect(session.xmpp.threads, List.filled(2, ('topic', 'parent')));
+    },
+  );
 
   test(
     'first send and retry keep the reply target, quote and origin id',

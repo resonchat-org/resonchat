@@ -1314,7 +1314,13 @@ class AppDatabase extends _$AppDatabase {
       for (final row in upserts) {
         await into(rosterEntries).insertOnConflictUpdate(row);
       }
-      if (version != null) {
+      if (upserts.isNotEmpty) await resolveGrantedSubscriptions();
+      if (version == null) {
+        if (await rosterVersion() != null) {
+          await setMetaValue('roster_fetched', '1');
+          await deleteMetaValue('roster_version');
+        }
+      } else {
         await into(meta).insertOnConflictUpdate(
           MetaCompanion(
             key: const Value('roster_version'),
@@ -1396,6 +1402,22 @@ class AppDatabase extends _$AppDatabase {
   /// ends up showing the whole chat list.
   Stream<List<Chat>> watchArchivedChats() =>
       watchChats(includeArchived: true, archivedOnly: true);
+
+  /// Approvals may arrive on a different device or while this one is offline.
+  /// Keep requests in the opposite direction when only one side was granted.
+  Future<void> resolveGrantedSubscriptions() async {
+    final roster = rosterEntries;
+    final requests = subscriptionRequests;
+    final granted = selectOnly(roster)
+      ..addColumns([roster.jid])
+      ..where(
+        roster.jid.equalsExp(requests.jid) &
+            (roster.subscription.equals('both') |
+                (requests.outgoing & roster.subscription.equals('to')) |
+                (requests.outgoing.not() & roster.subscription.equals('from'))),
+      );
+    await (delete(requests)..where((_) => existsQuery(granted))).go();
+  }
 
   /// Every pending subscription request, newest first.
   Stream<List<SubscriptionRequest>> watchSubscriptionRequests() => (select(

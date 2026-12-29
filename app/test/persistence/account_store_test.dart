@@ -9,6 +9,7 @@ import 'package:test/test.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
+import 'package:resonchat/security/vault.dart';
 
 void main() {
   const alice = StoredAccount(
@@ -24,6 +25,27 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     store = AccountStore();
   });
+
+  test(
+    'credentials require the unlocked vault even with keystore access',
+    () async {
+      await store.saveAll([alice]);
+      final raw = await const FlutterSecureStorage().read(
+        key: 'resonchat.accounts',
+      );
+      expect(raw, isNot(contains('alice')));
+      await Vault.instance.change(next: 'abcd');
+      await Vault.instance.lock();
+      await expectLater(store.upsert(bob), throwsStateError);
+      expect(
+        await const FlutterSecureStorage().read(key: 'resonchat.accounts'),
+        raw,
+      );
+      expect(await Vault.instance.unlock('abcd'), isTrue);
+      expect((await store.loadAll()).single.id, 'a');
+      await Vault.instance.change(current: 'abcd');
+    },
+  );
 
   test('stored account identity includes the protocol', () {
     const full = StoredAccount(
@@ -109,10 +131,12 @@ void main() {
         '[{}]',
         jsonEncode([alice.toJson(), {}]),
       ]) {
-        FlutterSecureStorage.setMockInitialValues({key: raw});
+        const storage = FlutterSecureStorage();
+        await const ProtectedStorage(storage).write(key: key, value: raw);
+        final sealed = await storage.read(key: key);
         await expectLater(store.upsert(bob), throwsStateError);
         await expectLater(store.remove('a'), throwsStateError);
-        expect(await const FlutterSecureStorage().read(key: key), raw);
+        expect(await const FlutterSecureStorage().read(key: key), sealed);
       }
     },
   );

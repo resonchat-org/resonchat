@@ -77,7 +77,7 @@ class _CallLayerState extends ConsumerState<CallLayer>
     });
     _ended = calls.ended.listen((call) {
       if (!mounted ||
-          AppLock.instance.needsDisguise ||
+          AppLock.instance.locked ||
           call.reason == CallEndReason.normal) {
         return;
       }
@@ -159,7 +159,7 @@ class _CallLayerState extends ConsumerState<CallLayer>
     if (await isQuietHoursActive() ||
         _ringing != call ||
         !mounted ||
-        AppLock.instance.needsDisguise) {
+        AppLock.instance.locked) {
       return;
     }
     if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
@@ -173,13 +173,13 @@ class _CallLayerState extends ConsumerState<CallLayer>
         call: true,
       );
     }
-    if (_ringing != call || !mounted || AppLock.instance.needsDisguise) return;
+    if (_ringing != call || !mounted || AppLock.instance.locked) return;
     if (!androidCalls &&
         WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
       return;
     }
     Future<void> play() async {
-      if (!mounted || _ringing != call || AppLock.instance.needsDisguise) {
+      if (!mounted || _ringing != call || AppLock.instance.locked) {
         _stopTone();
         return;
       }
@@ -413,9 +413,19 @@ class _CallLayerState extends ConsumerState<CallLayer>
                 Icon(Icons.lock_outline, size: 15, color: scheme.primary),
                 const SizedBox(width: 5),
                 Text(
-                  'OMEMO · ${call.boundOmemoDevice}',
+                  'OMEMO',
                   style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
                     color: scheme.onSurface,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    '${call.boundOmemoDevice}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],

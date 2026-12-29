@@ -8,20 +8,23 @@ import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/list_search_field.dart';
 
 Future<AccountChat?> pickConversation(
   BuildContext context, {
   String? accountId,
+  String? sharePreview,
 }) => showAdaptiveForm<AccountChat>(
   size: FormSize.large,
   context: context,
-  builder: (_) => _ConversationPicker(accountId),
+  builder: (_) => _ConversationPicker(accountId, sharePreview),
 );
 
 class _ConversationPicker extends ConsumerStatefulWidget {
-  const _ConversationPicker(this.accountId);
+  const _ConversationPicker(this.accountId, this.sharePreview);
+  final String? sharePreview;
   final String? accountId;
 
   @override
@@ -35,57 +38,75 @@ class _ConversationPickerState extends ConsumerState<_ConversationPicker> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final chats = ref.watch(searchableChatsProvider).values.where((row) {
+    final preview = widget.sharePreview;
+    // Sharing targets the active inbox. History search also includes archives.
+    final rows = preview == null
+        ? ref.watch(searchableChatsProvider).values
+        : ref.watch(chatsProvider).value ?? const <AccountChat>[];
+    final chats = rows.where((row) {
       if (widget.accountId != null && widget.accountId != row.account.id) {
         return false;
       }
       return query.isEmpty ||
-          '${row.chat.conversationName} ${row.chat.id} ${row.account.userId}'
+          '${row.chat.conversationName} ${row.chat.id} ${row.account.label} ${row.account.userId}'
               .toLowerCase()
               .contains(query);
     }).toList();
     return AdaptiveDialog(
       scrollable: false,
-      title: Text(l.selectConversation),
+      title: Text(preview == null ? l.selectConversation : l.shareTarget),
+      actions: [
+        if (preview != null)
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(l.cancel),
+          ),
+      ],
       content: SizedBox(
         width: 440,
         height: 380,
         child: Column(
           children: [
             ListSearchField(
-              autofocus: true,
+              autofocus: preview == null,
               hint: l.searchConversations,
               onChanged: (value) =>
                   setState(() => query = value.trim().toLowerCase()),
             ),
             Expanded(
-              child: chats.isEmpty
-                  ? Center(child: _empty())
-                  : ListView.builder(
+              child: CustomScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                slivers: [
+                  if (preview != null)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Text(
+                          preview,
+                          maxLines: 4,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  if (chats.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Center(child: _empty()),
+                    )
+                  else
+                    SliverList.builder(
                       itemCount: chats.length,
                       itemBuilder: (context, index) {
                         final row = chats[index];
-                        return ListTile(
-                          leading: ChatAvatar(
-                            row.ref,
-                            isGroup: row.chat.isGroup,
-                            title: row.chat.conversationName,
-                            radius: 20,
-                          ),
-                          title: Text(
-                            row.chat.conversationName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            '${row.account.userId} · ${row.chat.id}',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                        return ConversationChoice(
+                          row: row,
                           onTap: () => Navigator.pop(context, row),
                         );
                       },
                     ),
+                ],
+              ),
             ),
           ],
         ),
@@ -96,21 +117,57 @@ class _ConversationPickerState extends ConsumerState<_ConversationPicker> {
   Widget _empty() {
     final l = context.l10n;
     final active = ref.watch(chatsProvider);
-    final archived = ref.watch(archivedChatsProvider);
-    if (active.isLoading || archived.isLoading) {
+    final archived = widget.sharePreview == null
+        ? ref.watch(archivedChatsProvider)
+        : null;
+    if (active.isLoading || archived?.isLoading == true) {
       return const CircularProgressIndicator();
     }
-    if (active.hasError || archived.hasError) {
+    if (active.hasError || archived?.hasError == true) {
       return TextButton(
         onPressed: () {
           if (active.hasError) ref.invalidate(chatsProvider);
-          if (archived.hasError) ref.invalidate(archivedChatsProvider);
+          if (archived?.hasError == true) ref.invalidate(archivedChatsProvider);
         },
         child: Text(l.retry),
       );
     }
     return Text(
       query.isEmpty ? l.noConversationsYet : l.noMatchingConversations,
+    );
+  }
+}
+
+/// Keep the destination distinct from the local account used to send.
+class ConversationChoice extends StatelessWidget {
+  const ConversationChoice({super.key, required this.row, required this.onTap});
+  final AccountChat row;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final chat = row.chat;
+    return ListTile(
+      leading: ChatAvatar(
+        row.ref,
+        isGroup: chat.isGroup,
+        title: chat.conversationName,
+        radius: 20,
+      ),
+      title: Text(
+        chat.conversationName,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (chat.conversationName != chat.id)
+            Text(chat.id, maxLines: 1, overflow: TextOverflow.ellipsis),
+          AccountInlineLabel.forAccount(row.account),
+        ],
+      ),
+      onTap: onTap,
     );
   }
 }

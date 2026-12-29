@@ -29,9 +29,7 @@ Future<int?> editMatrixPowerLevel(
     submit: member ? l.continueAction : l.save,
     validator: (value) {
       final n = int.tryParse(value?.trim() ?? '', radix: 10);
-      return n == null || n < 0 || n > limit
-          ? '${l.matrixPowerLevel} · $range'
-          : null;
+      return n == null || n < 0 || n > limit ? l.matrixLevelRange(range) : null;
     },
   );
   if (text == null) return null;

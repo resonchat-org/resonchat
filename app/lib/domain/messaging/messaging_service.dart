@@ -91,6 +91,7 @@ abstract interface class MessagingService {
   Future<ChatAttachResult> sendAttachmentBytes(
     List<int> bytes, {
     String threadId = '',
+    String threadParent = '',
     required String fileName,
     required UploadProgress progress,
     required AppLocalizations l10n,
@@ -101,6 +102,7 @@ abstract interface class MessagingService {
   Future<ChatAttachResult> sendSticker(
     OutgoingSticker sticker, {
     String threadId = '',
+    String threadParent = '',
     required AppLocalizations l10n,
     void Function()? onQueued,
   });

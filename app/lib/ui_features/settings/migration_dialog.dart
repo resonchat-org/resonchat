@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 
 typedef MigrationOptions = ({
   List<StoredAccount> accounts,
@@ -46,11 +47,14 @@ Future<MigrationOptions?> migrationDialog(
                     key: ValueKey(account.id),
                     contentPadding: EdgeInsets.zero,
                     title: Text(account.userId),
-                    subtitle: Text(
-                      [
-                        account.protocol.name,
-                        if (!account.enabled) l.accountDisabled,
-                      ].join(' · '),
+                    subtitle: Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(account.protocol.name),
+                        if (!account.enabled) StatusLabel(l.accountDisabled),
+                      ],
                     ),
                     value: selected.contains(account.id),
                     onChanged: (checked) => update(() {

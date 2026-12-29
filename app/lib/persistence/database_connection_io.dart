@@ -1,21 +1,17 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
-
-import 'package:flutter/foundation.dart';
 
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart' show Database, sqlite3;
 
 import 'package:resonchat/persistence/constants.dart';
 import 'package:resonchat/persistence/sqlite_guard.dart';
+import 'package:resonchat/security/vault.dart';
 
 /// Shared preferences DB (`resonchat.sqlite3`). Not an account store.
 Future<QueryExecutor> openPrefsDatabaseConnection() =>
@@ -44,7 +40,13 @@ Future<QueryExecutor> openAccountDatabaseConnection(String accountId) {
 ///
 /// Exposed rather than private so `test/persistence/` can pin both behaviours.
 void applyCipherKey(Database db, List<int> passphrase) {
-  db.execute("PRAGMA key = \"x'${_hex(passphrase)}'\";");
+  try {
+    db.execute("PRAGMA key = \"x'${_hex(passphrase)}'\";");
+  } catch (_) {
+    // A SQLite exception may include the entire SQL statement.
+    throw StateError('Cannot apply database key');
+  }
+  db.execute('PRAGMA cipher_memory_security = ON');
 
   final cipher = db.select('PRAGMA cipher_version;');
   if (cipher.isEmpty || cipher.first.values.first == null) {
@@ -64,8 +66,10 @@ Future<QueryExecutor> _openFile(String name) async {
   final dir = await getApplicationSupportDirectory();
   final file = File(p.join(dir.path, name));
 
-  final passphrase = await _databasePassphrase();
-  if (passphrase != null) {
+  final secret = await Vault.instance.derive('database/$name');
+  final passphrase = Uint8List.fromList(await secret.extractBytes());
+  secret.destroy();
+  try {
     // Probe before handing the file to Drift, so a failure is reported here,
     // with a message about the key, instead of surfacing later as a query error.
     final probe = sqlite3.open(file.path);
@@ -82,41 +86,19 @@ Future<QueryExecutor> _openFile(String name) async {
     return NativeDatabase.createInBackground(
       file,
       sqlite3: guardedSqlite3,
-      setup: (db) => applyCipherKey(db, passphrase),
+      setup: (db) {
+        try {
+          applyCipherKey(db, passphrase);
+        } finally {
+          passphrase.fillRange(0, passphrase.length, 0);
+        }
+      },
     );
+  } catch (_) {
+    passphrase.fillRange(0, passphrase.length, 0);
+    rethrow;
   }
-
-  // No key: the secure store could not be read. Opening the file here would put
-  // chat history on disk in the clear and still report success, so an existing
-  // file is left alone and a new one is not created.
-  if (await file.exists()) {
-    throw StateError(
-      'The database key is unavailable, so ${file.path} cannot be opened. '
-      'Not falling back to an unencrypted database.',
-    );
-  }
-  throw StateError(
-    'The database key is unavailable, so ${file.path} cannot be created. '
-    'Not creating an unencrypted database.',
-  );
 }
 
 String _hex(List<int> bytes) =>
     bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-
-Future<List<int>?> _databasePassphrase() async {
-  const key = 'resonchat.database.passphrase';
-  try {
-    const storage = FlutterSecureStorage();
-    final existing = await storage.read(key: key);
-    if (existing != null) return base64Decode(existing);
-    final fresh = <int>[for (var i = 0; i < 32; i++) _rng.nextInt(256)];
-    await storage.write(key: key, value: base64Encode(fresh));
-    return fresh;
-  } catch (e) {
-    debugPrint('keystore unavailable for the database key: $e');
-    return null;
-  }
-}
-
-final Random _rng = Random.secure();

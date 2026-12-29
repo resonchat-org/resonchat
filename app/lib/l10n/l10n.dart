@@ -13,6 +13,11 @@ extension AppLocalizationsX on BuildContext {
   AppLocalizations get l10n => AppLocalizations.of(this);
 }
 
+extension ListFormatting on AppLocalizations {
+  String joinLabels(Iterable<String> labels) =>
+      labels.join(localeName.startsWith('zh') ? '、' : ', ');
+}
+
 extension ChatDateFormatting on AppLocalizations {
   String chatDate(DateTime date) => DateFormat.yMMMMd(localeName).format(date);
 

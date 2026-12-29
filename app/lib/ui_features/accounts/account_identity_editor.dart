@@ -44,6 +44,7 @@ class AccountIdentityCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           AccountIdentityEditor(
+            key: ValueKey(account.id),
             account: account,
             shareUri: shareUri,
             enabled: enabled,
@@ -81,10 +82,11 @@ class _AccountIdentityEditorState extends State<AccountIdentityEditor> {
   @override
   void didUpdateWidget(AccountIdentityEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.serverName != oldWidget.serverName &&
-        widget.serverName != null &&
-        _name.text == (oldWidget.serverName ?? oldWidget.account.displayName)) {
-      _name.text = widget.serverName!;
+    final previous = oldWidget.serverName ?? oldWidget.account.displayName;
+    final current = widget.serverName ?? widget.account.displayName;
+    if (widget.account.id != oldWidget.account.id ||
+        (current != previous && _name.text == previous)) {
+      _name.text = current;
     }
   }
 

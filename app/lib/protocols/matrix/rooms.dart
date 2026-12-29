@@ -4,6 +4,7 @@
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/domain/conversation/room_address.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
@@ -125,12 +126,16 @@ class MatrixRooms {
     });
   }
 
+  String? suggestAddress() =>
+      localRoomAlias(pronounceableRoomLocalpart(), aliasServer);
+
   Future<ChatRef> createChannel(String name, String address) async {
     final alias = localRoomAlias(address, aliasServer);
-    if (alias == null || name.trim().isEmpty) throw const FormatException();
+    if (alias == null) throw const FormatException();
+    final title = name.trim();
     // createGroupChat does not accept a room alias. Keep creation atomic.
     final id = await client.createRoom(
-      name: name.trim(),
+      name: title.isEmpty ? null : title,
       roomAliasName: alias.localpart,
       visibility: mx.Visibility.public,
       preset: mx.CreateRoomPreset.publicChat,

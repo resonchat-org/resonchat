@@ -9,6 +9,7 @@ import 'package:logging/logging.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/notifications/quiet_hours.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/security/app_lock.dart';
 
 /// Posts the notification text approved by the conversation policy.
 ///
@@ -180,6 +181,18 @@ final class AppNotifications {
   }
 
   /// Show (or replace) the shade entry for one conversation.
+  Future<void> suspend() async {
+    onOpenChat = null;
+    _pending.clear();
+    if (_ready && !kIsWeb) {
+      try {
+        await _plugin.cancelAll();
+      } catch (_) {
+        // Some desktops cannot withdraw notifications already delivered.
+      }
+    }
+  }
+
   Future<void> post({
     required String accountId,
     required String chatJid,
@@ -187,6 +200,7 @@ final class AppNotifications {
     required String body,
     bool call = false,
   }) async {
+    if (AppLock.instance.locked) return;
     final chatKey = ChatRef(accountId: accountId, conversationId: chatJid).key;
     final id = call ? _callId : _idFor(chatKey);
     final request = Object();
@@ -234,6 +248,7 @@ final class AppNotifications {
         ),
       );
 
+      if (_pending[id] != request) return;
       await _plugin.show(
         id: id,
         title: title,
@@ -253,6 +268,7 @@ final class AppNotifications {
     required String accountId,
     required String chatJid,
   }) async {
+    if (AppLock.instance.locked) return;
     final chatKey = ChatRef(accountId: accountId, conversationId: chatJid).key;
     final id = _idFor(chatKey);
     _pending.remove(id);

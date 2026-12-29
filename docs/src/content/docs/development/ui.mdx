@@ -134,6 +134,25 @@ previous reading position.
   `ui_core/theme/motion.dart`. Keep the currently selected chat, draft and
   scroll anchor intact over layout transitions.
 
+## Identity, status and supporting text
+
+Keep distinct pieces of information separate. Avoid joining them with a
+middle dot. Apply the same rules in selection fields, menus and lists.
+
+- **Identity.** Show the local account color dot, a semibold name and a
+  smaller, quieter ID with space between them. Omit a repeated name. Keep
+  the destination separate from the sending account. Preserve both IDs
+  for screen readers and allow long labels to shrink on narrow screens.
+- **Status.** Use a short, localized, noninteractive label beside or below
+  the item. Include text even when an icon or color signals the state.
+- **Numbers.** Put counts in badges and align comparable values at the
+  trailing edge. Keep units with values and include the number in the
+  accessible label.
+- **Explanations.** Give reasons, previews and progress their own line or
+  subtitle. Keep the primary label stable when the state changes.
+- **Lists and sentences.** Use locale-specific punctuation for peer items
+  in a summary. Translate complete sentences for alerts and instructions.
+
 ## Composer and media
 
 Release the composer on a queued send and clear only the matching draft.

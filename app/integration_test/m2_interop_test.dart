@@ -35,6 +35,8 @@ import 'package:resonchat/protocols/xmpp/encryption/omemo/defacto.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/roster/roster_state.dart';
+import 'package:resonchat/security/envelope_store_io.dart';
+import 'package:resonchat/security/vault.dart';
 
 /// Strings shared between steps, so a failure can be reported by name.
 final results = <String, bool>{};
@@ -47,6 +49,8 @@ void check(String name, bool ok, [String detail = '']) {
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  installVault();
+  setUpAll(Vault.instance.initialize);
 
   const jid = String.fromEnvironment('RESONCHAT_M2_JID');
   const password = String.fromEnvironment('RESONCHAT_M2_PASS');

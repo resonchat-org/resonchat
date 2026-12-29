@@ -7,6 +7,7 @@
 
 import 'dart:convert';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:omemo_dart/omemo_dart.dart';
 import 'package:test/test.dart';
@@ -177,7 +178,14 @@ void main() {
 
     // A's wrapping key must not open B's ciphertext.
     keystore.values['resonchat.device.sealing-key.acct-b'] = keyA!;
-    expect(await storeB.load(), isNull);
+    // Authentication fails before the device can be read or discarded.
+    await expectLater(
+      storeB.load(),
+      throwsA(isA<SecretBoxAuthenticationError>()),
+    );
+    expect(blobB, isNotEmpty);
+    keystore.values['resonchat.device.sealing-key.acct-b'] = keyB!;
+    expect(await storeB.load(), isNotNull);
   });
 }
 

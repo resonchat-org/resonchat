@@ -7,18 +7,23 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/security/app_lock.dart';
+import 'package:resonchat/security/lock_method.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
 /// Returns the confirmed PIN, or null if cancelled.
-Future<String?> showAppLockPinSheet(BuildContext context) {
+Future<String?> showAppLockPinSheet(
+  BuildContext context, {
+  bool current = false,
+}) {
   return showAdaptiveForm<String>(
     context: context,
-    builder: (_) => const _AppLockPinSheet(),
+    builder: (_) => _AppLockPinSheet(current),
   );
 }
 
 class _AppLockPinSheet extends StatefulWidget {
-  const _AppLockPinSheet();
+  const _AppLockPinSheet(this.current);
+  final bool current;
 
   @override
   State<_AppLockPinSheet> createState() => _AppLockPinSheetState();
@@ -61,6 +66,10 @@ class _AppLockPinSheetState extends State<_AppLockPinSheet> {
         setState(() => _error = l10n.appLockPinInvalid);
         return;
       }
+      if (widget.current) {
+        Navigator.of(context).pop(_active);
+        return;
+      }
       setState(() {
         _confirming = true;
         _error = null;
@@ -81,7 +90,13 @@ class _AppLockPinSheetState extends State<_AppLockPinSheet> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return AdaptiveDialog(
-      title: Text(_confirming ? l10n.appLockPinConfirm : l10n.appLockPinSet),
+      title: Text(
+        widget.current
+            ? l10n.appLockCurrent
+            : _confirming
+            ? l10n.appLockPinConfirm
+            : l10n.appLockPinSet,
+      ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -92,7 +107,7 @@ class _AppLockPinSheetState extends State<_AppLockPinSheet> {
           ),
           const SizedBox(height: 12),
           Text(
-            _active.isEmpty ? '·' : _active,
+            _active.isEmpty ? '·' : '•' * _active.length,
             textAlign: TextAlign.center,
             style: const TextStyle(
               fontSize: 22,
@@ -129,22 +144,23 @@ class _AppLockPinSheetState extends State<_AppLockPinSheet> {
                 ],
               ),
             ),
-          Row(
-            children: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: Text(l10n.cancel),
-              ),
-              TextButton(onPressed: _backspace, child: Text(l10n.deleteAction)),
-              const Spacer(),
-              FilledButton(
-                onPressed: _nextOrFinish,
-                child: Text(_confirming ? l10n.save : l10n.nextAction),
-              ),
-            ],
-          ),
         ],
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        IconButton(
+          tooltip: l10n.deleteAction,
+          onPressed: _backspace,
+          icon: const Icon(Icons.backspace_outlined),
+        ),
+        FilledButton(
+          onPressed: _nextOrFinish,
+          child: Text(_confirming ? l10n.save : l10n.nextAction),
+        ),
+      ],
     );
   }
 }

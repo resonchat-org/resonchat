@@ -53,7 +53,7 @@ class _SettingsWindowHostState extends State<SettingsWindowHost> {
   }
 
   void _lockChanged() {
-    if (AppLock.instance.needsDisguise) _window?.destroy();
+    if (AppLock.instance.locked) _window?.destroy();
   }
 
   late String Function(AppLocalizations) _title;
@@ -66,7 +66,7 @@ class _SettingsWindowHostState extends State<SettingsWindowHost> {
     WidgetBuilder content,
     Widget Function(Widget, VoidCallback) wrap,
   ) {
-    if (!nativeWindowsEnabled || AppLock.instance.needsDisguise) {
+    if (!nativeWindowsEnabled || AppLock.instance.locked) {
       return null;
     }
     final existing = _window;

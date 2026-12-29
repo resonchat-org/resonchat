@@ -46,8 +46,11 @@ class RoomSetupViewModel {
     return session is MatrixSession ? session.rooms.aliasServer : null;
   }
 
-  Future<String?> suggestAddress(String id) async =>
-      hub.xmppSession(id)?.rooms.suggestAddress();
+  Future<String?> suggestAddress(String id) async => switch (hub.session(id)) {
+    MatrixSession s => s.rooms.suggestAddress(),
+    XmppSession s => await s.rooms.suggestAddress(),
+    _ => null,
+  };
 
   Future<RoomCreation> create(
     String? id,

@@ -24,11 +24,11 @@ import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/xmpp/chat_subscription_banner.dart';
 
 class _Service extends Fake implements XmppService {
+  _Service(this.db);
+  final AppDatabase db;
   @override
-  Future<void> acceptSubscription(JID peer) async {}
-
-  @override
-  void resolveIncomingRequest(JID peer) {}
+  Future<void> acceptSubscription(JID peer) =>
+      db.resolveRequest(peer.toBare().toString(), outgoing: false);
 }
 
 class _Contacts extends XmppContacts {
@@ -54,7 +54,7 @@ class _Session extends Fake implements XmppSession {
   @override
   final db = AppDatabase(NativeDatabase.memory());
   @override
-  final xmpp = _Service();
+  late final xmpp = _Service(db);
   @override
   late final _Contacts contacts = _Contacts(this);
 }

@@ -34,7 +34,6 @@ class ThreadIdenticon extends StatelessWidget {
     final color = threadIdenticonColor(threadId);
     final hash = visualHash(threadId);
     return SizedBox(
-      width: locked ? size + 12 : size,
       height: size,
       child: Row(
         mainAxisSize: MainAxisSize.min,

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
+import 'package:resonchat/ui_core/reloadable_builder.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 
 Future<void> showEventContext(
@@ -12,7 +13,6 @@ Future<void> showEventContext(
   MatrixTimeline timeline,
   String anchor,
 ) async {
-  final pending = timeline.contextFor(anchor);
   final target = GlobalKey();
   await showAdaptivePanel<void>(
     context: context,
@@ -21,8 +21,8 @@ Future<void> showEventContext(
     scrollable: false,
     builder: (context) => FractionallySizedBox(
       heightFactor: .8,
-      child: FutureBuilder(
-        future: pending,
+      child: ReloadableBuilder(
+        load: () => timeline.contextFor(anchor),
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator());

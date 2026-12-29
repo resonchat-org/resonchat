@@ -10,6 +10,7 @@ import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 import 'package:resonchat/ui_core/windows/context_menu.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 
 Widget accountMenuAvatar(StoredAccount account, {double radius = 16}) =>
     ContactAvatar(
@@ -210,15 +211,14 @@ class _DesktopAccountMenuState extends State<DesktopAccountMenu>
                       ),
                     ],
                   ),
-                  if (!account.enabled || account.label != account.userId)
+                  if (account.label != account.userId)
                     Text(
-                      account.enabled
-                          ? account.userId
-                          : '${l.accountDisabled} · ${account.userId}',
+                      account.userId,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
+                  if (!account.enabled) StatusLabel(l.accountDisabled),
                 ],
               ),
             ),

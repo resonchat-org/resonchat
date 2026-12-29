@@ -260,11 +260,26 @@ class XmppContactProfilePage extends ConsumerWidget {
                           : l10n.subscriptionNotMutualSummary,
                       style: context.appText.caption,
                     ),
-                    trailing: contact.isMutual || !connected
+                    trailing:
+                        !contact.canRequestPresence || blocked || !connected
                         ? null
                         : TextButton(
-                            onPressed: () =>
-                                xmpp.requestSubscription(JID.fromString(peer)),
+                            onPressed: () async {
+                              try {
+                                if (await xmpp.requestSubscription(
+                                  JID.fromString(peer),
+                                )) {
+                                  return;
+                                }
+                              } catch (_) {
+                                // The account may have disconnected while sending.
+                              }
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(l10n.operationFailed)),
+                                );
+                              }
+                            },
                             child: Text(l10n.askAgain),
                           ),
                   ),

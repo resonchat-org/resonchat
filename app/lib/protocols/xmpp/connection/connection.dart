@@ -202,7 +202,7 @@ class XmppService
   @override
   final FingerprintTrustStore? fingerprintTrust;
 
-  /// Account database used to persist XEP-0198 Stream Management state.
+  /// Per-account storage, absent in standalone protocol tools.
   @override
   final AppDatabase? accountDb;
 
@@ -716,58 +716,93 @@ class XmppService
   }
 
   PresenceManager? _presenceManager() =>
-      _connection?.getManagerById<PresenceManager>(presenceManager);
+      connection?.getManagerById<PresenceManager>(presenceManager);
 
-  /// Asks [peer] to let us see their presence.
-  ///
-  /// Returns true when the request was actually sent. False means we already
-  /// have it, or the server refused — and either way the caller should not add
-  /// a pending row, or the user waits forever for an answer that is not coming.
-  Future<bool> requestSubscription(JID peer) async {
+  PresenceManager _subscriptionManager() {
     final manager = _presenceManager();
-    if (manager == null) return false;
-    await manager.requestSubscription(peer.toBare());
-    _pendingOutgoing.add(peer.toBare().toString());
-    if (!_outgoingRequests.isClosed) {
-      _outgoingRequests.add(peer.toBare());
+    if (manager == null || state != ConnectionStatus.connected) {
+      throw StateError('Presence service unavailable');
+    }
+    return manager;
+  }
+
+  /// A peer may answer before the outgoing stanza finishes queueing.
+  Future<bool> requestSubscription(JID peer) async {
+    final jid = peer.toBare();
+    final bare = jid.toString();
+    final entry = await accountDb?.rosterEntry(bare);
+    if (entry?.ask == 'subscribe' ||
+        entry?.subscription == 'to' ||
+        entry?.subscription == 'both' ||
+        blockedJids.contains(bare) ||
+        state != ConnectionStatus.connected) {
+      return false;
+    }
+    final manager = _presenceManager();
+    if (manager == null || !_pendingOutgoing.add(bare)) return false;
+    try {
+      await manager.requestSubscription(jid);
+    } catch (_) {
+      _pendingOutgoing.remove(bare);
+      rethrow;
+    }
+    if (_pendingOutgoing.contains(bare)) {
+      await accountDb?.addOutgoingRequest(bare);
     }
     return true;
   }
 
-  /// Bare JIDs we have asked to see, awaiting their answer.
-  Stream<JID> get outgoingRequests => _outgoingRequests.stream;
-  final _outgoingRequests = StreamController<JID>.broadcast();
-
-  /// Our outgoing requests, as of right now.
   Set<String> get pendingOutgoingRequests => Set.unmodifiable(_pendingOutgoing);
   final _pendingOutgoing = <String>{};
 
-  void resolveOutgoingRequest(JID peer) =>
-      _pendingOutgoing.remove(peer.toBare().toString());
+  Future<void> cancelSubscription(JID peer) async {
+    final jid = peer.toBare();
+    // A stale cancel button must not revoke an already granted subscription.
+    final entry = await accountDb?.rosterEntry(jid.toString());
+    if (entry?.subscription != 'to' && entry?.subscription != 'both') {
+      await _subscriptionManager().unsubscribe(jid);
+    }
+    await _resolveSubscription(jid, outgoing: true);
+  }
 
-  /// Grants a subscription [peer] asked for.
-  ///
-  /// Without this the relationship stays one-sided and most servers refuse
-  /// to route messages between non-contacts, which looks exactly like a
-  /// delivery bug.
-  /// Declines a request.
-  ///
-  /// The server is told "no", which is the part that matters: a declined
-  /// request means the sender is not told they are subscribed, so they cannot
-  /// read our presence afterwards.
   Future<void> rejectSubscription(JID peer) async {
-    await _presenceManager()?.rejectSubscriptionRequest(peer.toBare());
-    resolveIncomingRequest(peer);
+    await _subscriptionManager().rejectSubscriptionRequest(peer.toBare());
+    await dismissIncomingRequest(peer);
   }
 
   Future<void> acceptSubscription(JID peer) async {
-    await _presenceManager()?.acceptSubscriptionRequest(peer.toBare());
+    final jid = peer.toBare();
+    await _subscriptionManager().acceptSubscriptionRequest(jid);
+    await dismissIncomingRequest(jid);
+    _subscriptionRequests.add(jid);
   }
 
-  /// Approves every subscription request that arrives, so a peer can add us
-  /// without anyone touching the UI. Returns the peers approved.
+  /// Requests explicitly approved on this device.
   Stream<JID> get subscriptionRequests => _subscriptionRequests.stream;
   final _subscriptionRequests = StreamController<JID>.broadcast();
+
+  Future<void> applySubscriptionChange(SubscriptionChangedEvent event) =>
+      _resolveSubscription(
+        event.from,
+        outgoing: event.change != SubscriptionChange.unsubscribe,
+      );
+
+  Future<void> _resolveSubscription(JID peer, {required bool outgoing}) async {
+    final bare = peer.toBare().toString();
+    (outgoing ? _pendingOutgoing : _pendingIncoming).remove(bare);
+    await accountDb?.resolveRequest(bare, outgoing: outgoing);
+  }
+
+  Future<void> receiveSubscriptionRequest(JID peer) async {
+    final jid = peer.toBare();
+    final bare = jid.toString();
+    if (blockedJids.contains(bare)) {
+      await rejectSubscription(jid);
+      return;
+    }
+    _pendingIncoming.add(bare);
+    await accountDb?.addIncomingRequest(bare);
+  }
 
   bool _carbonsEnabled = false;
 
@@ -1800,36 +1835,31 @@ class XmppService
         typing.apply(bare, TypingState.inactive);
       }
       if (!_presenceChanges.isClosed) _presenceChanges.add(null);
+    } else if (event is RosterUpdatedEvent) {
+      for (final item in event.modified.followedBy(event.added)) {
+        if (item.subscription == 'to' || item.subscription == 'both') {
+          _pendingOutgoing.remove(item.jid);
+        }
+        if (item.subscription == 'from' || item.subscription == 'both') {
+          _pendingIncoming.remove(item.jid);
+        }
+      }
     } else if (event is SubscriptionRequestReceivedEvent) {
-      // Recorded, not approved. Auto-approving means anyone can subscribe and
-      // start messaging you with no say in it, which is the whole reason a
-      // subscription request exists. Approving is a decision the user makes in
-      // the request list.
-      //
-      // Held as state, not just published as an event: a broadcast stream
-      // delivers to whoever is listening *at the time*, so a request that
-      // arrives before the UI is listening — a slow start, a widget rebuild, a
-      // test that subscribes after asking — would be lost permanently. For
-      // something the user is meant to decide on, losing it is not acceptable,
-      // and "we told nobody" is indistinguishable from "it never happened".
-      final bare = JID.fromString('${event.from}').toBare().toString();
-      // Blocked contacts: never surface a request (Gajim-style deny).
-      if (blockedJids.contains(bare)) {
-        unawaited(rejectSubscription(JID.fromString(bare)));
-        _log.info('auto-rejected subscription from blocked $bare');
-        return;
-      }
-      _pendingIncoming.add(bare);
-      if (!_incomingRequests.isClosed) {
-        _incomingRequests.add(JID.fromString(bare));
-      }
-      _log.info('subscription request from ${event.from}');
+      _handleSubscription(receiveSubscriptionRequest(event.from));
+    } else if (event is SubscriptionChangedEvent) {
+      _handleSubscription(applySubscriptionChange(event));
     }
   }
 
-  /// Bare JIDs that have asked to see our presence, awaiting a decision.
-  Stream<JID> get incomingRequests => _incomingRequests.stream;
-  final _incomingRequests = StreamController<JID>.broadcast();
+  void _handleSubscription(Future<void> operation) {
+    unawaited(
+      operation.catchError((Object error) {
+        _log.warning(
+          'Could not apply presence subscription: ${error.runtimeType}',
+        );
+      }),
+    );
+  }
 
   /// The requests awaiting a decision, as of right now.
   ///
@@ -1838,9 +1868,9 @@ class XmppService
   Set<String> get pendingIncomingRequests => Set.unmodifiable(_pendingIncoming);
   final _pendingIncoming = <String>{};
 
-  /// Forgets [peer]'s request locally, after it has been answered.
-  void resolveIncomingRequest(JID peer) =>
-      _pendingIncoming.remove(peer.toBare().toString());
+  /// A local block also dismisses a request while offline.
+  Future<void> dismissIncomingRequest(JID peer) =>
+      _resolveSubscription(peer, outgoing: false);
 
   /// A peer added or removed a device, or republished a bundle. Their PQ
   /// capability may have flipped, so the cached answer must go.

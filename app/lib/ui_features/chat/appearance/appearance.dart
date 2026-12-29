@@ -5,8 +5,7 @@
 // theme colour.
 //
 // Appearance is **per conversation**. Built-in patterns are drawn by Flutter
-// (no image files). [Wallpaper.custom] stores a PNG under
-// `backgrounds/bg_<jid>.png` (monocles `ChatBackgroundHelper`).
+// (no image files). [Wallpaper.custom] stores an encrypted PNG.
 
 import 'dart:async';
 import 'dart:math' as math;

@@ -138,6 +138,7 @@ void main() {
         await tester.tap(find.text(l.save));
         await tester.pumpAndSettle();
         expect(find.byType(TextFormField), findsOneWidget);
+        expect(find.text(l.matrixLevelRange('0 – 50')), findsOneWidget);
         expect(result, isNull);
       }
       await tester.enterText(find.byType(TextFormField), '50');

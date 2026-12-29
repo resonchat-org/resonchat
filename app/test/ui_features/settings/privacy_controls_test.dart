@@ -30,7 +30,9 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           locale: Locale(xmpp ? 'zh' : 'en'),
           home: Scaffold(
-            body: SingleChildScrollView(child: PrivacyControls(hasXmpp: xmpp)),
+            body: SingleChildScrollView(
+              child: PrivacyControls(hasXmpp: xmpp, deviceInfo: true),
+            ),
           ),
         ),
       );
@@ -39,6 +41,10 @@ void main() {
       final app = find.widgetWithText(SwitchListTile, l.shareAppInfo);
       final os = find.widgetWithText(SwitchListTile, l.shareOsInfo);
       SwitchListTile tile(Finder f) => tester.widget<SwitchListTile>(f);
+      expect(
+        tester.getTopLeft(find.text(l.shareAppInfo)).dx,
+        tester.getTopLeft(find.text(l.shareOsInfo)).dx,
+      );
       expect(tile(app).value, isTrue);
       expect(tile(os).value, isFalse);
       await tester.ensureVisible(os);

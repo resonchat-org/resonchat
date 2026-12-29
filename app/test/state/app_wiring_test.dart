@@ -118,12 +118,12 @@ void main() {
     'restored accounts wait for unlock; denial survives restart and settings can restore visibility',
     (tester) async {
       hub.enable(true);
-      await prefs.setString('pref_app_lock_enabled', '1');
-      await prefs.setString('pref_app_lock_password_hash', 'test');
-      await AppLock.instance.load(prefs);
+      await AppLock.instance.change(next: 'abcd');
+      AppLock.instance.lockNow();
       await mount(tester);
       expect(calls, isEmpty);
-      AppLock.instance.unlock();
+      expect(await AppLock.instance.tryUnlock('abcd'), isTrue);
+      addTearDown(() => AppLock.instance.change(current: 'abcd'));
       await tester.pumpAndSettle();
       expect(calls, ['notificationAccess', 'requestNotificationsPermission']);
       await tester.pumpWidget(const SizedBox());

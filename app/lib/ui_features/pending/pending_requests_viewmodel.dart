@@ -42,8 +42,7 @@ class PendingRequestsViewModel extends Notifier<void> {
 
   Future<void> cancelOutgoing(ContactRequest request) async {
     final owner = _owner(request);
-    owner.xmpp.resolveOutgoingRequest(JID.fromString(request.userId));
-    await owner.db.resolveRequest(request.userId, outgoing: true);
+    await owner.xmpp.cancelSubscription(JID.fromString(request.userId));
   }
 
   Future<void> answerSubscription(
@@ -58,8 +57,6 @@ class PendingRequestsViewModel extends Notifier<void> {
     } else {
       await xmpp.rejectSubscription(jid);
     }
-    xmpp.resolveIncomingRequest(jid);
-    await owner.db.resolveRequest(request.userId, outgoing: false);
   }
 
   /// Decline and block (Gajim subscription menu "Block").

@@ -271,9 +271,20 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
         (row.active && row.omemo2 == (track == Track.pqOmemo));
     final rows = (ui.peerRows ?? const <PeerFingerprintRow>[]).where(visible);
     final ownRows = (ui.ownRows ?? const <PeerFingerprintRow>[]).where(visible);
-    String heading(String jid) => widget.review?.added.contains(jid) == true
-        ? '$jid · ${l10n.newEncryptionRecipient}'
-        : jid;
+    List<_KeyItem> heading(String jid) => [
+      _KeyItem.heading(jid),
+      if (widget.review?.added.contains(jid) == true)
+        _KeyItem(
+          'newRecipient',
+          () => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: StatusLabel(l10n.newEncryptionRecipient),
+            ),
+          ),
+        ),
+    ];
     final rowsByPeer = <String, List<PeerFingerprintRow>>{};
     for (final row in rows) {
       rowsByPeer.putIfAbsent(row.peerJid.toLowerCase(), () => []).add(row);
@@ -364,11 +375,11 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
         for (final row in ownRows) device(row, own: true),
       ],
       for (final peers in rowsByPeer.values) ...[
-        _KeyItem.heading(heading(peers.first.peerJid)),
+        ...heading(peers.first.peerJid),
         for (final row in peers) device(row),
       ],
       for (final member in keylessMembers) ...[
-        _KeyItem.heading(heading(member)),
+        ...heading(member),
         _KeyItem(
           'missing',
           () => Padding(
@@ -731,6 +742,7 @@ class _KeyRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 2),
+                if (muted) StatusLabel(context.l10n.omemoFingerprintInactive),
                 Text(
                   keyType,
                   style: theme.textTheme.labelMedium?.copyWith(
@@ -801,7 +813,6 @@ class _PeerKeyRow extends StatelessWidget {
     final label = l10n.omemoFingerprint(
       row.omemo2 ? l10n.pqOmemoName : l10n.legacyOmemoName,
     );
-    final keyType = inactive ? l10n.omemoFingerprintInactive(label) : label;
     final Widget action;
     if (verified) {
       action = Icon(
@@ -846,7 +857,7 @@ class _PeerKeyRow extends StatelessWidget {
         fingerprint: row.shownFingerprint,
         keyType: row.active && row.trust == FingerprintTrust.undecided
             ? l10n.fingerprintTrustUndecided
-            : keyType,
+            : label,
         action: action,
         actionWidth: !inactive && row.trust == FingerprintTrust.undecided
             ? 112

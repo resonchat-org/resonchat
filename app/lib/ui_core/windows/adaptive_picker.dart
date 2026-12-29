@@ -80,6 +80,15 @@ class PickerOption extends StatelessWidget {
   }
 }
 
+Widget _optionLabel(String text, Widget? child, {bool singleLine = false}) {
+  if (child != null) {
+    return Semantics(label: text, excludeSemantics: true, child: child);
+  }
+  return singleLine
+      ? Text(text, maxLines: 1, overflow: TextOverflow.ellipsis)
+      : Text(text);
+}
+
 /// Pass the trigger's context, not the surrounding page's context.
 Future<T?> pickOption<T extends Object>(
   BuildContext context, {
@@ -91,6 +100,7 @@ Future<T?> pickOption<T extends Object>(
   String? description,
   Widget Function(T)? leading,
   String Function(T)? subtitle,
+  Widget Function(T)? labelBuilder,
 }) {
   final desktop = AppLayout.isDesktop;
   final theme = Theme.of(context);
@@ -100,7 +110,7 @@ Future<T?> pickOption<T extends Object>(
     dense: desktop,
     selected: current == option,
     leading: leading?.call(option),
-    title: Text(label(option)),
+    title: _optionLabel(label(option), labelBuilder?.call(option)),
     subtitle: subtitle == null ? null : Text(subtitle(option)),
     onTap: select,
   );
@@ -138,7 +148,9 @@ Future<T?> pickOption<T extends Object>(
       );
     },
     constraints: BoxConstraints.tightFor(
-      width: subtitle == null && hint == null ? 248 : 340,
+      width: subtitle == null && hint == null && labelBuilder == null
+          ? 248
+          : 340,
     ),
     items: [
       PopupMenuItem<T>(
@@ -273,7 +285,7 @@ class SettingSubtitle extends StatelessWidget {
 }
 
 /// A field inside a form, or a whole settings row when decoration is omitted.
-class OptionField<T extends Object> extends StatelessWidget {
+class OptionField<T extends Object> extends StatefulWidget {
   const OptionField({
     super.key,
     required this.title,
@@ -284,7 +296,10 @@ class OptionField<T extends Object> extends StatelessWidget {
     this.decoration,
     this.hint,
     this.leading,
+    this.labelBuilder,
     this.tileIcon,
+    this.tileIconColor,
+    this.optionSubtitle,
     this.description,
   });
   final String title;
@@ -295,53 +310,82 @@ class OptionField<T extends Object> extends StatelessWidget {
   final InputDecoration? decoration;
   final String? hint;
   final Widget Function(T)? leading;
+  final Widget Function(T)? labelBuilder;
   final IconData? tileIcon;
+  final Color? tileIconColor;
+  final String Function(T)? optionSubtitle;
   final String? description;
 
   @override
-  Widget build(BuildContext context) {
-    final current = value;
-    final text = current == null ? hint ?? '' : label(current);
-    final enabled = onChanged != null && options.isNotEmpty;
-    Future<void> open() async {
-      final next = await pickOption(
-        context,
-        title: title,
-        options: options,
-        current: current,
-        label: label,
-        leading: leading,
-      );
-      if (context.mounted && next != null && next != current) {
-        onChanged?.call(next);
-      }
-    }
+  OptionFieldState<T> createState() => OptionFieldState<T>();
+}
 
+class OptionFieldState<T extends Object> extends State<OptionField<T>> {
+  /// Request a choice from this field, including during first-time setup
+  /// when the field does not yet accept direct taps.
+  Future<T?> pick() => pickOption(
+    context,
+    title: widget.title,
+    options: widget.options,
+    current: widget.value,
+    label: widget.label,
+    labelBuilder: widget.labelBuilder,
+    leading: widget.leading,
+    subtitle: widget.optionSubtitle,
+  );
+
+  Future<void> _open() async {
+    final next = await pick();
+    if (mounted &&
+        next != null &&
+        next != widget.value &&
+        widget.options.contains(next)) {
+      widget.onChanged?.call(next);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = widget.value;
+    final text = current == null ? widget.hint ?? '' : widget.label(current);
+    final enabled = widget.onChanged != null && widget.options.isNotEmpty;
+    final decoration = widget.decoration;
+    final description = widget.description;
+    final leading = widget.leading;
     const arrow = Icon(Icons.arrow_drop_down);
     if (decoration == null) {
       return ListTile(
-        leading: tileIcon == null ? null : Icon(tileIcon),
+        leading: widget.tileIcon == null
+            ? null
+            : Icon(widget.tileIcon, color: widget.tileIconColor),
         enabled: enabled,
-        title: Text(title),
+        title: Text(widget.title),
         subtitle: description == null
             ? Text(text)
-            : SettingSubtitle(description!, value: text),
+            : SettingSubtitle(description, value: text),
         trailing: arrow,
-        onTap: enabled ? open : null,
+        onTap: enabled ? _open : null,
       );
     }
     return InkWell(
-      onTap: enabled ? open : null,
+      onTap: enabled ? _open : null,
       child: InputDecorator(
-        decoration: decoration!.copyWith(labelText: title, enabled: enabled),
+        decoration: decoration.copyWith(
+          labelText: widget.title,
+          enabled: enabled,
+        ),
         child: Row(
           children: [
             if (current != null && leading != null) ...[
-              leading!(current),
+              leading(current),
               const SizedBox(width: 10),
             ],
             Expanded(
-              child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+              child: _optionLabel(
+                text,
+                current == null ? null : widget.labelBuilder?.call(current),
+                singleLine: true,
+              ),
             ),
             arrow,
           ],
@@ -361,6 +405,7 @@ class OptionButton<T extends Object> extends StatelessWidget {
     required this.onSelected,
     this.current,
     this.leading,
+    this.labelBuilder,
     this.child,
   });
   final String title;
@@ -369,6 +414,7 @@ class OptionButton<T extends Object> extends StatelessWidget {
   final ValueChanged<T> onSelected;
   final T? current;
   final Widget Function(T)? leading;
+  final Widget Function(T)? labelBuilder;
   final Widget? child;
 
   @override
@@ -380,9 +426,15 @@ class OptionButton<T extends Object> extends StatelessWidget {
         options: options,
         current: current,
         label: label,
+        labelBuilder: labelBuilder,
         leading: leading,
       );
-      if (context.mounted && selected != null) onSelected(selected);
+      if (!context.mounted || selected == null) return;
+      // The account list or allowed actions can change while the menu is open.
+      final currentButton = context.widget as OptionButton<T>;
+      if (currentButton.options.contains(selected)) {
+        currentButton.onSelected(selected);
+      }
     }
 
     return child == null

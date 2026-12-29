@@ -22,6 +22,7 @@ import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/blog/blog_composer_page.dart';
 import 'package:resonchat/ui_features/blog/blog_media.dart';
@@ -449,7 +450,6 @@ class _BlogPostCardState extends ConsumerState<BlogPostCard> {
           post.author;
     }
     final time = _formatTime(context, post.published);
-    final meta = widget.showAccount ? '$time · ${_account.label}' : time;
     final bodyStyle = theme.textTheme.bodyMedium?.copyWith(height: 1.45);
     final attachmentLabel = post.hasAttachment
         ? blogAttachmentName(post.attachmentUrl!, post.attachmentType)
@@ -511,13 +511,15 @@ class _BlogPostCardState extends ConsumerState<BlogPostCard> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          meta,
+                          time,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: scheme.onSurfaceVariant,
                           ),
                         ),
+                        if (widget.showAccount)
+                          AccountInlineLabel.forAccount(_account),
                       ],
                     ),
                   ),

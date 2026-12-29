@@ -42,39 +42,11 @@ class AccountRing extends ConsumerWidget {
         // Mouse hover still works without stealing mobile long presses.
         triggerMode: TooltipTriggerMode.manual,
         richMessage: WidgetSpan(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AccountDot(accountId),
-              const SizedBox(width: 8),
-              if (hasName) ...[
-                Flexible(
-                  child: Text(
-                    marker.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: foreground,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-              ],
-              Flexible(
-                flex: 2,
-                child: Text(
-                  marker.userId,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: hasName
-                        ? foreground.withValues(alpha: .8)
-                        : foreground,
-                  ),
-                ),
-              ),
-            ],
+          child: AccountInlineLabel(
+            accountId: accountId,
+            label: marker.label,
+            userId: marker.userId,
+            foreground: foreground,
           ),
         ),
         child: accountAvatarRing(accent: marker.color, child: child),

@@ -18,7 +18,7 @@ import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/matrix_link.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_features/chats/conversation_picker.dart';
 
 typedef SharedDraft = ({String key, String text, List<XFile> files});
 final sharedDraft = ValueNotifier<SharedDraft?>(null);
@@ -54,7 +54,7 @@ class ExternalInput {
   }
 
   void check() {
-    if (closed || AppLock.instance.needsDisguise) return;
+    if (closed || AppLock.instance.locked) return;
     if (busy) {
       again = true;
       return;
@@ -66,7 +66,7 @@ class ExternalInput {
 
   Future<void> _receive() async {
     try {
-      if (closed || !context.mounted || AppLock.instance.needsDisguise) return;
+      if (closed || !context.mounted || AppLock.instance.locked) return;
       if (queue.isNotEmpty) {
         await openMatrixLink(context, queue.removeAt(0));
         again = true;
@@ -74,83 +74,43 @@ class ExternalInput {
       }
       if (!android) return;
       final data = pending ??= await shareChannel.invokeMapMethod('take');
-      if (data == null || !context.mounted || AppLock.instance.needsDisguise) {
+      if (closed ||
+          data == null ||
+          !context.mounted ||
+          AppLock.instance.locked) {
         return;
       }
       final text = data['text'] as String;
       final files = sharedFiles(data);
       pending = null;
-      final target = await showAdaptiveForm<String>(
-        size: FormSize.large,
-        context: context,
-        builder: (ctx) => AdaptiveDialog(
-          scrollable: false,
-          title: Text(ctx.l10n.shareTarget),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  [
-                    if (text.isNotEmpty) text,
-                    ...files.map((f) => f.name),
-                  ].join('\n'),
-                  maxLines: 4,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 12),
-                Flexible(
-                  child: Consumer(
-                    builder: (_, ref, _) => ref
-                        .watch(chatsProvider)
-                        .when(
-                          loading: () =>
-                              const Center(child: CircularProgressIndicator()),
-                          error: (_, _) => Text(ctx.l10n.shareFailed),
-                          data: (rows) => rows.isEmpty
-                              ? Text(ctx.l10n.noConversationsYet)
-                              : ListView.builder(
-                                  shrinkWrap: true,
-                                  itemCount: rows.length,
-                                  itemBuilder: (_, i) {
-                                    final row = rows[i];
-                                    return ListTile(
-                                      title: Text(row.chat.conversationName),
-                                      subtitle: Text(
-                                        '${row.account.label} · ${row.chat.id}',
-                                      ),
-                                      onTap: () =>
-                                          Navigator.pop(ctx, row.ref.key),
-                                    );
-                                  },
-                                ),
-                        ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(ctx.l10n.cancel),
-            ),
-          ],
-        ),
+      if (text.isEmpty && files.isEmpty) return;
+      final target = await pickConversation(
+        context,
+        sharePreview: [
+          if (text.isNotEmpty) text,
+          ...files.map((f) => f.name),
+        ].join('\n'),
       );
-      if (target == null ||
+      if (closed ||
+          target == null ||
           !context.mounted ||
-          AppLock.instance.needsDisguise) {
+          AppLock.instance.locked) {
         return;
       }
-      openChat(context, target);
-      sharedDraft.value = (key: target, text: text, files: files);
+      final container = ProviderScope.containerOf(context, listen: false);
+      final chat = target.ref;
+      if (container.read(accountSessionProvider(chat.accountId)) == null ||
+          container.read(conversationProvider(chat.key)) == null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(context.l10n.shareFailed)));
+        return;
+      }
+      openChat(context, chat.key);
+      sharedDraft.value = (key: chat.key, text: text, files: files);
     } on MissingPluginException {
       return;
     } catch (_) {
-      if (context.mounted) {
+      if (!closed && context.mounted && !AppLock.instance.locked) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(context.l10n.shareFailed)));
       }

@@ -53,6 +53,7 @@ class _Disguise2048PageState extends State<Disguise2048Page> {
   }
 
   Future<void> _loadBest() async {
+    if (AppLock.instance.locked) return;
     try {
       final raw = await appPrefs.getString(prefDisguise2048BestKey);
       final best = int.tryParse(raw ?? '') ?? 0;
@@ -64,6 +65,7 @@ class _Disguise2048PageState extends State<Disguise2048Page> {
   }
 
   Future<void> _persistBest() async {
+    if (AppLock.instance.locked) return;
     try {
       await appPrefs.setString(prefDisguise2048BestKey, '${_game.best}');
     } catch (_) {}
@@ -104,14 +106,24 @@ class _Disguise2048PageState extends State<Disguise2048Page> {
     2048: Color(0xFFEDC22E),
   };
 
+  bool _submitting = false;
   Future<void> _submitPin() async {
-    if (_pin.isEmpty) return;
-    final ok = await AppLock.instance.tryUnlock(_pin.toString());
-    if (!mounted) return;
-    if (ok) {
-      widget.onUnlocked();
+    if (_pin.isEmpty || _submitting) return;
+    final pin = _pin.toString();
+    _clearPin();
+    _submitting = true;
+    try {
+      final ok = await AppLock.instance.tryUnlock(pin);
+      if (ok && mounted) widget.onUnlocked();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(context.l10n.operationFailed)));
+      }
+    } finally {
+      _submitting = false;
     }
-    // Wrong PIN: silent — do not tip the observer.
   }
 
   void _clearPin() {
@@ -119,7 +131,7 @@ class _Disguise2048PageState extends State<Disguise2048Page> {
   }
 
   void _appendCell(int row, int col) {
-    if (_pin.length >= 16) return;
+    if (_submitting || _pin.length >= 16) return;
     _pin.write(pinSymbolAt(row, col));
   }
 

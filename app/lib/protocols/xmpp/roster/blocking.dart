@@ -76,9 +76,9 @@ Future<bool> blockContact(
   // A block means we never want their presence request either.
   try {
     await xmpp.rejectSubscription(JID.fromString(bare));
-  } catch (_) {}
-  xmpp.resolveIncomingRequest(JID.fromString(bare));
-  await db.resolveRequest(bare, outgoing: false);
+  } catch (_) {
+    await xmpp.dismissIncomingRequest(JID.fromString(bare));
+  }
   if (!alsoUnfollow) return false;
   return xmpp.blockOnServer([bare]);
 }

@@ -116,6 +116,9 @@ class XmppConversations implements ConversationService {
   Future<void> archive(String id) async {
     final chat = await db.getChat(id);
     if (chat == null || (chat.isGroup && !await leaveRoom(id))) return;
+    if (!chat.isGroup && await db.hasIncomingSubscriptionRequest(id)) {
+      await xmpp.rejectSubscription(JID.fromString(id));
+    }
     await AppNotifications.instance.cancelChat(
       accountId: accountId,
       chatJid: id,
@@ -123,10 +126,6 @@ class XmppConversations implements ConversationService {
     await db.setDraft(id, null);
     await db.markChatRead(id);
 
-    if (!chat.isGroup && await db.hasIncomingSubscriptionRequest(id)) {
-      await xmpp.rejectSubscription(JID.fromString(id));
-      await db.resolveRequest(id, outgoing: false);
-    }
     await db.setChatFlag(id, archived: true);
   }
 

@@ -13,6 +13,7 @@ import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/accounts/desktop_account_menu.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 
 class AccountFilterOverlay extends StatelessWidget {
   const AccountFilterOverlay({
@@ -231,9 +232,7 @@ class _AccountDrawer extends StatelessWidget {
               for (final a in accounts)
                 _AccountTile(
                   title: a.label,
-                  subtitle: a.enabled
-                      ? a.userId
-                      : '${a.userId}\n${l10n.accountDisabled}',
+                  subtitle: a.label == a.userId ? null : a.userId,
                   accountId: a.id,
                   selected: selectedAccountId == a.id,
                   onTap: a.enabled ? () => onSelected(a.id) : null,
@@ -293,15 +292,22 @@ class _AccountTile extends StatelessWidget {
           color: selected ? scheme.onSecondaryContainer : scheme.onSurface,
         ),
       ),
-      subtitle: subtitle == null
+      subtitle: subtitle == null && onTap != null
           ? null
-          : Text(
-              subtitle!,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: selected
-                    ? scheme.onSecondaryContainer.withValues(alpha: 0.75)
-                    : scheme.onSurfaceVariant,
-              ),
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (subtitle != null)
+                  Text(
+                    subtitle!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: selected
+                          ? scheme.onSecondaryContainer.withValues(alpha: 0.75)
+                          : scheme.onSurfaceVariant,
+                    ),
+                  ),
+                if (onTap == null) StatusLabel(context.l10n.accountDisabled),
+              ],
             ),
       selected: selected,
       selectedColor: scheme.onSecondaryContainer,

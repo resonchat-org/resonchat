@@ -10,6 +10,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +19,8 @@ import 'package:sqlite3/sqlite3.dart';
 
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/database_connection_io.dart';
+import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/security/vault.dart';
 
 /// Unlocks the database the way `openAppDatabase` does.
 ///
@@ -26,6 +30,7 @@ void applyKey(Database db, List<int> passphrase) =>
     applyCipherKey(db, passphrase);
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;
 
   setUp(() => dir = Directory.systemTemp.createTempSync('resonchat_db'));
@@ -43,6 +48,41 @@ void main() {
       probe.close();
     }
   }
+
+  test(
+    'native Drift reopens preferences and account data across PIN changes',
+    () async {
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async => dir.path);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final prefs = await openAppPrefs();
+      await prefs.setString('locale', 'test-locale');
+      final db = await openAppDatabase(accountId: 'account');
+      await db.setMetaValue('token', 'test-session');
+      await db.close();
+      await closeAppPrefs();
+      final vault = Vault.instance;
+      await vault.change(next: 'abcd');
+      await vault.lock();
+      await expectLater(openAppPrefs(), throwsStateError);
+      await expectLater(
+        openAppDatabase(accountId: 'account'),
+        throwsStateError,
+      );
+      expect(await vault.unlock('abcd'), isTrue);
+      await vault.change(current: 'abcd', next: '1234');
+      await vault.lock();
+      expect(await vault.unlock('1234'), isTrue);
+      final reopened = await openAppDatabase(accountId: 'account');
+      expect(await reopened.metaValue('token'), 'test-session');
+      await reopened.close();
+      expect(await (await openAppPrefs()).getString('locale'), 'test-locale');
+      await closeAppPrefs();
+      await vault.change(current: '1234');
+    },
+  );
 
   test('the bundled SQLite is SQLCipher', () {
     expect(

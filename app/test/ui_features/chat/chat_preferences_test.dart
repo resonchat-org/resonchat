@@ -16,7 +16,31 @@ class _DelayedPrefs extends PrefsDatabase {
   Future<String?> getString(String key) => initial.future;
 }
 
+class _FailingPrefs extends PrefsDatabase {
+  _FailingPrefs() : super(NativeDatabase.memory());
+
+  @override
+  Future<void> setString(String key, String value) async {
+    if (value == '0') throw StateError('write failed');
+    await super.setString(key, value);
+  }
+}
+
 void main() {
+  test('a failed toggle leaves the last saved setting active', () async {
+    final db = _FailingPrefs();
+    addTearDown(db.close);
+    final toggle = ChatToggle(db, 'test');
+    addTearDown(toggle.dispose);
+    final values = <bool>[];
+    toggle.addListener(values.add);
+    final first = toggle.setEnabled(true);
+    await expectLater(toggle.setEnabled(false), throwsStateError);
+    await first;
+    expect(values, [false, true]);
+    expect(await db.getString('test'), '1');
+  });
+
   test('an initial settings read cannot overwrite a user change', () async {
     final db = _DelayedPrefs();
     addTearDown(db.close);

@@ -56,6 +56,8 @@ class MediaStore {
   web.FileSystemDirectoryHandle? _directory;
 
   // Load only opaque IDs before the first synchronous preview checks.
+  Future<void> clearViewerFiles() async {}
+
   Future<void> initialize() => _ready ??= _open();
 
   Future<void> _open() async {

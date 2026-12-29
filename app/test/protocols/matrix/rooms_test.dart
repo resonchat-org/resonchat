@@ -79,6 +79,14 @@ void main() {
     },
   );
 
+  test('a blank channel name leaves only the requested alias', () async {
+    final session = _Session();
+    await MatrixRooms(session).createChannel('  ', '#news:test');
+    final args = session.client.calls.single.namedArguments;
+    expect(args[#name], isNull);
+    expect(args[#roomAliasName], 'news');
+  });
+
   test(
     'public channels are listed, joinable and created without encryption',
     () async {

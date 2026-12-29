@@ -22,6 +22,19 @@ class AppNetwork {
   final _log = Logger('AppNetwork');
   Socks5ProxyConfig _config;
 
+  int _generation = 0;
+  bool _offline = false;
+  final _suspensions = StreamController<void>.broadcast(sync: true);
+
+  void suspend() {
+    if (_offline) return;
+    _offline = true;
+    _generation++;
+    _suspensions.add(null);
+  }
+
+  void resume() => _offline = false;
+
   final _routeChanges = StreamController<void>.broadcast(sync: true);
   Stream<void> get routeChanges => _routeChanges.stream;
 
@@ -41,6 +54,17 @@ class AppNetwork {
 
   /// Plain TCP to [host]:[port], optionally via SOCKS5 CONNECT.
   Future<Socket> openTcp(String host, int port, {Duration? timeout}) async {
+    if (_offline) throw const SocketException('Offline');
+    final generation = _generation;
+    final socket = await _connect(host, port, timeout);
+    if (_offline || generation != _generation) {
+      socket.destroy();
+      throw const SocketException('Connection cancelled');
+    }
+    return socket;
+  }
+
+  Future<Socket> _connect(String host, int port, Duration? timeout) async {
     final cfg = _config;
     final wait = timeout ?? const Duration(seconds: 15);
     if (!cfg.enabled) {
@@ -121,15 +145,18 @@ class AppNetwork {
 class _RoutedClient extends http.BaseClient {
   _RoutedClient(this._network) {
     _subscription = _network.routeChanges.listen((_) => _reset());
+    _suspend = _network._suspensions.stream.listen((_) => _reset());
   }
 
   final AppNetwork _network;
   late final StreamSubscription<void> _subscription;
+  late final StreamSubscription<void> _suspend;
   IOClient? _pool;
   bool _closed = false;
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (_network._offline) throw http.ClientException('Offline', request.url);
     if (_closed) throw http.ClientException('Client closed', request.url);
     return (_pool ??= _network._createPool()).send(request);
   }
@@ -144,6 +171,7 @@ class _RoutedClient extends http.BaseClient {
     if (_closed) return;
     _closed = true;
     unawaited(_subscription.cancel());
+    unawaited(_suspend.cancel());
     _reset();
   }
 }

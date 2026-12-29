@@ -96,6 +96,7 @@ void main() {
       const review = SendReview(
         track: Track.pqOmemo,
         members: ['bob@example.org'],
+        added: {'bob@example.org'},
         group: false,
       );
       await tester.pumpWidget(
@@ -123,6 +124,15 @@ void main() {
         find.text(formatFingerprint(_Devices.fingerprint(0))),
         findsNothing,
       );
+      final l = tester.element(find.byType(SecurityPage)).l10n;
+      expect(
+        find.descendant(
+          of: find.byType(Scrollable),
+          matching: find.widgetWithText(StatusLabel, l.newEncryptionRecipient),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('bob@example.org'), findsWidgets);
       expect(find.text('Not decided'), findsWidgets);
       final done = find.widgetWithText(FilledButton, 'Done');
       expect(tester.widget<FilledButton>(done).onPressed, isNull);
@@ -169,6 +179,17 @@ void main() {
           .state<ScrollableState>(find.byType(Scrollable).first)
           .position;
       final switches = find.byType(Switch, skipOffstage: false);
+      final l = tester.element(find.byType(SecurityPage)).l10n;
+      expect(
+        find.descendant(
+          of: find.byType(Scrollable),
+          matching: find.widgetWithText(
+            StatusLabel,
+            l.omemoFingerprintInactive,
+          ),
+        ),
+        findsWidgets,
+      );
       final last = find.text(
         formatFingerprint(_Devices.fingerprint(199)),
         skipOffstage: false,

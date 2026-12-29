@@ -19,6 +19,7 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/messaging/location.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
+import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/sticker_pack.dart';
@@ -941,10 +942,15 @@ class _ChatPageState extends ConsumerState<ChatPage>
       review: _reviewSticker,
       source: source,
       asImage: asImage,
-      threadId: _currentThreadId,
+      threadId: _outgoingThreadId,
+      threadParent: _outgoingThreadParent,
       confirm: sendConfirmation(context, chatJid: widget.chatJid),
       l10n: context.l10n,
     );
+    _handleAttachmentResult(result);
+  }
+
+  void _handleAttachmentResult(ChatAttachResult result) {
     if (!mounted) return;
     if (result.uploadUnavailable) {
       _followNewest = false;
@@ -1276,24 +1282,14 @@ class _ChatPageState extends ConsumerState<ChatPage>
     _followNewest = true;
     final result = await _vm.sendAttachmentBytes(
       bytes,
-      threadId: _vm.isMatrix ? _currentThreadId : '',
+      threadId: _outgoingThreadId,
+      threadParent: _outgoingThreadParent,
       fileName: fileName,
       confirm: sendConfirmation(context, chatJid: widget.chatJid),
       l10n: context.l10n,
       mimeOverride: mimeOverride,
     );
-    if (!mounted) return;
-    final error = result.error;
-    if (error != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.uploadFailed(error))));
-    } else if (result.failureReason != null) {
-      _showNotSent(result.failureReason!);
-    }
-    // The row is inserted before this returns; the provider listener animates
-    // once it is laid out. Only a send that left no row must drop the flag.
-    if (!result.queued && !result.sent) _followNewest = false;
+    _handleAttachmentResult(result);
   }
 
   /// Files dragged onto the chat. Confirmed before anything is uploaded,
@@ -1423,6 +1419,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
   bool get _threadsEnabled =>
       _vm.isMatrix || (_vm.xmpp != null && ref.read(showThreadFeatureProvider));
 
+  String get _outgoingThreadId => _threadsEnabled ? _currentThreadId : '';
+  String get _outgoingThreadParent =>
+      _outgoingThreadId.isEmpty ? '' : _currentThreadParent;
+
   /// Quote sources are independent of thread membership.
   List<ChatMessage> _visibleMessages(List<ChatMessage> list) {
     if (!_lockThread || _currentThreadId.isEmpty) return list;
@@ -1431,11 +1431,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
     return _vm.xmpp?.threadMessages(_currentThreadId, list) ?? list;
   }
 
-  void _setThread(String? id, {String parent = '', bool userSelected = true}) {
+  void _setAutomaticThread(String id, {String parent = ''}) {
+    if (_currentThreadId == id && _currentThreadParent == parent) return;
     setState(() {
-      _currentThreadId = id?.trim() ?? '';
+      _currentThreadId = id;
       _currentThreadParent = parent;
-      _userSelectedThread = userSelected;
     });
   }
 
@@ -1469,12 +1469,13 @@ class _ChatPageState extends ConsumerState<ChatPage>
     }
   }
 
-  void _lockToThread(String threadId) {
+  void _lockToThread(String threadId, {String parent = ''}) {
     if (threadId.isEmpty) return;
     unawaited(_vm.matrixTimeline?.loadThread(threadId));
     setState(() {
       if (_vm.isMatrix) _replyingTo = null;
       _currentThreadId = threadId;
+      _currentThreadParent = parent;
       _userSelectedThread = true;
       _lockThread = true;
     });
@@ -1502,7 +1503,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     // Empty chat: stay unthreaded so "send normally" works without visiting
     // Settings. Monocles pre-creates a UUID here; we wait for an explicit +.
     if (list == null || list.isEmpty) {
-      _setThread(null, userSelected: false);
+      _setAutomaticThread('');
       return;
     }
     final last = list.last;
@@ -1511,11 +1512,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       // Incoming rows: only auto-follow when the pref is on.
       if (last.incoming && !follow) return;
     }
-    _setThread(
-      last.threadId.isEmpty ? null : last.threadId,
-      parent: last.threadParent,
-      userSelected: false,
-    );
+    _setAutomaticThread(last.threadId, parent: last.threadParent);
   }
 
   /// Adopt [message]'s thread when replying (monocles `quoteMessage`).
@@ -1580,6 +1577,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final reply = _replyingTo;
     if (reply != null) setState(() => _replyingTo = null);
 
+    final threadId = _outgoingThreadId;
+    final threadParent = _outgoingThreadParent;
     final body = await prepareBodyForSend(context, submission.body);
     if (!mounted) return;
     if (body == null) {
@@ -1593,15 +1592,14 @@ class _ChatPageState extends ConsumerState<ChatPage>
     // Watch for the row instead of scrolling now: `sendText` resolves the track
     // first, so the bubble does not exist yet at the next frame.
     _followNewest = true;
-    final threadOn = _threadsEnabled && _currentThreadId.isNotEmpty;
     final result = await _vm.sendText(
       body,
       draft: submission.draft,
       confirm: sendConfirmation(context, chatJid: widget.chatJid),
       l10n: context.l10n,
       reply: reply,
-      threadId: threadOn ? _currentThreadId : '',
-      threadParent: threadOn ? _currentThreadParent : '',
+      threadId: threadId,
+      threadParent: threadParent,
     );
     if (!mounted) return;
     final failure = result.failureReason;
@@ -1923,6 +1921,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       case MessageAction.onlyThisThread:
         _lockToThread(
           message.threadId.isEmpty ? message.eventId : message.threadId,
+          parent: message.threadParent,
         );
       case MessageAction.copy:
         unawaited(_copyToClipboard(body));
@@ -2611,16 +2610,39 @@ class _ChatPageState extends ConsumerState<ChatPage>
     // Turning the pref on mid-chat must seed a composer thread, or the user
     // never gets a + to tap.
     ref.listen(showThreadFeatureProvider, (previous, next) {
-      if (next && previous != true) {
+      if (_vm.isMatrix) return;
+      if (!next) {
+        _clearThread(toast: false);
         _userSelectedThread = false;
+      } else if (previous != true) {
         _updateThreadFromLastMessage();
       }
     });
+    if (!_vm.isMatrix && threadsOn) {
+      ref.listen(followThreadInChannelProvider, (_, follow) {
+        if (!_ui.isGroup ||
+            _userSelectedThread ||
+            _input.text.trim().isNotEmpty) {
+          return;
+        }
+        if (follow) {
+          _updateThreadFromLastMessage();
+        } else if (messages.value?.lastOrNull?.incoming == true) {
+          _setAutomaticThread('');
+        }
+      });
+    }
     // Only the outgoing row can consume a pending send. A concurrent
     // incoming message or receipt must not trigger a jump.
     ref.listen(messagesProvider(widget.chatJid), (previous, next) {
-      if (!_followNewest) return;
       final latest = next.value?.lastOrNull;
+      if (threadsOn &&
+          !_vm.isMatrix &&
+          latest != null &&
+          latest.id != previous?.value?.lastOrNull?.id) {
+        _updateThreadFromLastMessage();
+      }
+      if (!_followNewest) return;
       if (latest == null ||
           latest.incoming ||
           latest.id == previous?.value?.lastOrNull?.id) {

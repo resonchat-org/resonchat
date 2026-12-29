@@ -289,6 +289,31 @@ void main() {
     );
   });
 
+  test('concurrent connection and name changes preserve both fields', () async {
+    await hub.openSessions();
+    const replacement = XmppConfig(
+      'alice@example.org/Phone',
+      'new',
+      'chat.example.org',
+    );
+    await Future.wait([
+      hub.updateAccount(alice.id, config: replacement),
+      hub.setDisplayName(alice.id, '  Alice  '),
+    ]);
+    for (final account in [
+      hub.accounts.firstWhere((a) => a.id == alice.id),
+      (await store.loadAll()).firstWhere((a) => a.id == alice.id),
+      (hub.session(alice.id) as _Session).account,
+    ]) {
+      expect(account.displayName, 'Alice');
+      expect((account.config as XmppConfig).host, replacement.host);
+    }
+    await expectLater(
+      hub.updateAccount(alice.id, config: bob.config),
+      throwsArgumentError,
+    );
+  });
+
   test('migration only disables the exported identity after saving', () async {
     await hub.openSessions();
     final other = hub.session('b');

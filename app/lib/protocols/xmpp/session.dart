@@ -223,6 +223,7 @@ class XmppProtocol implements Protocol {
     );
   }
 
+  bool _disposed = false;
   late final ConnectivityPlusConnectivityManager _connectivity;
   late final AccountConnectionController _controller;
   StreamSubscription<void>? _routeSub;
@@ -236,7 +237,8 @@ class XmppProtocol implements Protocol {
   @override
   Future<void> start() async {
     await _connectivity.start();
-    _controller.setNetworkAvailable(await _connectivity.hasConnection());
+    if (_disposed) return;
+    _controller.setNetworkAvailable(_connectivity.isOnline);
     _connectivityOnlineSub ??= _connectivity.becameOnline.listen((_) {
       _controller.onConnectivityRestored();
     });
@@ -565,6 +567,7 @@ class XmppProtocol implements Protocol {
 
   @override
   void dispose() {
+    _disposed = true;
     // Stop the reconnect clock and connectivity listeners before closing the
     // databases: a late connect callback must never touch a disposed session.
     unawaited(_routeSub?.cancel());
@@ -597,11 +600,10 @@ extension XmppAccounts on AccountHub {
     if (!await active.xmpp.changePassword(password)) return false;
     final config = active.account.config as XmppConfig;
     await updateAccount(
-      active.account.copyWith(
-        config: XmppConfig(config.jid, password, config.host),
-      ),
+      id,
+      config: XmppConfig(config.jid, password, config.host),
     );
-    await active.connect();
+    if (identical(active, xmppSession(id))) await active.connect();
     return true;
   }
 }

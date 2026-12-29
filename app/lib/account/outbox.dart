@@ -387,6 +387,7 @@ class Outbox {
           ? await service.sendSticker(
               OutgoingSticker.fromJson(sticker, bytes),
               threadId: item['thread'],
+              threadParent: item['parent'] ?? '',
               l10n: l,
             )
           : await service.sendAttachmentBytes(
@@ -394,6 +395,7 @@ class Outbox {
               fileName: text,
               mimeOverride: item['mime'],
               threadId: item['thread'],
+              threadParent: item['parent'] ?? '',
               l10n: l,
               progress: (_, _, _) {},
             );

@@ -8,6 +8,7 @@ import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/domain/contacts.dart' show inviteRoomMembers;
+import 'package:resonchat/domain/conversation/room_address.dart';
 import 'package:resonchat/protocols/xmpp/connection/reconnect_backoff.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc_create.dart';

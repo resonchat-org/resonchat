@@ -79,6 +79,7 @@ class XmppInbound {
     xmpp.knownContact = (bare) async => await db.rosterEntry(bare) != null;
     await session.loadSharing(appPrefs);
     await session.refreshBlockedContacts();
+    await db.resolveGrantedSubscriptions();
     subscriptions.add(
       xmpp.capabilityChanges.listen((jid) {
         unawaited(_noticeCapabilityChange(session, jid));
@@ -94,20 +95,6 @@ class XmppInbound {
     subscriptions.add(
       xmpp.readReceipts.listen((receipt) {
         unawaited(_noteReadReceipt(session, receipt));
-      }),
-    );
-    unawaited(_syncPendingRequests(session));
-    for (final jid in xmpp.pendingOutgoingRequests) {
-      unawaited(db.addOutgoingRequest(jid));
-    }
-    subscriptions.add(
-      xmpp.outgoingRequests.listen((jid) async {
-        await db.addOutgoingRequest(jid.toBare().toString());
-      }),
-    );
-    subscriptions.add(
-      xmpp.incomingRequests.listen((jid) async {
-        await db.addIncomingRequest(jid.toBare().toString());
       }),
     );
     subscriptions.add(
@@ -318,16 +305,5 @@ class XmppInbound {
       }
     }
     return senderIsNotifyExcept(except: except, nick: nick, realJid: realJid);
-  }
-
-  Future<void> _syncPendingRequests(XmppSession session) async {
-    final db = session.db;
-    final xmpp = session.xmpp;
-    for (final jid in xmpp.pendingIncomingRequests) {
-      await db.addIncomingRequest(jid);
-    }
-    for (final jid in xmpp.pendingOutgoingRequests) {
-      await db.addOutgoingRequest(jid);
-    }
   }
 }

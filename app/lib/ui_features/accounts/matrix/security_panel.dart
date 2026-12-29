@@ -3,10 +3,10 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/protocols/matrix/account_security.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/ui_core/reloadable_builder.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
@@ -29,8 +29,9 @@ class _MatrixSecurityPanelState extends ConsumerState<MatrixSecurityPanel>
   @override
   MatrixSession get session => widget.session;
   late final service = MatrixAccountSecurity(session.client);
-  Future<List<mx.Device>>? devices;
-  Future<RecoveryState>? recovery;
+  int _revision = 0;
+  void _refresh() => setState(() => _revision++);
+
   Future<String?> password() async => mounted
       ? showTextInputDialog(context, l10n.currentPassword, secret: true)
       : null;
@@ -81,38 +82,35 @@ class _MatrixSecurityPanelState extends ConsumerState<MatrixSecurityPanel>
     );
     await session.client.database.markInboundGroupSessionsAsNeedingUpload();
     session.refresh();
-    if (mounted) setState(() => recovery = service.status());
+    if (mounted) _refresh();
   }
 
   Widget _panel<T>(
     String title,
-    Future<T>? future,
-    void Function() refresh,
+    Future<T> Function() load,
     List<Widget> Function(T) content,
   ) => ExpansionTile(
-    key: PageStorageKey(title),
+    key: ValueKey(widget._sessions),
     title: Text(title),
-    onExpansionChanged: (open) {
-      if (open && !busy) setState(refresh);
-    },
     children: [
-      if (future != null)
-        FutureBuilder<T>(
-          future: future,
-          builder: (_, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const LinearProgressIndicator();
-            }
-            if (!snapshot.hasData) {
-              return action(l10n.retry, () async => setState(refresh));
-            }
-            return Column(children: content(snapshot.requireData));
-          },
-        ),
+      ReloadableBuilder<T>(
+        load: load,
+        revision: _revision,
+        builder: (_, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const LinearProgressIndicator();
+          }
+          if (!snapshot.hasData) {
+            return action(l10n.retry, () async => _refresh());
+          }
+          return Column(children: content(snapshot.requireData));
+        },
+      ),
     ],
   );
 
-  // Expansion must not outlive the device and recovery requests it reveals.
+  // Scope expansion to this panel. A PageStorageKey on the tile would also
+  // give its SelectableText scrollables the stored expansion boolean.
   final _storage = PageStorageBucket();
 
   @override
@@ -127,8 +125,7 @@ class _MatrixSecurityPanelState extends ConsumerState<MatrixSecurityPanel>
         if (widget._sessions)
           _panel(
             l10n.matrixSessions,
-            devices,
-            () => devices = service.devices(),
+            service.devices,
             (list) => [
               if (list.isEmpty) ListTile(title: Text(l10n.noOtherOwnDevices)),
               for (final device in list)
@@ -163,7 +160,7 @@ class _MatrixSecurityPanelState extends ConsumerState<MatrixSecurityPanel>
                               password,
                             );
                             if (mounted) {
-                              setState(() => devices = service.devices());
+                              _refresh();
                             }
                           }),
                   ),
@@ -171,74 +168,67 @@ class _MatrixSecurityPanelState extends ConsumerState<MatrixSecurityPanel>
             ],
           ),
         if (!widget._sessions)
-          _panel(
-            l10n.matrixRecovery,
-            recovery,
-            () => recovery = service.status(),
-            (state) {
-              final exists = service.exists(state);
-              return [
+          _panel(l10n.matrixRecovery, service.status, (state) {
+            final exists = service.exists(state);
+            return [
+              ListTile(
+                title: Text(
+                  state.connected
+                      ? l10n.recoveryConnected
+                      : exists
+                      ? l10n.recoveryLocked
+                      : l10n.recoveryMissing,
+                ),
+              ),
+              for (final check in [
+                (l10n.backupKeys, state.keyBackupEnabled),
+                (l10n.signingKeys, state.crossSigningEnabled),
+              ])
                 ListTile(
-                  title: Text(
-                    state.connected
-                        ? l10n.recoveryConnected
-                        : exists
-                        ? l10n.recoveryLocked
-                        : l10n.recoveryMissing,
+                  title: Text(check.$1),
+                  trailing: Icon(
+                    check.$2 ? Icons.check_circle : Icons.remove_circle_outline,
                   ),
                 ),
-                for (final check in [
-                  (l10n.backupKeys, state.keyBackupEnabled),
-                  (l10n.signingKeys, state.crossSigningEnabled),
-                ])
-                  ListTile(
-                    title: Text(check.$1),
-                    trailing: Icon(
-                      check.$2
-                          ? Icons.check_circle
-                          : Icons.remove_circle_outline,
-                    ),
-                  ),
-                if (exists) ...[
-                  prompt(
-                    l10n.recoveryCheck,
-                    (key) async {
-                      await service.check(key);
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(l10n.recoveryValid)),
-                        );
-                      }
-                    },
-                    secret: true,
-                    hint: l10n.matrixEnterRecoveryKey,
-                  ),
-                  prompt(
-                    l10n.matrixRecoverKeys,
-                    (key) async {
-                      await service.authenticated(
-                        () => service.recover(key),
-                        password,
+              if (exists) ...[
+                prompt(
+                  l10n.recoveryCheck,
+                  (key) async {
+                    await service.check(key);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(l10n.recoveryValid)),
                       );
-                      session.refresh();
-                      if (mounted) {
-                        setState(() => recovery = service.status());
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(l10n.matrixKeysLoaded)),
-                        );
-                      }
-                    },
-                    hint: l10n.matrixEnterRecoveryKey,
-                    secret: true,
-                  ),
-                ],
-                action(
-                  exists ? l10n.recoveryReset : l10n.recoveryCreate,
-                  () => _setup(exists),
+                    }
+                  },
+                  secret: true,
+                  hint: l10n.matrixEnterRecoveryKey,
                 ),
-              ];
-            },
-          ),
+                prompt(
+                  l10n.matrixRecoverKeys,
+                  (key) async {
+                    await service.authenticated(
+                      () => service.recover(key),
+                      password,
+                    );
+                    session.refresh();
+                    if (mounted) {
+                      _refresh();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(l10n.matrixKeysLoaded)),
+                      );
+                    }
+                  },
+                  hint: l10n.matrixEnterRecoveryKey,
+                  secret: true,
+                ),
+              ],
+              action(
+                exists ? l10n.recoveryReset : l10n.recoveryCreate,
+                () => _setup(exists),
+              ),
+            ];
+          }),
       ],
     ),
   );

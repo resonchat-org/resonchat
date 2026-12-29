@@ -8,6 +8,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/settings/migration_dialog.dart';
 
 void main() {
@@ -39,6 +40,11 @@ void main() {
       );
       expect(tiles.map((tile) => tile.value), [true, true, true, false, false]);
       final l = context.l10n;
+      expect(
+        find.widgetWithText(StatusLabel, l.accountDisabled),
+        findsOneWidget,
+      );
+      expect(find.text('xmpp'), findsNWidgets(2));
       expect(find.text(l.migrationIdentityNote), findsOneWidget);
       expect(find.text(l.migrationAttachmentsSummary), findsOneWidget);
       final submit = find.byType(FilledButton);

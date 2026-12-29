@@ -13,6 +13,7 @@ import 'package:moxxmpp/moxxmpp.dart'
         RoomNotJoinedError;
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/domain/conversation/room_address.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc_create.dart';

@@ -22,9 +22,13 @@ import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/roster/roster_state.dart';
+import 'package:resonchat/security/envelope_store_io.dart';
+import 'package:resonchat/security/vault.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  installVault();
+  setUpAll(Vault.instance.initialize);
 
   const jid = String.fromEnvironment('RESONCHAT_LISTEN_JID');
   const password = String.fromEnvironment('RESONCHAT_LISTEN_PASS');

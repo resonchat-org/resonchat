@@ -93,7 +93,7 @@ class _AppWiringState extends ConsumerState<AppWiring>
   bool get _canPrompt =>
       mounted &&
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
-      !AppLock.instance.needsDisguise &&
+      !AppLock.instance.locked &&
       accountHub.hasEnabledAccounts;
 
   // The permission dialog itself can pause and resume the activity. Recheck
@@ -152,6 +152,7 @@ class _AppWiringState extends ConsumerState<AppWiring>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (AppLock.instance.locked) return;
     final foreground = state == AppLifecycleState.resumed;
 
     // Conversations isUiAction → PING_MIN_INTERVAL while the UI is up.
@@ -162,11 +163,9 @@ class _AppWiringState extends ConsumerState<AppWiring>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       _background = true;
-      AppLock.instance.background();
       unawaited(_maybeSetAway());
     } else if (state == AppLifecycleState.resumed) {
       _background = false;
-      AppLock.instance.resume();
       if (AndroidKeepAlive.isSupported && !accountHub.hasEnabledAccounts) {
         ref.invalidate(androidNotificationAccessProvider);
       }

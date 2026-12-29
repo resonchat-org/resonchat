@@ -5,39 +5,20 @@
 // Disguise UI is 2048, not a calendar; PIN digits map to the 4×4 board.
 
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import 'package:cryptography/cryptography.dart';
-import 'package:hex/hex.dart';
+import 'package:synchronized/synchronized.dart';
 
 import 'package:resonchat/persistence/prefs_database.dart';
-
-/// Symbols for the 16 board cells, top-left → bottom-right (indices 0–15).
-const kAppLockPinSymbols = '0123456789ABCDEF';
-
-/// Whether [raw] is a valid stored PIN (4–16 of [kAppLockPinSymbols]).
-bool isValidAppLockPin(String raw) {
-  if (raw.length < 4 || raw.length > 16) return false;
-  final upper = raw.toUpperCase();
-  for (final c in upper.codeUnits) {
-    if (!kAppLockPinSymbols.codeUnits.contains(c)) return false;
-  }
-  return true;
-}
+import 'package:resonchat/security/lock_method.dart';
+import 'package:resonchat/security/vault.dart';
 
 String pinSymbolAt(int row, int col) {
   assert(row >= 0 && row < 4 && col >= 0 && col < 4);
   return kAppLockPinSymbols[row * 4 + col];
 }
 
-Future<String> hashAppLockPin(String pin) async {
-  final digest = await Sha256().hash(utf8.encode(pin.toUpperCase()));
-  return HEX.encode(digest.bytes);
-}
-
-/// Process-wide lock / disguise flags (Amarok `SecurityUtil`).
 class AppLock extends ChangeNotifier {
   AppLock._();
   static const delays = [0, 30, 60, 300, 900, 3600, -1];
@@ -53,24 +34,22 @@ class AppLock extends ChangeNotifier {
   }
 
   void background() {
-    if (!enabled ||
-        !hasPassword ||
-        needsDisguise ||
-        _seconds < 0 ||
-        _deadline != null) {
+    _background = true;
+    if (!enabled || locked || _seconds < 0 || _deadline != null) {
       return;
     }
-    if (_seconds == 0) return lockAndDisguise();
+    if (_seconds == 0) return lockNow();
     final delay = Duration(seconds: _seconds);
     _deadline = DateTime.now().add(delay);
-    _timer = Timer(delay, lockAndDisguise);
+    _timer = Timer(delay, lockNow);
   }
 
   void resume() {
+    _background = false;
     final deadline = _deadline;
     _cancelTimer();
     if (deadline != null && !DateTime.now().isBefore(deadline)) {
-      lockAndDisguise();
+      lockNow();
     }
   }
 
@@ -81,86 +60,88 @@ class AppLock extends ChangeNotifier {
 
   static final AppLock instance = AppLock._();
 
-  bool _enabled = false;
-  String? _passwordHash;
+  final _transition = Lock();
+  bool _locked = false;
+  bool _background = false;
+  bool _closing = false;
+  bool _changing = false;
+  bool _pendingLock = false;
+  Future<void> Function()? onClose;
+  LockMethod? get method => kIsWeb ? null : Vault.instance.method;
+  bool get enabled => method != null;
+  bool get locked => _locked;
 
-  /// True until a correct PIN unlocks this process.
-  bool _locked = true;
-
-  /// True until disguise is dismissed (with unlock, for our 2048 flow).
-  bool _disguised = true;
-
-  bool get enabled => _enabled;
-  bool get hasPassword => _passwordHash != null && _passwordHash!.isNotEmpty;
-
-  /// Show the 2048 disguise instead of the real UI.
-  bool get needsDisguise => _enabled && hasPassword && _disguised && _locked;
+  Future<void> prepare() async {
+    if (kIsWeb) return;
+    await Vault.instance.initialize();
+    _locked = !Vault.instance.unlocked;
+    notifyListeners();
+  }
 
   Future<void> load(PrefsDatabase prefs) async {
-    _cancelTimer();
     final delay = int.tryParse(await prefs.getString('lock_delay') ?? '');
     _seconds = delays.contains(delay) ? delay! : 0;
-    _enabled = (await prefs.getString('pref_app_lock_enabled')) == '1';
-    final hash = await prefs.getString('pref_app_lock_password_hash');
-    _passwordHash = (hash == null || hash.isEmpty) ? null : hash;
-    // Fresh process always starts locked when a password exists.
-    _locked = hasPassword && _enabled;
-    _disguised = _locked;
-    notifyListeners();
+    if (_background) background();
   }
 
-  Future<void> setEnabled(bool enabled) async {
+  Future<bool> change({String? current, String? next, LockMethod? method}) =>
+      _transition.synchronized(() async {
+        if (kIsWeb || _locked) {
+          return false;
+        }
+        _changing = true;
+        try {
+          return await Vault.instance.change(
+            current: current,
+            next: next,
+            method: method,
+          );
+        } finally {
+          _changing = false;
+          if (!enabled) _cancelTimer();
+          if (_pendingLock) {
+            _pendingLock = false;
+            lockNow();
+          }
+          notifyListeners();
+          if (_background) background();
+        }
+      });
+
+  void lockNow() {
     _cancelTimer();
-    _enabled = enabled;
-    await appPrefs.setString('pref_app_lock_enabled', enabled ? '1' : '0');
-    if (!enabled) {
-      _locked = false;
-      _disguised = false;
+    if (_changing) {
+      _pendingLock = true;
+      return;
     }
-    // Enabling does not lock immediately — caller unlocks after set-PIN
-    // (Amarok unlock-after-set). Cold start / background re-lock separately.
-    notifyListeners();
-  }
-
-  Future<void> setPassword(String pin) async {
-    final hash = await hashAppLockPin(pin);
-    _passwordHash = hash;
-    await appPrefs.setString('pref_app_lock_password_hash', hash);
-    notifyListeners();
-  }
-
-  Future<void> clearPassword() async {
-    _cancelTimer();
-    _passwordHash = null;
-    _enabled = false;
-    _locked = false;
-    _disguised = false;
-    await appPrefs.remove('pref_app_lock_password_hash');
-    await appPrefs.setString('pref_app_lock_enabled', '0');
-    notifyListeners();
-  }
-
-  void lockAndDisguise() {
-    _cancelTimer();
-    if (!_enabled || !hasPassword) return;
+    if (!enabled || _locked) return;
     _locked = true;
-    _disguised = true;
+    _closing = true;
     notifyListeners();
+    unawaited(
+      _transition.synchronized(_close).catchError((Object _) {
+        // Retry cleanup before allowing another session.
+      }),
+    );
   }
 
-  void unlock() {
-    _cancelTimer();
+  Future<void> _close() async {
+    await Vault.instance.lock();
+    await onClose?.call();
+    _closing = false;
+  }
+
+  Future<bool> tryUnlock(String input) => _transition.synchronized(() async {
+    if (!_locked || _background || input.isEmpty) return false;
+    if (method == LockMethod.pin && !isValidAppLockPin(input)) return false;
+    if (_closing) await _close();
+    if (!await Vault.instance.unlock(input)) return false;
+    if (_background) {
+      await Vault.instance.lock();
+      return false;
+    }
     _locked = false;
-    _disguised = false;
     notifyListeners();
-  }
-
-  Future<bool> tryUnlock(String pin) async {
-    final hash = _passwordHash;
-    if (hash == null) return false;
-    final attempt = await hashAppLockPin(pin);
-    if (attempt != hash) return false;
-    unlock();
     return true;
-  }
+  });
 }

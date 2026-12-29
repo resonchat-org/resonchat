@@ -11,9 +11,9 @@ import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/roster/vcard.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
-import 'package:resonchat/ui_features/contacts/auto_join_indicator.dart';
 import 'package:resonchat/ui_features/contacts/contacts_tiles.dart';
 import 'package:resonchat/ui_features/contacts/desktop_contacts.dart';
+import 'package:resonchat/ui_features/contacts/manual_join_indicator.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/contact_profile_page.dart';
 import 'package:resonchat/ui_features/dialog_cell.dart';
 
@@ -24,7 +24,7 @@ void main() {
     config: XmppConfig('alice@example.org', '', null),
   );
   for (final lang in ['zh', 'en']) {
-    testWidgets('auto-join remains readable on narrow rows in $lang', (
+    testWidgets('manual join tooltip fits narrow rows in $lang', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -46,18 +46,21 @@ void main() {
                     overflow: TextOverflow.ellipsis,
                   ),
                   onTap: () {},
-                  trailing: const AutoJoinIndicator(),
+                  trailing: const ManualJoinIndicator(),
                 ),
               ),
             ),
           ),
         ),
       );
-      final tag = find.byType(AutoJoinIndicator);
-      expect(
-        find.text(tester.element(tag).l10n.bookmarkAutoJoin),
-        findsOneWidget,
-      );
+      final tag = find.byIcon(Icons.no_meeting_room_outlined);
+      final label = tester.element(tag).l10n.bookmarkAutoJoinOff;
+      expect(tester.widget<Icon>(tag).size, 16);
+      expect(find.byTooltip(label), findsOneWidget);
+      expect(find.text(label), findsNothing);
+      await tester.longPress(tag);
+      await tester.pumpAndSettle();
+      expect(find.text(label), findsOneWidget);
       expect(tester.getRect(tag).right, lessThanOrEqualTo(260));
       expect(tester.takeException(), isNull);
     });

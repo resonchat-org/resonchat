@@ -243,7 +243,12 @@ final searchableChatsProvider = Provider.autoDispose((ref) {
   final active = ref.watch(_conversationsByKey);
   final archived = ref.watch(archivedChatsProvider).value;
   if (archived == null || archived.isEmpty) return active;
-  return {...active, for (final row in archived) row.ref.key: row};
+  // During restore the archive stream can still contain a stale copy.
+  return {
+    ...active,
+    for (final row in archived)
+      if (!active.containsKey(row.ref.key)) row.ref.key: row,
+  };
 });
 
 /// Local originals and incoming translations for a conversation.

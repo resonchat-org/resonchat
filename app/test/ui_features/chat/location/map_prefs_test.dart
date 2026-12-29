@@ -1,11 +1,29 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/ui_features/chat/location/map_prefs.dart';
 
 void main() {
+  test('failed server change rolls back the map preview switch', () async {
+    final db = PrefsDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.setString(prefMapPreviewsKey, '0');
+    await db.customStatement("""
+      CREATE TRIGGER reject_tile BEFORE INSERT ON prefs
+      WHEN NEW.key = '$prefMapTileUrlKey'
+      BEGIN SELECT RAISE(ABORT, 'write failed'); END
+    """);
+    await expectLater(
+      saveMapPreviewSettings(const MapPreviewSettings(), prefs: db),
+      throwsA(anything),
+    );
+    expect((await loadMapPreviewSettings(db)).enabled, isFalse);
+  });
+
   test('map preview settings validate templates and default safely', () {
     expect(MapPreviewSettings.isValidTemplate(kDefaultMapTileTemplate), isTrue);
     expect(

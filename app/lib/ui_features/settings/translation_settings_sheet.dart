@@ -153,18 +153,23 @@ class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Builder(
-                builder: (anchor) => ListTile(
-                  leading: const Icon(Icons.translate),
-                  title: Text(l10n.translationEngine),
-                  subtitle: SettingSubtitle(
-                    _engine == TranslationEngineId.offlineTranslator
-                        ? l10n.translationOfflineTranslatorSummary
-                        : l10n.translationEngineSummary,
-                    value: translationEngineLabel(l10n, _engine),
-                  ),
-                  onTap: () => unawaited(_pickEngine(anchor)),
+              OptionField<TranslationEngineId>(
+                tileIcon: Icons.translate,
+                title: l10n.translationEngine,
+                description: _engine == TranslationEngineId.offlineTranslator
+                    ? l10n.translationOfflineTranslatorSummary
+                    : l10n.translationEngineSummary,
+                value: _engine,
+                options: TranslationEngineId.values.where(
+                  (id) =>
+                      id != TranslationEngineId.offlineTranslator ||
+                      offlineTranslatorSupported,
                 ),
+                label: (id) => translationEngineLabel(l10n, id),
+                onChanged: (engine) => setState(() {
+                  _engine = engine;
+                  _restoreKey();
+                }),
               ),
               if (_engine == TranslationEngineId.libreTranslate)
                 Padding(
@@ -233,25 +238,5 @@ class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
         ),
       ),
     );
-  }
-
-  Future<void> _pickEngine(BuildContext anchor) async {
-    final l10n = context.l10n;
-    final picked = await pickOption(
-      anchor,
-      title: l10n.translationEngine,
-      current: _engine,
-      options: TranslationEngineId.values.where(
-        (id) =>
-            id != TranslationEngineId.offlineTranslator ||
-            offlineTranslatorSupported,
-      ),
-      label: (id) => translationEngineLabel(l10n, id),
-    );
-    if (picked == null || !mounted) return;
-    setState(() {
-      _engine = picked;
-      _restoreKey();
-    });
   }
 }

@@ -1597,7 +1597,7 @@ packages:
     source: hosted
     version: "1.1.0"
   unorm_dart:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: unorm_dart
       sha256: aed23e9145c2998dfeafc2a0aa6d8d4a44e97427a826db80b587a2d6688f69a8

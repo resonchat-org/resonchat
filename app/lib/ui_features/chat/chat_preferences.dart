@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:flutter_riverpod/legacy.dart';
+import 'package:synchronized/synchronized.dart';
 
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/state/providers.dart';
@@ -28,16 +29,21 @@ class ChatToggle extends StateNotifier<bool> {
 
   final PrefsDatabase _db;
   final String _key;
+  final _writes = Lock();
   bool _edited = false;
 
   Future<void> _load() async {
-    final value = await _db.getString(_key);
-    if (mounted && !_edited) state = value == '1';
+    try {
+      final value = await _db.getString(_key);
+      if (mounted && !_edited) state = value == '1';
+    } catch (_) {
+      // Keep the default when the initial snapshot is unavailable.
+    }
   }
 
-  Future<void> setEnabled(bool enabled) {
+  Future<void> setEnabled(bool enabled) => _writes.synchronized(() async {
+    await _db.setString(_key, enabled ? '1' : '0');
     _edited = true;
-    state = enabled;
-    return _db.setString(_key, enabled ? '1' : '0');
-  }
+    if (mounted) state = enabled;
+  });
 }

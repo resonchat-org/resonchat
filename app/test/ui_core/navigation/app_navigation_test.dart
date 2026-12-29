@@ -497,6 +497,8 @@ void main() {
     await tester.tap(find.text(l.settingsMessages));
     await tester.pumpAndSettle();
     expect(find.text(l.sendWithEnter), findsOneWidget);
+    await tester.ensureVisible(find.text(l.archivedConversations));
+    await tester.pumpAndSettle();
     await tester.tap(find.text(l.archivedConversations));
     await tester.pumpAndSettle();
     expect(find.text(l.noArchivedConversations), findsOneWidget);

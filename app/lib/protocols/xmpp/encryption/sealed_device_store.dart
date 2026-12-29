@@ -8,6 +8,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/security/vault.dart';
 
 /// Shared storage envelope for OMEMO devices. Each track supplies its own
 /// database entry, per-account keystore key and snapshot codec.
@@ -17,11 +18,11 @@ abstract class SealedDeviceStore<T> {
     required Future<List<int>?> Function() loadSecret,
     required Future<void> Function(List<int>) saveSecret,
     required Future<void> Function() deleteSecret,
-    FlutterSecureStorage secureStorage = const FlutterSecureStorage(),
+    FlutterSecureStorage secureStorage = platformKeyStore,
   }) : _read = loadSecret,
        _write = saveSecret,
        _delete = deleteSecret,
-       _secure = secureStorage;
+       _secure = ProtectedStorage(secureStorage);
 
   SealedDeviceStore.database(String accountId, AppDatabase db, String entry)
     : this(
@@ -38,7 +39,7 @@ abstract class SealedDeviceStore<T> {
   final Future<List<int>?> Function() _read;
   final Future<void> Function(List<int>) _write;
   final Future<void> Function() _delete;
-  final FlutterSecureStorage _secure;
+  final ProtectedStorage _secure;
   final _cipher = AesGcm.with256bits();
 
   String get sealingKeyName;

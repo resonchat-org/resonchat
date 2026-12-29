@@ -38,7 +38,7 @@ class _CreatePublicChannelSheetState
   final _address = TextEditingController();
   bool _busy = false;
   String? _error;
-  var _addressTouched = false;
+  int _addressRevision = 0;
   String? _accountId;
 
   @override
@@ -47,7 +47,7 @@ class _CreatePublicChannelSheetState
     _accountId = defaultActionAccountId(preferred: widget.initialAccountId);
     _name.addListener(_edited);
     _address.addListener(_edited);
-    unawaited(_suggestJid());
+    unawaited(_suggestAddress());
   }
 
   @override
@@ -59,16 +59,18 @@ class _CreatePublicChannelSheetState
 
   void _edited() => setState(() => _error = null);
 
-  Future<void> _suggestJid() async {
+  Future<void> _suggestAddress() async {
     final id = _accountId;
-    if (id == null || ref.read(roomSetupProvider).aliasServer(id) != null) {
-      return;
+    if (id == null) return;
+    final revision = ++_addressRevision;
+    try {
+      final address = await ref.read(roomSetupProvider).suggestAddress(id);
+      if (mounted && revision == _addressRevision && address != null) {
+        _address.text = address;
+      }
+    } on Exception {
+      // Service discovery is optional. Manual addresses still work.
     }
-    final address = await ref.read(roomSetupProvider).suggestAddress(id);
-    if (!mounted || _accountId != id || _addressTouched || address == null) {
-      return;
-    }
-    _address.text = address;
   }
 
   Future<void> _create(String address) async {
@@ -116,20 +118,20 @@ class _CreatePublicChannelSheetState
               setState(() {
                 _accountId = id;
                 _error = null;
-                _addressTouched = false;
                 _address.clear();
               });
-              unawaited(_suggestJid());
+              unawaited(_suggestAddress());
             },
           ),
-          if (server != null) ...[
-            Text(l10n.matrixChannelNotice),
-            const SizedBox(height: 12),
-          ],
+          Text(l10n.publicChannelNotice),
+          const SizedBox(height: 12),
           TextField(
             controller: _name,
             enabled: !_busy,
-            decoration: InputDecoration(labelText: l10n.channelName),
+            decoration: InputDecoration(
+              labelText: l10n.channelName,
+              hintText: l10n.optional,
+            ),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -140,14 +142,16 @@ class _CreatePublicChannelSheetState
               hintText: server == null
                   ? l10n.roomAddressHint
                   : '#channel:$server',
-              helperText: server != null && address != null ? address : null,
+              helperText: server != null && address != _address.text.trim()
+                  ? address
+                  : null,
               helperMaxLines: 2,
               errorMaxLines: 3,
               errorText: _address.text.trim().isNotEmpty && address == null
                   ? (server == null ? l10n.invalidJid : l10n.invalidRoomAddress)
                   : null,
             ),
-            onChanged: (_) => _addressTouched = true,
+            onChanged: (_) => _addressRevision++,
           ),
           if (_error != null) ...[
             const SizedBox(height: 8),
@@ -159,10 +163,7 @@ class _CreatePublicChannelSheetState
           ],
           const SizedBox(height: 16),
           FilledButton(
-            onPressed:
-                _busy ||
-                    address == null ||
-                    (server != null && _name.text.trim().isEmpty)
+            onPressed: _busy || address == null
                 ? null
                 : () => unawaited(_create(address)),
             child: Text(_busy ? l10n.creatingRoom : l10n.create),

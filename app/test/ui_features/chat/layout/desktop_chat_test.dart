@@ -376,7 +376,8 @@ void main() {
       final l = tester.element(field).l10n;
       await tester.tap(find.widgetWithText(Chip, l.account));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Alice · alice@example.org'));
+      expect(find.text('Alice · alice@example.org'), findsNothing);
+      await tester.tap(find.text('alice@example.org'));
       await tester.pumpAndSettle();
       expect(queries.last.account, 'a');
       final accountChip = find.widgetWithText(InputChip, 'Alice');

@@ -1,19 +1,11 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'dart:math';
-
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:resonchat/protocols/xmpp/muc/muc_create.dart';
 
 void main() {
-  test('pronounceableRoomLocalpart is lowercase letters only', () {
-    final s = pronounceableRoomLocalpart(Random(1));
-    expect(s.length, inInclusiveRange(5, 11));
-    expect(RegExp(r'^[a-z]+$').hasMatch(s), isTrue);
-  });
-
   test('default group config is private and non-anonymous', () {
     final c = defaultGroupChatConfiguration(name: 'Team');
     expect(c['muc#roomconfig_membersonly'], isTrue);

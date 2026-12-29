@@ -73,6 +73,8 @@ class ContactState {
   final String groups;
 
   bool get isMutual => subscription == 'both';
+  bool get canRequestPresence =>
+      !asked && (subscription == 'none' || subscription == 'from');
 }
 
 /// Bare JIDs blocked for [accountId] (XEP-0191 is per-account / per-server).

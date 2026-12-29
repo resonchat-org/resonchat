@@ -30,6 +30,7 @@ import 'package:resonchat/ui_core/theme/text_scale.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_features/accounts/xmpp/account_profile_page.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/settings/auto_reply_rules.dart';
 import 'package:resonchat/ui_features/settings/automation_page.dart';
 import 'package:resonchat/ui_features/settings/migration_section.dart';
@@ -172,7 +173,11 @@ void main() {
       const MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(body: SingleChildScrollView(child: SecurityControls())),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Column(children: [SecurityControls(), StrangerControls()]),
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -244,6 +249,7 @@ void main() {
       await tester.tap(find.byTooltip(l.reset));
       await tester.pumpAndSettle();
       expect(scale(), 100);
+      expect(find.text('${l.textSizeDefault} (100%)'), findsOneWidget);
       expect(await prefs.getString(prefTextScaleKey), '1.0');
     }, variant: TargetPlatformVariant.only(platform));
   }
@@ -377,31 +383,28 @@ void main() {
 
       await tester.tap(find.text(l.settingsPrivacy));
       await checkPage(l.settingsPrivacy, l.settingsSharing);
-      await tester.tap(find.text(l.settingsSharing));
-      await checkPage(l.settingsSharing, l.readReceipts);
+      expect(find.text(l.readReceipts), findsOneWidget);
       await tester.tap(find.byType(BackButton));
-      await checkPage(l.settingsPrivacy, l.settingsSharing, back: true);
-      await tester.binding.handlePopRoute();
       await checkPage(l.settings, l.searchSettings, back: true);
       await tester.enterText(find.byType(TextField), l.readReceipts);
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ListTile, l.readReceipts));
-      await checkPage(l.settingsSharing, l.readReceipts);
+      await checkPage(l.settingsPrivacy, l.readReceipts);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      await tester.tap(find.text(l.settingsSharing));
+      await tester.tap(find.widgetWithText(ListTile, l.readReceipts));
       await tester.pump();
       await tester.pump(kPageTransitionDuration ~/ 3);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.text(l.settingsProtection), findsOneWidget);
-      expect(find.text(l.readReceipts), findsNothing);
+      expect(find.text(l.settingsProtection), findsNothing);
+      expect(find.widgetWithText(ListTile, l.readReceipts), findsOneWidget);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets(
-    'phone search opens a nested setting and back restores the directory',
+    'phone search opens an inline section and back restores the directory',
     (tester) async {
       final l = await openSettings(
         tester,
@@ -445,17 +448,12 @@ void main() {
         findsOneWidget,
       );
       expect(find.text(l.deliveryReceipts), findsNothing);
+      expect(find.text(l.settingsProtection), findsOneWidget);
+      expect(find.text(l.allowCalls), findsOneWidget);
+      expect(find.byType(ExpressiveGroup), findsNWidgets(6));
+      expect(find.byType(ExpressiveSectionLabel), findsNWidgets(6));
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.text(l.settingsProtection), findsOneWidget);
-      expect(find.text(l.allowCalls), findsNothing);
-      await tester.tap(find.text(l.settingsCalls));
-      await tester.pumpAndSettle();
-      expect(find.text(l.allowCalls), findsOneWidget);
-      for (var i = 0; i < 2; i++) {
-        await tester.tap(find.byType(BackButton));
-        await tester.pumpAndSettle();
-      }
       expect(tester.widget<TextField>(search).controller!.text, l.readReceipts);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
@@ -470,7 +468,7 @@ void main() {
   );
 
   testWidgets(
-    'desktop search observes account capabilities and preserves the nested page on resize',
+    'desktop search observes account capabilities and preserves the category on resize',
     (tester) async {
       final l = await openSettings(
         tester,
@@ -499,12 +497,15 @@ void main() {
             .selected,
         isTrue,
       );
+      await tester.enterText(search, l.appLockMethod);
+      await tester.pumpAndSettle();
+      final result = find.widgetWithText(ListTile, l.appLockMethod).first;
+      await tester.tap(result);
+      await tester.pumpAndSettle();
+      expect(find.text(l.appLock).hitTestable(), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(find.text(l.settingsSharing), findsOneWidget);
-      expect(find.text(l.deliveryReceipts), findsNothing);
-      await tester.tap(find.text(l.settingsSharing));
-      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(search).controller!.text, isEmpty);
       tester.view.physicalSize = const Size(360, 640);
       await tester.pumpAndSettle();
       expect(search, findsOneWidget);
@@ -554,6 +555,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(BottomSheet), findsNothing);
     expect(find.text('world'), findsOneWidget);
+    expect(find.byType(ExpressiveCard), findsNothing);
+    await tester.ensureVisible(find.text(l.autoReplyEnabled));
+    await tester.tap(find.text(l.autoReplyEnabled));
+    await tester.pumpAndSettle();
+    expect(find.text(l.autoReplyEnabled), findsOneWidget);
+    expect(find.text(l.autoReplyRuleCount(1)), findsOneWidget);
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      isTrue,
+    );
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   for (final desktop in [true, false]) {
@@ -791,24 +802,18 @@ void main() {
       expect(observer.layout.value.page, '/settings');
       expect(find.byType(Dialog), findsNothing);
       expect(find.text(l.themeColor), findsOneWidget);
+      expect(find.byType(ExpressiveGroup), findsNothing);
       expect(find.text(l.themeColorSummary), findsOneWidget);
       expect(find.text(l.languageSummary), findsOneWidget);
       expect(find.text(l.aboutBody), findsNothing);
       await tester.tap(find.text(l.settingsPrivacy));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(l.settingsSharing));
-      await tester.pumpAndSettle();
       expect(find.text(l.readReceipts), findsOneWidget);
-      expect(find.text(l.appLock), findsNothing);
-      await tester.tap(find.byType(BackButton));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(l.settingsProtection));
-      await tester.pumpAndSettle();
       expect(find.text(l.appLock), findsOneWidget);
       expect(find.text(l.strangerMessages), findsOneWidget);
-      expect(find.text(l.readReceipts), findsNothing);
       await tester.tap(find.text(l.notifications));
       await tester.pumpAndSettle();
+      expect(find.byType(ExpressiveGroup), findsNothing);
       expect(find.text(l.quietHours), findsOneWidget);
       await tester.tap(find.text(l.quietHours));
       await tester.pumpAndSettle();

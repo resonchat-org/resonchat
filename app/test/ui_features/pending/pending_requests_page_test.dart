@@ -15,6 +15,7 @@ import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/state/pending.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/pending/pending_requests_page.dart';
 import 'package:resonchat/ui_features/pending/pending_requests_viewmodel.dart';
 
@@ -99,12 +100,15 @@ void main() {
   testWidgets('one failed source does not hide invitations and can retry', (
     tester,
   ) async {
+    final hub = _InvitationHub(account);
+    addTearDown(hub.dispose);
     var attempts = 0;
     await tester.pumpWidget(
       ProviderScope(
         retry: (_, _) => null,
         overrides: [
           activeSessionsProvider.overrideWithValue([]),
+          accountHubProvider.overrideWithValue(hub),
           roomInvitationsProvider.overrideWith((_) => Stream.value([invite])),
           subscriptionRequestsProvider.overrideWith((_) {
             attempts++;
@@ -123,6 +127,11 @@ void main() {
     await tester.pumpAndSettle();
     final l = tester.element(find.byType(PendingRequestsPage)).l10n;
     expect(find.text(invite.roomId), findsOneWidget);
+    expect(
+      find.widgetWithText(AccountInlineLabel, account.userId),
+      findsOneWidget,
+    );
+    expect(find.text(l.roomInvitationSubtitle(invite.sender)), findsOneWidget);
     await tester.tap(find.text(l.retry));
     await tester.pumpAndSettle();
     expect(attempts, 2);

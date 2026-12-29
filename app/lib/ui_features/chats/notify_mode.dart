@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/reloadable_builder.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
@@ -63,7 +64,7 @@ class _NotifyModeSheet extends StatefulWidget {
 class _NotifyModeSheetState extends State<_NotifyModeSheet> {
   late ChatNotifyMode _mode = widget.current;
   late final _selected = {...widget.except};
-  late Future<List<NotifyPerson>> _people = _load();
+  int _revision = 0;
 
   Future<List<NotifyPerson>> _load() async {
     final people = [...await widget.loadPeople()];
@@ -115,13 +116,14 @@ class _NotifyModeSheetState extends State<_NotifyModeSheet> {
         ),
         ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 220),
-          child: FutureBuilder(
-            future: _people,
+          child: ReloadableBuilder(
+            load: _load,
+            revision: _revision,
             builder: (context, snapshot) {
               if (snapshot.hasError) {
                 return TextButton(
                   onPressed: exceptionsOn
-                      ? () => setState(() => _people = _load())
+                      ? () => setState(() => _revision++)
                       : null,
                   child: Text(l10n.retry),
                 );

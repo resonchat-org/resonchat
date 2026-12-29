@@ -540,7 +540,9 @@ class _PackStickerTileState extends State<_PackStickerTile> {
     final bytes = await pending;
     if (!mounted || pending != _bytes) return;
     if (bytes == null || bytes.isEmpty) {
-      setState(() => _bytes = _load());
+      setState(() {
+        _bytes = _load();
+      });
       return;
     }
     widget.onSave?.call(bytes);

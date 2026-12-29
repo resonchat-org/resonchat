@@ -157,6 +157,13 @@ PrefsDatabase get appPrefs {
   return p;
 }
 
+Future<void> closeAppPrefs() async {
+  final prefs = _prefsSingleton;
+  if (prefs == null) return;
+  await prefs.close();
+  if (identical(prefs, _prefsSingleton)) _prefsSingleton = null;
+}
+
 void installAppPrefs(PrefsDatabase db) => _prefsSingleton = db;
 
 /// Opens (and installs) the shared prefs DB. Call once from [main].

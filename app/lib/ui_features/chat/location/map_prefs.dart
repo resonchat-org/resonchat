@@ -94,7 +94,9 @@ Future<void> saveMapPreviewSettings(
         ? value.tileTemplate.trim()
         : kDefaultMapTileTemplate,
   );
-  await db.setString(prefMapPreviewsKey, normalized.enabled ? '1' : '0');
-  await db.setString(prefMapTileUrlKey, normalized.tileTemplate);
+  await db.transaction(() async {
+    await db.setString(prefMapPreviewsKey, normalized.enabled ? '1' : '0');
+    await db.setString(prefMapTileUrlKey, normalized.tileTemplate);
+  });
   mapPreviewSettings.value = normalized;
 }

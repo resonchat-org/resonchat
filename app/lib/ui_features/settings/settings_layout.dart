@@ -19,9 +19,6 @@ enum SettingsId {
   messages,
   notifications,
   privacyAndSecurity,
-  sharing,
-  protection,
-  calls,
   storage,
   network,
   migration,
@@ -29,7 +26,8 @@ enum SettingsId {
   about,
 }
 
-/// The directory, subpage links and search share the same visible entries.
+/// A short category is flat. A grouped category owns only titled sections,
+/// so a control cannot sit outside a group or introduce another route.
 class SettingsCategory {
   const SettingsCategory({
     required this.id,
@@ -37,30 +35,40 @@ class SettingsCategory {
     required this.title,
     required this.summary,
     required this.keywords,
-    required this.content,
-    this.subpages = const [],
+    required Widget this.content,
     this.keepAlive = false,
-  });
+  }) : sections = const [];
+
+  const SettingsCategory.grouped({
+    required this.id,
+    required this.icon,
+    required this.title,
+    required this.summary,
+    required this.sections,
+  }) : assert(sections.length > 1),
+       content = null,
+       keywords = const [],
+       keepAlive = false;
 
   final SettingsId id;
   final IconData icon;
   final String title, summary;
   final List<String> keywords;
-  final Widget content;
-  final List<SettingsCategory> subpages;
+  final Widget? content;
+  final List<SettingsSection> sections;
   final bool keepAlive;
+}
 
-  Widget link(ValueChanged<SettingsCategory> open) => ExpressiveTile(
-    icon: icon,
-    title: title,
-    subtitle: summary,
-    onTap: () => open(this),
-  );
+class SettingsSection {
+  const SettingsSection(this.title, this.keywords, this.content);
+  final String title;
+  final List<String> keywords;
+  final Widget content;
 }
 
 class SettingsLayout extends StatefulWidget {
-  const SettingsLayout({super.key, required this.groups});
-  final List<List<SettingsCategory>> groups;
+  const SettingsLayout({super.key, required this.categories});
+  final List<SettingsCategory> categories;
 
   @override
   State<SettingsLayout> createState() => _SettingsLayoutState();
@@ -98,9 +106,31 @@ class _SettingsLayoutState extends State<SettingsLayout>
     }
   }
 
-  void _open(SettingsCategory page) => _select(page.id);
+  final _headings = <(SettingsId, int), GlobalKey>{};
+  GlobalKey? _destination;
+
+  void _open(SettingsCategory page, [int? section]) {
+    _select(page.id);
+    if (section == null) return;
+    _destination = _heading(page.id, section);
+    _revealSection();
+  }
+
+  GlobalKey _heading(SettingsId id, int index) =>
+      _headings.putIfAbsent((id, index), GlobalKey.new);
+
+  void _revealSection() {
+    final target = _destination;
+    if (target == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || target != _destination) return;
+      final context = target.currentContext;
+      if (context != null) Scrollable.ensureVisible(context);
+    });
+  }
 
   void _select(SettingsId? next, {bool back = false}) {
+    _destination = null;
     _focus.requestFocus();
     if (next == _selection) return;
     final animate =
@@ -130,54 +160,57 @@ class _SettingsLayoutState extends State<SettingsLayout>
 
   Widget _content(SettingsCategory page, {bool visible = true}) => KeyedSubtree(
     key: _pageKeys.putIfAbsent(page.id, GlobalKey.new),
-    child: SectionPane(
-      key: PageStorageKey(page.id),
-      active: visible,
-      children: [
-        if (page.subpages.isNotEmpty)
-          ExpressiveGroup(
-            children: [for (final child in page.subpages) child.link(_open)],
-          ),
-        page.content,
-      ],
+    child: NotificationListener<ScrollMetricsNotification>(
+      // Asynchronously loaded controls can move a later search result.
+      onNotification: (_) {
+        if (visible && page.id == _selection) _revealSection();
+        return false;
+      },
+      child: NotificationListener<UserScrollNotification>(
+        onNotification: (_) {
+          _destination = null;
+          return false;
+        },
+        child: SectionPane(
+          key: PageStorageKey(page.id),
+          active: visible,
+          children: [
+            ?page.content,
+            for (final (index, section) in page.sections.indexed) ...[
+              ExpressiveSectionLabel(
+                section.title,
+                key: _heading(page.id, index),
+              ),
+              ExpressiveGroup(children: [section.content]),
+            ],
+          ],
+        ),
+      ),
     ),
   );
 
   @override
   Widget build(BuildContext context) {
     final split = AppLayout.of(context).split;
-    final categories = widget.groups.expand((group) => group);
-    final category =
-        categories
-            .where(
-              (c) =>
-                  c.id == _selection ||
-                  c.subpages.any((page) => page.id == _selection),
-            )
-            .firstOrNull ??
+    final categories = widget.categories;
+    final active =
+        categories.where((page) => page.id == _selection).firstOrNull ??
         (split ? categories.first : null);
-    final subpage = category?.subpages
-        .where((p) => p.id == _selection)
-        .firstOrNull;
-    final active = subpage ?? category;
     final directory = KeyedSubtree(
       key: _pageKeys.putIfAbsent(null, GlobalKey.new),
       child: _SettingsDirectory(
-        groups: widget.groups,
-        selected: category?.id,
+        categories: categories,
+        selected: active?.id,
         controller: _search,
         split: split,
         onOpen: _open,
       ),
     );
-    final canGoUp = subpage != null || (!split && active != null);
-    void goUp() => _select(subpage == null ? null : category!.id, back: true);
+    final canGoUp = !split && active != null;
+    void goUp() => _select(null, back: true);
     final inWindow = DesktopWindows.containsTask(context);
     final previous = _transition.isAnimating
-        ? categories
-              .expand((c) => [c, ...c.subpages])
-              .where((page) => page.id == _previous)
-              .firstOrNull
+        ? categories.where((page) => page.id == _previous).firstOrNull
         : null;
     final moving = _transition.isAnimating && previous != active;
     final popping = _transition.status == AnimationStatus.reverse;
@@ -190,9 +223,7 @@ class _SettingsLayoutState extends State<SettingsLayout>
             : AppBar(
                 primary: !split,
                 automaticallyImplyLeading: false,
-                leading: !split || (inWindow && canGoUp)
-                    ? BackButton(onPressed: goUp)
-                    : null,
+                leading: !split ? BackButton(onPressed: goUp) : null,
                 title: Text(page.title),
               ),
         body: page == null ? directory : _content(page),
@@ -220,7 +251,10 @@ class _SettingsLayoutState extends State<SettingsLayout>
       children: [
         for (final page in categories)
           if (page.keepAlive && page != active && page != previous)
-            _content(page, visible: false),
+            Material(
+              type: MaterialType.transparency,
+              child: _content(page, visible: false),
+            ),
         if (moving && !popping) screen(previous),
         screen(active),
         if (moving && popping) screen(previous),
@@ -269,53 +303,72 @@ class _SettingsLayoutState extends State<SettingsLayout>
   }
 }
 
-typedef _Match = ({SettingsCategory page, String title, String subtitle});
+typedef _Match = ({
+  SettingsCategory page,
+  int? section,
+  String title,
+  String subtitle,
+});
 
 class _SettingsDirectory extends StatelessWidget {
   const _SettingsDirectory({
-    required this.groups,
+    required this.categories,
     required this.selected,
     required this.controller,
     required this.split,
     required this.onOpen,
   });
 
-  final List<List<SettingsCategory>> groups;
+  final List<SettingsCategory> categories;
   final SettingsId? selected;
   final TextEditingController controller;
   final bool split;
-  final ValueChanged<SettingsCategory> onOpen;
+  final void Function(SettingsCategory, [int?]) onOpen;
 
   List<_Match> _matches(String query) {
     bool matches(String text) => text.toLowerCase().contains(query);
     final results = <_Match>[];
     final summaries = <_Match>[];
-    for (final parent in groups.expand((g) => g)) {
-      for (final page in [parent, ...parent.subpages]) {
-        final path = page == parent
-            ? page.title
-            : '${parent.title} › ${page.title}';
-        if (matches(page.title)) {
+    for (final page in categories) {
+      final category = (
+        page: page,
+        section: null,
+        title: page.title,
+        subtitle: page.summary,
+      );
+      if (matches(page.title)) {
+        results.add(category);
+        continue;
+      }
+      if (matches(page.summary)) summaries.add(category);
+      for (final title in page.keywords.where(matches)) {
+        results.add((
+          page: page,
+          section: null,
+          title: title,
+          subtitle: page.title,
+        ));
+      }
+      for (final (index, section) in page.sections.indexed) {
+        if (matches(section.title)) {
           results.add((
             page: page,
-            title: page.title,
-            subtitle: page == parent ? page.summary : parent.title,
+            section: index,
+            title: section.title,
+            subtitle: page.title,
           ));
           continue;
         }
-        if (matches(page.summary)) {
-          summaries.add((
+        for (final title in section.keywords.where(matches)) {
+          results.add((
             page: page,
-            title: page.title,
-            subtitle: page.summary,
+            section: index,
+            title: title,
+            subtitle: '${page.title} › ${section.title}',
           ));
-        }
-        for (final title in page.keywords.where(matches)) {
-          results.add((page: page, title: title, subtitle: path));
         }
       }
     }
-    // A parent summary often repeats a setting from a more specific page.
     return results.isEmpty ? summaries : results;
   }
 
@@ -372,36 +425,35 @@ class _SettingsDirectory extends StatelessWidget {
                       leading: Icon(hit.page.icon),
                       title: Text(hit.title),
                       subtitle: Text(hit.subtitle),
-                      onTap: () => onOpen(hit.page),
+                      onTap: () => onOpen(hit.page, hit.section),
                     ),
                   );
                 },
               );
             }
-            return SliverList.list(
-              children: [
-                for (final group in groups)
-                  if (split)
-                    for (final page in group)
-                      Material(
-                        type: MaterialType.transparency,
-                        child: ListTile(
-                          selected: selected == page.id,
-                          selectedTileColor: colors.secondaryContainer,
-                          selectedColor: colors.onSecondaryContainer,
-                          leading: Icon(page.icon),
-                          title: Text(page.title),
-                          trailing: selected == page.id
-                              ? const Icon(Icons.check)
-                              : null,
-                          onTap: () => onOpen(page),
-                        ),
-                      )
-                  else
-                    ExpressiveGroup(
-                      children: [for (final page in group) page.link(onOpen)],
-                    ),
-              ],
+            return SliverList.builder(
+              itemCount: categories.length,
+              itemBuilder: (_, index) {
+                final page = categories[index];
+                final selectedPage = selected == page.id;
+                return Material(
+                  type: MaterialType.transparency,
+                  child: ListTile(
+                    selected: selectedPage,
+                    selectedTileColor: colors.secondaryContainer,
+                    selectedColor: colors.onSecondaryContainer,
+                    leading: Icon(page.icon),
+                    title: Text(page.title),
+                    subtitle: split ? null : Text(page.summary),
+                    trailing: !split
+                        ? const Icon(Icons.chevron_right)
+                        : selectedPage
+                        ? const Icon(Icons.check)
+                        : null,
+                    onTap: () => onOpen(page),
+                  ),
+                );
+              },
             );
           },
         ),

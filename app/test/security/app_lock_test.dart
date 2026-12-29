@@ -1,13 +1,67 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/security/app_lock.dart';
+import 'package:resonchat/security/lock_method.dart';
+import 'package:resonchat/security/vault.dart';
 
 void main() {
+  test(
+    'manual lock drains outstanding work before allowing another session',
+    () async {
+      final lock = AppLock.instance;
+      final pending = Completer<void>();
+      lock.onClose = () => pending.future;
+      addTearDown(() => lock.onClose = null);
+      await lock.change(next: 'abcd');
+      lock.lockNow();
+      final unlocking = lock.tryUnlock('abcd');
+      await Future<void>.delayed(Duration.zero);
+      expect(lock.locked, isTrue);
+      expect(Vault.instance.unlocked, isFalse);
+      pending.complete();
+      expect(await unlocking, isTrue);
+      await lock.change(current: 'abcd');
+    },
+  );
+
+  test('a failed close is retried before unlock', () async {
+    final lock = AppLock.instance;
+    var attempts = 0;
+    lock.onClose = () async {
+      if (++attempts == 1) throw StateError('interrupted');
+    };
+    addTearDown(() => lock.onClose = null);
+    await lock.change(next: 'abcd');
+    lock.lockNow();
+    expect(await lock.tryUnlock('0000'), isFalse);
+    expect(attempts, 2);
+    expect(await lock.tryUnlock('abcd'), isTrue);
+    await lock.change(current: 'abcd');
+  });
+
+  test(
+    'background during PIN change locks with the committed password',
+    () async {
+      final lock = AppLock.instance;
+      await lock.change(next: 'abcd');
+      final rotation = lock.change(current: 'abcd', next: '1234');
+      lock.background();
+      await rotation;
+      lock.resume();
+      expect(lock.locked, isTrue);
+      expect(await lock.tryUnlock('abcd'), isFalse);
+      expect(await lock.tryUnlock('1234'), isTrue);
+      await lock.change(current: '1234');
+    },
+  );
+
   testWidgets(
     'background grace period can be cancelled and does not restart on duplicate lifecycle events',
     (tester) async {
@@ -15,23 +69,23 @@ void main() {
       final lock = AppLock.instance;
       await tester.runAsync(() async {
         await prefs.setString('lock_delay', '30');
-        await prefs.setString('pref_app_lock_enabled', '1');
-        await prefs.setString('pref_app_lock_password_hash', 'test');
         await lock.load(prefs);
+        await lock.change(next: 'abcd');
         await prefs.close();
       });
-      expect(lock.needsDisguise, isTrue);
-      lock.unlock();
       lock.background();
       await tester.pump(const Duration(seconds: 25));
       lock.resume();
       await tester.pump(const Duration(seconds: 15));
-      expect(lock.needsDisguise, isFalse);
+      expect(lock.locked, isFalse);
       lock.background();
       await tester.pump(const Duration(seconds: 25));
       lock.background();
       await tester.pump(const Duration(seconds: 5));
-      expect(lock.needsDisguise, isTrue);
+      expect(lock.locked, isTrue);
+      lock.resume();
+      expect(await lock.tryUnlock('ABCD'), isTrue);
+      await lock.change(current: 'abcd');
     },
   );
 
@@ -49,12 +103,5 @@ void main() {
     expect(isValidAppLockPin('01'), isFalse);
     expect(isValidAppLockPin('0123456789ABCDEF0'), isFalse);
     expect(isValidAppLockPin('12G4'), isFalse);
-  });
-
-  test('hashAppLockPin is case-insensitive', () async {
-    final a = await hashAppLockPin('abcd');
-    final b = await hashAppLockPin('ABCD');
-    expect(a, b);
-    expect(a.length, 64);
   });
 }

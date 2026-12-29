@@ -13,6 +13,7 @@ import 'package:resonchat/protocols/xmpp/encryption/fingerprint.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 
 class FingerprintTrustTile extends StatelessWidget {
   const FingerprintTrustTile({
@@ -39,11 +40,7 @@ class FingerprintTrustTile extends StatelessWidget {
     final tg = context.appColors;
     final l10n = context.l10n;
     final stackLabel = row.omemo2 ? l10n.pqOmemoName : l10n.legacyOmemoName;
-    final title = row.active
-        ? l10n.trustDeviceFingerprint(row.deviceId, stackLabel)
-        : l10n.omemoFingerprintInactive(
-            l10n.trustDeviceFingerprint(row.deviceId, stackLabel),
-          );
+    final title = l10n.trustDeviceFingerprint(row.deviceId, stackLabel);
     final muted = !row.active;
     final trustChip = Chip(
       label: Text(trustLabel(l10n, row.trust)),
@@ -61,11 +58,19 @@ class FingerprintTrustTile extends StatelessWidget {
           children: [
             ListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(
-                title,
-                style: TextStyle(
-                  color: muted ? tg.textSecondary : tg.textPrimary,
-                ),
+              title: Wrap(
+                spacing: 6,
+                runSpacing: 3,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: muted ? tg.textSecondary : tg.textPrimary,
+                    ),
+                  ),
+                  if (muted) StatusLabel(l10n.omemoFingerprintInactive),
+                ],
               ),
               subtitle: Text(
                 [

@@ -77,17 +77,15 @@ void main() {
     await tap(inbox[1].ref.key);
     expect(opened, [inbox.first.ref.key, inbox[1].ref.key]);
 
-    await prefs.setString('pref_app_lock_enabled', '1');
-    await prefs.setString('pref_app_lock_password_hash', 'test');
-    await lock.load(prefs);
+    await lock.change(next: 'abcd');
     expect(published.last, isEmpty);
-    lock.unlock();
+    lock.lockNow();
+    expect(await lock.tryUnlock('ABCD'), isTrue);
     shortcuts.update(inbox.reversed.toList());
     await tap(inbox.last.ref.key);
     expect(published.length, 2);
     expect(opened.length, 2);
-    await prefs.setString('pref_app_lock_enabled', '0');
-    await lock.load(prefs);
+    await lock.change(current: 'abcd');
     expect(published.last.first, [inbox.last.ref.key, 'Chat 4']);
     shortcuts.update([]);
     expect(published.last, isEmpty);

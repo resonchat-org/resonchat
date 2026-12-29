@@ -11,12 +11,12 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:resonchat/persistence/encrypted_stream.dart';
 import 'package:resonchat/platform/save_destination.dart';
+import 'package:resonchat/security/vault.dart';
 
 /// Disk-backed media cache for native platforms.
 class MediaStore {
@@ -24,29 +24,7 @@ class MediaStore {
     : _support = supportDirectory ?? getApplicationSupportDirectory;
   final Future<Directory> Function() _support;
   static final _cipher = AesGcm.with256bits();
-  static const _keyId = 'resonchat.media.v1';
-  Future<SecretKey>? _key;
-
-  Future<SecretKey> _loadKey() async {
-    const storage = FlutterSecureStorage();
-    final existing = await storage.read(key: _keyId);
-    if (existing != null) return SecretKey(base64Decode(existing));
-    final key = await _cipher.newSecretKey();
-    await storage.write(
-      key: _keyId,
-      value: base64Encode(await key.extractBytes()),
-    );
-    return key;
-  }
-
-  Future<SecretKey> _secret() async {
-    try {
-      return await (_key ??= _loadKey());
-    } catch (_) {
-      _key = null;
-      rethrow;
-    }
-  }
+  Future<SecretKey> _secret() => Vault.instance.derive('media');
 
   Future<SecretKey> _fileKey(String name, Uint8List salt) async => Hkdf(
     hmac: Hmac.sha256(),
@@ -119,8 +97,6 @@ class MediaStore {
       } finally {
         await reader.cancel();
       }
-    } else if (RegExp(r'^\d+_').hasMatch(name)) {
-      yield* input;
     } else {
       throw const FormatException('Unknown cache file');
     }
@@ -172,10 +148,7 @@ class MediaStore {
       }
     }
     final data = await f.readAsBytes();
-    // Existing cache entries used a numeric timestamp prefix.
-    if (!name.startsWith('rc1_')) {
-      return RegExp(r'^\d+_').hasMatch(name) ? data : null;
-    }
+    if (!name.startsWith('rc1_')) return null;
     try {
       final box = SecretBox.fromConcatenation(
         data,
@@ -198,6 +171,7 @@ class MediaStore {
 
   // External viewers need a short-lived, clear copy, never the cache path.
   Future<String> forViewer(String path, String preferredName) async {
+    final generation = _viewerGeneration;
     final data = await readBytes(path);
     if (data == null) throw StateError('Unavailable media');
     final temp = await getApplicationCacheDirectory();
@@ -209,6 +183,10 @@ class MediaStore {
       ),
     );
     await file.writeAsBytes(data, flush: true);
+    if (generation != _viewerGeneration) {
+      await dir.delete(recursive: true);
+      throw StateError('Viewer closed');
+    }
     Timer(const Duration(minutes: 5), () async {
       try {
         await dir.delete(recursive: true);
@@ -220,10 +198,12 @@ class MediaStore {
   }
 
   Future<void> initialize() async {
-    unawaited(_cleanViewerFiles().catchError((Object _) {}));
+    unawaited(clearViewerFiles().catchError((Object _) {}));
   }
 
-  Future<void> _cleanViewerFiles() async {
+  int _viewerGeneration = 0;
+  Future<void> clearViewerFiles() async {
+    _viewerGeneration++;
     final temp = await getApplicationCacheDirectory();
     await for (final f in temp.list(followLinks: false)) {
       if (f is Directory && p.basename(f.path).startsWith('resonchat-view-')) {

@@ -80,14 +80,8 @@ void main() {
       // Pass 1 — the direct address, and nothing else. This is the path the
       // client walked before SRV support existed.
       'tcp example.org:5222',
-      // Pass 2 — XEP-0368 (direct TLS) then RFC 6120 (STARTTLS), and finally
-      // the same direct address once more, because moxxmpp's RFC 6120 lookup
-      // always ends in its fallback. One redundant dial, at the end of a
-      // sequence that has already failed twice; the alternative is a private
-      // method we cannot reach from here.
       'srv _xmpps-client._tcp.example.org',
       'srv _xmpp-client._tcp.example.org',
-      'tcp example.org:5222',
     ]);
   });
 
@@ -150,22 +144,19 @@ void main() {
     ]);
   });
 
-  test('a suppressed lookup still hands back a list the base class can sort', () async {
-    // `TCPSocketWrapper` sorts the records in place. An unmodifiable list here
-    // throws from inside `connect`, before a single byte is sent.
-    final recorder = _Recorder();
-    final wrapper = _wrapper(
-      recorder,
-      connect: (host, port) async => throw const SocketException('refused'),
+  test('SRV cannot repeat the failed direct address', () async {
+    final attempts = <String>[];
+    final wrapper = SrvFallbackSocketWrapper(
+      srvLookup: (name) async => name.startsWith('_xmpps-')
+          ? const []
+          : List.unmodifiable([MoxSrvRecord(0, 0, 'example.org', 5222)]),
+      connectSocket: (host, port, {timeout}) async {
+        attempts.add('$host:$port');
+        throw const SocketException('refused');
+      },
     );
     addTearDown(wrapper.destroy);
-
-    final records = await wrapper.srvQuery(
-      '_xmpp-client._tcp.example.org',
-      false,
-    );
-
-    expect(records, isEmpty);
-    expect(() => records.sort((a, b) => 0), returnsNormally);
+    expect(await wrapper.connect('example.org'), isFalse);
+    expect(attempts, ['example.org:5222']);
   });
 }

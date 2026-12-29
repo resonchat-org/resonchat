@@ -10,6 +10,7 @@ import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/chat/message/linkified_text.dart';
 
 class _Matrix extends Fake implements MatrixSession {
@@ -30,6 +31,8 @@ void main() {
         ProviderScope(
           overrides: [
             activeSessionsProvider.overrideWithValue([_Matrix()]),
+            accountMarkersProvider.overrideWithValue(const {}),
+            accountSessionProvider.overrideWith((ref, id) => _Matrix()),
           ],
           child: MaterialApp(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -46,6 +49,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('#news:example.org'), findsOneWidget);
       expect(find.text('@me:test'), findsOneWidget);
+      // The session was replaced while the confirmation was open.
+      final l = tester.element(find.byType(LinkifiedText)).l10n;
+      await tester.tap(find.text('@me:test'));
+      await tester.pumpAndSettle();
+      expect(find.text(l.noAccountReady), findsOneWidget);
     });
   }
 }

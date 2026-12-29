@@ -18,7 +18,7 @@ class ConnectivityPlusConnectivityManager extends ConnectivityManager {
   final _log = Logger('ConnectivityPlusConnectivityManager');
   final List<Completer<void>> _waiters = [];
   StreamSubscription<List<ConnectivityResult>>? _sub;
-  bool _listening = false;
+  Future<void>? _starting;
 
   /// Fired when connectivity flips from none → some interface.
   final StreamController<void> _becameOnline =
@@ -45,55 +45,58 @@ class ConnectivityPlusConnectivityManager extends ConnectivityManager {
   /// reason (Conversations only acts on real network transitions).
   String? _onlineFingerprint;
 
-  /// Last state observed by the change listener (false before [start] only if
-  /// the initial check found no interface).
+  /// Last network state, optimistic until the first successful probe.
   bool get isOnline => _online;
 
-  Future<void> start() async {
-    if (_listening) return;
-    _listening = true;
-    List<ConnectivityResult> initial;
-    try {
-      initial = await _connectivity.checkConnectivity();
-    } catch (_) {
-      initial = const <ConnectivityResult>[ConnectivityResult.none];
-    }
-    var hadConnection = _isOnline(initial);
-    _online = hadConnection;
-    _onlineFingerprint = hadConnection ? _fingerprint(initial) : null;
-    _sub = _connectivity.onConnectivityChanged.listen((results) {
-      final online = _isOnline(results);
-      if (online) {
-        _resolveWaiters();
-        final fingerprint = _fingerprint(results);
-        if (!hadConnection && !_becameOnline.isClosed) {
-          _becameOnline.add(null);
-          _onlineFingerprint = fingerprint;
-        } else if (hadConnection &&
-            fingerprint != _onlineFingerprint &&
-            !_networkChanges.isClosed) {
-          // Interface set changed while staying online (Wi-Fi → cellular,
-          // VPN up/down). Existing sockets are not guaranteed to survive it.
-          _onlineFingerprint = fingerprint;
-          _networkChanges.add(null);
+  Future<void> start() => _starting ??= _start();
+
+  Future<void> _start() async {
+    // Subscribe first. A transition during the probe supersedes its snapshot.
+    var observed = false;
+    final sub = _sub = _connectivity.onConnectivityChanged.listen(
+      (results) {
+        observed = true;
+        final online = _isOnline(results);
+        final fingerprint = online ? _fingerprint(results) : null;
+        if (online) {
+          _resolveWaiters();
+          if (!_online) {
+            _becameOnline.add(null);
+          } else if (_onlineFingerprint != null &&
+              fingerprint != _onlineFingerprint) {
+            _networkChanges.add(null);
+          }
+        } else if (_online) {
+          _becameOffline.add(null);
         }
-      } else if (hadConnection && !_becameOffline.isClosed) {
-        _onlineFingerprint = null;
-        _becameOffline.add(null);
-      }
-      hadConnection = online;
-      _online = online;
-    });
+        _online = online;
+        _onlineFingerprint = fingerprint;
+      },
+      onError: (Object error) {
+        _log.warning('Connectivity notifications unavailable', error);
+      },
+    );
+    try {
+      final initial = await _connectivity.checkConnectivity();
+      if (observed || sub != _sub) return;
+      _online = _isOnline(initial);
+      _onlineFingerprint = _online ? _fingerprint(initial) : null;
+      if (_online) _resolveWaiters();
+    } catch (error) {
+      if (observed || sub != _sub) return;
+      _log.warning('Initial connectivity check failed', error);
+      _online = true;
+      _onlineFingerprint = null;
+      _resolveWaiters();
+    }
   }
 
   Future<void> stop() async {
-    await _sub?.cancel();
+    final sub = _sub;
     _sub = null;
-    _listening = false;
-    for (final c in _waiters) {
-      if (!c.isCompleted) c.complete();
-    }
-    _waiters.clear();
+    _starting = null;
+    _resolveWaiters();
+    await sub?.cancel();
   }
 
   void dispose() {
@@ -123,9 +126,14 @@ class ConnectivityPlusConnectivityManager extends ConnectivityManager {
 
   @override
   Future<void> waitForConnection() async {
-    if (await hasConnection()) return;
     final completer = Completer<void>();
     _waiters.add(completer);
+    // Register before probing so a restore or stop cannot be missed.
+    unawaited(
+      hasConnection().then((online) {
+        if (online && _waiters.remove(completer)) completer.complete();
+      }),
+    );
     return completer.future;
   }
 
@@ -143,10 +151,10 @@ class ConnectivityPlusConnectivityManager extends ConnectivityManager {
 
   /// Stable key for a result set (order-independent).
   static String _fingerprint(List<ConnectivityResult> results) {
-    final names = [
+    final names = {
       for (final r in results)
         if (r != ConnectivityResult.none) r.name,
-    ]..sort();
+    }.toList()..sort();
     return names.join('|');
   }
 }

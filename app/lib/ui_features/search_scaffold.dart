@@ -119,12 +119,12 @@ Widget? searchAccountFilter(
   }
   final enabled = accounts.where((a) => a.enabled);
   if (enabled.length < 2) return null;
-  final labels = {for (final a in enabled) a.id: accountLabel(a)};
+  final byId = {for (final a in enabled) a.id: a};
   return OptionButton<String>(
     title: context.l10n.account,
-    options: labels.keys,
-    label: (id) => labels[id]!,
-    leading: (id) => AccountDot(id),
+    options: byId.keys,
+    label: (id) => accountLabel(byId[id]!),
+    labelBuilder: (id) => AccountInlineLabel.forAccount(byId[id]!),
     onSelected: onChanged,
     child: Chip(label: Text(context.l10n.account)),
   );

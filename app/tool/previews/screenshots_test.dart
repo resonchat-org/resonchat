@@ -14,11 +14,13 @@ import 'package:flutter/services.dart';
 
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:moxxmpp/moxxmpp.dart' show PresenceShow;
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
@@ -30,15 +32,19 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/media/image.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/database.dart' show AppDatabase;
+import 'package:resonchat/persistence/media_store_io.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
+import 'package:resonchat/security/envelope_store_io.dart';
+import 'package:resonchat/security/vault.dart';
 import 'package:resonchat/state/chat_selection.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/shell_chrome.dart';
 import 'package:resonchat/ui_core/layout/shell_overlay.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/chat/chat_page.dart';
 import 'package:resonchat/ui_features/chat/chat_ui_state.dart';
 import 'package:resonchat/ui_features/chat/chat_viewmodel.dart';
@@ -66,6 +72,11 @@ class _Hub extends AccountHub {
   AppDatabase database(String id) => db;
   @override
   List<StoredAccount> get accounts => const [_xmpp, _matrix];
+}
+
+class _Session extends Fake implements AccountSession {
+  @override
+  StoredAccount get account => _xmpp;
 }
 
 class _SilentAudio extends Fake implements VoiceAudioBackend {
@@ -109,7 +120,7 @@ class _Inbox {
   late final OpenChatArgs selection;
   late final EncryptionScheme encryption;
 
-  _Inbox(Directory media) {
+  Future<void> load(MediaStore media) async {
     final rows =
         jsonDecode(File('tool/previews/inbox.json').readAsStringSync()) as List;
     final today = DateTime.now();
@@ -159,6 +170,17 @@ class _Inbox {
           {'voice': true} => ('voice.ogg', 'audio/ogg'),
           _ => ('', ''),
         };
+        var path = '';
+        if (name.isNotEmpty) {
+          // The voice tile only needs a local entry. No audio is played.
+          final bytes = mime.startsWith('image/')
+              ? await resizedPng(
+                  await File('assets/screenshots/$name').readAsBytes(),
+                  maxSide: 252,
+                )
+              : Uint8List(0);
+          path = await media.writeBytes(bytes!, name);
+        }
         final status = switch ((mine, item['read'])) {
           (false, _) => MessageSendStatus.received,
           (true, false) => MessageSendStatus.sendReceived,
@@ -172,7 +194,7 @@ class _Inbox {
             body: item['text'] ?? '',
             mediaName: name,
             mediaMime: mime,
-            localPath: name.isEmpty ? '' : '${media.path}/${i}_$name',
+            localPath: path,
             timestamp: time(item),
             security: MessageSecurity.encrypted(encryption),
             incoming: !mine,
@@ -266,6 +288,9 @@ Widget _previewApp(_Inbox inbox, _Screen screen, GlobalKey capture) {
         ),
       ),
       hasXmppProvider.overrideWithValue(true),
+      accountSessionProvider(_xmpp.id).overrideWithValue(_Session()),
+      callEntryProvider.overrideWith((ref, key) => null),
+      roomActivityProvider.overrideWith((ref, key) => const Stream.empty()),
       chatsProvider.overrideWith((ref) => Stream.value(inbox.entries)),
       lastMessageProvider.overrideWith(
         (ref, key) => Stream.value(inbox.previews[key]),
@@ -334,20 +359,13 @@ void main() {
     await _fonts();
     support = await Directory.systemTemp.createTemp('resonchat-preview-');
     addTearDown(() => support.delete(recursive: true));
-    // Use the local media cache's timestamp-prefixed format in isolation.
-    final media = await Directory('${support.path}/media').create();
-    inbox = _Inbox(media);
-    for (final message in inbox.messages.where((m) => m.hasAttachment)) {
-      final file = File(message.localPath);
-      if (message.mediaMime.startsWith('image/')) {
-        final source = File('assets/screenshots/${message.mediaName}');
-        final png = await resizedPng(await source.readAsBytes(), maxSide: 252);
-        await file.writeAsBytes(png!);
-      } else {
-        // The voice tile only needs a local entry. No audio is played.
-        await file.create();
-      }
-    }
+    // This Flutter test lives outside test/ so it can be run separately.
+    // ignore: invalid_use_of_visible_for_testing_member
+    FlutterSecureStorage.setMockInitialValues({});
+    Vault.instance = Vault(NativeEnvelopeStore(directory: () async => support));
+    await Vault.instance.initialize();
+    inbox = _Inbox();
+    await inbox.load(MediaStore(supportDirectory: () async => support));
   });
   for (final screen in _Screen.values) {
     final desktop = screen == _Screen.desktop;

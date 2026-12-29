@@ -10,6 +10,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/messaging/message_preview.dart';
@@ -20,6 +21,7 @@ import 'package:resonchat/state/pending.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/chats/message_preview.dart';
 import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
@@ -125,6 +127,7 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
 
   Widget _request({
     required _RequestId id,
+    required Account account,
     required Widget leading,
     required String title,
     required Widget subtitle,
@@ -177,18 +180,18 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
         return ListTile(
           leading: leading,
           title: Text(title),
-          subtitle: compact
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    subtitle,
-                    Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: actions,
-                    ),
-                  ],
-                )
-              : subtitle,
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              subtitle,
+              AccountInlineLabel.forAccount(account),
+              if (compact)
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: actions,
+                ),
+            ],
+          ),
           trailing: compact ? null : actions,
         );
       },
@@ -210,7 +213,8 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
         }),
       ),
       title: invite.displayName ?? invite.roomId,
-      subtitle: Text('$subtitle · ${invite.account.label}'),
+      account: invite.account,
+      subtitle: Text(subtitle),
       decline: () => _model.declineInvite(invite),
       accept: () => _accept(invite),
     );
@@ -234,7 +238,8 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
         title: request.userId,
       ),
       title: request.userId,
-      subtitle: Text('$subtitle · ${request.account.label}'),
+      account: request.account,
+      subtitle: Text(subtitle),
       decline: () => outgoing
           ? _model.cancelOutgoing(request)
           : _model.answerSubscription(request, accept: false),
@@ -250,18 +255,14 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
     final jid = row.chat.jid;
     final l = context.l10n;
     return _request(
+      account: account,
       id: (_Kind.message, account.id, jid),
       leading: ContactAvatar(accountId: account.id, jid: jid, title: jid),
       title: jid,
       subtitle: StreamBuilder<MessagePreview?>(
         stream: row.session.db.watchLastMessage(jid),
         builder: (_, snapshot) => Text.rich(
-          TextSpan(
-            text: '${account.label} · ',
-            children: [
-              snapshot.data?.span(l) ?? TextSpan(text: l.messageRequestHint),
-            ],
-          ),
+          snapshot.data?.span(l) ?? TextSpan(text: l.messageRequestHint),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
@@ -368,15 +369,19 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
                 Builder(
                   builder: (anchor) => ListTile(
                     leading: const Icon(Icons.group_add_outlined),
-                    title: Text(item.member.id),
-                    subtitle: Text(
-                      [
-                        item.session.rooms.displayName(item.member.room),
-                        item.session.account.label,
+                    title: Text(
+                      item.session.rooms.displayName(item.member.room),
+                    ),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(item.member.id),
                         if (item.member.content['reason']
-                            case final String reason)
-                          reason,
-                      ].join(' · '),
+                            case final String reason
+                            when reason.trim().isNotEmpty)
+                          Text(reason),
+                        AccountInlineLabel.forAccount(item.session.account),
+                      ],
                     ),
                     onTap: () =>
                         matrixMemberActions(anchor, item.session, item.member),

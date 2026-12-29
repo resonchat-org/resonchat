@@ -238,6 +238,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(sent.single.description, '😘');
     expect(loaded.single.id, 'one');
+    // An unavailable image can still be sent, but saving needs the bytes.
+    await tester.longPress(find.text('😘'));
+    await tester.pumpAndSettle();
+    expect(loaded.map((item) => item.id), ['one', 'one']);
+    expect(sent, hasLength(1));
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
   });

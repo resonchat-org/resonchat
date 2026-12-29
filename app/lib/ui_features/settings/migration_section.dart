@@ -12,7 +12,6 @@ import 'package:resonchat/platform/migration_file_io.dart'
     if (dart.library.js_interop) 'package:resonchat/platform/migration_file_web.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/settings/migration_dialog.dart';
 import 'package:resonchat/ui_features/settings/migration_import.dart';
 
@@ -29,7 +28,7 @@ class _MigrationSectionState extends ConsumerState<MigrationSection>
   bool get wantKeepAlive => _busy;
 
   bool _busy = false;
-  String? _progress;
+  ({String count, String userId})? _progress;
 
   void _message(String text) {
     if (mounted) {
@@ -74,7 +73,7 @@ class _MigrationSectionState extends ConsumerState<MigrationSection>
     // Keep only one account offline and write one file at a time.
     for (final (index, account) in options.accounts.indexed) {
       if (!mounted) return;
-      final progress = '${index + 1}/$total · ${account.userId}';
+      final progress = (count: '${index + 1}/$total', userId: account.userId);
       setState(() => _progress = progress);
       try {
         final completed = await hub.migrateOffline(account, (db) async {
@@ -88,7 +87,7 @@ class _MigrationSectionState extends ConsumerState<MigrationSection>
           if (!mounted) return false;
           return saveMigrationFile(
             'resonchat-$stamp-${index + 1}.resonbackup',
-            '${l.migrationExport} · $progress',
+            '${l.migrationExport} (${progress.count}) ${progress.userId}',
             bytes,
             () async {
               if (!mounted) return false;
@@ -96,8 +95,17 @@ class _MigrationSectionState extends ConsumerState<MigrationSection>
                     size: FormSize.large,
                     context: context,
                     builder: (ctx) => AdaptiveDialog(
-                      title: Text(progress),
-                      content: Text(l.migrationDownloadCheck),
+                      title: Text(l.migrationExport),
+                      content: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(progress.count),
+                          Text(progress.userId),
+                          const SizedBox(height: 12),
+                          Text(l.migrationDownloadCheck),
+                        ],
+                      ),
                       actions: [
                         TextButton(
                           onPressed: () => Navigator.pop(ctx, false),
@@ -124,7 +132,7 @@ class _MigrationSectionState extends ConsumerState<MigrationSection>
       [
         l.migrationExportDone(saved, total),
         if (saved > 0 && options.identity) l.migrationSaved,
-        if (failed.isNotEmpty) l.migrationExportFailed(failed.join(', ')),
+        if (failed.isNotEmpty) l.migrationExportFailed(l.joinLabels(failed)),
       ].join('\n'),
     );
   }
@@ -142,12 +150,13 @@ class _MigrationSectionState extends ConsumerState<MigrationSection>
   Widget build(BuildContext context) {
     super.build(context);
     final l = context.l10n;
-    return ExpressiveGroup(
+    return Column(
       children: [
         ListTile(
           leading: const Icon(Icons.save_alt),
           title: Text(l.migrationExport),
-          subtitle: Text(_progress ?? l.migrationExportSummary),
+          subtitle: Text(_progress?.userId ?? l.migrationExportSummary),
+          trailing: _progress == null ? null : Text(_progress!.count),
           onTap: _busy ? null : () => unawaited(_run(_export)),
         ),
         ListTile(

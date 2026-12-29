@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:resonchat/persistence/media_store_io.dart';
+import 'package:resonchat/security/vault.dart';
 
 void main() {
   late Directory dir;
@@ -25,6 +26,17 @@ void main() {
     final encrypted = await File(path).readAsBytes();
     expect(String.fromCharCodes(encrypted), isNot(contains('private photo')));
     expect(await store().readBytes(path), original);
+  });
+
+  test('the same media store cannot reuse a key across lock', () async {
+    final media = store();
+    final path = await media.writeBytes(original, 'private.png');
+    await Vault.instance.change(next: 'abcd');
+    await Vault.instance.lock();
+    await expectLater(media.readBytes(path), throwsStateError);
+    expect(await Vault.instance.unlock('abcd'), isTrue);
+    expect(await media.readBytes(path), original);
+    await Vault.instance.change(current: 'abcd');
   });
 
   test('corrupt media cannot be read', () async {

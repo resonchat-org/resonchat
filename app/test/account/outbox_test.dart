@@ -38,6 +38,7 @@ class _Session extends Fake implements XmppSession {
   final _Service xmpp = _Service();
   @override
   bool outboxReady = false;
+  final threads = <(String, String)>[];
   final stickers = <OutgoingSticker>[];
   final sent = <(String, String?, Track?)>[];
   @override
@@ -55,9 +56,11 @@ class _Sender extends Fake implements MessagingService {
   Future<ChatAttachResult> sendSticker(
     OutgoingSticker sticker, {
     String threadId = '',
+    String threadParent = '',
     required AppLocalizations l10n,
     void Function()? onQueued,
   }) async {
+    session.threads.add((threadId, threadParent));
     session.stickers.add(sticker);
     onQueued?.call();
     return const ChatAttachResult(sent: true, queued: true);
@@ -134,6 +137,8 @@ void main() {
           id,
           'favorite',
           l,
+          thread: 'topic',
+          parent: 'root',
           sticker: OutgoingSticker(
             Uint8List.fromList([7, 8]),
             asImage: image,
@@ -143,6 +148,7 @@ void main() {
       }
       session.outboxReady = true;
       await box.drain();
+      expect(session.threads, List.filled(2, ('topic', 'root')));
       expect(session.stickers.map((s) => s.asImage), [true, false]);
       expect(session.stickers.first.resourceId, 42);
       expect(session.stickers.last.bytes, [7, 8]);

@@ -9,14 +9,31 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 
 class PrivacyControls extends StatefulWidget {
-  const PrivacyControls({super.key, required this.hasXmpp});
+  const PrivacyControls({
+    super.key,
+    required this.hasXmpp,
+    required this.deviceInfo,
+  });
   final bool hasXmpp;
+  final bool deviceInfo;
 
-  static Iterable<StatusSharing> _visible(bool hasXmpp) =>
-      StatusSharing.values.where((key) => !key.xmppOnly || hasXmpp);
+  static const _deviceKeys = {
+    StatusSharing.appInfo,
+    StatusSharing.osInfo,
+    StatusSharing.timeZone,
+  };
 
-  static Iterable<String> titles(AppLocalizations l, {required bool hasXmpp}) =>
-      _visible(hasXmpp).map((key) => _presentation(l, key).$2);
+  static Iterable<StatusSharing> _keys(bool deviceInfo) => StatusSharing.values
+      .where((key) => _deviceKeys.contains(key) == deviceInfo);
+
+  static Iterable<StatusSharing> _visible(bool hasXmpp, bool deviceInfo) =>
+      _keys(deviceInfo).where((key) => !key.xmppOnly || hasXmpp);
+
+  static Iterable<String> titles(
+    AppLocalizations l, {
+    required bool hasXmpp,
+    required bool deviceInfo,
+  }) => _visible(hasXmpp, deviceInfo).map((key) => _presentation(l, key).$2);
 
   static (IconData, String, String) _presentation(
     AppLocalizations l,
@@ -91,7 +108,7 @@ class _PrivacyControlsState extends State<PrivacyControls> {
   }
 
   Future<void> _load() async {
-    for (final key in StatusSharing.values) {
+    for (final key in PrivacyControls._keys(widget.deviceInfo)) {
       sharing[key] = await key.read(appPrefs);
     }
     if (mounted) setState(() {});
@@ -102,28 +119,28 @@ class _PrivacyControlsState extends State<PrivacyControls> {
       context.l10n,
       key,
     );
-    final child = key == StatusSharing.osInfo;
-    final enabled = !child || sharing[StatusSharing.appInfo]!;
-    return Padding(
-      padding: EdgeInsetsDirectional.only(start: child ? 24 : 0),
-      child: SwitchListTile(
-        secondary: Icon(icon),
-        title: Text(title),
-        subtitle: Text(hint),
-        value: enabled && sharing[key]!,
-        onChanged: enabled ? (v) => _sharing(key, v) : null,
-      ),
+    final enabled =
+        key != StatusSharing.osInfo || sharing[StatusSharing.appInfo]!;
+    return SwitchListTile(
+      secondary: Icon(icon),
+      title: Text(title),
+      subtitle: Text(hint),
+      value: enabled && sharing[key]!,
+      onChanged: enabled ? (v) => _sharing(key, v) : null,
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (sharing.length != StatusSharing.values.length) {
+    if (sharing.length != PrivacyControls._keys(widget.deviceInfo).length) {
       return const SizedBox.shrink();
     }
     return Column(
       children: [
-        for (final key in PrivacyControls._visible(widget.hasXmpp))
+        for (final key in PrivacyControls._visible(
+          widget.hasXmpp,
+          widget.deviceInfo,
+        ))
           _sharingTile(key),
       ],
     );

@@ -23,6 +23,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/connection/account_connection_controller.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
@@ -46,6 +47,8 @@ import 'package:resonchat/ui_features/accounts/account_tile.dart';
 import 'package:resonchat/ui_features/accounts/desktop_account_menu.dart';
 import 'package:resonchat/ui_features/accounts/xmpp/account_profile_page.dart';
 import 'package:resonchat/ui_features/chat/chat_page.dart';
+import 'package:resonchat/ui_features/chat/chat_preferences.dart';
+import 'package:resonchat/ui_features/chat/composer/chat_composer_panel.dart';
 import 'package:resonchat/ui_features/chat/composer/chat_input_bar.dart';
 import 'package:resonchat/ui_features/chat/layout/glass_panel.dart';
 import 'package:resonchat/ui_features/chat/message/message_bubble.dart';
@@ -210,6 +213,98 @@ void main() {
       expect(find.byType(AccountProfilePage), findsOneWidget);
     },
     variant: desktop,
+  );
+
+  testWidgets(
+    'thread settings update an open chat and release the filter',
+    (tester) async {
+      final mobile = defaultTargetPlatform == TargetPlatform.android;
+      if (mobile) {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(360, 740);
+        addTearDown(tester.view.reset);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      }
+      final container = await mount(
+        tester,
+        mobile ? const HomeShell() : largeTextDark(const HomeShell()),
+        openAccount: true,
+      );
+      final db = accountHub.database(account.id);
+      if (mobile) {
+        await db.upsertChat(
+          'peer@example.org',
+          isGroup: true,
+          mucNick: 'Alice',
+        );
+      }
+      final toggle = container.read(showThreadFeatureProvider.notifier);
+      await toggle.setEnabled(true);
+      final context = tester.element(find.byType(HomeShell));
+      openChat(context, chatKey, threadId: 'first', lockThread: true);
+      await tester.pumpAndSettle();
+      ChatComposerPanel composer() =>
+          tester.widget<ChatComposerPanel>(find.byType(ChatComposerPanel));
+      expect(composer().thread?.locked, isTrue);
+      Future<void> incoming(String topic) async {
+        await db.insertMessageRow(
+          MessagesCompanion.insert(
+            chatJid: 'peer@example.org',
+            sender: 'peer@example.org/x',
+            body: topic,
+            incoming: true,
+            threadId: Value(topic),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await incoming('second');
+      expect(composer().thread?.id, 'first');
+      expect(
+        find.descendant(
+          of: find.byType(ChatPage),
+          matching: find.text('second'),
+        ),
+        findsNothing,
+      );
+      await toggle.setEnabled(false);
+      await tester.pumpAndSettle();
+      expect(composer().thread, isNull);
+      expect(
+        find.descendant(
+          of: find.byType(ChatPage),
+          matching: find.text('second'),
+        ),
+        findsOneWidget,
+      );
+      await toggle.setEnabled(true);
+      await tester.pumpAndSettle();
+      if (mobile) {
+        expect(composer().thread?.id, isEmpty);
+        await container
+            .read(followThreadInChannelProvider.notifier)
+            .setEnabled(true);
+        await tester.pumpAndSettle();
+      }
+      expect(composer().thread?.id, 'second');
+      await incoming('third');
+      expect(composer().thread?.id, 'third');
+      if (mobile) {
+        await container
+            .read(followThreadInChannelProvider.notifier)
+            .setEnabled(false);
+        await tester.pumpAndSettle();
+        expect(composer().thread?.id, isEmpty);
+        await incoming('fourth');
+        expect(composer().thread?.id, isEmpty);
+      }
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.linux,
+      TargetPlatform.android,
+    }),
   );
 
   testWidgets('offline text stays queued without a separate chat banner', (
@@ -768,8 +863,14 @@ void main() {
       bookmarks: [
         for (var i = 1; i <= 4; i++)
           AccountBookmark(
-            account: account,
-            roomId: 'team$i@example.org',
+            account: i == 1
+                ? const StoredAccount(
+                    id: 'matrix',
+                    config: MatrixConfig('@me:test'),
+                  )
+                : account,
+            autoJoin: i == 1 ? null : i != 2,
+            roomId: i == 1 ? '!team:test' : 'team$i@example.org',
             displayName: 'Team $i',
             open: () async {},
           ),
@@ -797,6 +898,15 @@ void main() {
     await tester.tap(find.text(l.groupsAndChannels).last);
     await tester.pumpAndSettle();
     expect(group, findsNWidgets(4));
+    final manual = inside(find.byIcon(Icons.no_meeting_room_outlined));
+    expect(manual, findsOneWidget);
+    expect(
+      find.ancestor(
+        of: manual,
+        matching: find.widgetWithText(GroupBookmarkTile, 'Team 2'),
+      ),
+      findsOneWidget,
+    );
     expect(toggle, findsNothing);
     await tester.tap(inside(find.widgetWithText(Chip, l.groupsAndChannels)));
     await tester.pumpAndSettle();
@@ -818,7 +928,7 @@ void main() {
       account: account,
       roomId: 'group@example.org',
       displayName: 'Group',
-      autoJoin: true,
+      autoJoin: false,
       open: () async {
         opened++;
       },
@@ -840,7 +950,7 @@ void main() {
     final row = find.byType(GroupBookmarkTile);
     final header = find.byType(GroupsBookmarkEntry);
     final labels = tester.element(header).l10n;
-    expect(find.text(labels.bookmarkAutoJoin), findsOneWidget);
+    expect(find.byTooltip(labels.bookmarkAutoJoinOff), findsOneWidget);
     expect(find.text(group.roomId), findsOneWidget);
     final list = find.byType(IdleContactsList);
     final cells = find.descendant(of: list, matching: find.byType(DialogCell));
@@ -867,7 +977,7 @@ void main() {
     await tester.tap(row);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
-    expect(find.text(labels.bookmarkAutoJoin), findsNWidgets(2));
+    expect(find.byTooltip(labels.bookmarkAutoJoinOff), findsNWidgets(2));
     expect(find.text(labels.contactOwnerAccount), findsNothing);
     expect(find.byType(SelectableText), findsWidgets);
     expect(opened, 0);

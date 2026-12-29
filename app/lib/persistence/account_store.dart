@@ -14,6 +14,7 @@ import 'package:synchronized/synchronized.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
+import 'package:resonchat/security/vault.dart';
 
 /// An account record with its local ID, login configuration and enabled state.
 ///
@@ -79,11 +80,11 @@ class StoredAccount implements Account {
 /// Reads and writes the account list in the platform keystore.
 class AccountStore {
   AccountStore({FlutterSecureStorage? storage})
-    : _storage = storage ?? const FlutterSecureStorage();
+    : _storage = ProtectedStorage(storage ?? platformKeyStore);
 
   // All instances share the same keystore entry.
   static final _lock = Lock();
-  final FlutterSecureStorage _storage;
+  final ProtectedStorage _storage;
   final _log = Logger('AccountStore');
   static const _listKey = 'resonchat.accounts';
 

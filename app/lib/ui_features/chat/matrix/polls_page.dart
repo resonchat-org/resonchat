@@ -10,6 +10,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/polls.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/reloadable_builder.dart';
 import 'package:resonchat/ui_core/windows/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
@@ -37,7 +38,7 @@ class _PollsPage extends StatefulWidget {
 }
 
 class _PollsPageState extends State<_PollsPage> {
-  late Future<List<MatrixPoll>> pending = widget.polls.list();
+  int _revision = 0;
   final subs = <StreamSubscription<dynamic>>[];
   Timer? debounce;
   @override
@@ -67,7 +68,8 @@ class _PollsPageState extends State<_PollsPage> {
   }
 
   void refresh() {
-    if (mounted) setState(() => pending = widget.polls.list());
+    debounce?.cancel();
+    if (mounted) setState(() => _revision++);
   }
 
   @override
@@ -96,8 +98,9 @@ class _PollsPageState extends State<_PollsPage> {
           ),
         ],
       ),
-      body: FutureBuilder<List<MatrixPoll>>(
-        future: pending,
+      body: ReloadableBuilder<List<MatrixPoll>>(
+        load: widget.polls.list,
+        revision: _revision,
         builder: (_, snapshot) {
           if (snapshot.hasError) return Center(child: Text(l.operationFailed));
           final list = snapshot.data;
@@ -237,16 +240,9 @@ class _Ballot extends StatefulWidget {
 }
 
 class _BallotState extends State<_Ballot> {
-  late Future<PollResult> result = load();
+  int _revision = 0;
   Set<String>? chosen;
   bool busy = false;
-  Future<PollResult> load() => widget.polls.results(widget.poll);
-  @override
-  void didUpdateWidget(_Ballot old) {
-    super.didUpdateWidget(old);
-    if (old.poll != widget.poll) result = load();
-  }
-
   Future<void> submit(bool close) async {
     if (busy) return;
     final l = context.l10n;
@@ -276,7 +272,7 @@ class _BallotState extends State<_Ballot> {
       if (mounted) {
         setState(() {
           busy = false;
-          result = load();
+          _revision++;
         });
       }
     }
@@ -293,8 +289,9 @@ class _BallotState extends State<_Ballot> {
           children: [
             Text(poll.question, style: Theme.of(context).textTheme.titleMedium),
             Text(poll.event.senderId),
-            FutureBuilder<PollResult>(
-              future: result,
+            ReloadableBuilder<PollResult>(
+              load: () => widget.polls.results(poll),
+              revision: (poll, _revision),
               builder: (_, snapshot) {
                 if (snapshot.hasError) return Text(l.operationFailed);
                 final data = snapshot.data;

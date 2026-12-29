@@ -21,6 +21,7 @@ import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/accounts/account_filter_overlay.dart';
 import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
+import 'package:resonchat/ui_features/expressive.dart';
 
 // The first two addresses produced the same hue in the old address hash.
 const _xmpp = StoredAccount(
@@ -112,7 +113,7 @@ void main() {
   testWidgets('a removed account requires an explicit replacement', (
     tester,
   ) async {
-    final hub = _Hub()..accounts = [_xmpp];
+    final hub = _Hub()..accounts = [_xmpp.copyWith(displayName: _xmpp.userId)];
     String? selected;
     await tester.pumpWidget(
       ProviderScope(
@@ -133,7 +134,8 @@ void main() {
     expect(tester.widget<OptionField<String>>(field).value, isNull);
     await tester.tap(field);
     await tester.pumpAndSettle();
-    await tester.tap(find.textContaining(_xmpp.userId));
+    expect(find.text(_xmpp.userId), findsOneWidget);
+    await tester.tap(find.text(_xmpp.userId));
     await tester.pumpAndSettle();
     expect(selected, _xmpp.id);
   });
@@ -146,7 +148,8 @@ void main() {
         tester.view.physicalSize = Size(width, 800);
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
-        final hub = _Hub();
+        final hub = _Hub()
+          ..accounts = [_xmpp, _matrix, _other.copyWith(enabled: false)];
         await tester.pumpWidget(
           ProviderScope(
             overrides: [accountHubProvider.overrideWithValue(hub)],
@@ -174,6 +177,16 @@ void main() {
         );
         await tester.tap(find.byIcon(Icons.menu));
         await tester.pumpAndSettle();
+        expect(
+          find.widgetWithText(
+            StatusLabel,
+            tester
+                .element(find.byType(AccountFilterOverlay))
+                .l10n
+                .accountDisabled,
+          ),
+          findsOneWidget,
+        );
         for (final account in hub.accounts) {
           expect(find.textContaining(account.userId), findsWidgets);
           expect(
@@ -233,6 +246,15 @@ void main() {
             find.byType(OptionField<String>),
           );
           expect(field.label(_other.id), contains(_other.userId));
+          void checkIdentity(StoredAccount account) {
+            expect(find.textContaining(' · '), findsNothing);
+            expect(
+              tester.getCenter(find.text(account.label)).dy,
+              closeTo(tester.getCenter(find.text(account.userId)).dy, 1),
+            );
+          }
+
+          checkIdentity(_other);
           final dot = tester.widget<Container>(
             find.descendant(
               of: find.byType(AccountDot),
@@ -243,8 +265,15 @@ void main() {
             (dot.decoration! as BoxDecoration).color,
             colors[_other.id]!.color,
           );
+          await tester.tap(find.byType(AccountActionPicker));
+          await tester.pumpAndSettle();
+          checkIdentity(_xmpp);
+          expect(find.text(_matrix.userId), findsNothing);
           expect(tester.takeException(), isNull);
         },
+        variant: TargetPlatformVariant.only(
+          width > 800 ? TargetPlatform.linux : TargetPlatform.android,
+        ),
       );
     }
   }

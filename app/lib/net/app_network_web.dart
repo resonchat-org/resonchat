@@ -10,6 +10,8 @@ import 'package:resonchat/net/socks5_config.dart';
 
 /// Browsers control routing for both HTTP and WebSocket.
 class AppNetwork {
+  void suspend() {}
+  void resume() {}
   Socks5ProxyConfig get config => Socks5ProxyConfig.disabled;
   set config(Socks5ProxyConfig _) {}
   Stream<void> get routeChanges => const Stream.empty();

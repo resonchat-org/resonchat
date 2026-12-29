@@ -61,7 +61,7 @@ class _MatrixAccountDevicesState extends ConsumerState<MatrixAccountDevices>
               }),
       ),
     );
-    yield MatrixSecurityPanel.sessions(session);
+    yield MatrixSecurityPanel.sessions(session, key: ObjectKey(session));
     for (final v in session.pendingVerifications) {
       yield action(
         l10n.matrixVerifyDevice(v.userId),
