@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/platform/voice_recorder.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_features/chat/media/voice_playback.dart';
 
 Future<bool> previewVoice(

@@ -42,14 +42,23 @@ void main() {
           ),
         ],
         outerBody: 'comment',
-        send: ({
-          required original,
-          required receivedAt,
-          required outerBody,
-        }) async => ++calls == 1 ? 'confirmed' : null,
+        store: (message) => XmppMessageStore(db).storeForward(chat, message),
+        send:
+            ({
+              required original,
+              required receivedAt,
+              required outerBody,
+            }) async {
+              if (++calls == 1) return 'confirmed';
+              expect(
+                await db.messageWithStanzaId(chat, 'confirmed'),
+                isNotNull,
+              );
+              return null;
+            },
       );
       expect(outcome.ok, isFalse);
-      await XmppMessageStore(db).storeForwards(chat, outcome.sent);
+      expect(calls, 2);
       final row = await db.messageWithStanzaId(chat, 'confirmed');
       expect(row?.body, 'comment');
       expect(row?.forwardBody, 'first');

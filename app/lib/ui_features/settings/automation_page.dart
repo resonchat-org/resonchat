@@ -9,15 +9,16 @@ import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
+import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
-import 'package:resonchat/ui_core/theme/timed_label.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_core/widgets/timed_label.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/chat/actions/tracking_dialog.dart';
 import 'package:resonchat/ui_features/chats/conversation_picker.dart';
-import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/security/xmpp/track_dialogs.dart';
 import 'package:resonchat/ui_features/settings/auto_reply_rules.dart';
 
@@ -157,8 +158,7 @@ class _Schedules extends ConsumerWidget {
     if (target == null || !context.mounted) return;
     final session = ref.read(accountSessionProvider(target.account.id));
     if (session == null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.noAccountReady)));
+      AppNotice.of(context).error(context.l10n.noAccountReady);
       return;
     }
     await editScheduledMessage(context, session, target.chat.id);
@@ -194,11 +194,8 @@ class _Schedules extends ConsumerWidget {
       // Leave the original task available for review.
     }
     if (!ok && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(box.online ? l.messageNotSent : l.notConnectedTryAgain),
-        ),
-      );
+      AppNotice.of(context)
+          .error(box.online ? l.messageNotSent : l.notConnectedTryAgain);
     }
   }
 
@@ -301,9 +298,7 @@ class _Schedules extends ConsumerWidget {
                             await session.outbox.schedule.delete(m);
                           } catch (_) {
                             if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(l.scheduleFailed)),
-                              );
+                              AppNotice.of(context).error(l.scheduleFailed);
                             }
                           }
                         },

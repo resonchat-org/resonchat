@@ -5,12 +5,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/ui_core/overlays/anchored_panel.dart';
+import 'package:resonchat/ui_core/overlays/context_menu.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
-import 'package:resonchat/ui_core/windows/anchored_panel.dart';
-import 'package:resonchat/ui_core/windows/context_menu.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 
 Widget accountMenuAvatar(StoredAccount account, {double radius = 16}) =>
     ContactAvatar(

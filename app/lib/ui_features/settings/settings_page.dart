@@ -29,19 +29,20 @@ import 'package:resonchat/state/xmpp/encryption.dart';
 import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/translate/translation_service.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
+import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
+import 'package:resonchat/ui_core/overlays/text_input_dialog.dart';
 import 'package:resonchat/ui_core/theme/accent_theme.dart';
 import 'package:resonchat/ui_core/theme/text_scale.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/archive/archive_page.dart';
 import 'package:resonchat/ui_features/calls/call_settings.dart';
 import 'package:resonchat/ui_features/chat/chat_preferences.dart';
 import 'package:resonchat/ui_features/chat/location/map_prefs.dart';
 import 'package:resonchat/ui_features/chats/swipe_action.dart';
-import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
-import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
 import 'package:resonchat/ui_features/security/xmpp/track_presentation.dart';
 import 'package:resonchat/ui_features/settings/developer_section.dart';
 import 'package:resonchat/ui_features/settings/migration_section.dart';
@@ -108,9 +109,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       await write;
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.l10n.operationFailed)));
+        AppNotice.of(context).error(context.l10n.operationFailed);
       }
     }
   }
@@ -237,9 +236,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final already = await AndroidKeepAlive.isIgnoringBatteryOptimizations();
     if (!context.mounted) return;
     if (already) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.ignoreBatteryOptimizationsAlready)),
-      );
+      AppNotice.of(context).info(l10n.ignoreBatteryOptimizationsAlready);
       return;
     }
     final go = await showConfirmationDialog(
@@ -1041,7 +1038,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     AccentPreference current,
   ) async {
     final l10n = context.l10n;
-    final messenger = ScaffoldMessenger.of(context);
+    final notices = AppNotice.of(context);
     final dynamicSwatch = Theme.of(context).colorScheme.primary;
     final chosen = await pickGrid<AccentPreference>(
       context: context,
@@ -1114,9 +1111,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final accentColor = await DynamicColorPlugin.getAccentColor();
     if (!mounted) return;
     if (palette == null && accentColor == null) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.themeColorDynamicUnavailable)),
-      );
+      notices.warning(l10n.themeColorDynamicUnavailable);
     }
   }
 
@@ -1165,9 +1160,7 @@ class _AndroidNotificationSettings extends ConsumerWidget {
         connection: connection,
       );
       if (!opened && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l.androidNotificationSettingsFailed)),
-        );
+        AppNotice.of(context).error(l.androidNotificationSettingsFailed);
       }
     }
 

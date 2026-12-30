@@ -13,8 +13,9 @@ import 'package:resonchat/translate/offline_translator_engine.dart';
 import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/translate/translation_service.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 
 String translationEngineLabel(AppLocalizations l10n, TranslationEngineId id) {
   return switch (id) {
@@ -46,8 +47,10 @@ class _TranslationSettingsSheet extends StatefulWidget {
 class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
   bool _ready = false;
   bool _testing = false;
+  VoidCallback? _dismissTestError;
   TranslationEngineId _engine = TranslationEngineId.libreTranslate;
   bool _deepLPro = false;
+  bool _missingConfig = false;
   final _baseUrl = TextEditingController();
   final _apiKey = TextEditingController();
 
@@ -93,22 +96,26 @@ class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
   Future<void> _save() async {
     await _current().save();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(context.l10n.translationSettingsSaved)),
-    );
+    AppNotice.of(context).success(context.l10n.translationSettingsSaved);
     Navigator.of(context).pop();
   }
 
   Future<void> _test() async {
     final l10n = context.l10n;
+    if (_testing) return;
+    _dismissTestError?.call();
+    _dismissTestError = null;
     final prefs = _current();
     if (!translationService.isConfigured(prefs)) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.translationNotConfigured)));
+      if (_engine == TranslationEngineId.offlineTranslator) {
+        AppNotice.of(context).error(l10n.translationNotConfigured);
+      } else {
+        setState(() => _missingConfig = true);
+      }
       return;
     }
     final lang = Localizations.localeOf(context).languageCode;
-    final messenger = ScaffoldMessenger.of(context);
+    final notices = AppNotice.of(context);
     setState(() => _testing = true);
     try {
       await translationService.testConnection(
@@ -116,13 +123,15 @@ class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
         uiLanguageCode: lang,
       );
       if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.translationTestSucceeded)),
-      );
+      notices.success(l10n.translationTestSucceeded);
     } catch (e) {
       if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.translationFailed('$e'))),
+      _dismissTestError = notices.error(
+        l10n.operationFailed,
+        details: l10n.translationFailed('$e'),
+        retry: () {
+          if (mounted) unawaited(_test());
+        },
       );
     } finally {
       if (mounted) setState(() => _testing = false);
@@ -131,6 +140,7 @@ class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
 
   @override
   void dispose() {
+    _dismissTestError?.call();
     _baseUrl.dispose();
     _apiKey.dispose();
     super.dispose();
@@ -167,6 +177,7 @@ class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
                 ),
                 label: (id) => translationEngineLabel(l10n, id),
                 onChanged: (engine) => setState(() {
+                  _missingConfig = false;
                   _engine = engine;
                   _restoreKey();
                 }),
@@ -176,11 +187,20 @@ class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                   child: TextField(
                     controller: _baseUrl,
-                    onChanged: (_) => _restoreKey(),
+                    onChanged: (_) {
+                      if (_missingConfig) {
+                        setState(() => _missingConfig = false);
+                      }
+                      _restoreKey();
+                    },
                     keyboardType: TextInputType.url,
                     autocorrect: false,
                     decoration: InputDecoration(
                       labelText: l10n.translationBaseUrl,
+                      errorText: _missingConfig
+                          ? l10n.translationNotConfigured
+                          : null,
+                      errorMaxLines: 4,
                       hintText: l10n.translationBaseUrlHint,
                       helperMaxLines: 4,
                       helperText: l10n.translationBaseUrlHelper,
@@ -200,12 +220,23 @@ class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                   child: TextField(
                     controller: _apiKey,
-                    onChanged: (key) => _keys[_service] = key,
+                    onChanged: (key) {
+                      if (_missingConfig &&
+                          _engine == TranslationEngineId.deepL) {
+                        setState(() => _missingConfig = false);
+                      }
+                      _keys[_service] = key;
+                    },
                     obscureText: true,
                     autocorrect: false,
                     enableSuggestions: false,
                     decoration: InputDecoration(
                       labelText: l10n.translationApiKey,
+                      errorText:
+                          _missingConfig && _engine == TranslationEngineId.deepL
+                          ? l10n.translationNotConfigured
+                          : null,
+                      errorMaxLines: 4,
                       helperMaxLines: 4,
                       helperText: _engine == TranslationEngineId.deepL
                           ? l10n.translationApiKeyRequired

@@ -11,13 +11,12 @@ import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
+import 'package:resonchat/ui_core/overlays/context_menu.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/windows/context_menu.dart';
 import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/chat/chat_viewmodel.dart';
-import 'package:resonchat/ui_features/chat/layout/desktop_chat.dart';
 import 'package:resonchat/ui_features/chat/layout/glass_panel.dart';
 import 'package:resonchat/ui_features/chat/matrix/polls_page.dart';
 import 'package:resonchat/ui_features/contacts/last_seen.dart';
@@ -55,10 +54,6 @@ class ChatHeader extends ConsumerWidget {
   final Future<void> Function() onPinned;
   final Widget? membersToggle;
   final ChatSelectionActions? selection;
-
-  static double height(BuildContext context) => AppLayout.isDesktop
-      ? desktopChatToolbarHeight(context)
-      : AppDimens.twoLineHeight(context, 60);
 
   /// AppBar subtitle: typing, or presence plus last-seen when every resource
   /// is idle (XEP-0319).

@@ -4,7 +4,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:moxxmpp/moxxmpp.dart' show PresenceShow;
 
-/// Telegram DialogCell online circle: white ring + coloured fill at bottom-right.
+/// Telegram ListCell online circle: white ring + coloured fill at bottom-right.
 ///
 /// Colours follow Gajim status CSS (`gajim-status-online/away/dnd/offline`).
 class PresenceStatusDot extends StatelessWidget {
@@ -26,7 +26,7 @@ class PresenceStatusDot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final diameter = avatarRadius * 2;
-    // Telegram DialogCell: outer dp(7), inner dp(5) on a ~54dp chats avatar.
+    // Telegram ListCell: outer dp(7), inner dp(5) on a ~54dp chats avatar.
     final outer = diameter * (7 / 54);
     final inner = diameter * (5 / 54);
     final insetRight = diameter * (6 / 54);
@@ -34,7 +34,7 @@ class PresenceStatusDot extends StatelessWidget {
     final bg = Theme.of(context).scaffoldBackgroundColor;
 
     // Centre of the dot sits insetRight/insetBottom from the avatar corner
-    // (Telegram DialogCell: avatar.right - 6dp, avatar.bottom - 8dp).
+    // (Telegram ListCell: avatar.right - 6dp, avatar.bottom - 8dp).
     return Positioned(
       right: insetRight - outer,
       bottom: insetBottom - outer,

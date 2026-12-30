@@ -9,6 +9,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 
 /// Colour emoji families, most specific platform first.
@@ -280,6 +281,17 @@ class AppColors extends ThemeExtension<AppColors> {
   }
 }
 
+/// Notices stay dark over both pale windows and dark chat backgrounds.
+abstract final class NoticeColors {
+  static const background = Color(0xFF202124);
+  static const foreground = Colors.white;
+  static const secondary = Color(0xFFE1E3E8);
+  static const action = Color(0xFFACD4FF);
+  static const success = Color(0xFF82E4A7);
+  static const warning = Color(0xFFFFD278);
+  static const error = Color(0xFFFF9C97);
+}
+
 /// Shared layout and type sizes (bubbles, avatars, list rows, text roles).
 class AppDimens {
   const AppDimens._();
@@ -314,7 +326,13 @@ class AppDimens {
   static const double stickerInlineSide = 152;
   static const double stickerRadius = 12;
 
+  static const workspaceInsets = EdgeInsets.fromLTRB(0, 8, 8, 8);
+  static const double bannerTopGap = 6;
   static const double chatsRowHeight = 64;
+
+  /// Shared by the conversation, its member pane and window-wide notices.
+  static double chatToolbarHeight(BuildContext context) =>
+      twoLineHeight(context, AppLayout.isDesktop ? 52 : 60);
 
   /// Scale the two text lines together, keeping padding and touch targets stable.
   static double twoLineHeight(BuildContext context, double base) {
@@ -859,18 +877,6 @@ class AppThemeTokens {
           fontWeight: FontWeight.w600,
         ),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      ),
-      snackBarTheme: SnackBarThemeData(
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: scheme.inverseSurface,
-        contentTextStyle: TextStyle(
-          color: scheme.onInverseSurface,
-          fontSize: 14,
-          fontWeight: FontWeight.w500,
-        ),
-        elevation: 2,
-        insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        shape: controlShape,
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(

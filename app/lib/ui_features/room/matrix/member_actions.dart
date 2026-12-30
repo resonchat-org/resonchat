@@ -8,8 +8,9 @@ import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
 import 'package:resonchat/ui_features/contacts/matrix/block_dialog.dart';
 import 'package:resonchat/ui_features/room/matrix/permissions.dart';
 import 'package:resonchat/ui_features/room/member_menu.dart';
@@ -143,8 +144,7 @@ Future<String?> matrixMemberActions(
           if (live.membership == member.membership && live.canKick) {
             await live.kick();
             if (!knocking && context.mounted) {
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(SnackBar(content: Text(l10n.kickSucceeded)));
+              AppNotice.of(context).success(l10n.kickSucceeded);
             }
           }
         }
@@ -161,8 +161,7 @@ Future<String?> matrixMemberActions(
           } else {
             await live.ban();
             if (context.mounted) {
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(SnackBar(content: Text(l10n.banSucceeded)));
+              AppNotice.of(context).success(l10n.banSucceeded);
             }
           }
         }
@@ -191,13 +190,8 @@ Future<String?> matrixMemberActions(
     }
   } catch (error) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            describeRoomError(l10n, error, l10n.matrixActionFailed),
-          ),
-        ),
-      );
+      AppNotice.of(context)
+          .error(describeRoomError(l10n, error, l10n.matrixActionFailed));
     }
   }
   return null;

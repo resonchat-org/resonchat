@@ -10,6 +10,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/state/pending.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_features/contacts/contacts_viewmodel.dart';
 import 'package:resonchat/ui_features/pending/pending_requests_viewmodel.dart';
 
@@ -66,7 +67,26 @@ enum _Submission { idle, sending, added, accepted }
 class _ContactPromptState extends ConsumerState<_ContactPrompt> {
   var _submission = _Submission.idle;
 
+  VoidCallback? _dismissError;
+
+  @override
+  void didUpdateWidget(_ContactPrompt oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if ((oldWidget.incoming == null) != (widget.incoming == null)) {
+      _dismissError?.call();
+    }
+  }
+
+  @override
+  void dispose() {
+    _dismissError?.call();
+    super.dispose();
+  }
+
   Future<void> _submit() async {
+    if (!mounted || _submission != _Submission.idle) return;
+    _dismissError?.call();
+    _dismissError = null;
     final incoming = widget.incoming;
     final l10n = context.l10n;
     setState(() => _submission = _Submission.sending);
@@ -95,8 +115,9 @@ class _ContactPromptState extends ConsumerState<_ContactPrompt> {
     if (!mounted) return;
     if (error != null) {
       setState(() => _submission = _Submission.idle);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error)));
+      if (incoming == null && widget.incoming != null) return;
+      _dismissError = AppNotice.of(context)
+          .error(error, retry: incoming == null ? _submit : null);
       return;
     }
     setState(

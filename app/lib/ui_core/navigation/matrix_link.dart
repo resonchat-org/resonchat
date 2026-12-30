@@ -10,8 +10,9 @@ import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 
 Future<void> openMatrixLink(BuildContext context, MatrixLink link) async {
@@ -66,8 +67,7 @@ Future<void> openMatrixLink(BuildContext context, MatrixLink link) async {
       container.read(accountSessionProvider(selected.account.id)),
       selected,
     )) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l.noAccountReady)));
+      AppNotice.of(context).error(l.noAccountReady);
       return;
     }
     try {
@@ -85,7 +85,5 @@ Future<void> openMatrixLink(BuildContext context, MatrixLink link) async {
       failure = error;
     }
   }
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text(describeRoomError(l, failure, l.operationFailed))),
-  );
+  AppNotice.of(context).error(describeRoomError(l, failure, l.operationFailed));
 }

@@ -11,9 +11,9 @@ import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/encryption/fingerprint.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
-import 'package:resonchat/ui_features/expressive.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 
 class FingerprintTrustTile extends StatelessWidget {
   const FingerprintTrustTile({

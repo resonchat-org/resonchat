@@ -7,7 +7,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/untracker/image_metadata.dart';
 import 'package:resonchat/untracker/media_metadata.dart';
 import 'package:resonchat/untracker/prefs.dart';

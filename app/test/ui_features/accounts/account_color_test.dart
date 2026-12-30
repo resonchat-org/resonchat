@@ -15,13 +15,13 @@ import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/accounts/account_filter_overlay.dart';
 import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 
 // The first two addresses produced the same hue in the old address hash.
 const _xmpp = StoredAccount(

@@ -21,19 +21,21 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/matrix_link.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
+import 'package:resonchat/ui_core/widgets/search_filter.dart';
+import 'package:resonchat/ui_core/widgets/search_scaffold.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
+import 'package:resonchat/ui_features/accounts/search_account_filter.dart';
 import 'package:resonchat/ui_features/contacts/contact_actions.dart';
 import 'package:resonchat/ui_features/contacts/contacts_match.dart';
 import 'package:resonchat/ui_features/contacts/contacts_tiles.dart';
 import 'package:resonchat/ui_features/contacts/desktop_contacts.dart';
 import 'package:resonchat/ui_features/contacts/groups_bookmarks_page.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/home/shell_actions.dart';
 import 'package:resonchat/ui_features/home/workspace_list.dart';
 import 'package:resonchat/ui_features/qr/qr_scan_page.dart';
 import 'package:resonchat/ui_features/qr/qr_scan_result.dart';
 import 'package:resonchat/ui_features/room/join_room_sheet.dart';
-import 'package:resonchat/ui_features/search_scaffold.dart';
 
 class ContactsPage extends ConsumerStatefulWidget {
   const ContactsPage({super.key}) : searchOnly = false, initialAccountId = null;
@@ -243,14 +245,22 @@ class _ContactsPageState extends ConsumerState<ContactsPage> {
         onChanged: _onQueryChanged,
         onClear: _clearQuery,
         onSubmitted: submit,
+        activeFilters:
+            (filterId == null ? 0 : 1) + (_type == _ContactType.any ? 0 : 1),
+        onReset: () => setState(() {
+          _accountId = null;
+          _type = _ContactType.any;
+        }),
         filters: [
           ?searchAccountFilter(
             ref,
             filterId,
             (id) => setState(() => _accountId = id),
           ),
-          searchTypeFilter(
+          SearchTypeFilter(
+            title: l10n.contacts,
             value: _type,
+            unfiltered: _ContactType.any,
             labels: labels,
             onChanged: (type) => setState(() => _type = type),
           ),

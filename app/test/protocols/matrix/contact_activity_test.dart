@@ -48,6 +48,9 @@ void main() {
   test(
     'typing sync ignores self and blocked users and clears on block',
     () async {
+      var refreshes = 0;
+      final rooms = session.roomChanges.listen((_) => refreshes++);
+      addTearDown(rooms.cancel);
       final states = <TypingState>[];
       final sub = session.typing.watch(room).listen(states.add);
       addTearDown(sub.cancel);
@@ -77,6 +80,31 @@ void main() {
       await sync([self]);
       await sync([self, peer]);
       expect(states, [TypingState.inactive, TypingState.composing]);
+      expect(refreshes, 0);
+      client.onSync.add(
+        mx.SyncUpdate.fromJson({
+          'next_batch': 'mixed',
+          'rooms': {
+            'join': {
+              room: {
+                'unread_notifications': {'notification_count': 1},
+                'ephemeral': {
+                  'events': [
+                    {
+                      'type': 'm.typing',
+                      'content': {
+                        'user_ids': [peer],
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        }),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(refreshes, 1);
       blockPeer();
       await sync([peer]);
       expect(states, [

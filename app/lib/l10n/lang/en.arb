@@ -1399,7 +1399,9 @@
       "contact": { "type": "String" }
     }
   },
-  "forwardedPartialThenStopped": "Forwarded {forwarded} of {total}, then stopped: the {contact} track cannot be used right now.",
+  "forwardSaveFailed": "Forwarded {sent} of {total}, but the last message could not be saved on this device.",
+  "@forwardSaveFailed": {"placeholders": {"sent": {"type": "int"}, "total": {"type": "int"}}},
+  "forwardedPartialThenStopped": "Forwarding stopped after sending {forwarded} of {total} messages to {contact}.",
   "@forwardedPartialThenStopped": {
     "placeholders": {
       "forwarded": { "type": "int" },

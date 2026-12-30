@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:resonchat/ui_core/reloadable_builder.dart';
+import 'package:resonchat/ui_core/widgets/reloadable_builder.dart';
 
 void main() {
   testWidgets('only a new revision loads again and stale results stay hidden', (

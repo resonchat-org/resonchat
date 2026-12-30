@@ -54,9 +54,6 @@ class DesktopChatFrame extends StatelessWidget {
   }
 }
 
-double desktopChatToolbarHeight(BuildContext context) =>
-    AppDimens.twoLineHeight(context, 52);
-
 // Keep each account's room layout for the lifetime of the app's ProviderScope.
 // Temporary folding at narrow widths never changes this state.
 typedef _PanelLayout = ({bool open, double? width});
@@ -145,7 +142,7 @@ class DesktopChatColumns extends ConsumerWidget {
                   child: Column(
                     children: [
                       SizedBox(
-                        height: desktopChatToolbarHeight(context),
+                        height: AppDimens.chatToolbarHeight(context),
                         child: Padding(
                           padding: const EdgeInsetsDirectional.only(
                             start: 16,

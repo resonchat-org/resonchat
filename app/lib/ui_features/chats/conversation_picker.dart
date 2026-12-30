@@ -4,13 +4,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/widgets/list_search_field.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
-import 'package:resonchat/ui_features/list_search_field.dart';
 
 Future<AccountChat?> pickConversation(
   BuildContext context, {
@@ -22,9 +23,38 @@ Future<AccountChat?> pickConversation(
   builder: (_) => _ConversationPicker(accountId, sharePreview),
 );
 
+Future<String?> pickForwardTarget(
+  BuildContext context, {
+  required int selectionCount,
+  required String subtitle,
+  String? matrixAccountId,
+}) async {
+  final l = context.l10n;
+  final row = await showAdaptiveForm<AccountChat>(
+    size: FormSize.large,
+    context: context,
+    builder: (_) => _ConversationPicker(
+      matrixAccountId,
+      subtitle,
+      protocol: matrixAccountId == null ? ProtocolId.xmpp : ProtocolId.matrix,
+      forwardTitle: selectionCount <= 1
+          ? l.forward
+          : l.selectedCount(selectionCount),
+    ),
+  );
+  return row?.ref.key;
+}
+
 class _ConversationPicker extends ConsumerStatefulWidget {
-  const _ConversationPicker(this.accountId, this.sharePreview);
-  final String? sharePreview;
+  const _ConversationPicker(
+    this.accountId,
+    this.preview, {
+    this.forwardTitle,
+    this.protocol,
+  });
+  final ProtocolId? protocol;
+  final String? preview;
+  final String? forwardTitle;
   final String? accountId;
 
   @override
@@ -38,12 +68,15 @@ class _ConversationPickerState extends ConsumerState<_ConversationPicker> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final preview = widget.sharePreview;
-    // Sharing targets the active inbox. History search also includes archives.
+    final preview = widget.preview;
+    // Sharing and forwarding target the active inbox. History search also includes archives.
     final rows = preview == null
         ? ref.watch(searchableChatsProvider).values
         : ref.watch(chatsProvider).value ?? const <AccountChat>[];
     final chats = rows.where((row) {
+      if (widget.protocol != null && widget.protocol != row.account.protocol) {
+        return false;
+      }
       if (widget.accountId != null && widget.accountId != row.account.id) {
         return false;
       }
@@ -54,7 +87,10 @@ class _ConversationPickerState extends ConsumerState<_ConversationPicker> {
     }).toList();
     return AdaptiveDialog(
       scrollable: false,
-      title: Text(preview == null ? l.selectConversation : l.shareTarget),
+      title: Text(
+        widget.forwardTitle ??
+            (preview == null ? l.selectConversation : l.shareTarget),
+      ),
       actions: [
         if (preview != null)
           TextButton(
@@ -84,7 +120,7 @@ class _ConversationPickerState extends ConsumerState<_ConversationPicker> {
                         padding: const EdgeInsets.symmetric(vertical: 8),
                         child: Text(
                           preview,
-                          maxLines: 4,
+                          maxLines: widget.forwardTitle == null ? 4 : null,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -117,7 +153,7 @@ class _ConversationPickerState extends ConsumerState<_ConversationPicker> {
   Widget _empty() {
     final l = context.l10n;
     final active = ref.watch(chatsProvider);
-    final archived = widget.sharePreview == null
+    final archived = widget.preview == null
         ? ref.watch(archivedChatsProvider)
         : null;
     if (active.isLoading || archived?.isLoading == true) {

@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/layout/shell_overlay.dart';
 import 'package:resonchat/ui_core/navigation/routes.dart';
 import 'package:resonchat/ui_core/windows/settings_window.dart';
 import 'package:resonchat/ui_core/windows/window_entrance.dart';
@@ -360,7 +361,7 @@ class _TaskDialog extends StatelessWidget {
   Widget _content(BuildContext context, BoxConstraints constraints) {
     return MediaQuery(
       data: MediaQuery.of(context).copyWith(size: constraints.biggest),
-      child: ScaffoldMessenger(
+      child: ShellOverlay(
         child: HeroControllerScope.none(
           child: Navigator(
             key: window.navigator,

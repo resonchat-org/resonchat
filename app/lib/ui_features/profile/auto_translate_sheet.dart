@@ -11,7 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_features/profile/chat_preferences.dart';
 import 'package:resonchat/ui_features/profile/chat_profile_sections.dart';
 

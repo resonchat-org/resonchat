@@ -9,8 +9,8 @@ import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_features/chat/message/message_security.dart';
 
 String _status(AppLocalizations l, int value) => switch (value) {

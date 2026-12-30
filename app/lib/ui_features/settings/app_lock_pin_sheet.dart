@@ -8,7 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/security/lock_method.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 
 /// Returns the confirmed PIN, or null if cancelled.
 Future<String?> showAppLockPinSheet(

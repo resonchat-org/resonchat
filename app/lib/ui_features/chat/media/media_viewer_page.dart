@@ -15,12 +15,13 @@ import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/save_destination.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
+import 'package:resonchat/ui_core/widgets/zoomable_image.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/chat/stickers/message_sticker_actions.dart';
 import 'package:resonchat/ui_features/chat/stickers/sticker_album_dialogs.dart';
-import 'package:resonchat/ui_features/zoomable_image.dart';
 
 Future<void> openChatImage(
   BuildContext context,
@@ -72,17 +73,13 @@ Future<void> _saveWithFeedback(
   try {
     final path = await save();
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(kIsWeb ? l10n.downloadStarted : l10n.savedToPath(path)),
-      ),
-    );
+    AppNotice.of(context)
+        .info(kIsWeb ? l10n.downloadStarted : l10n.savedToPath(path));
   } on SaveCancelled {
     return;
   } catch (e) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(l10n.fileSaveFailed('$e'))));
+    AppNotice.of(context).error(l10n.fileSaveFailed('$e'));
   }
 }
 
@@ -100,7 +97,7 @@ class MediaViewerPage extends StatefulWidget {
   final String title;
   final String heroTag;
 
-  /// Returns the saved path (shown in a snackbar); throws on failure.
+  /// Returns the saved path (shown in a notice); throws on failure.
   final Future<String> Function()? onSave;
 
   /// Adds this image to the custom sticker list and returns feedback text.

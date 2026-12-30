@@ -11,7 +11,8 @@ import 'package:resonchat/migration/migration.dart';
 import 'package:resonchat/platform/migration_file_io.dart'
     if (dart.library.js_interop) 'package:resonchat/platform/migration_file_web.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_features/settings/migration_dialog.dart';
 import 'package:resonchat/ui_features/settings/migration_import.dart';
 
@@ -29,12 +30,6 @@ class _MigrationSectionState extends ConsumerState<MigrationSection>
 
   bool _busy = false;
   ({String count, String userId})? _progress;
-
-  void _message(String text) {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-    }
-  }
 
   Future<void> _run(Future<void> Function() operation) async {
     if (_busy) return;
@@ -57,7 +52,7 @@ class _MigrationSectionState extends ConsumerState<MigrationSection>
     final l = context.l10n;
     final hub = ref.read(accountHubProvider);
     if (hub.accounts.isEmpty) {
-      _message(l.migrationEmpty);
+      AppNotice.of(context).info(l.migrationEmpty);
       return;
     }
     final options = await migrationDialog(
@@ -128,19 +123,31 @@ class _MigrationSectionState extends ConsumerState<MigrationSection>
         failed.add(account.userId);
       }
     }
-    _message(
-      [
-        l.migrationExportDone(saved, total),
-        if (saved > 0 && options.identity) l.migrationSaved,
-        if (failed.isNotEmpty) l.migrationExportFailed(l.joinLabels(failed)),
-      ].join('\n'),
-    );
+    if (!mounted) return;
+    if (saved == 0 && failed.isNotEmpty) {
+      AppNotice.of(context)
+          .error(l.migrationExportFailed(l.joinLabels(failed)));
+      return;
+    }
+    final summary = [
+      l.migrationExportDone(saved, total),
+      if (saved > 0 && options.identity) l.migrationSaved,
+      if (failed.isNotEmpty) l.migrationExportFailed(l.joinLabels(failed)),
+    ].join('\n');
+    final notices = AppNotice.of(context);
+    if (failed.isNotEmpty) {
+      notices.warning(summary);
+    } else if (saved == total) {
+      notices.success(summary);
+    } else {
+      notices.info(summary);
+    }
   }
 
   Future<void> _import() async {
     final hub = ref.read(accountHubProvider);
     if (hub.sessions.isEmpty) {
-      _message(context.l10n.migrationNoMatch);
+      AppNotice.of(context).info(context.l10n.migrationNoMatch);
       return;
     }
     await importBackup(context, hub: hub);

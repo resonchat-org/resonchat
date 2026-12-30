@@ -8,7 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/sticker_library.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 
 Future<void> showStickerSaveFeedback(
   BuildContext context,
@@ -17,14 +18,11 @@ Future<void> showStickerSaveFeedback(
   try {
     final label = await save();
     if (context.mounted && label != null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(label)));
+      AppNotice.of(context).success(label);
     }
   } catch (e) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.stickerSaveFailed('$e'))),
-      );
+      AppNotice.of(context).error(context.l10n.stickerSaveFailed('$e'));
     }
   }
 }

@@ -9,7 +9,7 @@ import 'package:matrix/matrix.dart' as mx;
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_features/room/matrix/room_config_page.dart';
 import 'package:resonchat/ui_features/room/matrix/room_profile_viewmodel.dart';
 

@@ -12,7 +12,8 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/net/socks5_config.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_features/calls/call_settings.dart';
 
 /// Configure SOCKS5, its host and its port.
@@ -33,6 +34,7 @@ class _Socks5ProxySheet extends StatefulWidget {
 }
 
 class _Socks5ProxySheetState extends State<_Socks5ProxySheet> {
+  bool _hostInvalid = false, _portInvalid = false;
   bool _enabled = appNetwork.config.enabled;
   final _host = TextEditingController(text: appNetwork.config.host);
   final _port = TextEditingController(text: appNetwork.config.port.toString());
@@ -42,15 +44,12 @@ class _Socks5ProxySheetState extends State<_Socks5ProxySheet> {
     // Hidden draft fields must never prevent disabling the proxy.
     final previous = appNetwork.config;
     final host = _enabled ? _host.text.trim() : previous.host;
-    if (host.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.socks5ProxyInvalidHost)));
-      return;
-    }
     final parsed = _enabled ? int.tryParse(_port.text.trim()) : previous.port;
-    if (parsed == null || parsed < 1 || parsed > 65535) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.socks5ProxyInvalidPort)));
+    if (host.isEmpty || parsed == null || parsed < 1 || parsed > 65535) {
+      setState(() {
+        _hostInvalid = host.isEmpty;
+        _portInvalid = parsed == null || parsed < 1 || parsed > 65535;
+      });
       return;
     }
 
@@ -70,8 +69,7 @@ class _Socks5ProxySheetState extends State<_Socks5ProxySheet> {
     appNetwork.config = config;
 
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(l10n.socks5ProxyApplied)));
+    AppNotice.of(context).success(l10n.socks5ProxyApplied);
     Navigator.of(context).pop();
   }
 
@@ -104,10 +102,17 @@ class _Socks5ProxySheetState extends State<_Socks5ProxySheet> {
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: TextField(
                   controller: _host,
+                  onChanged: (_) {
+                    if (_hostInvalid) setState(() => _hostInvalid = false);
+                  },
                   keyboardType: TextInputType.url,
                   autocorrect: false,
                   decoration: InputDecoration(
                     labelText: l10n.socks5ProxyHost,
+                    errorText: _hostInvalid
+                        ? l10n.socks5ProxyInvalidHost
+                        : null,
+                    errorMaxLines: 3,
                     helperText: l10n.socks5ProxyHostHint,
                     helperMaxLines: 3,
                   ),
@@ -117,9 +122,16 @@ class _Socks5ProxySheetState extends State<_Socks5ProxySheet> {
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: TextField(
                   controller: _port,
+                  onChanged: (_) {
+                    if (_portInvalid) setState(() => _portInvalid = false);
+                  },
                   keyboardType: TextInputType.number,
                   decoration: InputDecoration(
                     labelText: l10n.socks5ProxyPort,
+                    errorText: _portInvalid
+                        ? l10n.socks5ProxyInvalidPort
+                        : null,
+                    errorMaxLines: 3,
                     helperText: l10n.socks5ProxyPortHint,
                     helperMaxLines: 3,
                   ),

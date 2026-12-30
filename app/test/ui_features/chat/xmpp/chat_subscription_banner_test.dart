@@ -20,6 +20,7 @@ import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/contacts.dart';
 import 'package:resonchat/protocols/xmpp/roster/roster_state.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/xmpp/chat_subscription_banner.dart';
 
@@ -77,9 +78,7 @@ class _Hub extends AccountHub {
 void main() {
   for (final desktop in [false, true]) {
     final width = desktop ? 1024.0 : 360.0;
-    testWidgets('the banner follows the account and bare JID at $width dp', (
-      tester,
-    ) async {
+    Future<void> checkBanner(WidgetTester tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = Size(width, 720);
       addTearDown(tester.view.reset);
@@ -116,7 +115,11 @@ void main() {
                 ),
                 child: child!,
               ),
-              home: Scaffold(body: ChatSubscriptionBanner(chatJid: chat.key)),
+              home: NoticePane(
+                child: Scaffold(
+                  body: ChatSubscriptionBanner(chatJid: chat.key),
+                ),
+              ),
             ),
           ),
         );
@@ -172,15 +175,25 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(l10n.contactAddFailed), findsOneWidget);
       expect(find.text(l10n.addContact), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.text(l10n.retry), findsOneWidget);
       contacts.canAdd = true;
-      await tester.tap(find.text(l10n.addContact));
+      await tester.tap(find.text(desktop ? l10n.addContact : l10n.retry));
       await tester.pumpAndSettle();
+      expect(find.text(l10n.contactAddFailed), findsNothing);
       expect(contacts.attempts, ['carol@example.org', 'carol@example.org']);
       expect(hub.session('b')!.contacts.attempts, isEmpty);
       expect(find.text(l10n.subscriptionBannerNone), findsNothing);
       expect(find.text(l10n.addContact), findsNothing);
 
+      contacts.canAdd = false;
+      await open('a', 'dave@example.org');
+      await tester.tap(find.text(l10n.addContact));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.retry), findsOneWidget);
+
       await open('b', 'Dan@example.org/phone');
+      expect(find.text(l10n.retry), findsNothing);
       expect(find.byIcon(Icons.person_add_outlined), findsNothing);
       expect(find.text(l10n.subscriptionNone), findsNothing);
       expect(find.text(l10n.askAgain), findsNothing);
@@ -210,6 +223,14 @@ void main() {
       // Let Drift release the watched queries before closing the databases.
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
-    });
+    }
+
+    testWidgets(
+      'the banner follows the account and bare JID at $width dp',
+      checkBanner,
+      variant: TargetPlatformVariant.only(
+        desktop ? TargetPlatform.linux : TargetPlatform.android,
+      ),
+    );
   }
 }

@@ -11,10 +11,10 @@ import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
 import 'package:resonchat/ui_features/chats/notify_mode.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/profile/chat_preferences.dart';
 
 /// Display name for a contact or a group chat (Gajim's name row).

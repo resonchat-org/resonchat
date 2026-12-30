@@ -18,8 +18,9 @@ import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/login/account_form.dart';
 import 'package:resonchat/ui_features/login/auth_layout.dart';
@@ -156,9 +157,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
         _error = result;
       });
       if (fromRegistration) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.registrationCreated)),
-        );
+        AppNotice.of(context).success(context.l10n.registrationCreated);
       }
       return;
     }
@@ -173,17 +172,12 @@ class _LoginPageState extends ConsumerState<LoginPage>
         if (account == null) throw StateError('Account unavailable');
         final count = await pending.restore(hub, account);
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(l10n.migrationImportDone(count))),
-          );
+          AppNotice.of(context).success(l10n.migrationImportDone(count));
         }
       } catch (_) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(l10n.migrationImportFailed(l10n.migrationError)),
-            ),
-          );
+          AppNotice.of(context)
+              .error(l10n.migrationImportFailed(l10n.migrationError));
         }
       } finally {
         await pending.close();
@@ -212,9 +206,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
           .setGlobalEncryption(choice);
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.defaultEncryptionSaveFailed)),
-      );
+      AppNotice.of(context).error(context.l10n.defaultEncryptionSaveFailed);
     }
   }
 
@@ -237,9 +229,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
     _userId.text = pending.userId;
     _password.clear();
     _host.clear();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(context.l10n.restoreBackupReady(pending.userId))),
-    );
+    AppNotice.of(context).info(context.l10n.restoreBackupReady(pending.userId));
   }
 
   void _clearPendingRestore() {

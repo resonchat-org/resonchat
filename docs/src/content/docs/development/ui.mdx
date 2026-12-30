@@ -12,6 +12,26 @@ in its Matrix subdirectory.
 
 The [design system](../design/) is the source of truth for Material 3 Expressive color, shape, typography, icons and motion. The sections below cover layout and feature conventions on top of those tokens.
 
+Reserve `ui_core/windows/` for desktop window hosts, title bars, frames and
+window transitions. Put adaptive forms, pickers, anchored panels and menus
+in `ui_core/overlays/` alongside shared confirmation and input dialogs.
+Keep reusable controls and page layouts in `ui_core/widgets/`. For example,
+`SearchScaffold` lays out the search field, filters and results. The account
+feature supplies the filter that reads accounts and renders their identities.
+Shared surface styling belongs in `ui_core/theme/`
+and transient notices in `ui_core/feedback/`. Mirror these
+paths under `app/test/`.
+
+Use `ListCell` for shared chat and contact rows. The comfortable, regular
+and compact densities control spacing. Feature widgets supply the content
+and handle actions.
+
+Search filters stay visible on desktop. On mobile, the filter button
+collapses the panel and shows the active count. Opening a choice, clearing
+one value and resetting multiple filters must preserve the query. Keep any
+fixed conversation scope when resetting filters. Use a disclosure arrow
+for choices and a distinct icon for a date picker or text prompt.
+
 ## State and navigation
 
 Use a view model for validation, async actions and subscriptions that share

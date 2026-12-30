@@ -15,7 +15,7 @@ import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/room/matrix/join_request.dart';
 import 'package:resonchat/ui_features/room/room_setup_viewmodel.dart';

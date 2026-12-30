@@ -9,6 +9,7 @@ import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/section_layout.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_controls.dart';
 import 'package:resonchat/ui_features/accounts/account_identity_editor.dart';
@@ -18,7 +19,6 @@ import 'package:resonchat/ui_features/accounts/matrix/security_panel.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/avatar/matrix/avatar.dart';
 import 'package:resonchat/ui_features/contacts/blocked_contacts_page.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/profile/matrix/profile_actions.dart';
 import 'package:resonchat/ui_features/profile/profile_scaffold.dart';
 

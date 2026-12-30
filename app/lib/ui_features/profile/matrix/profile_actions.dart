@@ -10,8 +10,9 @@ import 'package:matrix/matrix.dart' as mx;
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/overlays/text_input_dialog.dart';
 import 'package:resonchat/ui_features/avatar/avatar_editor.dart';
-import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
 
 /// Shared page lifecycle, progress and dialog controls for Matrix profiles.
 mixin MatrixProfileActions<T extends ConsumerStatefulWidget>
@@ -41,13 +42,8 @@ mixin MatrixProfileActions<T extends ConsumerStatefulWidget>
       await action();
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              describeRoomError(l10n, error, l10n.matrixActionFailed),
-            ),
-          ),
-        );
+        AppNotice.of(context)
+            .error(describeRoomError(l10n, error, l10n.matrixActionFailed));
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -98,9 +94,7 @@ mixin MatrixProfileActions<T extends ConsumerStatefulWidget>
                         );
                         await publish(file);
                         if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(l10n.avatarPublished)),
-                          );
+                          AppNotice.of(context).success(l10n.avatarPublished);
                         }
                       }),
               ),

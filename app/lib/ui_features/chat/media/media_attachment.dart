@@ -23,6 +23,7 @@ import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/linux_cli_io.dart'
     if (dart.library.js_interop) 'package:resonchat/platform/linux_cli_stub.dart';
 import 'package:resonchat/platform/linux_cli_types.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/media/media_viewer_page.dart';
@@ -163,9 +164,7 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
       await ensureLinuxXdgOpen();
     } on MissingLinuxCli catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.linuxCliMissing(e.toolsJoined))),
-      );
+      AppNotice.of(context).error(context.l10n.linuxCliMissing(e.toolsJoined));
       return;
     }
     final OpenResult result;
@@ -175,21 +174,16 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
       );
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(context.l10n.fileOpenFailed)));
+        AppNotice.of(context).error(context.l10n.fileOpenFailed);
       }
       return;
     }
     if (!mounted) return;
     if (result.type != ResultType.done) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            result.message.isNotEmpty
-                ? result.message
-                : context.l10n.fileOpenFailed,
-          ),
-        ),
+      AppNotice.of(context).error(
+        result.message.isNotEmpty
+            ? result.message
+            : context.l10n.fileOpenFailed,
       );
     }
   }

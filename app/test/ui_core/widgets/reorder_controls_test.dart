@@ -4,8 +4,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:resonchat/ui_core/layout/reorder_controls.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/reorder_controls.dart';
 
 void main() {
   testWidgets('mobile uses drag handles even on tablets', (tester) async {

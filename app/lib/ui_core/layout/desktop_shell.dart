@@ -9,8 +9,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/overlays/anchored_panel.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 import 'package:resonchat/ui_features/accounts/account_tile.dart';
 import 'package:resonchat/ui_features/accounts/desktop_account_menu.dart';
 import 'package:resonchat/ui_features/home/count_badge.dart';
@@ -158,7 +158,7 @@ class DesktopShell extends ConsumerWidget {
             ),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
+                padding: AppDimens.workspaceInsets,
                 child: Material(
                   color: colors.surface,
                   borderRadius: BorderRadius.circular(AppDimens.cardRadius),

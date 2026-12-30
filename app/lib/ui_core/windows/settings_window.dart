@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/security/app_lock.dart';
+import 'package:resonchat/ui_core/layout/shell_overlay.dart';
 import 'package:resonchat/ui_core/windows/window_entrance.dart';
 
 /// Require both the app and SDK flags. Never force the stable Linux
@@ -148,7 +149,9 @@ class _SettingsWindowHostState extends State<SettingsWindowHost> {
                   ),
                   child: ColoredBox(
                     color: Theme.of(context).colorScheme.surface,
-                    child: WindowEntrance(child: _wrap(child!, window.destroy)),
+                    child: WindowEntrance(
+                      child: ShellOverlay(child: _wrap(child!, window.destroy)),
+                    ),
                   ),
                 ),
                 home: Builder(builder: _content),

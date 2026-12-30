@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 
 /// Monospace code card (Gajim conversation `CodeWidget`, no syntax highlight).
 ///
@@ -101,8 +102,7 @@ class _CodeSnippetState extends State<CodeSnippet> {
                     onPressed: () async {
                       await Clipboard.setData(ClipboardData(text: widget.code));
                       if (!context.mounted) return;
-                      ScaffoldMessenger.of(context)
-                          .showSnackBar(SnackBar(content: Text(l10n.copied)));
+                      AppNotice.of(context).info(l10n.copied);
                     },
                   ),
                 ],

@@ -20,11 +20,12 @@ import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/persistence/recent_searches.dart';
 import 'package:resonchat/state/chat_selection.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
+import 'package:resonchat/ui_core/overlays/context_menu.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
-import 'package:resonchat/ui_core/windows/context_menu.dart';
 import 'package:resonchat/ui_features/chats/chat_row.dart';
 import 'package:resonchat/ui_features/chats/chats_filter_bar.dart';
 import 'package:resonchat/ui_features/chats/search.dart';
@@ -252,7 +253,7 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
       return;
     }
     final l = context.l10n;
-    final messenger = ScaffoldMessenger.of(context);
+    final notices = AppNotice.of(context);
     final hub = ref.read(accountHubProvider);
     var failed = 0;
     for (final entry in rows) {
@@ -269,7 +270,7 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
     }
     if (!mounted) return;
     if (failed > 0) {
-      messenger.showSnackBar(SnackBar(content: Text(l.operationFailed)));
+      notices.error(l.operationFailed);
     }
     _clearSelection();
   }
@@ -281,7 +282,7 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
       return;
     }
     final l = context.l10n;
-    final messenger = ScaffoldMessenger.of(context);
+    final notices = AppNotice.of(context);
     final hub = ref.read(accountHubProvider);
     final archived = <AccountChat>[];
     for (final entry in rows) {
@@ -294,24 +295,35 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
     }
     if (!mounted) return;
     _clearSelection();
-    if (archived.length < rows.length) {
-      messenger.showSnackBar(SnackBar(content: Text(l.operationFailed)));
+    if (archived.isEmpty) {
+      notices.error(l.operationFailed);
+      return;
     }
-    if (archived.isEmpty) return;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(l.chatsArchived(archived.length)),
-        action: SnackBarAction(
-          label: l.undo,
-          onPressed: () {
-            for (final entry in archived) {
-              final service = hub.session(entry.account.id)?.conversations;
-              if (service != null) unawaited(service.restore(entry.chat.id));
+    final summary = l.chatsArchived(archived.length);
+    final NoticeAction undo = (
+      label: l.undo,
+      onPressed: () async {
+        var failed = false;
+        for (final entry in archived) {
+          final service = hub.session(entry.account.id)?.conversations;
+          try {
+            if (service == null) {
+              failed = true;
+            } else {
+              await service.restore(entry.chat.id);
             }
-          },
-        ),
-      ),
+          } catch (_) {
+            failed = true;
+          }
+        }
+        if (failed) notices.error(l.operationFailed);
+      },
     );
+    if (archived.length == rows.length) {
+      notices.success(summary, action: undo);
+    } else {
+      notices.warning('$summary\n${l.operationFailed}', action: undo);
+    }
   }
 
   void _openHit(SearchHit hit) {

@@ -25,16 +25,17 @@ import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/rooms.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/layout/section_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
+import 'package:resonchat/ui_core/overlays/text_input_dialog.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_qr_code.dart';
 import 'package:resonchat/ui_features/avatar/avatar_editor.dart';
 import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
-import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
-import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/profile/auto_translate_sheet.dart';
 import 'package:resonchat/ui_features/profile/chat_profile_sections.dart';
 import 'package:resonchat/ui_features/profile/profile_scaffold.dart';
@@ -114,8 +115,7 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
   Future<void> _copyJid() async {
     await Clipboard.setData(ClipboardData(text: _roomJid));
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
+    AppNotice.of(context).info(context.l10n.copied);
   }
 
   Future<void> _confirmDestroy() async {
@@ -166,11 +166,11 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
     if (bytes.isEmpty) return;
     final ok = await _model.publishAvatar(bytes);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(ok ? l10n.avatarPublished : l10n.avatarPublishFailed),
-      ),
-    );
+    if (ok) {
+      AppNotice.of(context).success(l10n.avatarPublished);
+    } else {
+      AppNotice.of(context).error(l10n.avatarPublishFailed);
+    }
   }
 
   Future<void> _editDescription() async {

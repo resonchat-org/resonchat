@@ -6,7 +6,7 @@
 /// Stop the active recording and return its output path.
 typedef StopCapture = Future<String?> Function();
 
-/// Thrown when a required host CLI is absent. UI shows a SnackBar and continues.
+/// Thrown when a required host CLI is absent. The calling action reports the missing tool.
 class MissingLinuxCli implements Exception {
   MissingLinuxCli(this.tools);
 
@@ -21,7 +21,7 @@ class MissingLinuxCli implements Exception {
 /// Result of a system-mic soft-mute probe.
 ///
 /// [muted] `true` → block recording; `false` → OK; `null` → skip check.
-/// Non-empty [missingCli] → SnackBar those names; recording may still start.
+/// Report names in [missingCli] as a warning; recording may still start.
 class MicMuteProbe {
   const MicMuteProbe({this.muted, this.missingCli = const []});
 

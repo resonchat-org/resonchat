@@ -82,8 +82,6 @@ class _Session extends Fake implements XmppSession {
   late final rooms = XmppRooms(this);
   @override
   late final inbound = XmppInbound(this);
-  @override
-  Stream<DeliveryFailure> get deliveryFailures => const Stream.empty();
 }
 
 class _Hub extends AccountHub {

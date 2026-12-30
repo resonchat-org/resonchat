@@ -9,10 +9,10 @@ import 'dart:ui' show ImageFilter;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/ui_core/layout/app_layout.dart';
+import 'package:resonchat/ui_core/overlays/anchored_panel.dart';
+import 'package:resonchat/ui_core/theme/glass_surface.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/windows/anchored_panel.dart';
-import 'package:resonchat/ui_core/windows/glass_surface.dart';
 
 /// Nagram mobile popup open duration. Keep every entry in one quick reveal so
 /// long action lists do not feel slower than short ones.

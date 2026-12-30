@@ -39,14 +39,14 @@ import 'package:resonchat/translate/translatable_text.dart';
 import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/translate/translation_service.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/external_input.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
-import 'package:resonchat/ui_features/chat/actions/forward_target_sheet.dart';
 import 'package:resonchat/ui_features/chat/actions/message_actions.dart';
 import 'package:resonchat/ui_features/chat/actions/message_selection.dart';
 import 'package:resonchat/ui_features/chat/actions/pinned_sheet.dart';
@@ -85,7 +85,9 @@ import 'package:resonchat/ui_features/chat/timeline/chat_message_list.dart';
 import 'package:resonchat/ui_features/chat/timeline/chat_scroll.dart';
 import 'package:resonchat/ui_features/chat/timeline/chat_transcript.dart';
 import 'package:resonchat/ui_features/chat/timeline/transcript_rows.dart';
+import 'package:resonchat/ui_features/chat/xmpp/chat_actions.dart';
 import 'package:resonchat/ui_features/chats/chats_viewmodel.dart';
+import 'package:resonchat/ui_features/chats/conversation_picker.dart';
 import 'package:resonchat/ui_features/chats/search.dart';
 import 'package:resonchat/ui_features/chats/unread.dart';
 import 'package:resonchat/ui_features/profile/chat_preferences.dart';
@@ -93,17 +95,28 @@ import 'package:resonchat/ui_features/room/join_room_sheet.dart';
 import 'package:resonchat/ui_features/security/xmpp/track_dialogs.dart';
 import 'package:resonchat/ui_features/settings/automation_page.dart';
 
-class ChatPage extends ConsumerStatefulWidget {
+class ChatPage extends StatelessWidget {
   ChatPage(this.selection) : super(key: ValueKey(selection.chatKey));
 
+  final OpenChatArgs selection;
+
+  @override
+  Widget build(BuildContext context) {
+    final page = _ChatContent(selection);
+    return AppLayout.isDesktop ? NoticePane.withOutlet(child: page) : page;
+  }
+}
+
+class _ChatContent extends ConsumerStatefulWidget {
+  const _ChatContent(this.selection);
   final OpenChatArgs selection;
   String get chatJid => selection.chatKey;
 
   @override
-  ConsumerState<ChatPage> createState() => _ChatPageState();
+  ConsumerState<_ChatContent> createState() => _ChatPageState();
 }
 
-class _ChatPageState extends ConsumerState<ChatPage>
+class _ChatPageState extends ConsumerState<_ChatContent>
     with WidgetsBindingObserver {
   /// Peer bare JID for XMPP (not the opaque [ChatRef.key]).
   ChatRef get _chatRef => ChatRef.tryParse(widget.chatJid)!;
@@ -112,17 +125,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
   /// Domain logic and UI state live in the view model; this State keeps only
   /// what needs a `BuildContext` or a widget controller.
   late ChatViewModel _vm;
-  StreamSubscription<String>? _failureNoticeSub;
-
-  /// Transient send/connection notice shown above the composer.
-  ///
-  /// Kept as an inline banner rather than a [SnackBar]: a fixed SnackBar is
-  /// painted by the Scaffold over the body's floating input island and hides
-  /// the composer (issue #8). Carries an optional "details" action.
-  ({String message, VoidCallback? onDetails})? _notice;
-
-  Timer? _noticeTimer;
-
   final _input = ChatComposer();
   late final _scroll = TranscriptScrollController(
     onManualScroll: () {
@@ -225,9 +227,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       if (mucId.isNotEmpty) {
         _jumpToReply(mucId);
       } else if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.replyTargetNotFound)),
-        );
+        AppNotice.of(context).error(context.l10n.replyTargetNotFound);
       }
       return;
     }
@@ -254,8 +254,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       return;
     }
     if (result.invalidAddress || result.chatKey == null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.cannotOpenForwardChat)));
+      AppNotice.of(context).error(l10n.cannotOpenForwardChat);
       return;
     }
     // 1:1 — open only; never claim we can scroll to a private-message id.
@@ -267,9 +266,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final found = _transcript?.messageForFocus(anchor);
     if (found == null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.replyTargetNotFound)));
+      AppNotice.of(context).error(context.l10n.replyTargetNotFound);
       return;
     }
     _focusAndScrollTo(found);
@@ -328,9 +325,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (matrix != null) {
       await showEventContext(context, matrix, anchor);
     } else {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.replyTargetNotFound)));
+      AppNotice.of(context).error(context.l10n.replyTargetNotFound);
     }
   }
 
@@ -460,8 +455,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     );
   }
 
-  /// Attaches to the view model for [ChatPage.chatJid]: the provider build
-  /// starts its subscriptions; here we only listen for what needs a snackbar.
+  /// Attaches to the view model for [_ChatContent.chatJid].
   void _bindViewModel() {
     _vm = ref.read(chatViewModelProvider(widget.chatJid).notifier);
     if (_lockThread) {
@@ -469,12 +463,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
     }
     _draftReady = _restoreDraft(_vm);
     _stickerPacks = _vm.watchStickerPacks();
-    _failureNoticeSub?.cancel();
-    _failureNoticeSub = _vm.failureNotices.listen(_onFailureNotice);
   }
 
   @override
-  void didUpdateWidget(ChatPage oldWidget) {
+  void didUpdateWidget(_ChatContent oldWidget) {
     super.didUpdateWidget(oldWidget);
     final selection = widget.selection;
     if (identical(selection, oldWidget.selection)) return;
@@ -516,59 +508,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
     super.deactivate();
   }
 
-  void _onFailureNotice(String reason) {
-    if (!mounted) return;
-    _showNotice(
-      context.l10n.notDelivered(reason),
-      onDetails: () => _showRefusalHelp(reason),
-    );
-  }
-
-  /// Shows a transient inline notice above the composer, then auto-dismisses.
-  ///
-  /// A SnackBar would be laid out by the Scaffold over the body's floating
-  /// input island and hide the field it is warning about; the banner below the
-  /// transcript cannot (issue #8). Six seconds is long enough to read a short
-  /// reason and short enough to stay out of the way; the close button and the
-  /// next notice both dismiss it early.
-  void _showNotice(String message, {VoidCallback? onDetails}) {
-    if (!mounted) return;
-    _noticeTimer?.cancel();
-    setState(() => _notice = (message: message, onDetails: onDetails));
-    _noticeTimer = Timer(const Duration(seconds: 6), _clearNotice);
-  }
-
-  void _clearNotice() {
-    _noticeTimer?.cancel();
-    _noticeTimer = null;
-    if (mounted && _notice != null) setState(() => _notice = null);
-  }
-
-  void _showRefusalHelp(String reason) {
-    final l10n = context.l10n;
-    showAdaptiveForm<void>(
-      size: FormSize.confirmation,
-      context: context,
-      builder: (context) => AdaptiveDialog(
-        title: Text(l10n.messageNotDeliveredTitle),
-        content: Text(l10n.messageNotDeliveredBody(reason)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(l10n.close),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onSelectionHardwareKey);
     WidgetsBinding.instance.removeObserver(this);
     _stopTyping();
-    _failureNoticeSub?.cancel();
-    _noticeTimer?.cancel();
     _focus.removeListener(_onComposerFocus);
     _scroll
       ..removeListener(_onScroll)
@@ -822,7 +766,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   void _showNotSent(String reason) {
     if (!mounted) return;
-    _showNotice(context.l10n.notSent(reason));
+    AppNotice.of(context).error(context.l10n.notSent(reason));
   }
 
   void _onComposerFocus() {
@@ -952,24 +896,20 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   void _handleAttachmentResult(ChatAttachResult result) {
     if (!mounted) return;
+    if (result.queued || result.sent) return;
     if (result.uploadUnavailable) {
       _followNewest = false;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.httpUploadUnavailable)),
-      );
+      AppNotice.of(context).error(context.l10n.httpUploadUnavailable);
       return;
     }
     final error = result.error;
     if (error != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.uploadFailed(error))));
+      AppNotice.of(context).error(context.l10n.uploadFailed(error));
     } else if (result.failureReason != null) {
       _showNotSent(result.failureReason!);
     }
-    // The row is inserted before this returns; the provider listener animates
-    // once it is laid out. Only a send that left no row must drop the flag.
-    if (!result.queued && !result.sent) _followNewest = false;
+    // No row will arrive to trigger the scroll.
+    _followNewest = false;
   }
 
   String _stickerPackError(AppLocalizations l10n, StickerPackFailure failure) {
@@ -1029,21 +969,17 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (uri == null || uri.isEmpty || !mounted) return;
     final result = await _vm.importStickerPack(uri);
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
+    final notices = AppNotice.of(context);
     final failure = result.failure;
     if (failure != null || result.record == null) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            failure == null
-                ? l10n.stickerPackNotFound
-                : _stickerPackError(l10n, failure),
-          ),
-        ),
+      notices.error(
+        failure == null
+            ? l10n.stickerPackNotFound
+            : _stickerPackError(l10n, failure),
       );
       return;
     }
-    messenger.showSnackBar(SnackBar(content: Text(l10n.stickerPackImported)));
+    notices.success(l10n.stickerPackImported);
   }
 
   Future<void> _publishStickerAlbum(StickerAlbum album, Set<int> ids) async {
@@ -1111,15 +1047,13 @@ class _ChatPageState extends ConsumerState<ChatPage>
       summary: result.summary,
     );
     if (!mounted || publish == null) return;
-    final messenger = ScaffoldMessenger.of(context);
+    final notices = AppNotice.of(context);
     final failure = publish.failure;
     if (failure != null) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(_stickerPackError(l10n, failure))),
-      );
+      notices.error(_stickerPackError(l10n, failure));
       return;
     }
-    messenger.showSnackBar(SnackBar(content: Text(l10n.stickerPackPublished)));
+    notices.success(l10n.stickerPackPublished);
   }
 
   Future<void> _removeStickerPack(StickerPackRecord record) async {
@@ -1149,17 +1083,14 @@ class _ChatPageState extends ConsumerState<ChatPage>
       await _vm.removeStickerPack(record);
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.stickerPackNetwork)));
+      AppNotice.of(context).error(l10n.stickerPackNetwork);
     }
   }
 
   Future<void> _shareStickerPack(StickerPackRecord record) async {
     await Clipboard.setData(ClipboardData(text: record.uri));
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(context.l10n.stickerPackLinkCopied)));
+    AppNotice.of(context).info(context.l10n.stickerPackLinkCopied);
   }
 
   Future<void> _showAttachMenu(BuildContext anchor) async {
@@ -1210,9 +1141,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       return false;
     }
     if (!available) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.httpUploadUnavailable)),
-      );
+      AppNotice.of(context).error(context.l10n.httpUploadUnavailable);
     }
     return available;
   }
@@ -1228,7 +1157,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
       final result = await pick();
       return mounted && owner == _vm ? result : null;
     } on PlatformException catch (error) {
-      if (mounted) _showNotice(context.l10n.uploadFailed(error.toString()));
+      if (mounted) {
+        AppNotice.of(context)
+            .error(context.l10n.uploadFailed(error.toString()));
+      }
       return null;
     } finally {
       owner.setPickingFile(false);
@@ -1255,7 +1187,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     try {
       files = await clipboardFiles();
     } on PlatformException {
-      if (mounted) _showNotice(context.l10n.shareFailed);
+      if (mounted) AppNotice.of(context).error(context.l10n.shareFailed);
       return;
     }
     if (!mounted || owner != _vm) return;
@@ -1266,8 +1198,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
         _insertText(data!.text!);
       }
     } else {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.clipboardEmpty)));
+      AppNotice.of(context).info(context.l10n.clipboardEmpty);
     }
   }
 
@@ -1319,7 +1250,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
       try {
         return await file.read();
       } catch (e) {
-        if (mounted) _showNotice(context.l10n.uploadFailed(e.toString()));
+        if (mounted) {
+          AppNotice.of(context).error(context.l10n.uploadFailed(e.toString()));
+        }
         return null;
       }
     }
@@ -1439,7 +1372,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     });
   }
 
-  void _newThread({bool toast = true}) {
+  void _newThread() {
     if (_vm.isMatrix || !_threadsEnabled) return;
     final id = _vm.xmpp!.newThread();
     setState(() {
@@ -1448,14 +1381,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
       _currentThreadParent = '';
       _userSelectedThread = true;
     });
-    if (toast && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.switchedToNewThread)));
-    }
   }
 
-  void _clearThread({bool toast = true}) {
+  void _clearThread() {
     setState(() {
       if (_vm.isMatrix) _replyingTo = null;
       _lockThread = false;
@@ -1463,10 +1391,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
       _currentThreadParent = '';
       _userSelectedThread = true;
     });
-    if (toast && mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.clearedThread)));
-    }
   }
 
   void _lockToThread(String threadId, {String parent = ''}) {
@@ -1483,7 +1407,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   void _unlockThread() {
     if (!_lockThread) return;
-    if (_vm.isMatrix) return _clearThread(toast: false);
+    if (_vm.isMatrix) return _clearThread();
     setState(() {
       _lockThread = false;
       _userSelectedThread = false;
@@ -1557,15 +1481,14 @@ class _ChatPageState extends ConsumerState<ChatPage>
       _input.clear();
       _vm.onInputChanged('');
     }
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.messageScheduled)));
+    AppNotice.of(context).success(context.l10n.messageScheduled);
   }
 
   Future<void> _joinRoom() async {
     final vm = _vm;
     final failure = await vm.xmpp!.joinRoom();
     if (mounted && vm == _vm && failure != null) {
-      _showNotice(describeRoomJoinError(context.l10n, failure));
+      AppNotice.of(context).error(describeRoomJoinError(context.l10n, failure));
     }
   }
 
@@ -1587,8 +1510,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       return;
     }
 
-    // The bubble goes up as soon as the row is written; the send itself only
-    // reports back later (a failure notice, or nothing when it worked).
+    // After insertion the bubble owns delivery feedback.
     // Watch for the row instead of scrolling now: `sendText` resolves the track
     // first, so the bubble does not exist yet at the next frame.
     _followNewest = true;
@@ -1603,7 +1525,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     );
     if (!mounted) return;
     final failure = result.failureReason;
-    if (failure != null) _showNotSent(failure);
+    if (!result.queued && failure != null) _showNotSent(failure);
 
     // A socket failure keeps the bubble with STATUS_SEND_FAILED and does not
     // restore the text. Only a send the user cancelled at a track dialog left
@@ -1628,8 +1550,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   Future<void> _toggleReaction(String targetId, String emoji) async {
     final ok = await _vm.toggleReaction(targetId, emoji);
     if (ok || !mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.reactionSendFailed)));
+    AppNotice.of(context).error(context.l10n.reactionSendFailed);
   }
 
   Future<void> _showPinned() async {
@@ -1982,8 +1903,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final prefs = await TranslationPrefs.load();
     if (!mounted) return;
     if (!translationService.isConfigured(prefs)) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.translationNotConfigured)));
+      AppNotice.of(context).error(l10n.translationNotConfigured);
       return;
     }
     setState(() => _translating.add(cacheKey));
@@ -2012,16 +1932,14 @@ class _ChatPageState extends ConsumerState<ChatPage>
     } catch (e) {
       if (!mounted) return;
       setState(() => _translating.remove(cacheKey));
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.translationFailed('$e'))));
+      AppNotice.of(context).error(l10n.translationFailed('$e'));
     }
   }
 
   Future<void> _copyToClipboard(String text) async {
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
+    AppNotice.of(context).info(context.l10n.copied);
   }
 
   /// Retracts [message]; the view model applies it locally only after the
@@ -2030,9 +1948,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final sent = await _vm.retractMessage(message.eventId);
     if (!mounted) return;
     if (!sent) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.cannotRetractUnsentMessage)),
-      );
+      AppNotice.of(context).error(context.l10n.cannotRetractUnsentMessage);
       return;
     }
     setState(() {});
@@ -2044,9 +1960,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final wire = body.trim().isNotEmpty ? body : message.forwardBody;
     if (wire.trim().isEmpty) return;
     if (!message.security.plaintext) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.cannotForwardEncrypted)),
-      );
+      AppNotice.of(context).error(context.l10n.cannotForwardEncrypted);
       return;
     }
     final items = [(message: message, body: wire)];
@@ -2065,9 +1979,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     );
     if (!mounted || _editingId != targetId) return;
     if (failure != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.notCorrected(failure))),
-      );
+      AppNotice.of(context).error(context.l10n.notCorrected(failure));
       return;
     }
     setState(() {
@@ -2095,11 +2007,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (!isSelectableMessage(message)) return;
     final removing = _selection.contains(message.eventId);
     if (!removing && _selection.length >= _maxSelection) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(context.l10n.selectionLimitReached(_maxSelection)),
-        ),
-      );
+      AppNotice.of(context)
+          .warning(context.l10n.selectionLimitReached(_maxSelection));
       return;
     }
     setState(() {
@@ -2278,14 +2187,12 @@ class _ChatPageState extends ConsumerState<ChatPage>
       _transcriptItemsForIds(_selection.toList()),
     );
     if (text.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.nothingToCopy)));
+      AppNotice.of(context).info(context.l10n.nothingToCopy);
       return;
     }
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
+    AppNotice.of(context).info(context.l10n.copied);
     _clearSelection();
   }
 
@@ -2307,8 +2214,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
         .toList();
     if (messages.isEmpty ||
         matrix != null && messages.length != _selection.length) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.nothingToForward)));
+      AppNotice.of(context).info(context.l10n.nothingToForward);
       return;
     }
     final canMerge =
@@ -2391,47 +2297,20 @@ class _ChatPageState extends ConsumerState<ChatPage>
     required int selectionCount,
   }) async {
     if (!mounted || items.isEmpty) return false;
-    final target = await showAdaptiveForm<String>(
-      context: context,
-      size: FormSize.large,
-      builder: (_) => ForwardTargetSheet(
-        selectionCount: selectionCount,
-        subtitle: context.l10n.forwardSubtitle,
-      ),
+    final target = await pickForwardTarget(
+      context,
+      selectionCount: selectionCount,
+      subtitle: context.l10n.forwardSubtitle,
     );
     if (target == null || !mounted) return false;
-    final messenger = ScaffoldMessenger.of(context);
+    final notices = AppNotice.of(context);
     final l10n = context.l10n;
     final result = await _vm.xmpp!.forwardToChat(
       confirm: sendConfirmation(context, chatJid: target),
       items: items,
       targetKey: target,
     );
-    final destPeer = result.destPeer;
-    if (result.blocked) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.unblockBeforeForward(destPeer))),
-      );
-      return false;
-    }
-    final outcome = result.outcome;
-    if (outcome == null) return false;
-    if (!outcome.ok) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            l10n.forwardedPartialThenStopped(
-              outcome.forwarded,
-              items.length,
-              destPeer,
-            ),
-          ),
-        ),
-      );
-      return false;
-    }
-    messenger.showSnackBar(SnackBar(content: Text(l10n.forwardedTo(destPeer))));
-    return true;
+    return _reportForward(result, items.length, notices, l10n);
   }
 
   /// Long-press XEP-0297: target picker, optional comment, then send.
@@ -2440,29 +2319,33 @@ class _ChatPageState extends ConsumerState<ChatPage>
     required int selectionCount,
   }) async {
     if (!mounted || items.isEmpty) return false;
-    final target = await showAdaptiveForm<String>(
-      context: context,
-      size: FormSize.large,
-      builder: (_) => ForwardTargetSheet(
-        selectionCount: selectionCount,
-        subtitle: context.l10n.forwardStanzaSubtitle,
-      ),
+    final target = await pickForwardTarget(
+      context,
+      selectionCount: selectionCount,
+      subtitle: context.l10n.forwardStanzaSubtitle,
     );
     if (target == null || !mounted) return false;
     final comment = await _askForwardComment();
     if (comment == null || !mounted) return false;
-    final messenger = ScaffoldMessenger.of(context);
+    final notices = AppNotice.of(context);
     final l10n = context.l10n;
     final result = await _vm.xmpp!.forwardStanzaToChat(
       items: items,
       targetKey: target,
       comment: comment,
     );
+    return _reportForward(result, items.length, notices, l10n);
+  }
+
+  bool _reportForward(
+    ChatForwardResult result,
+    int total,
+    AppNotice notices,
+    AppLocalizations l10n,
+  ) {
     final destPeer = result.destPeer;
     if (result.blocked) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.unblockBeforeForward(destPeer))),
-      );
+      notices.error(l10n.unblockBeforeForward(destPeer));
       return false;
     }
     final outcome = result.outcome;
@@ -2470,15 +2353,17 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (!outcome.ok) {
       final text = result.refusedEncrypted
           ? l10n.cannotForwardEncrypted
+          : result.storageFailed
+          ? l10n.forwardSaveFailed(outcome.forwarded, total)
           : l10n.forwardedPartialThenStopped(
               outcome.forwarded,
-              items.length,
+              total,
               destPeer,
             );
-      messenger.showSnackBar(SnackBar(content: Text(text)));
+      notices.error(text);
       return false;
     }
-    messenger.showSnackBar(SnackBar(content: Text(l10n.forwardedTo(destPeer))));
+    notices.success(l10n.forwardedTo(destPeer));
     return true;
   }
 
@@ -2544,28 +2429,22 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (!mounted) return;
     if (!await _confirmRetract()) return;
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
+    final notices = AppNotice.of(context);
     final result = await _vm.deleteMineByIds(List<String>.from(_selection));
     if (!mounted) return;
     final l10n = context.l10n;
     if (result.mine == 0) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.onlyOwnMessagesRetractable)),
-      );
+      notices.warning(l10n.onlyOwnMessagesRetractable);
       return;
     }
     if (result.deleted < result.mine) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(l10n.retractedPartial(result.deleted, result.mine)),
-        ),
-      );
+      notices.error(l10n.retractedPartial(result.deleted, result.mine));
     }
     _clearSelection();
   }
 
   void _showUnsentNotice() {
-    _showNotice(context.l10n.messageNotSent);
+    AppNotice.of(context).error(context.l10n.messageNotSent);
   }
 
   /// Puts a draft back after a send that never reached the DB.
@@ -2612,7 +2491,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     ref.listen(showThreadFeatureProvider, (previous, next) {
       if (_vm.isMatrix) return;
       if (!next) {
-        _clearThread(toast: false);
+        _clearThread();
         _userSelectedThread = false;
       } else if (previous != true) {
         _updateThreadFromLastMessage();
@@ -2665,7 +2544,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
         MediaQuery.sizeOf(context).height -
         MediaQuery.viewInsetsOf(context).vertical;
     final stickerHeight = (visibleHeight * .45).clamp(180.0, 280.0);
-    final toolbarHeight = ChatHeader.height(context);
+    final toolbarHeight = AppDimens.chatToolbarHeight(context);
     final scrollButton = !_selectionMode && !_atBottom
         ? ChatScrollButton(
             returning: _returnOffset != null,
@@ -2772,7 +2651,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
       topic: desktop ? null : topicBanner,
     );
     final reply = _replyingTo;
-    final notice = _notice;
     final composer = ChatComposerPanel(
       ui: ui,
       selectionMode: _selectionMode,
@@ -2794,13 +2672,6 @@ class _ChatPageState extends ConsumerState<ChatPage>
               body: reply.body,
               onCancel: _clearReply,
               onTap: () => _jumpToReply(reply.id),
-            ),
-      notice: notice == null
-          ? null
-          : ChatNoticeBanner(
-              message: notice.message,
-              onDetails: notice.onDetails,
-              onDismiss: _clearNotice,
             ),
       editor: _editingId == null
           ? null

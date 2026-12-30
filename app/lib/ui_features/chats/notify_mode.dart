@@ -5,10 +5,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/ui_core/reloadable_builder.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_core/widgets/reloadable_builder.dart';
 
 /// Icon for the current [ChatNotifyMode] (list row / settings tile).
 IconData notifyModeIcon(ChatNotifyMode mode) => switch (mode) {

@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_features/expressive.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 
 Widget wrap(Widget child, {bool reduceMotion = false}) => MaterialApp(
   theme: AppThemeTokens.light(),

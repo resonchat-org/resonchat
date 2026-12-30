@@ -7,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 
 Future<({Uint8List bytes, String name})?> pickAvatar(
@@ -21,8 +22,7 @@ Future<({Uint8List bytes, String name})?> pickAvatar(
     // The picker can return a path that is no longer readable.
   }
   if (context.mounted) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.fileOpenFailed)));
+    AppNotice.of(context).error(context.l10n.fileOpenFailed);
   }
   return null;
 }

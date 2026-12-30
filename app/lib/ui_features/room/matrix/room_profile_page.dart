@@ -11,8 +11,11 @@ import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/notify_settings.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/layout/section_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
+import 'package:resonchat/ui_core/overlays/text_input_dialog.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_qr_code.dart';
@@ -21,8 +24,6 @@ import 'package:resonchat/ui_features/avatar/matrix/avatar.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/chats/notify_mode.dart';
 import 'package:resonchat/ui_features/contacts/matrix/block_dialog.dart';
-import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
-import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
 import 'package:resonchat/ui_features/profile/auto_translate_sheet.dart';
 import 'package:resonchat/ui_features/profile/chat_profile_sections.dart';
 import 'package:resonchat/ui_features/profile/matrix/profile_actions.dart';
@@ -115,8 +116,7 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
                   onPressed: () async {
                     await Clipboard.setData(ClipboardData(text: address));
                     if (mounted) {
-                      ScaffoldMessenger.of(this.context)
-                          .showSnackBar(SnackBar(content: Text(l10n.copied)));
+                      AppNotice.of(this.context).info(l10n.copied);
                     }
                   },
                 ),

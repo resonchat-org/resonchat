@@ -14,6 +14,8 @@ import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
+import 'package:resonchat/ui_core/widgets/list_cell.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
@@ -21,8 +23,6 @@ import 'package:resonchat/ui_features/contacts/contact_actions.dart';
 import 'package:resonchat/ui_features/contacts/desktop_contacts.dart';
 import 'package:resonchat/ui_features/contacts/groups_bookmarks_page.dart';
 import 'package:resonchat/ui_features/contacts/last_seen.dart';
-import 'package:resonchat/ui_features/dialog_cell.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/home/workspace_list.dart';
 
 TextStyle? _detailStyle(BuildContext context, Color color) {
@@ -163,8 +163,8 @@ class ContactActionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DialogCell(
-      density: DialogCellDensity.shortcut,
+    return ListCell(
+      density: ListCellDensity.compact,
       onTap: onTap,
       leading: _actionAvatar(icon),
       title: title,
@@ -291,8 +291,8 @@ class ContactRosterTile extends ConsumerWidget {
     final preview = ContactPreview.maybeOf(context);
     final selection = (key: entry.ref.key, group: false);
     void open() => openRosterContact(context, ref, entry);
-    return DialogCell(
-      density: DialogCellDensity.contact,
+    return ListCell(
+      density: ListCellDensity.regular,
       selected: preview?.selection == selection,
       roundedSelection: true,
       onTap: preview == null ? open : () => preview.select(selection),
@@ -337,8 +337,8 @@ class AddJidTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
-    return DialogCell(
-      density: DialogCellDensity.contact,
+    return ListCell(
+      density: ListCellDensity.regular,
       onTap: onTap,
       leading: _actionAvatar(Icons.person_add),
       title: l10n.addContact,
@@ -363,8 +363,8 @@ class AddGroupTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
-    return DialogCell(
-      density: DialogCellDensity.contact,
+    return ListCell(
+      density: ListCellDensity.regular,
       onTap: onTap,
       leading: _actionAvatar(Icons.group_add_outlined),
       title: l10n.joinRoom,
@@ -444,8 +444,8 @@ class _GroupsBookmarkEntryState extends State<GroupsBookmarkEntry> {
     final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
     final count = widget.inlineGroups?.length ?? widget.count;
-    return DialogCell(
-      density: DialogCellDensity.shortcut,
+    return ListCell(
+      density: ListCellDensity.compact,
       onTap: animation == null ? _openGroups : _controller.toggle,
       roundedSelection: true,
       selected:

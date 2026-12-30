@@ -7,8 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_features/chats/chat_row.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 
 class ArchivePage extends ConsumerWidget {
   const ArchivePage({super.key});

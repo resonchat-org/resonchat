@@ -5,8 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
-import 'package:resonchat/ui_core/reloadable_builder.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/widgets/reloadable_builder.dart';
 
 Future<void> showEventContext(
   BuildContext context,

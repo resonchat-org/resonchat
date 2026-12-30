@@ -14,8 +14,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/overlays/context_menu.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/windows/context_menu.dart';
 import 'package:resonchat/ui_features/chat/actions/message_actions.dart';
 
 Widget wrap(Widget child, {bool accessible = false}) => MaterialApp(

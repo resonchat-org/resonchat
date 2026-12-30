@@ -18,17 +18,18 @@ import 'package:resonchat/domain/blog/blog_store.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
+import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/blog/blog_composer_page.dart';
 import 'package:resonchat/ui_features/blog/blog_media.dart';
 import 'package:resonchat/ui_features/chat/message/linkified_text.dart';
-import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 
 enum _ShareAction { copyText, copyLink }
 
@@ -154,8 +155,7 @@ class _BlogPostCardState extends ConsumerState<BlogPostCard> {
     }
     if (!mounted) return null;
     if (candidates.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.noAccountReady)));
+      AppNotice.of(context).error(l10n.noAccountReady);
       return null;
     }
     if (candidates.length == 1) return candidates.first;
@@ -211,11 +211,11 @@ class _BlogPostCardState extends ConsumerState<BlogPostCard> {
     final ok = await session.blog.retractPost(_post);
     if (!mounted) return;
     setState(() => _busy = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(ok ? l10n.postRetracted : l10n.errorRetractingPost),
-      ),
-    );
+    if (ok) {
+      AppNotice.of(context).success(l10n.postRetracted);
+    } else {
+      AppNotice.of(context).error(l10n.errorRetractingPost);
+    }
   }
 
   Future<void> _toggleLike() async {
@@ -247,8 +247,7 @@ class _BlogPostCardState extends ConsumerState<BlogPostCard> {
       if (ok) {
         await _loadDiscussion();
       } else {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.errorRemovingLike)));
+        AppNotice.of(context).error(l10n.errorRemovingLike);
       }
       return;
     }
@@ -262,8 +261,7 @@ class _BlogPostCardState extends ConsumerState<BlogPostCard> {
     if (ok) {
       await _loadDiscussion();
     } else {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.errorLikingPost)));
+      AppNotice.of(context).error(l10n.errorLikingPost);
     }
   }
 
@@ -306,8 +304,7 @@ class _BlogPostCardState extends ConsumerState<BlogPostCard> {
       if (own == postKey) target ??= session;
     }
     if (target == null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.noAccountReady)));
+      AppNotice.of(context).error(l10n.noAccountReady);
       return;
     }
     setState(() => _busy = true);
@@ -317,8 +314,7 @@ class _BlogPostCardState extends ConsumerState<BlogPostCard> {
     if (ok) {
       await _loadDiscussion();
     } else {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.errorRetractingComment)));
+      AppNotice.of(context).error(l10n.errorRetractingComment);
     }
   }
 
@@ -388,13 +384,11 @@ class _BlogPostCardState extends ConsumerState<BlogPostCard> {
       ].join('\n');
       await Clipboard.setData(ClipboardData(text: text));
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.copied)));
+      AppNotice.of(context).info(l10n.copied);
     } else {
       await Clipboard.setData(ClipboardData(text: blogPostShareUri(_post)));
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.postLinkCopied)));
+      AppNotice.of(context).info(l10n.postLinkCopied);
     }
   }
 

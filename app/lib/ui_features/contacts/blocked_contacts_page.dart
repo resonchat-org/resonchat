@@ -15,13 +15,14 @@ import 'package:resonchat/protocols/xmpp/roster/blocking.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/overlays/text_input_dialog.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/contacts/ban_list_tile.dart';
 import 'package:resonchat/ui_features/contacts/matrix/block_dialog.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/ban_list.dart';
-import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/profile/matrix/profile_actions.dart';
 
 class BlockedContactsTile extends StatelessWidget {
@@ -188,8 +189,7 @@ class _XmppBlockedState extends ConsumerState<_XmppBlocked> {
     await blockContact(s.xmpp, s.db, result.jid);
     await s.refreshBlockedContacts();
     if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.contactBlocked)));
+      AppNotice.of(context).success(l10n.contactBlocked);
     }
   }
 
@@ -199,8 +199,7 @@ class _XmppBlockedState extends ConsumerState<_XmppBlocked> {
     await unblockContact(s.xmpp, s.db, jid);
     await s.refreshBlockedContacts();
     if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.contactUnblocked)));
+      AppNotice.of(context).success(l10n.contactUnblocked);
     }
   }
 

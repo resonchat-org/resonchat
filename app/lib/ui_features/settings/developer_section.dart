@@ -9,6 +9,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/logging/dev_log.dart';
 import 'package:resonchat/logging/dev_log_prefs.dart';
 import 'package:resonchat/platform/save_destination.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 
 class DeveloperSection extends StatefulWidget {
   const DeveloperSection({super.key});
@@ -54,13 +55,14 @@ class _DeveloperSectionState extends State<DeveloperSection> {
       failure = e;
     }
     if (!mounted) return;
-    final message = failure != null
-        ? l10n.devLogExportFailed('$failure')
-        : path == null
+    if (failure != null) {
+      AppNotice.of(context).error(l10n.devLogExportFailed('$failure'));
+      return;
+    }
+    final message = path == null
         ? l10n.devLogExportEmpty
         : l10n.savedToPath(path);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    AppNotice.of(context).info(message);
   }
 
   @override

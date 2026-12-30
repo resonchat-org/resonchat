@@ -14,6 +14,7 @@ import 'package:resonchat/account/message_schedule.dart';
 import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/auto_reply.dart';
+import 'package:resonchat/domain/messaging/batch_pacer.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/l10n/l10n.dart';
@@ -189,7 +190,7 @@ class Outbox {
       await db.setMetaValue(key(id), jsonEncode(entries));
       if (submittedDraft != null) await db.clearSentDraft(id, submittedDraft);
     });
-    if (online) unawaited(drain());
+    if (online) unawaited(drain(only: id));
   }
 
   String _newId() {
@@ -249,6 +250,8 @@ class Outbox {
     }
   });
 
+  final _replay = BatchPacer();
+
   /// Retries queued sends in order, optionally restricted to conversation
   /// [only].
   ///
@@ -269,6 +272,9 @@ class Outbox {
             try {
               for (final item in decode(record.value)) {
                 if (!online) return;
+                await _replay.beforeNext();
+                if (!online) return;
+                // Recheck cancellation after waiting for the send slot.
                 final token = item['id'] as String;
                 if (!decode(await db.metaValue(record.key))
                     .any((e) => e['id'] == token)) {

@@ -12,7 +12,8 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/security/lock_method.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_features/app_lock/password_form.dart';
 import 'package:resonchat/ui_features/settings/app_lock_pin_sheet.dart';
 
@@ -88,22 +89,18 @@ class _SecurityControlsState extends State<SecurityControls> {
         method: target,
       );
       if (!ok && mounted) {
-        _error(
+        AppNotice.of(context).error(
           previous == LockMethod.pin
               ? context.l10n.appLockWrongPin
               : context.l10n.appLockWrongPassword,
         );
       }
     } catch (_) {
-      if (mounted) _error(context.l10n.operationFailed);
+      if (mounted) AppNotice.of(context).error(context.l10n.operationFailed);
     } finally {
       if (mounted) setState(() => _changing = false);
     }
   }
-
-  void _error(String message) =>
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
 
   Future<void> _screenshots([bool? value]) async {
     try {
@@ -116,9 +113,7 @@ class _SecurityControlsState extends State<SecurityControls> {
       if (mounted && screenshots != null) setState(() => screenshots = null);
     } on PlatformException {
       if (value != null && mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.l10n.operationFailed)));
+        AppNotice.of(context).error(context.l10n.operationFailed);
       }
     }
   }

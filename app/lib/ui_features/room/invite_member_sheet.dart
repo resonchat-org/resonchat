@@ -10,7 +10,8 @@ import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_features/room/invitee_picker.dart';
 
 typedef RoomInvite = Future<void> Function(BuildContext);
@@ -103,9 +104,9 @@ Future<void> showInviteMemberSheet(
     ),
   );
   if (!context.mounted || ok == null) return;
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(ok ? l.inviteSent : describeInviteFailure(l, failure!)),
-    ),
-  );
+  if (ok) {
+    AppNotice.of(context).success(l.inviteSent);
+  } else {
+    AppNotice.of(context).error(describeInviteFailure(l, failure!));
+  }
 }

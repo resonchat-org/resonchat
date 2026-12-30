@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
-import 'package:resonchat/ui_core/windows/anchored_panel.dart';
+import 'package:resonchat/ui_core/overlays/anchored_panel.dart';
 import 'package:resonchat/ui_features/room/member_list.dart';
 import 'package:resonchat/ui_features/room/xmpp/member_actions.dart';
 

@@ -6,10 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/protocols/matrix/session.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
-import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
-import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
-import 'package:resonchat/ui_features/expressive.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
+import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
+import 'package:resonchat/ui_core/overlays/text_input_dialog.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_features/profile/matrix/profile_actions.dart';
 import 'package:resonchat/ui_features/room/matrix/permissions.dart';
 import 'package:resonchat/ui_features/room/matrix/room_encryption_tile.dart';

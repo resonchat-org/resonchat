@@ -12,6 +12,8 @@
 
 import 'package:moxxmpp/moxxmpp.dart';
 
+import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/domain/messaging/batch_pacer.dart';
 import 'package:resonchat/protocols/xmpp/chat/replies.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/encrypted_send.dart';
@@ -28,6 +30,9 @@ enum ForwardRefusal {
 
   /// The destination conversation rejected the send.
   trackBlocked,
+
+  /// A confirmed send could not be saved locally. Never resend it automatically.
+  storageFailed,
 }
 
 /// The outcome of one forward (resend or XEP-0297).
@@ -41,18 +46,32 @@ class ForwardOutcome {
   bool get ok => refused == null;
 }
 
+typedef StoreForward = Future<void> Function(SentForward message);
+
+// The user can block a recipient or reconnect between paced sends.
+void _checkDestination(XmppService xmpp, JID to, int epoch) {
+  if (xmpp.connectionEpoch != epoch ||
+      xmpp.state != ConnectionStatus.connected ||
+      xmpp.blockedJids.contains(to.toBare().toString())) {
+    throw StateError('Forward destination no longer available');
+  }
+}
+
 /// Stop on refusal or transport failure and retain all confirmed messages.
 Future<ForwardOutcome> _forwardBatch<T>(
   List<T> items,
+  StoreForward? store,
   Future<SentForward?> Function(T) send,
 ) async {
   if (items.isEmpty) {
     return const ForwardOutcome(refused: ForwardRefusal.nothingSelected);
   }
   final sent = <SentForward>[];
+  final pacing = BatchPacer();
   for (final item in items) {
     final SentForward? message;
     try {
+      await pacing.beforeNext();
       message = await send(item);
     } on Exception {
       break;
@@ -62,6 +81,12 @@ Future<ForwardOutcome> _forwardBatch<T>(
     }
     if (message == null) break;
     sent.add(message);
+    // Persist before the next send so early receipts can find their row.
+    try {
+      await store?.call(message);
+    } catch (_) {
+      return ForwardOutcome(sent: sent, refused: ForwardRefusal.storageFailed);
+    }
   }
   return ForwardOutcome(
     sent: sent,
@@ -120,7 +145,8 @@ Future<ForwardOutcome> runForward({
   required List<ForwardItem> items,
   required Track track,
   required ForwardSender send,
-}) => _forwardBatch(items, (item) async {
+  StoreForward? store,
+}) => _forwardBatch(items, store, (item) async {
   final wire = forwardWireBody(item);
   final outcome = await send(wire, track);
   final id = outcome.stanzaId;
@@ -133,21 +159,27 @@ Future<ForwardOutcome> runForward({
 Future<ForwardOutcome> forwardMessages(
   XmppService xmpp, {
   required JID toJid,
+  required StoreForward store,
   required List<ForwardItem> items,
   required Track track,
   String messageType = 'chat',
   ReviewTrustFn? review,
 }) {
+  final epoch = xmpp.connectionEpoch;
   return runForward(
+    store: store,
     items: items,
     track: track,
-    send: (wireBody, t) => xmpp.sendOnTrack(
-      toJid,
-      wireBody,
-      track: t,
-      messageType: messageType,
-      onTrustRequired: review,
-    ),
+    send: (wireBody, t) {
+      _checkDestination(xmpp, toJid, epoch);
+      return xmpp.sendOnTrack(
+        toJid,
+        wireBody,
+        track: t,
+        messageType: messageType,
+        onTrustRequired: review,
+      );
+    },
   );
 }
 
@@ -251,6 +283,7 @@ typedef PlaintextForwardSender = Future<String?> Function({
 Future<ForwardOutcome> runPlaintextForward({
   required List<StanzaForwardItem> items,
   required PlaintextForwardSender send,
+  StoreForward? store,
   String outerBody = '',
 }) async {
   final refusal = refuseStanzaForward(items);
@@ -258,7 +291,7 @@ Future<ForwardOutcome> runPlaintextForward({
     return ForwardOutcome(refused: refusal);
   }
 
-  return _forwardBatch(items, (item) async {
+  return _forwardBatch(items, store, (item) async {
     final original = stanzaForwardInner(item);
     final stanzaId = await send(
       original: original,
@@ -289,20 +322,25 @@ Future<ForwardOutcome> runPlaintextForward({
 Future<ForwardOutcome> forwardStanzaMessages(
   XmppService xmpp, {
   required JID toJid,
+  required StoreForward store,
   required List<StanzaForwardItem> items,
   String messageType = 'chat',
   String outerBody = '',
 }) {
+  final epoch = xmpp.connectionEpoch;
   return runPlaintextForward(
+    store: store,
     items: items,
     outerBody: outerBody,
-    send: ({required original, required receivedAt, required outerBody}) =>
-        xmpp.sendPlaintextForward(
-          toJid,
-          original: original,
-          receivedAt: receivedAt,
-          messageType: messageType,
-          outerBody: outerBody,
-        ),
+    send: ({required original, required receivedAt, required outerBody}) {
+      _checkDestination(xmpp, toJid, epoch);
+      return xmpp.sendPlaintextForward(
+        toJid,
+        original: original,
+        receivedAt: receivedAt,
+        messageType: messageType,
+        outerBody: outerBody,
+      );
+    },
   );
 }

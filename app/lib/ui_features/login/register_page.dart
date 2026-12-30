@@ -11,7 +11,7 @@ import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/matrix/registration.dart';
 import 'package:resonchat/protocols/xmpp/connection/registration.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/login/account_form.dart';
 import 'package:resonchat/ui_features/login/auth_layout.dart';

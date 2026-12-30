@@ -8,9 +8,9 @@ import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/navigation/mobile_tab_route.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
+import 'package:resonchat/ui_core/widgets/list_search_field.dart';
 import 'package:resonchat/ui_features/accounts/account_filter_overlay.dart';
-import 'package:resonchat/ui_features/expressive.dart';
-import 'package:resonchat/ui_features/list_search_field.dart';
 
 /// The chat, contact and blog lists share the same toolbar and account filter.
 class WorkspaceList extends StatelessWidget {

@@ -10,12 +10,12 @@ import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/roster/vcard.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/list_cell.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/contacts/contacts_tiles.dart';
 import 'package:resonchat/ui_features/contacts/desktop_contacts.dart';
 import 'package:resonchat/ui_features/contacts/manual_join_indicator.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/contact_profile_page.dart';
-import 'package:resonchat/ui_features/dialog_cell.dart';
 
 void main() {
   const account = StoredAccount(
@@ -37,7 +37,7 @@ void main() {
               data: MediaQueryData(textScaler: TextScaler.linear(2)),
               child: SizedBox(
                 width: 260,
-                child: DialogCell(
+                child: ListCell(
                   leading: const SizedBox.square(dimension: 44),
                   title: 'Group with a long title',
                   subtitle: const Text(

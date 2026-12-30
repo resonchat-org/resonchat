@@ -8,8 +8,8 @@ import 'package:mime/mime.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_features/chat/media/photo_editor.dart';
 
 typedef PendingAttachment = ({String name, Future<Uint8List> Function() read});

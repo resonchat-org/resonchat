@@ -6,7 +6,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/ui_features/list_search_field.dart';
+import 'package:resonchat/ui_core/widgets/list_search_field.dart';
 import 'package:resonchat/ui_features/room/member_grid.dart';
 
 /// Keep the query when presence or room state changes.

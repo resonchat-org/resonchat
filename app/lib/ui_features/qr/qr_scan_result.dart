@@ -9,7 +9,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/account_share_uri.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_features/chat/xmpp/uri_actions.dart';
 
 /// Handle a QR payload the way Conversations does after a scan.
@@ -41,8 +42,7 @@ Future<void> handleQrScanResult(
   }
 
   if (!context.mounted) return;
-  ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(context.l10n.qrScanUnrecognized)));
+  AppNotice.of(context).error(context.l10n.qrScanUnrecognized);
 }
 
 /// Conversations `qr_code_contains_link` / `open_browser` dialog.
@@ -70,13 +70,11 @@ Future<void> _confirmOpenHttp(BuildContext context, Uri uri) async {
   try {
     final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!ok && context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.linkOpenFailed)));
+      AppNotice.of(context).error(l10n.linkOpenFailed);
     }
   } catch (_) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.linkOpenFailed)));
+      AppNotice.of(context).error(l10n.linkOpenFailed);
     }
   }
 }

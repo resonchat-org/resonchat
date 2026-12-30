@@ -247,7 +247,7 @@ mixin RoomLifecycle {
     if (dm == null) return null;
     var services = dm.mucServices;
     if (services.isEmpty) {
-      await dm.performDiscoSweep();
+      await dm.ensureDiscoSweep();
       services = dm.mucServices;
     }
     if (services.isNotEmpty) {

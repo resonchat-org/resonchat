@@ -3,7 +3,7 @@
 //
 // View model for the chat page: UI state plus the domain logic that used to
 // live in `_ChatPageState`. Everything that needs a `BuildContext` (dialogs,
-// snackbars, navigation, pickers) stays in the page; this class reports
+// notices, navigation, pickers) stays in the page; this class reports
 // outcomes and the page decides how to show them.
 
 import 'dart:async';
@@ -47,6 +47,7 @@ class ChatForwardResult {
 
   /// Null when blocked or when the view model was disposed before sending.
   final ForwardOutcome? outcome;
+  bool get storageFailed => outcome?.refused == ForwardRefusal.storageFailed;
   bool get refusedEncrypted => outcome?.refused == ForwardRefusal.notPlaintext;
 }
 
@@ -142,14 +143,12 @@ class XmppChatActions {
     this.ref,
     this.readState,
     this.update,
-    this._failureCtl,
   );
   final XmppSession session;
   final String chatKey;
   final Ref ref;
   final ChatUiState Function() readState;
   final void Function(ChatUiState) update;
-  final StreamController<String> _failureCtl;
   bool _disposed = false;
   ChatUiState get state => readState();
   set state(ChatUiState value) {
@@ -159,7 +158,6 @@ class XmppChatActions {
   late final peerJid = ChatRef.tryParse(chatKey)!.conversationId;
   XmppService get _xmpp => session.xmpp;
   AppDatabase get _db => session.db;
-  StreamSubscription<DeliveryFailure>? _failureSub;
   StreamSubscription<GroupChat?>? _roomSub;
   StreamSubscription<({String nick, bool encryptable})>? _accessSub;
   StreamSubscription<TrackAdvice>? _adviceSub;
@@ -190,15 +188,8 @@ class XmppChatActions {
   }
 
   void bind() {
-    final peer = peerJid;
-
     _keyChanges = _xmpp.capabilityChanges.listen((jid) {
       if (_owners.contains(jid.toBare().toString())) _warmKeys();
-    });
-    _failureSub = session.deliveryFailures.listen((f) {
-      if (!_disposed && f.from.toBare().toString() == peer) {
-        _failureCtl.add(f.reason);
-      }
     });
     _adviceSub = session.inbound.advice.listen(onAdvice);
     unawaited(bootstrapRoom());
@@ -208,7 +199,6 @@ class XmppChatActions {
     _disposed = true;
     _warmTimer?.cancel();
     _keyChanges?.cancel();
-    _failureSub?.cancel();
     _adviceSub?.cancel();
     _roomSub?.cancel();
     _accessSub?.cancel();
@@ -394,6 +384,7 @@ class XmppChatActions {
     final outcome = await forwardMessages(
       dest.session.xmpp,
       toJid: JID.fromString(destPeer).toBare(),
+      store: (message) => dest.session.messages.storeForward(destPeer, message),
       items: [
         for (final text in items)
           ForwardItem(body: text, chatJid: peerJid, preformatted: true),
@@ -402,7 +393,6 @@ class XmppChatActions {
       review: confirm.reviewTrust,
       messageType: messageType,
     );
-    await dest.session.messages.storeForwards(destPeer, outcome.sent);
     return ChatForwardResult(destPeer: destPeer, outcome: outcome);
   }
 
@@ -427,6 +417,7 @@ class XmppChatActions {
     final outcome = await forwardStanzaMessages(
       dest.session.xmpp,
       toJid: JID.fromString(destPeer).toBare(),
+      store: (message) => dest.session.messages.storeForward(destPeer, message),
       items: [
         for (final source in items)
           _stanzaForwardItemFor(source.message, source.body),
@@ -434,7 +425,6 @@ class XmppChatActions {
       messageType: messageType,
       outerBody: outerBody,
     );
-    await dest.session.messages.storeForwards(destPeer, outcome.sent);
     return ChatForwardResult(destPeer: destPeer, outcome: outcome);
   }
 }

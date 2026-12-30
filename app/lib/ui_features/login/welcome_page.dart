@@ -12,7 +12,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_features/expressive.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_features/login/account_type_page.dart';
 import 'package:resonchat/ui_features/login/auth_layout.dart';
 import 'package:resonchat/ui_features/login/backup_restore.dart';

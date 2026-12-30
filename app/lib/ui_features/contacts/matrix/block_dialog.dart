@@ -5,7 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
-import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
 
 Future<void> changeMatrixBlock(
   BuildContext context,
@@ -26,10 +27,7 @@ Future<void> changeMatrixBlock(
   }
   await session.blocks.set(id, !blocked);
   if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(blocked ? l10n.contactUnblocked : l10n.contactBlocked),
-      ),
-    );
+    AppNotice.of(context)
+        .success(blocked ? l10n.contactUnblocked : l10n.contactBlocked);
   }
 }

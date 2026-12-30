@@ -4,9 +4,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
-import 'package:resonchat/ui_features/dialog_cell.dart';
+import 'package:resonchat/ui_core/widgets/list_cell.dart';
 
 class _CountPaints extends CustomPainter {
   int paints = 0;
@@ -69,7 +69,7 @@ void main() {
                     child: ListView.builder(
                       itemCount: 1,
                       itemBuilder: (_, i) => StatefulBuilder(
-                        builder: (context, update) => DialogCell(
+                        builder: (context, update) => ListCell(
                           selected: active,
                           leading: CustomPaint(
                             painter: avatar,

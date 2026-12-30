@@ -16,12 +16,14 @@ import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/layout/shell_overlay.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/chat/layout/desktop_chat.dart';
+import 'package:resonchat/ui_features/chat/timeline/chat_transcript.dart';
 import 'package:resonchat/ui_features/chats/history_calendar.dart';
 import 'package:resonchat/ui_features/chats/search.dart';
 import 'package:resonchat/ui_features/room/member_list.dart';
@@ -45,6 +47,74 @@ class _SearchHub extends AccountHub {
 }
 
 void main() {
+  testWidgets('page feedback follows the topic when members resize or close', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(900, 640);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: ThemeData.dark(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: NoticePane.withOutlet(
+              child: DesktopChatColumns(
+                chat: const ChatRef(accountId: 'one', conversationId: 'A'),
+                members: const Text('members'),
+                conversation: (toggle) => Column(
+                  children: [
+                    SizedBox(height: 52, child: toggle),
+                    Expanded(
+                      child: ChatTranscript(
+                        chatKey: 'A',
+                        messages: AsyncError('offline', StackTrace.empty),
+                        resolve: (_) => throw UnimplementedError(),
+                        listBuilder: (_, _, _) => throw UnimplementedError(),
+                        topic: const Text('topic'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    AppNotice.of(tester.element(find.byType(DesktopChatColumns)))
+        .info('copied');
+    await tester.pumpAndSettle();
+    final card = find
+        .ancestor(of: find.text('copied'), matching: find.byType(Material))
+        .first;
+    void checkPosition() {
+      final bounds = tester.getRect(card);
+      final topic = tester.getRect(find.text('topic'));
+      expect(bounds.top, topic.top);
+      expect(bounds.center.dx, closeTo(topic.center.dx, .01));
+      expect(bounds.right, lessThan(topic.right));
+      expect(bounds.height, lessThanOrEqualTo(36));
+    }
+
+    checkPosition();
+    await tester.drag(
+      find.byKey(const ValueKey('members-divider')),
+      const Offset(-72, 0),
+    );
+    await tester.pumpAndSettle();
+    checkPosition();
+    await tester.tap(find.byIcon(Icons.chevron_right));
+    await tester.pumpAndSettle();
+    expect(find.text('members'), findsNothing);
+    checkPosition();
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    expect(find.text('copied'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
   testWidgets(
     'member panel uses the remaining workspace and preserves the composer',
     (tester) async {
@@ -350,6 +420,7 @@ void main() {
         find.text(material.formatFullDate(DateTime(2026, 1, 10))),
         findsOneWidget,
       );
+      expect(find.text(tester.element(field).l10n.reset), findsOneWidget);
       tester.widget<InputChip>(dayChip).onDeleted!();
       await tester.pumpAndSettle();
       await tester.enterText(field, 'search');
@@ -374,7 +445,7 @@ void main() {
       expect(queries.last.needle, 'search');
       expect(find.byIcon(Icons.calendar_month), findsNothing);
       final l = tester.element(field).l10n;
-      await tester.tap(find.widgetWithText(Chip, l.account));
+      await tester.tap(find.widgetWithText(InputChip, l.account));
       await tester.pumpAndSettle();
       expect(find.text('Alice · alice@example.org'), findsNothing);
       await tester.tap(find.text('alice@example.org'));
@@ -385,7 +456,17 @@ void main() {
         (tester.widget<InputChip>(accountChip).avatar! as AccountDot).accountId,
         'a',
       );
-      tester.widget<InputChip>(accountChip).onDeleted!();
+      await tester.tap(accountChip);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('bob@example.org'));
+      await tester.pumpAndSettle();
+      expect(queries.last.account, 'b');
+      await tester.tap(find.text(l.filterType));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.images));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(l.reset));
+      await tester.tap(find.text(l.reset));
       await tester.pumpAndSettle();
       expect(queries.last.account, isNull);
       expect(queries.last.needle, 'search');

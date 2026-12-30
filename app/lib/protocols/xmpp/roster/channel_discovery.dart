@@ -8,7 +8,6 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/net/app_network.dart';
@@ -118,12 +117,15 @@ class PublicChannel {
   static PublicChannel? fromMuclumbusJson(Map<String, dynamic> json) {
     final address = json['address']?.toString() ?? '';
     if (address.isEmpty) return null;
+    final users = json['nusers'];
     return PublicChannel(
       address: address,
       name: json['name']?.toString() ?? '',
       description: json['description']?.toString() ?? '',
       language: json['language']?.toString(),
-      numberOfUsers: (json['nusers'] as num?)?.toInt() ?? 0,
+      numberOfUsers: users is num && users.isFinite
+          ? users.toInt()
+          : int.tryParse('$users') ?? 0,
     );
   }
 }
@@ -169,75 +171,82 @@ class ChannelDiscoveryService {
   final XmppService xmpp;
   final http.Client Function() _clientFactory;
   final String muclumbusBase;
-  final _log = Logger('ChannelDiscovery');
 
-  final Map<String, List<PublicChannel>> _cache = {};
+  // A local search always fetches the same directory. Share both the
+  // in-flight request and its snapshot for the lifetime of this page/stream.
+  DiscoManager? _source;
+  Future<List<PublicChannel>>? _local;
+  final _public = <String, Future<List<PublicChannel>>>{};
+  final _clients = <http.Client>{};
+  bool _closed = false;
 
-  static String _cacheKey(ChannelDiscoveryMethod method, String query) =>
-      '${method.stored}\u0000$query';
+  void dispose() {
+    _closed = true;
+    for (final client in _clients) {
+      client.close();
+    }
+    _clients.clear();
+    _public.clear();
+    _local = null;
+  }
 
   Future<List<PublicChannel>> discover(
     String query, {
     required ChannelDiscoveryMethod method,
   }) async {
     final q = query.trim();
-    final cached = _cache[_cacheKey(method, q)];
-    if (cached != null) return List<PublicChannel>.from(cached);
-
-    final results = method == ChannelDiscoveryMethod.localServer
-        ? await _discoverLocal(q)
-        : await _discoverMuclumbus(q);
-
-    _cache[_cacheKey(method, q)] = results;
-    return results;
+    if (_closed) return const [];
+    if (method == ChannelDiscoveryMethod.jabberNetwork) {
+      final request = _public.putIfAbsent(q, () => _discoverMuclumbus(q));
+      try {
+        return List.of(await request);
+      } catch (_) {
+        if (identical(request, _public[q])) _public.remove(q);
+        rethrow;
+      }
+    }
+    final dm = xmpp.disco;
+    if (dm == null) throw StateError('Directory unavailable');
+    if (!identical(_source, dm)) {
+      _source = dm;
+      _local = null;
+    }
+    final request = _local ??= _discoverLocal(dm);
+    try {
+      final rooms = await request;
+      return rooms.where((room) => room.matches(q)).toList();
+    } catch (_) {
+      if (identical(request, _local)) _local = null;
+      rethrow;
+    }
   }
 
   Future<List<PublicChannel>> _discoverMuclumbus(String query) async {
     final client = _clientFactory();
+    _clients.add(client);
     try {
-      if (query.isEmpty) {
-        final uri = Uri.parse('$muclumbusBase/api/1.0/rooms/unsafe?p=1');
-        final resp = await client.get(uri);
-        if (resp.statusCode < 200 || resp.statusCode >= 300) {
-          _log.warning('muclumbus rooms HTTP ${resp.statusCode}');
-          return const [];
-        }
-        final body = jsonDecode(resp.body);
-        if (body is! Map) return const [];
-        final items = body['items'];
-        if (items is! List) return const [];
-        return _sorted(
-          items
-              .whereType<Map>()
-              .map(
-                (e) => PublicChannel.fromMuclumbusJson(
-                  Map<String, dynamic>.from(e),
-                ),
-              )
-              .whereType<PublicChannel>(),
-        );
+      final list = query.isEmpty;
+      final request = list
+          ? client.get(Uri.parse('$muclumbusBase/api/1.0/rooms/unsafe?p=1'))
+          : client.post(
+              Uri.parse('$muclumbusBase/api/1.0/search'),
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'keywords': [query],
+              }),
+            );
+      final response = await request.timeout(const Duration(seconds: 20));
+      if (_closed) return const [];
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw http.ClientException('Directory HTTP ${response.statusCode}');
       }
-
-      final uri = Uri.parse('$muclumbusBase/api/1.0/search');
-      final resp = await client.post(
-        uri,
-        headers: const {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'keywords': [query],
-        }),
-      );
-      if (resp.statusCode < 200 || resp.statusCode >= 300) {
-        _log.warning('muclumbus search HTTP ${resp.statusCode}');
-        return const [];
+      final body = jsonDecode(response.body);
+      final result = !list && body is Map ? body['result'] : body;
+      if (result is! Map || result['items'] is! List) {
+        throw const FormatException('Invalid directory response');
       }
-      final body = jsonDecode(resp.body);
-      if (body is! Map) return const [];
-      final result = body['result'];
-      if (result is! Map) return const [];
-      final items = result['items'];
-      if (items is! List) return const [];
       return _sorted(
-        items
+        (result['items'] as List)
             .whereType<Map>()
             .map(
               (e) =>
@@ -245,58 +254,51 @@ class ChannelDiscoveryService {
             )
             .whereType<PublicChannel>(),
       );
-    } catch (e, st) {
-      _log.warning('muclumbus failed: $e', e, st);
-      return const [];
     } finally {
-      client.close();
+      if (_clients.remove(client)) client.close();
     }
   }
 
-  Future<List<PublicChannel>> _discoverLocal(String query) async {
-    final dm = xmpp.disco;
-    if (dm == null) return const [];
+  bool _active(DiscoManager dm) => !_closed && identical(xmpp.disco, dm);
 
-    var services = dm.mucServices;
-    if (services.isEmpty) {
-      final sweep = await dm.performDiscoSweep();
-      if (sweep.isType<DiscoError>()) {
-        _log.warning('disco sweep failed for channel discovery');
+  Future<List<PublicChannel>> _discoverLocal(DiscoManager dm) async {
+    if (dm.mucServices.isEmpty) {
+      final sweep = await dm.ensureDiscoSweep();
+      if (!_active(dm)) return const [];
+      if (sweep.isType<DiscoError>() && dm.mucServices.isEmpty) {
+        throw StateError('Discovery failed');
       }
-      services = dm.mucServices;
     }
-    if (services.isEmpty) return const [];
-
     final rooms = <PublicChannel>[];
+    final seen = <JID>{};
+    var available = false;
+    final services = dm.mucServices.toSet();
     for (final service in services) {
-      rooms.addAll(await _discoverRoomsOn(dm, service));
-    }
-    final sorted = _sorted(rooms);
-    _cache[_cacheKey(ChannelDiscoveryMethod.localServer, '')] = sorted;
-    if (query.isEmpty) return sorted;
-    return sorted.where((r) => r.matches(query)).toList();
-  }
-
-  Future<List<PublicChannel>> _discoverRoomsOn(
-    DiscoManager dm,
-    JID service,
-  ) async {
-    final itemsResult = await dm.discoItemsQuery(service);
-    if (!itemsResult.isType<List<DiscoItem>>()) return const [];
-    final items = itemsResult.get<List<DiscoItem>>();
-    final rooms = <PublicChannel>[];
-    // Bound concurrency: a busy MUC host can list hundreds of rooms.
-    const batch = 8;
-    for (var i = 0; i < items.length; i += batch) {
-      final slice = items.skip(i).take(batch);
-      final chunk = await Future.wait(
-        slice.map((item) => _discoverRoom(dm, item.jid)),
-      );
-      for (final room in chunk) {
-        if (room != null) rooms.add(room);
+      if (!_active(dm)) return const [];
+      final result = await dm.discoItemsQuery(service);
+      if (!result.isType<List<DiscoItem>>()) continue;
+      available = true;
+      final items = result
+          .get<List<DiscoItem>>()
+          .map((item) => item.jid.toBare())
+          .where(seen.add)
+          .toList();
+      // Stop issuing IQs if the directory was closed or the account changed.
+      const batch = 4;
+      for (var i = 0; i < items.length; i += batch) {
+        if (!_active(dm)) return const [];
+        final chunk = await Future.wait(
+          items.skip(i).take(batch).map((jid) => _discoverRoom(dm, jid)),
+        );
+        rooms.addAll(chunk.whereType<PublicChannel>());
       }
     }
-    return rooms;
+    if (!_active(dm)) return const [];
+    if ((services.isNotEmpty && !available) ||
+        (seen.isNotEmpty && rooms.isEmpty)) {
+      throw StateError('Room list unavailable');
+    }
+    return _sorted(rooms);
   }
 
   Future<PublicChannel?> _discoverRoom(DiscoManager dm, JID roomJid) async {

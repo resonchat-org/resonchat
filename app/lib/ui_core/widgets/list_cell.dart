@@ -12,19 +12,19 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 
-enum DialogCellDensity {
-  chat(AppDimens.chatsRowHeight, 6),
-  contact(60, 6),
-  shortcut(56, 4);
+enum ListCellDensity {
+  comfortable(AppDimens.chatsRowHeight, 6),
+  regular(60, 6),
+  compact(56, 4);
 
-  const DialogCellDensity(this.height, this.padding);
+  const ListCellDensity(this.height, this.padding);
   final double height, padding;
 }
 
-class DialogCell extends StatefulWidget {
-  const DialogCell({
+class ListCell extends StatefulWidget {
+  const ListCell({
     super.key,
-    this.density = DialogCellDensity.chat,
+    this.density = ListCellDensity.comfortable,
     required this.leading,
     required this.title,
     this.titleWeight = FontWeight.w500,
@@ -40,7 +40,7 @@ class DialogCell extends StatefulWidget {
     this.roundedSelection = false,
   });
 
-  final DialogCellDensity density;
+  final ListCellDensity density;
   final Widget leading;
   final String title;
   final FontWeight titleWeight;
@@ -65,10 +65,10 @@ class DialogCell extends StatefulWidget {
   final bool roundedSelection;
 
   @override
-  State<DialogCell> createState() => _DialogCellState();
+  State<ListCell> createState() => _ListCellState();
 }
 
-class _DialogCellState extends State<DialogCell> {
+class _ListCellState extends State<ListCell> {
   bool _hovered = false;
 
   @override

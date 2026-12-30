@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:logging/logging.dart';
 import 'package:matrix/matrix.dart' as mx;
 
+import 'package:resonchat/domain/messaging/batch_pacer.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
@@ -386,8 +387,10 @@ class MatrixMessaging implements MessagingService {
       return 0;
     }
     var count = 0;
+    final pacing = BatchPacer();
     try {
       for (final message in messages) {
+        await pacing.beforeNext();
         if (session.closed ||
             !room.canSendDefaultMessages ||
             session.blocks.contains(room.directChatMatrixID) ||

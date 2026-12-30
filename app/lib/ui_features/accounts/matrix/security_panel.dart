@@ -6,10 +6,11 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/protocols/matrix/account_security.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
-import 'package:resonchat/ui_core/reloadable_builder.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
-import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
+import 'package:resonchat/ui_core/overlays/text_input_dialog.dart';
+import 'package:resonchat/ui_core/widgets/reloadable_builder.dart';
 import 'package:resonchat/ui_features/profile/matrix/profile_actions.dart';
 
 class MatrixSecurityPanel extends ConsumerStatefulWidget {
@@ -196,9 +197,7 @@ class _MatrixSecurityPanelState extends ConsumerState<MatrixSecurityPanel>
                   (key) async {
                     await service.check(key);
                     if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(l10n.recoveryValid)),
-                      );
+                      AppNotice.of(context).success(l10n.recoveryValid);
                     }
                   },
                   secret: true,
@@ -214,9 +213,7 @@ class _MatrixSecurityPanelState extends ConsumerState<MatrixSecurityPanel>
                     session.refresh();
                     if (mounted) {
                       _refresh();
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(l10n.matrixKeysLoaded)),
-                      );
+                      AppNotice.of(context).success(l10n.matrixKeysLoaded);
                     }
                   },
                   hint: l10n.matrixEnterRecoveryKey,

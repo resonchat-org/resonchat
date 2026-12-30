@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 
 /// Add a bare JID; set [askReason] for MUC bans.
 Future<({String jid, String reason})?> showAddBanJidDialog(

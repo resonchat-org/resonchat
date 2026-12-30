@@ -9,12 +9,13 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/polls.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
-import 'package:resonchat/ui_core/reloadable_builder.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
+import 'package:resonchat/ui_core/widgets/reloadable_builder.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
-import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 
 Future<void> openPolls(
   BuildContext context,
@@ -265,8 +266,7 @@ class _BallotState extends State<_Ballot> {
       chosen = null;
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l.operationFailed)));
+        AppNotice.of(context).error(l.operationFailed);
       }
     } finally {
       if (mounted) {

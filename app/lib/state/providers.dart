@@ -71,11 +71,17 @@ final homeTabIndexProvider = StateProvider<int>((ref) => 0);
 
 final uploadAvailableProvider = FutureProvider.autoDispose.family<bool, String>(
   (ref, key) async {
-    final hub = ref.watch(accountHubProvider);
-    final id = ChatRef.tryParse(key)!.accountId;
-    if (hub.session(id) == null) return false;
-    return !hub.outbox(id).online ||
-        await messagingFor(key).isUploadAvailable();
+    final chat = ChatRef.tryParse(key)!;
+    // Presence and unrelated account updates must not restart discovery.
+    final (session, online) = ref.watch(
+      accountHubProvider.select((hub) {
+        final session = hub.session(chat.accountId);
+        return (session, session != null && hub.outbox(chat.accountId).online);
+      }),
+    );
+    if (session == null) return false;
+    return !online ||
+        await session.messaging(chat.conversationId).isUploadAvailable();
   },
 );
 

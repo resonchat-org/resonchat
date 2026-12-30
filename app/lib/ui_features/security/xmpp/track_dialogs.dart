@@ -20,8 +20,9 @@ import 'package:resonchat/protocols/xmpp/messaging.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/block_dialog.dart';
 import 'package:resonchat/ui_features/security/xmpp/security_page.dart';
@@ -181,18 +182,14 @@ class _TrackPicker extends ConsumerWidget {
                 contact: resolveChatKey(chatJid).jid,
                 blocked: ref.watch(isBlockedProvider(chatJid)),
                 onToggle: () async {
-                  final messenger = ScaffoldMessenger.of(context);
+                  final notices = AppNotice.of(context);
                   final wasBlocked = ref.read(isBlockedProvider(chatJid));
                   Navigator.of(context).pop();
                   await toggleBlocked(chatJid, currentlyBlocked: wasBlocked);
-                  messenger.showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        wasBlocked
-                            ? l10n.contactUnblockedDetails
-                            : l10n.contactBlockedDetails,
-                      ),
-                    ),
+                  notices.success(
+                    wasBlocked
+                        ? l10n.contactUnblockedDetails
+                        : l10n.contactBlockedDetails,
                   );
                 },
               ),

@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
+import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
 import 'package:resonchat/ui_features/room/matrix/room_profile_viewmodel.dart';
 
 class MatrixRoomEncryptionTile extends StatelessWidget {

@@ -22,15 +22,16 @@ import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/matrix_link.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/contacts/contacts_viewmodel.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/qr/qr_scan_page.dart';
 import 'package:resonchat/ui_features/qr/qr_scan_result.dart';
 import 'package:resonchat/ui_features/room/channel_discovery_page.dart';
@@ -235,16 +236,8 @@ Future<void> addContactFromAddress(
         .addContactByJid(raw, accountId: effectiveAccount);
   } catch (error) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            describeRoomError(
-              context.l10n,
-              error,
-              context.l10n.contactAddFailed,
-            ),
-          ),
-        ),
+      AppNotice.of(context).error(
+        describeRoomError(context.l10n, error, context.l10n.contactAddFailed),
       );
     }
     return;
@@ -256,11 +249,8 @@ Future<void> addContactFromAddress(
         effectiveAccount != null &&
         accountHub.session(effectiveAccount)?.account.protocol ==
             ProtocolId.matrix;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(matrix ? l10n.matrixInvalidAddress : l10n.invalidJid),
-      ),
-    );
+    AppNotice.of(context)
+        .error(matrix ? l10n.matrixInvalidAddress : l10n.invalidJid);
     return;
   }
   // A channel address is joined, never rostered as a contact.
@@ -282,19 +272,18 @@ Future<void> addContactFromAddress(
   }
   if (result.chatKey == null) {
     if (effectiveAccount == null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.noAccountReady)));
+      AppNotice.of(context).error(l10n.noAccountReady);
     }
     return;
   }
   beforeOpen?.call();
   final added = result.contactAdded;
   if (added != null) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(added ? l10n.contactRequestSent : l10n.contactAddFailed),
-      ),
-    );
+    if (added) {
+      AppNotice.of(context).success(l10n.contactRequestSent);
+    } else {
+      AppNotice.of(context).error(l10n.contactAddFailed);
+    }
   }
   openChat(context, result.chatKey!);
 }
@@ -371,8 +360,7 @@ class _AddContactSheetState extends State<_AddContactSheet> {
     final jid = _address;
     if (jid == null) return;
     if (_accountId == null && accountsReadyForActions().isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.noAccountReady)));
+      AppNotice.of(context).error(context.l10n.noAccountReady);
       return;
     }
     Navigator.of(context)

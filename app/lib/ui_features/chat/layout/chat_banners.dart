@@ -11,8 +11,7 @@ import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
-import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/windows/glass_surface.dart';
+import 'package:resonchat/ui_core/theme/glass_surface.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/chat/chat_viewmodel.dart';
 import 'package:resonchat/ui_features/chat/layout/chat_status_banner.dart';
@@ -186,57 +185,5 @@ class _PinnedMessageBanner extends StatelessWidget {
             child: InkWell(onTap: onTap, child: content),
           );
     return Padding(padding: const EdgeInsets.fromLTRB(8, 4, 8, 4), child: card);
-  }
-}
-
-/// Inline transient notice shown above the composer.
-///
-/// A fixed [SnackBar] is laid out by the [Scaffold] at the bottom of the body
-/// and does not avoid the floating input island, so it covers the composer it
-/// is warning about. This banner lives in the body column above the island, so
-/// it can never hide the field, and is dismissed by hand or by its timer.
-class ChatNoticeBanner extends StatelessWidget {
-  const ChatNoticeBanner({
-    super.key,
-    required this.message,
-    required this.onDismiss,
-    this.onDetails,
-  });
-
-  final String message;
-  final VoidCallback onDismiss;
-  final VoidCallback? onDetails;
-
-  @override
-  Widget build(BuildContext context) {
-    final tg = context.appColors;
-    final l10n = context.l10n;
-    return Material(
-      color: tg.danger.withValues(alpha: 0.12),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-        child: Row(
-          children: [
-            Icon(Icons.error_outline, size: 18, color: tg.danger),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                message,
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(color: Theme.of(context).colorScheme.onSurface),
-              ),
-            ),
-            if (onDetails != null)
-              TextButton(onPressed: onDetails, child: Text(l10n.details)),
-            IconButton(
-              onPressed: onDismiss,
-              icon: const Icon(Icons.close, size: 18),
-              tooltip: l10n.close,
-              color: tg.textSecondary,
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }

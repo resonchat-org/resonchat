@@ -39,8 +39,10 @@ import 'package:resonchat/ui_core/layout/two_column_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/navigation/routes.dart';
+import 'package:resonchat/ui_core/overlays/context_menu.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/windows/context_menu.dart';
+import 'package:resonchat/ui_core/widgets/list_cell.dart';
+import 'package:resonchat/ui_core/widgets/list_search_field.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_filter_overlay.dart';
 import 'package:resonchat/ui_features/accounts/account_tile.dart';
@@ -60,9 +62,7 @@ import 'package:resonchat/ui_features/contacts/contacts_page.dart';
 import 'package:resonchat/ui_features/contacts/contacts_tiles.dart';
 import 'package:resonchat/ui_features/contacts/desktop_contacts.dart';
 import 'package:resonchat/ui_features/contacts/groups_bookmarks_page.dart';
-import 'package:resonchat/ui_features/dialog_cell.dart';
 import 'package:resonchat/ui_features/home/home_shell.dart';
-import 'package:resonchat/ui_features/list_search_field.dart';
 import 'package:resonchat/ui_features/pending/pending_requests_page.dart';
 
 class _OfflineXmpp extends XmppProtocol {
@@ -908,7 +908,9 @@ void main() {
       findsOneWidget,
     );
     expect(toggle, findsNothing);
-    await tester.tap(inside(find.widgetWithText(Chip, l.groupsAndChannels)));
+    await tester.tap(
+      inside(find.widgetWithText(InputChip, l.groupsAndChannels)),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text(l.contacts).last);
     await tester.pumpAndSettle();
@@ -953,17 +955,17 @@ void main() {
     expect(find.byTooltip(labels.bookmarkAutoJoinOff), findsOneWidget);
     expect(find.text(group.roomId), findsOneWidget);
     final list = find.byType(IdleContactsList);
-    final cells = find.descendant(of: list, matching: find.byType(DialogCell));
+    final cells = find.descendant(of: list, matching: find.byType(ListCell));
     final groupCells = find.descendant(
       of: header,
-      matching: find.byType(DialogCell),
+      matching: find.byType(ListCell),
     );
     expect(groupCells, findsNWidgets(2));
     for (final cell in tester.renderObjectList<RenderBox>(cells)) {
       expect(cell.size.width, tester.getSize(list).width);
       expect(cell.size.height, cell == tester.renderObject(row) ? 60 : 56);
     }
-    expect(tester.widget<DialogCell>(groupCells.first).selected, isTrue);
+    expect(tester.widget<ListCell>(groupCells.first).selected, isTrue);
     final arrow = find.descendant(
       of: header,
       matching: find.byIcon(Icons.expand_more),
@@ -971,7 +973,7 @@ void main() {
     await tester.tap(arrow);
     await tester.pumpAndSettle();
     expect(row, findsNothing);
-    expect(tester.widget<DialogCell>(groupCells.first).selected, isFalse);
+    expect(tester.widget<ListCell>(groupCells.first).selected, isFalse);
     await tester.tap(arrow);
     await tester.pumpAndSettle();
     await tester.tap(row);
@@ -981,8 +983,8 @@ void main() {
     expect(find.text(labels.contactOwnerAccount), findsNothing);
     expect(find.byType(SelectableText), findsWidgets);
     expect(opened, 0);
-    expect(tester.widget<DialogCell>(groupCells.first).selected, isFalse);
-    expect(tester.widget<DialogCell>(groupCells.last).selected, isTrue);
+    expect(tester.widget<ListCell>(groupCells.first).selected, isFalse);
+    expect(tester.widget<ListCell>(groupCells.last).selected, isTrue);
     await tester.tap(row);
     await tester.pump(const Duration(milliseconds: 80));
     await tester.tap(row);

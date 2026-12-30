@@ -159,31 +159,24 @@ class XmppMessageStore {
     );
   }
 
-  Future<void> storeForwards(String chatJid, List<SentForward> sent) async {
-    if (sent.isEmpty) return;
-    final now = DateTime.now();
-    await _db.transaction(() async {
-      for (final (index, message) in sent.indexed) {
-        await _insertMessage(
-          MessagesCompanion.insert(
-            chatJid: chatJid,
-            sender: 'me',
-            incoming: false,
-            stanzaId: Value(message.stanzaId),
-            body: message.body,
-            forwardFromJid: Value(message.forwardFromJid),
-            forwardAuthor: Value(message.forwardAuthor),
-            forwardBody: Value(message.forwardBody),
-            forwardOriginId: Value(message.forwardOriginId),
-            forwardStamp: Value(message.forwardStamp),
-            timestamp: Value(now.add(Duration(milliseconds: index))),
-            encMode: Value(EncModeToken.forOutgoing(message.track).wire),
-            sendStatus: const Value(MessageSendStatus.send),
-          ),
-        );
-      }
-    });
-  }
+  Future<void> storeForward(String chatJid, SentForward message) =>
+      insertMessage(
+        MessagesCompanion.insert(
+          chatJid: chatJid,
+          sender: 'me',
+          incoming: false,
+          stanzaId: Value(message.stanzaId),
+          body: message.body,
+          forwardFromJid: Value(message.forwardFromJid),
+          forwardAuthor: Value(message.forwardAuthor),
+          forwardBody: Value(message.forwardBody),
+          forwardOriginId: Value(message.forwardOriginId),
+          forwardStamp: Value(message.forwardStamp),
+          timestamp: Value(DateTime.now()),
+          encMode: Value(EncModeToken.forOutgoing(message.track).wire),
+          sendStatus: const Value(MessageSendStatus.send),
+        ),
+      );
 
   /// Inserts [message], applying any held pending correction first.
   Future<void> insertMessage(

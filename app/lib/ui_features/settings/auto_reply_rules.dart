@@ -10,10 +10,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/auto_reply.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/ui_core/layout/reorder_controls.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
-import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
+import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
+import 'package:resonchat/ui_core/widgets/reorder_controls.dart';
 import 'package:resonchat/ui_features/settings/auto_reply_viewmodel.dart';
 
 class AutoReplyRules extends ConsumerStatefulWidget {

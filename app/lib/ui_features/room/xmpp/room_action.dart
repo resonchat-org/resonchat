@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/room_errors.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 
 Future<bool> runRoomAction(
   BuildContext context,
@@ -20,12 +21,11 @@ Future<bool> runRoomAction(
     error = e;
   }
   if (!context.mounted) return false;
-  final message = ok
-      ? success
-      : describeRoomError(context.l10n, error, failure);
-  if (message != null) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+  if (!ok) {
+    AppNotice.of(context)
+        .error(describeRoomError(context.l10n, error, failure));
+  } else if (success != null) {
+    AppNotice.of(context).success(success);
   }
   return ok;
 }

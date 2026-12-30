@@ -3,6 +3,9 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/layout/app_layout.dart';
+
 /// Tonal background for navigation and list panes.
 Color listTrayColorOf(BuildContext context) =>
     Theme.of(context).colorScheme.surfaceContainerLow;
@@ -36,6 +39,8 @@ class _TwoColumnLayoutState extends State<TwoColumnLayout> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    Widget pane(Widget child) =>
+        AppLayout.isDesktop ? NoticePane(child: child) : child;
     return ColoredBox(
       color: scheme.surface,
       child: LayoutBuilder(
@@ -50,7 +55,7 @@ class _TwoColumnLayoutState extends State<TwoColumnLayout> {
                 width: width,
                 child: Material(
                   color: listTrayColorOf(context),
-                  child: HeroMode(enabled: false, child: widget.list),
+                  child: HeroMode(enabled: false, child: pane(widget.list)),
                 ),
               ),
               if (widget.resizable)
@@ -62,7 +67,7 @@ class _TwoColumnLayoutState extends State<TwoColumnLayout> {
                         .clamp(minWidth, maxWidth),
                   ),
                 ),
-              Expanded(child: DetailPane(child: widget.detail)),
+              Expanded(child: DetailPane(child: pane(widget.detail))),
             ],
           );
         },

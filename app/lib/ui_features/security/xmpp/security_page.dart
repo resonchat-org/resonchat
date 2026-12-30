@@ -20,11 +20,12 @@ import 'package:resonchat/protocols/xmpp/encryption/send_review.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
-import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/qr/qr_scan_page.dart';
 import 'package:resonchat/ui_features/qr/qr_scan_result.dart';
 import 'package:resonchat/ui_features/security/xmpp/security_viewmodel.dart';
@@ -53,20 +54,13 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     if (clean.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: clean));
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
-  }
-
-  void _snack(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    AppNotice.of(context).info(context.l10n.copied);
   }
 
   Future<void> _scanQr() async {
     final current = ref.read(_provider);
     if (current.peerLoading || current.peerRefreshing || current.saving) {
-      _snack(context.l10n.pleaseWaitForKeysToBeFetched);
+      AppNotice.of(context).info(context.l10n.pleaseWaitForKeysToBeFetched);
       return;
     }
     final raw = await AppNavigator.of(context).scanQr();
@@ -81,7 +75,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     if (widget.review == null &&
         rows.isNotEmpty &&
         rows.every((row) => row.trust == FingerprintTrust.verified)) {
-      _snack(context.l10n.allOmemo2KeysHaveBeenVerified);
+      AppNotice.of(context).success(context.l10n.allOmemo2KeysHaveBeenVerified);
       DesktopWindows.finish(context);
     }
   }
@@ -116,7 +110,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
   Future<void> _confirmRemoveOwnDevice(PeerFingerprintRow row) async {
     final l10n = context.l10n;
     if (row.trust == FingerprintTrust.verified) {
-      _snack(l10n.removeOmemoDeviceVerified);
+      AppNotice.of(context).warning(l10n.removeOmemoDeviceVerified);
       return;
     }
     final ok = await showConfirmationDialog(
@@ -129,7 +123,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     if (ok != true || !mounted) return;
     final removed = await ref.read(_provider.notifier).removeOwnDevice(row);
     if (!mounted) return;
-    if (!removed) _snack(l10n.operationFailed);
+    if (!removed) AppNotice.of(context).error(l10n.operationFailed);
   }
 
   Future<void> _showRowMenu(
@@ -222,7 +216,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     final ok = await notifier.commitTrusts(track: track);
     if (!mounted) return;
     if (!ok) {
-      _snack(context.l10n.operationFailed);
+      AppNotice.of(context).error(context.l10n.operationFailed);
       return;
     }
     DesktopWindows.finish(context, true);
@@ -244,21 +238,6 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     final scheme = theme.colorScheme;
     final provider = _provider;
     final ui = ref.watch(provider);
-    ref.listen(provider, (previous, next) {
-      if (!mounted) return;
-      if (previous?.peerError == null && next.peerError != null) {
-        _snack(l10n.errorFetchingOmemoKey);
-      }
-      if (previous?.peerRefreshing == true &&
-          !next.peerRefreshing &&
-          next.peerError == null &&
-          (previous?.peerRows?.isEmpty ?? false) &&
-          (next.peerRows?.isNotEmpty ?? false)) {
-        if (next.peerRows!.any((row) => row.trust == FingerprintTrust.blind)) {
-          _snack(l10n.blindlyTrustedOmemoKeys);
-        }
-      }
-    });
     final track =
         widget.review?.track ??
         ref.watch(chatTrackProvider(widget.chatJid)).value ??
@@ -313,7 +292,9 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     if (supportsQrScan && hasKeys && !_cameraHintShown && !busy) {
       _cameraHintShown = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _snack(l10n.useCameraIconToScanBarcode);
+        if (mounted) {
+          AppNotice.of(context).info(l10n.useCameraIconToScanBarcode);
+        }
       });
     }
 
@@ -333,10 +314,11 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
       onTrustChanged: (trust) => notifier.setPeerTrust(row, trust),
       onMenu: (rowContext) =>
           unawaited(_showRowMenu(rowContext, row, allowRemove: own)),
-      onTapVerified: () => _snack(
-        '${l10n.thisDeviceHasBeenVerified} ${l10n.longPressToDistrust}',
-      ),
-      onTapInactive: () => _snack(l10n.thisDeviceIsNoLongerInUse),
+      onTapVerified: () => AppNotice.of(
+        context,
+      ).info('${l10n.thisDeviceHasBeenVerified} ${l10n.longPressToDistrust}'),
+      onTapInactive: () =>
+          AppNotice.of(context).info(l10n.thisDeviceIsNoLongerInUse),
       onRemove: own && !row.active && row.trust != FingerprintTrust.verified
           ? () => unawaited(_confirmRemoveOwnDevice(row))
           : null,
@@ -438,7 +420,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
                   ),
               ],
               after: [
-                if (!showError && rowsByPeer.isNotEmpty && ui.peerError != null)
+                if (!showError && ui.peerError != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(24, 6, 24, 0),
                     child: Text(
@@ -832,8 +814,12 @@ class _PeerKeyRow extends StatelessWidget {
               icon: const Icon(Icons.delete_outline),
             );
     } else {
+      final blind = row.trust == FingerprintTrust.blind;
       final toggle = Switch(
-        value: row.trust == FingerprintTrust.blind,
+        value: blind,
+        thumbIcon: blind
+            ? const WidgetStatePropertyAll(Icon(Icons.warning_amber_rounded))
+            : null,
         onChanged: (value) => onTrustChanged(
           value ? FingerprintTrust.blind : FingerprintTrust.untrusted,
         ),
@@ -850,7 +836,12 @@ class _PeerKeyRow extends StatelessWidget {
                 toggle,
               ],
             )
-          : toggle;
+          : Tooltip(
+              message: blind
+                  ? l10n.fingerprintTrustBlindSummary
+                  : l10n.fingerprintTrustUntrustedSummary,
+              child: toggle,
+            );
     }
     return Builder(
       builder: (rowContext) => _KeyRow(

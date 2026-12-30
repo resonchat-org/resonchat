@@ -14,14 +14,15 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/blog_providers.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/blog/blog_composer_page.dart';
 import 'package:resonchat/ui_features/blog/blog_post_card.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/home/workspace_list.dart';
 
 class BlogsPage extends ConsumerStatefulWidget {
@@ -66,9 +67,7 @@ class _BlogsPageState extends ConsumerState<BlogsPage> {
         .toList();
     if (sessions.isEmpty) {
       if (!silent && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.notConnectedTryAgain)),
-        );
+        AppNotice.of(context).error(context.l10n.notConnectedTryAgain);
       }
       return;
     }
@@ -87,15 +86,13 @@ class _BlogsPageState extends ConsumerState<BlogsPage> {
     final session = ref.read(accountHubProvider).session(suggestion.account.id);
     if (session is! XmppSession) return;
     if (session.status != ConnectionStatus.connected) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.notConnectedTryAgain)));
+      AppNotice.of(context).error(l10n.notConnectedTryAgain);
       return;
     }
     final ok = await session.blog.setFollowing(suggestion.jid, true);
     if (!mounted) return;
     if (!ok) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.errorSubscribingToFeed)));
+      AppNotice.of(context).error(l10n.errorSubscribingToFeed);
       return;
     }
     unawaited(_refresh(silent: true));
@@ -112,8 +109,7 @@ class _BlogsPageState extends ConsumerState<BlogsPage> {
         candidates.firstOrNull?.id ??
         defaultActionAccountId(preferred: preferred, protocol: ProtocolId.xmpp);
     if (accountId == null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.noAccountReady)));
+      AppNotice.of(context).error(l10n.noAccountReady);
       return;
     }
     final result = await AppNavigator.of(context).openTaskForResult<bool>(

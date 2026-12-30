@@ -8,15 +8,15 @@ import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
+import 'package:resonchat/ui_core/widgets/list_cell.dart';
 import 'package:resonchat/ui_features/accounts/account_filter_overlay.dart';
 import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/contacts/desktop_contacts.dart';
 import 'package:resonchat/ui_features/contacts/manual_join_indicator.dart';
-import 'package:resonchat/ui_features/dialog_cell.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 
 class GroupsBookmarksPage extends ConsumerStatefulWidget {
   const GroupsBookmarksPage({super.key, this.initialAccountId});
@@ -131,8 +131,8 @@ class GroupBookmarkTile extends ConsumerWidget {
     final preview = ContactPreview.maybeOf(context);
     final selection = (key: row.ref.key, group: true);
     void open() => openBookmark(context, row);
-    return DialogCell(
-      density: DialogCellDensity.contact,
+    return ListCell(
+      density: ListCellDensity.regular,
       selected: preview?.selection == selection,
       onTap: preview == null ? open : () => preview.select(selection),
       onDoubleTap: preview == null ? null : open,

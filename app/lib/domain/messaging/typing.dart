@@ -48,3 +48,49 @@ class TypingTracker {
     return _changes.close();
   }
 }
+
+/// One editing burst per composer. Quick sends and paste-and-send need no
+/// typing traffic. Only protocols with a typing lease require renewal.
+class ComposerTyping {
+  ComposerTyping(this._publish, this._refreshInterval);
+
+  final Future<void> Function(TypingState) _publish;
+  final Duration? Function() _refreshInterval;
+  Timer? _start, _idle, _renew;
+  bool _announced = false;
+
+  void input() {
+    _idle?.cancel();
+    _idle = Timer(
+      const Duration(seconds: 8),
+      () => unawaited(stop(paused: true)),
+    );
+    if (_announced || _start != null) return;
+    _start = Timer(const Duration(milliseconds: 350), () {
+      _start = null;
+      _announced = true;
+      unawaited(_publish(TypingState.composing));
+      if (_refreshInterval() case final interval?) {
+        _renew = Timer.periodic(interval, (_) {
+          unawaited(_publish(TypingState.composing));
+        });
+      }
+    });
+  }
+
+  Future<void> stop({bool paused = false}) async {
+    final announced = _announced;
+    cancel();
+    if (announced) {
+      await _publish(paused ? TypingState.paused : TypingState.inactive);
+    }
+  }
+
+  void cancel() {
+    _start?.cancel();
+    _start = null;
+    _idle?.cancel();
+    _renew?.cancel();
+    _announced = false;
+  }
+}

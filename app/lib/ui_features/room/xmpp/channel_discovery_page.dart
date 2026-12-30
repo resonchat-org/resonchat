@@ -12,13 +12,14 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/protocols/xmpp/roster/channel_discovery.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
+import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
+import 'package:resonchat/ui_core/overlays/text_input_dialog.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
+import 'package:resonchat/ui_core/widgets/list_search_field.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
-import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
-import 'package:resonchat/ui_features/expressive.dart';
-import 'package:resonchat/ui_features/list_search_field.dart';
 import 'package:resonchat/ui_features/room/room_setup_viewmodel.dart';
 import 'package:resonchat/ui_features/room/xmpp/directory_viewmodel.dart';
 
@@ -33,6 +34,7 @@ class _XmppDirectoryState extends ConsumerState<XmppDirectory> {
   final _query = TextEditingController();
   ChannelDiscoveryMethod _method = ChannelDiscoveryMethod.jabberNetwork;
   bool _ready = false;
+  String? _joining;
   DirectorySearch? _searchKey;
 
   @override
@@ -77,52 +79,23 @@ class _XmppDirectoryState extends ConsumerState<XmppDirectory> {
   Future<void> _join(PublicChannel channel) async {
     final l10n = context.l10n;
     final session = widget.session;
-    final nickCtrl = TextEditingController(
-      text: session.account.userId.split('@').first,
+    final nick = await showTextInputDialog(
+      context,
+      l10n.joinChannel,
+      description: channel.displayName == channel.address
+          ? channel.address
+          : '${channel.displayName}\n${channel.address}',
+      hint: l10n.yourNicknameInRoom,
+      initialValue: session.account.userId.split('@').first,
+      submit: l10n.join,
+      validator: (value) =>
+          (value ?? '').trim().isEmpty ? l10n.yourNicknameInRoom : null,
     );
-    final nick = await showAdaptiveForm<String>(
-      context: context,
-      builder: (ctx) => AdaptiveDialog(
-        title: Text(l10n.joinChannel),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              channel.displayName,
-              style: Theme.of(ctx).textTheme.titleSmall,
-            ),
-            Text(
-              channel.address,
-              style: Theme.of(ctx).textTheme.bodySmall
-                  ?.copyWith(color: Theme.of(ctx).colorScheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: nickCtrl,
-              autofocus: true,
-              decoration: InputDecoration(labelText: l10n.yourNicknameInRoom),
-              onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(nickCtrl.text.trim()),
-            child: Text(l10n.join),
-          ),
-        ],
-      ),
-    );
-    nickCtrl.dispose();
     if (nick == null || nick.isEmpty || !mounted) return;
 
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(SnackBar(content: Text(l10n.joining)));
+    setState(() => _joining = channel.address);
+    final notices = AppNotice.of(context);
+
     final result = await ref
         .read(roomSetupProvider)
         .join(
@@ -132,17 +105,14 @@ class _XmppDirectoryState extends ConsumerState<XmppDirectory> {
           title: channel.displayName,
         );
     if (!mounted) return;
+    setState(() => _joining = null);
     if (result.key case final key?) {
       DesktopWindows.finish(context, key);
     } else {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            result.error == null
-                ? l10n.noAccountReady
-                : describeRoomJoinError(l10n, result.error),
-          ),
-        ),
+      notices.error(
+        result.error == null
+            ? l10n.noAccountReady
+            : describeRoomJoinError(l10n, result.error),
       );
     }
   }
@@ -172,47 +142,44 @@ class _XmppDirectoryState extends ConsumerState<XmppDirectory> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Builder(
-          builder: (anchor) {
-            String label(ChannelDiscoveryMethod method) =>
-                method == ChannelDiscoveryMethod.jabberNetwork
-                ? l10n.channelDiscoveryJabberNetwork
-                : l10n.channelDiscoveryLocalServer;
-            return ListTile(
-              title: Text(l10n.channelDiscoveryMethod),
-              subtitle: Text(label(_method)),
-              trailing: const Icon(Icons.arrow_drop_down),
-              onTap: () async {
-                final m = await pickOption(
-                  anchor,
-                  title: l10n.channelDiscoveryMethod,
-                  options: ChannelDiscoveryMethod.values,
-                  current: _method,
-                  label: label,
-                );
-                if (m == null || !mounted || m == _method) return;
-                setState(() {
-                  _method = m;
-                  _searchKey = null;
-                });
-                await saveChannelDiscoveryMethod(m);
-                if (mounted && _method == m) _search();
-              },
-            );
-          },
+        OptionField<ChannelDiscoveryMethod>(
+          title: l10n.channelDiscoveryMethod,
+          value: _method,
+          options: ChannelDiscoveryMethod.values,
+          label: (method) => method == ChannelDiscoveryMethod.jabberNetwork
+              ? l10n.channelDiscoveryJabberNetwork
+              : l10n.channelDiscoveryLocalServer,
+          onChanged: !_ready
+              ? null
+              : (method) async {
+                  setState(() {
+                    _method = method;
+                    _searchKey = null;
+                  });
+                  await saveChannelDiscoveryMethod(method);
+                  if (mounted && _method == method) _search();
+                },
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: ListSearchField(
+            enabled: _ready && !loading,
             controller: _query,
             hint: l10n.searchChannels,
             onSubmitted: (_) => _search(),
           ),
         ),
-        if (loading) const LinearProgressIndicator(minHeight: 2),
+        if (loading) const LinearProgressIndicator(),
         Expanded(
           child: !_ready
               ? const Center(child: CircularProgressIndicator())
+              : response?.hasError == true && !loading
+              ? Center(
+                  child: TextButton(
+                    onPressed: _search,
+                    child: Text(l10n.retry),
+                  ),
+                )
               : results.isEmpty && !loading
               ? ExpressiveEmptyState(
                   icon: Icons.travel_explore_outlined,
@@ -257,28 +224,42 @@ class _XmppDirectoryState extends ConsumerState<XmppDirectory> {
                           ],
                         ),
                         isThreeLine: room.description.isNotEmpty,
-                        trailing: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            if (room.numberOfUsers > 0)
-                              Text(
-                                '${room.numberOfUsers}',
-                                style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(color: tg.textSecondary),
-                              ),
-                            if (langOk)
-                              Text(
-                                lang.toUpperCase(),
-                                style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(
-                                      color: tg.accent,
-                                      fontWeight: FontWeight.w600,
+                        trailing: _joining == room.address
+                            ? SizedBox.square(
+                                dimension: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  semanticsLabel: l10n.joining,
+                                ),
+                              )
+                            : Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  if (room.numberOfUsers > 0)
+                                    Text(
+                                      '${room.numberOfUsers}',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall
+                                          ?.copyWith(color: tg.textSecondary),
                                     ),
+                                  if (langOk)
+                                    Text(
+                                      lang.toUpperCase(),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall
+                                          ?.copyWith(
+                                            color: tg.accent,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                ],
                               ),
-                          ],
-                        ),
-                        onTap: () => unawaited(_join(room)),
+                        onTap: _joining == null
+                            ? () => unawaited(_join(room))
+                            : null,
                       ),
                     );
                   },

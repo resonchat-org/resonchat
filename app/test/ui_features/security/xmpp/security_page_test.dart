@@ -14,8 +14,8 @@ import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/security/xmpp/security_page.dart';
 import 'package:resonchat/ui_features/security/xmpp/security_viewmodel.dart';
 
@@ -134,6 +134,7 @@ void main() {
       );
       expect(find.text('bob@example.org'), findsWidgets);
       expect(find.text('Not decided'), findsWidgets);
+      expect(find.byTooltip(l.fingerprintTrustBlindSummary), findsWidgets);
       final done = find.widgetWithText(FilledButton, 'Done');
       expect(tester.widget<FilledButton>(done).onPressed, isNull);
       final reject = find.descendant(

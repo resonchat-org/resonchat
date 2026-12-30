@@ -8,9 +8,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/pending.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
-import 'package:resonchat/ui_core/windows/anchored_panel.dart';
+import 'package:resonchat/ui_core/overlays/anchored_panel.dart';
 import 'package:resonchat/ui_features/home/count_badge.dart';
 import 'package:resonchat/ui_features/pending/pending_requests_page.dart';
 
@@ -39,27 +40,28 @@ class PendingRequestsButton extends ConsumerWidget {
   }
 }
 
-/// Snackbar when the incoming-request count grows, including the first
+/// Reminder when the incoming-request count grows, including the first
 /// time the shell sees a non-zero count.
 void remindPendingRequests(BuildContext context, WidgetRef ref) {
   ref.listen<int>(actionablePendingCountProvider, (prev, next) {
-    if (next <= 0) return;
+    if (next <= 0) {
+      AppNotice.of(context).dismiss(PendingRequestsPage);
+      return;
+    }
     if (prev != null && next <= prev) return;
     if (pendingRequestsOpen) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
     final nav = Navigator.maybeOf(context);
-    if (messenger == null || nav == null) return;
+    if (nav == null) return;
     final l10n = context.l10n;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(l10n.pendingRequestsReminder(next)),
-          action: SnackBarAction(
-            label: l10n.viewAction,
-            onPressed: () => AppNavigator(nav).openPendingRequests(),
-          ),
-        ),
-      );
+    AppNotice.of(context).info(
+      l10n.pendingRequestsReminder(next),
+      key: PendingRequestsPage,
+      action: (
+        label: l10n.viewAction,
+        onPressed: () {
+          if (nav.mounted) AppNavigator(nav).openPendingRequests();
+        },
+      ),
+    );
   });
 }

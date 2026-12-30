@@ -8,8 +8,8 @@ import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
-import 'package:resonchat/ui_core/theme/timed_label.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/widgets/timed_label.dart';
 
 /// Returns the selected message ID to the existing conversation.
 class PinnedSheet extends ConsumerWidget {

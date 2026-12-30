@@ -17,10 +17,11 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/blog/blog.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/blog/blog_media.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/untracker/image_metadata.dart';
 
 class BlogComposerPage extends ConsumerStatefulWidget {
@@ -52,6 +53,7 @@ class _BlogComposerPageState extends ConsumerState<BlogComposerPage> {
   String? _attachmentType;
 
   String? _linkError;
+  bool _missingContent = false;
   bool _busy = false;
   bool _uploading = false;
 
@@ -96,14 +98,14 @@ class _BlogComposerPageState extends ConsumerState<BlogComposerPage> {
       final bytes = await file.readAsBytes();
       if (!mounted) return;
       if (bytes.isEmpty) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.fileOpenFailed)));
+        AppNotice.of(context).error(l10n.fileOpenFailed);
         return;
       }
       final mime =
           lookupMimeType(file.name, headerBytes: bytes) ??
           (image ? 'image/jpeg' : 'application/octet-stream');
       setState(() {
+        _missingContent = false;
         _attachmentBytes = bytes;
         _attachmentName = file.name;
         _attachmentMime = mime;
@@ -112,12 +114,10 @@ class _BlogComposerPageState extends ConsumerState<BlogComposerPage> {
       });
     } on PlatformException {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.fileOpenFailed)));
+      AppNotice.of(context).error(l10n.fileOpenFailed);
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.fileOpenFailed)));
+      AppNotice.of(context).error(l10n.fileOpenFailed);
     }
   }
 
@@ -148,8 +148,7 @@ class _BlogComposerPageState extends ConsumerState<BlogComposerPage> {
     final link = _link.text.trim();
     if (_comment) {
       if (commentText.isEmpty) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.postNeedsContent)));
+        setState(() => _missingContent = true);
         return;
       }
     } else {
@@ -161,8 +160,7 @@ class _BlogComposerPageState extends ConsumerState<BlogComposerPage> {
           _attachmentBytes != null ||
           (_attachmentUrl?.trim().isNotEmpty ?? false);
       if (title.isEmpty && content.isEmpty && link.isEmpty && !hasAttachment) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.postNeedsContent)));
+        setState(() => _missingContent = true);
         return;
       }
     }
@@ -170,8 +168,7 @@ class _BlogComposerPageState extends ConsumerState<BlogComposerPage> {
     final session = accountHub.session(_accountId);
     if (session is! XmppSession ||
         session.status != ConnectionStatus.connected) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.notConnectedTryAgain)));
+      AppNotice.of(context).error(l10n.notConnectedTryAgain);
       return;
     }
     final blog = session.blog;
@@ -181,13 +178,11 @@ class _BlogComposerPageState extends ConsumerState<BlogComposerPage> {
       final ok = await blog.publishComment(widget.replyTo!, commentText);
       if (!mounted) return;
       if (ok) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.commentPublished)));
+        AppNotice.of(context).success(l10n.commentPublished);
         DesktopWindows.finish(context, true);
       } else {
         setState(() => _busy = false);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.errorPublishComment)));
+        AppNotice.of(context).error(l10n.errorPublishComment);
       }
       return;
     }
@@ -219,8 +214,7 @@ class _BlogComposerPageState extends ConsumerState<BlogComposerPage> {
           _busy = false;
           _uploading = false;
         });
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.uploadFailed('$e'))));
+        AppNotice.of(context).error(l10n.uploadFailed('$e'));
         return;
       }
     }
@@ -237,13 +231,11 @@ class _BlogComposerPageState extends ConsumerState<BlogComposerPage> {
     );
     if (!mounted) return;
     if (post != null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.postPublished)));
+      AppNotice.of(context).success(l10n.postPublished);
       DesktopWindows.finish(context, true);
     } else {
       setState(() => _busy = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.errorPublishPost)));
+      AppNotice.of(context).error(l10n.errorPublishPost);
     }
   }
 
@@ -294,10 +286,19 @@ class _BlogComposerPageState extends ConsumerState<BlogComposerPage> {
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
-        errorText: errorText,
+        errorText: controller == _content && _missingContent
+            ? l10n.postNeedsContent
+            : errorText,
         errorMaxLines: 2,
         alignLabelWithHint: minLines > 1,
       ),
+      onChanged: (text) {
+        if (controller == _content &&
+            _missingContent &&
+            text.trim().isNotEmpty) {
+          setState(() => _missingContent = false);
+        }
+      },
       onSubmitted: onSubmitted,
     );
 

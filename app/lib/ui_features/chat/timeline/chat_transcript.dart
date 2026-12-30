@@ -8,8 +8,11 @@ import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/layout/app_layout.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_features/chat/timeline/transcript_rows.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 
 /// Handles the loading, empty and error states of a conversation. The page
 /// keeps the same transcript snapshot for scrolling and message actions.
@@ -100,9 +103,15 @@ class ChatTranscript extends ConsumerWidget {
           ),
         ),
         if (topic case final banner?)
-          Positioned(top: 6, left: 10, right: 10, child: banner),
+          Positioned(
+            top: AppDimens.bannerTopGap,
+            left: 10,
+            right: 10,
+            child: banner,
+          ),
         if (scrollButton case final button?)
           Positioned(right: 16, bottom: 12, child: button),
+        if (AppLayout.isDesktop) const Positioned.fill(child: NoticeOutlet()),
       ],
     );
   }

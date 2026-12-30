@@ -6,8 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/list_cell.dart';
 import 'package:resonchat/ui_features/contacts/contacts_tiles.dart';
-import 'package:resonchat/ui_features/dialog_cell.dart';
 
 Widget wrap(Widget child, {bool dark = false}) => MaterialApp(
   debugShowCheckedModeBanner: false,
@@ -42,9 +42,9 @@ void main() {
       expect(find.text('2'), findsOneWidget);
       expect(
         tester.getCenter(find.text('2')).dx,
-        greaterThan(tester.getCenter(find.byType(DialogCell).last).dx),
+        greaterThan(tester.getCenter(find.byType(ListCell).last).dx),
       );
-      final rows = find.byType(DialogCell);
+      final rows = find.byType(ListCell);
       final height = tester.getSize(rows.first).height;
       expect(tester.getSize(rows.last).height, height);
       expect(height, AppDimens.twoLineHeight(tester.element(rows.first), 56));
@@ -61,7 +61,7 @@ void main() {
       ),
     );
     expect(
-      tester.getSize(find.byType(DialogCell)).height,
+      tester.getSize(find.byType(ListCell)).height,
       greaterThan(AppDimens.chatsRowHeight),
     );
   });
@@ -88,7 +88,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final heights = tester
-        .renderObjectList<RenderBox>(find.byType(DialogCell))
+        .renderObjectList<RenderBox>(find.byType(ListCell))
         .map((box) => box.size.height)
         .toList();
     expect(heights, hasLength(4));
@@ -102,7 +102,7 @@ void main() {
       wrap(
         SizedBox(
           width: 300,
-          child: DialogCell(
+          child: ListCell(
             leading: const SizedBox(width: 44, height: 44),
             title: 'Bob',
             onTap: () {},
@@ -110,10 +110,10 @@ void main() {
         ),
       ),
     );
-    expect(tester.getSize(find.byType(DialogCell)).width, 300);
+    expect(tester.getSize(find.byType(ListCell)).width, 300);
     final cell = tester.widget<AnimatedContainer>(
       find.descendant(
-        of: find.byType(DialogCell),
+        of: find.byType(ListCell),
         matching: find.byType(AnimatedContainer),
       ),
     );
@@ -130,7 +130,7 @@ void main() {
           children: [
             SizedBox(
               width: 300,
-              child: DialogCell(
+              child: ListCell(
                 leading: const SizedBox(width: 44, height: 44),
                 title: 'Bob',
                 selected: true,
@@ -143,13 +143,13 @@ void main() {
       ),
     );
     expect(
-      tester.getSize(find.byType(DialogCell)),
+      tester.getSize(find.byType(ListCell)),
       const Size(300, AppDimens.chatsRowHeight),
     );
     final decorations = tester
         .widgetList<AnimatedContainer>(
           find.descendant(
-            of: find.byType(DialogCell),
+            of: find.byType(ListCell),
             matching: find.byType(AnimatedContainer),
           ),
         )

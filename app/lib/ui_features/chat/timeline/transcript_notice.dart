@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/theme/timed_label.dart';
+import 'package:resonchat/ui_core/widgets/timed_label.dart';
 
 class TranscriptNotice extends StatelessWidget {
   const TranscriptNotice(this.label, {super.key, this.time, this.onView});

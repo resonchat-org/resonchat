@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/security/app_lock.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_features/disguise/game_2048.dart';
@@ -117,9 +118,7 @@ class _Disguise2048PageState extends State<Disguise2048Page> {
       if (ok && mounted) widget.onUnlocked();
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.l10n.operationFailed)));
+        AppNotice.of(context).error(context.l10n.operationFailed);
       }
     } finally {
       _submitting = false;

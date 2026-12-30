@@ -10,7 +10,8 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 
 /// Confirms removal. The server checkbox is available only while connected.
 Future<void> confirmRemoveAccount(
@@ -72,7 +73,6 @@ Future<void> confirmRemoveAccount(
   );
   if (!context.mounted) return;
   if (!ok) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(l10n.accountUnregisterFailed)));
+    AppNotice.of(context).error(l10n.accountUnregisterFailed);
   }
 }

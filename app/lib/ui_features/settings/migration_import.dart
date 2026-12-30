@@ -18,7 +18,8 @@ import 'package:resonchat/persistence/encrypted_stream.dart';
 import 'package:resonchat/platform/migration_file_io.dart'
     if (dart.library.js_interop) 'package:resonchat/platform/migration_file_web.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_features/settings/migration_dialog.dart';
 
 /// Result of [importBackup]. [pending] is set when sign-in must finish first.
@@ -67,11 +68,6 @@ Future<StoredAccount?> _chooseImportAccount(
   );
 }
 
-void _message(BuildContext context, String text) {
-  if (!context.mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-}
-
 /// Picks a backup and imports it into a matching signed-in account.
 ///
 /// When [allowPendingLogin] is true, only files that include an account
@@ -97,7 +93,7 @@ Future<BackupImportResult> importBackup(
     final (:format, :bytes) = await readMigrationSource(reader);
     if (!context.mounted) return const BackupImportResult.cancelled();
     if (allowPendingLogin && !format.hasAccountIdentity) {
-      _message(context, l.restoreBackupNoAccount);
+      AppNotice.of(context).info(l.restoreBackupNoAccount);
       return const BackupImportResult.cancelled();
     }
     var password = '';
@@ -131,7 +127,7 @@ Future<BackupImportResult> importBackup(
         backup = null; // The login page owns the open backup from here.
         return BackupImportResult.pending(destination);
       }
-      _message(context, l.migrationNoMatch);
+      AppNotice.of(context).info(l.migrationNoMatch);
       return const BackupImportResult.cancelled();
     }
     final target = await _chooseImportAccount(
@@ -148,11 +144,13 @@ Future<BackupImportResult> importBackup(
             keys!.read,
           )
         : await destination.restore(hub, target);
-    if (context.mounted) _message(context, l.migrationImportDone(count));
+    if (context.mounted) {
+      AppNotice.of(context).success(l.migrationImportDone(count));
+    }
     return BackupImportResult.imported(count);
   } catch (_) {
     if (context.mounted) {
-      _message(context, l.migrationImportFailed(l.migrationError));
+      AppNotice.of(context).error(l.migrationImportFailed(l.migrationError));
     }
     return const BackupImportResult.cancelled();
   } finally {

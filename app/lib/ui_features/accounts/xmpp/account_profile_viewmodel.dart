@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Own nickname, avatar, presence, and device keys for one account. Dialogs
-// and snackbars stay on the page; this notifier talks to the session.
+// and notices stay on the page; this notifier talks to the session.
 
 import 'dart:typed_data';
 

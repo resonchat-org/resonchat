@@ -11,7 +11,8 @@ import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/room/invitee_picker.dart';
 import 'package:resonchat/ui_features/room/room_setup_viewmodel.dart';
@@ -72,9 +73,7 @@ class _CreatePrivateGroupSheetState
       if (!mounted) return;
       if (result.chat case final chat?) {
         if (result.inviteFailure case final failure?) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(describeInviteFailure(l10n, failure))),
-          );
+          AppNotice.of(context).error(describeInviteFailure(l10n, failure));
         }
         Navigator.pop(context, chat);
         return;

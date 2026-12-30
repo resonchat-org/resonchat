@@ -7,8 +7,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_features/contacts/contacts_page.dart';
 import 'package:resonchat/ui_features/room/create_group_sheet.dart';
 import 'package:resonchat/ui_features/room/join_room_sheet.dart';

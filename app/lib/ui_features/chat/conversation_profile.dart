@@ -11,6 +11,7 @@ import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/chat_selection.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
@@ -76,25 +77,17 @@ Future<void> openConversationProfile(
   switch (effect.kind) {
     case ChatMemberEffectKind.left:
       if (result.destroyed) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.destroyRoomSucceeded)),
-        );
+        AppNotice.of(context).success(context.l10n.destroyRoomSucceeded);
       }
       leave();
     case ChatMemberEffectKind.syncFailed:
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.bookmarkSyncFailed)));
+      AppNotice.of(context).error(context.l10n.bookmarkSyncFailed);
     case ChatMemberEffectKind.destroyFailed:
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            describeRoomError(
-              context.l10n,
-              effect.error,
-              context.l10n.destroyRoomFailed,
-            ),
-          ),
+      AppNotice.of(context).error(
+        describeRoomError(
+          context.l10n,
+          effect.error,
+          context.l10n.destroyRoomFailed,
         ),
       );
     case ChatMemberEffectKind.openChat:

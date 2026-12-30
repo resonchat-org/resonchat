@@ -1,7 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// One row of the chat list. The shared layout lives in [DialogCell]; this
+// One row of the chat list. The shared layout lives in [ListCell]; this
 // file adds the conversation's unread count and status icons.
 //
 // Trailing swipe follows Telegram DialogsActivity.SwipeController: reveal an
@@ -22,17 +22,18 @@ import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/context_menu.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_core/windows/context_menu.dart';
+import 'package:resonchat/ui_core/widgets/list_cell.dart';
 import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/chats/message_preview.dart';
 import 'package:resonchat/ui_features/chats/notify_mode.dart';
 import 'package:resonchat/ui_features/chats/swipe_action.dart';
-import 'package:resonchat/ui_features/dialog_cell.dart';
 
 class ChatRow extends ConsumerWidget {
   const ChatRow({
@@ -174,7 +175,7 @@ class ChatRow extends ConsumerWidget {
       child: Icon(icon, size: 12, color: color),
     );
 
-    final row = DialogCell(
+    final row = ListCell(
       onTap: selectionMode ? (onToggleSelected ?? onOpen) : onOpen,
       roundedSelection: true,
       onLongPress: selectionMode
@@ -337,8 +338,8 @@ class ChatRow extends ConsumerWidget {
     Future<void> Function(ConversationService) action, {
     bool undoArchive = false,
   }) async {
-    // Archiving removes the row. The owning messenger can still show Undo.
-    final messenger = ScaffoldMessenger.of(context);
+    // The row disappears on archive. Keep Undo in the owning overlay.
+    final notices = AppNotice.of(context);
     final l = context.l10n;
     Future<bool> run(Future<void> Function(ConversationService) change) async {
       final service = accountHub.session(entry.account.id)?.conversations;
@@ -350,26 +351,16 @@ class ChatRow extends ConsumerWidget {
       } catch (_) {
         // The session may have closed while a menu was open.
       }
-      if (messenger.mounted) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(
-              service == null ? l.noAccountReady : l.operationFailed,
-            ),
-          ),
-        );
-      }
+      notices.error(service == null ? l.noAccountReady : l.operationFailed);
       return false;
     }
 
-    if (!await run(action) || !undoArchive || !messenger.mounted) return;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(l.chatArchived),
-        action: SnackBarAction(
-          label: l.undo,
-          onPressed: () => run((service) => service.restore(entry.chat.id)),
-        ),
+    if (!await run(action) || !undoArchive) return;
+    notices.success(
+      l.chatArchived,
+      action: (
+        label: l.undo,
+        onPressed: () => run((service) => service.restore(entry.chat.id)),
       ),
     );
   }

@@ -17,6 +17,7 @@ import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/rooms.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chats/chats_viewmodel.dart';
 import 'package:resonchat/ui_features/room/member_menu.dart';
@@ -187,9 +188,11 @@ Future<bool> applyOccupantAction({
           .startChat(realJid, accountId: accountId);
       if (!context.mounted) return false;
       final ok = result.contactAdded == true || result.chatKey != null;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(ok ? l10n.contactAdded : l10n.contactAddFailed)),
-      );
+      if (ok) {
+        AppNotice.of(context).success(l10n.contactAdded);
+      } else {
+        AppNotice.of(context).error(l10n.contactAddFailed);
+      }
       return false;
     case OccupantAction.kick:
       if (!live.isOnline) return false;

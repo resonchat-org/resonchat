@@ -6,20 +6,23 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/persistence/recent_searches.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
-import 'package:resonchat/ui_core/theme/timed_label.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/text_input_dialog.dart';
+import 'package:resonchat/ui_core/widgets/search_filter.dart';
+import 'package:resonchat/ui_core/widgets/search_scaffold.dart';
+import 'package:resonchat/ui_core/widgets/timed_label.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/accounts/search_account_filter.dart';
 import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/chats/conversation_picker.dart';
 import 'package:resonchat/ui_features/chats/history_calendar.dart';
-import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
-import 'package:resonchat/ui_features/search_scaffold.dart';
 
 /// Only the destination crosses the search window boundary.
 typedef SearchHit = ({String chatKey, String messageAnchor});
@@ -267,15 +270,22 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final l10n = context.l10n;
     final inWindow = DesktopWindows.isTaskRoot(context);
     final chatKey = _chatKey;
-
-    final hasFilter =
-        dates.isNotEmpty || sender.isNotEmpty || type != HistoryType.any;
+    final editableScope = inWindow || widget.chatJid == null;
+    final criteria = [
+      sender.isNotEmpty,
+      dates.isNotEmpty,
+      type != HistoryType.any,
+    ].where((enabled) => enabled).length;
+    final active =
+        criteria +
+        (editableScope && chatKey != null ? 1 : 0) +
+        (editableScope && _accountId != null ? 1 : 0);
     final results = historyResults(
       ref,
       needle: _needle,
       key: chatKey,
       account: _accountId,
-      filter: _needle.isEmpty && !hasFilter ? noFilter : _filter,
+      filter: _needle.isEmpty && criteria == 0 ? noFilter : _filter,
       onOpen: _openHit,
       selected: dates,
     );
@@ -304,9 +314,19 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           () => setState(() => _needle = value.trim()),
         );
       },
+      activeFilters: active,
+      onReset: () => setState(() {
+        if (editableScope) {
+          _chatKey = null;
+          _accountId = null;
+        }
+        sender = '';
+        dates = const {};
+        type = HistoryType.any;
+      }),
       filters: [
-        if (inWindow || widget.chatJid == null)
-          searchFilterChip(
+        if (editableScope)
+          SearchFilterButton(
             chatKey == null
                 ? l10n.filterConversation
                 : ref.watch(
@@ -324,19 +344,28 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 setState(() => _chatKey = chat.ref.key);
               }
             },
-            onDeleted: chatKey == null
+            onClear: chatKey == null
                 ? null
                 : () => setState(() => _chatKey = null),
           ),
-        if (inWindow && (chatKey == null || _accountId != null))
+        if (editableScope && (chatKey == null || _accountId != null))
           ?searchAccountFilter(
             ref,
             _accountId,
-            (id) => setState(() => _accountId = id),
+            (id) => setState(() {
+              if (id != null &&
+                  chatKey != null &&
+                  ChatRef.tryParse(chatKey)?.accountId != id) {
+                _chatKey = null;
+              }
+              _accountId = id;
+            }),
           ),
-        searchFilterChip(
+        SearchFilterButton(
           sender.isEmpty ? l10n.filterSender : sender,
-          onDeleted: sender.isEmpty ? null : () => setState(() => sender = ''),
+          leading: const Icon(Icons.person_outline, size: 18),
+          dropdown: false,
+          onClear: sender.isEmpty ? null : () => setState(() => sender = ''),
           onPressed: () async {
             final value = await showTextInputDialog(
               context,
@@ -348,18 +377,21 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             }
           },
         ),
-        searchFilterChip(
+        SearchFilterButton(
           historyDateLabel(context, dates),
-          avatar: const Icon(Icons.calendar_month_outlined, size: 18),
-          onDeleted: dates.isEmpty
+          dropdown: false,
+          leading: const Icon(Icons.calendar_month_outlined, size: 18),
+          onClear: dates.isEmpty
               ? null
               : () => setState(() => dates = const {}),
           onPressed: _pickDates,
         ),
-        searchTypeFilter(
+        SearchTypeFilter(
           value: type,
+          unfiltered: HistoryType.any,
           labels: labels,
-          hint: type == HistoryType.any ? l10n.filterType : null,
+          title: l10n.filterType,
+          showTitleWhenEmpty: true,
           onChanged: (t) => setState(() => type = t),
         ),
       ],

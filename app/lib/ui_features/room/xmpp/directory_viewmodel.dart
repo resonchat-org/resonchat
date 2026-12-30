@@ -16,9 +16,10 @@ typedef DirectorySearch = ({
 final _discoveryProvider = Provider.autoDispose
     .family<ChannelDiscoveryService?, String>((ref, id) {
       final session = ref.watch(accountSessionProvider(id));
-      return session is XmppSession
-          ? ChannelDiscoveryService(xmpp: session.xmpp)
-          : null;
+      if (session is! XmppSession) return null;
+      final service = ChannelDiscoveryService(xmpp: session.xmpp);
+      ref.onDispose(service.dispose);
+      return service;
     });
 
 // Null requests consent before sending a query to the public directory.
@@ -32,4 +33,4 @@ final xmppDirectoryProvider = FutureProvider.autoDispose
         return null;
       }
       return service.discover(search.query, method: search.method);
-    });
+    }, retry: (_, _) => null);

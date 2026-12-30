@@ -3,6 +3,8 @@
 
 import 'package:flutter/widgets.dart';
 
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+
 /// The call controls and navigation rail are siblings of the navigator.
 /// Their tooltips need an overlay even when no route is visible.
 class ShellOverlay extends StatefulWidget {
@@ -16,7 +18,7 @@ class ShellOverlay extends StatefulWidget {
 
 class _ShellOverlayState extends State<ShellOverlay> {
   late final OverlayEntry _entry = OverlayEntry(
-    builder: (context) => widget.child,
+    builder: (context) => AppNoticeScope(child: widget.child),
   );
 
   @override

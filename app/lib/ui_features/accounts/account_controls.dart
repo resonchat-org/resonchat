@@ -8,6 +8,7 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/remove_account_dialog.dart';
 
@@ -38,9 +39,7 @@ class _AccountSwitchState extends State<AccountSwitch> {
       if (mounted) widget.onChanged(enabled);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.accountSwitchFailed)),
-        );
+        AppNotice.of(context).error(context.l10n.accountSwitchFailed);
       }
     } finally {
       if (mounted) setState(() => _saving = false);

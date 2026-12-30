@@ -8,7 +8,7 @@ import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/call_history.dart';
-import 'package:resonchat/ui_core/theme/timed_label.dart';
+import 'package:resonchat/ui_core/widgets/timed_label.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 
 String formatCallDuration(int seconds) =>

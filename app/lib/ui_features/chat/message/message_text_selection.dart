@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'package:resonchat/ui_core/windows/context_menu.dart';
+import 'package:resonchat/ui_core/overlays/context_menu.dart';
 
 /// Only claim mouse drags and right-clicks on selected text. SelectionArea
 /// would also take the bubble's long-press and context menu.

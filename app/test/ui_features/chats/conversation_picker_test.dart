@@ -10,6 +10,7 @@ import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
@@ -86,6 +87,74 @@ void main() {
       expect(archiveReads, 0);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'forwarding searches XMPP accounts and scopes Matrix to the source account',
+    (tester) async {
+      final hub = AccountHub(protocols: []);
+      addTearDown(hub.dispose);
+      final rows = [
+        for (final name in ['home', 'work', 'matrix1', 'matrix2'])
+          AccountChat(
+            account: StoredAccount(
+              id: name,
+              displayName: name,
+              config: name.startsWith('matrix')
+                  ? MatrixConfig('@$name:example.org')
+                  : XmppConfig('$name@example.org', '', null),
+            ),
+            chat: Conversation(
+              id: name.startsWith('matrix')
+                  ? '!room:example.org'
+                  : 'bob@example.org',
+              conversationName: 'Bob',
+              lastActivity: DateTime(2026),
+              notifyMode: ChatNotifyMode.all,
+              unreadCount: 0,
+              unreadMentions: 0,
+            ),
+          ),
+      ];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            accountHubProvider.overrideWithValue(hub),
+            chatsProvider.overrideWith((_) => Stream.value(rows)),
+          ],
+          child: MaterialApp(
+            theme: AppThemeTokens.light(),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const Scaffold(body: Text('inbox')),
+          ),
+        ),
+      );
+      final context = tester.element(find.text('inbox'));
+      final xmpp = pickForwardTarget(
+        context,
+        selectionCount: 2,
+        subtitle: 'resend',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Bob'), findsNWidgets(2));
+      await tester.enterText(find.byType(TextField), 'work');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Bob'));
+      await tester.pumpAndSettle();
+      expect(await xmpp, rows[1].ref.key);
+      final matrix = pickForwardTarget(
+        context,
+        selectionCount: 1,
+        subtitle: 'forward',
+        matrixAccountId: 'matrix2',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Bob'), findsOneWidget);
+      await tester.tap(find.text('Bob'));
+      await tester.pumpAndSettle();
+      expect(await matrix, rows.last.ref.key);
+    },
   );
 
   for (final compact in [true, false]) {

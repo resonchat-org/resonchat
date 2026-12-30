@@ -7,7 +7,8 @@ import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 
 Future<bool> confirmCallPolicy(
   BuildContext context, {
@@ -60,9 +61,7 @@ class _CallSettingsState extends State<CallSettings> {
       calls.configure(enabled, relay);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.callSettingsSaveFailed)),
-        );
+        AppNotice.of(context).error(context.l10n.callSettingsSaveFailed);
       }
     } finally {
       if (mounted) setState(() => saving = false);

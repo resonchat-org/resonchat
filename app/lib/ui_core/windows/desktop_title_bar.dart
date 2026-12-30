@@ -11,8 +11,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/platform/tiling_desktop.dart';
+import 'package:resonchat/ui_core/widgets/resonchat_logo.dart';
 import 'package:resonchat/ui_core/windows/window_frame.dart';
-import 'package:resonchat/ui_features/resonchat_logo.dart';
 
 const _windowChannel = MethodChannel('org.resonchat.resonchat/window');
 const _titleBarHeight = 38.0;

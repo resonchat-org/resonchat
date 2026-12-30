@@ -14,6 +14,7 @@ import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
@@ -130,8 +131,7 @@ class _DesktopContactsState extends ConsumerState<DesktopContacts> {
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: id));
               if (context.mounted) {
-                ScaffoldMessenger.of(context)
-                    .showSnackBar(SnackBar(content: Text(l.copied)));
+                AppNotice.of(context).info(l.copied);
               }
             },
           ),

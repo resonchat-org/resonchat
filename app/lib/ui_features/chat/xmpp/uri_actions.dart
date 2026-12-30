@@ -12,8 +12,9 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/account_share_uri.dart';
 import 'package:resonchat/protocols/xmpp/encryption/fingerprint.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/room/join_room_sheet.dart';
 
@@ -21,8 +22,7 @@ Future<String?> _selectAccount(BuildContext context, String? accountId) async {
   final accounts = accountsReadyForActions(protocol: ProtocolId.xmpp);
   if (accounts.isEmpty ||
       (accountId != null && !accounts.any((a) => a.id == accountId))) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.noAccountReady)));
+    AppNotice.of(context).error(context.l10n.noAccountReady);
     return null;
   }
   if (accountId != null) return accountId;
@@ -224,8 +224,7 @@ Future<void> _startChatFromUri(
     return;
   }
   if (result.invalidAddress || result.chatKey == null) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.invalidJid)));
+    AppNotice.of(context).error(context.l10n.invalidJid);
     return;
   }
   openChat(context, result.chatKey!);

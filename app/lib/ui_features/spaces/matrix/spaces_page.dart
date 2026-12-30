@@ -11,16 +11,17 @@ import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/matrix/spaces.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui_core/layout/reorder_controls.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/mobile_tab_route.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
+import 'package:resonchat/ui_core/overlays/text_input_dialog.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
+import 'package:resonchat/ui_core/widgets/reorder_controls.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/avatar/matrix/avatar.dart';
-import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
-import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/room/matrix/join_request.dart';
 import 'package:resonchat/ui_features/room/matrix/room_profile_page.dart';
 import 'package:resonchat/ui_features/spaces/matrix/spaces_viewmodel.dart';
@@ -105,18 +106,12 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
       await action();
     } on PartialSpaceChange {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.spacePartial)));
+        AppNotice.of(context).error(l10n.spacePartial);
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              describeRoomError(l10n, error, l10n.matrixActionFailed),
-            ),
-          ),
-        );
+        AppNotice.of(context)
+            .error(describeRoomError(l10n, error, l10n.matrixActionFailed));
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -144,8 +139,7 @@ class _MatrixSpacesPageState extends ConsumerState<MatrixSpacesPage> {
 
   Future<String?> chooseRoom(List<mx.Room> choices) async {
     if (choices.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.noMatchingConversations)));
+      AppNotice.of(context).info(l10n.noMatchingConversations);
       return null;
     }
     return showAdaptivePanel<String>(

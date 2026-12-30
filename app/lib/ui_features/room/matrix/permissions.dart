@@ -8,7 +8,8 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/persistence/local_cache.dart';
 import 'package:resonchat/protocols/matrix/permissions.dart';
-import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/overlays/text_input_dialog.dart';
 
 Future<int?> editMatrixPowerLevel(
   BuildContext context,
@@ -155,13 +156,9 @@ class _DirectoryVisibilityState extends State<DirectoryVisibility> {
                   visibility = cache.read(room.id, () async => next);
                 } catch (error) {
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          describeRoomError(l, error, l.matrixActionFailed),
-                        ),
-                      ),
-                    );
+                    AppNotice.of(
+                      context,
+                    ).error(describeRoomError(l, error, l.matrixActionFailed));
                   }
                 } finally {
                   if (mounted) setState(() => saving = false);

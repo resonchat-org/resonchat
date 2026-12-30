@@ -4,10 +4,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/ui_core/layout/app_layout.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/anchored_panel.dart';
+import 'package:resonchat/ui_core/overlays/context_menu.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
-import 'package:resonchat/ui_core/windows/anchored_panel.dart';
-import 'package:resonchat/ui_core/windows/context_menu.dart';
 
 /// A single choice with optional controls belonging to the selected option.
 class PickerOption extends StatelessWidget {
@@ -407,7 +407,8 @@ class OptionButton<T extends Object> extends StatelessWidget {
     this.leading,
     this.labelBuilder,
     this.child,
-  });
+    this.triggerBuilder,
+  }) : assert(child == null || triggerBuilder == null);
   final String title;
   final Iterable<T> options;
   final String Function(T) label;
@@ -416,6 +417,9 @@ class OptionButton<T extends Object> extends StatelessWidget {
   final Widget Function(T)? leading;
   final Widget Function(T)? labelBuilder;
   final Widget? child;
+
+  /// Interactive triggers own their focus, ink and keyboard activation.
+  final Widget Function(VoidCallback open)? triggerBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -437,6 +441,7 @@ class OptionButton<T extends Object> extends StatelessWidget {
       }
     }
 
+    if (triggerBuilder case final buildTrigger?) return buildTrigger(open);
     return child == null
         ? IconButton(
             tooltip: title,

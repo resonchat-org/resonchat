@@ -68,16 +68,12 @@ class XmppSession implements AccountSession {
     subs.add(xmpp.deliveryFailures.listen(_recordFailure));
   }
 
-  final _failures = StreamController<DeliveryFailure>.broadcast();
-  Stream<DeliveryFailure> get deliveryFailures => _failures.stream;
-
   Future<void> _recordFailure(DeliveryFailure failure) async {
-    final recorded = await db.markDeliveryFailure(
+    await db.markDeliveryFailure(
       failure.from.toBare().toString(),
       failure.stanzaId,
       failure.reason,
     );
-    if (recorded && !_failures.isClosed) _failures.add(failure);
   }
 
   @override
@@ -190,7 +186,6 @@ class XmppSession implements AccountSession {
       await sub.cancel();
     }
     subs.clear();
-    await _failures.close();
     await _changes.close();
     await inbound.dispose();
     await _updates.close();

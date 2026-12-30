@@ -29,16 +29,17 @@ import 'package:resonchat/state/blog_providers.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/layout/section_layout.dart';
+import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/contacts/last_seen.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/contact_note_tile.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/subscription.dart';
-import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/profile/auto_translate_sheet.dart';
 import 'package:resonchat/ui_features/profile/chat_profile_sections.dart';
 import 'package:resonchat/ui_features/profile/profile_scaffold.dart';
@@ -242,8 +243,7 @@ class XmppContactProfilePage extends ConsumerWidget {
                           final message = offset == null
                               ? l10n.timeUnavailable
                               : '${DateTime.now().toUtc().add(offset).toIso8601String().substring(0, 16).replaceFirst('T', ' ')} UTC${formatOffset(offset)}';
-                          ScaffoldMessenger.of(context)
-                              .showSnackBar(SnackBar(content: Text(message)));
+                          AppNotice.of(context).info(message);
                         },
                 ),
                 if (contact != null) ...[
@@ -275,9 +275,8 @@ class XmppContactProfilePage extends ConsumerWidget {
                                 // The account may have disconnected while sending.
                               }
                               if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text(l10n.operationFailed)),
-                                );
+                                AppNotice.of(context)
+                                    .error(l10n.operationFailed);
                               }
                             },
                             child: Text(l10n.askAgain),
@@ -329,12 +328,8 @@ class XmppContactProfilePage extends ConsumerWidget {
                   onTap: () async {
                     await toggleBlocked(chatJid, currentlyBlocked: blocked);
                     if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          blocked ? l10n.contactUnblocked : l10n.contactBlocked,
-                        ),
-                      ),
+                    AppNotice.of(context).success(
+                      blocked ? l10n.contactUnblocked : l10n.contactBlocked,
                     );
                   },
                 );
@@ -350,9 +345,9 @@ class XmppContactProfilePage extends ConsumerWidget {
                 subtitle: Text(l10n.deleteContactSummary),
                 onTap: connected
                     ? () => confirmDeleteContact(context, chatJid, peer)
-                    : () => ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(l10n.notConnectedTryAgain)),
-                      ),
+                    : () =>
+                          AppNotice.of(context)
+                              .error(l10n.notConnectedTryAgain),
               ),
           ],
           ChatHistoryActions(chatJid: chatJid),
@@ -365,8 +360,7 @@ class XmppContactProfilePage extends ConsumerWidget {
 Future<void> _copyJid(BuildContext context, String jid) async {
   await Clipboard.setData(ClipboardData(text: jid));
   if (!context.mounted) return;
-  ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
+  AppNotice.of(context).info(context.l10n.copied);
 }
 
 /// Conversations contact-details "Delete from roster". The transcript stays.
@@ -388,8 +382,7 @@ Future<void> confirmDeleteContact(
   final ok = await xmpp.removeContact(peer);
   if (!context.mounted) return;
   if (!ok) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(l10n.contactDeleteFailed)));
+    AppNotice.of(context).error(l10n.contactDeleteFailed);
     return;
   }
   DesktopWindows.finish(context);
@@ -426,8 +419,7 @@ class ContactVCardDetails extends StatelessWidget {
           onTap: () async {
             await Clipboard.setData(ClipboardData(text: copyText ?? value));
             if (!context.mounted) return;
-            ScaffoldMessenger.of(context)
-                .showSnackBar(SnackBar(content: Text(l10n.copied)));
+            AppNotice.of(context).info(l10n.copied);
           },
         ),
       );
@@ -494,14 +486,8 @@ class _FollowBlogTileState extends ConsumerState<_FollowBlogTile> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (!ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            follow
-                ? l10n.errorSubscribingToFeed
-                : l10n.errorUnsubscribingFromFeed,
-          ),
-        ),
+      AppNotice.of(context).error(
+        follow ? l10n.errorSubscribingToFeed : l10n.errorUnsubscribingFromFeed,
       );
     }
   }

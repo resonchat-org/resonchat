@@ -8,7 +8,7 @@ import 'package:moxxmpp/moxxmpp.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/local_cache.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 
 class _NoteConflict implements Exception {}
 

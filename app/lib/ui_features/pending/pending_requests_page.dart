@@ -18,14 +18,15 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/state/matrix/pending.dart';
 import 'package:resonchat/state/pending.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
+import 'package:resonchat/ui_core/overlays/text_input_dialog.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/chats/message_preview.dart';
-import 'package:resonchat/ui_features/dialogs/text_input_dialog.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/pending/pending_requests_viewmodel.dart';
 import 'package:resonchat/ui_features/room/matrix/member_actions.dart';
 import 'package:resonchat/ui_features/security/matrix/verification_page.dart';
@@ -54,7 +55,7 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
     _openPages++;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+      AppNotice.of(context).dismiss(PendingRequestsPage);
     });
   }
 
@@ -77,16 +78,8 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
       await action();
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              describeRoomError(
-                context.l10n,
-                error,
-                context.l10n.operationFailed,
-              ),
-            ),
-          ),
+        AppNotice.of(context).error(
+          describeRoomError(context.l10n, error, context.l10n.operationFailed),
         );
       }
     } finally {
@@ -121,8 +114,7 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
       null => l.noAccountReady,
       AcceptInviteResult(:final reason) => describeRoomJoinError(l, reason),
     };
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    AppNotice.of(context).error(message);
   }
 
   Widget _request({

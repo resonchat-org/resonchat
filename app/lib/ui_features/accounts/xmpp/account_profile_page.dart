@@ -23,9 +23,12 @@ import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/layout/section_layout.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_controls.dart';
 import 'package:resonchat/ui_features/accounts/account_identity_editor.dart';
@@ -34,8 +37,6 @@ import 'package:resonchat/ui_features/avatar/avatar_editor.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/avatar/presence_status_dot.dart';
 import 'package:resonchat/ui_features/contacts/blocked_contacts_page.dart';
-import 'package:resonchat/ui_features/dialogs/confirmation_dialog.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/profile/profile_scaffold.dart';
 import 'package:resonchat/ui_features/security/xmpp/fingerprint_box.dart';
 import 'package:resonchat/ui_features/security/xmpp/fingerprint_trust_tile.dart';
@@ -89,8 +90,7 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
     if (account == null ||
         session == null ||
         session.xmpp.state != ConnectionStatus.connected) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.notConnectedTryAgain)));
+      AppNotice.of(context).error(l10n.notConnectedTryAgain);
       return;
     }
     final submitted = await showAdaptiveForm<({String current, String next})>(
@@ -106,11 +106,11 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
       submitted.next,
     );
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(ok ? l10n.passwordChanged : l10n.passwordChangeFailed),
-      ),
-    );
+    if (ok) {
+      AppNotice.of(context).success(l10n.passwordChanged);
+    } else {
+      AppNotice.of(context).error(l10n.passwordChangeFailed);
+    }
   }
 
   Future<void> _copyFingerprint(String? fp) async {
@@ -120,15 +120,13 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
       ClipboardData(text: fp.replaceAll(RegExp(r'\s+'), '').toLowerCase()),
     );
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
+    AppNotice.of(context).info(context.l10n.copied);
   }
 
   Future<void> _confirmRegenerate({required bool pq}) async {
     final l10n = context.l10n;
     if (!_model.omemoConnected) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.omemoConnectRequired)));
+      AppNotice.of(context).error(l10n.omemoConnectRequired);
       return;
     }
     final schemeName = pq ? l10n.pqOmemoName : l10n.legacyOmemoName;
@@ -146,22 +144,17 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
     if (!ok || !mounted) return;
     final saved = await _model.regenerateKeys(pq: pq);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          saved
-              ? l10n.omemoKeyRegenerated(schemeName)
-              : l10n.omemoKeyRegenerateFailed(schemeName),
-        ),
-      ),
-    );
+    if (saved) {
+      AppNotice.of(context).success(l10n.omemoKeyRegenerated(schemeName));
+    } else {
+      AppNotice.of(context).error(l10n.omemoKeyRegenerateFailed(schemeName));
+    }
   }
 
   Future<void> _confirmClearDevices({required bool pq}) async {
     final l10n = context.l10n;
     if (!_model.omemoConnected) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.omemoConnectRequired)));
+      AppNotice.of(context).error(l10n.omemoConnectRequired);
       return;
     }
     final schemeName = pq ? l10n.pqOmemoName : l10n.legacyOmemoName;
@@ -179,15 +172,11 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
     if (!ok || !mounted) return;
     final saved = await _model.wipeOtherDevices(pq: pq);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          saved
-              ? l10n.omemoDevicesCleared(schemeName)
-              : l10n.omemoDevicesClearFailed(schemeName),
-        ),
-      ),
-    );
+    if (saved) {
+      AppNotice.of(context).success(l10n.omemoDevicesCleared(schemeName));
+    } else {
+      AppNotice.of(context).error(l10n.omemoDevicesClearFailed(schemeName));
+    }
   }
 
   Future<void> _pickAvatar() async {
@@ -197,20 +186,18 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
     final bytes = picked.bytes;
     final ok = await _model.publishAvatar(bytes);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(ok ? l10n.avatarPublished : l10n.avatarPublishFailed),
-      ),
-    );
+    if (ok) {
+      AppNotice.of(context).success(l10n.avatarPublished);
+    } else {
+      AppNotice.of(context).error(l10n.avatarPublishFailed);
+    }
   }
 
   Future<void> _removeOtherDevice(PeerFingerprintRow row) async {
     final l10n = context.l10n;
     if (row.trust == FingerprintTrust.verified) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.removeOmemoDeviceVerified)));
+        AppNotice.of(context).warning(l10n.removeOmemoDeviceVerified);
       }
       return;
     }
@@ -225,8 +212,7 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
     final removed = await _model.removeOtherDevice(row);
     if (!mounted) return;
     if (!removed) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.operationFailed)));
+      AppNotice.of(context).error(l10n.operationFailed);
     }
   }
 
@@ -234,13 +220,11 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
     final l10n = context.l10n;
     final ok = await _model.saveStatusMessage(_status.text);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          ok ? l10n.statusMessageSaved : l10n.statusMessageSaveFailed,
-        ),
-      ),
-    );
+    if (ok) {
+      AppNotice.of(context).success(l10n.statusMessageSaved);
+    } else {
+      AppNotice.of(context).error(l10n.statusMessageSaveFailed);
+    }
   }
 
   @override
@@ -711,8 +695,7 @@ class PeerTranslationTile extends ConsumerWidget {
                 if (context.mounted) ref.invalidate(provider);
               } catch (_) {
                 if (!context.mounted) return;
-                ScaffoldMessenger.of(context)
-                    .showSnackBar(SnackBar(content: Text(l.operationFailed)));
+                AppNotice.of(context).error(l.operationFailed);
               }
             }
           : null,

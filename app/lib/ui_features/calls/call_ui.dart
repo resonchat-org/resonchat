@@ -21,6 +21,7 @@ import 'package:resonchat/platform/webrtc/conference.dart';
 import 'package:resonchat/platform/webrtc/media.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
@@ -81,11 +82,20 @@ class _CallLayerState extends ConsumerState<CallLayer>
           call.reason == CallEndReason.normal) {
         return;
       }
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text(callOutcome(context.l10n, call.reason, call.incoming)),
-        ),
-      );
+      final message = callOutcome(context.l10n, call.reason, call.incoming);
+      switch (call.reason) {
+        case CallEndReason.failed ||
+            CallEndReason.noRelay ||
+            CallEndReason.relayFailed ||
+            CallEndReason.network ||
+            CallEndReason.noFocus ||
+            CallEndReason.authentication ||
+            CallEndReason.identity ||
+            CallEndReason.permission:
+          AppNotice.of(context).error(message);
+        default:
+          AppNotice.of(context).info(message);
+      }
     });
     if (mobileCalls) {
       callChannel.setMethodCallHandler((method) async {

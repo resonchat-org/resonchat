@@ -16,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/chat_background.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 
 /// How chat bubbles are drawn.
 enum BubbleStyle {
@@ -263,22 +264,18 @@ class _AppearancePickerState extends State<AppearancePicker> {
 
   Future<void> _pickCustom() async {
     final l10n = context.l10n;
-    final messenger = ScaffoldMessenger.of(context);
+    final notices = AppNotice.of(context);
     final picked = await FilePicker.pickFile(type: FileType.image);
     if (picked == null) return;
     final bytes = await picked.readAsBytes();
     if (bytes.isEmpty) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.customBackgroundFailed)),
-      );
+      notices.error(l10n.customBackgroundFailed);
       return;
     }
     final path = await saveChatBackground(widget.chatJid, bytes);
     if (!mounted) return;
     if (path == null) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.customBackgroundFailed)),
-      );
+      notices.error(l10n.customBackgroundFailed);
       return;
     }
     final stored = await readChatBackground(widget.chatJid);
@@ -287,7 +284,6 @@ class _AppearancePickerState extends State<AppearancePicker> {
     _update(
       ChatAppearance(wallpaper: Wallpaper.custom, bubble: _current.bubble),
     );
-    messenger.showSnackBar(SnackBar(content: Text(l10n.customBackgroundSet)));
   }
 
   void _selectPattern(Wallpaper w) {
@@ -297,13 +293,10 @@ class _AppearancePickerState extends State<AppearancePicker> {
   }
 
   Future<void> _deleteCustom() async {
-    final l10n = context.l10n;
-    final messenger = ScaffoldMessenger.of(context);
     await deleteChatBackground(widget.chatJid);
     if (!mounted) return;
     setState(() => _customBytes = null);
     _update(ChatAppearance(wallpaper: Wallpaper.none, bubble: _current.bubble));
-    messenger.showSnackBar(SnackBar(content: Text(l10n.backgroundRemoved)));
   }
 
   Future<void> _reset() async {

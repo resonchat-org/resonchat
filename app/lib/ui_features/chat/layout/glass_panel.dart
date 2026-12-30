@@ -6,7 +6,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
-import 'package:resonchat/ui_core/windows/glass_surface.dart';
+import 'package:resonchat/ui_core/theme/glass_surface.dart';
 
 /// The mobile header and composer float over the same scrolling transcript.
 Color chatBarGlassFill(ColorScheme scheme) => glassFillColor(

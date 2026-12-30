@@ -7,8 +7,8 @@ import 'package:matrix/encryption/utils/key_verification.dart';
 
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 import 'package:resonchat/ui_features/profile/matrix/profile_actions.dart';
 
 Future<void> showMatrixVerification(

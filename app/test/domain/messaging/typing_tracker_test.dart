@@ -6,6 +6,49 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 
 void main() {
+  testWidgets('quick sends and cancelled starts produce no traffic', (
+    tester,
+  ) async {
+    final sent = <TypingState>[];
+    final typing = ComposerTyping((state) async => sent.add(state), () => null);
+    typing.input();
+    await tester.pump(const Duration(milliseconds: 200));
+    await typing.stop();
+    typing.input();
+    typing.cancel();
+    await tester.pump(const Duration(seconds: 30));
+    expect(sent, isEmpty);
+  });
+
+  for (final renew in [false, true]) {
+    testWidgets('one composing burst, lease renewal $renew and one stop', (
+      tester,
+    ) async {
+      final sent = <TypingState>[];
+      final typing = ComposerTyping(
+        (state) async => sent.add(state),
+        () => renew ? const Duration(seconds: 20) : null,
+      );
+      for (var i = 0; i < 22; i++) {
+        typing.input();
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await tester.pump(const Duration(seconds: 8));
+      await typing.stop();
+      expect(sent, [
+        TypingState.composing,
+        if (renew) TypingState.composing,
+        TypingState.paused,
+      ]);
+      typing.input();
+      await tester.pump(const Duration(seconds: 1));
+      await typing.stop();
+      await tester.pump(const Duration(seconds: 30));
+      expect(sent.last, TypingState.inactive);
+      expect(sent.length, renew ? 5 : 4);
+    });
+  }
+
   const interval = Duration(seconds: 12);
 
   testWidgets('refresh extends expiry for the inbox and a newly opened chat', (

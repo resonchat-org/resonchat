@@ -5,8 +5,8 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/ui_core/widgets/resonchat_logo.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
-import 'package:resonchat/ui_features/resonchat_logo.dart';
 
 /// Circular brand mark used on welcome and account forms.
 class AuthBrandMark extends StatelessWidget {

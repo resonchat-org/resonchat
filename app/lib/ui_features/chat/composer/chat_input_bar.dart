@@ -57,6 +57,7 @@ import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/platform/linux_cli_types.dart';
 import 'package:resonchat/platform/voice_recorder.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/chat_preferences.dart';
 import 'package:resonchat/ui_features/chat/layout/glass_panel.dart';
@@ -241,12 +242,9 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     if (_micPointer != null || _starting || _recording || _stopping) return;
     if (calls.current != null || calls.recording) return;
     final l10n = context.l10n;
-    void notice(String text) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-    }
-
+    final notices = AppNotice.of(context);
     if (!widget.attachEnabled) {
-      notice(l10n.httpUploadUnavailable);
+      notices.error(l10n.httpUploadUnavailable);
       return;
     }
     _micPointer = event.pointer;
@@ -262,16 +260,16 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
       final ok = await recorder.ensurePermission();
       if (!_holdingMic) return;
       if (!ok) {
-        notice(l10n.voicePermissionDenied);
+        notices.error(l10n.voicePermissionDenied);
         return;
       }
       final probe = await VoiceRecorder.probeSystemMicMute();
       if (!_holdingMic) return;
       if (probe.missingCli.isNotEmpty) {
-        notice(l10n.linuxCliMissing(probe.missingCli.join(', ')));
+        notices.warning(l10n.linuxCliMissing(probe.missingCli.join(', ')));
       }
       if (probe.muted == true) {
-        notice(l10n.voiceMicMuted);
+        notices.warning(l10n.voiceMicMuted);
         return;
       }
       await recorder.start();
@@ -288,9 +286,9 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
       _dotBlink.repeat(reverse: true);
       _startTick(recorder);
     } on MissingLinuxCli catch (e) {
-      if (_holdingMic) notice(l10n.linuxCliMissing(e.toolsJoined));
+      if (_holdingMic) notices.error(l10n.linuxCliMissing(e.toolsJoined));
     } catch (_) {
-      if (_holdingMic) notice(l10n.voiceRecordingFailed);
+      if (_holdingMic) notices.error(l10n.voiceRecordingFailed);
     } finally {
       if (!mounted) await recorder.dispose();
       _starting = false;
@@ -332,15 +330,11 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     });
     if (!send) return;
     if (clip == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            failed
-                ? context.l10n.voiceRecordingFailed
-                : context.l10n.voiceTooShort,
-          ),
-        ),
-      );
+      if (failed) {
+        AppNotice.of(context).error(context.l10n.voiceRecordingFailed);
+      } else {
+        AppNotice.of(context).warning(context.l10n.voiceTooShort);
+      }
       return;
     }
     HapticFeedback.selectionClick();

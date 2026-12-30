@@ -141,7 +141,7 @@ class MatrixSession implements AccountSession {
         _status(ConnectionStatus.connected);
         if (sync.accountData?.any((e) => e.type == MatrixBlocks.type) == true) {
           blocks.synced();
-        } else if (sync.rooms != null || sync.accountData != null) {
+        } else if (_changesRooms(sync)) {
           refresh();
         }
         sync.rooms?.join?.forEach((id, update) {
@@ -337,6 +337,31 @@ class MatrixSession implements AccountSession {
       _messaging.putIfAbsent(id, () => MatrixMessaging(this, id));
   @override
   void updateAccount(StoredAccount value) => account = value;
+
+  // Typing has its own per-room stream. Do not rebuild the inbox, contact
+  // list and every open chat for each typing lease renewal.
+  static bool _changesRooms(mx.SyncUpdate sync) {
+    if (sync.accountData?.isNotEmpty == true) return true;
+    final rooms = sync.rooms;
+    if (rooms == null) return false;
+    if (rooms.invite?.isNotEmpty == true ||
+        rooms.leave?.isNotEmpty == true ||
+        rooms.knock?.isNotEmpty == true) {
+      return true;
+    }
+    return rooms.join?.values.any(
+          (room) =>
+              room.summary != null ||
+              room.unreadNotifications != null ||
+              room.state?.isNotEmpty == true ||
+              room.timeline?.events?.isNotEmpty == true ||
+              room.timeline?.limited == true ||
+              room.accountData?.isNotEmpty == true ||
+              room.ephemeral?.any((event) => event.type != 'm.typing') == true,
+        ) ??
+        false;
+  }
+
   void _status(ConnectionStatus next) {
     if (closed || status == next) return;
     status = next;

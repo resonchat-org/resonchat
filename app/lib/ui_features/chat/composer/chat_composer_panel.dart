@@ -8,7 +8,6 @@ import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_features/chat/actions/message_actions.dart';
 import 'package:resonchat/ui_features/chat/chat_ui_state.dart';
-import 'package:resonchat/ui_features/chat/layout/chat_banners.dart';
 import 'package:resonchat/ui_features/chat/media/voice_message.dart';
 import 'package:resonchat/ui_features/chat/timeline/thread_identicon.dart';
 
@@ -24,7 +23,6 @@ class ChatComposerPanel extends StatelessWidget {
     this.joinFailure,
     required this.thread,
     required this.reply,
-    required this.notice,
     required this.editor,
     required this.input,
     required this.stickers,
@@ -39,7 +37,6 @@ class ChatComposerPanel extends StatelessWidget {
   final ({String id, bool locked, VoidCallback onTap, VoidCallback clear})?
   thread;
   final ReplyPreview? reply;
-  final ChatNoticeBanner? notice;
   final EditComposer? editor;
   final Widget input;
   final Widget stickers;
@@ -140,10 +137,6 @@ class ChatComposerPanel extends StatelessWidget {
         MotionCollapse(
           visible: reply != null && editor == null,
           child: reply ?? const SizedBox.shrink(),
-        ),
-        MotionCollapse(
-          visible: notice != null,
-          child: notice ?? const SizedBox.shrink(),
         ),
         // Selection actions live in the AppBar (Telegram action mode).
         // The composer stays hidden so keystrokes cannot go to a draft

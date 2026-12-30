@@ -7,6 +7,7 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 
 class PrivacyControls extends StatefulWidget {
   const PrivacyControls({
@@ -94,9 +95,7 @@ class _PrivacyControlsState extends State<PrivacyControls> {
       );
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.l10n.operationFailed)));
+        AppNotice.of(context).error(context.l10n.operationFailed);
       }
     }
   }

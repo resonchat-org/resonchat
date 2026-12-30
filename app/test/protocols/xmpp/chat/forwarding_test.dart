@@ -6,7 +6,9 @@
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:test/test.dart';
 
+import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/protocols/xmpp/chat/forwarding.dart';
+import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/encrypted_send.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
@@ -36,7 +38,68 @@ const _items = [
   ForwardItem(body: 'the second thing', chatJid: 'a@b.example'),
 ];
 
+class _Connection extends XmppService {
+  @override
+  ConnectionStatus get state => ConnectionStatus.connected;
+  @override
+  int connectionEpoch = 1;
+  int sent = 0;
+  @override
+  Future<String?> sendPlaintextForward(
+    JID to, {
+    required Stanza original,
+    DateTime? receivedAt,
+    String messageType = 'chat',
+    String? originId,
+    String outerBody = '',
+  }) async => 'sent-${++sent}';
+}
+
 void main() {
+  for (final block in [true, false]) {
+    test(
+      'paced forwarding stops after ${block ? "blocking" : "reconnecting"}',
+      () async {
+        final xmpp = _Connection();
+        final peer = JID.fromString('peer@example.org');
+        const item = StanzaForwardItem(
+          body: 'a',
+          originChatJid: 'a@b',
+          author: 'a@b',
+        );
+        final outcome = await forwardStanzaMessages(
+          xmpp,
+          toJid: peer,
+          items: const [item, item],
+          store: (_) async {
+            if (block) {
+              xmpp.blockedJids = {peer.toString()};
+            } else {
+              xmpp.connectionEpoch++;
+            }
+          },
+        );
+        expect(outcome.ok, isFalse);
+        expect(outcome.forwarded, 1);
+        expect(xmpp.sent, 1);
+      },
+    );
+  }
+
+  test(
+    'a local write failure on the final send retains its confirmed count',
+    () async {
+      final result = await runForward(
+        items: [_items.first],
+        track: Track.none,
+        send: _Recorder().send,
+        store: (_) async => throw StateError('closed'),
+      );
+      expect(result.refused, ForwardRefusal.storageFailed);
+      expect(result.forwarded, 1);
+    },
+  );
+
   group('resend (multi-select)', () {
     test('each message quotes the original text', () async {
       final r = _Recorder();

@@ -5,8 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:prism_ui/liquid_glass.dart' as prism;
 
+import 'package:resonchat/ui_core/theme/glass_surface.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/windows/glass_surface.dart';
 
 void main() {
   test('glass fills follow the active Material palette', () {

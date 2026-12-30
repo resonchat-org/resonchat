@@ -16,6 +16,7 @@ import 'package:resonchat/platform/shared_files.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/navigation/matrix_link.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_features/chats/conversation_picker.dart';
@@ -101,8 +102,7 @@ class ExternalInput {
       final chat = target.ref;
       if (container.read(accountSessionProvider(chat.accountId)) == null ||
           container.read(conversationProvider(chat.key)) == null) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(context.l10n.shareFailed)));
+        AppNotice.of(context).error(context.l10n.shareFailed);
         return;
       }
       openChat(context, chat.key);
@@ -111,8 +111,7 @@ class ExternalInput {
       return;
     } catch (_) {
       if (!closed && context.mounted && !AppLock.instance.locked) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(context.l10n.shareFailed)));
+        AppNotice.of(context).error(context.l10n.shareFailed);
       }
     } finally {
       busy = false;

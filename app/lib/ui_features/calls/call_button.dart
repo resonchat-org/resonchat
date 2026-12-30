@@ -8,7 +8,8 @@ import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui_core/windows/adaptive_picker.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 
 /// Share one availability check between the header, profile and history rows.
 /// Media updates (for instance the active speaker) do not rebuild chat lists.
@@ -78,16 +79,14 @@ class CallEntry {
     try {
       // An expired group call must not turn a join into a new room invitation.
       if (active && !_service.ongoing(_room)) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l.callEnded)));
+        AppNotice.of(context).info(l.callEnded);
         calls.refreshEntries();
         return;
       }
       await _service.startCall(_room, video: video);
     } catch (_) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l.callFailed)));
+        AppNotice.of(context).error(l.callFailed);
       }
     }
   }

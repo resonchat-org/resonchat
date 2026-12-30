@@ -17,11 +17,11 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/chat/media/media_attachment.dart';
 import 'package:resonchat/ui_features/chat/media/media_viewer_page.dart';
 import 'package:resonchat/ui_features/chat/message/linkified_text.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 
 class ChatMediaPage extends ConsumerWidget {
   const ChatMediaPage({super.key, required this.chatJid, this.messagesStream});

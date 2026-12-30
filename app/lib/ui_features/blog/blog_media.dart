@@ -16,7 +16,8 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/media/file_preview.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
-import 'package:resonchat/ui_features/zoomable_image.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/widgets/zoomable_image.dart';
 
 typedef BlogImageKey = ({String accountId, String url});
 
@@ -161,10 +162,10 @@ Future<void> downloadBlogAttachment(
   required String? attachmentType,
 }) async {
   final l10n = context.l10n;
-  final messenger = ScaffoldMessenger.of(context);
+  final notices = AppNotice.of(context);
   final session = accountHub.session(accountId);
   if (session is! XmppSession) {
-    messenger.showSnackBar(SnackBar(content: Text(l10n.noAccountReady)));
+    notices.error(l10n.noAccountReady);
     return;
   }
   final name = blogAttachmentName(url, mime ?? attachmentType);
@@ -185,9 +186,9 @@ Future<void> downloadBlogAttachment(
       await mediaStore.deletePath(cached.path);
     }
     if (!context.mounted) return;
-    messenger.showSnackBar(SnackBar(content: Text(l10n.savedToPath(path))));
+    notices.success(l10n.savedToPath(path));
   } catch (e) {
     if (!context.mounted) return;
-    messenger.showSnackBar(SnackBar(content: Text(l10n.fileSaveFailed('$e'))));
+    notices.error(l10n.fileSaveFailed('$e'));
   }
 }

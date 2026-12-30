@@ -8,9 +8,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_qr_code.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 
 class AccountIdentityCard extends StatelessWidget {
   const AccountIdentityCard({
@@ -99,8 +100,7 @@ class _AccountIdentityEditorState extends State<AccountIdentityEditor> {
   Future<void> _copy() async {
     await Clipboard.setData(ClipboardData(text: widget.shareUri));
     if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
+      AppNotice.of(context).info(context.l10n.copied);
     }
   }
 
@@ -116,11 +116,11 @@ class _AccountIdentityEditorState extends State<AccountIdentityEditor> {
     if (!mounted) return;
     setState(() => _saving = false);
     final l10n = context.l10n;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(ok ? l10n.displayNameSaved : l10n.displayNameSaveFailed),
-      ),
-    );
+    if (ok) {
+      AppNotice.of(context).success(l10n.displayNameSaved);
+    } else {
+      AppNotice.of(context).error(l10n.displayNameSaveFailed);
+    }
   }
 
   @override

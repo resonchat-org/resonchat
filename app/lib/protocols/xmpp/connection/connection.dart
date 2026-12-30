@@ -12,6 +12,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:resonchat/account/client_identity.dart';
 import 'package:resonchat/domain/account/account.dart';
+import 'package:resonchat/domain/messaging/batch_pacer.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/domain/profile/status_message.dart';
 import 'package:resonchat/persistence/database.dart';
@@ -24,6 +25,7 @@ import 'package:resonchat/protocols/xmpp/chat/peertrans_manager.dart';
 import 'package:resonchat/protocols/xmpp/chat/sticker_inbound.dart';
 import 'package:resonchat/protocols/xmpp/connection/connect_failure.dart';
 import 'package:resonchat/protocols/xmpp/connection/message_confirmation.dart';
+import 'package:resonchat/protocols/xmpp/connection/receipts.dart';
 import 'package:resonchat/protocols/xmpp/connection/reconnect_backoff.dart';
 import 'package:resonchat/protocols/xmpp/connection/reconnect_policy.dart';
 import 'package:resonchat/protocols/xmpp/connection/socket/xmpp_socket.dart';
@@ -265,10 +267,13 @@ class XmppService
 
   /// Receipt requests deferred while a MAM catch-up is in flight
   /// (Conversations MessageArchiveManager.processPostponed).
-  final _pendingReceiptRequests = <({JID to, String id})>[];
+  final _pendingReceiptRequests = CatchUpReceipts();
 
-  /// True while [catchUpHistory] is paging; live receipts go out immediately,
-  /// archived ones are queued until the catch-up finishes.
+  // XmppMessaging is short lived. Keep the last marker per conversation
+  // here so sending a message or reopening a chat cannot repeat it.
+  final _displayed = <(JID, bool), String>{};
+
+  /// Defer receipts while paging to reconcile them with archived replies.
   bool _mamCatchingUp = false;
 
   /// Full JID (`room/nick`) whose XEP-0153 photo hash just changed.
@@ -1340,7 +1345,7 @@ class XmppService
     } finally {
       if (epoch == _connectionEpoch) {
         _mamCatchingUp = false;
-        await _flushPendingReceipts(epoch);
+        unawaited(_flushPendingReceipts(epoch));
       }
     }
     if (epoch != _connectionEpoch || run == null) return null;
@@ -1351,12 +1356,15 @@ class XmppService
   /// Sends postponed XEP-0184 receipts after MAM catch-up
   /// (Conversations `MessageArchiveManager.processPostponed`).
   Future<void> _flushPendingReceipts(int epoch) async {
-    if (_pendingReceiptRequests.isEmpty) return;
-    final pending = List<({JID to, String id})>.of(_pendingReceiptRequests);
-    _pendingReceiptRequests.clear();
-    _log.info('flushing ${pending.length} deferred delivery receipt(s)');
+    final pending = _pendingReceiptRequests.takePending();
+    final pacing = BatchPacer();
     for (final rr in pending) {
-      if (epoch != _connectionEpoch) break;
+      await pacing.beforeNext();
+      if (epoch != connectionEpoch ||
+          !sendDeliveryReceipts ||
+          state != ConnectionStatus.connected) {
+        break;
+      }
       await sendDeliveryReceipt(rr.to, rr.id);
     }
   }
@@ -1367,19 +1375,27 @@ class XmppService
   /// and a `store` hint so the receipt is archived. Gated by
   /// [sendDeliveryReceipts].
   Future<void> sendDeliveryReceipt(JID to, String id) async {
-    if (!sendDeliveryReceipts || blockedJids.contains(to.toBare().toString())) {
+    if (!sendDeliveryReceipts ||
+        state != ConnectionStatus.connected ||
+        id.isEmpty ||
+        blockedJids.contains(to.toBare().toString())) {
       return;
     }
-    final mm = _connection?.getManagerById<MessageManager>(messageManager);
-    if (mm == null || id.isEmpty) return;
-    await mm.sendMessage(
-      to,
-      TypedMap<StanzaHandlerExtension>.fromList([
-        MessageDeliveryReceivedData(id),
-        const MessageProcessingHintData([MessageProcessingHint.store]),
-      ]),
-      type: 'chat',
-    );
+    final mm = connection?.getManagerById<MessageManager>(messageManager);
+    if (mm == null) return;
+    try {
+      await mm.sendMessage(
+        to,
+        TypedMap<StanzaHandlerExtension>.fromList([
+          MessageDeliveryReceivedData(id),
+          const MessageProcessingHintData([MessageProcessingHint.store]),
+        ]),
+        type: 'chat',
+      );
+    } catch (error) {
+      // Both live and archived receipts are best effort during a disconnect.
+      _log.fine('Could not send delivery receipt: ${error.runtimeType}');
+    }
   }
 
   /// Fetches the roster and returns **every** entry.
@@ -1531,19 +1547,33 @@ class XmppService
     String messageId, {
     bool groupchat = false,
   }) async {
-    if (!sendReadReceipts || blockedJids.contains(to.toBare().toString())) {
+    if (!sendReadReceipts ||
+        messageId.isEmpty ||
+        state != ConnectionStatus.connected ||
+        blockedJids.contains(to.toBare().toString())) {
       return;
     }
-    final mm = _connection?.getManagerById<MessageManager>(messageManager);
-    if (mm == null || messageId.isEmpty) return;
-    await mm.sendMessage(
-      to,
-      TypedMap<StanzaHandlerExtension>.fromList([
-        ChatMarkerData(ChatMarker.displayed, messageId),
-        const MessageProcessingHintData([MessageProcessingHint.store]),
-      ]),
-      type: groupchat ? 'groupchat' : 'chat',
-    );
+    final key = (to, groupchat);
+    if (_displayed[key] == messageId) return;
+    final mm = connection?.getManagerById<MessageManager>(messageManager);
+    if (mm == null) return;
+    final epoch = connectionEpoch;
+    _displayed[key] = messageId;
+    try {
+      await mm.sendMessage(
+        to,
+        TypedMap<StanzaHandlerExtension>.fromList([
+          ChatMarkerData(ChatMarker.displayed, messageId),
+          const MessageProcessingHintData([MessageProcessingHint.store]),
+        ]),
+        type: groupchat ? 'groupchat' : 'chat',
+      );
+    } catch (_) {
+      if (epoch == connectionEpoch && _displayed[key] == messageId) {
+        _displayed.remove(key);
+      }
+      rethrow;
+    }
   }
 
   /// XEP-0199 ping for [AccountConnectionController]. Returns true if any
@@ -1572,6 +1602,7 @@ class XmppService
 
   Future<void> _disconnect(int epoch) async {
     interruptPendingSends();
+    _displayed.clear();
     _mamCatchingUp = false;
     _pendingReceiptRequests.clear();
     _streamReadyHandled = false;
@@ -1757,12 +1788,14 @@ class XmppService
           event.get<MessageDeliveryReceiptData>()?.receiptRequested ?? false;
       if (sendDeliveryReceipts &&
           receiptRequested &&
+          event.type != 'groupchat' &&
+          event.from.toBare().toString() != myJid &&
           event.id != null &&
           event.id!.isNotEmpty &&
           !isCarbon &&
           inbound.peerTrans == null) {
         if (_mamCatchingUp) {
-          _pendingReceiptRequests.add((to: event.from, id: event.id!));
+          _pendingReceiptRequests.request(event.from, event.id!);
         } else if (mam == null) {
           unawaited(sendDeliveryReceipt(event.from, event.id!));
         }
@@ -1784,9 +1817,17 @@ class XmppService
         }
       }
     } else if (event is DeliveryReceiptReceivedEvent) {
-      _deliveryReceipts.add(
-        DeliveryReceipt(from: event.from, stanzaId: event.id),
-      );
+      if (event.from.toBare().toString() == myJid) {
+        if (_mamCatchingUp && event.to != null) {
+          _pendingReceiptRequests.confirm(event.to!, event.id);
+        }
+        return;
+      }
+      if (!_deliveryReceipts.isClosed) {
+        _deliveryReceipts.add(
+          DeliveryReceipt(from: event.from, stanzaId: event.id),
+        );
+      }
     } else if (handleRoomEvent(event)) {
       return;
     } else if (event is VCardAvatarUpdatedEvent) {

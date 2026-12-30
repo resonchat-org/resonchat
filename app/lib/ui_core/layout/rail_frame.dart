@@ -8,8 +8,8 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/mobile_tabs.dart';
+import 'package:resonchat/ui_core/overlays/anchored_panel.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_core/windows/anchored_panel.dart';
 import 'package:resonchat/ui_features/home/count_badge.dart';
 import 'package:resonchat/ui_features/home/shell_actions.dart';
 
@@ -52,7 +52,7 @@ class RailFrame extends StatelessWidget {
           ),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
+              padding: AppDimens.workspaceInsets,
               child: Material(
                 color: scheme.surface,
                 borderRadius: BorderRadius.circular(AppDimens.cardRadius),

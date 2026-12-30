@@ -6,7 +6,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/registration.dart';
-import 'package:resonchat/ui_core/windows/adaptive_form.dart';
+import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 
 Future<void> openRegistrationLink(BuildContext context, Uri uri) async {
   try {
@@ -18,8 +19,7 @@ Future<void> openRegistrationLink(BuildContext context, Uri uri) async {
     }
   } catch (_) {}
   if (context.mounted) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.l10n.linkOpenFailed)));
+    AppNotice.of(context).error(context.l10n.linkOpenFailed);
   }
 }
 

@@ -130,6 +130,35 @@ void main() {
       expect(session.sent.last, (other, 'id2', Track.none));
     });
 
+    test('online enqueue does not retry an unrelated conversation', () async {
+      const other = 'other@example.org';
+      await db.upsertChat(other, isGroup: true, mucNick: 'me');
+      session.outboxReady = false;
+      await box.enqueue(other, 'unrelated', l);
+      session.outboxReady = true;
+      await box.enqueue(id, 'new', l);
+      await box.drain(only: id);
+      expect(session.sent, [('new', 'id2', Track.omemo)]);
+      expect(await db.metaValue(Outbox.key(other)), isNotNull);
+    });
+
+    test('backlog replay spaces attempts and rechecks cancellation', () async {
+      session.outboxReady = false;
+      for (final text in ['first', 'cancelled', 'last']) {
+        await box.enqueue(id, text, l);
+      }
+      session.outboxReady = true;
+      final elapsed = Stopwatch()..start();
+      final replay = box.drain();
+      await db
+          .watchMetaValue(Outbox.key(id))
+          .firstWhere((raw) => Outbox.decode(raw).length == 2);
+      await box.remove(id, 'id2');
+      await replay;
+      expect(elapsed.elapsedMilliseconds, greaterThanOrEqualTo(240));
+      expect(session.sent.map((e) => e.$1), ['first', 'last']);
+    });
+
     test('queued stickers keep the chosen format through reconnect', () async {
       session.outboxReady = false;
       for (final image in [true, false]) {

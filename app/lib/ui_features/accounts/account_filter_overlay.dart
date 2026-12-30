@@ -11,9 +11,9 @@ import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/accounts/desktop_account_menu.dart';
-import 'package:resonchat/ui_features/expressive.dart';
 
 class AccountFilterOverlay extends StatelessWidget {
   const AccountFilterOverlay({
