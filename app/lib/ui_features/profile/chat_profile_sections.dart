@@ -15,7 +15,7 @@ import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
 import 'package:resonchat/ui_features/chats/notify_mode.dart';
-import 'package:resonchat/ui_features/profile/chat_preferences.dart';
+import 'package:resonchat/ui_features/profile/conversation_preferences.dart';
 
 /// Display name for a contact or a group chat (Gajim's name row).
 ///

@@ -6,16 +6,56 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import 'package:cryptography/cryptography.dart';
-import 'package:cryptography/dart.dart' show DartArgon2id;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:synchronized/synchronized.dart';
 
 import 'package:resonchat/security/lock_method.dart';
+import 'package:resonchat/security/password_derivation.dart';
 
 // Never let a transient Android keystore failure erase the only device key.
 const platformKeyStore = FlutterSecureStorage(
   aOptions: AndroidOptions(resetOnError: false),
 );
+
+abstract interface class DeviceKeys {
+  Future<SecretKey> create(String id);
+  Future<SecretKey> load(String id);
+  Future<void> delete(String id);
+}
+
+class NativeDeviceKeys implements DeviceKeys {
+  const NativeDeviceKeys();
+  @override
+  Future<SecretKey> create(String id) async {
+    final key = SecretKeyData.random(length: 32);
+    try {
+      final value = base64Encode(key.bytes);
+      await platformKeyStore.write(key: id, value: value);
+      if (await platformKeyStore.read(key: id) != value) {
+        throw StateError('Device key write failed');
+      }
+      return key;
+    } catch (_) {
+      key.destroy();
+      rethrow;
+    }
+  }
+
+  @override
+  Future<SecretKey> load(String id) async {
+    final raw = await platformKeyStore.read(key: id);
+    if (raw == null) throw StateError('Device key unavailable');
+    return SecretKeyData(base64Decode(raw), overwriteWhenDestroyed: true);
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    await platformKeyStore.delete(key: id);
+    if (await platformKeyStore.read(key: id) != null) {
+      throw StateError('Device key deletion failed');
+    }
+  }
+}
 
 abstract interface class EnvelopeStore {
   Future<String?> read();
@@ -28,27 +68,7 @@ typedef PasswordDerivation = Future<SecretKey> Function(
 );
 
 Future<SecretKey> _derivePassword(String input, List<int> salt) =>
-    compute(_argon, (input, salt));
-
-Future<SecretKey> _argon((String, List<int>) input) async {
-  final password = SecretKeyData(
-    utf8.encode(input.$1),
-    overwriteWhenDestroyed: true,
-  );
-  try {
-    // compute already runs off the UI thread. Keep all four lanes in
-    // that isolate so the KDF never waits on nested worker isolates.
-    return await const DartArgon2id(
-      maxIsolates: 0,
-      memory: 65536,
-      iterations: 3,
-      parallelism: 4,
-      hashLength: 32,
-    ).deriveKey(secretKey: password, nonce: input.$2);
-  } finally {
-    password.destroy();
-  }
-}
+    compute(deriveLockPassword, (input, salt));
 
 final _cipher = AesGcm.with256bits();
 
@@ -105,12 +125,12 @@ class _Envelope {
 class Vault {
   Vault(
     this.store, {
-    this.device = platformKeyStore,
+    this.device = const NativeDeviceKeys(),
     this.derivePassword = _derivePassword,
   });
   static late final Vault instance;
   final EnvelopeStore store;
-  final FlutterSecureStorage device;
+  final DeviceKeys device;
   final PasswordDerivation derivePassword;
   final _mutex = Lock();
   _Envelope? _record;
@@ -120,6 +140,19 @@ class Vault {
   bool get protected => method != null;
   bool get unlocked => _master != null;
 
+  // A later unlock must never authorize work started by the previous session.
+  int _generation = 0;
+  int get session {
+    if (!unlocked) throw StateError('Locked');
+    return _generation;
+  }
+
+  void checkSession(int expected) {
+    if (!unlocked || _generation != expected) {
+      throw StateError('Session closed');
+    }
+  }
+
   Future<void> initialize() => _mutex.synchronized(() async {
     if (unlocked) return;
     final raw = await store.read();
@@ -127,6 +160,9 @@ class Vault {
       final master = SecretKeyData.random(length: 32);
       try {
         await _wrap(master, null, null);
+        if (await store.read() != _record!.encoded) {
+          throw StateError('Key envelope changed');
+        }
         _master = master;
       } catch (_) {
         master.destroy();
@@ -148,9 +184,7 @@ class Vault {
         base64Decode(record.salt),
       );
     } else {
-      final raw = await device.read(key: record.deviceId);
-      if (raw == null) throw StateError('Device key unavailable');
-      key = SecretKeyData(base64Decode(raw), overwriteWhenDestroyed: true);
+      key = await device.load(record.deviceId);
     }
     try {
       return SecretKeyData(
@@ -168,6 +202,7 @@ class Vault {
 
   Future<bool> unlock(String input) => _mutex.synchronized(() async {
     if (!protected || unlocked) return false;
+    await _retireDevice();
     try {
       final master = await _open(input);
       try {
@@ -186,6 +221,7 @@ class Vault {
   });
 
   Future<void> lock() => _mutex.synchronized(() {
+    _generation++;
     _master?.destroy();
     _master = null;
   });
@@ -221,7 +257,7 @@ class Vault {
     final salt = base64UrlEncode(SecretKeyData.random(length: 16).bytes);
     final key = method != null
         ? await derivePassword(method.input(next!), base64Decode(salt))
-        : SecretKeyData.random(length: 32);
+        : await device.create('resonchat.device.$salt');
     try {
       final aad = _Envelope.aad(method, salt);
       final box = await _cipher.encrypt(master.bytes, secretKey: key, aad: aad);
@@ -232,13 +268,6 @@ class Vault {
         base64Encode(box.concatenation()),
         old != null && old.method == null ? old.salt : null,
       );
-      if (method == null) {
-        final value = base64Encode(await key.extractBytes());
-        await device.write(key: record.deviceId, value: value);
-        if (await device.read(key: record.deviceId) != value) {
-          throw StateError('Device key write failed');
-        }
-      }
       final check = SecretKeyData(
         await _cipher.decrypt(_box(record.sealed), secretKey: key, aad: aad),
         overwriteWhenDestroyed: true,
@@ -248,11 +277,22 @@ class Vault {
       } finally {
         check.destroy();
       }
-      await store.replace(old?.encoded, record.encoded);
-      _record = record;
+      await _commit(old, record);
     } finally {
       key.destroy();
     }
+  }
+
+  Future<void> _commit(_Envelope? old, _Envelope next) async {
+    try {
+      await store.replace(old?.encoded, next.encoded);
+    } catch (_) {
+      // A store can lose the acknowledgement after committing. Keep the
+      // current UI and next unlock on the committed method in that case.
+      if (await store.read() == next.encoded) _record = next;
+      rethrow;
+    }
+    _record = next;
   }
 
   // A crash after the atomic switch may leave the obsolete device key.
@@ -262,37 +302,44 @@ class Vault {
     final retired = record?.retired;
     if (record == null || retired == null) return;
     final id = 'resonchat.device.$retired';
-    await device.delete(key: id);
-    if (await device.read(key: id) != null) {
-      throw StateError('Device key deletion failed');
-    }
+    await device.delete(id);
     final clean = _Envelope(record.method, record.salt, record.sealed, null);
-    await store.replace(record.encoded, clean.encoded);
-    _record = clean;
+    await _commit(record, clean);
   }
 
-  Future<List<int>> seal(String purpose, List<int> value) async {
+  Future<T> withKey<T>(
+    String purpose,
+    Future<T> Function(SecretKey) action,
+  ) async {
+    final started = session;
     final key = await derive(purpose);
     try {
-      return (await _cipher.encrypt(value, secretKey: key)).concatenation();
+      checkSession(started);
+      final value = await action(key);
+      checkSession(started);
+      return value;
     } finally {
       key.destroy();
     }
   }
 
-  Future<List<int>> open(String purpose, List<int> value) async {
-    final key = await derive(purpose);
-    try {
-      final box = SecretBox.fromConcatenation(
+  Future<List<int>> seal(String purpose, List<int> value) => withKey(
+    purpose,
+    (key) async =>
+        (await _cipher.encrypt(value, secretKey: key)).concatenation(),
+  );
+
+  Future<List<int>> open(String purpose, List<int> value) => withKey(
+    purpose,
+    (key) => _cipher.decrypt(
+      SecretBox.fromConcatenation(
         value,
-        nonceLength: 12,
-        macLength: 16,
-      );
-      return await _cipher.decrypt(box, secretKey: key);
-    } finally {
-      key.destroy();
-    }
-  }
+        nonceLength: _cipher.nonceLength,
+        macLength: _cipher.macAlgorithm.macLength,
+      ),
+      secretKey: key,
+    ),
+  );
 
   Future<SecretKey> derive(String purpose) async {
     final master = _master;
@@ -309,25 +356,29 @@ class Vault {
   }
 }
 
-/// Web retains its platform storage. Full locking requires native SQLCipher.
+/// Credentials require the current unlocked session on every platform.
 class ProtectedStorage {
   const ProtectedStorage(this.storage);
   final FlutterSecureStorage storage;
 
   Future<String?> read({required String key}) async {
+    final session = Vault.instance.session;
     final raw = await storage.read(key: key);
-    if (kIsWeb || raw == null) return raw;
+    Vault.instance.checkSession(session);
+    if (raw == null) return raw;
     return utf8.decode(
       await Vault.instance.open('storage/$key', base64Decode(raw)),
     );
   }
 
   Future<void> write({required String key, required String value}) async {
-    if (kIsWeb) return storage.write(key: key, value: value);
+    final session = Vault.instance.session;
     final sealed = await Vault.instance.seal(
       'storage/$key',
       utf8.encode(value),
     );
+    Vault.instance.checkSession(session);
     await storage.write(key: key, value: base64Encode(sealed));
+    Vault.instance.checkSession(session);
   }
 }

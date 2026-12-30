@@ -11,12 +11,12 @@ import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/platform/webrtc/media.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui_core/layout/shell_overlay.dart';
+import 'package:resonchat/ui_core/overlays/shell_overlay.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/calls/call_settings.dart';
 import 'package:resonchat/ui_features/calls/call_ui.dart';
 
-import '../../domain/call_fixture.dart';
+import '../../domain/calls/call_fixture.dart';
 
 class _VideoCall extends TestCall {
   _VideoCall(super.accountId) {

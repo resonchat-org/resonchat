@@ -17,13 +17,13 @@ import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/xmpp/account_share_uri.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
-import 'package:resonchat/ui_core/navigation/matrix_link.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/emoji/emoji_body.dart';
 import 'package:resonchat/ui_features/chat/message/code_snippet.dart';
 import 'package:resonchat/ui_features/chat/message/message_styling.dart';
 import 'package:resonchat/ui_features/chat/message/message_text_selection.dart';
 import 'package:resonchat/ui_features/chat/xmpp/uri_actions.dart';
+import 'package:resonchat/ui_features/contacts/matrix/matrix_link.dart';
 
 /// Message body with Gajim-unified styling.
 class LinkifiedText extends StatefulWidget {

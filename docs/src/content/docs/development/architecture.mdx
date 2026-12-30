@@ -77,10 +77,9 @@ HTTP headers sent to third-party services or erase previously shared names.
 
 ## Boundaries
 
-`domain/` defines shared models and service contracts. The adapters in
-`protocols/xmpp/` and `protocols/matrix/` implement them. Keep room-specific
-permissions and addressing inside the adapter. Use a protocol-specific provider
-when only one network has the feature.
+Views use view models, providers or domain services. The active account's
+adapter resolves room permissions and addressing. See [Project structure](../structure/)
+for the boundaries between layers.
 
 The [code reference](../../reference/code/) maps contracts to classes.
 [Messaging and protocols](../messaging/) follows one send through these layers.
@@ -89,15 +88,17 @@ The [code reference](../../reference/code/) maps contracts to classes.
 
 | Store | Scope | Examples |
 | --- | --- | --- |
-| `PrefsDatabase` | Application | Account list, proxy, locale and defaults |
+| `PrefsDatabase` | Application | Proxy, locale and defaults |
 | `AppDatabase` | Local account | Conversations, outbox, device state and history |
 | `DriftMatrixStore` | Matrix SDK adapter | SDK state and events in that account's database |
 
 The Matrix adapter reads SDK events from the account store. Copying them into
 a second message table would introduce two competing histories.
 `persistence/database_connection.dart` selects the platform backend.
-Native builds use SQLCipher files. Browser builds use Drift's Wasm database
-with OPFS or IndexedDB. See [storage and migration](../encryption/#local-storage-and-migration)
+Native builds use SQLCipher files. Browser builds run SQLite3MultipleCiphers
+in a dedicated worker per database. The first open selects OPFS or IndexedDB.
+Subsequent opens require the same backend. A Web Lock prevents two tabs
+from starting independent sessions on the same origin. See [storage and migration](../encryption/#local-storage-and-migration)
 for protection and recovery boundaries.
 
 ## Network routing

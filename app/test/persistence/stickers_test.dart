@@ -9,7 +9,6 @@ import 'package:resonchat/domain/messaging/sticker_link.dart';
 import 'package:resonchat/domain/messaging/sticker_pack.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/local_cache.dart';
-import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 
 void main() {
   test(

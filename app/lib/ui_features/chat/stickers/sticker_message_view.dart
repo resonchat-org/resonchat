@@ -15,8 +15,8 @@ import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/media_store.dart';
-import 'package:resonchat/protocols/xmpp/chat/sticker_pack_xml.dart';
-import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
+import 'package:resonchat/protocols/xmpp/stickers/sticker_pack_xml.dart';
+import 'package:resonchat/protocols/xmpp/stickers/stickers.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 
 /// Matrix resolves MXC attachments through the SDK. XMPP validates pack metadata.

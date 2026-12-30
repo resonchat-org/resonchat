@@ -41,8 +41,7 @@ import 'package:resonchat/security/vault.dart';
 import 'package:resonchat/state/chat_selection.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/ui_core/layout/shell_chrome.dart';
-import 'package:resonchat/ui_core/layout/shell_overlay.dart';
+import 'package:resonchat/ui_core/overlays/shell_overlay.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/chat/chat_page.dart';
@@ -53,6 +52,7 @@ import 'package:resonchat/ui_features/chat/media/voice_message.dart';
 import 'package:resonchat/ui_features/chat/media/voice_playback.dart';
 import 'package:resonchat/ui_features/chats/chats_page.dart';
 import 'package:resonchat/ui_features/home/home_shell.dart';
+import 'package:resonchat/ui_features/home/shell_chrome.dart';
 
 const _xmpp = StoredAccount(
   id: 'alex',

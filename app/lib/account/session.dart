@@ -1,6 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
+
 import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/calls/calls.dart';
@@ -10,6 +12,24 @@ import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+
+/// Drain resources in dependency order, reporting the first failure only
+/// after network and database cleanup have also been attempted.
+Future<void> closeSessionResources(
+  List<FutureOr<void> Function()> steps,
+) async {
+  Object? failure;
+  StackTrace? trace;
+  for (final step in steps) {
+    try {
+      await step();
+    } catch (error, stack) {
+      failure ??= error;
+      trace ??= stack;
+    }
+  }
+  if (failure != null) Error.throwWithStackTrace(failure, trace!);
+}
 
 /// Account events that invalidate views independently of connection status.
 enum SessionUpdate { reactions, blockedContacts }

@@ -9,22 +9,9 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart' show Database, sqlite3;
 
-import 'package:resonchat/persistence/constants.dart';
+import 'package:resonchat/persistence/database_session.dart';
 import 'package:resonchat/persistence/sqlite_guard.dart';
 import 'package:resonchat/security/vault.dart';
-
-/// Shared preferences DB (`resonchat.sqlite3`). Not an account store.
-Future<QueryExecutor> openPrefsDatabaseConnection() =>
-    _openFile('$prefsDatabaseName.sqlite3');
-
-/// Per-account DB (`resonchat_<accountId>.sqlite3`). [accountId] is required.
-Future<QueryExecutor> openAccountDatabaseConnection(String accountId) {
-  final id = accountId.trim();
-  if (id.isEmpty) {
-    throw ArgumentError.value(accountId, 'accountId', 'must be non-empty');
-  }
-  return _openFile('$accountDatabasePrefix$id.sqlite3');
-}
 
 /// Unlocks [db] with [passphrase] and proves that it worked.
 ///
@@ -47,6 +34,8 @@ void applyCipherKey(Database db, List<int> passphrase) {
     throw StateError('Cannot apply database key');
   }
   db.execute('PRAGMA cipher_memory_security = ON');
+  db.execute('PRAGMA synchronous = FULL');
+  db.execute('PRAGMA temp_store = MEMORY');
 
   final cipher = db.select('PRAGMA cipher_version;');
   if (cipher.isEmpty || cipher.first.values.first == null) {
@@ -60,15 +49,20 @@ void applyCipherKey(Database db, List<int> passphrase) {
 }
 
 /// Opens a Drift [QueryExecutor] for one SQLite file on IO platforms.
-Future<QueryExecutor> _openFile(String name) async {
+Future<QueryExecutor> openEncryptedStore(String name) =>
+    openDatabaseSession(name, () => _openFile(name));
+
+Future<QueryExecutor> _openFile(String databaseName) async {
+  final name = '$databaseName.sqlite3';
   // Same private directory as the developer log (`~/.local/share/<id>` on
   // Linux). Documents is the user's own files, not the account store.
   final dir = await getApplicationSupportDirectory();
   final file = File(p.join(dir.path, name));
 
-  final secret = await Vault.instance.derive('database/$name');
-  final passphrase = Uint8List.fromList(await secret.extractBytes());
-  secret.destroy();
+  final passphrase = await Vault.instance.withKey(
+    'database/$name',
+    (secret) async => Uint8List.fromList(await secret.extractBytes()),
+  );
   try {
     // Probe before handing the file to Drift, so a failure is reported here,
     // with a message about the key, instead of surfacing later as a query error.

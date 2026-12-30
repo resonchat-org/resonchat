@@ -17,9 +17,9 @@ import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
-import 'package:resonchat/ui_core/navigation/matrix_link.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_features/chats/conversation_picker.dart';
+import 'package:resonchat/ui_features/contacts/matrix/matrix_link.dart';
 
 typedef SharedDraft = ({String key, String text, List<XFile> files});
 final sharedDraft = ValueNotifier<SharedDraft?>(null);

@@ -11,7 +11,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
-import 'package:resonchat/protocols/xmpp/roster/channel_discovery.dart';
+import 'package:resonchat/protocols/xmpp/muc/channel_discovery.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/room/room_setup_viewmodel.dart';

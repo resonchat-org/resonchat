@@ -46,30 +46,21 @@ download() {
 }
 
 prepare_drift() {
-  local version package wasm
-  version=$(locked_version drift)
-  package="${PUB_CACHE:-$HOME/.pub-cache}/hosted/pub.dev/drift-$version"
-  if [[ ! -s "$package/drift_worker.js" ]]; then
-    echo "Missing drift $version in pub cache. Run flutter pub get first." >&2
-    exit 1
+  local version hash worker
+  version=$(locked_version sqlite3)
+  [[ "$version" == 3.9.3 ]] || { echo "Update sqlite3mc.wasm checksum for $version" >&2; exit 1; }
+  hash=92f4d05a91b3a89b6d68720cd16c46c1a455c23f4a5c2e447259ed84c168bb2f
+  local check=(sha256sum)
+  if ! command -v sha256sum >/dev/null; then check=(shasum -a 256); fi
+  if (( force )) || ! echo "$hash  web/sqlite3mc.wasm" | "${check[@]}" -c - >/dev/null 2>&1; then
+    download "https://github.com/simolus3/sqlite3.dart/releases/download/sqlite3-$version/sqlite3mc.wasm" "$tmp/sqlite3mc.wasm"
+    echo "$hash  $tmp/sqlite3mc.wasm" | "${check[@]}" -c -
+    cp "$tmp/sqlite3mc.wasm" web/
   fi
-  if (( !force )) && [[ -s web/sqlite3.wasm ]] &&
-    cmp -s "$package/drift_worker.js" web/drift_worker.js; then
-    return
-  fi
-
-  wasm="$package/extension/devtools/build/sqlite3.wasm"
-  if [[ ! -f "$wasm" ]]; then wasm="$package/web/sqlite3.wasm"; fi
-  if [[ ! -f "$wasm" ]]; then
-    wasm="$tmp/sqlite3.wasm"
-    download "https://github.com/simolus3/drift/releases/download/drift-$version/sqlite3.wasm" "$wasm"
-  fi
-  if [[ "$(od -An -t x1 -N 4 "$wasm" | tr -d ' \n')" != 0061736d ]]; then
-    echo "Invalid sqlite3.wasm" >&2
-    exit 1
-  fi
-  cp "$wasm" web/sqlite3.wasm
-  cp "$package/drift_worker.js" web/drift_worker.js
+  for worker in database_worker password_worker; do
+    dart compile js --packages=.dart_tool/package_config.json -O2 --no-source-maps "tool/workers/$worker.dart" -o "$tmp/$worker.js"
+    cp "$tmp/$worker.js" web/
+  done
 }
 
 # Hash the two runtime files from the verified v0.10.0 release ZIP.

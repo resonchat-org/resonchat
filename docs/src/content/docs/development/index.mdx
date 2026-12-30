@@ -30,20 +30,10 @@ the submodules are absent or at the wrong revision.
 ### Submodules
 
 [.gitmodules](https://github.com/resonchat-org/resonchat/blob/main/.gitmodules)
-lists the repositories Git checks out under `vendor/`. Flutter uses four local
-packages from this directory.
-
-| Path under `vendor/` | Role |
-| --- | --- |
-| `moxxmpp/` | XMPP transport, discovery, message archives, Jingle and classic OMEMO stanzas |
-| `omemo_dart/` | Classic OMEMO devices and sessions through `libsignal_protocol_dart` |
-| `pq-omemo-2/dart/` | The `omemo_pq` bindings and their Rust build hook |
-| `matrix-dart-sdk/` | Matrix sync, room events, device verification and encryption |
-
-The app coordinates [XMPP encryption selection](./encryption/#xmpp-send-decisions)
-above the two OMEMO implementations. The fifth submodule, `materialyoucolor/`,
-supplies colors to `scripts/m3_theme.py` for [brand assets](./ui/#branding).
-See [dependency notices](../reference/licensing/#dependency-notices) for upstream sources.
+lists the repositories checked out under `vendor/`. Flutter uses five local
+packages. The [brand asset script](./ui/#branding) also needs `materialyoucolor/`.
+See [Project structure](./structure/#protocol-adapters) for their roles and
+[dependency notices](../reference/licensing/#dependency-notices) for upstream sources.
 
 ## Prepare your target
 
@@ -114,13 +104,14 @@ cd app
 flutter run -d chrome
 ```
 
-`tool/prepare_web_assets.sh` supplies SQLite Wasm, the Drift worker, vodozemac
-and the LiveKit encryption worker. The PQ bindings come from the Rust build hook.
+`tool/prepare_web_assets.sh` verifies `sqlite3mc.wasm` and vodozemac, then builds
+the database, password and LiveKit workers. The PQ bindings come from the Rust build hook.
 If browser startup fails, check the network log for missing workers or Wasm
 files and rerun preparation after changing the lockfile.
 
 ## Choose a starting point
 
+- Choose a directory for code or tests in [Project structure](./structure/).
 - Follow an account from startup to disposal in [Architecture](./architecture/).
 - Find the owner of a behavior in the [code reference](../reference/code/).
 - Run [tests and release checks](./testing/) before submitting changes.

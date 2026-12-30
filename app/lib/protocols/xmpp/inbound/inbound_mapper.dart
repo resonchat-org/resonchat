@@ -8,8 +8,6 @@ import 'package:omemo_dart/omemo_dart.dart' as axolotl;
 
 import 'package:resonchat/protocols/xmpp/chat/peertrans.dart';
 import 'package:resonchat/protocols/xmpp/chat/stanza_id.dart';
-import 'package:resonchat/protocols/xmpp/chat/sticker_inbound.dart';
-import 'package:resonchat/protocols/xmpp/chat/sticker_pack_xml.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_incoming.dart'
     show PqDecryptFailure;
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
@@ -18,6 +16,8 @@ import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
 import 'package:resonchat/protocols/xmpp/inbound/reaction_update.dart';
 import 'package:resonchat/protocols/xmpp/inbound/reply_info.dart';
 import 'package:resonchat/protocols/xmpp/media/aesgcm_url.dart';
+import 'package:resonchat/protocols/xmpp/stickers/sticker_inbound.dart';
+import 'package:resonchat/protocols/xmpp/stickers/sticker_pack_xml.dart';
 
 ({String url, String mime, String name}) _attachment(
   TypedMap<StanzaHandlerExtension>? payload,

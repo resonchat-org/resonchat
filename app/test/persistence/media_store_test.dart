@@ -1,6 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -37,6 +38,22 @@ void main() {
     expect(await Vault.instance.unlock('abcd'), isTrue);
     expect(await media.readBytes(path), original);
     await Vault.instance.change(current: 'abcd');
+  });
+
+  test('a paused stream cannot cross a lock and unlock', () async {
+    final media = store();
+    final path = await media.writeStream(
+      Stream.fromIterable([original, original]),
+      'image',
+    );
+    final reader = StreamIterator(media.openRead(path));
+    expect(await reader.moveNext(), isTrue);
+    await Vault.instance.change(next: 'abcd');
+    await Vault.instance.lock();
+    await Vault.instance.unlock('abcd');
+    await Vault.instance.change(current: 'abcd');
+    await expectLater(reader.moveNext(), throwsStateError);
+    await reader.cancel();
   });
 
   test('corrupt media cannot be read', () async {

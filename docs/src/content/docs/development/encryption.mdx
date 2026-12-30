@@ -81,10 +81,19 @@ serve different purposes. Resetting recovery replaces existing backup state.
 
 ## Local storage and migration
 
-Native databases use SQLCipher and passwords held by `FlutterSecureStorage`.
-Opening a database checks the cipher and reads the schema. A failed key read
-must stop the open operation. Browser storage has a different protection model.
-Clearing site data removes the local database.
+The vault derives separate keys for preferences, account databases, credentials
+and attachments. Native builds use SQLCipher. Browser builds select the
+encrypted SQLite3MultipleCiphers filesystem before opening Drift. Both verify
+the cipher and read the schema before accepting a connection.
+
+Without app lock, the device unlocks the vault automatically. The browser
+keeps a non-exportable WebCrypto key in IndexedDB. Enabling a PIN or password
+rewraps the master key using Argon2id and retires the device key. Changing
+the unlock method leaves the database and media keys unchanged.
+
+App lock protects data at rest. Scripts running on the same origin while
+the app is unlocked can access decrypted data. Use HTTPS and a dedicated
+origin. Clearing site data removes local messages and keys.
 
 `AccountHub.migrateOffline` closes writers while `MigrationInput` processes
 one account. Native files include format, app and schema versions. Import

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/notifications/quiet_hours.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/quiet_hours.dart';
 
 void main() {
   test('app and OS sharing defaults apply to both protocols', () async {

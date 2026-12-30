@@ -3,6 +3,7 @@
 Start with the [development guide](docs/src/content/docs/development/index.mdx)
 for prerequisites, platform setup and the first debug build.
 
+- [Project structure](docs/src/content/docs/development/structure.mdx) explains where to put code and tests.
 - [Architecture](docs/src/content/docs/development/architecture.mdx) covers account lifetimes, state and storage.
 - [Messaging and protocols](docs/src/content/docs/development/messaging.mdx) covers XMPP, Matrix and calls.
 - [Encryption](docs/src/content/docs/development/encryption.mdx) explains sending decisions and recovery.

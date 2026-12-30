@@ -4,9 +4,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:resonchat/ui_core/layout/shell_chrome.dart';
 import 'package:resonchat/ui_core/navigation/mobile_tab_route.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
+import 'package:resonchat/ui_features/home/shell_chrome.dart';
 
 void main() {
   for (final reduced in [false, true]) {

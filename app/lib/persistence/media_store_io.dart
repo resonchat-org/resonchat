@@ -15,6 +15,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:resonchat/persistence/encrypted_stream.dart';
+import 'package:resonchat/persistence/media_crypto.dart';
 import 'package:resonchat/platform/save_destination.dart';
 import 'package:resonchat/security/vault.dart';
 
@@ -24,27 +25,34 @@ class MediaStore {
     : _support = supportDirectory ?? getApplicationSupportDirectory;
   final Future<Directory> Function() _support;
   static final _cipher = AesGcm.with256bits();
-  Future<SecretKey> _secret() => Vault.instance.derive('media');
 
-  Future<SecretKey> _fileKey(String name, Uint8List salt) async => Hkdf(
-    hmac: Hmac.sha256(),
-    outputLength: 32,
-  ).deriveKey(secretKey: await _secret(), nonce: salt, info: utf8.encode(name));
+  Future<SecretKey> _fileKey(String name, Uint8List salt) =>
+      Vault.instance.withKey(
+        'media',
+        (root) => Hkdf(
+          hmac: Hmac.sha256(),
+          outputLength: 32,
+        ).deriveKey(secretKey: root, nonce: salt, info: utf8.encode(name)),
+      );
 
   Future<String> writeStream(
     Stream<Uint8List> input,
     String preferredName,
   ) async {
+    final session = Vault.instance.session;
     final dir = await _mediaDir();
     final salt = Uint8List.fromList(SecretKeyData.random(length: 16).bytes);
     final name = 'rc2_${base64UrlEncode(salt)}_${_safeName(preferredName)}';
     final file = File(p.join(dir.path, name));
-    final key = await _fileKey(name, salt);
     final sink = await file.open(mode: FileMode.write);
     try {
       try {
         await sink.writeFrom(salt);
-        final blocks = sealBlocks(splitBlocks(input), key, utf8.encode(name));
+        final blocks = mediaBlocks(
+          session,
+          () => _fileKey(name, salt),
+          (key) => sealBlocks(splitBlocks(input), key, utf8.encode(name)),
+        );
         await for (final block in blocks) {
           await sink.writeFrom(block);
         }
@@ -52,6 +60,7 @@ class MediaStore {
       } finally {
         await sink.close();
       }
+      Vault.instance.checkSession(session);
       return file.path;
     } catch (_) {
       await deletePath(file.path);
@@ -60,6 +69,7 @@ class MediaStore {
   }
 
   Stream<Uint8List> openRead(String path) async* {
+    final session = Vault.instance.session;
     final root = await _mediaDir();
     if (p.dirname(p.normalize(path)) != root.path ||
         await FileSystemEntity.isLink(path)) {
@@ -70,54 +80,38 @@ class MediaStore {
     final input = file.openRead().map(
       (b) => b is Uint8List ? b : Uint8List.fromList(b),
     );
-    if (name.startsWith('rc2_')) {
-      final reader = ByteReader(input);
-      try {
+    final reader = ByteReader(input);
+    try {
+      if (name.startsWith('rc2_')) {
         final salt = await reader.read(16);
-        yield* openBlocks(
-          reader,
-          await _fileKey(name, salt),
-          utf8.encode(name),
+        yield* mediaBlocks(
+          session,
+          () => _fileKey(name, salt),
+          (key) => openBlocks(reader, key, utf8.encode(name)),
         );
-      } finally {
-        await reader.cancel();
-      }
-    } else if (name.startsWith('rc1_')) {
-      // Legacy files have a single trailing tag. Only feed this stream into
-      // a destination that discards incomplete writes on authentication error.
-      final reader = ByteReader(input);
-      try {
+      } else if (name.startsWith('rc1_')) {
+        // Legacy files have a single trailing tag. Discard incomplete output.
         final nonce = await reader.read(12);
-        yield* decryptGcmStream(
-          reader.remaining(),
-          await _secret(),
-          nonce,
-          utf8.encode(name),
+        yield* mediaBlocks(
+          session,
+          () => Vault.instance.derive('media'),
+          (key) => decryptGcmStream(
+            reader.remaining(),
+            key,
+            nonce,
+            utf8.encode(name),
+          ),
         );
-      } finally {
-        await reader.cancel();
+      } else {
+        throw const FormatException('Unknown cache file');
       }
-    } else {
-      throw const FormatException('Unknown cache file');
+    } finally {
+      await reader.cancel();
     }
   }
 
-  Future<String> writeBytes(Uint8List bytes, String preferredName) async {
-    if (bytes.length > streamBlockSize) {
-      return writeStream(Stream.value(bytes), preferredName);
-    }
-    final dir = await _mediaDir();
-    final name =
-        'rc1_${DateTime.now().microsecondsSinceEpoch}_${_safeName(preferredName)}';
-    final box = await _cipher.encrypt(
-      bytes,
-      secretKey: await _secret(),
-      aad: utf8.encode(name),
-    );
-    final out = File(p.join(dir.path, name));
-    await out.writeAsBytes(box.concatenation(), flush: true);
-    return out.path;
-  }
+  Future<String> writeBytes(Uint8List bytes, String preferredName) =>
+      writeStream(Stream.value(bytes), preferredName);
 
   Future<String> copyLocal(String sourcePath, {String? preferredName}) async =>
       writeStream(
@@ -126,40 +120,30 @@ class MediaStore {
       );
 
   Future<Uint8List?> readBytes(String path) async {
-    final f = File(path);
-    if (!await f.exists()) return null;
-    final root = await _mediaDir();
-    if (p.dirname(p.normalize(path)) != root.path ||
+    final session = Vault.instance.session;
+    final file = File(path);
+    if (!await file.exists()) return null;
+    final name = p.basename(path);
+    if (name.startsWith('rc2_')) {
+      Vault.instance.checkSession(session);
+      return collectMedia(openRead(path));
+    }
+    if (!name.startsWith('rc1_') ||
+        p.dirname(p.normalize(path)) != (await _mediaDir()).path ||
         await FileSystemEntity.isLink(path)) {
       return null;
     }
-    final name = p.basename(path);
-    if (name.startsWith('rc2_')) {
-      try {
-        final bytes = BytesBuilder(copy: false);
-        await for (final block in openRead(path)) {
-          bytes.add(block);
-        }
-        return bytes.takeBytes();
-      } on SecretBoxAuthenticationError {
-        return null;
-      } on FormatException {
-        return null;
-      }
-    }
-    final data = await f.readAsBytes();
-    if (!name.startsWith('rc1_')) return null;
     try {
       final box = SecretBox.fromConcatenation(
-        data,
+        await file.readAsBytes(),
         nonceLength: _cipher.nonceLength,
         macLength: _cipher.macAlgorithm.macLength,
       );
+      Vault.instance.checkSession(session);
       return Uint8List.fromList(
-        await _cipher.decrypt(
-          box,
-          secretKey: await _secret(),
-          aad: utf8.encode(name),
+        await Vault.instance.withKey(
+          'media',
+          (key) => _cipher.decrypt(box, secretKey: key, aad: utf8.encode(name)),
         ),
       );
     } on SecretBoxAuthenticationError {
@@ -171,6 +155,7 @@ class MediaStore {
 
   // External viewers need a short-lived, clear copy, never the cache path.
   Future<String> forViewer(String path, String preferredName) async {
+    final session = Vault.instance.session;
     final generation = _viewerGeneration;
     final data = await readBytes(path);
     if (data == null) throw StateError('Unavailable media');
@@ -182,10 +167,14 @@ class MediaStore {
         _safeName(preferredName.isEmpty ? p.basename(path) : preferredName),
       ),
     );
-    await file.writeAsBytes(data, flush: true);
-    if (generation != _viewerGeneration) {
+    try {
+      Vault.instance.checkSession(session);
+      await file.writeAsBytes(data, flush: true);
+      Vault.instance.checkSession(session);
+      if (generation != _viewerGeneration) throw StateError('Viewer closed');
+    } catch (_) {
       await dir.delete(recursive: true);
-      throw StateError('Viewer closed');
+      rethrow;
     }
     Timer(const Duration(minutes: 5), () async {
       try {
@@ -198,7 +187,7 @@ class MediaStore {
   }
 
   Future<void> initialize() async {
-    unawaited(clearViewerFiles().catchError((Object _) {}));
+    await clearViewerFiles().catchError((Object _) {});
   }
 
   int _viewerGeneration = 0;
@@ -225,7 +214,7 @@ class MediaStore {
       final root = await _mediaDir();
       final normalized = p.normalize(path);
       // Only unlink files under our private media tree (never user Downloads).
-      if (!p.isWithin(root.path, normalized)) return;
+      if (p.dirname(normalized) != root.path) return;
       final file = File(normalized);
       if (await file.exists()) await file.delete();
     } catch (_) {}
@@ -244,6 +233,7 @@ class MediaStore {
     String? mime,
     String? preferredName,
   }) async {
+    final session = Vault.instance.session;
     final data = await readBytes(sourcePath);
     if (data == null) {
       throw StateError('file not found: $sourcePath');
@@ -251,6 +241,7 @@ class MediaStore {
     final suggested = _safeName(preferredName ?? p.basename(sourcePath));
     if (Platform.isMacOS) {
       final path = await macSaveDestination(suggested);
+      Vault.instance.checkSession(session);
       if (path != sourcePath) await File(path).writeAsBytes(data, flush: true);
       return path;
     }
@@ -258,6 +249,7 @@ class MediaStore {
     if (!await dir.exists()) await dir.create(recursive: true);
     final name = _uniquePublicName(dir, suggested);
     final dest = File(p.join(dir.path, name));
+    Vault.instance.checkSession(session);
     await dest.writeAsBytes(data, flush: true);
     return dest.path;
   }

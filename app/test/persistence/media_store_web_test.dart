@@ -12,6 +12,7 @@ import 'package:web/web.dart' as web;
 
 import 'package:resonchat/persistence/encrypted_stream.dart';
 import 'package:resonchat/persistence/media_store_web.dart';
+import 'package:resonchat/security/vault.dart';
 
 Future<web.FileSystemDirectoryHandle> directory() async {
   final root = await web.window.navigator.storage.getDirectory().toDart;
@@ -38,6 +39,30 @@ void main() {
 
   for (final opfs in [true, false]) {
     final backend = opfs ? 'OPFS' : 'IndexedDB';
+    test(
+      '$backend requires an unlocked vault even with a cached file index',
+      () async {
+        final store = MediaStore(useOpfs: opfs);
+        final path = await store.writeBytes(Uint8List.fromList([42]), 'file');
+        final vault = Vault.instance;
+        await vault.change(next: '1234');
+        try {
+          await vault.lock();
+          await store.clearViewerFiles();
+          await expectLater(store.readBytes(path), throwsStateError);
+          await expectLater(
+            store.writeBytes(Uint8List(1), 'file'),
+            throwsStateError,
+          );
+        } finally {
+          await vault.unlock('1234');
+          await vault.change(current: '1234');
+        }
+        expect(await store.readBytes(path), [42]);
+        await store.deletePath(path);
+      },
+    );
+
     test(
       '$backend persists attachments and deletes only the selected file',
       () async {

@@ -35,6 +35,7 @@ class AppLock extends ChangeNotifier {
 
   void background() {
     _background = true;
+    _visibilityRevision++;
     if (!enabled || locked || _seconds < 0 || _deadline != null) {
       return;
     }
@@ -63,17 +64,21 @@ class AppLock extends ChangeNotifier {
   final _transition = Lock();
   bool _locked = false;
   bool _background = false;
+  int _visibilityRevision = 0;
   bool _closing = false;
   bool _changing = false;
   bool _pendingLock = false;
   Future<void> Function()? onClose;
-  LockMethod? get method => kIsWeb ? null : Vault.instance.method;
+  LockMethod? get method => Vault.instance.method;
   bool get enabled => method != null;
-  bool get locked => _locked;
+  bool get locked => _locked || _pendingLock;
+  // Hide the current runtime until we know which credential was committed.
+  bool get pendingLock => _pendingLock;
 
   Future<void> prepare() async {
-    if (kIsWeb) return;
+    if (_closing) return;
     await Vault.instance.initialize();
+    if (_closing) return;
     _locked = !Vault.instance.unlocked;
     notifyListeners();
   }
@@ -86,7 +91,7 @@ class AppLock extends ChangeNotifier {
 
   Future<bool> change({String? current, String? next, LockMethod? method}) =>
       _transition.synchronized(() async {
-        if (kIsWeb || _locked) {
+        if (_locked) {
           return false;
         }
         _changing = true;
@@ -112,6 +117,7 @@ class AppLock extends ChangeNotifier {
     _cancelTimer();
     if (_changing) {
       _pendingLock = true;
+      notifyListeners();
       return;
     }
     if (!enabled || _locked) return;
@@ -131,17 +137,21 @@ class AppLock extends ChangeNotifier {
     _closing = false;
   }
 
-  Future<bool> tryUnlock(String input) => _transition.synchronized(() async {
-    if (!_locked || _background || input.isEmpty) return false;
-    if (method == LockMethod.pin && !isValidAppLockPin(input)) return false;
-    if (_closing) await _close();
-    if (!await Vault.instance.unlock(input)) return false;
-    if (_background) {
-      await Vault.instance.lock();
-      return false;
-    }
-    _locked = false;
-    notifyListeners();
-    return true;
-  });
+  Future<bool> tryUnlock(String input) {
+    final revision = _visibilityRevision;
+    return _transition.synchronized(() async {
+      if (!_locked || _background || input.isEmpty) return false;
+      if (method == LockMethod.pin && !isValidAppLockPin(input)) return false;
+      if (_closing) await _close();
+      if (revision != _visibilityRevision) return false;
+      if (!await Vault.instance.unlock(input)) return false;
+      if (_background || revision != _visibilityRevision) {
+        await Vault.instance.lock();
+        return false;
+      }
+      _locked = false;
+      notifyListeners();
+      return true;
+    });
+  }
 }

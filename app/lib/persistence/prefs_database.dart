@@ -6,6 +6,7 @@
 // per-account [AppDatabase] files.
 
 import 'package:drift/drift.dart';
+import 'package:synchronized/synchronized.dart';
 
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/net/socks5_config.dart';
@@ -59,6 +60,10 @@ class PrefsDatabase extends _$PrefsDatabase {
 
   @override
   int get schemaVersion => prefsSchemaVersion;
+
+  @override
+  MigrationStrategy get migration =>
+      MigrationStrategy(onCreate: (m) => installSchema(this, m.createAll));
 
   Future<int> cacheLimitMb() async {
     final limit = int.tryParse(await getString('cache_limit_mb') ?? '');
@@ -149,6 +154,7 @@ class PrefsDatabase extends _$PrefsDatabase {
   });
 }
 
+final _lifetime = Lock();
 PrefsDatabase? _prefsSingleton;
 
 PrefsDatabase get appPrefs {
@@ -157,20 +163,20 @@ PrefsDatabase get appPrefs {
   return p;
 }
 
-Future<void> closeAppPrefs() async {
+Future<void> closeAppPrefs() => _lifetime.synchronized(() async {
   final prefs = _prefsSingleton;
   if (prefs == null) return;
+  _prefsSingleton = null;
   await prefs.close();
-  if (identical(prefs, _prefsSingleton)) _prefsSingleton = null;
-}
+});
 
 void installAppPrefs(PrefsDatabase db) => _prefsSingleton = db;
 
 /// Opens (and installs) the shared prefs DB. Call once from [main].
-Future<PrefsDatabase> openAppPrefs() async {
+Future<PrefsDatabase> openAppPrefs() => _lifetime.synchronized(() async {
   final existing = _prefsSingleton;
   if (existing != null) return existing;
   final db = PrefsDatabase(await openPrefsDatabaseConnection());
   installAppPrefs(db);
   return db;
-}
+});

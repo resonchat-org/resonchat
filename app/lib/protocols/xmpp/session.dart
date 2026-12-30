@@ -21,7 +21,6 @@ import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/protocols/protocol.dart';
 import 'package:resonchat/protocols/xmpp/blog.dart';
 import 'package:resonchat/protocols/xmpp/calls.dart';
-import 'package:resonchat/protocols/xmpp/chat/sticker_pack_service.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/connection/account_connection_controller.dart';
 import 'package:resonchat/protocols/xmpp/connection/account_connection_state.dart';
@@ -45,6 +44,7 @@ import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/rooms.dart';
 import 'package:resonchat/protocols/xmpp/roster/roster_state.dart';
 import 'package:resonchat/protocols/xmpp/roster_store.dart';
+import 'package:resonchat/protocols/xmpp/stickers/sticker_pack_service.dart';
 import 'package:resonchat/protocols/xmpp/timeline.dart';
 
 /// Owns the XMPP connection and protocol services for one account.
@@ -178,19 +178,19 @@ class XmppSession implements AccountSession {
 
   @override
   Future<void> dispose() async {
-    outbox.close();
-    await calls.dispose();
-    await blog.dispose();
-    owner._detach(this);
-    for (final sub in subs) {
-      await sub.cancel();
-    }
-    subs.clear();
-    await _changes.close();
-    await inbound.dispose();
-    await _updates.close();
-    await xmpp.typing.close();
-    await xmpp.disconnect();
+    await closeSessionResources([
+      outbox.close,
+      calls.dispose,
+      blog.dispose,
+      () => owner._detach(this),
+      for (final sub in subs) sub.cancel,
+      subs.clear,
+      _changes.close,
+      inbound.dispose,
+      _updates.close,
+      xmpp.typing.close,
+      xmpp.disconnect,
+    ]);
   }
 }
 

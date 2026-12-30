@@ -134,16 +134,12 @@ class _SecurityControlsState extends State<SecurityControls> {
                 SwitchListTile(
                   secondary: const Icon(Icons.lock_outline),
                   title: Text(l.appLock),
-                  subtitle: Text(
-                    kIsWeb ? l.appLockUnsupported : l.appLockSummary,
-                  ),
+                  subtitle: Text(l.appLockSummary),
                   value: enabled,
-                  onChanged: kIsWeb || _changing || _enabling
-                      ? null
-                      : _toggleLock,
+                  onChanged: _changing || _enabling ? null : _toggleLock,
                 ),
                 if (_changing) const LinearProgressIndicator(),
-                if (!kIsWeb && (enabled || _enabling))
+                if (enabled || _enabling)
                   OptionField<LockMethod>(
                     key: _methodField,
                     tileIcon: Icons.key_outlined,

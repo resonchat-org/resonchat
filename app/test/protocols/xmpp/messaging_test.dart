@@ -13,7 +13,6 @@ import 'package:moxxmpp/moxxmpp.dart' show JID;
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/encrypted_send.dart';
 import 'package:resonchat/protocols/xmpp/encryption/send_review.dart';
@@ -23,6 +22,7 @@ import 'package:resonchat/protocols/xmpp/media/http_files.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/protocols/xmpp/stickers/stickers.dart';
 import 'package:resonchat/protocols/xmpp/timeline.dart';
 
 class _Files extends Fake implements HttpFileService {

@@ -9,7 +9,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/platform/webrtc/media.dart';
 
-import '../../domain/call_fixture.dart';
+import '../../domain/calls/call_fixture.dart';
 
 class _MediaCall extends WebRtcCall {
   _MediaCall() : super(TestCall('a').account, 'room', 'peer', 'id', false);
@@ -71,6 +71,38 @@ class _VideoStream extends Fake implements rtc.MediaStream {
 }
 
 void main() {
+  test('relay discovery accepts IPv6, TCP and TLS but not arbitrary URLs', () {
+    for (final url in [
+      'turn:[::1]:3478?transport=udp',
+      'turns:turn.example:443?transport=tcp',
+    ]) {
+      expect(
+        hasTurnServer([
+          {
+            'urls': ['stun:example.org', url],
+          },
+        ]),
+        true,
+      );
+      expect(
+        hasTurnServer([
+          {'urls': url},
+        ]),
+        true,
+      );
+    }
+    expect(
+      hasTurnServer([
+        null,
+        {},
+        {
+          'urls': ['stun:host', 'https://turn:example', 'turn:'],
+        },
+      ]),
+      false,
+    );
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   tearDown(() => calls.configure(false, false));
   test('microphone controls follow capture while still ringing', () async {

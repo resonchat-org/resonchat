@@ -221,3 +221,24 @@ BlogCommentTarget? blogCommentTarget(String? commentsNodeUri) {
 /// Share link for a post: `xmpp:owner?;node=urn:xmpp:microblog:0;item=id`.
 String blogPostShareUri(BlogPost post) =>
     microblogPostShareUri(ownerJid: post.author, postId: post.id);
+
+/// Case-folded bare JID used as the follow-set key, or null when not a JID.
+String? normalizeBlogJid(String raw) {
+  var value = raw.trim();
+  if (value.toLowerCase().startsWith('xmpp:')) value = value.substring(5);
+  final slash = value.indexOf('/');
+  if (slash >= 0) value = value.substring(0, slash);
+  if (value.isEmpty || !value.contains('@')) return null;
+  if (value.contains(RegExp(r'''[\s<>"'&]'''))) return null;
+  final at = value.indexOf('@');
+  if (at <= 0 || at == value.length - 1) return null;
+  return value.toLowerCase();
+}
+
+/// Newest first, with a stable order for posts published at the same time.
+int compareBlogPosts(BlogPost a, BlogPost b) {
+  final time = b.published.compareTo(a.published);
+  if (time != 0) return time;
+  final author = a.author.toLowerCase().compareTo(b.author.toLowerCase());
+  return author != 0 ? author : a.id.compareTo(b.id);
+}

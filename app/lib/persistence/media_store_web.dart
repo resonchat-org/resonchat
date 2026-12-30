@@ -6,40 +6,18 @@ import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
-import 'package:cryptography/cryptography.dart';
 import 'package:logging/logging.dart';
 import 'package:web/web.dart' as web;
 
 import 'package:resonchat/persistence/encrypted_stream.dart';
+import 'package:resonchat/persistence/media_crypto.dart';
 import 'package:resonchat/platform/web_files.dart';
+import 'package:resonchat/security/vault.dart';
 
-/// The browser structured-clones non-exportable keys into IndexedDB. When
-/// OPFS isn't available the same record also owns the encrypted file.
+/// OPFS stores ciphertext separately. IndexedDB stores the encrypted blob.
 extension type _Entry._(JSObject _) implements JSObject {
-  external factory _Entry({required web.CryptoKey key, web.Blob? blob});
-  external web.CryptoKey get key;
+  external factory _Entry({web.Blob? blob});
   external web.Blob? get blob;
-}
-
-Future<web.CryptoKey> _newKey() {
-  final seed = Uint8List(32).toJS;
-  web.window.crypto.getRandomValues(seed);
-  return web.window.crypto.subtle
-      .importKey('raw', seed, 'HKDF'.toJS, false, ['deriveBits'.toJS].toJS)
-      .toDart;
-}
-
-Future<SecretKey> _fileKey(web.CryptoKey key, String path) async {
-  final params = {
-    'name': 'HKDF',
-    'hash': 'SHA-256',
-    'salt': utf8.encode(path).toJS,
-    'info': utf8.encode('resonchat.media.v1').toJS,
-  }.jsify()!;
-  final bits = await web.window.crypto.subtle
-      .deriveBits(params, key, 256)
-      .toDart;
-  return SecretKey(bits.toDart.asUint8List());
 }
 
 class MediaStore {
@@ -55,8 +33,14 @@ class MediaStore {
   Map<String, _Entry>? _session;
   web.FileSystemDirectoryHandle? _directory;
 
-  // Load only opaque IDs before the first synchronous preview checks.
-  Future<void> clearViewerFiles() async {}
+  final _downloads = <void Function()>{};
+  int _generation = 0;
+  Future<void> clearViewerFiles() async {
+    _generation++;
+    for (final release in _downloads.toList()) {
+      release();
+    }
+  }
 
   Future<void> initialize() => _ready ??= _open();
 
@@ -135,6 +119,7 @@ class MediaStore {
     Stream<Uint8List> input,
     String preferredName,
   ) async {
+    final started = Vault.instance.session;
     await initialize();
     final directory = _directory;
     final session = _session;
@@ -144,11 +129,10 @@ class MediaStore {
         ? 'idb'
         : 'opfs';
     final path = '${prefix}_${web.window.crypto.randomUUID()}';
-    final key = await _newKey();
-    final blocks = sealBlocks(
-      splitBlocks(input),
-      await _fileKey(key, path),
-      utf8.encode(path),
+    final blocks = mediaBlocks(
+      started,
+      () => Vault.instance.derive('media/$path'),
+      (key) => sealBlocks(splitBlocks(input), key, utf8.encode(path)),
     );
     web.Blob? blob;
     if (directory != null) {
@@ -157,7 +141,8 @@ class MediaStore {
       blob = await _blob(blocks);
     }
     try {
-      final entry = _Entry(key: key, blob: blob);
+      Vault.instance.checkSession(started);
+      final entry = _Entry(blob: blob);
       if (session != null) {
         session[path] = entry;
       } else {
@@ -168,6 +153,12 @@ class MediaStore {
       rethrow;
     }
     _paths.add(path);
+    try {
+      Vault.instance.checkSession(started);
+    } catch (_) {
+      await deletePath(path);
+      rethrow;
+    }
     return path;
   }
 
@@ -191,6 +182,7 @@ class MediaStore {
   }
 
   Stream<Uint8List> openRead(String path) async* {
+    final started = Vault.instance.session;
     await initialize();
     final session = _session;
     final entry = session == null
@@ -203,10 +195,10 @@ class MediaStore {
     final blob = entry.blob ?? await _readFile(path);
     final reader = ByteReader(readBlob(blob));
     try {
-      yield* openBlocks(
-        reader,
-        await _fileKey(entry.key, path),
-        utf8.encode(path),
+      yield* mediaBlocks(
+        started,
+        () => Vault.instance.derive('media/$path'),
+        (key) => openBlocks(reader, key, utf8.encode(path)),
       );
     } finally {
       await reader.cancel();
@@ -214,19 +206,11 @@ class MediaStore {
   }
 
   Future<Uint8List?> readBytes(String path) async {
+    final started = Vault.instance.session;
     await initialize();
+    Vault.instance.checkSession(started);
     if (!existsSync(path)) return null;
-    final result = BytesBuilder(copy: false);
-    try {
-      await for (final block in openRead(path)) {
-        result.add(block);
-      }
-      return result.takeBytes();
-    } on SecretBoxAuthenticationError {
-      return null;
-    } on FormatException {
-      return null;
-    }
+    return collectMedia(openRead(path));
   }
 
   Future<void> _forget(String path) async {
@@ -241,7 +225,7 @@ class MediaStore {
   Future<void> deletePath(String path) async {
     await initialize();
     if (!_paths.contains(path)) return;
-    // Revoke the file key even if the browser can no longer access OPFS.
+    // Remove the index entry even if the browser can no longer access OPFS.
     await _forget(path);
     if (path.startsWith('opfs_') && _directory != null) {
       try {
@@ -278,8 +262,21 @@ class MediaStore {
     final name = preferredName == null || preferredName.isEmpty
         ? 'file'
         : preferredName;
-    final release = startDownload(await _blob(openRead(sourcePath)), name);
-    Timer(const Duration(minutes: 1), release);
+    final generation = _generation;
+    final blob = await _blob(openRead(sourcePath));
+    if (generation != _generation || !Vault.instance.unlocked) {
+      throw StateError('Session closed');
+    }
+    final revoke = startDownload(blob, name);
+    late final Timer timer;
+    void release() {
+      timer.cancel();
+      _downloads.remove(release);
+      revoke();
+    }
+
+    _downloads.add(release);
+    timer = Timer(const Duration(minutes: 1), release);
     return name;
   }
 }

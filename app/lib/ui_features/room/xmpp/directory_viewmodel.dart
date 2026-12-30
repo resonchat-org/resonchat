@@ -3,7 +3,7 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:resonchat/protocols/xmpp/roster/channel_discovery.dart';
+import 'package:resonchat/protocols/xmpp/muc/channel_discovery.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 

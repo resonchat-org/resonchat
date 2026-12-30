@@ -51,12 +51,10 @@ to switch between adapters.
 - **Extensions.** Parse [peer translations](../../reference/protocols/peertrans/)
   after recovering the inner stanza. Keep candidates until the parent arrives
   and re-evaluate the displayed language after a correction or retraction.
-- **Stickers (XEP-0449).** `chat/stickers.dart` holds the pure value and safety
-  rules; `chat/sticker_pack_xml.dart` parses/builds pack and file-sharing XML
-  and computes the pack hash; `chat/sticker_pack_service.dart` fetches, copies
-  and publishes packs through PubSub/PEP and caches verified bytes by integrity
-  key. The sticker marker and `<file-sharing/>` travel inside the SCE envelope
-  on the PQ track, are encrypted as content on plaintext/standard sends, and
+- **Stickers (XEP-0449).** The XMPP adapter validates pack XML and hashes,
+  fetches and publishes packs through PubSub/PEP and caches verified bytes by
+  integrity key. The sticker marker and `<file-sharing/>` travel together
+  in the plaintext stanza or encrypted payload. Both elements are
   parsed on receipt by `StickerInboundManager`. A chat row marks a sticker in
   its `mediaName` because sticker messages have no file name; the body is the
   `<desc/>` fallback and the first HTTP(S) source becomes the media URL.

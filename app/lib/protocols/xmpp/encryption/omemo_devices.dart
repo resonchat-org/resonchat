@@ -10,7 +10,6 @@ import 'package:omemo_pq/omemo_pq.dart' as pqo;
 import 'package:xml/xml.dart' show XmlDocument;
 
 import 'package:resonchat/domain/messaging/security.dart';
-import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
 import 'package:resonchat/protocols/xmpp/encryption/eme.dart';
 import 'package:resonchat/protocols/xmpp/encryption/fingerprint_service.dart';
@@ -25,6 +24,7 @@ import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
+import 'package:resonchat/protocols/xmpp/stickers/stickers.dart';
 
 /// Classic OMEMO manager that keeps XEP-0449 sticker metadata on the stanza.
 ///
@@ -290,7 +290,10 @@ mixin OmemoDevices {
 
     axolotl.AxolotlDevice device;
     final restored = await deviceStore?.load();
-    if (restored != null && restored.jid == bareJid) {
+    if (restored != null) {
+      if (restored.jid != bareJid) {
+        throw StateError('Stored device account mismatch');
+      }
       device = restored;
       _log.info('restored OMEMO device ${await device.deviceId}');
     } else {

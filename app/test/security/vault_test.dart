@@ -192,6 +192,7 @@ void main() {
         final dying = Vault(_Interrupt(store, after), derivePassword: fast);
         await dying.initialize();
         await expectLater(dying.change(next: '1234'), throwsStateError);
+        expect(dying.protected, after);
         final recovered = await restart();
         expect(recovered.protected, after);
         if (after) {

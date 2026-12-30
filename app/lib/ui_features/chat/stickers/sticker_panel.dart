@@ -14,7 +14,6 @@ import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/sticker_pack.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/sticker_library.dart';
-import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/theme/glass_surface.dart';

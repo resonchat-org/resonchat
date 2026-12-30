@@ -14,7 +14,7 @@ import 'package:synchronized/synchronized.dart';
 
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/blog/blog.dart';
-import 'package:resonchat/domain/blog/blog_store.dart';
+import 'package:resonchat/persistence/blog_cache.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 
 class XmppBlog {

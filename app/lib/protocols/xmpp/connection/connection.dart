@@ -22,7 +22,6 @@ import 'package:resonchat/platform/app_version.dart';
 import 'package:resonchat/protocols/xmpp/chat/history_sync.dart';
 import 'package:resonchat/protocols/xmpp/chat/message_archive.dart';
 import 'package:resonchat/protocols/xmpp/chat/peertrans_manager.dart';
-import 'package:resonchat/protocols/xmpp/chat/sticker_inbound.dart';
 import 'package:resonchat/protocols/xmpp/connection/connect_failure.dart';
 import 'package:resonchat/protocols/xmpp/connection/message_confirmation.dart';
 import 'package:resonchat/protocols/xmpp/connection/receipts.dart';
@@ -53,6 +52,7 @@ import 'package:resonchat/protocols/xmpp/roster/presence_privacy.dart';
 import 'package:resonchat/protocols/xmpp/roster/presence_store.dart';
 import 'package:resonchat/protocols/xmpp/roster/vcard.dart' as app_vcard;
 import 'package:resonchat/protocols/xmpp/roster/vcard4.dart';
+import 'package:resonchat/protocols/xmpp/stickers/sticker_inbound.dart';
 
 /// The server rejected one of our outgoing messages.
 class DeliveryFailure {

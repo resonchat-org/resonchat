@@ -12,9 +12,6 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/chat/replies.dart';
-import 'package:resonchat/protocols/xmpp/chat/sticker_inbound.dart';
-import 'package:resonchat/protocols/xmpp/chat/sticker_pack_xml.dart';
-import 'package:resonchat/protocols/xmpp/chat/stickers.dart';
 import 'package:resonchat/protocols/xmpp/connection/message_confirmation.dart';
 import 'package:resonchat/protocols/xmpp/encryption/bounded.dart';
 import 'package:resonchat/protocols/xmpp/encryption/eme.dart';
@@ -28,6 +25,9 @@ import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/muc/room_membership.dart';
+import 'package:resonchat/protocols/xmpp/stickers/sticker_inbound.dart';
+import 'package:resonchat/protocols/xmpp/stickers/sticker_pack_xml.dart';
+import 'package:resonchat/protocols/xmpp/stickers/stickers.dart';
 
 /// What a send on a chosen track actually did.
 ///

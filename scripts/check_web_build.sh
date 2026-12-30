@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../app"
 
-for asset in index.html main.dart.wasm sqlite3.wasm drift_worker.js \
+for asset in index.html main.dart.wasm sqlite3mc.wasm database_worker.js password_worker.js \
     pkg/omemo_pq_frb{.js,_bg.wasm} \
     vodozemac/vodozemac_bindings_dart{.js,_bg.wasm}; do
   if [[ ! -s "build/web/$asset" ]]; then
@@ -15,6 +15,6 @@ for asset in index.html main.dart.wasm sqlite3.wasm drift_worker.js \
   fi
 done
 
-for asset in vodozemac/vodozemac_bindings_dart{.js,_bg.wasm}; do
+for asset in sqlite3mc.wasm database_worker.js password_worker.js vodozemac/vodozemac_bindings_dart{.js,_bg.wasm}; do
   cmp "web/$asset" "build/web/$asset"
 done

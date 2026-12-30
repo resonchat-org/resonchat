@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:resonchat/persistence/call_history.dart';
 import 'package:resonchat/persistence/database.dart';
 
-import '../domain/call_fixture.dart';
+import '../domain/calls/call_fixture.dart';
 
 void main() {
   test('corrupt history entries do not hide valid calls', () {

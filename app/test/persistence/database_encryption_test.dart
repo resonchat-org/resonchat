@@ -57,21 +57,34 @@ void main() {
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(channel, (call) async => dir.path);
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-      final prefs = await openAppPrefs();
+      final opened = await Future.wait([openAppPrefs(), openAppPrefs()]);
+      final prefs = opened.first;
+      expect(opened.last, same(prefs));
       await prefs.setString('locale', 'test-locale');
       final db = await openAppDatabase(accountId: 'account');
+      await expectLater(
+        openAppDatabase(accountId: 'account'),
+        throwsStateError,
+      );
+      await expectLater(
+        openAppDatabase(accountId: '../other'),
+        throwsArgumentError,
+      );
       await db.setMetaValue('token', 'test-session');
-      await db.close();
-      await closeAppPrefs();
       final vault = Vault.instance;
       await vault.change(next: 'abcd');
       await vault.lock();
+      await expectLater(db.metaValue('token'), throwsStateError);
+      await expectLater(prefs.getString('locale'), throwsStateError);
+      await closeAppPrefs();
       await expectLater(openAppPrefs(), throwsStateError);
       await expectLater(
         openAppDatabase(accountId: 'account'),
         throwsStateError,
       );
       expect(await vault.unlock('abcd'), isTrue);
+      await expectLater(db.metaValue('token'), throwsStateError);
+      await db.close();
       await vault.change(current: 'abcd', next: '1234');
       await vault.lock();
       expect(await vault.unlock('1234'), isTrue);

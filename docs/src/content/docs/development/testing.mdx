@@ -19,29 +19,9 @@ and formatting. Pass a single submodule path to format that package separately.
 
 ## Where to put a test
 
-Mirror the module in `app/lib/` that owns the behavior. For example, test
+Follow [Project structure](../structure/#tests-and-tools). For example, test
 auto-reply matching in `domain/` and rule order after saving in `persistence/`.
-Using an in-memory database or a mock client does not change where the test belongs.
 
-| Directory under `app/test/` | Coverage |
-| --- | --- |
-| `account/` | Session lifetime, account isolation, shared inbox and outbox |
-| `domain/` | Cross-protocol rules for messages, notifications and calls |
-| `protocols/matrix/` | Registration, room permissions, Spaces, polls, MatrixRTC and SDK storage |
-| `protocols/xmpp/` | Connections, roster, rooms, messages, media and encryption |
-| `persistence/` | Database queries, account records, media files and preferences |
-| `migration/` | File formats, encrypted streams, import and export |
-| `platform/` | Platform channels, WebRTC capture and connections |
-| `state/` | Providers and application state |
-| `ui_core/` | Layout, navigation, desktop windows and themes |
-| `ui_features/` | Views, view models and presentation logic grouped by feature |
-
-Keep startup tests at the root of `app/test/`. Put classic and PQ OMEMO
-tests under `protocols/xmpp/encryption/omemo/` and
-`protocols/xmpp/encryption/pq_omemo/` respectively. Keep protocol-specific
-UI tests under the feature's protocol directory.
-
-Name shared fixtures `*_fixture.dart` and keep them near their users.
 Each test should run independently. Tests using platform channels should
 initialize Flutter bindings and remove mock handlers during teardown.
 
@@ -75,10 +55,29 @@ The mock server exercises password login, sync, encrypted sending, echo
 decryption and recovery. Use two real test devices to compare verification
 codes, recover an existing backup and check file transfers and room permissions.
 
+## Browser storage
+
+Run the probe on a fresh localhost origin with disposable browser storage.
+From `app/`, use a separate output directory for the probe.
+
+```bash
+./tool/prepare_web_assets.sh
+flutter test --no-pub --platform chrome test/security/envelope_store_web_test.dart test/persistence/media_store_web_test.dart
+flutter build web --wasm -t tool/web_lock_probe.dart -o build/lock-probe
+python3 -m http.server --bind 127.0.0.1 --directory build/lock-probe
+```
+
+Open the served page. When its title reads `RELOAD`, a second tab should show
+`BUSY`. At this point both databases have uncommitted writes. Reload the
+original tab or terminate its renderer and reopen the same URL in the same
+browser profile. Wait for `PASS`. The probe checks SQLite integrity, retained
+commits and rollback in both stores, PIN and password changes, cold unlock,
+credential and media access, and outbox replay with a simulated transport.
+
 ## Protocol tests
 
-Keep XML framing, stream resumption and IQ handling in `vendor/moxxmpp`.
-Test classic device discovery and session behavior in `vendor/omemo_dart`.
+Run the relevant [protocol library](../structure/#protocol-adapters) suite
+when changing stream handling, device discovery or encryption sessions.
 From the repository root run
 
 ```bash

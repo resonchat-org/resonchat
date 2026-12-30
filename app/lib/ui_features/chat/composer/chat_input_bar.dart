@@ -57,9 +57,10 @@ import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/platform/linux_cli_types.dart';
 import 'package:resonchat/platform/voice_recorder.dart';
+import 'package:resonchat/state/chat_preferences.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-import 'package:resonchat/ui_features/chat/chat_preferences.dart';
 import 'package:resonchat/ui_features/chat/layout/glass_panel.dart';
 
 /// Metrics read off the reference (`ChatActivityEnterView.java`).
@@ -647,7 +648,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
               ),
       ),
     );
-    if (!isDesktopSendShortcutHost) return field;
+    if (!AppLayout.isDesktop) return field;
 
     // Telegram Desktop keys: configurable Enter/Ctrl+Enter send, Shift+Enter
     // newline, Ctrl+O attach, Up edits the last sent message, Ctrl+Up/Down

@@ -18,16 +18,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID, formatOffset;
 
 import 'package:resonchat/domain/account/account.dart';
-import 'package:resonchat/domain/blog/blog_store.dart';
+import 'package:resonchat/domain/blog/blog.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/protocols/xmpp/roster/vcard.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
-import 'package:resonchat/state/blog_providers.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/state/xmpp/blog.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/layout/section_layout.dart';

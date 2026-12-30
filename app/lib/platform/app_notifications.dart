@@ -7,8 +7,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:logging/logging.dart';
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
-import 'package:resonchat/domain/notifications/quiet_hours.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/quiet_hours.dart';
 import 'package:resonchat/security/app_lock.dart';
 
 /// Posts the notification text approved by the conversation policy.

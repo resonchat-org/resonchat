@@ -1,0 +1,110 @@
+---
+title: Project structure
+description: Choose a home for application code, protocol adapters, UI components and their tests.
+sidebar:
+  order: 15
+---
+
+Start with the behavior that a change affects. For example, quiet hours span
+three directories. The time range belongs in `domain/notifications/`, the saved
+values in `persistence/` and the controls in `ui_features/settings/`.
+
+Keep a small feature together. Add a subdirectory when several files share a
+responsibility that can be named independently, such as message composition or
+room membership. Keep a single page's helpers beside it. Prefer names that
+describe the task over buckets such as `utils/`, `common/` or `misc/`.
+
+## Application code
+
+Paths below are relative to [`app/lib/`](https://github.com/resonchat-org/resonchat/tree/main/app/lib).
+Start at `main.dart` for startup and `state/app_wiring.dart` for subscriptions
+that follow the application's lifetime.
+
+| Directory | Responsibility |
+| --- | --- |
+| `account/` | Account activation, session and database lifetime, client identity, outbox and scheduling |
+| `domain/` | Values, service contracts and rules. Use `conversation/` for identity, visibility and unread state, `messaging/` for message content and delivery, and `calls/` for call state. |
+| `state/` | Riverpod state shared across screens, including account selection and chat preferences. Use `xmpp/` or `matrix/` for providers tied to one protocol. |
+| `protocols/` | Protocol registration and [session adapters](#protocol-adapters) |
+| `persistence/` | Drift stores, queries, preference keys, cache formats and files |
+| `migration/` | Backup formats, conversion and restore |
+| `net/` | Shared HTTP clients, proxy routing and socket factories |
+| `platform/` | OS and browser integration, including notifications, file pickers and WebRTC capture in `webrtc/` |
+| `media/` | Shared image processing and previews. Store cached bytes in `persistence/` and render attachments in the chat feature. |
+| `security/` | App lock, local vault and key envelopes. Message encryption belongs to the protocol adapter. |
+| `translate/`, `untracker/`, `logging/` | Translation engines, tracking removal and diagnostic logging, respectively |
+| `l10n/` | Edit strings in `lang/` and terminology in `glossary/`. Regenerate `generated/` with `flutter gen-l10n`. |
+
+Keep platform host code in the corresponding runner, such as `app/android/`.
+Keep native, web and stub Dart implementations beside the API they implement.
+For example, the database backend stays in `persistence/` even when its
+implementation depends on the platform.
+
+## Protocol adapters
+
+Enter through `protocols/xmpp/session.dart` or `protocols/matrix/session.dart`.
+Keep implementations of the same [service contract](../../reference/code/#service-contracts)
+at matching paths where possible. Keep adapters independent of Flutter views.
+
+| Under `protocols/` | Responsibility |
+| --- | --- |
+| `xmpp/connection/` | Login, stream state, reconnects and delivery confirmations. Transport implementations live in `socket/`. |
+| `xmpp/roster/`, `xmpp/muc/` | Contacts, subscriptions and presence in the roster. Room discovery, membership, configuration and room bookmarks in MUC. |
+| `xmpp/inbound/`, `xmpp/chat/` | Map incoming events in `inbound/`. Handle replies, threads, forwarding and archive policy in `chat/`. |
+| `xmpp/media/`, `xmpp/stickers/` | File transfers and attachment URLs in `media/`. Sticker validation, pack exchange and stanza construction in `stickers/`. |
+| `xmpp/encryption/`, `matrix/encryption/` | Protocol-specific trust and encryption. Keep shared XMPP decisions at the parent and implementation details in `omemo/` or `pq_omemo/`. |
+| `xmpp/rtc/`, `matrix/rtc/` | Call helpers such as ICE recovery and MatrixRTC participants. Each adapter exposes its call service through `calls.dart`. |
+
+Implement XEPs in `vendor/moxxmpp/` and Matrix SDK behavior in
+`vendor/matrix-dart-sdk/`. Keep local policy, storage and presentation in the app.
+Classic OMEMO sessions use `vendor/omemo_dart/` and PQ bindings use
+`vendor/pq-omemo-2/dart/`. The two visual dependencies are `vendor/prism_ui/`
+for glass effects and `vendor/materialyoucolor/` for the brand asset script.
+
+## Shared UI
+
+Use `ui_core/` for reusable surfaces and application navigation. Route builders
+can assemble feature pages. For example, `SearchScaffold` lays out filters
+and results. The account feature supplies the filter that reads and displays
+account identities.
+
+| Under `ui_core/` | Put here |
+| --- | --- |
+| `layout/` | Breakpoints, split panes and section layouts |
+| `navigation/` | Routes, tab history, external input dispatch and opening a conversation |
+| `windows/` | Desktop task hosts, window frames, title bars and window transitions |
+| `overlays/` | Overlay hosts, adaptive forms, pickers, menus and generic dialogs |
+| `widgets/` | Reusable controls, list rows and page templates such as `SearchScaffold` |
+| `feedback/` | Transient notices and their placement within a window or pane |
+| `theme/` | Colors, typography, dimensions, motion and shared surface effects |
+
+## Feature UI
+
+Under `ui_features/`, keep pages, their view models and local controls together.
+Place protocol-specific screens and actions under the feature's `xmpp/` or
+`matrix/` directory. Share the entry point when both protocols offer the task.
+For example, `room/channel_discovery_page.dart` selects the account and delegates
+to the corresponding directory view.
+
+| Feature | Responsibility |
+| --- | --- |
+| `home/` | Desktop and mobile workspace shells, rail, dock, tab actions and placeholders |
+| `chats/`, `archive/` | Inbox rows, conversation picker and history search in `chats/`. Archived conversations in `archive/`. |
+| `chat/` | One open conversation. Use `layout/` for chrome, `timeline/` for ordering and scrolling, `message/` for one bubble, `composer/` for input and `actions/` for message operations. |
+| `chat/media/`, `chat/stickers/`, `chat/emoji/`, `chat/location/`, `chat/appearance/` | Content editors, pickers, viewers and conversation styling |
+| `accounts/`, `contacts/`, `room/` | Own accounts, other people and rooms, including each subject's profile and actions |
+| `profile/`, `avatar/` | Reusable profile sections and per-conversation preferences in `profile/`. Identity images, presence dots and avatar editing in `avatar/`. |
+| `login/`, `app_lock/`, `disguise/`, `security/` | Onboarding and sign-in, unlock forms, disguised entry and protocol device verification |
+| `settings/` | App preferences and configuration flows. Keep feature-specific controls with the feature, such as call settings in `calls/`. |
+| `pending/`, `calls/`, `blog/`, `spaces/`, `qr/` | Request inbox, call surfaces, feeds, Matrix Spaces and code scanning |
+
+## Tests and tools
+
+Mirror the owning path from `app/lib/` under `app/test/`. Test a shared rule
+once and cover each adapter's additional behavior separately. Keep startup tests
+at the test root and shared `*_fixture.dart` files near their users. A mock
+server or in-memory database does not determine the test's location.
+
+Use `app/integration_test/` for device and server flows, `app/tool/` for probes
+and generators, and `scripts/` for repository automation. Keep protocol library
+tests in their own packages. See [Testing and releases](../testing/) for commands.

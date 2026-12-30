@@ -158,6 +158,37 @@ void main() {
   tearDown(() => hub.dispose());
 
   test(
+    'a failed shutdown drains peers and cannot trap the next unlock',
+    () async {
+      await hub.start();
+      installAccountHub(hub);
+      final aliceSession = hub.session('a') as _Session;
+      final bobSession = hub.session('b') as _Session;
+      aliceSession.onDispose = () async => throw StateError('cleanup failed');
+      await expectLater(closeAccountHub(), throwsStateError);
+      expect(bobSession.closed, isTrue);
+      await closeAccountHub();
+    },
+  );
+
+  test('cleanup runs in order even after multiple failures', () async {
+    final steps = <int>[];
+    final first = StateError('first');
+    await expectLater(
+      closeSessionResources([
+        () => throw first,
+        () async {
+          steps.add(1);
+          throw StateError('second');
+        },
+        () => steps.add(2),
+      ]),
+      throwsA(same(first)),
+    );
+    expect(steps, [1, 2]);
+  });
+
+  test(
     'Android keeps the service until the last enabled account leaves',
     () async {
       const channel = MethodChannel('org.resonchat.resonchat/keepalive');

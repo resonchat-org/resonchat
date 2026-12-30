@@ -9,11 +9,11 @@ import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/protocols/xmpp/chat/group_read.dart';
-import 'package:resonchat/protocols/xmpp/chat/sticker_pack_service.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
 import 'package:resonchat/protocols/xmpp/muc/room_activity.dart';
+import 'package:resonchat/protocols/xmpp/stickers/sticker_pack_service.dart';
 
 ChatMessage mapXmppMessage(Message row) => ChatMessage(
   id: row.id.toString(),

@@ -490,27 +490,31 @@ class MatrixSession implements AccountSession {
 
   @override
   Future<void> dispose() async {
-    outbox.close();
     closed = true;
-    await calls.dispose();
-    for (final request in _requests) {
-      request.onUpdate = null;
-    }
-    _requests.clear();
-    for (final sub in _subs) {
-      await sub.cancel();
-    }
-    for (final timeline in _timelines.values) {
-      timeline.close();
-    }
-    client.backgroundSync = false;
-    network.close();
-    await _connecting;
-    await deviceNames.close();
-    await client.dispose();
-    await typing.close();
-    await _refresh.close();
-    await _changes.close();
+    await closeSessionResources([
+      outbox.close,
+      calls.dispose,
+      () {
+        for (final request in _requests) {
+          request.onUpdate = null;
+        }
+        _requests.clear();
+      },
+      for (final sub in _subs) sub.cancel,
+      for (final timeline in _timelines.values) timeline.close,
+      () {
+        client.backgroundSync = false;
+      },
+      network.close,
+      () async {
+        await _connecting;
+      },
+      deviceNames.close,
+      client.dispose,
+      typing.close,
+      _refresh.close,
+      _changes.close,
+    ]);
   }
 
   @override

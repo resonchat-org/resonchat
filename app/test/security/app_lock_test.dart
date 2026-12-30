@@ -31,6 +31,24 @@ void main() {
     },
   );
 
+  test('a background round trip cancels an in-flight unlock', () async {
+    final lock = AppLock.instance;
+    final pending = Completer<void>();
+    lock.onClose = () => pending.future;
+    addTearDown(() => lock.onClose = null);
+    await lock.change(next: 'abcd');
+    lock.lockNow();
+    final result = lock.tryUnlock('abcd');
+    await Future<void>.delayed(Duration.zero);
+    lock.background();
+    lock.resume();
+    pending.complete();
+    expect(await result, isFalse);
+    expect(lock.locked, isTrue);
+    expect(await lock.tryUnlock('abcd'), isTrue);
+    await lock.change(current: 'abcd');
+  });
+
   test('a failed close is retried before unlock', () async {
     final lock = AppLock.instance;
     var attempts = 0;
@@ -53,8 +71,11 @@ void main() {
       await lock.change(next: 'abcd');
       final rotation = lock.change(current: 'abcd', next: '1234');
       lock.background();
-      await rotation;
       lock.resume();
+      expect(lock.locked, isTrue);
+      expect(lock.pendingLock, isTrue);
+      await rotation;
+      expect(lock.pendingLock, isFalse);
       expect(lock.locked, isTrue);
       expect(await lock.tryUnlock('abcd'), isFalse);
       expect(await lock.tryUnlock('1234'), isTrue);

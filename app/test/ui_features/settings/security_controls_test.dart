@@ -3,12 +3,10 @@
 
 import 'package:flutter/foundation.dart';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/security/lock_method.dart';
 import 'package:resonchat/ui_features/settings/security_controls.dart';
@@ -17,9 +15,6 @@ void main() {
   testWidgets(
     'set a password and cancel or complete a switch to the board',
     (tester) async {
-      final prefs = PrefsDatabase(NativeDatabase.memory());
-      installAppPrefs(prefs);
-      addTearDown(prefs.close);
       final lock = AppLock.instance;
       const password = 'cherry garden on the moon';
       final desktop = defaultTargetPlatform == TargetPlatform.linux;
@@ -30,6 +25,7 @@ void main() {
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('en'),
           theme: desktop ? ThemeData.dark() : ThemeData.light(),
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context)
@@ -48,6 +44,17 @@ void main() {
         final target = find.text(label).last;
         await tester.ensureVisible(target);
         await tester.tap(target);
+        // WebCrypto completes on the browser event loop, outside fake time.
+        if (kIsWeb && label == 'Save') {
+          await tester.pump(const Duration(milliseconds: 500));
+          for (var i = 0; i < 100; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+            if (find.byType(LinearProgressIndicator).evaluate().isEmpty) break;
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 10)),
+            );
+          }
+        }
         await tester.pumpAndSettle();
       }
 
@@ -67,7 +74,7 @@ void main() {
       expect(tester.getTopLeft(find.byType(SwitchListTile)), switchPosition);
       expect(method(), findsOneWidget);
       expect(find.text('Password'), findsOneWidget);
-      if (desktop) {
+      if (desktop && !kIsWeb) {
         expect(
           tester.getTopLeft(find.text('Unlock method').last).dy,
           greaterThanOrEqualTo(tester.getBottomLeft(method()).dy),
@@ -116,7 +123,7 @@ void main() {
         await tap(action);
       }
       expect(lock.method, LockMethod.pin);
-      expect(await lock.change(current: '1234'), isTrue);
+      expect(await tester.runAsync(() => lock.change(current: '1234')), isTrue);
       await tester.pumpAndSettle();
       expectDisabled();
     },

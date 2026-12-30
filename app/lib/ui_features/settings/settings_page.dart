@@ -17,12 +17,14 @@ import 'package:resonchat/media/file_preview.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/persistence/constants.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/quiet_hours.dart';
 import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/protocols/xmpp/chat/history_sync.dart';
 import 'package:resonchat/protocols/xmpp/chat/message_expiry.dart';
 import 'package:resonchat/protocols/xmpp/encryption/blind_trust_prefs.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
-import 'package:resonchat/protocols/xmpp/roster/channel_discovery.dart';
+import 'package:resonchat/protocols/xmpp/muc/channel_discovery.dart';
+import 'package:resonchat/state/chat_preferences.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
@@ -40,7 +42,6 @@ import 'package:resonchat/ui_core/theme/text_scale.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/archive/archive_page.dart';
 import 'package:resonchat/ui_features/calls/call_settings.dart';
-import 'package:resonchat/ui_features/chat/chat_preferences.dart';
 import 'package:resonchat/ui_features/chat/location/map_prefs.dart';
 import 'package:resonchat/ui_features/chats/swipe_action.dart';
 import 'package:resonchat/ui_features/security/xmpp/track_presentation.dart';
@@ -311,7 +312,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
             SettingsSection(l.settingsSending, [
               l.stickersAsImages,
-              if (isDesktopSendShortcutHost) l.sendWithEnter,
+              if (AppLayout.isDesktop) l.sendWithEnter,
               l.translation,
             ], Consumer(builder: (context, ref, _) => _sending(context, ref))),
             SettingsSection(l.settingsManagement, [
@@ -373,13 +374,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
             SettingsSection(l.settingsProtection, [
               l.appLock,
-              if (!kIsWeb) ...[
-                l.appLockMethod,
-                l.appLockPassword,
-                l.appLockDisguise,
-                l.lockDelay,
-                l.appLockNow,
-              ],
+              l.appLockMethod,
+              l.appLockPassword,
+              l.appLockDisguise,
+              l.lockDelay,
+              l.appLockNow,
               if (SecurityControls.supportsScreenshots) l.preventScreenshots,
             ], const SecurityControls()),
             SettingsSection(l.settingsStrangers, [
@@ -672,7 +671,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ref.read(stickersAsImagesProvider.notifier).setEnabled(v),
           ),
         ),
-        if (isDesktopSendShortcutHost)
+        if (AppLayout.isDesktop)
           SwitchListTile(
             secondary: const Icon(Icons.keyboard_return),
             title: Text(l10n.sendWithEnter),

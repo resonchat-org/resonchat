@@ -1,0 +1,682 @@
+// Copyright (C) 2026 ResonChat contributors.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Stickers (XEP-0449, `urn:xmpp:stickers:0`).
+//
+// **every sticker in this file was published by a stranger**. So each group asks
+// one question — what is the worst sticker this function could be handed? — and
+// the fixture for a normal sticker is built to be unremarkable on purpose, so
+// that a test that passes for the wrong reason is visible.
+//
+// Three things are worth pointing at, because they are the parts a reviewer is
+// most likely to get wrong:
+//
+//   * The declared media type is never believed. `declaredTypeMismatch` and its
+//     inverse (a declared `image/png` with PNG bytes, accepted) are the same
+//     test seen from two sides, and both are here because a validator that only
+//     tests one of them has tested the easy direction.
+//   * "Safe to send" and "safe to display" are different questions, and the size
+//     cap is where they come apart. The tests name which verdict they expect and
+//     why, rather than asserting a boolean.
+//   * There is no cleartext send. `publicNodes` being empty is an assertion, not
+//     a comment: it is the one thing in the API that makes the encrypted/clear
+//     split impossible to get wrong by reaching for the wrong getter.
+
+import 'package:test/test.dart';
+
+import 'package:resonchat/domain/messaging/sticker_pack.dart';
+import 'package:resonchat/protocols/xmpp/stickers/stickers.dart';
+
+import '../../../domain/messaging/sticker_pack_fixture.dart';
+
+StickerItem _item({
+  String id = 'sticker-1',
+  String mediaType = 'image/png',
+  int? size,
+  int width = 512,
+  int height = 512,
+  StickerIntegrity? integrity = exampleSha256,
+  String description = '😘',
+  List<String> sources = const ['https://cdn.example/marsey.png'],
+}) {
+  return StickerItem(
+    id: id,
+    description: description,
+    mediaType: mediaType,
+    size: size ?? 0,
+    width: width,
+    height: height,
+    integrity: integrity,
+    sources: sources,
+  );
+}
+
+/// A candidate whose declared size is the real byte count, which is what an
+/// honest pack looks like. Every hostile test overrides the field it is about.
+StickerCandidate _candidate(List<int> bytes, {StickerItem? item}) {
+  return StickerCandidate(
+    item: item ?? _item(size: bytes.length),
+    bytes: bytes,
+  );
+}
+
+List<int> _chunk(String type, List<int> data) {
+  return <int>[
+    (data.length >> 24) & 0xFF,
+    (data.length >> 16) & 0xFF,
+    (data.length >> 8) & 0xFF,
+    data.length & 0xFF,
+    ...type.codeUnits,
+    ...data,
+    // The CRC. Nothing in the sniffer reads it and no real reader either — this
+    // file does not decode, and a fixture that carried a correct one would only
+    // make the tests slower.
+    0, 0, 0, 0,
+  ];
+}
+
+List<int> _png({bool animated = false, int fill = 0}) {
+  final bytes = <int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+  if (animated) {
+    bytes.addAll(_chunk('acTL', <int>[0, 0, 0, 1, 0, 0, 0, 1]));
+  }
+  bytes.addAll(_chunk('IHDR', List<int>.filled(13, 0)));
+  bytes.addAll(_chunk('IDAT', <int>[0x78, 0x9C]));
+  bytes.addAll(_chunk('IEND', List<int>.filled(fill, 0)));
+  return bytes;
+}
+
+List<int> _jpeg() => <int>[
+  0xFF,
+  0xD8,
+  0xFF,
+  0xE0,
+  0x00,
+  0x10,
+  0x4A,
+  0x46,
+  0x49,
+  0x46,
+  0,
+  0,
+];
+
+List<int> _gif() => <int>[
+  0x47,
+  0x49,
+  0x46,
+  0x38,
+  0x39,
+  0x61,
+  0x01,
+  0x00,
+  0x01,
+  0x00,
+];
+
+List<int> _webp({bool animated = false}) {
+  final bytes = <int>[
+    0x52, 0x49, 0x46, 0x46, 0x1A, 0x00, 0x00, 0x00, //
+    0x57, 0x45, 0x42, 0x50, //
+    0x56, 0x50, 0x38, 0x58, // 'VP8X'
+  ];
+  if (animated) bytes.addAll(<int>[0x41, 0x4E, 0x49, 0x4D]); // 'ANIM'
+  bytes.addAll(<int>[0x00, 0x00, 0x00, 0x00]);
+  return bytes;
+}
+
+List<int> _avif({bool sequence = false}) {
+  return <int>[
+    0x00, 0x00, 0x00, 0x20, //
+    0x66, 0x74, 0x79, 0x70, // 'ftyp'
+    ...(sequence ? 'avis' : 'avif').codeUnits,
+    ...List<int>.filled(8, 0),
+  ];
+}
+
+void main() {
+  group('what the bytes are', () {
+    test('container signatures identify the MIME type and animation flag', () {
+      for (final (bytes, type, animated) in [
+        (_png(), 'image/png', false),
+        (_png(animated: true), 'image/apng', true),
+        (_jpeg(), 'image/jpeg', false),
+        (_gif(), 'image/gif', true),
+        (_webp(), 'image/webp', false),
+        (_webp(animated: true), 'image/webp', true),
+        (_avif(), 'image/avif', false),
+        (_avif(sequence: true), 'image/avif', true),
+        (<int>[0, 1, 2, 3, 4], kUnknownMediaType, false),
+        (<int>[], kUnknownMediaType, false),
+      ]) {
+        final format = sniffStickerFormat(bytes);
+        expect(
+          (format.mediaType, format.animated),
+          (type, animated),
+          reason: '$type animated=$animated',
+        );
+      }
+    });
+
+    test('a truncated signature is not a picture', () {
+      // Two bytes of a PNG signature is not a PNG, and treating it as one would
+      // hand those bytes to the PNG decoder.
+      expect(
+        sniffStickerFormat(<int>[0x89, 0x50]).mediaType,
+        kUnknownMediaType,
+      );
+      expect(
+        sniffStickerFormat(<int>[0x47, 0x49, 0x46]).mediaType,
+        kUnknownMediaType,
+      );
+      expect(
+        sniffStickerFormat(List<int>.filled(11, 0x41)).mediaType,
+        kUnknownMediaType,
+      );
+    });
+
+    test('a hostile chunk length does not walk off the end', () {
+      // A 4 GB length claim in a 16 byte file. The scan must end there rather
+      // than loop over a range nothing backs.
+      final bytes = <int>[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, //
+        0xFF, 0xFF, 0xFF, 0xFF, //
+        0x49, 0x44, 0x41, 0x54, // 'IDAT'
+      ];
+      final format = sniffStickerFormat(bytes);
+      expect(format.mediaType, 'image/png');
+      expect(format.animated, isFalse);
+    });
+  });
+
+  test('missing and malformed hashes prevent caching only', () {
+    for (final (hash, reason) in [
+      (null, StickerRefusal.missingIntegrity),
+      (
+        const StickerIntegrity(algorithm: 'sha-256', value: 'x'),
+        StickerRefusal.malformedIntegrity,
+      ),
+    ]) {
+      final candidate = _candidate(_png(), item: _item(integrity: hash));
+      expect(StickerSafety.check(candidate).refusals, contains(reason));
+      expect(isSafeToSend(candidate), isTrue, reason: reason.name);
+      expect(isSafeToDisplay(candidate), isTrue, reason: reason.name);
+      expect(isCacheable(candidate), isFalse, reason: reason.name);
+    }
+  });
+
+  group('a declared type against the actual bytes', () {
+    test('a declaration that contradicts the bytes is refused', () {
+      // The whole reason the bytes get a say: the type field is written by
+      // whoever published the pack, and believing it lets them choose which
+      // decoder is handed these bytes.
+      final bytes = _jpeg();
+      final candidate = _candidate(bytes, item: _item(size: bytes.length));
+      final verdict = StickerSafety.check(candidate);
+      expect(verdict.refusals, contains(StickerRefusal.declaredTypeMismatch));
+      expect(isSafeToSend(candidate), isFalse);
+      expect(isSafeToDisplay(candidate), isFalse);
+    });
+
+    test('a declaration that agrees with the bytes is accepted', () {
+      // The other side of the same test. A validator that only checks the first
+      // direction has checked the easy one and proved nothing.
+      final candidate = _candidate(_png());
+      expect(StickerSafety.check(candidate).refusals, isEmpty);
+      expect(isSafeToSend(candidate), isTrue);
+      expect(isSafeToDisplay(candidate), isTrue);
+      expect(isCacheable(candidate), isTrue);
+    });
+
+    test('a misspelt type is not a contradiction', () {
+      // `image/jpg` is what a great many pack publishers write. The mismatch
+      // rule catches a peer pointing our decoder at the wrong format; it is not
+      // here to police how somebody spells a file extension.
+      final bytes = _jpeg();
+      expect(
+        isSafeToSend(
+          _candidate(
+            bytes,
+            item: _item(mediaType: 'image/jpg', size: bytes.length),
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isSafeToSend(
+          _candidate(_png(), item: _item(mediaType: 'image/png; charset=x')),
+        ),
+        isTrue,
+      );
+    });
+
+    test('a missing declaration is not a contradiction either', () {
+      // The pack said nothing about the type, but the bytes were measured, so
+      // the gap costs the pack metadata completeness rather than us an image.
+      final candidate = _candidate(_png(), item: _item(mediaType: ''));
+      expect(StickerSafety.check(candidate).refusals, isEmpty);
+    });
+
+    test('an accurately declared GIF is blocked only for animation', () {
+      final bytes = _gif();
+      final candidate = _candidate(
+        bytes,
+        item: _item(mediaType: 'image/gif', size: bytes.length),
+      );
+      final verdict = StickerSafety.check(candidate);
+      expect(verdict.refusals, [StickerRefusal.animated]);
+      expect(verdict.blockedDisplay, StickerRefusal.animated);
+      expect(isSafeToSend(candidate), isFalse);
+      expect(isSafeToDisplay(candidate), isFalse);
+    });
+
+    test('a GIF declared as a PNG is refused for both reasons', () {
+      // Both are reported, and the type one first: a pack that misdescribes its
+      // file is a different fact from a pack that ships an animation, and
+      // reporting only the second hides the first.
+      final bytes = _gif();
+      final verdict = StickerSafety.check(
+        _candidate(
+          bytes,
+          item: _item(mediaType: 'image/png', size: bytes.length),
+        ),
+      );
+      expect(
+        verdict.refusals,
+        containsAll(<StickerRefusal>[
+          StickerRefusal.declaredTypeMismatch,
+          StickerRefusal.animated,
+        ]),
+      );
+      expect(verdict.blockedDisplay, StickerRefusal.declaredTypeMismatch);
+    });
+
+    test('unidentifiable bytes get no mismatch verdict', () {
+      // Asserting a mismatch against bytes we could not read would claim a
+      // knowledge we do not have, and it would be quoted back at the sender.
+      final bytes = <int>[0x00, 0x11, 0x22, 0x33, 0x44, 0x55];
+      final verdict = StickerSafety.check(
+        _candidate(
+          bytes,
+          item: _item(mediaType: 'image/png', size: bytes.length),
+        ),
+      );
+      expect(verdict.refusals, [StickerRefusal.undecodableMediaType]);
+    });
+
+    test('a format we recognise but do not decode is refused by name', () {
+      final bytes = _avif();
+      final verdict = StickerSafety.check(
+        _candidate(
+          bytes,
+          item: _item(mediaType: 'image/avif', size: bytes.length),
+        ),
+      );
+      expect(verdict.refusals, [StickerRefusal.undecodableMediaType]);
+      expect(
+        isSafeToDisplay(StickerCandidate(item: _item(), bytes: bytes)),
+        isFalse,
+      );
+    });
+  });
+
+  group('what may be sent', () {
+    test('overstated and understated sizes both invalidate the sticker', () {
+      final bytes = _png(fill: 40 * 1024);
+      for (final size in [2048, bytes.length + 5000]) {
+        final candidate = _candidate(bytes, item: _item(size: size));
+        expect(
+          StickerSafety.check(candidate).refusals,
+          contains(StickerRefusal.declaredSizeDisagrees),
+          reason: 'size=$size',
+        );
+        expect(isSafeToSend(candidate), isFalse);
+        expect(isCacheable(candidate), isFalse);
+      }
+    });
+
+    test('a size of zero means the pack never said', () {
+      // Not a disagreement, and refusing it would refuse every pack that omits
+      // an optional field.
+      final bytes = _png();
+      expect(isSafeToSend(_candidate(bytes, item: _item(size: 0))), isTrue);
+    });
+
+    test('a zero dimension is refused', () {
+      // An inline sticker reserves its box from these numbers, so zero is a
+      // division by nowhere.
+      final bytes = _png();
+      for (final item in <StickerItem>[
+        _item(size: bytes.length, width: 0),
+        _item(size: bytes.length, height: 0),
+        _item(size: bytes.length, width: -512),
+      ]) {
+        final candidate = _candidate(bytes, item: item);
+        expect(
+          StickerSafety.check(candidate).refusals,
+          contains(StickerRefusal.unknownDimensions),
+          reason: '$item',
+        );
+        expect(isSafeToSend(candidate), isFalse, reason: '$item');
+        expect(isSafeToDisplay(candidate), isFalse, reason: '$item');
+      }
+    });
+
+    test('an absurd aspect ratio is refused for sending and for display', () {
+      // A decoder allocates w x h x 4 before it reads a pixel, so this is a
+      // memory claim rather than a cosmetic one.
+      final bytes = _png();
+      final tall = _candidate(
+        bytes,
+        item: _item(size: bytes.length, width: 1, height: 100000),
+      );
+      expect(
+        StickerSafety.check(tall).refusals,
+        contains(StickerRefusal.absurdDimensions),
+      );
+      expect(isSafeToSend(tall), isFalse);
+      expect(isSafeToDisplay(tall), isFalse);
+
+      final huge = _candidate(
+        bytes,
+        item: _item(size: bytes.length, width: 40000, height: 40000),
+      );
+      expect(isSafeToDisplay(huge), isFalse);
+    });
+
+    test('a sticker with no fallback text is refused', () {
+      // An empty `<desc/>` is an empty bubble on every client that cannot draw
+      // the sticker, including the one that asked for it.
+      final bytes = _png();
+      final candidate = _candidate(
+        bytes,
+        item: _item(size: bytes.length, description: '   '),
+      );
+      final verdict = StickerSafety.check(candidate);
+      expect(verdict.refusals, contains(StickerRefusal.noFallbackText));
+      expect(isSafeToSend(candidate), isFalse);
+      // Shown anyway: the picture is right there, and the text is only needed by
+      // a client that cannot draw it.
+      expect(isSafeToDisplay(candidate), isTrue);
+    });
+
+    test('a source that is not a URL is refused', () {
+      // The URI is untrusted input to an HTTP client, and a pack from a stranger
+      // can put anything in it.
+      final bytes = _png();
+      for (final sources in <List<String>>[
+        <String>['file:///data/data/com.example/cache/sticker.png'],
+        <String>['data:image/png;base64,iVBORw0KGgo='],
+        <String>['javascript:alert(1)'],
+        <String>['https://cdn.example/a.png\r\nX-Evil: 1'],
+        <String>[],
+      ]) {
+        final candidate = _candidate(
+          bytes,
+          item: _item(size: bytes.length, sources: sources),
+        );
+        expect(
+          StickerSafety.check(candidate).refusals,
+          contains(StickerRefusal.unusableSource),
+          reason: '$sources',
+        );
+        expect(isSafeToDisplay(candidate), isFalse, reason: '$sources');
+      }
+    });
+
+    test('a plain http source is allowed', () {
+      // Not leniency: the pack's size is checked against what arrives and the
+      // hash against the bytes, so a network that substitutes is caught twice.
+      final bytes = _png();
+      expect(
+        isSafeToDisplay(
+          _candidate(
+            bytes,
+            item: _item(
+              size: bytes.length,
+              sources: <String>['http://cdn.example/a.png'],
+            ),
+          ),
+        ),
+        isTrue,
+      );
+    });
+
+    test('an item with no bytes is not sendable and not displayable', () {
+      // A pack listing, not an attachment: sending means attaching a file, and
+      // there is nothing to draw either. Caching the metadata is exactly what a
+      // listing is for.
+      final candidate = StickerCandidate(item: _item(size: 70000));
+      final verdict = StickerSafety.check(candidate);
+      expect(verdict.refusals, contains(StickerRefusal.bytesUnavailable));
+      expect(isSafeToSend(candidate), isFalse);
+      expect(isSafeToDisplay(candidate), isFalse);
+      expect(isCacheable(candidate), isTrue);
+    });
+
+    test('every refusal has something to say about itself', () {
+      // A refusal nobody can word is a refusal the UI can only render as a shrug.
+      for (final refusal in StickerRefusal.values) {
+        expect(refusal.reason, isNotEmpty, reason: '$refusal');
+        expect(refusal.reason.endsWith('.'), isTrue, reason: '$refusal');
+      }
+    });
+
+    test('the policy table is the one this file documents', () {
+      // Pinned so that adding a refusal cannot quietly change what it blocks.
+      // Every value except the two hash rules blocks a send.
+      for (final refusal in StickerRefusal.values) {
+        final isHashRule =
+            refusal == StickerRefusal.missingIntegrity ||
+            refusal == StickerRefusal.malformedIntegrity;
+        expect(refusal.blocksSend, isNot(isHashRule), reason: '$refusal');
+      }
+      // Nothing but our own metadata and our own budgets may stop a display.
+      const displayStoppers = <StickerRefusal>{
+        StickerRefusal.undecodableMediaType,
+        StickerRefusal.declaredTypeMismatch,
+        StickerRefusal.animated,
+        StickerRefusal.unknownDimensions,
+        StickerRefusal.absurdDimensions,
+        StickerRefusal.bytesUnavailable,
+        StickerRefusal.unusableSource,
+      };
+      for (final refusal in StickerRefusal.values) {
+        expect(
+          refusal.blocksDisplay,
+          displayStoppers.contains(refusal),
+          reason: '$refusal',
+        );
+      }
+      for (final refusal in <StickerRefusal>[
+        StickerRefusal.tooLarge,
+        StickerRefusal.missingIntegrity,
+        StickerRefusal.malformedIntegrity,
+      ]) {
+        expect(refusal.blocksCaching, isTrue, reason: '$refusal');
+      }
+    });
+  });
+
+  group('sending is not displaying', () {
+    test('a 300 KiB sticker is refused for sending and shown anyway', () {
+      // Which is which, and why:
+      //
+      //   send: no. 300 KiB of sticker plus metadata is roughly 460 KiB of
+      //   ciphertext in one stanza, and the cap is a budget for what we are
+      //   willing to put on the wire.
+      //
+      //   display: yes. The bytes already arrived and have already been paid
+      //   for. Refusing to *show* a picture somebody chose for us because of our
+      //   own outgoing budget would be this client rewriting their message, and
+      //   the fallback text stands in for it on any client that cannot draw it.
+      final bytes = _png(fill: 300 * 1024);
+      final candidate = _candidate(bytes);
+
+      expect(isSafeToSend(candidate), isFalse, reason: 'send');
+      expect(isSafeToDisplay(candidate), isTrue, reason: 'display');
+
+      final verdict = StickerSafety.check(candidate);
+      expect(verdict.blockedSend, StickerRefusal.tooLarge);
+      expect(verdict.blockedDisplay, isNull);
+      // Not cacheable either: past the cache cap it is a download, not a cache
+      // entry, and a cache with no bound is how a phone runs out of room.
+      expect(isCacheable(candidate), isFalse);
+    });
+
+    test('a sticker that is not square remains a sticker', () {
+      final bytes = _png();
+      final candidate = _candidate(
+        bytes,
+        item: _item(size: bytes.length, width: 512, height: 341),
+      );
+
+      expect(isSafeToSend(candidate), isTrue, reason: 'send');
+      expect(isSafeToDisplay(candidate), isTrue, reason: 'display');
+      expect(StickerSafety.check(candidate).blockedSend, isNull);
+    });
+  });
+
+  group('the stanza shape', () {
+    final bytes = _png();
+    final candidate = _candidate(bytes);
+
+    test('only the chosen fallback escapes the encrypted sticker payload', () {
+      final shape = stickerSendShape(candidate: candidate)!;
+      expect(shape.marker.tag, 'sticker');
+      expect(shape.marker.xmlns, kStickersNamespace);
+      expect(shape.fileSharing.tag, 'file-sharing');
+      expect(shape.fileSharing.xmlns, kSfsNamespace);
+      expect(shape.encryptedPayloadNodes, hasLength(2));
+      expect(shape.publicNodes, isEmpty);
+      expect(shape.cleartextBody, '😘');
+      expect(
+        shape.cleartextBody,
+        shape.fileSharing.child('file')!.child('desc')!.text,
+      );
+    });
+
+    test('carries the measured type and size, not the declared ones', () {
+      // For an outgoing sticker the bytes are ours, so the pack's claims about
+      // them are absent or wrong. Publishing them would put a claim this client
+      // has already disproved into a pack other people will fetch.
+      final shape = stickerSendShape(
+        candidate: StickerCandidate(
+          item: _item(mediaType: '', size: bytes.length),
+          bytes: bytes,
+        ),
+      )!;
+      final file = shape.fileSharing.child('file');
+      expect(file!.xmlns, kFileMetadataNamespace);
+      expect(file.child('media-type')!.text, 'image/png');
+      expect(file.child('size')!.text, '${bytes.length}');
+      expect(file.child('dimensions')!.text, '512x512');
+      expect(file.child('desc')!.text, '😘');
+    });
+
+    test('download metadata pairs the source with its integrity hash', () {
+      final shape = stickerSendShape(candidate: candidate)!;
+      final hash = shape.fileSharing.descendant('hash')!;
+      expect(hash.xmlns, kHashesNamespace);
+      expect(hash.attributes['algo'], 'sha-256');
+      expect(hash.text, exampleSha256.value);
+      final target = shape.fileSharing.descendant('url-data')!;
+      expect(target.xmlns, kUrlDataNamespace);
+      expect(target.attributes['target'], 'https://cdn.example/marsey.png');
+    });
+
+    test('ordinary file metadata keeps the original fields in SFS', () {
+      final node = fileSharingNode(
+        source:
+            'aesgcm://upload.example/opaque#${List<String>.filled(44, 'ab').join()}',
+        name: 'report.pdf',
+        mediaType: 'application/pdf',
+        size: 42,
+      );
+      final file = node.child('file');
+      expect(node.xmlns, kSfsNamespace);
+      expect(file!.child('name')!.text, 'report.pdf');
+      expect(file.child('media-type')!.text, 'application/pdf');
+      expect(file.child('size')!.text, '42');
+      expect(node.descendant('url-data')!.attributes['target'], contains('#'));
+    });
+
+    test('names the pack only when there is one', () {
+      // XEP-0449 lets a sticker be sent with no pack at all, and inventing one
+      // to hold a sticker the user picked by hand would publish something false.
+      final bare = stickerSendShape(candidate: candidate)!;
+      expect(bare.marker.attributes, isEmpty);
+
+      final onPep = stickerSendShape(
+        candidate: candidate,
+        pack: parsePackUri(examplePackUri),
+      )!;
+      expect(onPep.marker.attributes, <String, String>{
+        'pack': examplePackItemId,
+      });
+
+      final elsewhere = stickerSendShape(
+        candidate: candidate,
+        pack: const StickerPackUri(
+          publisher: 'pubsub.shakespeare.lit',
+          node: 'stickers',
+          itemId: examplePackItemId,
+        ),
+      )!;
+      // `jid` and `node` only when the pack is not on the sender's own PEP node,
+      // which is the rule in §4.4.
+      expect(elsewhere.marker.attributes, <String, String>{
+        'pack': examplePackItemId,
+        'jid': 'pubsub.shakespeare.lit',
+        'node': 'stickers',
+      });
+    });
+
+    test('is not available for a sticker this file will not send', () {
+      // There is no second shape that drops the checks. A sticker refused here
+      // is refused as a sticker — not sent as a plain message, and not sent with
+      // the metadata left off.
+      final tooBig = _candidate(_png(fill: 300 * 1024));
+      expect(stickerSendShape(candidate: tooBig), isNull);
+
+      final lying = _candidate(bytes, item: _item(size: 12));
+      expect(stickerSendShape(candidate: lying), isNull);
+
+      final noHash = _candidate(bytes, item: _item(integrity: null));
+      expect(stickerSendShape(candidate: noHash), isNull);
+
+      final noSource = _candidate(
+        bytes,
+        item: _item(sources: const <String>[]),
+      );
+      expect(stickerSendShape(candidate: noSource), isNull);
+
+      final noText = _candidate(bytes, item: _item(description: ''));
+      expect(stickerSendShape(candidate: noText), isNull);
+    });
+
+    test('checks the sources the caller just uploaded to', () {
+      // The override has not been through the item's own check, so it is checked
+      // rather than assumed: an upload that produced no usable URL has produced
+      // no sticker.
+      expect(
+        stickerSendShape(
+          candidate: candidate,
+          sourceUris: <String>['file:///data/user/0/app/cache/1.png'],
+        ),
+        isNull,
+      );
+      expect(
+        stickerSendShape(candidate: candidate, sourceUris: const <String>[]),
+        isNull,
+      );
+      expect(
+        stickerSendShape(
+          candidate: candidate,
+          sourceUris: <String>['https://upload.example/abc123'],
+        ),
+        isNotNull,
+      );
+    });
+  });
+}

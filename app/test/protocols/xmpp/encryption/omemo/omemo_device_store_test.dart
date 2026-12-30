@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Axolotl device persistence: a round-trip must reproduce the exact key
-// material, and a lost/tampered blob must degrade to "no device" rather
-// than crash or, worse, resurrect partial keys.
+// material. An unreadable record must survive for recovery.
 
 import 'dart:convert';
 
@@ -116,7 +115,7 @@ void main() {
     );
   });
 
-  test('a lost keystore key discards the blob rather than crashing', () async {
+  test('a lost keystore key preserves the snapshot', () async {
     final device = await AxolotlDevice.generateNewDevice(
       'me@example.org',
       preKeyCount: 1,
@@ -125,10 +124,11 @@ void main() {
 
     // Simulate a reinstall: blob survives, keystore key does not.
     keystore.values.clear();
-    expect(await buildStore(keystore, blob).load(), isNull);
+    await expectLater(buildStore(keystore, blob).load(), throwsStateError);
+    expect(blob, isNotEmpty);
   });
 
-  test('a tampered blob is discarded instead of returned', () async {
+  test('a tampered blob cannot trigger device regeneration', () async {
     final device = await AxolotlDevice.generateNewDevice(
       'me@example.org',
       preKeyCount: 1,
@@ -140,19 +140,33 @@ void main() {
     bytes[bytes.length - 20] ^= 0x01;
     blob['blob'] = _b64e(bytes);
 
-    expect(await store.load(), isNull);
-    // The bad blob is dropped so we do not retry it forever.
-    expect(blob.containsKey('blob'), isFalse);
+    await expectLater(
+      store.load(),
+      throwsA(isA<SecretBoxAuthenticationError>()),
+    );
+    expect(blob['blob'], _b64e(bytes));
   });
 
-  test('a truncated blob is discarded', () async {
+  test('a truncated blob survives failed reads', () async {
     final device = await AxolotlDevice.generateNewDevice(
       'me@example.org',
       preKeyCount: 1,
     );
     await store.save(device);
     blob['blob'] = _b64e(_b64d(blob['blob']!).sublist(0, 8));
-    expect(await store.load(), isNull);
+    await expectLater(store.load(), throwsA(isA<ArgumentError>()));
+    expect(blob, isNotEmpty);
+  });
+
+  test('simultaneous first writes share one recoverable sealing key', () async {
+    final other = <String, String>{};
+    final second = buildStore(keystore, other);
+    await Future.wait([
+      store.saveSnapshot({'value': 1}),
+      second.saveSnapshot({'value': 2}),
+    ]);
+    expect(await store.migrationSnapshot(), {'value': 1});
+    expect(await second.migrationSnapshot(), {'value': 2});
   });
 
   test('two accounts use distinct wrapping keys', () async {

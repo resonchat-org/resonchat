@@ -21,14 +21,11 @@ class OmemoDeviceStore extends SealedDeviceStore<AxolotlDevice> {
   @override
   String get sealingKeyName => 'resonchat.device.sealing-key.$accountId';
 
-  // Classic OMEMO regenerates an unreadable device after a reinstall.
-  @override
-  bool get discardInvalidDevice => true;
-
   Future<int> save(AxolotlDevice device) async {
-    final preKeyIds = device.store.preKeyStore.store.keys.toList();
-    final snap = await device.snapshot(preKeyIds);
-    await saveSnapshot(snap.toJson());
+    await savePrepared(() async {
+      final ids = device.store.preKeyStore.store.keys.toList();
+      return (await device.snapshot(ids)).toJson();
+    });
     return device.deviceId;
   }
 

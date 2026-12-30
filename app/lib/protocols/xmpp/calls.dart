@@ -12,7 +12,7 @@ import 'package:resonchat/domain/account/account.dart' as status;
 import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/webrtc/media.dart';
-import 'package:resonchat/protocols/xmpp/connection/ice_recovery.dart';
+import 'package:resonchat/protocols/xmpp/rtc/ice_recovery.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 
 bool winsProposal(

@@ -3,7 +3,7 @@
 //
 // Local persistence. Schema + queries are shared; the executor is swapped:
 //   native → SQLCipher / SQLite file (`database_connection_io.dart`)
-//   web    → sqlite3.wasm over OPFS / IndexedDB (`database_connection_web.dart`)
+//   web    → SQLite3MultipleCiphers Wasm over OPFS / IndexedDB (`database_connection_web.dart`)
 
 import 'dart:async';
 import 'dart:convert';
@@ -742,7 +742,10 @@ class AppDatabase extends _$AppDatabase {
         AFTER DELETE ON messages BEGIN
         DELETE FROM message_history WHERE message_id=OLD.id; END''');
     },
-    onUpgrade: (m, from, to) => transaction(() async {
+    onUpgrade: (m, from, to) => installSchema(this, () async {
+      if (from > to) {
+        throw StateError('Database version is newer than this app');
+      }
       await m.createTable(stickerAlbums);
       await m.createTable(stickerAlbumMembers);
       await _createDefaultStickerAlbum();
@@ -779,7 +782,7 @@ class AppDatabase extends _$AppDatabase {
         );
       }
     }),
-    onCreate: (m) async {
+    onCreate: (m) => installSchema(this, () async {
       await m.createAll();
       await _createDefaultStickerAlbum();
       for (final table in ['matrix_state', 'matrix_events']) {
@@ -797,7 +800,7 @@ class AppDatabase extends _$AppDatabase {
         'CREATE INDEX timeline_order ON messages '
         '(chat_jid, timestamp, id)',
       );
-    },
+    }),
   );
 
   Future<void> storeQueuedFile(String id, String token, Uint8List bytes) =>

@@ -1,44 +1,75 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//
-// Web persistence: same Drift schema as native, hosted by sqlite3.wasm.
-// Storage is OPFS when available, otherwise IndexedDB (Drift's fallbacks).
 
-import 'package:flutter/foundation.dart';
+import 'dart:js_interop';
 
 import 'package:drift/drift.dart';
-import 'package:drift/wasm.dart';
 
-import 'package:resonchat/persistence/constants.dart';
+// The application and worker are built together against the same Drift lockfile.
+// ignore: experimental_member_use
+import 'package:drift/remote.dart';
+import 'package:web/web.dart' as web;
 
-/// Shared preferences DB. Not an account store.
-Future<QueryExecutor> openPrefsDatabaseConnection() =>
-    _openWasm(prefsDatabaseName);
+import 'package:resonchat/persistence/database_session.dart';
+import 'package:resonchat/persistence/database_channel_web.dart';
+import 'package:resonchat/platform/browser_worker.dart';
+import 'package:resonchat/security/envelope_store_web.dart';
+import 'package:resonchat/security/vault.dart';
 
-/// Per-account DB. [accountId] is required (hashed id in the name).
-Future<QueryExecutor> openAccountDatabaseConnection(String accountId) {
-  final id = accountId.trim();
-  if (id.isEmpty) {
-    throw ArgumentError.value(accountId, 'accountId', 'must be non-empty');
+Future<QueryExecutor> openEncryptedStore(
+  String name, {
+  bool preferIndexedDb = false,
+}) => openDatabaseSession(name, () => _openWorker(name, preferIndexedDb));
+
+Future<QueryExecutor> _openWorker(String name, bool preferIndexedDb) async {
+  final keys = BrowserKeys();
+  final backend = await keys.databaseBackend(name);
+  final key = await Vault.instance.withKey(
+    'database/$name.sqlite3',
+    (secret) async =>
+        Uint8List.fromList(await secret.extractBytes()).buffer.toJS,
+  );
+  final worker = web.Worker('database_worker.js'.toJS);
+  final ports = web.MessageChannel();
+  try {
+    final reply = await startWorker(
+      worker,
+      <JSAny?>[
+        name.toJS,
+        key,
+        backend?.toJS,
+        ports.port2,
+        preferIndexedDb.toJS,
+      ].toJS,
+      transfer: <JSObject>[key, ports.port2].toJS,
+    ) as JSString?;
+    if (reply == null) throw StateError('Cannot open encrypted database');
+    if (backend == null) await keys.rememberBackend(name, reply.toDart);
+    final channel = databaseChannel(ports.port1);
+    worker.onerror = worker.onmessageerror = ((web.Event e) {
+      channel.sink.close();
+    }).toJS;
+    final db = await connectToRemoteAndInitialize(
+      channel,
+      singleClientMode: true,
+    ).timeout(const Duration(seconds: 10));
+    return db.executor.interceptWith(_WorkerLifetime(worker), sticky: false);
+  } catch (_) {
+    worker.terminate();
+    ports.port1.close();
+    rethrow;
   }
-  return _openWasm('$accountDatabasePrefix$id');
 }
 
-Future<QueryExecutor> _openWasm(String name) async {
-  final result = await WasmDatabase.open(
-    databaseName: name,
-    sqlite3Uri: Uri.parse('sqlite3.wasm'),
-    driftWorkerUri: Uri.parse('drift_worker.js'),
-  );
-
-  if (result.missingFeatures.isNotEmpty) {
-    debugPrint(
-      'Drift web missing features for $name: ${result.missingFeatures}. '
-      'Using ${result.chosenImplementation}.',
-    );
-  } else {
-    debugPrint('Drift web opened $name via ${result.chosenImplementation}');
+class _WorkerLifetime extends QueryInterceptor {
+  _WorkerLifetime(this.worker);
+  final web.Worker worker;
+  @override
+  Future<void> close(QueryExecutor inner) async {
+    try {
+      await inner.close().timeout(const Duration(seconds: 10));
+    } finally {
+      worker.terminate();
+    }
   }
-
-  return result.resolvedExecutor;
 }

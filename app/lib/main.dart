@@ -27,6 +27,8 @@ import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/platform/chat_shortcuts.dart';
 import 'package:resonchat/platform/system_color_emoji_font.dart';
+import 'package:resonchat/platform/web_instance_stub.dart'
+    if (dart.library.js_interop) 'package:resonchat/platform/web_instance.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/security/app_lock.dart';
@@ -36,10 +38,9 @@ import 'package:resonchat/security/lock_method.dart';
 import 'package:resonchat/state/app_wiring.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
-import 'package:resonchat/ui_core/layout/shell_chrome.dart';
-import 'package:resonchat/ui_core/layout/shell_overlay.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/navigation/routes.dart';
+import 'package:resonchat/ui_core/overlays/shell_overlay.dart';
 import 'package:resonchat/ui_core/theme/accent_theme.dart';
 import 'package:resonchat/ui_core/theme/glass_surface.dart';
 import 'package:resonchat/ui_core/theme/text_scale.dart';
@@ -50,6 +51,7 @@ import 'package:resonchat/ui_features/calls/call_ui.dart';
 import 'package:resonchat/ui_features/chat/emoji/emoji_data.dart';
 import 'package:resonchat/ui_features/chat/location/map_prefs.dart';
 import 'package:resonchat/ui_features/disguise/disguise_2048_page.dart';
+import 'package:resonchat/ui_features/home/shell_chrome.dart';
 import 'package:resonchat/ui_features/settings/automation_page.dart';
 
 /// Root navigator — used to remap `/chat` ↔ column pane across resizes.
@@ -182,6 +184,8 @@ Future<void> _closeRuntime() async {
   }
 }
 
+class _AnotherTab implements Exception {}
+
 class StartupGate extends StatefulWidget {
   const StartupGate({super.key, this.boot = bootApp});
 
@@ -197,13 +201,13 @@ class _StartupGateState extends State<StartupGate> with WidgetsBindingObserver {
   Object? _error;
   bool _running = true;
   final _runtime = Lock();
-  bool get _nativeBoot => widget.boot == bootApp;
+  bool get _productionBoot => widget.boot == bootApp;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (_nativeBoot) {
+    if (_productionBoot) {
       AppLock.instance.onClose = () => _runtime.synchronized(_closeRuntime);
     }
     AppLock.instance.addListener(_onLockChanged);
@@ -223,13 +227,13 @@ class _StartupGateState extends State<StartupGate> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    if (_nativeBoot) AppLock.instance.onClose = null;
+    if (_productionBoot) AppLock.instance.onClose = null;
     AppLock.instance.removeListener(_onLockChanged);
     super.dispose();
   }
 
   void _onLockChanged() {
-    if (mounted && AppLock.instance.locked) {
+    if (mounted && AppLock.instance.locked && !AppLock.instance.pendingLock) {
       appNetwork.suspend();
       setState(() => _booted = null);
     }
@@ -243,15 +247,16 @@ class _StartupGateState extends State<StartupGate> with WidgetsBindingObserver {
     });
     try {
       final booted = await _runtime.synchronized(() async {
+        if (_productionBoot && !await acquireInstance()) throw _AnotherTab();
         await AppLock.instance.prepare();
         if (AppLock.instance.locked) {
-          if (_nativeBoot) {
+          if (_productionBoot) {
             await _closeRuntime();
             await ChatShortcuts.clearIfLocked();
           }
           return null;
         }
-        if (!_nativeBoot) return widget.boot();
+        if (!_productionBoot) return widget.boot();
         try {
           return await widget.boot();
         } catch (_) {
@@ -276,7 +281,7 @@ class _StartupGateState extends State<StartupGate> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    if (AppLock.instance.locked) {
+    if (AppLock.instance.locked && !AppLock.instance.pendingLock) {
       return _StartupShell(
         child: AppLock.instance.method == LockMethod.pin
             ? Disguise2048Page(onUnlocked: _run)
@@ -286,11 +291,19 @@ class _StartupGateState extends State<StartupGate> with WidgetsBindingObserver {
 
     final booted = _booted;
     if (booted != null) {
-      return ProviderScope(
-        child: App(
-          hasAccounts: booted.hasAccounts,
-          hasEnabledAccounts: booted.hasEnabledAccounts,
-          initialChatKey: booted.launchChatKey,
+      return ListenableBuilder(
+        listenable: AppLock.instance,
+        builder: (_, child) => Visibility(
+          visible: !AppLock.instance.locked,
+          maintainState: true,
+          child: child!,
+        ),
+        child: ProviderScope(
+          child: App(
+            hasAccounts: booted.hasAccounts,
+            hasEnabledAccounts: booted.hasEnabledAccounts,
+            initialChatKey: booted.launchChatKey,
+          ),
         ),
       );
     }
@@ -365,12 +378,16 @@ class _StartupStatusBody extends StatelessWidget {
                   style: theme.textTheme.titleLarge,
                 ),
                 const SizedBox(height: 16),
-                Text(l10n.startupFailedBody),
-                const SizedBox(height: 12),
-                Text(l10n.startupFailedHint),
+                if (error is _AnotherTab)
+                  Text(l10n.startupAnotherTab)
+                else ...[
+                  Text(l10n.startupFailedBody),
+                  const SizedBox(height: 12),
+                  Text(kIsWeb ? l10n.startupWebHint : l10n.startupFailedHint),
+                ],
                 const SizedBox(height: 20),
                 FilledButton(onPressed: onRetry, child: Text(l10n.retry)),
-                if (error != null) ...[
+                if (error != null && error is! _AnotherTab) ...[
                   const SizedBox(height: 28),
                   Text(
                     l10n.startupFailedDetails,

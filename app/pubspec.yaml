@@ -37,6 +37,7 @@ dependencies:
 
   flutter_riverpod: ^3.5.0
   drift: ^2.35.1
+  stream_channel: ^2.1.4
   flutter_secure_storage: ^11.2.0
   package_info_plus: ^10.2.2
   path_provider: ^2.1.0

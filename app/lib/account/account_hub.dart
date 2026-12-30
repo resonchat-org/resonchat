@@ -40,18 +40,15 @@ class _ActiveAccount {
   }
 
   Future<void> close() async {
-    outbox.close();
-    try {
-      for (final init in ready.values) {
-        if (!init.isCompleted) init.complete();
-      }
-      for (final sub in subscriptions) {
-        await sub.cancel();
-      }
-      await session.dispose();
-    } finally {
-      await db.close();
+    for (final init in ready.values) {
+      if (!init.isCompleted) init.complete();
     }
+    await closeSessionResources([
+      outbox.close,
+      for (final sub in subscriptions) sub.cancel,
+      session.dispose,
+      db.close,
+    ]);
   }
 }
 
@@ -559,16 +556,15 @@ class AccountHub extends ChangeNotifier {
   }
 
   Future<void> _shutdown(List<_ActiveAccount> closing) async {
-    try {
-      await Future.wait(closing.map((a) => a.close()));
-    } finally {
-      for (final p in _protocols.values) {
-        p.dispose();
-      }
-      await _sessionChanges.close();
-      await _chatsTick.close();
-      await _updates.close();
-    }
+    await closeSessionResources([
+      () async {
+        await Future.wait(closing.map((a) => a.close()));
+      },
+      for (final protocol in _protocols.values) protocol.dispose,
+      _sessionChanges.close,
+      _chatsTick.close,
+      _updates.close,
+    ]);
   }
 }
 
@@ -610,8 +606,13 @@ AccountHub get accountHub {
 Future<void> closeAccountHub() async {
   final hub = _hubSingleton;
   if (hub == null) return;
-  await hub.shutdown();
-  if (identical(hub, _hubSingleton)) _hubSingleton = null;
+  try {
+    await hub.shutdown();
+  } finally {
+    // A disposed hub owns a terminal future. A later cleanup attempt must
+    // not replay its failure forever.
+    if (identical(hub, _hubSingleton)) _hubSingleton = null;
+  }
 }
 
 void installAccountHub(AccountHub hub) => _hubSingleton = hub;
