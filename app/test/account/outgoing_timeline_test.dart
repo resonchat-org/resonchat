@@ -14,6 +14,33 @@ import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/account/account_database.dart';
 
 void main() {
+  test('a failed job does not mask later deliveries', () async {
+    final db = AccountDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    const id = 'room';
+    await db.outboxDao.enqueue(outgoingJob(id, 'first', 'failed'));
+    final job = (await db.outboxDao.pending(id)).single;
+    await db.outboxDao.failPending(job);
+    final later = ChatMessage(
+      id: 'second',
+      conversationId: id,
+      sender: 'me',
+      body: 'sent',
+      timestamp: DateTime.fromMillisecondsSinceEpoch(job.queuedAt + 1),
+      security: const MessageSecurity.plaintext(),
+      incoming: false,
+      sendStatus: MessageSendStatus.send,
+    );
+    final rows = await outgoingTimeline(
+      db,
+      id,
+      Stream.value([later]),
+      sender: 'me',
+    ).first;
+    expect(rows.first.sendStatus, MessageSendStatus.sendFailed);
+    expect(rows.last, later);
+    expect(await db.outboxDao.watchLastPending(id).first, isNull);
+  });
   for (final matrix in [true, false]) {
     test(
       'queued text merges with its ${matrix ? 'Matrix' : 'XMPP'} echo exactly once',

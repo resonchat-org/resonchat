@@ -320,16 +320,30 @@ class PqOmemoManager {
         publisher.failures.generation(owner) != started) {
       return false;
     }
-    if (bundle == null) return false;
+    if (bundle == null || bundle.pqIdentity == null) return false;
     try {
       await manager.buildSession(owner, rid, bundle, ifNeeded: !replace);
       return true;
     } on Omemo2CryptoException catch (e) {
+      final changed = e is Omemo2PqIdentityChangedException;
+      final authenticated = await bundle.verifyPqIdentity();
+      if (changed &&
+          authenticated &&
+          publisher == _resolvePublisher() &&
+          publisher.failures.generation(owner) == started) {
+        await store.trust.requireVerification(
+          e.jid,
+          e.classicalFingerprint,
+          e.classicalFingerprint,
+        );
+      }
       publisher.failures.record(
         Track.pqOmemo,
         owner,
         rid,
-        KeyIssue.security,
+        changed || !authenticated || e is Omemo2HandshakeAuthenticationException
+            ? KeyIssue.security
+            : KeyIssue.temporary,
         e.runtimeType,
         started: started,
       );
@@ -520,6 +534,11 @@ class PqOmemoManager {
       }
       rethrow;
     } on Omemo2PqIdentityChangedException catch (e) {
+      await store.trust.requireVerification(
+        e.jid,
+        e.classicalFingerprint,
+        e.classicalFingerprint,
+      );
       _log.severe('OMEMO2 PQ identity changed: $e');
       rethrow;
     }
@@ -611,8 +630,11 @@ class PqOmemoManager {
     final manager = _manager;
     if (manager == null) return false;
     final name = omemo2BareJid(owner);
+    final conflict = await store.trust.requiresVerification(name, classical);
+    if (conflict && hybrid == null) return false;
     if (hybrid != null &&
-        !await manager.verifyHybridFingerprint(name, classical, hybrid)) {
+        (conflict ||
+            !await manager.verifyHybridFingerprint(name, classical, hybrid))) {
       final bundle = await _publisher.getPqBundle(
         JID.fromString(name),
         deviceId,
@@ -628,6 +650,10 @@ class PqOmemoManager {
       }
     }
     final status = await store.getFingerprintStatus(name, classical);
+    if (hybrid == null &&
+        await store.trust.requiresVerification(name, classical)) {
+      return false;
+    }
     if (status == null) {
       // `preVerifyFingerprint`: verified, inactive, key not yet seen.
       await store.setFingerprintStatus(
@@ -637,6 +663,10 @@ class PqOmemoManager {
       );
     } else if (!status.isVerified) {
       await store.setFingerprintStatus(name, classical, status.toVerified());
+    }
+    if (hybrid != null) {
+      await store.trust.verifiedIdentity(name, classical);
+      _resolvePublisher()?.failures.clear(name, track: Track.pqOmemo);
     }
     return true;
   }

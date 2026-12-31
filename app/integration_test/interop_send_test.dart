@@ -12,16 +12,18 @@
 //
 // The marker is printed on its own line so a shell script can grep it.
 
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+
+import '../tool/interop_diagnostics.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -36,7 +38,7 @@ void main() {
     expect(jid, isNotEmpty, reason: 'pass RESONCHAT_SEND_JID');
     expect(peerJid, isNotEmpty, reason: 'pass RESONCHAT_SEND_PEER');
 
-    Logger.root.level = Level.WARNING;
+    addTearDown(listenForDiagnostics());
 
     // A random marker so a stale message cannot be mistaken for a pass.
     final marker =
@@ -46,16 +48,14 @@ void main() {
     final xmpp = XmppService();
     try {
       final ok = await xmpp.connect(jid: jid, password: password);
-      // ignore: avoid_print
-      print('connected=$ok ${xmpp.lastFailure ?? ''}');
+      stdout.writeln('connected=$ok ${xmpp.lastFailure ?? ''}');
       expect(ok, isTrue);
 
       xmpp.attachOmemoPubSub(OmemoPubSub(xmpp.pubsub!));
 
       final deviceId = await xmpp.ensureOmemoDevice();
       await xmpp.replenishPrekeys();
-      // ignore: avoid_print
-      print('device=$deviceId');
+      stdout.writeln('device=$deviceId');
 
       final peer = JID.fromString(peerJid);
       final roster = xmpp.connection!.getManagerById<RosterManager>(
@@ -68,16 +68,14 @@ void main() {
 
       final body = '$marker$unicodeSuffix';
       final stanzaId = await xmpp.sendOnTrack(peer, body, track: Track.omemo);
-      // ignore: avoid_print
-      print('stanzaId=$stanzaId');
+      stdout.writeln('stanzaId=$stanzaId');
 
       // Wait long enough for the server to mirror and for the receiving
       // client to render, since the caller checks its screen afterwards.
       await Future<void>.delayed(const Duration(seconds: 20));
     } finally {
       await xmpp.disconnect();
-      // ignore: avoid_print
-      print('MARKER:$marker');
+      stdout.writeln('MARKER:$marker');
     }
   });
 }

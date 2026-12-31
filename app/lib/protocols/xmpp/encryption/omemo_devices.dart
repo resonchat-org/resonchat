@@ -169,8 +169,8 @@ mixin OmemoDevices {
 
   /// A foreground send retry may replace transient key failures now. Confirmed
   /// missing, restricted and security outcomes keep their negative lifetime.
-  void retryTemporaryKeys(String bare, Track track) =>
-      _capabilities?.retryTemporary(bare, track);
+  void retryKeysForSend(String bare, Track track) =>
+      _capabilities?.retryForSend(bare, track);
 
   Future<bool> _shouldEncrypt(JID to) async {
     final caps = await _capabilities?.forChat(to);
@@ -303,7 +303,8 @@ mixin OmemoDevices {
               classic: classic,
             ) ==
             null) {
-          issues[(jid: bare, device: id)] = KeyIssue.security;
+          issues[(jid: bare, device: id)] =
+              omemoPubSub?.failures.get(track, bare, id) ?? KeyIssue.temporary;
         }
       }
     }

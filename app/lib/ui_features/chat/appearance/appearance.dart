@@ -17,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/chat_background.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/widgets/adaptive_image.dart';
 
 /// How chat bubbles are drawn.
 enum BubbleStyle {
@@ -447,10 +448,9 @@ class _CustomSwatchFace extends StatelessWidget {
       );
     }
     if (bytes != null && bytes!.isNotEmpty) {
-      return Image.memory(
+      return AdaptiveImage(
         bytes!,
         fit: BoxFit.cover,
-        gaplessPlayback: true,
         errorBuilder: (_, _, _) => _addIcon(theme),
       );
     }

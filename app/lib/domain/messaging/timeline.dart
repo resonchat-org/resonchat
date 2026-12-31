@@ -156,6 +156,31 @@ abstract interface class Timeline {
   Future<void> download(ChatMessage message, {int? maxBytes});
   Future<Uint8List?> downloadImageBytes(ChatMessage message);
 
-  /// Applies to both remote attachments and external map tiles.
-  Future<bool> allowsAutomaticPreviews(ChatMessage message);
+  Future<PreviewAccess> previewAccess(
+    ChatMessage message, {
+    PreviewResource resource = PreviewResource.attachment,
+  });
+}
+
+/// Only links have an outgoing exception in non-contact private chats.
+/// Map tiles disclose a location to a separate server and stay opt-in
+/// outside trusted conversations.
+enum PreviewResource {
+  attachment,
+  link,
+  map;
+
+  bool allowsOwn({required bool group}) =>
+      this == link || (group && this == attachment);
+}
+
+enum PreviewAccess { denied, manual, automatic }
+
+extension AutomaticMedia on Timeline {
+  Future<bool> allowsAutomaticPreviews(
+    ChatMessage message, {
+    PreviewResource resource = PreviewResource.attachment,
+  }) async =>
+      await previewAccess(message, resource: resource) ==
+      PreviewAccess.automatic;
 }

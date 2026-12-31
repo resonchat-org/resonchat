@@ -23,16 +23,25 @@ Stream<List<ChatMessage>> outgoingTimeline(
     for (final row in rows)
       if (!row.incoming) ...[row.id, row.eventId],
   };
-  return List<ChatMessage>.unmodifiable([
-    ...rows,
-    for (final job in jobs)
-      if (!echoes.contains(job.token))
-        _pending(
-          job,
-          sender,
-          job.pm == null ? null : decodeRecipient?.call(id, job.pm!),
-        ),
-  ]);
+  // Failed jobs can outlive later deliveries. Preserve protocol history
+  // order, including Matrix events whose timestamps are out of order.
+  final merged = <ChatMessage>[];
+  var index = 0;
+  for (final job in jobs) {
+    if (echoes.contains(job.token)) continue;
+    final item = _pending(
+      job,
+      sender,
+      job.pm == null ? null : decodeRecipient?.call(id, job.pm!),
+    );
+    while (index < rows.length &&
+        (!job.review || !rows[index].timestamp.isAfter(item.timestamp))) {
+      merged.add(rows[index++]);
+    }
+    merged.add(item);
+  }
+  merged.addAll(rows.skip(index));
+  return List.unmodifiable(merged);
 });
 
 ChatMessage _pending(OutgoingJob job, String sender, RoomRecipient? recipient) {
@@ -55,7 +64,9 @@ ChatMessage _pending(OutgoingJob job, String sender, RoomRecipient? recipient) {
         ? const MessageSecurity.plaintext()
         : MessageSecurity.encrypted(scheme),
     incoming: false,
-    sendStatus: MessageSendStatus.waiting,
+    sendStatus: job.review
+        ? MessageSendStatus.sendFailed
+        : MessageSendStatus.waiting,
     threadId: job.thread,
     threadParent: job.parent,
     replyTo: job.replyId ?? '',

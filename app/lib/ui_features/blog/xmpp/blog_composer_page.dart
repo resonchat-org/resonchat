@@ -18,6 +18,7 @@ import 'package:resonchat/domain/blog/blog.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/widgets/adaptive_image.dart';
 import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
@@ -423,7 +424,7 @@ class _BlogComposerPageState extends ConsumerState<BlogComposerPage> {
                   _attachmentBytes != null
                       ? ClipRRect(
                           borderRadius: BorderRadius.circular(16),
-                          child: Image.memory(
+                          child: AdaptiveImage(
                             _attachmentBytes!,
                             height: 180,
                             width: double.infinity,

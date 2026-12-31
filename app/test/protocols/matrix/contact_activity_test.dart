@@ -133,8 +133,8 @@ void main() {
       await pumpEventQueue();
       expect(visible.last, isTrue);
       final current = client.rooms.single;
-      // ignore: invalid_use_of_internal_member
-      current.setState(
+      applyMatrixState(
+        current,
         mx.Event(
           room: current,
           type: mx.EventTypes.RoomMember,

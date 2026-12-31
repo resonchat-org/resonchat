@@ -22,6 +22,8 @@ import 'package:resonchat/ui_features/room/matrix/members_page.dart';
 import 'package:resonchat/ui_features/room/matrix/permissions.dart';
 import 'package:resonchat/ui_features/room/member_grid.dart';
 
+import '../../../protocols/matrix/session_fixture.dart';
+
 class _Database extends Fake implements mx.DatabaseApi {
   @override
   Future<mx.CachedPresence?> getPresence(mx.UserId userId) async => null;
@@ -158,8 +160,8 @@ void main() {
         database: _Database(),
       ),
     );
-    // ignore: invalid_use_of_internal_member
-    room.setState(
+    applyMatrixState(
+      room,
       mx.Event(
         room: room,
         type: mx.EventTypes.RoomPowerLevels,

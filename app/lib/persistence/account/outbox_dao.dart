@@ -30,19 +30,76 @@ class OutboxDao extends DatabaseAccessor<AccountDatabase> {
   Future<bool> hasPending(String id) async =>
       await (selectOnly(_jobs)
             ..addColumns([_jobs.position])
-            ..where(_jobs.conversation.equals(id) & _jobs.scheduledAt.isNull())
+            ..where(
+              _jobs.conversation.equals(id) &
+                  _jobs.scheduledAt.isNull() &
+                  _jobs.review.equals(false),
+            )
             ..limit(1))
           .getSingleOrNull() !=
       null;
 
   Stream<OutgoingJob?> watchLastPending(String id) =>
       (select(_jobs)
-            ..where((j) => j.scheduledAt.isNull() & j.conversation.equals(id))
+            ..where(
+              (j) =>
+                  j.scheduledAt.isNull() &
+                  j.conversation.equals(id) &
+                  j.review.equals(false),
+            )
             ..orderBy([(j) => OrderingTerm.desc(j.position)])
             ..limit(1))
           .watchSingleOrNull();
 
-  Future<List<OutgoingJob>> pending(String? id) => _pending(id).get();
+  Future<List<OutgoingJob>> pending(String? id) =>
+      (_pending(id)..where((j) => j.review.equals(false))).get();
+
+  // A failed submission remains visible and keeps its attachment, but is
+  // never picked up by background replay or allowed to block later messages.
+  Future<void> failPending(OutgoingJob job) => transaction(() async {
+    if (job.scheduledAt != null || !await isCurrent(job)) return;
+    await (update(_jobs)..where((j) => j.position.equals(job.position))).write(
+      const OutgoingJobsCompanion(review: Value(true)),
+    );
+  });
+
+  Future<OutgoingJob?> failed(String id, String token) =>
+      (_pending(id)
+            ..where((j) => j.token.equals(token) & j.review.equals(true)))
+          .getSingleOrNull();
+
+  Future<void> discardFailed(String id, String token) async {
+    await (delete(_jobs)..where(
+          (j) =>
+              j.conversation.equals(id) &
+              j.token.equals(token) &
+              j.scheduledAt.isNull() &
+              j.review.equals(true),
+        ))
+        .go();
+  }
+
+  Future<bool> resubmit(OutgoingJob failed, OutgoingJob replacement) =>
+      transaction(() async {
+        if (failed.scheduledAt != null ||
+            !failed.review ||
+            failed.token != replacement.token ||
+            failed.conversation != replacement.conversation ||
+            failed.pm != replacement.pm ||
+            failed.track != replacement.track ||
+            !await isCurrent(failed)) {
+          return false;
+        }
+        await (update(
+          _jobs,
+        )..where((j) => j.position.equals(failed.position))).write(
+          OutgoingJobsCompanion(
+            review: const Value(false),
+            peer: Value(replacement.peer),
+          ),
+        );
+        return true;
+      });
   Stream<List<OutgoingJob>> watchPending(String id) => _pending(id).watch();
 
   SimpleSelectStatement<$OutgoingJobsTable, OutgoingJob> _scheduled() =>

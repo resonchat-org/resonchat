@@ -252,8 +252,8 @@ void main() {
     });
   });
 
-  group('addresses this client will not fetch', () {
-    test('loopback, private networks and metadata endpoints are excluded', () {
+  group('preview URL validation', () {
+    test('LAN and public links follow the same rules', () {
       for (final url in [
         'http://127.0.0.1:8080/admin',
         'http://[::1]:9000/x',
@@ -261,18 +261,15 @@ void main() {
         'http://192.168.1.1/',
         'http://10.0.0.5/',
         'http://172.16.4.4/',
-        'http://169.254.169.254/latest/meta-data/',
+        'http://wiki:8080/docs',
+        'https://wiki.internal/',
       ]) {
-        expect(scanUrls(url).links, isEmpty, reason: url);
-        expect(OutOfBandData.tryParse(url: url), isNull, reason: url);
+        expect(scanUrls(url).links, [url], reason: url);
+        expect(OutOfBandData.tryParse(url: url), isNotNull, reason: url);
       }
     });
 
-    test('a hostname is not refused for being a name', () {
-      // The refusal list is not the SSRF defence and must not be mistaken for it:
-      // nothing here knows what a name resolves to. The fetcher has to check the
-      // address it connected to, and a rule that refused all names would just be
-      // a rule that breaks every link preview.
+    test('public hosts', () {
       expect(scanUrls('https://example.com/').links, ['https://example.com/']);
       expect(scanUrls('https://a.example.org/x?y=1#z').links, isNotEmpty);
     });
@@ -305,6 +302,20 @@ void main() {
       // pattern with a repetition that made a line of them take exponential time.
       final scan = scanUrls('%%% https://example.com/%%%');
       expect(scan.links, ['https://example.com/%%%']);
+    });
+
+    test('nested addresses cannot become separate preview requests', () {
+      const outer = 'https://example.org/?to=https://inner.example/foo';
+      expect(scanUrls(outer).links, [outer]);
+      final rejected = 'https://example.org/?to=${'https://x/' * 4000}';
+      expect(scanUrls('$rejected https://ok.example').links, [
+        'https://ok.example',
+      ]);
+      expect(
+        scanUrls('`https://a.example` https://b.example `https://c.example`')
+            .links,
+        ['https://b.example'],
+      );
     });
 
     test('a long run of brackets is punctuation, not a hang', () {

@@ -712,6 +712,9 @@ class _ChatReactionBubble extends ConsumerWidget {
     // Keyed on the stored id, which is the origin-id when the sender published
     // one. Empty means the message cannot be addressed, so it is drawn without
     // chips rather than with chips nobody could add to.
+    final pending =
+        message.queueToken != null &&
+        message.sendStatus != MessageSendStatus.sendFailed;
     final targetId = message.eventId;
     final reactions = targetId.isEmpty || recipient != null
         ? const <ReactionGroup>[]
@@ -807,7 +810,7 @@ class _ChatReactionBubble extends ConsumerWidget {
           : () => onSwipeReply!(message, _actionBody),
       // Mobile tap → context menu, long-press → multi-select. Tap toggles
       // only while already selecting; desktop keeps right-click/long-press.
-      onMenu: message.retracted || message.queueToken != null
+      onMenu: message.retracted || pending
           ? null
           : selectionMode
           ? (message.eventId.isEmpty
@@ -816,10 +819,7 @@ class _ChatReactionBubble extends ConsumerWidget {
           : (anchor, {pointer}) =>
                 onMenu(_actionBody, anchor, pointer: pointer),
       onLongSelect: message.queueToken == null ? onLongSelect : null,
-      onSecondaryMenu:
-          message.queueToken != null ||
-              message.retracted ||
-              onSecondaryMenu == null
+      onSecondaryMenu: pending || message.retracted || onSecondaryMenu == null
           ? null
           : (anchor, globalPosition) =>
                 onSecondaryMenu!(_actionBody, anchor, globalPosition),

@@ -12,6 +12,7 @@ import 'package:resonchat/protocols/matrix/registration.dart';
 import 'package:resonchat/protocols/xmpp/connection/registration.dart';
 import 'package:resonchat/protocols/xmpp/jid_input.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
+import 'package:resonchat/ui_core/widgets/adaptive_image.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/login/account_form.dart';
 import 'package:resonchat/ui_features/login/auth_layout.dart';
@@ -151,7 +152,7 @@ class _RegisterPageState extends State<RegisterPage> {
         final answer = await registrationInput(
           context,
           l10n.registrationCaptchaHint,
-          image: Image.memory(
+          image: AdaptiveImage(
             Uint8List.fromList(challenge.captchaBytes),
             fit: BoxFit.contain,
           ),

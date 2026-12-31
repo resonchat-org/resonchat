@@ -8,7 +8,16 @@ import 'package:resonchat/l10n/generated/app_localizations.dart';
 import 'package:resonchat/persistence/account/account_database.dart';
 
 /// Protocol-specific interaction available during a manual send.
-abstract interface class SendConfirmation {}
+abstract interface class SendConfirmation {
+  bool get cancelled;
+}
+
+/// Only the job survives a restart. A protocol can retain a single-use
+/// preparation for immediate delivery without keeping any UI callbacks.
+class PreparedDelivery {
+  const PreparedDelivery(this.job);
+  final OutgoingJob job;
+}
 
 abstract interface class SubmissionFailure implements Exception {
   String label(AppLocalizations l);
@@ -24,7 +33,7 @@ abstract interface class DeliveryAdapter {
 
   /// Capture the conversation policy before persisting a job. A cancelled
   /// confirmation leaves the schedule unchanged.
-  Future<OutgoingJob?> prepare(
+  Future<PreparedDelivery?> prepare(
     OutgoingJob job, {
     bool scheduling = false,
     SendConfirmation? confirm,
@@ -33,10 +42,9 @@ abstract interface class DeliveryAdapter {
   /// Revalidate the destination and handle existing local echoes before
   /// handing a fresh send to the common payload dispatcher.
   Future<ChatSendResult?> deliver(
-    OutgoingJob job, {
+    PreparedDelivery prepared, {
     required DeliveryKind kind,
     required bool Function() isClosed,
-    required SendConfirmation? confirm,
     required Future<ChatSendResult> Function(OutgoingTransport) send,
   });
 }

@@ -17,6 +17,7 @@ import 'package:resonchat/media/file_preview.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
+import 'package:resonchat/ui_core/widgets/adaptive_image.dart';
 import 'package:resonchat/ui_core/widgets/zoomable_image.dart';
 
 typedef BlogImageKey = ({String accountId, String url});
@@ -51,7 +52,7 @@ class BlogImage extends ConsumerWidget {
     final key = (accountId: accountId, url: url);
     final bytes = ref.watch(blogImageBytesProvider(key));
     final child = bytes.when(
-      data: (data) => Image.memory(
+      data: (data) => AdaptiveImage(
         data,
         height: height,
         width: double.infinity,
@@ -113,7 +114,7 @@ Future<void> showBlogImageViewer(BuildContext context, Uint8List bytes) {
           ZoomableImage(
             minScale: 0.5,
             onDismiss: () => Navigator.of(ctx).pop(),
-            image: Image.memory(bytes, fit: BoxFit.contain),
+            bytes: bytes,
           ),
           SafeArea(
             child: Align(

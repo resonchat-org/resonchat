@@ -155,21 +155,33 @@ class XmppTimeline implements Timeline {
   }
 
   @override
-  Future<bool> allowsAutomaticPreviews(ChatMessage message) async {
+  Future<PreviewAccess> previewAccess(
+    ChatMessage message, {
+    PreviewResource resource = PreviewResource.attachment,
+  }) async {
     if (message.conversationId != id ||
         message.retracted ||
         xmpp.blockedJids.contains(id) ||
         await db.contactsDao.isBlocked(id)) {
-      return false;
+      return PreviewAccess.denied;
     }
     final chat = await db.conversationsDao.getChat(id);
-    if (chat == null) return false;
-    if (chat.isGroup) return xmpp.allowsRoomPreviews(id);
+    if (chat == null) return PreviewAccess.denied;
+    if (!message.incoming && resource.allowsOwn(group: chat.isGroup)) {
+      return PreviewAccess.automatic;
+    }
+    if (chat.isGroup) {
+      return xmpp.allowsRoomPreviews(id)
+          ? PreviewAccess.automatic
+          : PreviewAccess.manual;
+    }
     if (message.incoming &&
         JID.fromString(message.sender).toBare().toString() != id) {
-      return false;
+      return PreviewAccess.denied;
     }
-    return id == xmpp.myJid || await db.conversationsDao.knownPeer(id);
+    final known =
+        id == xmpp.myJid || await db.contactsDao.rosterEntry(id) != null;
+    return known ? PreviewAccess.automatic : PreviewAccess.manual;
   }
 
   @override

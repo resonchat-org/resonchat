@@ -9,12 +9,26 @@ import 'package:resonchat/account/delivery_adapter.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
+import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/destination.dart';
+import 'package:resonchat/protocols/xmpp/encryption/encrypted_send.dart';
+import 'package:resonchat/protocols/xmpp/encryption/send_review.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
 import 'package:resonchat/protocols/xmpp/muc/private_message.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
+
+class _Approved extends PreparedDelivery {
+  const _Approved(super.job, this.preparation);
+  final SendPreparation preparation;
+}
+
+class _KeysChanged implements SubmissionFailure {
+  const _KeysChanged();
+  @override
+  String label(AppLocalizations l) => l.trustKeysErrorBundle;
+}
 
 class XmppDelivery implements DeliveryAdapter {
   XmppDelivery(this.session, this.db);
@@ -32,7 +46,7 @@ class XmppDelivery implements DeliveryAdapter {
   String newId() => session.xmpp.allocateStanzaId();
 
   @override
-  Future<OutgoingJob?> prepare(
+  Future<PreparedDelivery?> prepare(
     OutgoingJob job, {
     bool scheduling = false,
     SendConfirmation? confirm,
@@ -45,8 +59,16 @@ class XmppDelivery implements DeliveryAdapter {
       encryptable: chat?.mucPrivateNonAnonymous == true,
     );
     final track = await destination.selectedTrack(db);
+    if (job.review &&
+        (job.track != track.stored || job.isGroup != destination.group)) {
+      throw const _KeysChanged();
+    }
     final selected = job.pm == null ? null : decodeRecipient(id, job.pm!);
-    if (job.pm != null && selected == null) throw RoomSendFailure.recipient;
+    if (job.pm != null &&
+        selected == null &&
+        !(job.review && job.pm == publicRoomRoute && destination.group)) {
+      throw RoomSendFailure.recipient;
+    }
     final recipient = await resolveRoomRecipient(
       db,
       id,
@@ -62,8 +84,7 @@ class XmppDelivery implements DeliveryAdapter {
         throw RoomSendFailure.recipient;
       }
     }
-    if (scheduling &&
-        !destination.plaintextRoom &&
+    if (!destination.plaintextRoom &&
         track == Track.none &&
         !await db.conversationsDao.plaintextAcknowledged(id)) {
       if (confirm is! ChatTrackConfirm ||
@@ -73,25 +94,53 @@ class XmppDelivery implements DeliveryAdapter {
           )) {
         return null;
       }
+      if (confirm.cancelled || await destination.selectedTrack(db) != track) {
+        return null;
+      }
       await db.conversationsDao.acknowledgePlaintext(id);
     }
-    return job.copyWith(
-      pm: Value(
-        recipient?.encode() ?? (destination.group ? publicRoomRoute : null),
+    final preparation = SendPreparation(
+      localOwner: ready ? null : session.account.userId,
+    );
+    if (track != Track.none) {
+      try {
+        final recipients = await session.xmpp.prepareEncryptedSend(
+          id,
+          track,
+          group: destination.group,
+          preparation: preparation,
+          review: confirm is ChatTrackConfirm ? confirm.reviewTrust : null,
+        );
+        if (recipients == null) return null;
+        if (recipients.isEmpty || preparation.scope == null) {
+          throw const _KeysChanged();
+        }
+      } on SendKeysUnavailable {
+        throw const _KeysChanged();
+      }
+    }
+    if (confirm?.cancelled == true) return null;
+    return _Approved(
+      job.copyWith(
+        peer: Value(preparation.scope),
+        pm: Value(
+          recipient?.encode() ?? (destination.group ? publicRoomRoute : null),
+        ),
+        isGroup: destination.group,
+        track: Value(track.stored),
       ),
-      isGroup: destination.group,
-      track: Value(track.stored),
+      preparation,
     );
   }
 
   @override
   Future<ChatSendResult?> deliver(
-    OutgoingJob job, {
+    PreparedDelivery prepared, {
     required DeliveryKind kind,
     required bool Function() isClosed,
-    required SendConfirmation? confirm,
     required Future<ChatSendResult> Function(OutgoingTransport) send,
   }) async {
+    final job = prepared.job;
     final id = job.conversation;
     final token = job.token;
     final lookup = await db.messagesDao.lookupStanzaId(id, token);
@@ -122,11 +171,6 @@ class XmppDelivery implements DeliveryAdapter {
       if (resolved != pinned) throw RoomSendFailure.recipient;
     }
     if (pinned != null) {
-      if (track != Track.none ||
-          chat.mucPrivateNonAnonymous &&
-              await configuredTrack(db, id) != Track.none) {
-        throw RoomSendFailure.encryption;
-      }
       if (await session.xmpp.membership.privateRecipient(id, pinned.nick) !=
           pinned) {
         throw RoomSendFailure.recipient;
@@ -138,21 +182,42 @@ class XmppDelivery implements DeliveryAdapter {
       encryptable: chat.mucPrivateNonAnonymous,
       nick: pinned?.nick,
     );
-    if (!destination.allows(track) || (chat.isGroup && chat.mucNick.isEmpty)) {
-      return null;
+    if (!destination.allows(track)) throw RoomSendFailure.encryption;
+    if (chat.isGroup && chat.mucNick.isEmpty) return null;
+    // A global encryption change does not clear per-chat acknowledgements.
+    // Recheck the current policy even for a previously approved offline job.
+    if (track == Track.none && !destination.plaintextRoom) {
+      if (await configuredTrack(db, id) != Track.none) {
+        if (pinned != null) throw RoomSendFailure.encryption;
+        throw const _KeysChanged();
+      }
+      if (!await db.conversationsDao.plaintextAcknowledged(id)) {
+        throw const _KeysChanged();
+      }
     }
-    if (job.scheduledAt != null &&
-        track == Track.none &&
-        !destination.plaintextRoom &&
-        await configuredTrack(db, id) != Track.none) {
-      return null;
+    final preparation =
+        prepared is _Approved && prepared.preparation.localOwner == null
+        ? prepared.preparation
+        : SendPreparation(expectedScope: job.peer);
+    if (track != Track.none && preparation.scope == null) {
+      if (job.peer == null) throw const _KeysChanged();
+      try {
+        final recipients = await session.xmpp.prepareEncryptedSend(
+          id,
+          track,
+          group: chat.isGroup,
+          preparation: preparation,
+        );
+        if (recipients == null ||
+            recipients.isEmpty ||
+            preparation.scope != job.peer) {
+          throw const _KeysChanged();
+        }
+      } on SendKeysUnavailable {
+        throw const _KeysChanged();
+      }
     }
-    if (track == Track.none &&
-        !destination.plaintextRoom &&
-        confirm is! ChatTrackConfirm &&
-        !await db.conversationsDao.plaintextAcknowledged(id)) {
-      return null;
-    }
+    if (isClosed()) return null;
     final service = session.transport(
       id,
       XmppSendOptions(
@@ -164,14 +229,7 @@ class XmppDelivery implements DeliveryAdapter {
         mucEncryptable: chat.mucPrivateNonAnonymous,
         privateRecipient: pinned,
         isDisposed: isClosed,
-        confirm: confirm is ChatTrackConfirm
-            ? confirm
-            : ChatTrackConfirm(
-                confirmPlaintext: ({
-                  required contact,
-                  required alternative,
-                }) async => false,
-              ),
+        preparation: preparation,
       ),
     );
     final result = await send(service);

@@ -695,8 +695,9 @@ Future<({Timeline timeline, int maxBytes})?> automaticMediaPreview(
 /// A preview must stay on the session and conversation that authorized it.
 Future<Timeline?> automaticPreviewTimeline(
   String? key,
-  ChatMessage? message,
-) async {
+  ChatMessage? message, {
+  PreviewResource resource = PreviewResource.attachment,
+}) async {
   final ref = ChatRef.tryParse(key);
   if (ref == null ||
       message == null ||
@@ -708,7 +709,7 @@ Future<Timeline?> automaticPreviewTimeline(
   if (session == null) return null;
   try {
     final timeline = session.timeline(ref.conversationId);
-    if (await timeline.allowsAutomaticPreviews(message) &&
+    if (await timeline.allowsAutomaticPreviews(message, resource: resource) &&
         identical(session, accountHub.session(ref.accountId))) {
       return timeline;
     }

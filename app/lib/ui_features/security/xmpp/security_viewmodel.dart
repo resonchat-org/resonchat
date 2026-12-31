@@ -109,9 +109,7 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
   final SendReview? review;
   final String chatKey;
 
-  final Map<String, FingerprintTrust> _committedTrust = {};
-  static String _rowKey(PeerFingerprintRow row) =>
-      '${row.peerJid.toLowerCase()}|${row.omemo2}|${row.fingerprint}';
+  final _committedTrust = <FingerprintIdentity, FingerprintTrust>{};
 
   @override
   SecurityUiState build() {
@@ -143,7 +141,7 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
       deviceId: id,
       isGroup: isGroup,
       hybridFingerprint: fps.hybrid.isEmpty ? null : fps.hybrid,
-      legacyFingerprint: fps.legacy,
+      legacyFingerprint: fps.legacy.isEmpty ? null : fps.legacy,
       ownRows: const [],
       peerRows: const [],
       groupMembers: members,
@@ -158,9 +156,11 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
       try {
         final own = await _security.fingerprints.otherDevices(
           refreshFromNetwork: false,
+          localOwner: ownJid,
         );
         final peers = await _security.fingerprints.groupRows(
           review!.members,
+          excludeBareJid: ownJid,
           refreshFromNetwork: false,
         );
         if (!ref.mounted) return;
@@ -233,18 +233,22 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
     List<PeerFingerprintRow> incoming,
     List<PeerFingerprintRow>? current,
   ) {
-    final staged = <String, FingerprintTrust>{};
+    final staged = <FingerprintIdentity, FingerprintTrust>{};
     for (final row in current ?? const <PeerFingerprintRow>[]) {
-      final key = _rowKey(row);
+      final key = row.identity;
       final base = _committedTrust[key];
       if (base != null && base != row.trust) staged[key] = row.trust;
     }
     for (final row in incoming) {
-      _committedTrust[_rowKey(row)] = row.trust;
+      _committedTrust[row.identity] = row.trust;
     }
     return [
       for (final row in incoming)
-        if (staged[_rowKey(row)] case final trust?)
+        if (row.requiresVerification ||
+            (review != null && !review!.includes(row)))
+          row
+        else if ((staged[row.identity] ?? review?.choices?.choice(row))
+            case final trust?)
           row.copyWith(trust: trust)
         else
           row,
@@ -267,12 +271,18 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
 
   /// Stage a trust choice for [row]; persisted by [commitTrusts].
   void setPeerTrust(PeerFingerprintRow row, FingerprintTrust trust) {
-    final key = _rowKey(row);
+    final key = row.identity;
+    if (row.requiresVerification ||
+        trust == FingerprintTrust.verified ||
+        (review != null && !review!.includes(row))) {
+      return;
+    }
+    review?.choices?.stage(row, _committedTrust[key] ?? row.trust, trust);
     List<PeerFingerprintRow>? update(List<PeerFingerprintRow>? rows) {
       if (rows == null) return null;
       return [
         for (final r in rows)
-          if (_rowKey(r) == key) r.copyWith(trust: trust) else r,
+          if (r.identity == key) r.copyWith(trust: trust) else r,
       ];
     }
 
@@ -329,12 +339,12 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
         bareJid: row.peerJid,
         fingerprint: row.fingerprint,
       );
-      _committedTrust.remove(_rowKey(row));
+      _committedTrust.remove(row.identity);
       if (ref.mounted) {
         state = state.copyWith(
           ownRows: [
             for (final r in state.ownRows ?? const <PeerFingerprintRow>[])
-              if (_rowKey(r) != _rowKey(row)) r,
+              if (r.identity != row.identity) r,
           ],
         );
       }
@@ -353,14 +363,21 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
     final rows = [...?state.peerRows, ...?state.ownRows];
     final changes = [
       for (final row in rows)
-        if ((_committedTrust[_rowKey(row)] ?? row.trust) != row.trust) row,
+        if ((review?.includes(row) ?? true) &&
+            (_committedTrust[row.identity] ?? row.trust) != row.trust)
+          row,
     ];
     if (changes.isEmpty && !remember) return true;
     state = state.copyWith(saving: true);
     try {
-      await _security.commit(changes, track, remember ? review : null);
+      await _security.commit(
+        changes,
+        _committedTrust,
+        track,
+        remember ? review : null,
+      );
       for (final row in rows) {
-        _committedTrust[_rowKey(row)] = row.trust;
+        _committedTrust[row.identity] = row.trust;
       }
       if (ref.mounted) {
         state = state.copyWith(saving: false);

@@ -181,13 +181,13 @@ class OmemoPubSub {
           final doc = XmlDocument.parse(item.payload.toXml());
           final parsed = parseOmemoDeviceList(doc.rootElement);
           if (parsed == null) {
-            issue = KeyIssue.security;
+            issue = KeyIssue.temporary;
             continue;
           }
           listReadable = true;
           listed.addAll(parsed);
         } catch (_) {
-          issue = KeyIssue.security;
+          issue = KeyIssue.temporary;
         }
       }
     }
@@ -381,8 +381,13 @@ class OmemoPubSub {
             deviceId: deviceId,
           );
         } catch (_) {
-          issue = KeyIssue.security;
+          issue = KeyIssue.temporary;
           reason = 'malformedBundle';
+          continue;
+        }
+        if (!omemoBundleLooksSane(bundle, requirePreKeys: false)) {
+          issue = KeyIssue.temporary;
+          reason = 'malformedKeyMaterial';
           continue;
         }
         if (!omemoBundleUsable(bundle)) {
@@ -645,12 +650,12 @@ class OmemoPubSub {
         if (ids.isEmpty) return failed(KeyIssue.missing, 'emptyList');
         return (devices: ids, listReadable: true);
       } catch (_) {
-        return failed(KeyIssue.security, 'invalidList');
+        return failed(KeyIssue.temporary, 'invalidList');
       }
     }
     return items.get<List<PubSubItem>>().isEmpty
         ? failed(KeyIssue.missing, 'emptyNode')
-        : failed(KeyIssue.security, 'unexpectedPayload');
+        : failed(KeyIssue.temporary, 'unexpectedPayload');
   }
 
   /// One device's OMEMO2 bundle, parsed like monocles `IqParser.omemo2Bundle`
@@ -696,13 +701,13 @@ class OmemoPubSub {
       final el = XmlDocument.parse(res.get<PubSubItem>().payload.toXml())
           .rootElement;
       final bundle = Omemo2Bundle.fromXml(el);
-      if (bundle == null) {
+      if (bundle == null || bundle.pqIdentity == null) {
         failures.record(
           Track.pqOmemo,
           jid.toBare().toString(),
           deviceId,
-          KeyIssue.security,
-          'invalidBundle',
+          bundle == null ? KeyIssue.temporary : KeyIssue.missing,
+          bundle == null ? 'invalidBundle' : 'noHybridIdentity',
           started: startedFetch,
         );
       }
@@ -712,7 +717,7 @@ class OmemoPubSub {
         Track.pqOmemo,
         jid.toBare().toString(),
         deviceId,
-        KeyIssue.security,
+        KeyIssue.temporary,
         e.runtimeType,
         started: startedFetch,
       );

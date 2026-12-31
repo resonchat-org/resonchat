@@ -89,7 +89,9 @@ class AppOmemo2Store implements Omemo2Store {
     return (
       deviceId: row.deviceId == 0 ? null : row.deviceId,
       status: Omemo2FingerprintStatus(
-        omemo2TrustOf(OmemoTrust.parse(row.trust)),
+        await trust.requiresVerification(jid, fp)
+            ? Omemo2Trust.untrusted
+            : omemo2TrustOf(OmemoTrust.parse(row.trust)),
         active: row.active,
         lastActivation: row.lastActivation == 0
             ? null

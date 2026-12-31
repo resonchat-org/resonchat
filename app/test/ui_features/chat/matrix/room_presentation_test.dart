@@ -14,6 +14,8 @@ import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_features/chat/matrix/room_presentation.dart';
 import 'package:resonchat/ui_features/room/member_grid.dart';
 
+import '../../../protocols/matrix/session_fixture.dart';
+
 class _Database extends Fake implements mx.DatabaseApi {}
 
 class _Blocks extends Fake implements MatrixBlocks {
@@ -39,8 +41,8 @@ void main() {
       final room = mx.Room(id: const mx.RoomId('!room:test'), client: client);
       final session = _Session();
       void member(String id, String state) {
-        // ignore: invalid_use_of_internal_member
-        room.setState(
+        applyMatrixState(
+          room,
           mx.User(
             mx.UserId(id),
             room: room,

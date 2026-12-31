@@ -138,7 +138,7 @@ class MediaStore {
     if (directory != null) {
       await writePrivateFile(directory, path, blocks);
     } else {
-      blob = await _blob(blocks);
+      blob = await blobFromStream(blocks);
     }
     try {
       Vault.instance.checkSession(started);
@@ -245,14 +245,6 @@ class MediaStore {
 
   Future<String> forViewer(String path, String preferredName) async => path;
 
-  Future<web.Blob> _blob(Stream<Uint8List> blocks) async {
-    final parts = <JSAny>[];
-    await for (final block in blocks) {
-      parts.add(web.Blob([block.toJS].toJS));
-    }
-    return web.Blob(parts.toJS);
-  }
-
   /// The browser controls the destination and does not report completion.
   Future<String> copyToPublic(
     String sourcePath, {
@@ -263,7 +255,7 @@ class MediaStore {
         ? 'file'
         : preferredName;
     final generation = _generation;
-    final blob = await _blob(openRead(sourcePath));
+    final blob = await blobFromStream(openRead(sourcePath));
     if (generation != _generation || !Vault.instance.unlocked) {
       throw StateError('Session closed');
     }

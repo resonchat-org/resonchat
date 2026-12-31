@@ -13,9 +13,10 @@
 // `TRACE:<raw>` line so a silence can be attributed to routing rather than
 // decryption.
 
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/persistence/account/account_database.dart';
@@ -24,6 +25,8 @@ import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/roster/roster_state.dart';
 import 'package:resonchat/security/envelope_store_io.dart';
 import 'package:resonchat/security/vault.dart';
+
+import '../tool/interop_diagnostics.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -42,7 +45,7 @@ void main() {
     expect(jid, isNotEmpty, reason: 'pass RESONCHAT_LISTEN_JID');
     expect(peerJid, isNotEmpty, reason: 'pass RESONCHAT_LISTEN_PEER');
 
-    Logger.root.level = Level.WARNING;
+    addTearDown(listenForDiagnostics());
 
     final db = await openAccountDatabase(accountId: 'interop-listen');
     final xmpp = XmppService();
@@ -52,40 +55,33 @@ void main() {
         password: password,
         rosterState: DriftRosterStateManager(db),
       );
-      // ignore: avoid_print
-      print('connected=$ok ${xmpp.lastFailure ?? ''}');
+      stdout.writeln('connected=$ok ${xmpp.lastFailure ?? ''}');
       expect(ok, isTrue);
 
       xmpp.attachOmemoPubSub(OmemoPubSub(xmpp.pubsub!));
       final deviceId = await xmpp.ensureOmemoDevice();
       await xmpp.replenishPrekeys();
-      // ignore: avoid_print
-      print('device=$deviceId');
+      stdout.writeln('device=$deviceId');
       await xmpp.subscribePeerPep(JID.fromString(peerJid));
       await xmpp.sendAvailablePresence();
 
       final decoded = <String>[];
       final failed = <String>[];
-      xmpp.rawMessages.listen((t) {
-        // ignore: avoid_print
-        print('TRACE:$t');
-      });
       xmpp.inbound.listen((m) {
         if (m.encryptionError != null) {
           failed.add('${m.from}: ${m.encryptionError}');
-          // ignore: avoid_print
-          print('INBOUND-FAILED:${m.from}: ${m.encryptionError}');
+          stdout.writeln('INBOUND-FAILED:${m.from}: ${m.encryptionError}');
         } else if (m.body.isNotEmpty) {
           decoded.add(m.body);
-          // ignore: avoid_print
-          print('INBOUND-DECODED:${m.from}: ${m.body}');
+          stdout.writeln('INBOUND-DECODED:${m.from}');
         }
       });
 
       await Future<void>.delayed(Duration(seconds: seconds));
 
-      // ignore: avoid_print
-      print('SUMMARY decoded=${decoded.length} failed=${failed.length}');
+      stdout.writeln(
+        'SUMMARY decoded=${decoded.length} failed=${failed.length}',
+      );
     } finally {
       await xmpp.disconnect();
       await db.close();

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -78,7 +79,7 @@ void main() {
     expect(find.byIcon(Icons.videocam_outlined), findsOneWidget);
     expect(find.byType(MediaPreview), findsNothing);
     final frame = (await tester.runAsync(createTestImage))!;
-    final cover = VideoCover(path, 'video/mp4');
+    final cover = VideoCover(path, 'video/mp4', const Size(1200, 1008));
     imageCache.putIfAbsent(
       cover,
       () => OneFrameImageStreamCompleter(Future.value(ImageInfo(image: frame))),
@@ -207,10 +208,17 @@ void main() {
       final frame = (await tester.runAsync(
         () => createTestImage(width: 900, height: 600),
       ))!;
+      const small = Size.square(912);
+      const large = Size(1200, 1008);
+      final replacement = Completer<ImageInfo>();
       imageCache.putIfAbsent(
-        VideoCover(path, 'video/mp4'),
+        VideoCover(path, 'video/mp4', small),
         () =>
             OneFrameImageStreamCompleter(Future.value(ImageInfo(image: frame))),
+      );
+      imageCache.putIfAbsent(
+        VideoCover(path, 'video/mp4', large),
+        () => OneFrameImageStreamCompleter(replacement.future),
       );
       final message = ChatMessage(
         id: 'movie',
@@ -250,11 +258,19 @@ void main() {
         expect(find.text('movie.mp4', findRichText: true), findsNothing);
         expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
         expect(tester.takeException(), isNull);
+        final actual =
+            tester.widget<MediaPreview>(find.byType(MediaPreview)).cover!
+                as VideoCover;
+        expect(actual.pixels, width == 320 ? small : large);
         return tester.getSize(find.byType(RawImage));
       }
 
       final narrow = await resize(320);
       final wide = await resize(750);
+      expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+      replacement.complete(ImageInfo(image: frame.clone()));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(RawImage)), wide);
       expect(narrow.width, closeTo(320 - 16, .01));
       expect(narrow.width, lessThan(wide.width));
       expect(wide.width, lessThanOrEqualTo(400));

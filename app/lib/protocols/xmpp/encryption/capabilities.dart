@@ -138,16 +138,14 @@ class CapabilityService {
     _generation++;
   }
 
-  /// Clears transient fetch failures so a foreground resend can query PEP
-  /// again now. Confirmed missing, restricted and security outcomes stay.
-  void retryTemporary(String key, Track track) {
+  void retryForSend(String key, Track track) {
     KeyFailures? failures;
     try {
       failures = omemoPubSub().failures;
     } catch (_) {
       failures = _failures;
     }
-    failures?.clearTemporary(key, track: track);
+    failures?.retryForSend(key, track: track);
   }
 
   /// Returns the cached answer if it is still fresh, else resolves.

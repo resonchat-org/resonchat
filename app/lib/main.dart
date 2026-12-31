@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
 
@@ -69,8 +70,12 @@ void main() {
     Logger.root.level = Level.ALL;
     Logger.root.onRecord.listen((record) {
       if (sensitiveCallData(record.message)) return;
-      debugPrint(
-        '[${record.level.name}] ${record.loggerName}: ${record.message}',
+      developer.log(
+        record.message,
+        name: record.loggerName,
+        level: record.level.value,
+        time: record.time,
+        stackTrace: record.stackTrace,
       );
     });
   }

@@ -28,6 +28,7 @@ import 'package:resonchat/ui_core/layout/section_layout.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/adaptive_image.dart';
 import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_controls.dart';
@@ -269,7 +270,7 @@ class _AccountProfilePageState extends ConsumerState<AccountProfilePage> {
                     children: [
                       if (ui.avatarPreview != null)
                         ClipOval(
-                          child: Image.memory(
+                          child: AdaptiveImage(
                             ui.avatarPreview!,
                             width: 96,
                             height: 96,

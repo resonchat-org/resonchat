@@ -132,10 +132,14 @@ class FingerprintService {
     }
   }
 
-  Future<List<PeerFingerprintRow>> _peerRowsFromStore(String bare) async {
+  Future<List<PeerFingerprintRow>> _peerRowsFromStore(
+    String bare, {
+    Map<(String, String), String>? pending,
+  }) async {
     final trust = _fingerprintTrust;
     if (trust == null) return const [];
     final stored = await trust.identitiesFor(bare);
+    final changes = pending ?? await trust.identityChanges();
     final pq = _pqOmemo;
     final rows = <PeerFingerprintRow>[];
     for (final r in stored) {
@@ -143,8 +147,13 @@ class FingerprintService {
       final display = r.omemo2 && pq != null
           ? await pq.hybridFingerprintFor(r.bareJid, r.fingerprint)
           : null;
+      final previous = changes[(r.bareJid, r.fingerprint)];
+      final oldDisplay = previous != null && r.omemo2 && pq != null
+          ? await pq.hybridFingerprintFor(r.bareJid, previous)
+          : null;
       rows.add(
         PeerFingerprintRow(
+          previousFingerprint: oldDisplay ?? previous,
           peerJid: r.bareJid,
           deviceId: r.deviceId,
           fingerprint: r.fingerprint,
@@ -178,11 +187,18 @@ class FingerprintService {
     final skip = (excludeBareJid ?? _myJid())?.toLowerCase();
     final rows = <PeerFingerprintRow>[];
     final seen = <String>{};
+    final pending = refreshFromNetwork
+        ? null
+        : await _fingerprintTrust?.identityChanges();
     for (final raw in memberBareJids) {
       final bare = JID.fromString(raw).toBare().toString();
       if (skip != null && bare.toLowerCase() == skip) continue;
       if (!seen.add(bare)) continue;
-      rows.addAll(await peerRows(bare, refreshFromNetwork: refreshFromNetwork));
+      rows.addAll(
+        refreshFromNetwork
+            ? await peerRows(bare)
+            : await _peerRowsFromStore(bare, pending: pending),
+      );
     }
     return rows;
   }
@@ -194,8 +210,9 @@ class FingerprintService {
   /// `get_fingerprints`); the account profile refreshes in the background.
   Future<List<PeerFingerprintRow>> otherDevices({
     bool refreshFromNetwork = true,
+    String? localOwner,
   }) async {
-    final bare = _myJid();
+    final bare = _myJid() ?? localOwner;
     if (bare == null) return const [];
     final classicId = await _classicDeviceId();
     final pqId = _pqOmemo?.deviceId;
@@ -207,6 +224,10 @@ class FingerprintService {
             : (classicId == null || r.deviceId != classicId))
           r,
     ];
+  }
+
+  Future<void> verifyLegacy(String bare, String fingerprint) async {
+    await _fingerprintTrust?.verifyLegacy(bare, fingerprint);
   }
 
   /// Set Gajim-style trust for one peer fingerprint.

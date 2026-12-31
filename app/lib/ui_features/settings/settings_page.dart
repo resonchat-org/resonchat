@@ -408,6 +408,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             SettingsSection(l.settingsFiles, [
               l.cacheLimit,
               l.previewMaxFileSize,
+              l.automaticLinkPreviews,
             ], Builder(builder: _files)),
             SettingsSection(l.settingsLocation, [
               l.mapPreviews,
@@ -787,6 +788,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             value: _previewLimitLabel(l10n, _previewMaxBytes),
           ),
           onTap: () => unawaited(_pickPreviewMax(context)),
+        ),
+        Consumer(
+          builder: (context, ref, _) {
+            return SwitchListTile(
+              secondary: const Icon(Icons.link_outlined),
+              title: Text(l10n.automaticLinkPreviews),
+              subtitle: Text(l10n.automaticLinkPreviewsSummary),
+              value: ref.watch(automaticLinkPreviewsProvider),
+              onChanged: (v) => _saveSetting(
+                ref.read(automaticLinkPreviewsProvider.notifier).setEnabled(v),
+              ),
+            );
+          },
         ),
       ],
     );

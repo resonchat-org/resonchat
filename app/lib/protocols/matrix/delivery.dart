@@ -26,26 +26,29 @@ class MatrixDelivery implements DeliveryAdapter {
   String newId() => session.client.generateUniqueTransactionId();
 
   @override
-  Future<OutgoingJob?> prepare(
+  Future<PreparedDelivery?> prepare(
     OutgoingJob job, {
     bool scheduling = false,
     SendConfirmation? confirm,
   }) async {
     final room = session.room(job.conversation);
-    return job.copyWith(
-      encrypted: Value(room?.encrypted != false),
-      peer: Value(scheduling ? room?.directChatMatrixID : job.peer),
+    return PreparedDelivery(
+      job.copyWith(
+        encrypted: Value(room?.encrypted != false),
+        peer: Value(scheduling ? room?.directChatMatrixID : job.peer),
+      ),
     );
   }
 
   @override
   Future<ChatSendResult?> deliver(
-    OutgoingJob job, {
+    PreparedDelivery prepared, {
     required DeliveryKind kind,
     required bool Function() isClosed,
-    required SendConfirmation? confirm,
     required Future<ChatSendResult> Function(OutgoingTransport) send,
   }) async {
+    if (isClosed()) return null;
+    final job = prepared.job;
     final id = job.conversation;
     final token = job.token;
     final room = session.room(id);
@@ -68,6 +71,7 @@ class MatrixDelivery implements DeliveryAdapter {
     if (await matrix.hasLocalEcho(token)) {
       return const ChatSendResult(queued: true);
     }
+    if (isClosed()) return null;
     return send(matrix);
   }
 }

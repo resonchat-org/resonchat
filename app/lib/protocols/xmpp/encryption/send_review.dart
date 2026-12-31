@@ -3,11 +3,41 @@
 
 import 'dart:convert';
 
+import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/protocols/xmpp/encryption/fingerprint_rows.dart';
 import 'package:resonchat/protocols/xmpp/encryption/key_fetch.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/encryption/trust.dart';
 
 typedef ReviewTrustFn = Future<bool> Function(SendReview review);
+
+/// Staged choices live for one confirmation, including manual refreshes.
+/// Never transfer a choice to a reused device number or changed identity.
+class ReviewChoices {
+  final _trust = <FingerprintIdentity, (FingerprintTrust, FingerprintTrust)>{};
+  bool remember = false;
+
+  void stage(
+    PeerFingerprintRow row,
+    FingerprintTrust original,
+    FingerprintTrust choice,
+  ) {
+    if (row.requiresVerification || choice == FingerprintTrust.verified) {
+      return;
+    }
+    if (choice == original) {
+      _trust.remove(row.identity);
+    } else {
+      _trust[row.identity] = (original, choice);
+    }
+  }
+
+  FingerprintTrust? choice(PeerFingerprintRow row) {
+    final saved = _trust[row.identity];
+    return saved?.$1 == row.trust ? saved?.$2 : null;
+  }
+}
 
 /// Only the roster and track shown to the sender may be approved.
 class SendReview {
@@ -20,11 +50,24 @@ class SendReview {
     this.issues = const {},
     this.tokens = const {},
     this.available = const {},
+    this.identities = const {},
     this.refresh,
     this.pending,
+    this.choices,
   });
 
+  final ReviewChoices? choices;
   final KeyIssues issues;
+  final Map<KeyTarget, (String, String?)> identities;
+
+  bool includes(PeerFingerprintRow row) =>
+      row.active &&
+      !row.requiresVerification &&
+      row.omemo2 == (track == Track.pqOmemo) &&
+      !issues.containsKey(row.target) &&
+      (identities.isEmpty || identities[row.target]?.$1 == row.fingerprint) &&
+      (available.isEmpty ||
+          available[row.peerJid]?.contains(row.deviceId) == true);
   final Set<String> tokens;
   final Map<String, Set<int>> available;
   final Future<SendReview?> Function(String? only)? refresh;
@@ -73,6 +116,9 @@ class SendConsent {
     });
   }
 
+  Future<List<String>> approvedMembers() async =>
+      (await _read('encryption_members')).toList();
+
   Future<void> approve(Iterable<String> members) =>
       _write('encryption_members', members.toSet());
 
@@ -82,5 +128,58 @@ class SendConsent {
       await approve(previous.intersection(members));
     }
     return members.difference(previous);
+  }
+}
+
+/// Associate each result with exactly one owner and device on the selected
+/// track. A remote device can exist before a valid identity has been saved.
+class ReviewMember {
+  ReviewMember(this.jid);
+  final String jid;
+  KeyIssue? listIssue;
+  final devices = <int, ({PeerFingerprintRow? row, KeyIssue? issue})>{};
+
+  int get ready => devices.values
+      .where((d) => d.issue == null && d.row?.trust.allowsEncrypt == true)
+      .length;
+  bool get undecided => devices.values.any(
+    (d) => d.issue == null && d.row?.trust == FingerprintTrust.undecided,
+  );
+  bool get needsAttention =>
+      listIssue != null ||
+      undecided ||
+      devices.values.any((d) => d.issue != null);
+}
+
+extension ReviewMembers on SendReview {
+  List<ReviewMember> byMember(Iterable<PeerFingerprintRow> rows) {
+    final owners = {for (final jid in members) jid: ReviewMember(jid)};
+    ReviewMember owner(String jid) =>
+        owners.putIfAbsent(jid, () => ReviewMember(jid));
+    for (final entry in issues.entries) {
+      final member = owner(entry.key.jid);
+      final id = entry.key.device;
+      if (id == null) {
+        member.listIssue = entry.value;
+      } else {
+        member.devices[id] = (row: null, issue: entry.value);
+      }
+    }
+    for (final row in rows) {
+      if (row.omemo2 != (track == Track.pqOmemo)) continue;
+      final issue = row.requiresVerification
+          ? KeyIssue.security
+          : issues[row.target];
+      final inSnapshot =
+          issues.containsKey(row.target) ||
+          available[row.peerJid]?.contains(row.deviceId) == true;
+      if (issue == null ? !includes(row) : !inSnapshot) continue;
+      owner(row.peerJid).devices[row.deviceId] = (row: row, issue: issue);
+    }
+    for (final jid in keyless) {
+      final member = owner(jid);
+      if (member.devices.isEmpty) member.listIssue ??= KeyIssue.missing;
+    }
+    return owners.values.toList();
   }
 }

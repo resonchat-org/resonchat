@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:resonchat/domain/messaging/location.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/widgets/adaptive_image.dart';
 import 'package:resonchat/ui_features/chat/location/map_prefs.dart';
 
 const double kLocationPreviewWidth = 236;
@@ -205,10 +206,9 @@ class _LocationPreviewState extends State<LocationPreview> {
                                   top: mapTop + dy * _tilePx,
                                   width: _tilePx.toDouble(),
                                   height: _tilePx.toDouble(),
-                                  child: Image.memory(
+                                  child: AdaptiveImage(
                                     bytes,
                                     fit: BoxFit.cover,
-                                    gaplessPlayback: true,
                                   ),
                                 );
                               },

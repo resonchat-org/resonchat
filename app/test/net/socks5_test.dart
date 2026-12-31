@@ -8,6 +8,8 @@ import 'dart:io';
 import 'package:matrix/matrix_api_lite.dart';
 import 'package:test/test.dart';
 
+import 'package:resonchat/domain/messaging/link_preview.dart';
+import 'package:resonchat/media/web_preview.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/net/socks5.dart';
 import 'package:resonchat/net/socks5_config.dart';
@@ -66,6 +68,39 @@ void main() {
       return (proxy, input);
     }
 
+    Future<String> readHttpRequest(
+      Socket proxy,
+      StreamIterator<int> input,
+    ) async {
+      proxy.add([5, 0, 0, 1, 127, 0, 0, 1, 0, 80]);
+      final headers = StringBuffer();
+      while (await input.moveNext()) {
+        headers.writeCharCode(input.current);
+        if (headers.toString().endsWith('\r\n\r\n')) break;
+      }
+      return headers.toString();
+    }
+
+    test('preview sends the intranet hostname to the configured proxy', () async {
+      final previous = appNetwork.config;
+      addTearDown(() => appNetwork.config = previous);
+      appNetwork.config = network.config;
+      final fetcher = WebPreviewFetcher();
+      addTearDown(fetcher.close);
+      final approval = const LinkPreviewPolicy(previewsEnabled: true).mayFetch(
+        context: const PreviewContext(sender: 'alice'),
+        url: 'http://wiki.internal:8090/docs',
+      ) as PreviewAllowed;
+      final result = fetcher.fetch(approval);
+      final (proxy, input) = await acceptTunnel('wiki.internal', 8090);
+      expect(await readHttpRequest(proxy, input), startsWith('GET /docs '));
+      const body = '<title>Wiki</title>';
+      proxy.write(
+        'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: ${body.length}\r\n\r\n$body',
+      );
+      expect((await result).displayTitle, 'Wiki');
+    });
+
     test('one Matrix client follows direct, SOCKS and direct routes', () async {
       final origin = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => origin.close(force: true));
@@ -86,13 +121,8 @@ void main() {
       network.config = route;
       final result = api.getVersions();
       final (proxy, input) = await acceptTunnel('127.0.0.1', origin.port);
-      proxy.add([5, 0, 0, 1, 127, 0, 0, 1, 0, 80]);
-      final headers = StringBuffer();
-      while (await input.moveNext()) {
-        headers.writeCharCode(input.current);
-        if (headers.toString().endsWith('\r\n\r\n')) break;
-      }
-      expect(headers.toString(), startsWith('GET /_matrix/client/versions '));
+      final headers = await readHttpRequest(proxy, input);
+      expect(headers, startsWith('GET /_matrix/client/versions '));
       const body = '{"versions":["proxy"]}';
       proxy.write(
         'HTTP/1.1 200 OK\r\nContent-Length: ${body.length}\r\n\r\n$body',

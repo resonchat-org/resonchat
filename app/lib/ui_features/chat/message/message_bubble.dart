@@ -14,6 +14,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/domain/messaging/link_preview.dart';
 import 'package:resonchat/domain/messaging/location.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
@@ -29,12 +31,15 @@ import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
 import 'package:resonchat/ui_features/chat/location/location_preview.dart';
 import 'package:resonchat/ui_features/chat/media/media_attachment.dart';
+import 'package:resonchat/ui_features/chat/message/link_preview_card.dart';
 import 'package:resonchat/ui_features/chat/message/linkified_text.dart';
 import 'package:resonchat/ui_features/chat/message/message_details.dart';
 import 'package:resonchat/ui_features/chat/message/message_security.dart';
 import 'package:resonchat/ui_features/chat/message/read_ring.dart';
 import 'package:resonchat/ui_features/chat/stickers/sticker_message_view.dart';
 import 'package:resonchat/ui_features/chat/timeline/transcript_notice.dart';
+
+final _webLink = RegExp('https?://', caseSensitive: false);
 
 enum BubbleSide { incoming, outgoing }
 
@@ -404,6 +409,15 @@ class MessageBubble extends StatelessWidget {
       color: colors.bubbleBody,
       height: 1.32,
     );
+    final previewChat =
+        item == null ||
+            item.security.decryptionFailed ||
+            item.queueToken != null ||
+            item.sendStatus == MessageSendStatus.sendFailed ||
+            item.sendStatus == MessageSendStatus.waiting ||
+            !body.contains(_webLink)
+        ? null
+        : ChatRef.tryParse(chatKey);
     final geo = retracted ? null : GeoPoint.tryParse(body);
 
     // Telegram ChatMessageCell checkbox: left of the bubble for both sides.
@@ -513,7 +527,11 @@ class MessageBubble extends StatelessWidget {
                         key: ValueKey((chatKey, message?.id, message?.sender)),
                         point: geo,
                         allowTiles: () async =>
-                            await automaticPreviewTimeline(chatKey, message) !=
+                            await automaticPreviewTimeline(
+                              chatKey,
+                              message,
+                              resource: PreviewResource.map,
+                            ) !=
                             null,
                       ),
                     )
@@ -530,38 +548,48 @@ class MessageBubble extends StatelessWidget {
                       linkStyle: colors.linkStyle(bodyStyle),
                       quoteColor: colors.bubbleMeta,
                     ),
+                  if (previewChat != null && item != null)
+                    if (previewForBody(body, limit: 1) case final preview?)
+                      MessageLinkPreview(
+                        chat: previewChat,
+                        message: item,
+                        url: preview.url,
+                      ),
                   metadataSurface(
-                    Wrap(
-                      alignment: WrapAlignment.end,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (edited && !retracted)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: GestureDetector(
-                              onTap: message == null || chatKey == null
-                                  ? null
-                                  : () => showMessageDetails(
-                                      context,
-                                      chatKey!,
-                                      message!,
-                                    ),
-                              child: Text(
-                                context.l10n.edited,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: metadata.bubbleMeta,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (edited && !retracted)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: GestureDetector(
+                                onTap: message == null || chatKey == null
+                                    ? null
+                                    : () => showMessageDetails(
+                                        context,
+                                        chatKey!,
+                                        message!,
+                                      ),
+                                child: Text(
+                                  context.l10n.edited,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: metadata.bubbleMeta,
+                                  ),
                                 ),
                               ),
                             ),
+                          _MetaRow(
+                            colors: metadata,
+                            time: time,
+                            sendStatus: sendStatus,
+                            mine: mine,
+                            encMode: encMode,
                           ),
-                        _MetaRow(
-                          colors: metadata,
-                          time: time,
-                          sendStatus: sendStatus,
-                          mine: mine,
-                          encMode: encMode,
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -1042,32 +1070,25 @@ class _MetaRow extends StatelessWidget {
     );
     final tickColor = isFailed ? colors.bubbleError : colors.bubbleMeta;
     final warn = encMode.emphasizeWarning;
-    // Shape carries OM/PQ × trust; colour only reinforces warning states.
     final labelColor = warn ? colors.bubbleError : colors.bubbleMeta;
     final l10n = context.l10n;
-    return Wrap(
-      alignment: WrapAlignment.end,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 5,
+    return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              _timeText,
-              style: theme.textTheme.labelSmall?.copyWith(
-                height: 1.1,
-                color: tickColor,
-              ),
-            ),
-            if (ticks != null) ...[
-              const SizedBox(width: 3),
-              pending
-                  ? _SendingClock(color: tickColor)
-                  : Icon(ticks, size: 14, color: tickColor),
-            ],
-          ],
+        Text(
+          _timeText,
+          style: theme.textTheme.labelSmall?.copyWith(
+            height: 1.1,
+            color: tickColor,
+          ),
         ),
+        if (ticks != null) ...[
+          const SizedBox(width: 3),
+          pending
+              ? _SendingClock(color: tickColor)
+              : Icon(ticks, size: 14, color: tickColor),
+        ],
+        const SizedBox(width: 5),
         Tooltip(
           message: encMode.tooltip(l10n),
           child: Row(

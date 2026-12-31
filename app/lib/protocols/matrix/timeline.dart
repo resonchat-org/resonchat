@@ -410,24 +410,38 @@ class MatrixTimeline implements Timeline {
   @override
   Future<void> setOlderHistoryExhausted(bool exhausted) async {}
   @override
-  Future<bool> allowsAutomaticPreviews(ChatMessage message) async {
+  Future<PreviewAccess> previewAccess(
+    ChatMessage message, {
+    PreviewResource resource = PreviewResource.attachment,
+  }) async {
     if (message.conversationId != id ||
         message.retracted ||
         session.blocks.contains(message.sender)) {
-      return false;
+      return PreviewAccess.denied;
     }
     final current = session.room(id);
     if (current == null ||
         current.membership != mx.Membership.join ||
-        current.isSpace ||
-        current.joinRules != mx.JoinRules.invite) {
-      return false;
+        current.isSpace) {
+      return PreviewAccess.denied;
     }
     final peer = current.directChatMatrixID;
-    return peer == null ||
-        (!session.blocks.contains(peer) &&
-            (message.sender == peer ||
-                message.sender == session.account.userId));
+    if (peer != null &&
+        (session.blocks.contains(peer) ||
+            (message.sender != peer &&
+                message.sender != session.account.userId))) {
+      return PreviewAccess.denied;
+    }
+    if (!message.incoming &&
+        message.sender == session.account.userId &&
+        resource.allowsOwn(group: peer == null)) {
+      return PreviewAccess.automatic;
+    }
+    if (current.joinRules != mx.JoinRules.invite) return PreviewAccess.manual;
+    if (peer != null && matrixDisplayPeer(current) != peer) {
+      return PreviewAccess.manual;
+    }
+    return PreviewAccess.automatic;
   }
 
   @override

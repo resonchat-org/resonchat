@@ -196,11 +196,7 @@ Future<void> _applyVerifiedOmemoFingerprints(
   if (xmpp == null) return;
   for (final item in fingerprints) {
     final fp = fingerprintForTrustStore(item.fingerprint);
-    await xmpp.fingerprints.setTrust(
-      bareJid: bare,
-      fingerprint: fp,
-      trust: FingerprintTrust.verified,
-    );
+    await xmpp.fingerprints.verifyLegacy(bare, fp);
   }
 }
 

@@ -50,8 +50,8 @@ void main() {
       expect(matrixRoomAudience(room).showMembers, isTrue);
       room.summary.mInvitedMemberCount = 0;
       // Inject the membership update before the next summary, as in a sync.
-      // ignore: invalid_use_of_internal_member
-      room.setState(
+      applyMatrixState(
+        room,
         mx.Event(
           room: room,
           type: mx.EventTypes.RoomMember,

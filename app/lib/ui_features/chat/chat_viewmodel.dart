@@ -132,6 +132,9 @@ class ChatViewModel extends Notifier<ChatUiState> {
     if (!_isOwnFailure(m) || _offline) {
       return false;
     }
+    if (m.queueToken case final token?) {
+      return outbox.retryPending(conversationId, token, confirm);
+    }
     return outbox.retry(_messaging(confirm), m, l, edited: edited);
   }
 
@@ -139,6 +142,10 @@ class ChatViewModel extends Notifier<ChatUiState> {
   /// conversation.
   Future<void> discardFailed(ChatMessage m) async {
     if (!_isOwnFailure(m)) {
+      return;
+    }
+    if (m.queueToken case final token?) {
+      await _db.outboxDao.discardFailed(conversationId, token);
       return;
     }
     await timeline.discardFailed(m);
@@ -225,12 +232,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
   }) async {
     if (state.sending || state.needsRoomJoin) return const Cancelled();
     final releaseComposer = _beginSubmission();
-    final db = _db;
     final id = conversationId;
-    if (draft != null) unawaited(publishComposerChatState(composerEmpty: true));
-    final finishHandoff = draft == null
-        ? null
-        : db.draftsDao.beginDraftHandoff(id);
     try {
       final result = await outbox.submit(
         id,
@@ -241,10 +243,14 @@ class ChatViewModel extends Notifier<ChatUiState> {
         privateRecipient: state.privateRecipient?.encode(),
         confirm: confirm,
       );
-      if (result is Accepted) onRetained?.call();
+      if (result is Accepted) {
+        onRetained?.call();
+        if (draft != null && ref.mounted) {
+          unawaited(publishComposerChatState(composerEmpty: true));
+        }
+      }
       return result;
     } finally {
-      finishHandoff?.call();
       releaseComposer();
     }
   }

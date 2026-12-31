@@ -13,10 +13,11 @@
 // So this asserts the actual XML that left the client, not merely that we
 // produced a ciphertext.
 
+import 'dart:io';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:omemo_pq/omemo_pq.dart' as pqo;
 
@@ -31,12 +32,15 @@ import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
 
+import '../tool/interop_diagnostics.dart';
+
 final results = <String, bool>{};
 
 void check(String name, bool ok, [String detail = '']) {
   results[name] = ok;
-  // ignore: avoid_print
-  print('${ok ? "PASS" : "FAIL"}  $name${detail.isEmpty ? "" : " — $detail"}');
+  stdout.writeln(
+    '${ok ? "PASS" : "FAIL"}  $name${detail.isEmpty ? "" : " — $detail"}',
+  );
 }
 
 /// A client with its own PQ OMEMO device, wired the way the app's providers
@@ -108,18 +112,14 @@ void main() {
     // Fine-grained logging, but only keeping what this test is about: the
     // stanzas that actually left the socket.
     final sent = <String>[];
-    Logger.root.level = Level.FINEST;
-    Logger.root.onRecord.listen((r) {
-      final line = '${r.loggerName}: ${r.message}';
-      if (line.contains('==> <message')) {
-        sent.add(line);
-        // ignore: avoid_print
-        print('OUT ${line.replaceAll('\n', ' ')}');
-      } else if (r.level >= Level.WARNING) {
-        // ignore: avoid_print
-        print('  [${r.level.name}] ${r.loggerName}: ${r.message}');
-      }
-    });
+    addTearDown(
+      listenForDiagnostics(
+        inspect: (record) {
+          final line = '${record.loggerName}: ${record.message}';
+          if (line.contains('==> <message')) sent.add(line);
+        },
+      ),
+    );
 
     final a = _makeClient(accountId: 'interop-a');
     final b = _makeClient(accountId: 'interop-b');
@@ -201,22 +201,21 @@ void main() {
       final failures = <DeliveryFailure>[];
       final subFail = a.service.deliveryFailures.listen((f) {
         failures.add(f);
-        // ignore: avoid_print
-        print('[A] delivery failure: ${f.reason} for id ${f.stanzaId}');
+        stdout.writeln(
+          '[A] delivery failure: ${f.reason} for id ${f.stanzaId}',
+        );
       });
       final subB = b.service.inbound.listen((m) {
         toB.add(m);
-        // ignore: avoid_print
-        print(
-          '[B] from=${m.from} body="${m.body}" track=${m.track} '
+        stdout.writeln(
+          '[B] from=${m.from} track=${m.track} '
           'err=${m.encryptionError} carbon=${m.isCarbonCopy}',
         );
       });
       final subA = a.service.inbound.listen((m) {
         toA.add(m);
-        // ignore: avoid_print
-        print(
-          '[A] from=${m.from} body="${m.body}" track=${m.track} '
+        stdout.writeln(
+          '[A] from=${m.from} track=${m.track} '
           'err=${m.encryptionError} carbon=${m.isCarbonCopy}',
         );
       });
@@ -228,8 +227,7 @@ void main() {
       // a crypto bug and is really a bookkeeping one.
       final seenIds = (await a.service.omemoPubSub!.fetchPqDeviceIds(otherOfA))
           .devices;
-      // ignore: avoid_print
-      print(
+      stdout.writeln(
         'A sees ${seenIds.length} B device(s); '
         'B current ${b.pqOmemo.deviceId} among them: '
         '${seenIds.contains(b.pqOmemo.deviceId)}',
@@ -260,8 +258,7 @@ void main() {
           sentPq.blocked == TrackBlocked.pqOmemoUnavailable,
           'blocked: ${sentPq.blocked?.name}',
         );
-        // ignore: avoid_print
-        print(
+        stdout.writeln(
           'SKIP: PQ wire assertions — ${sentPq.blocked?.name}; this account\'s '
           'device list has stale ids, so the PQ track is correctly refused. '
           'Use an account with a clean list for the full check.',
@@ -286,8 +283,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 500));
         round++;
         if (round % 20 == 0) {
-          // ignore: avoid_print
-          print('resending (round $round)');
+          stdout.writeln('resending (round $round)');
           await a.service.sendOnTrack(otherOfA, body, track: Track.pqOmemo);
           await a.service.sendOnTrack(otherOfA, control, track: Track.omemo);
         }
@@ -401,8 +397,7 @@ void main() {
           .map((e) => e.key)
           .toList();
       if (failed.isNotEmpty) {
-        // ignore: avoid_print
-        print('FAILED CHECKS: ${failed.join(', ')}');
+        stderr.writeln('FAILED CHECKS: ${failed.join(', ')}');
       }
       // check() only records; without this the harness reports a green run
       // for a test that failed every single assertion inside it.

@@ -31,11 +31,14 @@ void main() {
       video.path,
     ]);
     expect(result.exitCode, 0, reason: result.stderr.toString());
-    final bytes = await desktopVideoCover(ffmpeg, video.path);
+    final bytes = await desktopVideoCover(ffmpeg, video.path, 320, 240);
     final frame = img.decodeJpg(bytes!)!;
-    expect((frame.width, frame.height), (480, 270));
+    expect((frame.width, frame.height), (320, 180));
     expect(frame.getPixel(50, 50).b, greaterThan(200));
+    final large = await desktopVideoCover(ffmpeg, video.path, 1280, 720);
+    final natural = img.decodeJpg(large!)!;
+    expect((natural.width, natural.height), (640, 360));
     await video.writeAsString('invalid video');
-    expect(await desktopVideoCover(ffmpeg, video.path), isNull);
+    expect(await desktopVideoCover(ffmpeg, video.path, 320, 240), isNull);
   }, skip: !Platform.isLinux);
 }

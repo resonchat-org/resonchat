@@ -35,6 +35,19 @@ Future<web.FileSystemFileHandle> writePrivateFile(
   }
 }
 
+/// Hand each block to the browser before reading the next one. This avoids
+/// retaining a second full copy of the file in Dart while assembling a Blob.
+Future<web.Blob> blobFromStream(
+  Stream<Uint8List> blocks, {
+  String type = '',
+}) async {
+  final parts = <JSAny>[];
+  await for (final block in blocks) {
+    parts.add(web.Blob([block.toJS].toJS));
+  }
+  return web.Blob(parts.toJS, web.BlobPropertyBag(type: type));
+}
+
 Stream<Uint8List> readBlob(web.Blob file) async* {
   for (var i = 0; i < file.size; i += streamBlockSize) {
     yield (await file.slice(i, i + streamBlockSize).arrayBuffer().toDart).toDart

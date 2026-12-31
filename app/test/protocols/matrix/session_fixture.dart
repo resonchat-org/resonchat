@@ -27,3 +27,9 @@ MatrixSession createMatrixSession(
   );
   return MatrixSession(account, client, network, store, visibility);
 }
+
+/// Apply a sync event to an in-memory fixture without connecting to a server.
+void applyMatrixState(mx.Room room, mx.StrippedStateEvent event) {
+  // ignore: invalid_use_of_internal_member
+  room.setState(event);
+}

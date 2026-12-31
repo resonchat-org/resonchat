@@ -27,6 +27,23 @@ class _FailingPrefs extends PreferencesDao {
 }
 
 void main() {
+  test(
+    'automatic previews wait for preferences and respect a saved opt-out',
+    () async {
+      for (final stored in [null, '0']) {
+        final db = _DelayedPrefs();
+        addTearDown(db.attachedDatabase.close);
+        final toggle = ChatToggle(db, 'links', defaultEnabled: true);
+        addTearDown(toggle.dispose);
+        final values = <bool>[];
+        toggle.addListener(values.add);
+        expect(values, [false]);
+        db.initial.complete(stored);
+        await Future<void>.delayed(Duration.zero);
+        expect(values.last, stored == null);
+      }
+    },
+  );
   test('a failed toggle leaves the last saved setting active', () async {
     final db = _FailingPrefs();
     addTearDown(db.attachedDatabase.close);

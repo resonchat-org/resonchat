@@ -216,9 +216,12 @@ Future<String?> failedMessageActions(
   final l = context.l10n;
   final actions = {
     'retry': (Icons.refresh, l.retry),
-    if (m.mediaName.isEmpty && m.localPath.isEmpty && m.mediaUrl.isEmpty)
+    if (m.queueToken == null &&
+        m.mediaName.isEmpty &&
+        m.localPath.isEmpty &&
+        m.mediaUrl.isEmpty)
       'edit': (Icons.edit_outlined, l.edit),
-    'details': (Icons.info_outline, l.details),
+    if (m.queueToken == null) 'details': (Icons.info_outline, l.details),
     'delete': (Icons.delete_outline, l.deleteAction),
   };
   return pickOption(

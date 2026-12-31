@@ -17,6 +17,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/adaptive_image.dart';
 import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/chat/media/media_attachment.dart';
@@ -255,10 +256,9 @@ class _ImageThumbState extends State<_ImageThumb> {
           fit: StackFit.expand,
           children: [
             if (bytes != null)
-              Image.memory(
+              AdaptiveImage(
                 bytes,
                 fit: BoxFit.cover,
-                gaplessPlayback: true,
                 errorBuilder: (_, _, _) => Icon(
                   Icons.broken_image_outlined,
                   color: scheme.onSurfaceVariant,

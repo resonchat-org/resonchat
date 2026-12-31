@@ -22,10 +22,10 @@
 // debugger.
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID, RosterManager, rosterManager;
 
 import 'package:resonchat/persistence/account/account_database.dart';
@@ -38,13 +38,16 @@ import 'package:resonchat/protocols/xmpp/roster/roster_state.dart';
 import 'package:resonchat/security/envelope_store_io.dart';
 import 'package:resonchat/security/vault.dart';
 
+import '../tool/interop_diagnostics.dart';
+
 /// Strings shared between steps, so a failure can be reported by name.
 final results = <String, bool>{};
 
 void check(String name, bool ok, [String detail = '']) {
   results[name] = ok;
-  // ignore: avoid_print
-  print('${ok ? "PASS" : "FAIL"}  $name${detail.isEmpty ? "" : " — $detail"}');
+  stdout.writeln(
+    '${ok ? "PASS" : "FAIL"}  $name${detail.isEmpty ? "" : " — $detail"}',
+  );
 }
 
 void main() {
@@ -65,13 +68,7 @@ void main() {
     expect(peerText, isNotEmpty, reason: 'pass RESONCHAT_M2_PEER');
     final peer = JID.fromString(peerText);
 
-    Logger.root.level = Level.WARNING;
-    Logger.root.onRecord.listen((r) {
-      if (r.level >= Level.WARNING) {
-        // ignore: avoid_print
-        print('  [${r.level.name}] ${r.loggerName}: ${r.message}');
-      }
-    });
+    addTearDown(listenForDiagnostics());
 
     final xmpp = XmppService();
     AccountDatabase? db;
@@ -98,8 +95,7 @@ void main() {
       final caps = xmpp.attachOmemoPubSub(omemoPubSub);
 
       final deviceId = await xmpp.ensureOmemoDevice();
-      // ignore: avoid_print
-      print('our device $deviceId published in both dialects');
+      stdout.writeln('our device $deviceId published in both dialects');
       results.remove('local OMEMO device created');
       check('local OMEMO device created', true, 'id $deviceId');
       expect(deviceId, isNotNull);
@@ -115,8 +111,7 @@ void main() {
       );
       await xmpp.requestRoster();
       for (final item in await xmpp.requestRoster()) {
-        // ignore: avoid_print
-        print(
+        stdout.writeln(
           'roster ${item.jid}: subscription=${item.subscription} '
           'ask=${item.ask}',
         );
@@ -128,8 +123,7 @@ void main() {
       await xmpp.requestSubscription(peer);
       await xmpp.subscribePeerPep(peer);
       xmpp.subscriptionRequests.listen((jid) {
-        // ignore: avoid_print
-        print('approved subscription from $jid');
+        stdout.writeln('approved subscription from $jid');
       });
 
       // --- read a bundle written by another implementation -------------
@@ -191,24 +185,22 @@ void main() {
             ? 'id $stanzaId'
             : 'blocked: ${outcome.blocked}',
       );
-      // ignore: avoid_print
-      print('sent: "$plaintext" → $peer (look for it in the peer client)');
+      stdout.writeln(
+        'sent: "$plaintext" → $peer (look for it in the peer client)',
+      );
 
       // --- receive ------------------------------------------------------
-      // ignore: avoid_print
-      print('\nListening ${listenSeconds}s for inbound messages…');
+      stdout.writeln('\nListening ${listenSeconds}s for inbound messages…');
       final decrypted = <String>[];
       // Diagnostic: log *every* message stanza we see, encrypted or not, so a
       // silent routing failure is distinguishable from a decryption failure.
       final rawSub = xmpp.rawMessages.listen((event) {
-        // ignore: avoid_print
-        print('[${DateTime.now().toIso8601String()}] RAW $event');
+        stdout.writeln('Received ${event.runtimeType}');
       });
       final sub = xmpp.inbound.listen((m) {
-        // ignore: avoid_print
-        print(
+        stdout.writeln(
           '[${DateTime.now().toIso8601String()}] DECODED from=${m.from} '
-          'body="${m.body}" err=${m.encryptionError}',
+          'bodyLength=${m.body.length} err=${m.encryptionError}',
         );
         if (m.from.toBare() != peer.toBare()) return;
         if (m.encryptionError != null) {
@@ -218,11 +210,10 @@ void main() {
             '${m.encryptionError}',
           );
         } else if (m.body.isEmpty) {
-          // ignore: avoid_print
-          print('  (no body from ${m.from})');
+          stdout.writeln('  (no body from ${m.from})');
         } else {
           decrypted.add(m.body);
-          check('inbound from ${m.from} decrypted', true, '"${m.body}"');
+          check('inbound from ${m.from} decrypted', true);
         }
       });
       await Future<void>.delayed(Duration(seconds: listenSeconds));
@@ -231,16 +222,13 @@ void main() {
       if (decrypted.isEmpty) {
         // Nothing arrived live. Distinguish "server never routed it" from
         // "we could not decrypt it" by asking the archive.
-        // ignore: avoid_print
-        print('nothing live; asking the archive (MAM) for $peer');
+        stdout.writeln('nothing live; asking the archive (MAM) for $peer');
         try {
           final archived = await xmpp.archive?.fetchHistory(peer);
-          // ignore: avoid_print
-          print('archive returned $archived message(s)');
+          stdout.writeln('archive returned $archived message(s)');
         } catch (e) {
           // The archive is a fallback diagnostic, never a hard requirement.
-          // ignore: avoid_print
-          print('archive unavailable: $e');
+          stdout.writeln('archive unavailable: $e');
         }
       }
       if (decrypted.isEmpty) {
@@ -257,18 +245,15 @@ void main() {
     } finally {
       await xmpp.disconnect();
       await db?.close();
-      // ignore: avoid_print
-      print('\n---- summary ----');
+      stdout.writeln('\n---- summary ----');
       var failed = 0;
       results.forEach((name, ok) {
         if (!ok) {
           failed++;
-          // ignore: avoid_print
-          print('FAILED: $name');
+          stderr.writeln('FAILED: $name');
         }
       });
-      // ignore: avoid_print
-      print(
+      stdout.writeln(
         failed == 0
             ? 'ALL CHECKS PASSED (${results.length})'
             : '$failed of ${results.length} checks failed',

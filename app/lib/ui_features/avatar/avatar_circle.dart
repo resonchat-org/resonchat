@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/ui_core/widgets/adaptive_image.dart';
+
 /// Clip the complete avatar once, including any member photos in a room mosaic.
 class AvatarCircle extends StatelessWidget {
   const AvatarCircle({
@@ -37,7 +39,7 @@ class AvatarPhoto extends StatelessWidget {
   Widget build(BuildContext context) {
     final data = bytes;
     if (data == null || data.isEmpty) return fallback;
-    return Image.memory(
+    return AdaptiveImage(
       data,
       fit: BoxFit.cover,
       excludeFromSemantics: true,

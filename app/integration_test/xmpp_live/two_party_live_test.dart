@@ -41,8 +41,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   final config = LiveRunConfig.fromEnvironment(Platform.environment);
   if (!config.optedIn) {
-    // ignore: avoid_print
-    print('[xmpp-live] ${config.skipReason}');
+    stdout.writeln('[xmpp-live] ${config.skipReason}');
   }
 
   testWidgets(
@@ -55,8 +54,7 @@ void main() {
       );
       expect(config.problem, isNull, reason: config.problem);
 
-      // ignore: avoid_print
-      print('[xmpp-live] two-party run=${config.runId} $config');
+      stdout.writeln('[xmpp-live] two-party run=${config.runId} $config');
 
       final harness = await LiveHarness.start(config);
       try {

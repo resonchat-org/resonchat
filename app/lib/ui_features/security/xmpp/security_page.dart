@@ -29,7 +29,10 @@ import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/qr/qr_scan_page.dart';
 import 'package:resonchat/ui_features/qr/qr_scan_result.dart';
+import 'package:resonchat/ui_features/security/xmpp/device_issue.dart';
+import 'package:resonchat/ui_features/security/xmpp/fingerprint_trust_tile.dart';
 import 'package:resonchat/ui_features/security/xmpp/security_viewmodel.dart';
+import 'package:resonchat/ui_features/security/xmpp/send_review_panel.dart';
 
 /// One navigation task throughout discovery, trust review and manual retries.
 class SendReviewTask extends StatefulWidget {
@@ -47,6 +50,7 @@ class SendReviewTask extends StatefulWidget {
 class _SendReviewTaskState extends State<SendReviewTask> {
   SendReview? _current;
   bool _failed = false;
+  String? _refreshing;
   @override
   void initState() {
     super.initState();
@@ -62,7 +66,10 @@ class _SendReviewTaskState extends State<SendReviewTask> {
     try {
       final review = await future;
       if (!mounted) return;
-      if (review == null) {
+      if (review == null && _refreshing != null) {
+        // A retry cannot accept a message on the sender's behalf.
+        setState(() => _failed = true);
+      } else if (review == null) {
         // Do not pop an unrelated route if the user has already cancelled.
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && ModalRoute.of(context)?.isCurrent != false) {
@@ -71,7 +78,10 @@ class _SendReviewTaskState extends State<SendReviewTask> {
         });
         WidgetsBinding.instance.scheduleFrame();
       } else {
-        setState(() => _current = review);
+        setState(() {
+          _current = review;
+          _refreshing = null;
+        });
       }
     } catch (_) {
       if (mounted) setState(() => _failed = true);
@@ -79,24 +89,35 @@ class _SendReviewTaskState extends State<SendReviewTask> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {
+      const SingleActivator(LogicalKeyboardKey.escape): () {
+        if (mounted && ModalRoute.of(context)?.isCurrent != false) {
+          DesktopWindows.finish(context, false);
+        }
+      },
+    },
+    child: Focus(autofocus: true, child: _body(context)),
+  );
+
+  Widget _body(BuildContext context) {
     final current = _current;
-    if (current != null) {
+    if (current != null && !_failed) {
       return SecurityPage(
-        key: ObjectKey(current),
+        refreshing: _refreshing,
         chatJid: widget.chatJid,
         review: current,
         onRefresh: (only) {
-          if (_current != current) return;
-          setState(() => _current = null);
-          unawaited(_load(current.refresh!(only)));
+          if (_current != current || _refreshing != null) return;
+          setState(() => _refreshing = only ?? '');
+          unawaited(_load(Future.sync(() => current.refresh!(only))));
         },
       );
     }
     final l = context.l10n;
     return ExpressiveScaffold(
       standalone: true,
-      title: l.encryptionDetails,
+      title: l.keyReviewTitle,
       body: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -121,8 +142,10 @@ class SecurityPage extends ConsumerStatefulWidget {
     required this.chatJid,
     this.review,
     this.onRefresh,
+    this.refreshing,
   });
   final void Function(String?)? onRefresh;
+  final String? refreshing;
   final SendReview? review;
 
   final String chatJid;
@@ -138,7 +161,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
       : sendReviewProvider((widget.chatJid, widget.review!));
 
   bool _cameraHintShown = false;
-  bool _remember = false;
+  SecurityUiState? _lastReview;
   ChatRef get _chat => ChatRef.tryParse(widget.chatJid)!;
 
   Future<void> _copyFingerprint(String fingerprint) async {
@@ -166,7 +189,11 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     final rows = next.peerRows ?? const <PeerFingerprintRow>[];
     if (widget.review == null &&
         rows.isNotEmpty &&
-        rows.every((row) => row.trust == FingerprintTrust.verified)) {
+        rows.every(
+          (row) =>
+              !row.requiresVerification &&
+              row.trust == FingerprintTrust.verified,
+        )) {
       AppNotice.of(context).success(context.l10n.allOmemo2KeysHaveBeenVerified);
       DesktopWindows.finish(context);
     }
@@ -303,22 +330,16 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     }
   }
 
-  Future<void> _done(Track track) async {
+  Future<void> _done(Track track, {bool remember = false}) async {
     final notifier = ref.read(_provider.notifier);
-    final ok = await notifier.commitTrusts(track: track, remember: _remember);
-    if (!mounted) return;
+    final ok = await notifier.commitTrusts(track: track, remember: remember);
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
     if (!ok) {
       AppNotice.of(context).error(context.l10n.operationFailed);
       return;
     }
     DesktopWindows.finish(context, true);
   }
-
-  static bool _rowTrusted(PeerFingerprintRow row, Track track) =>
-      row.active &&
-      (track == Track.pqOmemo ? row.omemo2 : !row.omemo2) &&
-      (row.trust == FingerprintTrust.blind ||
-          row.trust == FingerprintTrust.verified);
 
   @override
   Widget build(BuildContext context) {
@@ -332,40 +353,52 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
         ref.watch(chatTrackProvider(widget.chatJid)).value ??
         Track.omemo;
     final review = widget.review;
-    final issues = review?.issues ?? ui.issues;
+    final notifier = ref.read(provider.notifier);
+    Widget trustRow(PeerFingerprintRow row, {required bool own}) => _PeerKeyRow(
+      row: row,
+      onTrustChanged: (trust) => notifier.setPeerTrust(row, trust),
+      onMenu: (rowContext) =>
+          unawaited(_showRowMenu(rowContext, row, allowRemove: own)),
+      onTapVerified: () => AppNotice.of(
+        context,
+      ).info('${l10n.thisDeviceHasBeenVerified} ${l10n.longPressToDistrust}'),
+      onTapInactive: () =>
+          AppNotice.of(context).info(l10n.thisDeviceIsNoLongerInUse),
+      onRemove: own && !row.active && row.trust != FingerprintTrust.verified
+          ? () => unawaited(_confirmRemoveOwnDevice(row))
+          : null,
+    );
+
+    void copy(String fingerprint) => unawaited(_copyFingerprint(fingerprint));
+    if (review != null) {
+      if (!ui.peerLoading) _lastReview = ui;
+      return SendReviewPanel(
+        review: review,
+        ui: ui.peerLoading && _lastReview != null
+            ? _lastReview!.copyWith(peerLoading: true)
+            : ui,
+        trustRow: (row) => trustRow(row, own: false),
+        copy: copy,
+        refresh: review.refresh == null ? null : widget.onRefresh,
+        refreshing: widget.refreshing,
+        confirm: (remember) => unawaited(_done(track, remember: remember)),
+      );
+    }
+    final issues = ui.issues;
     final byOwner = <String, KeyIssues>{};
     for (final entry in issues.entries) {
       (byOwner[entry.key.jid] ??= {})[entry.key] = entry.value;
     }
-    final allMissing =
-        review != null &&
-        review.members.isNotEmpty &&
-        review.members.every(review.keyless.contains);
     final title = track == Track.pqOmemo
         ? l10n.trustOmemo2Fingerprints
         : l10n.trustLegacyOmemoFingerprints;
-    bool visible(PeerFingerprintRow row) =>
-        widget.review == null ||
-        (row.active &&
-            row.omemo2 == (track == Track.pqOmemo) &&
-            (review!.available.isEmpty ||
-                review.available[row.peerJid]?.contains(row.deviceId) == true));
-    final rows = (ui.peerRows ?? const <PeerFingerprintRow>[]).where(visible);
-    final ownRows = (ui.ownRows ?? const <PeerFingerprintRow>[]).where(visible);
-    List<_KeyItem> heading(String jid) => [
-      _KeyItem.heading(jid),
-      if (widget.review?.added.contains(jid) == true)
-        _KeyItem(
-          'newRecipient',
-          () => Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: StatusLabel(l10n.newEncryptionRecipient),
-            ),
-          ),
-        ),
-    ];
+    KeyIssue? issueFor(PeerFingerprintRow row) => row.requiresVerification
+        ? KeyIssue.security
+        : row.omemo2 == (track == Track.pqOmemo)
+        ? issues[row.target]
+        : null;
+    final rows = ui.peerRows ?? const <PeerFingerprintRow>[];
+    final ownRows = ui.ownRows ?? const <PeerFingerprintRow>[];
     final rowsByPeer = <String, List<PeerFingerprintRow>>{};
     for (final row in rows) {
       rowsByPeer.putIfAbsent(row.peerJid.toLowerCase(), () => []).add(row);
@@ -383,21 +416,14 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     final hasKeys = hasOwnKeys || rows.isNotEmpty || keylessMembers.isNotEmpty;
     final busy = ui.peerLoading || ui.peerRefreshing || ui.saving;
     final peerBare = _chat.conversationId;
-    final canCommit = !busy && _canCommit(ui, rowsByPeer, peerBare, track);
+    final canCommit = !busy;
     final showError =
-        review == null &&
         issues.isEmpty &&
         !ui.peerLoading &&
         !ui.peerRefreshing &&
         rowsByPeer.isEmpty &&
         !(ui.isGroup && ui.groupMembers.isNotEmpty);
-    final notifier = ref.read(provider.notifier);
-
-    if (review == null &&
-        supportsQrScan &&
-        hasKeys &&
-        !_cameraHintShown &&
-        !busy) {
+    if (supportsQrScan && hasKeys && !_cameraHintShown && !busy) {
       _cameraHintShown = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -417,107 +443,83 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
       ),
     );
 
-    Widget trustRow(PeerFingerprintRow row, {required bool own}) => _PeerKeyRow(
-      row: row,
-      onTrustChanged: (trust) => notifier.setPeerTrust(row, trust),
-      onMenu: (rowContext) =>
-          unawaited(_showRowMenu(rowContext, row, allowRemove: own)),
-      onTapVerified: () => AppNotice.of(
-        context,
-      ).info('${l10n.thisDeviceHasBeenVerified} ${l10n.longPressToDistrust}'),
-      onTapInactive: () =>
-          AppNotice.of(context).info(l10n.thisDeviceIsNoLongerInUse),
-      onRemove: own && !row.active && row.trust != FingerprintTrust.verified
-          ? () => unawaited(_confirmRemoveOwnDevice(row))
-          : null,
-    );
-
-    void refresh([String? only]) {
-      if (review != null) {
-        widget.onRefresh?.call(only);
-      } else {
+    final linked = {
+      for (final row in [...rows, ...ownRows])
+        if (row.omemo2 == (track == Track.pqOmemo) && issueFor(row) != null)
+          row.target,
+    };
+    void refresh([String? only]) =>
         unawaited(notifier.refresh(track, only: only));
-      }
-    }
 
-    List<_KeyItem> warnings(String jid) {
-      final failures = byOwner[jid];
-      if (failures == null) return [];
-      return [
-        for (final e in failures.entries)
+    List<_KeyItem> unavailable(String jid) => [
+      for (final entry
+          in byOwner[jid]?.entries ?? const <MapEntry<KeyTarget, KeyIssue>>[])
+        if (!linked.contains(entry.key))
           _KeyItem(
-            (e.value, e.key.device != null, e.key == failures.keys.first),
-            () => ListTile(
-              leading: Icon(
-                e.value == KeyIssue.missing
-                    ? Icons.info_outline
-                    : Icons.warning_amber_rounded,
-                color: e.value == KeyIssue.security
-                    ? scheme.error
-                    : scheme.onSurfaceVariant,
-              ),
-              title: Text(switch (e.value) {
-                KeyIssue.temporary => l10n.keyTemporary,
-                KeyIssue.missing => l10n.keyMissing,
-                KeyIssue.restricted => l10n.keyRestricted,
-                KeyIssue.security => l10n.keySecurity,
-              }),
-              subtitle: e.key.device == null
-                  ? null
-                  : Text(l10n.keyDevice(e.key.device.toString())),
-              trailing: e.key == failures.keys.first
-                  ? IconButton(
-                      tooltip: l10n.keyRetry,
-                      icon: const Icon(Icons.refresh),
-                      onPressed: busy ? null : () => refresh(jid),
-                    )
-                  : null,
+            (entry.value, entry.key.device?.toString().length),
+            () => DeviceIssue(
+              track: track,
+              device: entry.key.device,
+              issue: entry.value,
+              retry: busy ? null : () => refresh(jid),
+              copy: copy,
             ),
           ),
-      ];
-    }
+    ];
 
-    _KeyItem device(PeerFingerprintRow row, {bool own = false}) => _KeyItem((
-      length: row.shownFingerprint.length,
-      hybrid: row.omemo2,
-      active: row.active,
-      pending: row.trust == FingerprintTrust.undecided,
-    ), () => trustRow(row, own: own));
+    _KeyItem device(PeerFingerprintRow row, {bool own = false}) => _KeyItem(
+      (
+        length: row.shownFingerprint.length,
+        hybrid: row.omemo2,
+        active: row.active,
+        pending: row.trust == FingerprintTrust.undecided,
+        issue: issueFor(row),
+        previous: row.previousFingerprint?.length,
+        digits: row.deviceId.toString().length,
+        trustLabel: issueFor(row) == null ? null : row.trust,
+      ),
+      () {
+        final issue = issueFor(row);
+        if (issue == null) return trustRow(row, own: own);
+        return DeviceIssue(
+          track: row.omemo2 ? Track.pqOmemo : Track.omemo,
+          device: row.deviceId,
+          row: row,
+          issue: issue,
+          retry: busy ? null : () => refresh(row.peerJid),
+          copy: copy,
+        );
+      },
+    );
     final items = <_KeyItem>[
       if (hasOwnKeys) ...[
         _KeyItem.heading(ui.ownJid ?? l10n.appName),
-        if (ui.hybridFingerprint case final fp?
-            when widget.review == null || track == Track.pqOmemo)
-          ownCopyRow(fp, hybrid: true),
-        if (ui.legacyFingerprint case final fp?
-            when widget.review == null || track == Track.omemo)
-          ownCopyRow(fp, hybrid: false),
+        if (ui.hybridFingerprint case final fp?) ownCopyRow(fp, hybrid: true),
+        if (ui.legacyFingerprint case final fp?) ownCopyRow(fp, hybrid: false),
         for (final row in ownRows) device(row, own: true),
-        ...warnings(ui.ownJid ?? ''),
+        ...unavailable(ui.ownJid ?? ''),
       ],
       for (final peers in rowsByPeer.values) ...[
-        ...heading(peers.first.peerJid),
+        _KeyItem.heading(peers.first.peerJid),
         for (final row in peers) device(row),
-        ...warnings(peers.first.peerJid),
+        ...unavailable(peers.first.peerJid),
       ],
       for (final jid in byOwner.keys)
         if (!rowsByPeer.containsKey(jid.toLowerCase()) &&
             (!hasOwnKeys || jid != ui.ownJid)) ...[
-          ...heading(jid),
-          ...warnings(jid),
+          _KeyItem.heading(jid),
+          ...unavailable(jid),
         ],
       for (final member in keylessMembers.where(
         (jid) => !byOwner.containsKey(jid),
       )) ...[
-        ...heading(member),
+        _KeyItem.heading(member),
         _KeyItem(
           'missing',
           () => Padding(
             padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
             child: Text(
-              widget.review?.keyless.contains(member) == true
-                  ? l10n.noAnnouncedDevices
-                  : ui.peerMutualPresence
+              ui.peerMutualPresence
                   ? l10n.trustKeysErrorServer
                   : l10n.trustKeysErrorPresence,
               style: theme.textTheme.bodyMedium?.copyWith(
@@ -534,12 +536,11 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
       standalone: true,
       title: title,
       actions: [
-        if (review == null)
-          IconButton(
-            tooltip: l10n.refresh,
-            onPressed: busy ? null : () => refresh(),
-            icon: const Icon(Icons.refresh),
-          ),
+        IconButton(
+          tooltip: l10n.refresh,
+          onPressed: busy ? null : () => refresh(),
+          icon: const Icon(Icons.refresh),
+        ),
         if (supportsQrScan && hasKeys)
           IconButton(
             tooltip: l10n.scanQrCode,
@@ -555,13 +556,6 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
             child: _KeyList(
               items: items,
               before: [
-                if (review != null && issues.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      allMissing ? l10n.keyNoRecipients : l10n.keySkipHint,
-                    ),
-                  ),
                 if (showError)
                   _ErrorCard(
                     title: l10n.trustKeysErrorTitle,
@@ -574,13 +568,13 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
                     hint: ui.peerMutualPresence
                         ? null
                         : l10n.trustKeysErrorMutualHint,
-                    onDisable: widget.review != null || track == Track.none
+                    onDisable: track == Track.none
                         ? null
                         : () => unawaited(_disableEncryption()),
                   ),
               ],
               after: [
-                if (review == null && ui.canReset)
+                if (ui.canReset)
                   TextButton(
                     onPressed: busy
                         ? null
@@ -609,15 +603,6 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
               ],
             ),
           ),
-          if (review != null && issues.isNotEmpty && !allMissing)
-            CheckboxListTile(
-              value: _remember,
-              onChanged: busy
-                  ? null
-                  : (value) => setState(() => _remember = value ?? false),
-              controlAffinity: ListTileControlAffinity.leading,
-              title: Text(l10n.keyRemember),
-            ),
           SafeArea(
             top: false,
             child: Padding(
@@ -631,20 +616,9 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
                         : () => DesktopWindows.finish(context),
                     child: Text(l10n.cancel),
                   ),
-                  if (review?.refresh != null && issues.isNotEmpty)
-                    TextButton(
-                      onPressed: busy ? null : () => refresh(),
-                      child: Text(l10n.keyRetry),
-                    ),
                   FilledButton(
                     onPressed: canCommit ? () => unawaited(_done(track)) : null,
-                    child: Text(
-                      busy
-                          ? l10n.fetchingKeys
-                          : review != null && issues.isNotEmpty
-                          ? l10n.keyContinue
-                          : l10n.done,
-                    ),
+                    child: Text(busy ? l10n.fetchingKeys : l10n.done),
                   ),
                 ],
               ),
@@ -653,43 +627,6 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
         ],
       ),
     );
-  }
-
-  bool _canCommit(
-    SecurityUiState ui,
-    Map<String, List<PeerFingerprintRow>> rowsByPeer,
-    String peerBare,
-    Track track,
-  ) {
-    bool trustedOf(String jid) {
-      final rows = rowsByPeer[jid.toLowerCase()] ?? const [];
-      return rows.any((row) => _rowTrusted(row, track));
-    }
-
-    if (widget.review == null) return true;
-    if (ui.peerError != null ||
-        [...rowsByPeer.values.expand((list) => list), ...?ui.ownRows].any(
-          (r) =>
-              r.active &&
-              r.omemo2 == (track == Track.pqOmemo) &&
-              r.trust == FingerprintTrust.undecided,
-        )) {
-      return false;
-    }
-    if (!ui.isGroup) {
-      return !widget.review!.keyless.contains(peerBare) && trustedOf(peerBare);
-    }
-    if (ui.groupMembers.isEmpty) return false;
-    var included = false;
-    for (final jid in ui.groupMembers) {
-      if (trustedOf(jid)) {
-        included = true;
-        continue;
-      }
-      if (widget.review!.keyless.contains(jid)) continue;
-      return false;
-    }
-    return included;
   }
 }
 
@@ -883,6 +820,7 @@ class _KeyRow extends StatelessWidget {
     this.action,
     this.actionWidth = 48,
     this.muted = false,
+    this.deviceTitle,
     this.onCopy,
     this.onLongPress,
     this.onSecondaryTap,
@@ -894,6 +832,7 @@ class _KeyRow extends StatelessWidget {
   final Widget? action;
   final double actionWidth;
   final bool muted;
+  final String? deviceTitle;
   final VoidCallback? onCopy;
   final VoidCallback? onLongPress;
   final VoidCallback? onSecondaryTap;
@@ -913,6 +852,8 @@ class _KeyRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (deviceTitle case final title?)
+                  Text(title, style: theme.textTheme.titleSmall),
                 Text(
                   formatFingerprint(fingerprint),
                   style: theme.textTheme.bodyMedium?.copyWith(
@@ -990,7 +931,8 @@ class _PeerKeyRow extends StatelessWidget {
     final scheme = theme.colorScheme;
     final verified = row.trust == FingerprintTrust.verified;
     final inactive = !row.active;
-    final label = l10n.omemoFingerprint(
+    final label = l10n.trustDeviceFingerprint(
+      row.deviceId,
       row.omemo2 ? l10n.pqOmemoName : l10n.legacyOmemoName,
     );
     final Widget action;
@@ -1044,9 +986,8 @@ class _PeerKeyRow extends StatelessWidget {
     return Builder(
       builder: (rowContext) => _KeyRow(
         fingerprint: row.shownFingerprint,
-        keyType: row.active && row.trust == FingerprintTrust.undecided
-            ? l10n.fingerprintTrustUndecided
-            : label,
+        deviceTitle: label,
+        keyType: FingerprintTrustTile.trustLabel(l10n, row.trust),
         action: action,
         actionWidth: !inactive && row.trust == FingerprintTrust.undecided
             ? 112

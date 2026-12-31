@@ -60,7 +60,7 @@ void main() {
                 readFraction: 0,
                 sendStatus: MessageSendStatus.sendReceived,
                 encMode: const MessageSecurity.encrypted(
-                  EncryptionScheme.megolm,
+                  EncryptionScheme.omemo,
                 ),
               ),
             ),
@@ -71,8 +71,12 @@ void main() {
       expect(find.byType(ReadRing), findsOneWidget);
       expect(find.byIcon(Icons.check_circle), findsOneWidget);
       expect(find.text('12:34'), findsOneWidget);
-      expect(find.text('OLM'), findsOneWidget);
-      expect(tester.getRect(find.text('OLM')).right, lessThanOrEqualTo(320));
+      expect(find.byIcon(Icons.lock), findsOneWidget);
+      expect(tester.getRect(find.text('OM')).right, lessThanOrEqualTo(320));
+      expect(
+        tester.getCenter(find.text('OM')).dy,
+        closeTo(tester.getCenter(find.text('12:34')).dy, 0.5),
+      );
     },
   );
 

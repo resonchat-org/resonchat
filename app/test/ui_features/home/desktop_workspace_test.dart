@@ -28,6 +28,7 @@ import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/connection/account_connection_controller.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/app_wiring.dart';
 import 'package:resonchat/state/chat_preferences.dart';
@@ -321,6 +322,9 @@ void main() {
     final box = accountHub.outbox(account.id);
     final context = tester.element(find.byType(HomeShell));
     const text = 'pending offline text';
+    final chats = accountHub.database(account.id).conversationsDao;
+    await chats.setTrackOverride('peer@example.org', Track.none);
+    await chats.acknowledgePlaintext('peer@example.org');
     expect(
       await box.submit(
         'peer@example.org',

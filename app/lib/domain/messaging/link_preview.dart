@@ -578,8 +578,12 @@ UrlScan scanUrls(String body, {int limit = kMaxPreviewUrls}) {
       continue;
     }
     final spans = _inlineCode(line);
+    var span = 0;
     for (final found in _urlsIn(line)) {
-      if (_inside(spans, found.start)) {
+      while (span < spans.length && spans[span].$2 <= found.start) {
+        span++;
+      }
+      if (span < spans.length && found.start >= spans[span].$1) {
         if (seenCode.add(_dedupeKey(found.url))) insideCode.add(found.url);
         continue;
       }
@@ -862,24 +866,8 @@ bool _drawableInline(LinkPreview preview) {
   return thumbnailBytes(thumb) != null;
 }
 
-/// The only way to reach the contents of a link.
-///
-/// [fetch] takes a [PreviewAllowed] and nothing else, and that type cannot be
-/// built outside this file — so there is no value in this program a caller could
-/// mint, copy out of one message, or replay against another. The approval and
-/// the address arrive together and are the same object.
-///
-/// Two things an implementation must not do, both of which this shape is meant to
-/// make awkward rather than merely discouraged:
-///
-///   * Fetch a second address under one approval. A thumbnail reference is its
-///     own URI, on a host chosen separately from the page, so it needs its own
-///     `mayFetch` call with the same context — and that call refuses it in
-///     exactly the cases above, because a blocked sender's thumbnail is still a
-///     blocked sender's request.
-///   * Keep the approval. It is per message and per address. A fetcher that
-///     caches one and replays it later has turned "may we fetch this" into "we
-///     fetched this once", which is the mistake the blocked rule exists to stop.
+/// The caller checks message permissions before fetching a card. The fetcher
+/// validates the URLs of redirects and the associated thumbnail.
 abstract class LinkPreviewFetcher {
   Future<LinkPreview> fetch(PreviewAllowed approved);
 }
@@ -924,111 +912,16 @@ Future<LinkPreview?> loadPreview({
   }
 }
 
-/// Whether [url] is an address this client will fetch at all.
-///
-/// The scheme has to be one we can request with a plain HTTP client. `file:` is a
-/// read of the user's own disk, `data:` is a decode of whatever the sender
-/// packed in, and neither is a preview.
-///
-/// A URL carrying `@` before the host is refused rather than cleaned. That is the
-/// one shape where the text a person reads and the address the request goes to can
-/// disagree without the text looking wrong: `https://archive.example@tracker.example`
-/// reads as archive.example to anybody skimming it. Stripping the userinfo would
-/// leave a URL we fetched that is not the URL that was written, and this file does
-/// not rewrite URLs.
-///
-/// Refused above [kMaxUrlLength] for the same reason: shortening one is the same
-/// sin with less code.
-///
-/// Refuses addresses on this device's own network outright. A preview is a
-/// request from a phone to a host a stranger typed, and `http://192.168.1.1/` is
-/// the router in the room the phone is sitting in; `http://127.0.0.1:8080/` is a
-/// development server; `http://169.254.169.254/` is the cloud metadata endpoint,
-/// which hands out credentials. People do paste LAN addresses to each other, and
-/// this will not preview them: the cost is a link that does not grow a card, and
-/// the alternative is a stranger's one-line message reaching into the user's
-/// network from the user's own pocket.
-///
-/// **This is not the SSRF defence, and it must not be read as one.** A *name* that
-/// resolves to one of those addresses is not caught here, because a string cannot
-/// know what a name resolves to. Whoever implements the fetcher has to check the
-/// address it actually connected to, after resolving and after every redirect —
-/// otherwise a hostname is an unchecked request, and a redirect is the same
-/// request one hop later. That check is not optional and it does not live in this
-/// file, which is precisely why it is written down here.
+/// Applies to the original link, redirects and thumbnail URLs.
 bool isFetchableUrl(String url) {
-  final lower = url.toLowerCase();
-  if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
-    return false;
-  }
   if (url.length > kMaxUrlLength) return false;
-
-  final schemeEnd = lower.indexOf('://') + 3;
-  var host = '';
-  var i = schemeEnd;
-  for (; i < url.length; i++) {
-    final ch = url[i];
-    if (ch == '/' || ch == '?' || ch == '#') break;
-    host += ch;
-  }
-  if (host.isEmpty) return false;
-  // Userinfo, before the host that actually gets the request.
-  if (host.contains('@')) return false;
-  return !isPrivateHost(host);
-}
-
-/// Whether [host] is an address on this device's own network.
-///
-/// A name is not an answer: `localhost` is refused because it is the one name
-/// whose meaning is fixed by every machine that resolves it, and everything else
-/// has to be judged by the fetcher after it resolves.
-bool isPrivateHost(String host) {
-  if (host.startsWith('[')) {
-    // An IPv6 literal, kept with its brackets because that is the only form an
-    // address has to be in to be looked up. The port comes *after* the closing
-    // bracket, so `[::1]:8080` has to be reduced to `[::1]` before it can be
-    // judged — testing the whole authority against `[::1]` would wave the one
-    // address on this loopback straight through.
-    final close = host.indexOf(']');
-    if (close < 0) return true;
-    final literal = host.substring(0, close + 1).toLowerCase();
-    if (literal == '[::1]' || literal == '[::]') return true;
-    if (literal.startsWith('[fe80:')) return true;
-    if (literal.startsWith('[fc') || literal.startsWith('[fd')) return true;
-    if (literal.startsWith('[::ffff:')) {
-      final mapped = literal.substring('[::ffff:'.length, literal.length - 1);
-      return isPrivateHost(mapped);
-    }
-    return false;
-  }
-  final colon = host.lastIndexOf(':');
-  final name = colon >= 0 ? host.substring(0, colon) : host;
-  if (name.isEmpty) return true;
-  if (name.toLowerCase() == 'localhost') return true;
-
-  final octets = name.split('.');
-  if (octets.length != 4) return false;
-  final values = <int>[];
-  for (final octet in octets) {
-    final value = int.tryParse(octet);
-    if (value == null || value < 0 || value > 255) return false;
-    // A dotted quad with leading zeros parses differently in different
-    // resolvers, so refuse it rather than guess which one this phone uses.
-    if (octet.length > 1 && octet.startsWith('0')) return true;
-    values.add(value);
-  }
-  final a = values[0];
-  final b = values[1];
-  if (a == 0 || a == 127) return true;
-  if (a == 10) return true;
-  if (a == 172 && b >= 16 && b <= 31) return true;
-  if (a == 192 && b == 168) return true;
-  // Link-local, and with it the cloud metadata endpoint.
-  if (a == 169 && b == 254) return true;
-  // Carrier-grade NAT, and multicast/reserved space nobody previews from.
-  if (a == 100 && b >= 64 && b <= 127) return true;
-  if (a >= 224) return true;
-  return false;
+  final uri = Uri.tryParse(url);
+  return uri != null &&
+      (uri.scheme == 'http' || uri.scheme == 'https') &&
+      uri.host.isNotEmpty &&
+      !uri.authority.contains('@') &&
+      uri.port > 0 &&
+      uri.port <= 65535;
 }
 
 /// The scheme, and nothing else about a URL.
@@ -1057,13 +950,18 @@ const String _tailPunctuation = '.,;:!?*_~\'"-…';
 /// The URLs in one line, with where each one starts.
 List<({String url, int start})> _urlsIn(String line) {
   final found = <({String url, int start})>[];
+  var tokenEnd = 0;
   for (final match in _scheme.allMatches(line)) {
     final start = match.start;
+    // A URL in a query parameter belongs to the outer link. Never retry
+    // fragments of a rejected token as independent preview requests.
+    if (start < tokenEnd) continue;
     if (start > 0 && _tokenChar.hasMatch(line[start - 1])) continue;
     var end = match.end;
     while (end < line.length && !_isTerminator(line[end])) {
       end++;
     }
+    tokenEnd = end;
     final url = _trimTail(line.substring(start, end));
     if (!isFetchableUrl(url)) continue;
     found.add((url: url, start: start));
@@ -1164,13 +1062,6 @@ List<(int, int)> _inlineCode(String line) {
   }
   if (openAt != null) spans.add((openAt, line.length));
   return spans;
-}
-
-bool _inside(List<(int, int)> spans, int index) {
-  for (final (start, end) in spans) {
-    if (index >= start && index < end) return true;
-  }
-  return false;
 }
 
 /// The key two occurrences of one address share.

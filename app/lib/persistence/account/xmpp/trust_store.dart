@@ -39,6 +39,42 @@ class FingerprintTrustStore {
         .getSingleOrNull();
   }
 
+  // Identity changes survive reconnects and device-list cache invalidation.
+  // Keep the old trust record intact. Only explicit fingerprint verification
+  // can release the new binding.
+  static const _changePrefix = 'omemo_identity_change:';
+  String _changeKey(String jid, String fp) =>
+      '$_changePrefix${normalize(fp)}:${jid.toLowerCase()}';
+
+  Future<void> requireVerification(String jid, String fp, String previous) =>
+      _db.metadataDao.setMetaValue(_changeKey(jid, fp), previous);
+
+  Future<void> verifiedIdentity(String jid, String fp) =>
+      _db.metadataDao.deleteMetaValue(_changeKey(jid, fp));
+
+  Future<void> verifyLegacy(String jid, String fp) => _db.transaction(() async {
+    if ((await identity(jid, fp))?.omemo2 == true) return;
+    await setTrust(jid, fp, FingerprintTrust.verified);
+    await verifiedIdentity(jid, fp);
+  });
+
+  Future<bool> requiresVerification(String jid, String fp) async =>
+      await _db.metadataDao.metaValue(_changeKey(jid, fp)) != null;
+
+  Future<Map<(String, String), String>> identityChanges() async {
+    final entries = await _db.metadataDao.metaEntriesWithPrefix(_changePrefix);
+    final changes = <(String, String), String>{};
+    for (final entry in entries) {
+      final suffix = entry.key.substring(_changePrefix.length);
+      final split = suffix.indexOf(':');
+      if (split > 0) {
+        changes[(suffix.substring(split + 1), suffix.substring(0, split))] =
+            entry.value;
+      }
+    }
+    return changes;
+  }
+
   /// Writes an OMEMO2 row (monocles `storeIdentityKey` / `setFingerprintTrust`).
   /// [deviceId] null keeps the stored device id (0 for a new row);
   /// [lastActivation] null keeps the stored activation time.
@@ -54,6 +90,17 @@ class FingerprintTrustStore {
     final fp = normalize(fingerprint);
     final existing = await identity(bare, fp);
     if (deviceId != null && deviceId != 0) {
+      if (existing?.trust != FingerprintTrust.verified.wire) {
+        final previous = await fingerprintOfDevice(
+          bare,
+          deviceId,
+          omemo2: true,
+        );
+        if (previous != null && previous != fp) {
+          await requireVerification(bare, fp, previous);
+          trust = FingerprintTrust.undecided;
+        }
+      }
       await _detachPreviousKey(bare, deviceId, fp, true);
     }
     await _db
@@ -156,17 +203,19 @@ class FingerprintTrustStore {
 
   /// Trusted for encryption (blind or verified) — not active-gated.
   Future<bool> mayEncryptTo(String jid, String fingerprint) async =>
-      (await getTrust(jid, fingerprint)).allowsEncrypt;
+      (await getTrust(jid, fingerprint)).allowsEncrypt &&
+      !await requiresVerification(jid, fingerprint);
 
   /// Gajim-style: skip untrusted / undecided **or** inactive devices.
   Future<bool> mayEncryptToActive(String jid, String fingerprint) async {
     final row = await identity(jid, fingerprint);
     if (row == null) {
       // No row yet: encrypt only when the default would be blind.
-      return (await defaultTrustFor(jid)).allowsEncrypt;
+      return (await defaultTrustFor(jid)).allowsEncrypt &&
+          !await requiresVerification(jid, fingerprint);
     }
     if (!OmemoTrust.parse(row.trust).allowsEncrypt) return false;
-    return row.active;
+    return row.active && !await requiresVerification(jid, fingerprint);
   }
 
   /// Lowest trust among active identities on [omemo2] for [jid], for message
@@ -231,6 +280,11 @@ class FingerprintTrustStore {
         ? now
         : existing.lastActivation;
 
+    if (existing?.trust != FingerprintTrust.verified.wire &&
+        previous != null &&
+        previous != fp) {
+      await requireVerification(bare, fp, previous);
+    }
     if (deviceId != 0) {
       await _detachPreviousKey(bare, deviceId, fp, omemo2);
     }

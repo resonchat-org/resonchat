@@ -21,6 +21,9 @@ class OutgoingJobs extends Table {
   BoolColumn get isGroup => boolean()();
   TextColumn get pm => text().nullable()();
   BoolColumn get encrypted => boolean().nullable()();
+
+  /// Protocol recipient binding: the Matrix direct peer or the digest of
+  /// the approved XMPP membership, device identities and trust decisions.
   TextColumn get peer => text().nullable()();
   BoolColumn get hasFile => boolean()();
   TextColumn get mime => text().nullable()();

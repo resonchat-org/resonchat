@@ -28,6 +28,8 @@ import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/delivery.dart';
+import 'package:resonchat/protocols/xmpp/encryption/encrypted_send.dart';
+import 'package:resonchat/protocols/xmpp/encryption/send_review.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
 import 'package:resonchat/protocols/xmpp/muc/private_message.dart';
@@ -37,6 +39,28 @@ class _Service extends Fake implements XmppService {
   @override
   Set<String> blockedJids = {};
   int i = 0;
+  bool needsReview = false;
+  int device = 1;
+  @override
+  Future<List<String>?> prepareEncryptedSend(
+    String target,
+    Track track, {
+    required bool group,
+    ReviewTrustFn? review,
+    bool warmOnly = false,
+    SendPreparation? preparation,
+  }) async {
+    if (needsReview &&
+        (review == null ||
+            !await review(
+              SendReview(track: track, members: [target], group: group),
+            ))) {
+      return null;
+    }
+    await preparation?.bindScope([target, track.stored, device]);
+    return [target];
+  }
+
   @override
   String allocateStanzaId() => 'id${++i}';
 }
@@ -177,6 +201,130 @@ void main() {
         expect(session.sent, isEmpty);
       },
     );
+
+    for (final busy in [false, true]) {
+      test(
+        'a closed review cannot consume a draft or enqueue (busy: $busy)',
+        () async {
+          final first = Completer<void>();
+          if (busy) {
+            session.pending = first;
+            await box.submit(id, const TextContent('first'), l);
+          } else {
+            session.outboxReady = false;
+          }
+          session.xmpp.needsReview = true;
+          final opened = Completer<void>();
+          final decision = Completer<bool>();
+          await db.draftsDao.setDraft(id, 'draft');
+          final result = box.submit(
+            id,
+            const TextContent('draft', submittedDraft: 'draft'),
+            l,
+            confirm: ChatTrackConfirm(
+              confirmPlaintext: ({required contact, required alternative}) =>
+                  fail('downgrade'),
+              reviewTrust: (_) {
+                opened.complete();
+                return decision.future;
+              },
+            ),
+          );
+          await opened.future;
+          expect(await db.outboxDao.watchPending(id).first, isEmpty);
+          expect(await db.draftsDao.draft(id), 'draft');
+          decision.complete(false);
+          expect(await result, isA<Cancelled>());
+          first.complete();
+          session.outboxReady = true;
+          await box.drain();
+          expect(session.sent.map((e) => e.$1), [if (busy) 'first']);
+          expect(await db.draftsDao.draft(id), 'draft');
+          expect(await db.outboxDao.watchPending(id).first, isEmpty);
+        },
+      );
+    }
+
+    test(
+      'a stale approval fails visibly and never auto-retries after restart',
+      () async {
+        session.outboxReady = false;
+        final accepted =
+            await box.submit(id, const TextContent('approved'), l) as Accepted;
+        box.close();
+        final restored = Outbox(XmppDelivery(session, db), db);
+        addTearDown(restored.close);
+        session.xmpp.device++;
+        session.outboxReady = true;
+        await restored.drain();
+        expect(await db.outboxDao.hasPending(id), isFalse);
+        expect(await db.outboxDao.failed(id, accepted.id.token), isNotNull);
+        session.xmpp.device--;
+        await restored.drain();
+        expect(session.sent, isEmpty);
+        expect(
+          await restored.retryPending(
+            id,
+            accepted.id.token,
+            ChatTrackConfirm(
+              confirmPlaintext: ({required contact, required alternative}) =>
+                  fail('downgrade'),
+            ),
+          ),
+          isTrue,
+        );
+        await db.outboxDao.watchPending(id).firstWhere((rows) => rows.isEmpty);
+        expect(session.sent.single.$1, 'approved');
+      },
+    );
+
+    test(
+      'leaving the originating page while keys load cancels admission',
+      () async {
+        session.xmpp.needsReview = true;
+        var closed = false;
+        await db.draftsDao.setDraft(id, 'keep');
+        final result = await box.submit(
+          id,
+          const TextContent('keep', submittedDraft: 'keep'),
+          l,
+          confirm: ChatTrackConfirm(
+            isCancelled: () => closed,
+            confirmPlaintext: ({required contact, required alternative}) =>
+                fail('downgrade'),
+            reviewTrust: (_) async {
+              closed = true;
+              return true;
+            },
+          ),
+        );
+        expect(result, isA<Cancelled>());
+        expect(session.sent, isEmpty);
+        expect(await db.draftsDao.draft(id), 'keep');
+        expect(await db.outboxDao.watchPending(id).first, isEmpty);
+      },
+    );
+
+    test('a stalled replay does not hold the next conversation', () async {
+      const other = 'other@example.org';
+      await db.conversationsDao.upsertChat(other);
+      await db.conversationsDao.setTrackOverride(other, Track.omemo);
+      session.outboxReady = false;
+      await box.submit(id, const TextContent('first'), l);
+      await box.submit(other, const TextContent('second'), l);
+      final pending = session.pending = Completer<void>();
+      session.outboxReady = true;
+      final drain = box.drain();
+      try {
+        for (var i = 0; i < 100 && session.sent.length < 2; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(session.sent.map((item) => item.$1), ['first', 'second']);
+      } finally {
+        pending.complete();
+        await drain;
+      }
+    });
 
     test('retries share the conversation slot with new submissions', () async {
       final service = _Sender(session, const XmppSendOptions());
@@ -326,7 +474,8 @@ void main() {
         mucPrivateNonAnonymous: false,
       );
       await box.drain();
-      expect(session.sent.last, (other, 'id2', Track.none));
+      expect(session.sent, hasLength(1));
+      expect(await db.outboxDao.failed(other, 'id2'), isNotNull);
     });
 
     test('online enqueue does not retry an unrelated conversation', () async {
@@ -608,6 +757,7 @@ void main() {
         await box.schedule.refresh();
         final task = (await box.schedule.watch().first).single;
         expect(await box.schedule.confirm(task), isFalse);
+        expect((await box.schedule.watch().first).single.id, task.id);
         expect(session.sent, isEmpty);
       },
     );
@@ -725,6 +875,32 @@ void main() {
     expect(await db.draftsDao.draft(id), 'next');
   });
 
+  test(
+    'reconnect never sends plaintext after global encryption is enabled',
+    () async {
+      final session = _Session();
+      final box = Outbox(XmppDelivery(session, db), db);
+      addTearDown(box.close);
+      await prefs.preferencesDao.setGlobalTrack(Track.none);
+      await db.conversationsDao.acknowledgePlaintext(id);
+      final l = lookupAppLocalizations(const Locale('en'));
+      expect(
+        await box.submit(id, const TextContent('offline'), l),
+        isA<Accepted>(),
+      );
+      await prefs.preferencesDao.setGlobalTrack(Track.omemo);
+      expect(
+        await box.submit(id, const TextContent('encrypted'), l),
+        isA<Accepted>(),
+      );
+      session.status = ConnectionStatus.connected;
+      session.outboxReady = true;
+      await box.drain();
+      expect(session.sent, [('encrypted', 'id2', Track.omemo)]);
+      expect((await db.outboxDao.failed(id, 'id1'))?.body, 'offline');
+    },
+  );
+
   test('a damaged queue is preserved and does not block other chats', () async {
     final session = _Session();
     final outbox = Outbox(XmppDelivery(session, db), db);
@@ -803,17 +979,18 @@ void main() {
         ('third', Track.pqOmemo),
       ]) {
         await db.conversationsDao.setTrackOverride(id, track);
-        await outbox.submit(id, TextContent(text), l);
+        final result = await outbox.submit(id, TextContent(text), l);
+        expect(
+          result,
+          track == Track.none ? isA<Cancelled>() : isA<Accepted>(),
+        );
       }
       session.status = ConnectionStatus.connected;
       session.outboxReady = true;
-      await outbox.drain();
-      expect(session.sent, [('first', 'id1', Track.omemo)]);
       await db.conversationsDao.acknowledgePlaintext(id);
       await Future.wait([outbox.drain(), outbox.drain()]);
       expect(session.sent, [
         ('first', 'id1', Track.omemo),
-        ('second', 'id2', Track.none),
         ('third', 'id3', Track.pqOmemo),
       ]);
     },

@@ -12,6 +12,7 @@ import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/presence/contact_presence.dart';
+import 'package:resonchat/media/image.dart';
 import 'package:resonchat/protocols/matrix/blocks.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
@@ -30,6 +31,8 @@ import 'package:resonchat/ui_features/avatar/matrix/avatar_provider.dart';
 import 'package:resonchat/ui_features/avatar/presence_status_dot.dart';
 import 'package:resonchat/ui_features/avatar/room_avatar.dart';
 import 'package:resonchat/ui_features/avatar/xmpp/avatar_provider.dart';
+
+import '../../protocols/matrix/session_fixture.dart';
 
 const _chat = ChatRef(accountId: 'x', conversationId: 'room@example.org');
 
@@ -90,8 +93,8 @@ class _Matrix extends Fake implements MatrixSession {
   mx.Room? room(String id) => group.id == id ? group : null;
 
   void member(String id, String membership, [String? photo, String? name]) {
-    // ignore: invalid_use_of_internal_member
-    group.setState(
+    applyMatrixState(
+      group,
       mx.User(
         mx.UserId('@$id:test'),
         room: group,
@@ -274,7 +277,7 @@ void main() {
       );
       await tester.runAsync(
         () => precacheImage(
-          MemoryImage(bytes),
+          DisplayImage(bytes, const Size.square(132), cover: true),
           tester.element(find.byType(ChatAvatar)),
         ),
       );
@@ -309,7 +312,7 @@ void main() {
       final bytes = Uint8List.fromList([1, 2, 3]);
       final decoded = Completer<ImageInfo>();
       imageCache.putIfAbsent(
-        MemoryImage(bytes),
+        DisplayImage(bytes, const Size.square(132), cover: true),
         () => OneFrameImageStreamCompleter(decoded.future),
       );
       await tester.pumpWidget(

@@ -3,23 +3,20 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:js_interop';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
+import 'package:resonchat/platform/web_files.dart';
+
 Future<Uint8List?> extractVideoCover(
   Stream<Uint8List> source,
   String mime,
+  int width,
+  int height,
 ) async {
-  final parts = <JSAny>[];
-  await for (final block in source) {
-    parts.add(block.toJS);
-  }
-  final url = web.URL.createObjectURL(
-    web.Blob(parts.toJS, web.BlobPropertyBag(type: mime)),
-  );
+  final url = web.URL.createObjectURL(await blobFromStream(source, type: mime));
   final video = web.HTMLVideoElement()
     ..muted = true
     ..playsInline = true;
@@ -38,7 +35,11 @@ Future<Uint8List?> extractVideoCover(
     )) {
       return null;
     }
-    final scale = 480 / math.max(video.videoWidth, video.videoHeight);
+    if (video.videoWidth == 0 || video.videoHeight == 0) return null;
+    final scale = math.min(
+      1.0,
+      math.min(width / video.videoWidth, height / video.videoHeight),
+    );
     final canvas = web.HTMLCanvasElement()
       ..width = math.max(1, (video.videoWidth * scale).round())
       ..height = math.max(1, (video.videoHeight * scale).round());

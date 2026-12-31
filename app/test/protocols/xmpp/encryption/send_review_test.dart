@@ -11,6 +11,7 @@ import 'package:resonchat/persistence/account/xmpp/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
 import 'package:resonchat/protocols/xmpp/encryption/encrypted_send.dart';
+import 'package:resonchat/protocols/xmpp/encryption/fingerprint_rows.dart';
 import 'package:resonchat/protocols/xmpp/encryption/key_fetch.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_omemo_manager.dart';
@@ -93,6 +94,31 @@ class _Service extends XmppService {
 }
 
 void main() {
+  test(
+    'refresh only restores staged trust for the same unchanged fingerprint',
+    () {
+      final choices = ReviewChoices();
+      const row = PeerFingerprintRow(
+        peerJid: alice,
+        deviceId: 1,
+        omemo2: true,
+        fingerprint: 'aa',
+        displayFingerprint: 'hybrid',
+        trust: FingerprintTrust.undecided,
+      );
+      choices.stage(row, row.trust, FingerprintTrust.verified);
+      expect(choices.choice(row), isNull);
+      choices.stage(row, row.trust, FingerprintTrust.blind);
+      expect(choices.choice(row.copyWith()), FingerprintTrust.blind);
+      expect(choices.choice(row.copyWith(displayFingerprint: 'other')), isNull);
+      expect(
+        choices.choice(row.copyWith(trust: FingerprintTrust.untrusted)),
+        isNull,
+      );
+      choices.stage(row, row.trust, row.trust);
+      expect(choices.choice(row), isNull);
+    },
+  );
   for (final track in [Track.omemo, Track.pqOmemo]) {
     group(track.name, () {
       late AccountDatabase db;
@@ -124,6 +150,169 @@ void main() {
         await device(alice, 1, FingerprintTrust.verified);
       });
       tearDown(() => db.close());
+
+      test(
+        'security exclusions never prompt, even on the first send',
+        () async {
+          await trust.requireVerification(alice, 'aa1', 'previous');
+          await device(alice, 2, FingerprintTrust.verified);
+          lists.ids[alice]!.add(2);
+          final preparation = SendPreparation();
+          expect(
+            await service.prepareEncryptedSend(
+              alice,
+              track,
+              group: false,
+              preparation: preparation,
+              review: (_) => fail('no decision required'),
+            ),
+            [alice],
+          );
+          final withoutConflict = SendPreparation();
+          lists.ids[alice] = {2};
+          service.invalidateCapabilities(JID.fromString(alice));
+          expect(
+            await service.prepareEncryptedSend(
+              alice,
+              track,
+              group: false,
+              preparation: withoutConflict,
+            ),
+            [alice],
+          );
+          expect(preparation.scope, isNotNull);
+          expect(preparation.scope, withoutConflict.scope);
+        },
+      );
+
+      test('a lone changed identity blocks sending without a review', () async {
+        await trust.requireVerification(alice, 'aa1', 'previous');
+        await expectLater(
+          service.prepareEncryptedSend(
+            alice,
+            track,
+            group: false,
+            review: (_) => fail('no decision required'),
+          ),
+          throwsA(isA<SendKeysUnavailable>()),
+        );
+      });
+
+      test(
+        'a blocked new member does not require or receive approval',
+        () async {
+          await consent.approve([alice]);
+          service.members.add(bob);
+          await device(bob, 2, FingerprintTrust.verified);
+          lists.ids[bob] = {2};
+          await trust.requireVerification(bob, 'aa2', 'previous');
+          expect(
+            await service.prepareEncryptedSend(
+              room,
+              track,
+              group: true,
+              review: (_) => fail('no decision required'),
+            ),
+            [alice],
+          );
+          expect(await consent.approvedMembers(), [alice]);
+        },
+      );
+
+      test(
+        'an undecided device still requires a decision beside a conflict',
+        () async {
+          await trust.requireVerification(alice, 'aa1', 'previous');
+          await device(alice, 2, FingerprintTrust.undecided);
+          lists.ids[alice]!.add(2);
+          var prompts = 0;
+          expect(
+            await service.prepareEncryptedSend(
+              alice,
+              track,
+              group: false,
+              review: (request) async {
+                prompts++;
+                expect(request.available[alice], {2});
+                expect(request.issues, {
+                  (jid: alice, device: 1): KeyIssue.security,
+                });
+                expect(request.tokens, isEmpty);
+                await trust.setTrust(alice, 'aa2', FingerprintTrust.blind);
+                return true;
+              },
+            ),
+            [alice],
+          );
+          expect(prompts, 1);
+        },
+      );
+      test('offline approval requires stored identities and rechecks the recipient set', () async {
+        final local = SendPreparation(localOwner: own);
+        expect(
+          await service.prepareEncryptedSend(
+            bob,
+            track,
+            group: false,
+            preparation: local,
+          ),
+          isNull,
+        );
+        expect(local.scope, isNull);
+        expect(
+          await service.prepareEncryptedSend(
+            alice,
+            track,
+            group: false,
+            preparation: local,
+          ),
+          [alice],
+        );
+        expect(lists.reads, 0);
+        final saved = local.scope!;
+        expect(
+          await service.prepareEncryptedSend(
+            alice,
+            track,
+            group: false,
+            preparation: SendPreparation(expectedScope: saved),
+          ),
+          [alice],
+        );
+        lists.ids[alice]!.add(2);
+        await device(alice, 2, FingerprintTrust.verified);
+        service.invalidateCapabilities(JID.fromString(alice));
+        await expectLater(
+          service.prepareEncryptedSend(
+            alice,
+            track,
+            group: false,
+            preparation: SendPreparation(expectedScope: saved),
+          ),
+          throwsA(isA<SendKeysUnavailable>()),
+        );
+      });
+
+      test('a new identity conflict revokes a prepared send', () async {
+        final preparation = SendPreparation();
+        expect(
+          await service.prepareEncryptedSend(
+            alice,
+            track,
+            group: false,
+            preparation: preparation,
+          ),
+          [alice],
+        );
+        await trust.requireVerification(alice, 'aa1', 'previous');
+        final result = await service.sendOnTrack(
+          JID.fromString(alice),
+          'test',
+          track: track,
+          preparation: preparation,
+        );
+        expect(result.sent, isFalse);
+      });
 
       test('a prepared send cannot reuse approval after a trust change or device push', () async {
         for (final changeTrust in [false, true]) {
@@ -436,7 +625,9 @@ void main() {
               );
               expect(lists.readsFor(bob, track), 1);
               lists.ids[bob] = {2};
-              expect(await review.refresh!(bob), isNull);
+              final updated = await review.refresh!(bob);
+              expect(updated!.available[bob], {2});
+              expect(updated.issues, isEmpty);
               return true;
             },
           ),
@@ -447,7 +638,7 @@ void main() {
       });
 
       test(
-        'manual refresh can finish a blocked review without a second prompt',
+        'manual refresh returns the recovered devices for confirmation',
         () async {
           expect(
             await service.prepareEncryptedSend(
@@ -458,7 +649,9 @@ void main() {
                 expect(review.keyless, {bob});
                 await device(bob, 2, FingerprintTrust.verified);
                 lists.ids[bob] = {2};
-                expect(await review.refresh!(bob), isNull);
+                final updated = await review.refresh!(bob);
+                expect(updated!.available[bob], {2});
+                expect(updated.issues, isEmpty);
                 return true;
               },
             ),

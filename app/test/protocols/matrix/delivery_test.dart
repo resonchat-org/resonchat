@@ -35,6 +35,23 @@ class _Message extends Fake implements ChatMessage {
 }
 
 void main() {
+  test('closing before delivery never enters the Matrix transport', () async {
+    final session = _Session()..current = _Room();
+    final delivery = MatrixDelivery(session);
+    final prepared = await delivery.prepare(
+      outgoingJob('!a:test', 'token', 'text'),
+    );
+    expect(
+      await delivery.deliver(
+        prepared!,
+        kind: DeliveryKind.message,
+        isClosed: () => true,
+        send: (_) async => fail('cancelled delivery'),
+      ),
+      isNull,
+    );
+  });
+
   test(
     'an unknown or encrypted room never replays a job as plaintext',
     () async {
@@ -46,13 +63,12 @@ void main() {
       final encrypted = await delivery.prepare(job);
       room.encrypted = false;
       for (final captured in [unavailable!, encrypted!]) {
-        expect(captured.encrypted, isTrue);
+        expect(captured.job.encrypted, isTrue);
         expect(
           await delivery.deliver(
             captured,
             kind: DeliveryKind.message,
             isClosed: () => false,
-            confirm: null,
             send: (_) async => fail('unexpected plaintext delivery'),
           ),
           isNull,

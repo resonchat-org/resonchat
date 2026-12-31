@@ -18,6 +18,7 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/media/file_preview.dart';
+import 'package:resonchat/media/image.dart';
 import 'package:resonchat/media/video_cover.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/linux_cli_io.dart'
@@ -26,6 +27,7 @@ import 'package:resonchat/platform/linux_cli_types.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/adaptive_image.dart';
 import 'package:resonchat/ui_features/chat/media/media_viewer_page.dart';
 import 'package:resonchat/ui_features/chat/media/upload_progress.dart';
 import 'package:resonchat/ui_features/chat/media/voice_message.dart';
@@ -208,18 +210,22 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
       final bytes = _imageBytes;
       return _withUploadProgress(
         progress,
-        MediaPreview(
-          availableWidth: widget.availableWidth,
-          cover: video
-              ? VideoCover(m.localPath, mime)
-              : bytes == null
-              ? null
-              : MemoryImage(bytes),
-          name: name,
-          video: video,
-          heroTag: video ? null : _heroTag,
-          onOpen: video ? _openLocal : () => _openInApp(context),
-          onErrorOpen: _openLocal,
+        DecodeSizeBuilder(
+          key: ValueKey((m.localPath, mime)),
+          size: _previewBounds(context, widget.availableWidth).biggest,
+          builder: (pixels) => MediaPreview(
+            availableWidth: widget.availableWidth,
+            cover: video
+                ? VideoCover(m.localPath, mime, pixels)
+                : bytes == null
+                ? null
+                : DisplayImage(bytes, pixels),
+            name: name,
+            video: video,
+            heroTag: video ? null : _heroTag,
+            onOpen: video ? _openLocal : () => _openInApp(context),
+            onErrorOpen: _openLocal,
+          ),
         ),
       );
     }
@@ -309,8 +315,20 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
   }
 }
 
+BoxConstraints _previewBounds(BuildContext context, double? availableWidth) {
+  final screen = MediaQuery.sizeOf(context);
+  final side = math.min(400.0, availableWidth ?? screen.width * .84);
+  final height = math.min(side, screen.height * .56);
+  return BoxConstraints(
+    minWidth: math.min(side, 112),
+    minHeight: math.min(height, 80),
+    maxWidth: side,
+    maxHeight: height,
+  );
+}
+
 /// Images and video covers share the same bounds and hover controls.
-class MediaPreview extends StatelessWidget {
+class MediaPreview extends StatefulWidget {
   const MediaPreview({
     super.key,
     required this.cover,
@@ -331,24 +349,25 @@ class MediaPreview extends StatelessWidget {
   final String? heroTag;
 
   @override
+  State<MediaPreview> createState() => _MediaPreviewState();
+}
+
+class _MediaPreviewState extends State<MediaPreview> {
+  bool _hasFrame = false;
+
+  @override
   Widget build(BuildContext context) {
-    final screen = MediaQuery.sizeOf(context);
-    final side = math.min(400.0, availableWidth ?? screen.width * .84);
-    final height = math.min(side, screen.height * .56);
-    final bounds = BoxConstraints(
-      minWidth: math.min(side, 112),
-      minHeight: math.min(height, 80),
-      maxWidth: side,
-      maxHeight: height,
-    );
+    final bounds = _previewBounds(context, widget.availableWidth);
+    final side = bounds.maxWidth;
+    final height = bounds.maxHeight;
     final placeholderSize = Size(side, math.min(height, side * 9 / 16));
     final placeholder = SizedBox.fromSize(size: placeholderSize);
     Widget surface(Widget child, {bool failed = false}) {
-      final tag = heroTag;
+      final tag = widget.heroTag;
       return _PreviewSurface(
-        name: name,
-        video: video,
-        onOpen: failed ? onErrorOpen ?? onOpen : onOpen,
+        name: widget.name,
+        video: widget.video,
+        onOpen: failed ? widget.onErrorOpen ?? widget.onOpen : widget.onOpen,
         child: _PreviewBounds(
           constraints: bounds,
           child: tag == null || failed ? child : Hero(tag: tag, child: child),
@@ -356,7 +375,7 @@ class MediaPreview extends StatelessWidget {
       );
     }
 
-    final provider = cover;
+    final provider = widget.cover;
     return Align(
       widthFactor: 1,
       heightFactor: 1,
@@ -370,11 +389,16 @@ class MediaPreview extends StatelessWidget {
             )
           : Image(
               image: provider,
+              gaplessPlayback: true,
               fit: BoxFit.contain,
-              frameBuilder: (_, child, frame, _) =>
-                  surface(frame == null ? placeholder : child),
+              frameBuilder: (_, child, frame, _) {
+                // On a size change Flutter resets the frame number but keeps
+                // painting the previous image until its replacement arrives.
+                if (frame != null) _hasFrame = true;
+                return surface(_hasFrame ? child : placeholder);
+              },
               errorBuilder: (_, _, _) => surface(
-                video
+                widget.video
                     ? placeholder
                     : SizedBox.fromSize(
                         size: placeholderSize,

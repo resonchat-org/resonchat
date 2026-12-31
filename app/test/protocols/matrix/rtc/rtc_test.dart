@@ -62,8 +62,7 @@ void main() {
       room: room,
     );
     // Populate the fixture just as a sync would, without opening a connection.
-    // ignore: invalid_use_of_internal_member
-    void applyState(mx.Event event) => room.setState(event);
+    void applyState(mx.Event event) => applyMatrixState(room, event);
     void add(String device, int expires) => applyState(
       event(device, {
         'application': 'm.call',

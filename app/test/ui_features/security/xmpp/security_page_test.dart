@@ -3,6 +3,8 @@
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -87,8 +89,9 @@ class _Review extends SecurityViewModel {
 
 Future<({AppLocalizations l, Future<bool?> result})> _openReview(
   WidgetTester tester,
-  SendReview request,
-) async {
+  SendReview request, {
+  SendReview? refreshed,
+}) async {
   final key = const ChatRef(
     accountId: 'account',
     conversationId: 'bob@example.org',
@@ -98,6 +101,8 @@ Future<({AppLocalizations l, Future<bool?> result})> _openReview(
     ProviderScope(
       overrides: [
         sendReviewProvider((key, request)).overrideWith(() => _Review(key)),
+        if (refreshed != null)
+          sendReviewProvider((key, refreshed)).overrideWith(() => _Review(key)),
       ],
       child: MaterialApp(
         navigatorKey: navigator,
@@ -118,6 +123,132 @@ Future<({AppLocalizations l, Future<bool?> result})> _openReview(
 }
 
 void main() {
+  for (final mode in ['back', 'close', 'escape']) {
+    final desktop = mode != 'back';
+    testWidgets('closing a pending review discards late approval ($mode)', (
+      tester,
+    ) async {
+      final loading = Completer<SendReview?>();
+      final request = SendReview(
+        track: Track.omemo,
+        members: const [],
+        group: false,
+        pending: loading.future,
+      );
+      final Future<bool?> result;
+      if (desktop) {
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const DesktopWindows(child: SizedBox.expand()),
+          ),
+        );
+        result = tester
+            .state<DesktopWindowsState>(find.byType(DesktopWindows))
+            .showTaskForResult<bool>(
+              DesktopTask.security,
+              (_) => SendReviewTask(chatJid: 'chat', request: request),
+            );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        if (mode == 'escape') {
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        } else {
+          await tester.tap(find.byIcon(Icons.close));
+        }
+      } else {
+        result = (await _openReview(tester, request)).result;
+        await tester.binding.handlePopRoute();
+      }
+      loading.complete(null);
+      await tester.pumpAndSettle();
+      expect(await result, isNot(isTrue));
+      expect(find.byType(SendReviewTask), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets(
+    'device security issues stay with the affected fingerprint and cannot authorize sending',
+    (tester) async {
+      const peer = 'bob@example.org';
+      const request = SendReview(
+        track: Track.pqOmemo,
+        members: [peer],
+        group: false,
+        available: {peer: <int>{}},
+        keyless: {peer},
+        issues: {(jid: peer, device: 2): KeyIssue.security},
+      );
+      final (:l, :result) = await _openReview(tester, request);
+      await tester.pumpAndSettle();
+      final list = find.byType(Scrollable).first;
+      final affected = find.descendant(
+        of: list,
+        matching: find.text(formatFingerprint(_Devices.fingerprint(1))),
+      );
+      expect(affected, findsOneWidget);
+      expect(
+        find.text(l.trustDeviceFingerprint(2, l.pqOmemoName)),
+        findsOneWidget,
+      );
+      expect(find.byType(Switch), findsNothing);
+      expect(find.text(l.keyRemember), findsNothing);
+      expect(find.byTooltip(l.keyRetry), findsNothing);
+      expect(
+        find.descendant(
+          of: find
+              .ancestor(of: affected, matching: find.byType(ExpressiveCard))
+              .first,
+          matching: find.text(l.keySecurity),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+      await tester.tap(find.text(l.cancel));
+      await tester.pumpAndSettle();
+      expect(await result, isFalse);
+    },
+  );
+
+  testWidgets(
+    'group review associates unavailable devices with their owner and keeps trust controls on healthy devices',
+    (tester) async {
+      const peer = 'bob@example.org';
+      const request = SendReview(
+        track: Track.pqOmemo,
+        members: [peer],
+        group: true,
+        available: {
+          peer: {2},
+        },
+        issues: {(jid: peer, device: 3): KeyIssue.security},
+      );
+      final (:l, :result) = await _openReview(tester, request);
+      await tester.pumpAndSettle();
+      expect(find.text(l.keySecurity), findsOneWidget);
+      expect(find.byType(Switch), findsOneWidget);
+      expect(find.byTooltip(l.distrustOmemoKey), findsNothing);
+      expect(find.byTooltip(l.removeDevice), findsNothing);
+      expect(find.text(l.keyRemember), findsNothing);
+      final confirm = find.widgetWithText(FilledButton, l.keyContinue);
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      await tester.tap(find.text(peer));
+      await tester.pumpAndSettle();
+      expect(find.text(l.keySecurity), findsNothing);
+      await tester.tap(find.text(l.cancel));
+      await tester.pumpAndSettle();
+      expect(await result, isFalse);
+    },
+  );
+
   testWidgets(
     'a slow lookup with no review completes without a second dialog',
     (tester) async {
@@ -146,8 +277,8 @@ void main() {
           members: const [peer],
           group: false,
           issues: const {(jid: peer, device: 4): KeyIssue.temporary},
-          available: const {
-            peer: {1, 2},
+          available: {
+            peer: {track == Track.omemo ? 1 : 2},
           },
           refresh: refresh,
         );
@@ -197,12 +328,21 @@ void main() {
         tester,
       ) async {
         final retries = <String?>[];
+        final refreshed = SendReview(
+          track: track,
+          members: const [peer],
+          group: false,
+          available: {
+            peer: {track == Track.omemo ? 1 : 2},
+          },
+        );
         final (:l, :result) = await _openReview(
           tester,
           temporary((jid) async {
             retries.add(jid);
-            return null;
+            return refreshed;
           }),
+          refreshed: refreshed,
         );
         await tester.pumpAndSettle();
         final list = find.byType(Scrollable);
@@ -211,6 +351,7 @@ void main() {
           findsOneWidget,
         );
         expect(find.text(l.operationFailed), findsNothing);
+        expect(find.text(l.keyNoFingerprint), findsOneWidget);
         expect(retries, isEmpty);
         await tester.tap(
           only == null
@@ -219,6 +360,10 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(retries, [only]);
+        expect(find.byType(SendReviewTask), findsOneWidget);
+        expect(find.text(l.keyTemporary), findsNothing);
+        await tester.tap(find.text(l.keyContinue));
+        await tester.pumpAndSettle();
         expect(find.byType(SendReviewTask), findsNothing);
         expect(await result, isTrue);
       });
@@ -353,15 +498,20 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('bob@example.org'), findsWidgets);
-      expect(find.text('Not decided'), findsWidgets);
+
       expect(find.byTooltip(l.fingerprintTrustBlindSummary), findsWidgets);
-      final done = find.widgetWithText(FilledButton, 'Done');
+      final done = find.widgetWithText(FilledButton, l.keyContinue);
       expect(tester.widget<FilledButton>(done).onPressed, isNull);
       final reject = find.descendant(
         of: find.byType(Scrollable),
         matching: find.byTooltip('Distrust device'),
       );
-      await tester.ensureVisible(reject);
+      await tester.scrollUntilVisible(
+        reject,
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text(l.fingerprintTrustUndecided), findsWidgets);
       await tester.pumpAndSettle();
       await tester.tap(reject);
       await tester.pumpAndSettle();

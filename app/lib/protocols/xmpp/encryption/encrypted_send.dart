@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:cryptography/cryptography.dart' show Sha256;
 import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:omemo_pq/omemo_pq.dart' as pqo;
@@ -84,15 +86,39 @@ List<XMLNode> _stickerNodesXml(List<StickerStanzaNode> nodes) => [
 
 final _log = Logger('EncryptedSend');
 
+typedef _DeviceFingerprints = Map<String, Map<int, String>>;
+
+Map<String, Set<int>> _deviceIds(_DeviceFingerprints devices) => {
+  for (final entry in devices.entries) entry.key: entry.value.keys.toSet(),
+};
+
 /// One approved recipient set per attempt. Never shared between submissions.
 /// The final check reads local trust again without repeating bundle discovery.
 final class SendPreparation {
+  SendPreparation({this.localOwner, this.expectedScope});
+
+  /// Offline submission uses only saved identities and the last approved
+  /// roster. Reconnect always checks a live snapshot before handoff.
+  final String? localOwner;
+  final String? expectedScope;
+  String? _scope;
+  String? get scope => _scope;
+
+  Future<void> bindScope(List<Object?> recipients) async {
+    final digest = await Sha256().hash(utf8.encode(jsonEncode(recipients)));
+    final value = base64UrlEncode(digest.bytes);
+    if (expectedScope != null && value != expectedScope) {
+      throw const SendKeysUnavailable();
+    }
+    _scope = value;
+  }
+
   Future<List<String>?> Function(
     EncryptedSend,
     String,
     Track,
     bool,
-    Map<String, Set<int>>,
+    _DeviceFingerprints,
   )?
   _validate;
 
@@ -101,7 +127,7 @@ final class SendPreparation {
     String target,
     Track track,
     bool group,
-    Map<String, Set<int>> devices,
+    _DeviceFingerprints devices,
   ) async {
     final validate = _validate;
     _validate = null;
@@ -202,7 +228,7 @@ mixin EncryptedSend on OmemoDevices {
       );
     }
 
-    final reviewed = <String, Set<int>>{};
+    final reviewed = <String, Map<int, String>>{};
     if (track != Track.none && fingerprintTrust != null) {
       if (await _wireTargets(
             to.toBare().toString(),
@@ -254,7 +280,7 @@ mixin EncryptedSend on OmemoDevices {
         final result = await _sendPqMessage(
           to,
           actualBody,
-          reviewed: fingerprintTrust == null ? null : reviewed,
+          reviewed: fingerprintTrust == null ? null : _deviceIds(reviewed),
           requestReceipt: requestReceipt,
           replyTo: replyTo,
           replyFallback: fallback,
@@ -271,6 +297,7 @@ mixin EncryptedSend on OmemoDevices {
         stanzaId = await _sendOmemoMessage(
           to,
           actualBody,
+          reviewed: fingerprintTrust == null ? null : reviewed,
           requestReceipt: requestReceipt,
           replyTo: replyTo,
           replyFallback: fallback,
@@ -362,7 +389,7 @@ mixin EncryptedSend on OmemoDevices {
     final target = to.toBare().toString();
     final self = !groupchat && target.toLowerCase() == own.toLowerCase();
     final List<String> recipients;
-    final reviewed = <String, Set<int>>{};
+    final reviewed = <String, Map<int, String>>{};
     if (groupchat) {
       final members = fingerprintTrust == null
           ? await encryptionMembers(target)
@@ -399,7 +426,9 @@ mixin EncryptedSend on OmemoDevices {
         body: body,
         extraContent: content,
         acceptEmpty: self,
-        reviewed: self || fingerprintTrust == null ? null : reviewed,
+        reviewed: self || fingerprintTrust == null
+            ? null
+            : _deviceIds(reviewed),
       );
     } catch (e, st) {
       _log.warning('PQ control encryption for $target failed', e, st);
@@ -484,17 +513,20 @@ mixin EncryptedSend on OmemoDevices {
     bool group,
     ReviewTrustFn? review,
     bool warmOnly,
-    Map<String, Set<int>>? wireDevices,
+    _DeviceFingerprints? wireDevices,
     SendPreparation? preparation,
   ) async {
     preparation?._validate = null;
+    preparation?._scope = null;
+    final local = preparation?.localOwner != null;
+    final replay = preparation?.expectedScope != null;
     final identities = <String, Set<(int, String, String)>>{};
     Set<(int, String, String)> snapshot(Iterable<OmemoIdentity> rows) => {
       for (final row in rows)
         if (row.active) (row.deviceId, row.fingerprint, row.trust),
     };
-    final reviewed = wireDevices ?? <String, Set<int>>{};
-    final own = myJid;
+    final reviewed = wireDevices ?? <String, Map<int, String>>{};
+    final own = preparation?.localOwner ?? myJid;
     final trust = fingerprintTrust;
     final db = accountDb;
     final epoch = connectionEpoch;
@@ -503,6 +535,13 @@ mixin EncryptedSend on OmemoDevices {
       throw const SendKeysUnavailable();
     }
     final consent = SendConsent(db, target, track);
+    Future<String?> pin(String owner, String fingerprint) async {
+      if (track != Track.pqOmemo) return null;
+      final key = await db.devicesDao.pinnedPqIdentity(owner, fingerprint);
+      return key == null ? null : base64Encode(key);
+    }
+
+    final choices = ReviewChoices();
     late SendReview current;
     late List<String> recipients;
     late Map<String, Object?> revisions;
@@ -518,7 +557,11 @@ mixin EncryptedSend on OmemoDevices {
       String? only,
       SendReview? approved,
     }) async {
-      final members = group ? await encryptionMembers(target) : [target];
+      final members = !group
+          ? [target]
+          : local
+          ? await consent.approvedMembers()
+          : await encryptionMembers(target);
       if (members.isEmpty || epoch != connectionEpoch) {
         throw const SendKeysUnavailable();
       }
@@ -529,7 +572,7 @@ mixin EncryptedSend on OmemoDevices {
         throw const SendKeysUnavailable();
       }
       final owners = {...members, own};
-      if (retry) {
+      if (retry && !local) {
         for (final jid in owners) {
           if (only == null || jid == only) {
             invalidateCapabilities(JID.fromString(jid));
@@ -545,10 +588,33 @@ mixin EncryptedSend on OmemoDevices {
         // can replace it. Trust decisions below are always read afresh.
         announced.addAll(approved.available);
         issues.addAll(approved.issues);
+      } else if (local) {
+        for (final jid in owners) {
+          final rows = await trust.identitiesFor(
+            jid,
+            omemo2: track == Track.pqOmemo,
+          );
+          final ids = {
+            for (final row in rows)
+              if (row.active && row.fingerprint.isNotEmpty && row.deviceId > 0)
+                row.deviceId,
+          };
+          if (jid == own) {
+            ids.remove(
+              track == Track.pqOmemo
+                  ? pqOmemo?.deviceId
+                  : await omemo?.getDeviceId(),
+            );
+          }
+          announced[jid] = ids;
+          if (jid != own && ids.isEmpty) {
+            issues[(jid: jid, device: null)] = KeyIssue.temporary;
+          }
+        }
       } else {
         if (foreground && !retry) {
           for (final jid in owners) {
-            retryTemporaryKeys(jid, track);
+            retryKeysForSend(jid, track);
           }
         }
         await forEachBounded(owners, kBundleFetchConcurrency, (
@@ -565,6 +631,38 @@ mixin EncryptedSend on OmemoDevices {
         recipients = members;
         return null;
       }
+      final changes = await trust.identityChanges();
+      final stored = <String, List<OmemoIdentity>>{};
+      for (final jid in owners) {
+        if (announced[jid]!.isEmpty &&
+            (changes.isEmpty ||
+                !issues.keys.any((k) => k.jid == jid && k.device != null))) {
+          continue;
+        }
+        final rows = stored[jid] = await trust.identitiesFor(
+          jid,
+          omemo2: track == Track.pqOmemo,
+        );
+        for (final row in rows) {
+          final key = (jid: jid, device: row.deviceId);
+          if (row.deviceId == 0 ||
+              !changes.containsKey((jid, row.fingerprint)) ||
+              (!announced[jid]!.contains(row.deviceId) &&
+                  !issues.containsKey(key))) {
+            continue;
+          }
+          if (approved?.available[jid]?.contains(row.deviceId) == true) {
+            throw const SendKeysUnavailable();
+          }
+          issues[key] = KeyIssue.security;
+        }
+        if (changes.isNotEmpty) {
+          announced[jid] = {
+            for (final id in announced[jid]!)
+              if (issues[(jid: jid, device: id)] != KeyIssue.security) id,
+          };
+        }
+      }
       final selfChat = !group && target == own && track == Track.pqOmemo;
       final missing = {
         for (final jid in members)
@@ -577,21 +675,23 @@ mixin EncryptedSend on OmemoDevices {
       }
       recipients = members.where((jid) => !missing.contains(jid)).toList();
       final added = group ? await consent.addedMembers(memberSet) : <String>{};
+      final bindings = <KeyTarget, (String, String?)>{};
       final tokens = issueTokens(issues, announced);
-      final remembered = await consent.reconcileIssues(tokens);
-      var needsTrust =
-          approved == null &&
-          added.isNotEmpty &&
-          !await trust.blindTrustEnabled();
+      if (retry &&
+          (tokens.length != current.tokens.length ||
+              !current.tokens.containsAll(tokens))) {
+        choices.remember = false;
+      }
+      final remembered = replay
+          ? tokens
+          : await consent.reconcileIssues(tokens);
+      var needsTrust = false;
       reviewed.clear();
       identities.clear();
       for (final entry in announced.entries) {
         final jid = entry.key;
         if (entry.value.isEmpty) continue;
-        final rows = await trust.identitiesFor(
-          jid,
-          omemo2: track == Track.pqOmemo,
-        );
+        final rows = stored[jid]!;
         identities[jid] = snapshot(rows);
         final active = rows.where(
           (r) => r.active && entry.value.contains(r.deviceId),
@@ -600,19 +700,32 @@ mixin EncryptedSend on OmemoDevices {
           invalidateCapabilities(JID.fromString(jid));
           throw const SendKeysUnavailable();
         }
+        for (final r in active) {
+          final key = (jid: jid, device: r.deviceId);
+          final binding = (r.fingerprint, await pin(jid, r.fingerprint));
+          if (r.fingerprint.isEmpty ||
+              bindings.containsKey(key) ||
+              (approved != null && approved.identities[key] != binding)) {
+            throw const SendKeysUnavailable();
+          }
+          bindings[key] = binding;
+        }
         final allowed = {
           for (final r in active)
-            if (OmemoTrust.parse(r.trust).allowsEncrypt) r.deviceId,
+            if (OmemoTrust.parse(r.trust).allowsEncrypt)
+              r.deviceId: r.fingerprint,
         };
         reviewed[jid] = allowed;
         if (active.any(
-              (r) => OmemoTrust.parse(r.trust) == FingerprintTrust.undecided,
-            ) ||
-            (jid != own && allowed.isEmpty)) {
+          (r) => OmemoTrust.parse(r.trust) == FingerprintTrust.undecided,
+        )) {
           needsTrust = true;
+        } else if (jid != own && allowed.isEmpty) {
+          // Explicitly distrusted devices are never a fetch failure.
+          recipients.remove(jid);
         }
       }
-      if (group) {
+      if (group && !local) {
         final roster = await encryptionMembers(target);
         if (roster.length != members.length || !memberSet.containsAll(roster)) {
           throw const SendKeysUnavailable();
@@ -624,6 +737,8 @@ mixin EncryptedSend on OmemoDevices {
         throw const SendKeysUnavailable();
       }
       current = SendReview(
+        choices: choices,
+        identities: bindings,
         track: track,
         members: members,
         group: group,
@@ -632,11 +747,19 @@ mixin EncryptedSend on OmemoDevices {
         issues: issues,
         tokens: tokens,
         available: announced,
-        refresh: (only) => inspect(retry: true, only: only),
+        refresh: local ? null : (only) => inspect(retry: true, only: only),
       );
-      if (needsTrust ||
-          recipients.isEmpty ||
-          (approved == null && !remembered.containsAll(tokens))) {
+      // A security exclusion is final for this send. Show it only alongside
+      // an actual decision, never as a request for acknowledgement.
+      final reviewNewMembers =
+          approved == null &&
+          recipients.any(added.contains) &&
+          !await trust.blindTrustEnabled();
+      if (retry ||
+          needsTrust ||
+          reviewNewMembers ||
+          (approved == null && !remembered.containsAll(tokens)) ||
+          (recipients.isEmpty && tokens.isNotEmpty)) {
         return current;
       }
       return null;
@@ -665,21 +788,50 @@ mixin EncryptedSend on OmemoDevices {
       if (request.pending != null) await loading;
       checkDevices();
       final approved = current;
-      if (recipients.isEmpty || await inspect(approved: approved) != null) {
+      if (await inspect(approved: approved) != null) {
         throw const SendKeysUnavailable();
       }
     }
-    if (group && current.added.isNotEmpty) {
-      await consent.approve(current.members);
+    if (recipients.isEmpty) throw const SendKeysUnavailable();
+    if (group && !replay && !local && current.added.isNotEmpty) {
+      // An excluded new member has not been approved to receive future messages.
+      final accepted = {
+        ...recipients,
+        for (final e in current.issues.entries)
+          if (e.value != KeyIssue.security) e.key.jid,
+      };
+      if (current.added.any(accepted.contains)) {
+        await consent.approve(
+          current.members.where(
+            (jid) => !current.added.contains(jid) || accepted.contains(jid),
+          ),
+        );
+      }
     }
     checkDevices();
     if (preparation != null) {
       final members = current.members.toSet();
       final approved = List<String>.unmodifiable(recipients);
       final allowed = {
-        for (final e in reviewed.entries) e.key: Set<int>.unmodifiable(e.value),
+        for (final e in reviewed.entries)
+          e.key: Map<int, String>.unmodifiable(e.value),
       };
       final trusted = Map.of(identities);
+      final pins = <(String, String), String?>{};
+      final scope = <Object?>[target, track.stored, group, own];
+      for (final jid in ({...members, own}.toList()..sort())) {
+        final devices = <Object?>[jid];
+        for (final id in (allowed[jid]?.keys.toList() ?? <int>[])..sort()) {
+          final (_, fp, status) = trusted[jid]!.singleWhere((r) => r.$1 == id);
+          final pq = current.identities[(jid: jid, device: id)]!.$2;
+          pins[(jid, fp)] = pq;
+          devices.add([id, fp, status, pq]);
+        }
+        scope.add(devices);
+      }
+      await preparation.bindScope(scope);
+      checkDevices();
+      if (local) return recipients;
       final versions = Map.of(revisions);
       final age = Stopwatch()..start();
       preparation
@@ -698,6 +850,14 @@ mixin EncryptedSend on OmemoDevices {
             return null;
           }
         }
+        final conflicts = await trust.identityChanges();
+        for (final entry in allowed.entries) {
+          if (entry.value.values.any(
+            (fp) => conflicts.containsKey((entry.key, fp)),
+          )) {
+            return null;
+          }
+        }
         for (final entry in trusted.entries) {
           final now = snapshot(
             await trust.identitiesFor(
@@ -709,6 +869,9 @@ mixin EncryptedSend on OmemoDevices {
               !now.containsAll(entry.value)) {
             return null;
           }
+        }
+        for (final e in pins.entries) {
+          if (await pin(e.key.$1, e.key.$2) != e.value) return null;
         }
         if (age.elapsed >= deviceSnapshotLifetime ||
             epoch != connectionEpoch ||
@@ -727,7 +890,7 @@ mixin EncryptedSend on OmemoDevices {
     Track track,
     bool group,
     ReviewTrustFn? review,
-    Map<String, Set<int>> reviewed,
+    _DeviceFingerprints reviewed,
     SendPreparation? preparation,
   ) async {
     try {
@@ -809,7 +972,7 @@ mixin EncryptedSend on OmemoDevices {
       return SendOutcome(stanzaId: stanzaId, track: Track.none);
     }
 
-    final reviewed = <String, Set<int>>{};
+    final reviewed = <String, Map<int, String>>{};
     final targets = fingerprintTrust == null
         ? await encryptionMembers(roomBare.toString())
         : await _wireTargets(
@@ -839,7 +1002,7 @@ mixin EncryptedSend on OmemoDevices {
         roomBare,
         actualBody,
         roomMembers: targets,
-        reviewed: fingerprintTrust == null ? null : reviewed,
+        reviewed: fingerprintTrust == null ? null : _deviceIds(reviewed),
         replyTo: replyTo,
         replyFallback: fallback,
         threadId: threadId,
@@ -865,6 +1028,7 @@ mixin EncryptedSend on OmemoDevices {
       roomBare,
       actualBody,
       recipientJids: targets,
+      reviewed: fingerprintTrust == null ? null : reviewed,
       replyTo: replyTo,
       replyFallback: fallback,
       threadId: threadId,
@@ -916,6 +1080,7 @@ mixin EncryptedSend on OmemoDevices {
   Future<String?> _sendGroupOmemoMessage(
     JID roomBare,
     String body, {
+    required _DeviceFingerprints? reviewed,
     required List<String> recipientJids,
     String? replyTo,
     ReplyFallback? replyFallback,
@@ -956,6 +1121,11 @@ mixin EncryptedSend on OmemoDevices {
             awaitable: false,
             forceEncryption: true,
             omemoRecipientJids: recipientJids,
+            extensions: reviewed == null
+                ? null
+                : TypedMap<StanzaHandlerExtension>.fromList([
+                    OmemoReviewedDevices(reviewed),
+                  ]),
           ),
         ),
       );
@@ -1091,6 +1261,7 @@ mixin EncryptedSend on OmemoDevices {
   Future<String?> _sendOmemoMessage(
     JID to,
     String body, {
+    required _DeviceFingerprints? reviewed,
     bool requestReceipt = true,
     String? replyTo,
     ReplyFallback? replyFallback,
@@ -1109,6 +1280,7 @@ mixin EncryptedSend on OmemoDevices {
       () => mm.sendMessage(
         to,
         TypedMap<StanzaHandlerExtension>.fromList([
+          if (reviewed != null) OmemoReviewedDevices(reviewed),
           MessageBodyData(body),
           MessageIdData(id),
           StableIdData(id, const []),

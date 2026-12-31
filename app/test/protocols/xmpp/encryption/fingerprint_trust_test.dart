@@ -25,6 +25,43 @@ void main() {
 
   tearDown(() => db.close());
 
+  for (final pq in [false, true]) {
+    test(
+      'ordinary trust cannot clear a device identity change (pq=$pq)',
+      () async {
+        const jid = 'alice@example.org';
+        for (final fp in ['aa', 'bb']) {
+          if (pq) {
+            await store.writeOmemo2Identity(
+              jid,
+              fp,
+              deviceId: 3,
+              trust: FingerprintTrust.blind,
+              active: true,
+            );
+          } else {
+            await store.rememberDevice(
+              jid: jid,
+              deviceId: 3,
+              fingerprint: fp,
+              omemo2: false,
+            );
+          }
+        }
+        final restored = FingerprintTrustStore(
+          db,
+          blindTrustEnabled: () async => true,
+        );
+        expect((await restored.identityChanges())[(jid, 'bb')], 'aa');
+        await restored.setTrust(jid, 'bb', FingerprintTrust.blind);
+        expect(await restored.mayEncryptToActive(jid, 'bb'), isFalse);
+        await restored.verifyLegacy(jid, 'bb');
+        expect(await restored.requiresVerification(jid, 'bb'), pq);
+        expect(await restored.mayEncryptToActive(jid, 'bb'), !pq);
+      },
+    );
+  }
+
   test('verification on PQ ends blind trust for new classic devices', () async {
     const jid = 'alice@example.org';
     await store.writeOmemo2Identity(

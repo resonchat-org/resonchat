@@ -10,6 +10,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
+import 'package:resonchat/ui_core/widgets/adaptive_image.dart';
 import 'package:resonchat/ui_features/chat/media/photo_editor.dart';
 
 typedef PendingAttachment = ({String name, Future<Uint8List> Function() read});
@@ -164,9 +165,8 @@ class _AttachmentPreviewState extends State<AttachmentPreview> {
             );
           }
           if (showImage) {
-            return Image.memory(
+            return AdaptiveImage(
               single!.bytes,
-              cacheWidth: 1000,
               fit: BoxFit.contain,
               height: MediaQuery.sizeOf(context).height * .42,
               errorBuilder: (_, _, _) => const Icon(Icons.broken_image),
@@ -177,7 +177,7 @@ class _AttachmentPreviewState extends State<AttachmentPreview> {
             contentPadding: EdgeInsets.zero,
             leading: edited == null
                 ? const Icon(Icons.insert_drive_file_outlined)
-                : Image.memory(edited.bytes, cacheWidth: 96, width: 48),
+                : AdaptiveImage(edited.bytes, width: 48, height: 48),
             title: Text(
               edited?.name ?? widget.files[i].name,
               maxLines: 1,

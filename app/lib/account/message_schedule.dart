@@ -177,6 +177,10 @@ class MessageSchedule {
         await _replace(message.chat, message, const [], allowCleared: true);
       }
       return true;
+    } on SubmissionFailure {
+      // A stale destination or encryption decision leaves the occurrence
+      // available for review, just like an unsuccessful transport handoff.
+      return false;
     } finally {
       _confirming.remove(key);
     }

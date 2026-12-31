@@ -34,6 +34,8 @@ Future<void> loadFingerprintsLocalThenRefresh({
   onRefreshed(rows);
 }
 
+typedef FingerprintIdentity = (String, int, bool, String, String);
+
 /// One peer device row for the security / trust UI.
 class PeerFingerprintRow {
   const PeerFingerprintRow({
@@ -44,6 +46,7 @@ class PeerFingerprintRow {
     required this.trust,
     this.active = true,
     this.displayFingerprint,
+    this.previousFingerprint,
   });
 
   final String peerJid;
@@ -59,8 +62,17 @@ class PeerFingerprintRow {
   /// fingerprint; otherwise [fingerprint] (monocles OmemoActivity).
   final String? displayFingerprint;
 
+  /// Non-null until the replacement identity has been verified. For a PQ
+  /// pin conflict only the stored, authenticated fingerprint is available.
+  final String? previousFingerprint;
+  bool get requiresVerification => previousFingerprint != null;
+
   /// Fingerprint shown / copied in the UI.
   String get shownFingerprint => displayFingerprint ?? fingerprint;
+
+  ({String jid, int device}) get target => (jid: peerJid, device: deviceId);
+  FingerprintIdentity get identity =>
+      (peerJid.toLowerCase(), deviceId, omemo2, fingerprint, shownFingerprint);
 
   PeerFingerprintRow copyWith({
     FingerprintTrust? trust,
@@ -74,5 +86,6 @@ class PeerFingerprintRow {
     trust: trust ?? this.trust,
     active: active ?? this.active,
     displayFingerprint: displayFingerprint ?? this.displayFingerprint,
+    previousFingerprint: previousFingerprint,
   );
 }

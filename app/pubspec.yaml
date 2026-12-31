@@ -9,8 +9,6 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  flutter_localizations:
-    sdk: flutter
   material_ui: ^1.14.0
   prism_ui:
     path: ../vendor/prism_ui
@@ -45,6 +43,8 @@ dependencies:
   sqlite3: ^3.9.2
   collection: ^1.19.1
   http: ^1.2.0
+  html: ^0.15.8
+  pool: ^1.5.3
   file_picker: ^13.1.0
   file_picker_web: ^4.1.0
   desktop_drop: ^0.8.4

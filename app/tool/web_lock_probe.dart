@@ -5,6 +5,7 @@
 // Reload once to check a cold unlock against both encrypted storage backends.
 
 import 'dart:async';
+import 'dart:developer' as developer;
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
@@ -96,7 +97,7 @@ Future<void> main() async {
     await probe();
   } catch (e, stack) {
     web.document.title = 'FAIL ${web.document.title} ${e.runtimeType}';
-    debugPrintStack(stackTrace: stack);
+    developer.log('Web lock probe failed', name: 'WebLock', stackTrace: stack);
   }
 }
 

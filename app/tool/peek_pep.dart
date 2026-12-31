@@ -25,20 +25,9 @@
 
 import 'dart:io';
 
-import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:moxxmpp/socket_tcp.dart';
 import 'package:xml/xml.dart';
-
-/// Progress and findings, on stderr.
-///
-/// stderr rather than stdout because stdout is block-buffered when redirected to
-/// a file, which makes a probe that hangs on a single unanswered IQ print
-/// *nothing at all* — the one thing a diagnostic tool must never do.
-void _out(String line) {
-  // ignore: avoid_print
-  stderr.writeln(line);
-}
 
 const defactoDevices = 'eu.siacs.conversations.axolotl.devicelist';
 const defactoBundles = 'eu.siacs.conversations.axolotl.bundles';
@@ -51,7 +40,6 @@ Future<void> main(List<String> args) async {
     exitCode = 64;
     return;
   }
-  Logger.root.level = Level.WARNING;
 
   final jid = JID.fromString(args[0]);
   final pubsub = PubSubManager();
@@ -79,7 +67,7 @@ Future<void> main(List<String> args) async {
     exitCode = 1;
     return;
   }
-  _out('OK    logged in as ${jid.toString()}');
+  stderr.writeln('OK    logged in as ${jid.toString()}');
 
   var allResolvable = true;
   for (final target in args.sublist(2)) {
@@ -93,7 +81,7 @@ Future<void> main(List<String> args) async {
 
 /// Prints what the server holds for [peer], one line per advertised device.
 Future<bool> _report(JID peer, PubSubManager pubsub) async {
-  _out('--- ${peer.toBare().toString()} ---');
+  stderr.writeln('--- ${peer.toBare().toString()} ---');
 
   final ids = <int>{};
   final readable = <String>[];
@@ -104,18 +92,20 @@ Future<bool> _report(JID peer, PubSubManager pubsub) async {
   ]) {
     final res = await pubsub.getItems(peer, entry.node);
     if (!res.isType<List<PubSubItem>>()) {
-      _out('  ---- ${entry.node}: not published (${res.dataRuntimeType})');
+      stderr.writeln(
+        '  ---- ${entry.node}: not published (${res.dataRuntimeType})',
+      );
       continue;
     }
     final found = _idsFromItems(res.get<List<PubSubItem>>());
     if (found.isEmpty) continue;
     readable.add(entry.node);
     ids.addAll(found);
-    _out('  OK   ${entry.node}: ${found.length} device(s)');
+    stderr.writeln('  OK   ${entry.node}: ${found.length} device(s)');
   }
 
   if (ids.isEmpty) {
-    _out('  ---- no device list readable on either dialect');
+    stderr.writeln('  ---- no device list readable on either dialect');
     return false;
   }
 
@@ -132,13 +122,13 @@ Future<bool> _report(JID peer, PubSubManager pubsub) async {
     if (ok) {
       resolvable++;
     } else {
-      _out('  FAIL device $id: ${outcomes.join("  ")}');
+      stderr.writeln('  FAIL device $id: ${outcomes.join("  ")}');
       continue;
     }
-    _out('  OK   device $id: ${outcomes.join("  ")}');
+    stderr.writeln('  OK   device $id: ${outcomes.join("  ")}');
   }
 
-  _out(
+  stderr.writeln(
     '  ==> $resolvable/${ids.length} advertised device(s) have a fetchable '
     'bundle',
   );

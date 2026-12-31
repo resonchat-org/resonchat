@@ -16,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mime/mime.dart';
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/account/delivery_adapter.dart' show SubmissionFailure;
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/messaging/location.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
@@ -49,6 +50,7 @@ import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/adaptive_image.dart';
 import 'package:resonchat/ui_features/chat/actions/message_actions.dart';
 import 'package:resonchat/ui_features/chat/actions/message_selection.dart';
 import 'package:resonchat/ui_features/chat/actions/pinned_sheet.dart';
@@ -581,40 +583,6 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   // null means covered. A visible page can still be reading history or
   // a single thread. In that case new room messages must count as unread.
   bool? _visibleAtLatest;
-  bool _checkedPending = false;
-
-  // Background delivery cannot ask about encryption. Give pending XMPP
-  // sends one interactive attempt when this conversation is visible online.
-  void _checkPendingSends() {
-    if (_vm.xmpp == null) return;
-    final online = ref.watch(
-      accountHubProvider.select(
-        (hub) => hub.session(_chatRef.accountId)?.outbox.online == true,
-      ),
-    );
-    if (!online) {
-      _checkedPending = false;
-      return;
-    }
-    if (_checkedPending || !_routeVisible) return;
-    _checkedPending = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (!_routeVisible) {
-        _checkedPending = false;
-        return;
-      }
-      unawaited(
-        _vm.outbox.drain(
-          only: _peerJid,
-          confirm: sendConfirmation(context, chatJid: widget.chatJid),
-          onRoomFailure: (failure) {
-            if (mounted) _showNotSent(failure.label(context.l10n));
-          },
-        ),
-      );
-    });
-  }
 
   void _syncVisibility() {
     if (!_vm.isMatrix) {
@@ -963,10 +931,9 @@ class _ChatPageState extends ConsumerState<_ChatContent>
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Image.memory(
+            AdaptiveImage(
               bytes,
               height: 104,
-              cacheHeight: 208,
               errorBuilder: (_, _, _) =>
                   const Icon(Icons.broken_image_outlined),
             ),
@@ -1947,6 +1914,8 @@ class _ChatPageState extends ConsumerState<_ChatContent>
           edited: edited,
         );
         if (!ok && mounted) _showNotSent(l.messageNotDeliveredTitle);
+      } on SubmissionFailure catch (failure) {
+        if (mounted) _showNotSent(failure.label(l));
       } catch (_) {
         if (mounted) _showNotSent(l.notConnectedTryAgain);
       }
@@ -2681,7 +2650,6 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     final tg = context.appColors;
     final l10n = context.l10n;
     _syncVisibility();
-    _checkPendingSends();
     final ui = ref.watch(chatViewModelProvider(widget.chatJid));
     final messages = ref.watch(messagesProvider(widget.chatJid));
     final activities = _showRoomActivity

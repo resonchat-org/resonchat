@@ -15,9 +15,10 @@ import 'package:resonchat/platform/video_cover_io.dart'
 /// Let Flutter's image cache coalesce requests and reuse the decoded frame
 /// when a message scrolls back into view.
 class VideoCover extends ImageProvider<VideoCover> {
-  const VideoCover(this.path, this.mime);
+  const VideoCover(this.path, this.mime, this.pixels);
   final String path;
   final String mime;
+  final ui.Size pixels;
 
   static final _decoder = Lock();
 
@@ -31,7 +32,12 @@ class VideoCover extends ImageProvider<VideoCover> {
 
   Future<ui.Codec> _load(ImageDecoderCallback decode) async {
     final bytes = await _decoder.synchronized(
-      () => extractVideoCover(mediaStore.openRead(path), mime),
+      () => extractVideoCover(
+        mediaStore.openRead(path),
+        mime,
+        pixels.width.ceil(),
+        pixels.height.ceil(),
+      ),
     );
     if (bytes == null || bytes.isEmpty) {
       throw const FormatException('Video frame unavailable');
@@ -41,7 +47,10 @@ class VideoCover extends ImageProvider<VideoCover> {
 
   @override
   bool operator ==(Object other) =>
-      other is VideoCover && path == other.path && mime == other.mime;
+      other is VideoCover &&
+      path == other.path &&
+      mime == other.mime &&
+      pixels == other.pixels;
   @override
-  int get hashCode => Object.hash(path, mime);
+  int get hashCode => Object.hash(path, mime, pixels);
 }

@@ -173,7 +173,7 @@ Set<int>? parseOmemoDeviceList(XmlElement el) {
 }
 
 /// Structural sanity check for an axolotl bundle.
-bool omemoBundleLooksSane(AxolotlBundle b) {
+bool omemoBundleLooksSane(AxolotlBundle b, {bool requirePreKeys = true}) {
   try {
     final spk = base64Decode(b.signedPreKeyPublicEncoded);
     final ik = base64Decode(b.identityKeyEncoded);
@@ -181,7 +181,7 @@ bool omemoBundleLooksSane(AxolotlBundle b) {
     if (spk.length != 33 && spk.length != 32) return false;
     if (ik.length != 33 && ik.length != 32) return false;
     if (sig.length != 64) return false;
-    if (b.preKeysEncoded.isEmpty) return false;
+    if (requirePreKeys && b.preKeysEncoded.isEmpty) return false;
     for (final pk in b.preKeysEncoded.values) {
       final len = base64Decode(pk).length;
       if (len != 33 && len != 32) return false;

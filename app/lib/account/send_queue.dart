@@ -16,11 +16,12 @@ class SendQueue {
   SendQueue(this._dao, this._online, this._send);
   final OutboxDao _dao;
   final bool Function() _online;
-  final Future<bool> Function(OutgoingJob, SendConfirmation?) _send;
+  final Future<bool> Function(OutgoingJob) _send;
   final _active = <String>{};
-  final _waiting = <String, SendConfirmation?>{};
+  final _waiting = <String>{};
+  final _replays = <String, Future<void>>{};
   final _admission = Lock();
-  final _replay = Lock();
+  final _pacing = Lock();
   final _pacer = BatchPacer();
   static final _log = Logger('SendQueue');
 
@@ -32,7 +33,6 @@ class SendQueue {
     String id,
     Future<T?> Function() send, {
     Future<void> Function()? enqueue,
-    SendConfirmation? confirm,
   }) async {
     final reserved = await _admission.synchronized(() async {
       if (_online() &&
@@ -43,7 +43,7 @@ class SendQueue {
       }
       if (enqueue != null) {
         await enqueue();
-        _wake(id, confirm);
+        wake(id);
       }
       return false;
     });
@@ -57,59 +57,63 @@ class SendQueue {
 
   void _release(String id) {
     _active.remove(id);
-    if (_waiting.containsKey(id)) _wake(id, _waiting.remove(id));
+    if (_waiting.remove(id)) wake(id);
   }
 
-  void _wake(String id, SendConfirmation? confirm) {
+  void wake(String id) {
     if (!_online()) return;
     if (_active.contains(id)) {
-      _waiting[id] ??= confirm;
+      _waiting.add(id);
     } else {
-      unawaited(drain(only: id, confirm: confirm));
+      unawaited(drain(only: id));
     }
   }
 
-  Future<void> drain({
-    SendConfirmation? confirm,
-    String? only,
-    void Function(SubmissionFailure)? onRoomFailure,
-  }) => _replay.synchronized(() async {
+  Future<void> drain({String? only}) async {
     if (!_online()) return;
     try {
-      final paused = <String>{};
+      final chats = <String, List<OutgoingJob>>{};
       for (final item in await _dao.pending(only)) {
-        final id = item.conversation;
-        if (paused.contains(id)) continue;
-        if (!_online()) return;
+        (chats[item.conversation] ??= []).add(item);
+      }
+      // Only the start times share a lock. Uploads and key checks in one
+      // conversation must never stall delivery to unrelated recipients.
+      final running = {..._replays}
+        ..removeWhere((id, _) => only != null && only != id);
+      for (final entry in chats.entries) {
+        final id = entry.key;
+        if (running.containsKey(id)) continue;
         if (!_reserve(id)) {
-          _waiting[id] ??= confirm;
-          paused.add(id);
+          _waiting.add(id);
           continue;
         }
-        try {
-          await _pacer.beforeNext();
-          if (!_online()) return;
-          if (!await _dao.isCurrent(item)) continue;
-          if (await _send(item, confirm)) {
-            // Also covers an already existing echo discovered during replay.
-            await _dao.remove(id, item.token);
-          } else {
-            paused.add(id);
-          }
-        } on SubmissionFailure catch (failure) {
-          paused.add(id);
-          onRoomFailure?.call(failure);
-        } catch (error, stack) {
-          paused.add(id);
-          if (_online()) {
-            _log.warning('Deferred send needs attention', error, stack);
-          }
-        } finally {
-          _release(id);
-        }
+        running[id] = _replays[id] = _replay(id, entry.value);
       }
+      await Future.wait(running.values);
     } catch (error, stack) {
       if (_online()) _log.warning('Cannot drain outbox', error, stack);
     }
-  });
+  }
+
+  Future<void> _replay(String id, List<OutgoingJob> items) async {
+    try {
+      for (final item in items) {
+        await _pacing.synchronized(_pacer.beforeNext);
+        if (!_online()) return;
+        if (!await _dao.isCurrent(item)) continue;
+        try {
+          if (!await _send(item)) return;
+          await _dao.remove(id, item.token);
+        } on SubmissionFailure {
+          if (!_online()) return;
+          await _dao.failPending(item);
+        }
+      }
+      // Another wake may have joined this replay with a newer snapshot.
+      if (_online() && await _dao.hasPending(id)) _waiting.add(id);
+    } finally {
+      _replays.remove(id);
+      _release(id);
+    }
+  }
 }

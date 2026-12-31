@@ -88,15 +88,15 @@ void main() {
   );
 
   testWidgets(
-    'presence uses distinct shapes and localized semantics without resizing avatars',
+    'presence uses solid dots with white rings and localized semantics without resizing avatars',
     (tester) async {
       const states = [
-        (null, Icons.circle_outlined, 'Offline'),
-        (PresenceShow.online, Icons.circle, 'Online'),
-        (PresenceShow.chat, Icons.circle, 'Free for chat'),
-        (PresenceShow.away, Icons.schedule, 'Away'),
-        (PresenceShow.xa, Icons.schedule, 'Extended away'),
-        (PresenceShow.dnd, Icons.do_not_disturb_on, 'Do not disturb'),
+        (null, Color(0xFF9A9A9A), 'Offline'),
+        (PresenceShow.online, Color(0xFF66BF10), 'Online'),
+        (PresenceShow.chat, Color(0xFF66BF10), 'Free for chat'),
+        (PresenceShow.away, Color(0xFFFF8533), 'Away'),
+        (PresenceShow.xa, Color(0xFFE62E00), 'Extended away'),
+        (PresenceShow.dnd, Color(0xFFE62E00), 'Do not disturb'),
       ];
       for (final brightness in Brightness.values) {
         for (final highContrast in [false, true]) {
@@ -138,26 +138,34 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          for (final (index, (_, icon, label)) in states.indexed) {
+          for (final (index, (_, color, label)) in states.indexed) {
             final avatar = find.byType(ContactAvatar).at(index);
             expect(tester.getSize(avatar), const Size.square(44));
             final dot = find.descendant(
               of: avatar,
               matching: find.byType(PresenceStatusDot),
             );
-            final glyph = tester.widget<Icon>(
-              find.descendant(of: dot, matching: find.byIcon(icon)),
+            final circles = find.descendant(
+              of: dot,
+              matching: find.byType(DecoratedBox),
             );
-            expect(glyph.semanticLabel, label);
-            expect(find.bySemanticsLabel(label), findsOneWidget);
-            if (highContrast) expect(glyph.color, theme.colorScheme.onSurface);
-            final ink = glyph.color!.computeLuminance() + .05;
-            final surface =
-                theme.scaffoldBackgroundColor.computeLuminance() + .05;
+            final ring = circles.first;
+            final core = circles.last;
             expect(
-              ink > surface ? ink / surface : surface / ink,
-              greaterThanOrEqualTo(3),
+              tester.widget<DecoratedBox>(ring).decoration,
+              const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
             );
+            expect(
+              tester.widget<DecoratedBox>(core).decoration,
+              BoxDecoration(shape: BoxShape.circle, color: color),
+            );
+            expect(tester.getSize(ring).width, closeTo(44 * 14 / 54, .001));
+            expect(tester.getSize(core).width, closeTo(44 * 10 / 54, .001));
+            expect(
+              tester.getCenter(core),
+              offsetMoreOrLessEquals(tester.getCenter(ring)),
+            );
+            expect(find.bySemanticsLabel(label), findsOneWidget);
           }
         }
       }

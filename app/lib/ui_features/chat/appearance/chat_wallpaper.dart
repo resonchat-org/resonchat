@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/persistence/chat_background.dart';
+import 'package:resonchat/ui_core/widgets/adaptive_image.dart';
 import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
 
 /// Fills the transcript area with [appearance]'s wallpaper.
@@ -90,10 +91,9 @@ class _ChatWallpaperState extends State<ChatWallpaper> {
           fit: StackFit.expand,
           children: [
             ColoredBox(color: widget.base),
-            Image.memory(
+            AdaptiveImage(
               bytes,
               fit: BoxFit.cover,
-              gaplessPlayback: true,
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
             ),
             widget.child,

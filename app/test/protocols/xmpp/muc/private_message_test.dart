@@ -565,12 +565,33 @@ void main() {
       final restored = Outbox(XmppDelivery(session, db), db);
       addTearDown(restored.close);
       session.xmpp.occupy('replacement@example.org');
-      final failures = <SubmissionFailure>[];
-      await restored.drain(onRoomFailure: failures.add);
-      expect(failures, [RoomSendFailure.recipient]);
+      await restored.drain();
       expect(sent, isEmpty);
-      expect(await db.outboxDao.pending(room), hasLength(2));
+      final failed = await timeline.watch().first;
+      final jobs = failed.where((row) => row.queueToken != null).toList();
+      expect(jobs, hasLength(2));
+      expect(
+        jobs.every((row) => row.sendStatus == MessageSendStatus.sendFailed),
+        isTrue,
+      );
+      await expectLater(
+        restored.retryPending(room, jobs.first.queueToken!, confirm),
+        throwsA(RoomSendFailure.recipient),
+      );
+      expect(
+        await db.outboxDao.failed(room, jobs.first.queueToken!),
+        isNotNull,
+      );
       session.xmpp.occupy();
+      await restored.drain();
+      expect(sent, isEmpty);
+      for (final job in jobs) {
+        expect(
+          await restored.retryPending(room, job.queueToken!, confirm),
+          isTrue,
+        );
+      }
+      await db.outboxDao.watchPending(room).firstWhere((rows) => rows.isEmpty);
       await restored.drain();
       expect(sent, hasLength(2));
       sent.forEach(expectPm);
@@ -595,7 +616,7 @@ void main() {
         ).copyWith(isGroup: true, track: Value(Track.none.stored)),
       );
       await box.drain();
-      expect(await db.outboxDao.hasPending(room), isTrue);
+      expect(await db.outboxDao.failed(room, 'queued'), isNotNull);
       await db.outboxDao.clearOutbox(room);
     }
     expect(sent, isEmpty);

@@ -19,21 +19,25 @@
 //      delivers it to nobody, so this is the assertion that catches the most
 //      common MUC bug — and the one that fails silently in production.
 
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
 
+import '../tool/interop_diagnostics.dart';
+
 final results = <String, bool>{};
 
 void check(String name, bool ok, [String detail = '']) {
   results[name] = ok;
-  // ignore: avoid_print
-  print('${ok ? "PASS" : "FAIL"}  $name${detail.isEmpty ? "" : " — $detail"}');
+  stdout.writeln(
+    '${ok ? "PASS" : "FAIL"}  $name${detail.isEmpty ? "" : " — $detail"}',
+  );
 }
 
 void main() {
@@ -51,18 +55,7 @@ void main() {
     // Wire logging: the difference between "the service refused" and "our join
     // never reached it" is invisible from the return value alone, and that is
     // the whole question when a second participant cannot get in.
-    Logger.root.level = Level.FINEST;
-    Logger.root.onRecord.listen((r) {
-      final line = '${r.loggerName}: ${r.message}';
-      if (line.contains('presence') && line.contains('conference.jabber.org')) {
-        // ignore: avoid_print
-        print('WIRE ${line.replaceAll('\n', ' ')}');
-      }
-      if (r.level >= Level.WARNING) {
-        // ignore: avoid_print
-        print('LOG [${r.level.name}] $line');
-      }
-    });
+    addTearDown(listenForDiagnostics());
 
     final a = XmppService();
     final b = XmppService();
@@ -96,8 +89,7 @@ void main() {
       // Skipped loudly rather than quietly: a test that silently passes
       // because it could not run is worse than one that is absent.
       if (failureB is RoomNotFoundError) {
-        // ignore: avoid_print
-        print(
+        stdout.writeln(
           'SKIP: this service does not admit a second participant into a '
           'room created moments ago ($failureB). Run against a room that '
           'already exists, or a service that allows instant second joins, for '
@@ -130,8 +122,7 @@ void main() {
       final toB = <InboundMessage>[];
       final subB = b.inbound.listen((m) {
         toB.add(m);
-        // ignore: avoid_print
-        print('[B] from=${m.from} body="${m.body}"');
+        stdout.writeln('[B] from=${m.from}');
       });
 
       // Plaintext on purpose: this test is about the room's addressing and the
@@ -194,8 +185,7 @@ void main() {
           .map((e) => e.key)
           .toList();
       if (failed.isNotEmpty) {
-        // ignore: avoid_print
-        print('FAILED CHECKS: ${failed.join(', ')}');
+        stderr.writeln('FAILED CHECKS: ${failed.join(', ')}');
       }
       // Without this the harness reports green for a run where every
       // assertion failed.

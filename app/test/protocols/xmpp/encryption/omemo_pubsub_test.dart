@@ -57,7 +57,7 @@ void main() {
       expect(unreadable.listReadable, isFalse);
       expect(
         omemoPubSub.failures.get(Track.omemo, jid.toString()),
-        KeyIssue.security,
+        KeyIssue.temporary,
       );
 
       omemoPubSub.failures.clear(jid.toString());
@@ -68,7 +68,7 @@ void main() {
         '<invalid/>',
       );
       final result = await omemoPubSub.resolveOmemoDevices(jid);
-      expect(result.failures[1], KeyIssue.security);
+      expect(result.failures[1], KeyIssue.temporary);
     },
   );
 

@@ -48,6 +48,7 @@ import 'package:resonchat/protocols/xmpp/session.dart'
     show XmppProtocol, XmppSession;
 import 'package:resonchat/security/vault.dart';
 
+import '../../tool/interop_diagnostics.dart';
 import 'xmpp_live_plan.dart';
 
 /// File envelope store inside the disposable test-state directory. The
@@ -224,13 +225,7 @@ class LiveHarness {
     }
     FlutterSecureStorage.setMockInitialValues(seed);
 
-    Logger.root.level = Level.WARNING;
-    Logger.root.onRecord.listen((record) {
-      if (record.level >= Level.SEVERE) {
-        // ignore: avoid_print
-        print('[xmpp-live log] ${record.loggerName}: ${record.message}');
-      }
-    });
+    addTearDown(listenForDiagnostics(minimum: Level.SEVERE));
 
     Vault.instance = Vault(
       _FileEnvelopeStore(File('${stateDir.path}/envelope.json')),
@@ -262,14 +257,16 @@ class LiveHarness {
 
   void pass(String name, [String detail = '']) {
     checks.add(LiveCheck(name, true, detail));
-    // ignore: avoid_print
-    print('PASS  ${_elapsed()} $name${detail.isEmpty ? '' : ' — $detail'}');
+    stdout.writeln(
+      'PASS  ${_elapsed()} $name${detail.isEmpty ? '' : ' — $detail'}',
+    );
   }
 
   void fail(String name, [String detail = '']) {
     checks.add(LiveCheck(name, false, detail));
-    // ignore: avoid_print
-    print('FAIL  ${_elapsed()} $name${detail.isEmpty ? '' : ' — $detail'}');
+    stdout.writeln(
+      'FAIL  ${_elapsed()} $name${detail.isEmpty ? '' : ' — $detail'}',
+    );
   }
 
   void check(String name, bool ok, [String detail = '']) {
@@ -284,8 +281,7 @@ class LiveHarness {
   /// passed and without treating a non-required capability as a failure.
   void skip(String name, String reason) {
     _skipped++;
-    // ignore: avoid_print
-    print('SKIP  ${_elapsed()} $name — $reason');
+    stdout.writeln('SKIP  ${_elapsed()} $name — $reason');
   }
 
   void recordUnexpected(Object error, StackTrace stack) {
@@ -302,8 +298,7 @@ class LiveHarness {
   void verify() {
     final failed = checks.where((check) => !check.ok).toList();
     final passed = checks.length - failed.length;
-    // ignore: avoid_print
-    print(
+    stdout.writeln(
       '[xmpp-live] SUMMARY run=${config.runId} passed=$passed '
       'failed=${failed.length} skipped=$_skipped'
       '${failed.isEmpty ? '' : ' FAILED: ${failed.map((c) => c.name).join(' | ')}'}',
@@ -453,8 +448,7 @@ class LiveHarness {
   /// A deliberate observation window after an expected state, to catch late
   /// duplicates or messages leaking to a conversation that must stay silent.
   Future<void> observe() async {
-    // ignore: avoid_print
-    print(
+    stdout.writeln(
       '[xmpp-live] observation window ${config.observation.inSeconds}s — '
       'watching for late duplicates or leaks',
     );
@@ -570,13 +564,11 @@ class LiveHarness {
   ChatTrackConfirm get _confirm => ChatTrackConfirm(
     confirmPlaintext:
         ({required String contact, required Track alternative}) async {
-          // ignore: avoid_print
-          print('[xmpp-live] plaintext send confirmed for $contact');
+          stdout.writeln('[xmpp-live] plaintext send confirmed for $contact');
           return true;
         },
     reviewTrust: (SendReview review) async {
-      // ignore: avoid_print
-      print(
+      stdout.writeln(
         '[xmpp-live] trust review approved: track=${review.track.stored} '
         'members=${review.members.length} added=${review.added.length} '
         'keyless=${review.keyless.length}',

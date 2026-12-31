@@ -18,6 +18,8 @@ import 'package:resonchat/protocols/xmpp/inbound/inbound_mapper.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chats/message_preview.dart';
 
+import '../../protocols/matrix/session_fixture.dart';
+
 extension on MessagePreview {
   String label(AppLocalizations l, {bool group = false}) =>
       span(l, isGroup: group).toPlainText(includePlaceholders: false);
@@ -217,8 +219,8 @@ void main() {
       matrix({'msgtype': 'm.text', 'body': 'first'}).senderName,
       isNotEmpty,
     );
-    // ignore: invalid_use_of_internal_member
-    room.setState(
+    applyMatrixState(
+      room,
       mx.User(
         const mx.UserId('@alice:test'),
         room: room,

@@ -15,7 +15,10 @@ class MainFlutterWindow: NSWindow {
       name: "org.resonchat.resonchat/video_cover",
       binaryMessenger: flutterViewController.engine.binaryMessenger)
     videoCover.setMethodCallHandler { call, result in
-      guard call.method == "frame", let path = call.arguments as? String else {
+      guard call.method == "frame", let args = call.arguments as? [String: Any],
+        let path = args["path"] as? String,
+        let width = args["width"] as? Int, width > 0,
+        let height = args["height"] as? Int, height > 0 else {
         result(FlutterMethodNotImplemented)
         return
       }
@@ -23,7 +26,7 @@ class MainFlutterWindow: NSWindow {
         let asset = AVURLAsset(url: URL(fileURLWithPath: path))
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 480, height: 480)
+        generator.maximumSize = CGSize(width: CGFloat(width), height: CGFloat(height))
         let data = (try? generator.copyCGImage(at: .zero, actualTime: nil)).flatMap { frame in
           NSBitmapImageRep(cgImage: frame).representation(using: .jpeg, properties: [.compressionFactor: 0.85])
         }

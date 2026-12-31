@@ -93,6 +93,12 @@ jobs:
             )
           done
 
+      - name: Check app dependencies
+        working-directory: app
+        run: |
+          dart pub global activate dependency_validator 5.1.1
+          dart pub global run dependency_validator
+
       # `flutter analyze`'s LSP server crashes on this repo's path; `dart
       # analyze` gives the same diagnostics reliably.
       - name: Analyze

@@ -69,7 +69,8 @@ void main() {
       offset += block.length;
     }
     expect(offset, size);
-    // ignore: avoid_print
-    print('Transferred $offset bytes, peak RSS ${ProcessInfo.maxRss} bytes');
+    stdout.writeln(
+      'Transferred $offset bytes, peak RSS ${ProcessInfo.maxRss} bytes',
+    );
   }, timeout: const Timeout(Duration(minutes: 30)));
 }

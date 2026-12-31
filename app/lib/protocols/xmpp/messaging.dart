@@ -50,7 +50,14 @@ typedef ConfirmPlaintextFn = Future<bool> Function({
 
 /// Interactive decisions are absent for unattended outbox deliveries.
 class ChatTrackConfirm implements SendConfirmation {
-  const ChatTrackConfirm({required this.confirmPlaintext, this.reviewTrust});
+  const ChatTrackConfirm({
+    required this.confirmPlaintext,
+    this.reviewTrust,
+    this.isCancelled = _neverDisposed,
+  });
+  final bool Function() isCancelled;
+  @override
+  bool get cancelled => isCancelled();
 
   final ConfirmPlaintextFn confirmPlaintext;
   final ReviewTrustFn? reviewTrust;
@@ -62,6 +69,7 @@ class XmppSendOptions implements SendOptions {
   const XmppSendOptions({
     this.originId,
     this.pinnedTrack,
+    this.preparation,
     this.kind = DeliveryKind.message,
     this.expected,
     this.isGroup = false,
@@ -72,6 +80,7 @@ class XmppSendOptions implements SendOptions {
   });
   final String? originId;
   final Track? pinnedTrack;
+  final SendPreparation? preparation;
   final DeliveryKind kind;
   final OutgoingJob? expected;
   final bool isGroup;
@@ -115,7 +124,8 @@ class XmppMessaging implements MessagingService, OutgoingTransport {
   final _log = Logger('XmppMessaging');
   AccountDatabase get _db => session.db;
   XmppService get _xmpp => session.xmpp;
-  bool get _disposed => options.isDisposed();
+  bool get _disposed =>
+      options.isDisposed() || options.confirm?.cancelled == true;
   ReviewTrustFn? get _onTrustRequired => options.confirm?.reviewTrust;
 
   @override
@@ -199,11 +209,14 @@ class XmppMessaging implements MessagingService, OutgoingTransport {
     Track track, [
     SendPreparation? preparation,
   ]) async {
+    if (_disposed) return null;
+    if (options.preparation != null && options.pinnedTrack == track) {
+      return track;
+    }
     final confirm = options.confirm;
     if (confirm == null) return null;
     if (isGroup && !mucEncryptable) return Track.none;
     if (track != Track.none) {
-      if (_disposed) return null;
       final recipients = await _xmpp.prepareEncryptedSend(
         peerJid,
         track,
@@ -295,7 +308,7 @@ class XmppMessaging implements MessagingService, OutgoingTransport {
     final chosen = target.track;
 
     // A cancelled review leaves the composer and any queued job untouched.
-    final preparation = SendPreparation();
+    final preparation = options.preparation ?? SendPreparation();
     try {
       if (await resolveTrackForSend(chosen, preparation) != chosen) {
         return const ChatSendResult();
@@ -306,6 +319,7 @@ class XmppMessaging implements MessagingService, OutgoingTransport {
     } on SendKeysUnavailable {
       return ChatSendResult(failureReason: l10n.trustKeysErrorBundle);
     }
+    if (_disposed) return const ChatSendResult();
     final stanzaId = options.originId ?? xmpp.allocateStanzaId();
     await XmppMessageStore(_db).insertMessage(
       MessagesCompanion(
@@ -667,7 +681,7 @@ class XmppMessaging implements MessagingService, OutgoingTransport {
           row.sendStatus == MessageSendStatus.waiting) {
         return l10n.unknownReason;
       }
-      final preparation = SendPreparation();
+      final preparation = options.preparation ?? SendPreparation();
       final target = await _originalTarget(row, preparation);
       if (target == null) return l10n.unknownReason;
       await _checkRecipient(target.recipient);
@@ -722,7 +736,7 @@ class XmppMessaging implements MessagingService, OutgoingTransport {
     String? placedId;
     String? cachedPath;
     try {
-      final preparation = SendPreparation();
+      final preparation = options.preparation ?? SendPreparation();
       final target = await _target();
       final fileTrack = await resolveTrackForSend(target.track, preparation);
       if (fileTrack == null || fileTrack != target.track) {
@@ -744,6 +758,10 @@ class XmppMessaging implements MessagingService, OutgoingTransport {
       cachedPath = cached.path;
       // The bubble exists before the PUT so progress can be drawn on it.
       final stanzaId = options.originId ?? xmpp.allocateStanzaId();
+      if (_disposed) {
+        await mediaStore.deletePath(cached.path);
+        return const ChatAttachResult();
+      }
       await XmppMessageStore(_db).insertMessage(
         MessagesCompanion(
           chatJid: Value(peerStr),
@@ -898,7 +916,7 @@ class XmppMessaging implements MessagingService, OutgoingTransport {
         _xmpp.blockedJids.contains(peerJid)) {
       return false;
     }
-    final preparation = SendPreparation();
+    final preparation = options.preparation ?? SendPreparation();
     final _Target? target;
     try {
       target = await _originalTarget(row, preparation);
@@ -1040,7 +1058,7 @@ class XmppMessaging implements MessagingService, OutgoingTransport {
     String? placedId;
     String? cachedPath;
     try {
-      final preparation = SendPreparation();
+      final preparation = options.preparation ?? SendPreparation();
       final target = await _target();
       final selected = target.track;
       final track = await resolveTrackForSend(selected, preparation);
@@ -1060,6 +1078,10 @@ class XmppMessaging implements MessagingService, OutgoingTransport {
       );
       cachedPath = cached.path;
       final stanzaId = options.originId ?? xmpp.allocateStanzaId();
+      if (_disposed) {
+        await mediaStore.deletePath(cached.path);
+        return const ChatAttachResult();
+      }
       await XmppMessageStore(_db).insertMessage(
         MessagesCompanion(
           chatJid: Value(peerStr),

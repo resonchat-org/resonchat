@@ -8,6 +8,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
@@ -81,11 +82,8 @@ class _RoomConfigPageState extends ConsumerState<RoomConfigPage> {
         _fields = [for (final f in form.fields) _EditField(f)];
       });
     } catch (e, st) {
-      assert(() {
-        // ignore: avoid_print
-        print('RoomConfigPage._load failed: $e\n$st');
-        return true;
-      }());
+      Logger('RoomConfigPage')
+          .warning('Could not load room configuration', e, st);
       if (!mounted) return;
       setState(() {
         _loading = false;

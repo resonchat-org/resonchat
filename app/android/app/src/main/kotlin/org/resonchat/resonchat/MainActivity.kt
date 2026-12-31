@@ -77,19 +77,29 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
     }
 
-    private fun videoCover(file: File): ByteArray? {
+    private fun videoCover(file: File, width: Int, height: Int): ByteArray? {
         val reader = MediaMetadataRetriever()
         try {
             file.inputStream().use { reader.setDataSource(it.fd) }
             val frame = if (Build.VERSION.SDK_INT >= 27) {
-                reader.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 480)
+                reader.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, width, height)
             } else {
                 reader.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
             } ?: return null
             try {
-                val output = ByteArrayOutputStream()
-                if (!frame.compress(Bitmap.CompressFormat.JPEG, 85, output)) return null
-                return output.toByteArray()
+                // API 24–26 only provides full frames. Downsample before JPEG encoding.
+                val scale = minOf(1.0, width.toDouble() / frame.width, height.toDouble() / frame.height)
+                val cover = if (scale >= 1.0) frame else Bitmap.createScaledBitmap(
+                    frame, maxOf(1, (frame.width * scale).toInt()),
+                    maxOf(1, (frame.height * scale).toInt()), true
+                )
+                try {
+                    val output = ByteArrayOutputStream()
+                    if (!cover.compress(Bitmap.CompressFormat.JPEG, 85, output)) return null
+                    return output.toByteArray()
+                } finally {
+                    if (cover !== frame) cover.recycle()
+                }
             } finally {
                 frame.recycle()
             }
@@ -103,13 +113,17 @@ class MainActivity : FlutterActivity() {
         instance = this
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.resonchat.resonchat/video_cover")
             .setMethodCallHandler { call, result ->
-                val path = call.arguments as? String
-                if (call.method != "frame" || path == null) {
+                val args = call.arguments as? Map<*, *>
+                val path = args?.get("path") as? String
+                val width = args?.get("width") as? Int
+                val height = args?.get("height") as? Int
+                if (call.method != "frame" || path == null ||
+                    width == null || width <= 0 || height == null || height <= 0) {
                     result.notImplemented()
                     return@setMethodCallHandler
                 }
                 Thread {
-                    val bytes = runCatching { videoCover(File(path)) }.getOrNull()
+                    val bytes = runCatching { videoCover(File(path), width, height) }.getOrNull()
                     runOnUiThread { result.success(bytes) }
                 }.start()
             }

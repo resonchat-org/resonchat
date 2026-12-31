@@ -13,6 +13,8 @@
 // both ends are code we control, so the mutual subscription conversations.im
 // insists on is established automatically instead of by hand in a GUI.
 
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:logging/logging.dart';
@@ -26,12 +28,15 @@ import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
 
+import '../tool/interop_diagnostics.dart';
+
 final results = <String, bool>{};
 
 void check(String name, bool ok, [String detail = '']) {
   results[name] = ok;
-  // ignore: avoid_print
-  print('${ok ? "PASS" : "FAIL"}  $name${detail.isEmpty ? "" : " — $detail"}');
+  stdout.writeln(
+    '${ok ? "PASS" : "FAIL"}  $name${detail.isEmpty ? "" : " — $detail"}',
+  );
 }
 
 void main() {
@@ -50,13 +55,7 @@ void main() {
     expect(jidB, isNotEmpty, reason: 'pass RESONCHAT_B_JID');
     expect(jidA, isNot(jidB), reason: 'the two ends must be distinct accounts');
 
-    Logger.root.level = Level.WARNING;
-    Logger.root.onRecord.listen((r) {
-      if (r.level >= Level.SEVERE) {
-        // ignore: avoid_print
-        print('  [${r.level.name}] ${r.loggerName}: ${r.message}');
-      }
-    });
+    addTearDown(listenForDiagnostics(minimum: Level.SEVERE));
 
     final a = XmppService();
     final b = XmppService();
@@ -149,8 +148,7 @@ void main() {
       expect(a.pendingIncomingRequests, isEmpty);
       expect(b.pendingIncomingRequests, isEmpty);
       if (!approvedA || !approvedB) {
-        // ignore: avoid_print
-        print(
+        stdout.writeln(
           'NOTE: no subscription request arrived '
           '(A approved=$approvedA, B approved=$approvedB) — the accounts are '
           'almost certainly already mutual, so there is nothing to approve.',
@@ -192,13 +190,11 @@ void main() {
       final toA = <InboundMessage>[];
       final inboundB = b.inbound.listen((m) {
         toB.add(m);
-        // ignore: avoid_print
-        print('[B] from=${m.from} body="${m.body}" err=${m.encryptionError}');
+        stdout.writeln('[B] from=${m.from} err=${m.encryptionError}');
       });
       final subA = a.inbound.listen((m) {
         toA.add(m);
-        // ignore: avoid_print
-        print('[A] from=${m.from} body="${m.body}" err=${m.encryptionError}');
+        stdout.writeln('[A] from=${m.from} err=${m.encryptionError}');
       });
       final traces = <String>[];
       final traceSub = a.rawMessages.listen(traces.add);
@@ -234,8 +230,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 500));
         round++;
         if (round % 20 == 0) {
-          // ignore: avoid_print
-          print('resending (round $round)');
+          stdout.writeln('resending (round $round)');
           await a.sendOnTrack(otherOfB, fromA, track: Track.omemo);
           await b.sendOnTrack(otherOfA, fromB, track: Track.omemo);
         }
@@ -276,12 +271,10 @@ void main() {
       results.forEach((name, ok) {
         if (!ok) {
           failed++;
-          // ignore: avoid_print
-          print('FAILED: $name');
+          stderr.writeln('FAILED: $name');
         }
       });
-      // ignore: avoid_print
-      print(
+      stdout.writeln(
         failed == 0
             ? 'ALL CHECKS PASSED (${results.length})'
             : '$failed of ${results.length} checks failed',

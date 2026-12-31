@@ -111,7 +111,7 @@ class _MediaViewerPageState extends State<MediaViewerPage>
     with SingleTickerProviderStateMixin {
   final _transform = TransformationController();
   late final AnimationController _settle;
-  double _scale = 1;
+  bool _zoomed = false;
   double _drag = 0;
   double _dragStart = 0;
   bool _saving = false;
@@ -127,8 +127,8 @@ class _MediaViewerPageState extends State<MediaViewerPage>
 
   void _onTransform() {
     final s = _transform.value.getMaxScaleOnAxis();
-    if ((s - _scale).abs() > 0.01) {
-      setState(() => _scale = s);
+    if ((s > 1.05) != _zoomed) {
+      setState(() => _zoomed = s > 1.05);
     }
   }
 
@@ -149,7 +149,7 @@ class _MediaViewerPageState extends State<MediaViewerPage>
   }
 
   void _toggleZoom(TapDownDetails details) {
-    if (_scale > 1.05) {
+    if (_zoomed) {
       _transform.value = Matrix4.identity();
       return;
     }
@@ -166,7 +166,7 @@ class _MediaViewerPageState extends State<MediaViewerPage>
   }
 
   void _onDragUpdate(DragUpdateDetails d) {
-    if (_scale > 1.05) return;
+    if (_zoomed) return;
     setState(() => _drag = (_drag + d.delta.dy).clamp(-600.0, 600.0));
   }
 
@@ -179,7 +179,7 @@ class _MediaViewerPageState extends State<MediaViewerPage>
   }
 
   void _onDragEnd(DragEndDetails d) {
-    if (_scale > 1.05) return;
+    if (_zoomed) return;
     final velocity = d.velocity.pixelsPerSecond.dy;
     if (_drag.abs() > 110 || velocity.abs() > 750) {
       _dismiss();
@@ -216,14 +216,6 @@ class _MediaViewerPageState extends State<MediaViewerPage>
     final desktop = AppLayout.isDesktop;
     final opacity = (1 - (_drag.abs() / 420)).clamp(0.25, 1.0);
     final scale = (1 - (_drag.abs() / 1800)).clamp(0.82, 1.0);
-    Widget image = Image.memory(
-      widget.bytes,
-      fit: BoxFit.contain,
-      gaplessPlayback: true,
-    );
-    if (widget.heroTag.isNotEmpty) {
-      image = Hero(tag: widget.heroTag, child: image);
-    }
     return Scaffold(
       backgroundColor: Colors.black.withValues(alpha: opacity),
       extendBodyBehindAppBar: true,
@@ -290,9 +282,10 @@ class _MediaViewerPageState extends State<MediaViewerPage>
             child: ZoomableImage(
               onDismiss: _dismiss,
               transformationController: _transform,
-              panEnabled: _scale > 1.05,
+              panEnabled: _zoomed,
               clipBehavior: Clip.none,
-              image: image,
+              bytes: widget.bytes,
+              heroTag: widget.heroTag,
             ),
           ),
         ),

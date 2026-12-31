@@ -18,12 +18,14 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:moxxmpp/socket_tcp.dart';
 import 'package:omemo_dart/omemo_dart.dart' as axolotl;
 
+import 'interop_diagnostics.dart';
+
 Future<void> main(List<String> args) async {
+  listenForDiagnostics();
   if (args.length < 2) {
     stderr.writeln('usage: interop_probe <jid> <password> [peer-jid]');
     exitCode = 64;
@@ -33,18 +35,9 @@ Future<void> main(List<String> args) async {
   final password = args[1];
   final peer = args.length > 2 ? JID.fromString(args[2]) : null;
 
-  Logger.root.level = Level.WARNING;
-  Logger.root.onRecord.listen((r) {
-    if (r.level >= Level.WARNING) {
-      // ignore: avoid_print
-      print('[${r.level.name}] ${r.loggerName}: ${r.message}');
-    }
-  });
-
   var failures = 0;
   void check(String name, bool ok, [String detail = '']) {
-    // ignore: avoid_print
-    print(
+    stdout.writeln(
       '${ok ? "PASS" : "FAIL"}  $name${detail.isEmpty ? "" : " — $detail"}',
     );
     if (!ok) failures++;
@@ -152,8 +145,7 @@ Future<void> main(List<String> args) async {
             return len == 33 || len == 32;
           });
     } catch (e) {
-      // ignore: avoid_print
-      print('  bundle verification threw: $e');
+      stdout.writeln('  bundle verification threw: $e');
     }
     check(
       'bundle well-formed (32/33B keys, 64B sig, opks)',
@@ -179,8 +171,9 @@ Future<void> main(List<String> args) async {
   }
 
   // --- summary --------------------------------------------------------
-  // ignore: avoid_print
-  print(failures == 0 ? '\nALL CHECKS PASSED' : '\n$failures CHECK(S) FAILED');
+  stdout.writeln(
+    failures == 0 ? '\nALL CHECKS PASSED' : '\n$failures CHECK(S) FAILED',
+  );
   await connection.disconnect();
   exitCode = failures;
 }

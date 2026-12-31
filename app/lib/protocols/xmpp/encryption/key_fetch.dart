@@ -22,7 +22,6 @@ KeyIssue pubSubIssue(PubSubError error) => switch (error) {
   NotAllowedError() ||
   NotSubscribedError() ||
   RegistrationRequiredError() => KeyIssue.restricted,
-  MalformedResponseError() => KeyIssue.security,
   _ => KeyIssue.temporary,
 };
 
@@ -97,13 +96,13 @@ class KeyFailures {
     );
   }
 
-  /// A foreground send may retry a transient failure immediately. Confirmed
-  /// missing, restricted and security outcomes keep their negative cache.
-  void clearTemporary(String jid, {Track? track}) {
+  /// Only explicit sends retry availability and permission errors immediately.
+  void retryForSend(String jid, {Track? track}) {
     _entries.removeWhere(
       (key, entry) =>
           key.$2.jid == jid &&
-          entry.issue == KeyIssue.temporary &&
+          (entry.issue == KeyIssue.temporary ||
+              entry.issue == KeyIssue.restricted) &&
           (track == null || key.$1 == track),
     );
   }
@@ -118,10 +117,11 @@ class KeyFailures {
 /// Remember a decision only for this owner, device, reason and device list.
 Set<String> issueTokens(KeyIssues issues, Map<String, Set<int>> devices) => {
   for (final e in issues.entries)
-    jsonEncode([
-      e.key.jid,
-      e.key.device,
-      e.value.name,
-      (devices[e.key.jid] ?? <int>{}).toList()..sort(),
-    ]),
+    if (e.value != KeyIssue.security)
+      jsonEncode([
+        e.key.jid,
+        e.key.device,
+        e.value.name,
+        (devices[e.key.jid] ?? <int>{}).toList()..sort(),
+      ]),
 };

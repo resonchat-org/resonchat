@@ -18,6 +18,7 @@ import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/xmpp/stickers/sticker_pack_xml.dart';
 import 'package:resonchat/protocols/xmpp/stickers/stickers.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/adaptive_image.dart';
 
 /// Matrix resolves MXC attachments through the SDK. XMPP validates pack metadata.
 bool canDisplaySticker(
@@ -153,11 +154,6 @@ class _StickerMessageViewState extends State<StickerMessageView> {
         : header.width >= header.height
         ? Size(size, size * header.height / header.width)
         : Size(size * header.width / header.height, size);
-    final pixels = imageSize == null
-        ? 0
-        : (imageSize.longestSide * MediaQuery.devicePixelRatioOf(context))
-              .ceil();
-
     Widget fallbackText({required bool busy}) {
       return SizedBox(
         width: size,
@@ -208,17 +204,11 @@ class _StickerMessageViewState extends State<StickerMessageView> {
         : SizedBox(
             width: imageSize.width,
             height: imageSize.height,
-            child: Image(
-              image: ResizeImage(
-                MemoryImage(bytes!),
-                width: pixels,
-                height: pixels,
-                policy: ResizeImagePolicy.fit,
-              ),
+            child: AdaptiveImage(
+              bytes!,
               width: imageSize.width,
               height: imageSize.height,
               fit: BoxFit.fill,
-              gaplessPlayback: true,
               errorBuilder: (_, _, _) => fallbackText(busy: false),
             ),
           );

@@ -9,6 +9,7 @@ import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/media/image.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/blog/xmpp/blog_media.dart';
@@ -59,8 +60,10 @@ void main() {
         ),
       );
       await tester.runAsync(
-        () =>
-            precacheImage(MemoryImage(_png), tester.element(find.text('open'))),
+        () => precacheImage(
+          DisplayImage(_png, const Size.square(160)),
+          tester.element(find.text('open')),
+        ),
       );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();

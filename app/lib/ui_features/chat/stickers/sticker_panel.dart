@@ -19,6 +19,7 @@ import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/theme/glass_surface.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/adaptive_image.dart';
 import 'package:resonchat/ui_features/chat/emoji/emoji_picker_panel.dart';
 import 'package:resonchat/ui_features/chat/layout/glass_panel.dart';
 import 'package:resonchat/ui_features/chat/stickers/sticker_album_dialogs.dart';
@@ -421,10 +422,9 @@ class _StickerPanelState extends State<StickerPanel> {
                 editStickerAlbums(context, widget.library, sticker),
             child: Padding(
               padding: const EdgeInsets.all(4),
-              child: Image.memory(
+              child: AdaptiveImage(
                 sticker.image,
                 fit: BoxFit.contain,
-                gaplessPlayback: true,
                 errorBuilder: (_, _, _) => Icon(
                   Icons.broken_image_outlined,
                   color: scheme.onSurfaceVariant,
@@ -575,10 +575,9 @@ class _PackStickerTileState extends State<_PackStickerTile> {
               builder: (context, snapshot) {
                 final bytes = snapshot.data;
                 if (bytes != null && bytes.isNotEmpty) {
-                  return Image.memory(
+                  return AdaptiveImage(
                     bytes,
                     fit: BoxFit.contain,
-                    gaplessPlayback: true,
                     errorBuilder: (_, _, _) => _fallback(scheme, fallback),
                   );
                 }

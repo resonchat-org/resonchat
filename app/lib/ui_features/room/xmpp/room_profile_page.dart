@@ -32,6 +32,7 @@ import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
 import 'package:resonchat/ui_core/overlays/text_input_dialog.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/adaptive_image.dart';
 import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_qr_code.dart';
@@ -305,7 +306,7 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
                     children: [
                       ui.avatarPreview != null
                           ? ClipOval(
-                              child: Image.memory(
+                              child: AdaptiveImage(
                                 ui.avatarPreview!,
                                 width: 88,
                                 height: 88,

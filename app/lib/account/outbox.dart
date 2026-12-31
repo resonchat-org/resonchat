@@ -27,14 +27,19 @@ import 'package:resonchat/persistence/global/global_database.dart';
 /// Stable transaction IDs let a retry reuse the same identifier after a crash.
 class Outbox {
   Outbox(this._delivery, this._db, {DateTime Function()? now}) {
-    schedule = MessageSchedule(_db, _send, _delivery.newId, now: now);
+    schedule = MessageSchedule(
+      _db,
+      (job, confirm) => _send(PreparedDelivery(job), confirm: confirm),
+      _delivery.newId,
+      now: now,
+    );
   }
   final DeliveryAdapter _delivery;
   final AccountDatabase _db;
   late final _queue = SendQueue(
     _db.outboxDao,
     () => online,
-    (item, confirm) async => (await _deliver(item, confirm))?.retained == true,
+    (item) async => (await _deliver(PreparedDelivery(item)))?.retained == true,
   );
   bool _closed = false, _online = false;
   bool get online => !_closed && _delivery.ready;
@@ -85,7 +90,9 @@ class Outbox {
           peer: directPeer,
         ),
       );
-      if (entry != null) await _send(entry, null, notice: true);
+      if (entry != null) {
+        await _send(entry, notice: true);
+      }
     },
   );
 
@@ -108,8 +115,8 @@ class Outbox {
       scheduling: true,
       confirm: confirm,
     );
-    if (entry == null || _closed) return false;
-    await schedule.save(entry, at, replacing: replacing, repeat: repeat);
+    if (entry == null || _closed || confirm?.cancelled == true) return false;
+    await schedule.save(entry.job, at, replacing: replacing, repeat: repeat);
     return true;
   }
 
@@ -124,7 +131,7 @@ class Outbox {
     if (content.body.trim().isEmpty || !online) return null;
     return _queue.runIfIdle(id, () async {
       final file = content.attachment;
-      final job = await _prepare(
+      final prepared = await _delivery.prepare(
         outgoingJob(
           id,
           _delivery.newId(),
@@ -133,11 +140,16 @@ class Outbox {
           hasFile: file != null,
           mime: file?.mimeType,
         ),
+        confirm: confirm,
       );
+      if (prepared == null || _closed || confirm?.cancelled == true) {
+        return null;
+      }
+      final job = prepared.job;
       final outcome = await _deliver(
-        job,
-        confirm,
+        prepared,
         kind: DeliveryKind.forward,
+        cancelled: () => confirm?.cancelled == true,
         content: file,
       );
       return outcome?.sent == true
@@ -157,6 +169,7 @@ class Outbox {
     UploadProgress? progress,
   }) {
     final result = Completer<SubmissionResult>();
+    void Function()? finishHandoff;
     if (_closed) return Future.value(Rejected(l.notConnectedTryAgain));
     Future<void> run() async {
       try {
@@ -176,23 +189,37 @@ class Outbox {
           result.complete(const Cancelled());
           return;
         }
+        final prepared = await _delivery.prepare(job, confirm: confirm);
+        bool cancelled() => _closed || confirm?.cancelled == true;
+        if (prepared == null || cancelled()) {
+          result.complete(const Cancelled());
+          return;
+        }
+        if (content.draft != null) {
+          finishHandoff = _db.draftsDao.beginDraftHandoff(id);
+        }
         void accept() {
           if (!result.isCompleted) result.complete(Accepted(message.id));
         }
 
-        final outcome = await _queue.runIfIdle(
+        final outcome = await _queue.runIfIdle<ChatSendResult>(
           id,
-          () async => _deliver(
-            await _prepare(job),
-            confirm,
-            content: content,
-            onQueued: accept,
-            progress: progress,
-          ),
-          confirm: confirm,
+          () async => cancelled()
+              ? const ChatSendResult()
+              : await _deliver(
+                  prepared,
+                  cancelled: () => !result.isCompleted && cancelled(),
+                  content: content,
+                  onQueued: accept,
+                  progress: progress,
+                ),
           enqueue: () async {
+            if (cancelled()) {
+              result.complete(const Cancelled());
+              return;
+            }
             await _db.outboxDao.enqueue(
-              await _prepare(job),
+              prepared.job,
               bytes: content.bytesToSend,
               submittedDraft: content.draft,
             );
@@ -225,22 +252,29 @@ class Outbox {
     }
 
     unawaited(run());
-    return result.future;
+    return result.future.whenComplete(() => finishHandoff?.call());
   }
 
-  Future<OutgoingJob> _prepare(OutgoingJob job) async {
-    if (_closed) throw StateError('Outbox is closed');
-    final entry = await _delivery.prepare(job);
-    if (_closed || entry == null) throw StateError('Cannot queue message');
-    return entry;
-  }
+  Future<void> drain({String? only}) => _queue.drain(only: only);
 
-  Future<void> drain({
-    SendConfirmation? confirm,
-    String? only,
-    void Function(SubmissionFailure)? onRoomFailure,
-  }) =>
-      _queue.drain(confirm: confirm, only: only, onRoomFailure: onRoomFailure);
+  Future<bool> retryPending(
+    String id,
+    String token,
+    SendConfirmation confirm,
+  ) async {
+    if (!online) return false;
+    final failed = await _db.outboxDao.failed(id, token);
+    if (failed == null) return false;
+    final prepared = await _delivery.prepare(failed, confirm: confirm);
+    if (prepared == null ||
+        confirm.cancelled ||
+        !online ||
+        !await _db.outboxDao.resubmit(failed, prepared.job)) {
+      return false;
+    }
+    _queue.wake(id);
+    return true;
+  }
 
   Future<bool> retry(
     MessagingService service,
@@ -255,14 +289,14 @@ class Outbox {
       false;
 
   Future<bool> _send(
-    OutgoingJob item,
-    SendConfirmation? confirm, {
+    PreparedDelivery prepared, {
+    SendConfirmation? confirm,
     bool notice = false,
   }) async =>
-      await _queue.runIfIdle(item.conversation, () async {
+      await _queue.runIfIdle(prepared.job.conversation, () async {
         final result = await _deliver(
-          item,
-          confirm,
+          prepared,
+          cancelled: () => confirm?.cancelled == true,
           kind: notice ? DeliveryKind.notice : DeliveryKind.message,
         );
         return result?.retained == true;
@@ -270,19 +304,19 @@ class Outbox {
       false;
 
   Future<ChatSendResult?> _deliver(
-    OutgoingJob item,
-    SendConfirmation? confirm, {
+    PreparedDelivery prepared, {
+    bool Function()? cancelled,
     DeliveryKind kind = DeliveryKind.message,
     OutgoingContent? content,
     void Function()? onQueued,
     UploadProgress? progress,
   }) async {
     if (!online) return null;
+    final item = prepared.job;
     return _delivery.deliver(
-      item,
+      prepared,
       kind: kind,
-      confirm: confirm,
-      isClosed: () => _closed,
+      isClosed: () => _closed || cancelled?.call() == true,
       send: (service) => _dispatch(
         item,
         service,

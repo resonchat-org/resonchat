@@ -36,6 +36,18 @@ void main() {
     expect(cache.get(Track.omemo, owner), isNull);
   });
 
+  test('explicit sends retry temporary and restricted results only', () {
+    final cache = KeyFailures();
+    for (final issue in KeyIssue.values) {
+      cache.record(Track.omemo, owner, issue.index, issue, 'fixture');
+    }
+    cache.retryForSend(owner, track: Track.omemo);
+    expect(
+      cache.forOwners(Track.omemo, {owner}).values,
+      unorderedEquals([KeyIssue.missing, KeyIssue.security]),
+    );
+  });
+
   test('expired restrictions no longer invalidate device snapshots', () {
     var now = DateTime.utc(2026);
     final cache = KeyFailures(now: () => now);
@@ -53,7 +65,7 @@ void main() {
     expect(pubSubIssue(NotAuthorizedError()), KeyIssue.restricted);
     expect(pubSubIssue(ForbiddenError()), KeyIssue.restricted);
     expect(pubSubIssue(NodeNotFoundError()), KeyIssue.missing);
-    expect(pubSubIssue(MalformedResponseError()), KeyIssue.security);
+    expect(pubSubIssue(MalformedResponseError()), KeyIssue.temporary);
     expect(pubSubIssue(PubSubServiceUnavailableError()), KeyIssue.temporary);
   });
 
@@ -62,7 +74,7 @@ void main() {
         issueTokens({(jid: owner, device: 42): issue}, {owner: devices});
     final original = tokens({1, 2}, KeyIssue.temporary);
     expect(tokens({2, 1}, KeyIssue.temporary), original);
-    expect(tokens({2, 1}, KeyIssue.security), isNot(original));
+    expect(tokens({2, 1}, KeyIssue.security), isEmpty);
     expect(tokens({1, 3}, KeyIssue.temporary), isNot(original));
   });
 }

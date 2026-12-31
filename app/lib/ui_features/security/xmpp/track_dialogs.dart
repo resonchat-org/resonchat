@@ -269,9 +269,12 @@ ChatTrackConfirm sendConfirmation(
   BuildContext context, {
   required String chatJid,
 }) {
+  final source = ModalRoute.of(context);
+  bool cancelled() => !context.mounted || source?.isActive == false;
   return ChatTrackConfirm(
+    isCancelled: cancelled,
     confirmPlaintext: ({required contact, required alternative}) async =>
-        context.mounted &&
+        !cancelled() &&
         await confirmPlaintext(
           context,
           contact: contact,
@@ -279,12 +282,12 @@ ChatTrackConfirm sendConfirmation(
         ),
 
     reviewTrust: (review) async {
-      if (!context.mounted) return false;
+      if (cancelled()) return false;
       final result = await AppNavigator.of(context).openTaskForResult<bool>(
         DesktopTask.security,
         (_) => SendReviewTask(chatJid: chatJid, request: review),
       );
-      return context.mounted && result == true;
+      return !cancelled() && result == true;
     },
   );
 }

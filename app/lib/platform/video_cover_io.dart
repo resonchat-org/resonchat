@@ -18,6 +18,8 @@ const _channel = MethodChannel('org.resonchat.resonchat/video_cover');
 Future<Uint8List?> extractVideoCover(
   Stream<Uint8List> source,
   String mime,
+  int width,
+  int height,
 ) async {
   final executable = Platform.isLinux ? await linuxCliPath('ffmpeg') : null;
   if (Platform.isLinux && executable == null) return null;
@@ -39,15 +41,29 @@ Future<Uint8List?> extractVideoCover(
       await sink.close();
     }
     if (Platform.isLinux || Platform.isWindows) {
-      return await desktopVideoCover(executable ?? 'ffmpeg.exe', file.path);
+      return await desktopVideoCover(
+        executable ?? 'ffmpeg.exe',
+        file.path,
+        width,
+        height,
+      );
     }
-    return await _channel.invokeMethod<Uint8List>('frame', file.path);
+    return await _channel.invokeMethod<Uint8List>('frame', {
+      'path': file.path,
+      'width': width,
+      'height': height,
+    });
   } finally {
     await dir.delete(recursive: true);
   }
 }
 
-Future<Uint8List?> desktopVideoCover(String executable, String path) async {
+Future<Uint8List?> desktopVideoCover(
+  String executable,
+  String path,
+  int width,
+  int height,
+) async {
   final process = await Process.start(executable, [
     '-nostdin',
     '-loglevel',
@@ -65,7 +81,7 @@ Future<Uint8List?> desktopVideoCover(String executable, String path) async {
     '-frames:v',
     '1',
     '-vf',
-    'scale=480:480:force_original_aspect_ratio=decrease',
+    "scale='min(iw,$width)':'min(ih,$height)':force_original_aspect_ratio=decrease",
     '-threads',
     '1',
     '-c:v',
