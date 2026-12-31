@@ -40,9 +40,14 @@ String? roomServerMessageId({
   if (!trustStanzaId) return null;
   final room = roomBare.trim().toLowerCase();
   if (room.isEmpty) return null;
+  String? roomId;
   for (final stanza in stanzaIds) {
-    final by = stanza.by.toBare().toString().toLowerCase();
-    if (by == room && stanza.id.isNotEmpty) return stanza.id;
+    if (!stanza.by.isBare() || stanza.by.toString().toLowerCase() != room) {
+      continue;
+    }
+    // A second claim from the room makes both untrustworthy, even if equal.
+    if (roomId != null || stanza.id.trim().isEmpty) return null;
+    roomId = stanza.id;
   }
-  return null;
+  return roomId;
 }

@@ -20,6 +20,48 @@ void main() {
     );
   });
 
+  String? resolve(
+    List<StanzaId> ids, {
+    bool mucArchive = false,
+    String? resultId,
+  }) => roomServerMessageId(
+    mucArchive: mucArchive,
+    archiveResultId: resultId,
+    trustStanzaId: true,
+    stanzaIds: ids,
+    roomBare: room,
+  );
+
+  final issuer = JID.fromString(room);
+  final first = StanzaId('first', issuer);
+  final second = StanzaId('second', issuer);
+
+  test('multiple stanza-ids from the room are ambiguous in any order', () {
+    expect(resolve([first, second]), isNull);
+    expect(resolve([second, first]), isNull);
+    expect(resolve([first, first]), isNull);
+  });
+
+  test('only the bare room can assign its stanza-id', () {
+    final occupant = StanzaId('occupant', JID.fromString('$room/nick'));
+    final other = StanzaId('other', JID.fromString('other@conference.example'));
+    expect(resolve([occupant]), isNull);
+    expect(resolve([occupant, other, first, other]), 'first');
+    expect(resolve([first, occupant]), 'first');
+  });
+
+  test('empty or blank room stanza-ids are not usable', () {
+    for (final id in ['', '   ']) {
+      expect(resolve([StanzaId(id, issuer)]), isNull);
+    }
+  });
+
+  test('a room archive result takes precedence over ambiguous stanza-ids', () {
+    expect(resolve([first, second], mucArchive: true, resultId: 'mam'), 'mam');
+    expect(resolve([first, second], mucArchive: true), isNull);
+    expect(resolve([first], mucArchive: true, resultId: ' '), 'first');
+  });
+
   test('a MUC archive result id is the room stanza id', () {
     expect(
       roomServerMessageId(
