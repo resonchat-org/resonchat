@@ -83,11 +83,12 @@ class _ContactPromptState extends ConsumerState<_ContactPrompt> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit({bool accept = true}) async {
     if (!mounted || _submission != _Submission.idle) return;
+    final incoming = widget.incoming;
+    if (!accept && incoming == null) return;
     _dismissError?.call();
     _dismissError = null;
-    final incoming = widget.incoming;
     final l10n = context.l10n;
     setState(() => _submission = _Submission.sending);
     String? error;
@@ -95,7 +96,7 @@ class _ContactPromptState extends ConsumerState<_ContactPrompt> {
       if (incoming != null) {
         await ref
             .read(pendingRequestsViewModelProvider.notifier)
-            .answerSubscription(incoming, accept: true);
+            .answerSubscription(incoming, accept: accept);
       } else {
         final result = await ref
             .read(contactsViewModelProvider.notifier)
@@ -115,7 +116,7 @@ class _ContactPromptState extends ConsumerState<_ContactPrompt> {
     if (!mounted) return;
     if (error != null) {
       setState(() => _submission = _Submission.idle);
-      if (incoming == null && widget.incoming != null) return;
+      if ((incoming == null) != (widget.incoming == null)) return;
       _dismissError = AppNotice.of(context)
           .error(error, retry: incoming == null ? _submit : null);
       return;
@@ -123,7 +124,9 @@ class _ContactPromptState extends ConsumerState<_ContactPrompt> {
     setState(
       () => _submission = incoming == null
           ? _Submission.added
-          : _Submission.accepted,
+          : accept
+          ? _Submission.accepted
+          : _Submission.idle,
     );
   }
 
@@ -131,6 +134,7 @@ class _ContactPromptState extends ConsumerState<_ContactPrompt> {
   Widget build(BuildContext context) {
     if (_submission == _Submission.added) return const SizedBox.shrink();
     final accepted = _submission == _Submission.accepted;
+    final sending = _submission == _Submission.sending;
     final incoming = widget.incoming != null;
     if (!accepted &&
         !incoming &&
@@ -155,10 +159,27 @@ class _ContactPromptState extends ConsumerState<_ContactPrompt> {
             Icon(Icons.person_add_outlined, color: scheme.onSurfaceVariant),
             const SizedBox(width: 10),
             Expanded(child: Text(text, style: theme.textTheme.bodyMedium)),
-            if (!accepted)
+            if (!accepted && incoming)
+              Expanded(
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  children: [
+                    TextButton(
+                      onPressed: sending ? null : () => _submit(accept: false),
+                      child: Text(l10n.decline),
+                    ),
+                    FilledButton(
+                      onPressed: sending ? null : _submit,
+                      child: Text(l10n.accept),
+                    ),
+                  ],
+                ),
+              )
+            else if (!accepted)
               TextButton(
-                onPressed: _submission == _Submission.sending ? null : _submit,
-                child: Text(incoming ? l10n.accept : l10n.addContact),
+                onPressed: sending ? null : _submit,
+                child: Text(l10n.addContact),
               ),
           ],
         ),

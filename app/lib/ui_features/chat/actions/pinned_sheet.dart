@@ -10,22 +10,39 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/widgets/timed_label.dart';
+import 'package:resonchat/ui_features/chat/message/loaded_reply_targets.dart';
 
 /// Returns the selected message ID to the existing conversation.
 class PinnedSheet extends ConsumerWidget {
-  const PinnedSheet({super.key, required this.chatJid, required this.onUnpin});
+  const PinnedSheet({
+    super.key,
+    required this.chatJid,
+    required this.onUnpin,
+    this.isMatrix = true,
+    this.isGroup = false,
+  });
 
   final String chatJid;
   final Future<void> Function(String id) onUnpin;
+  final bool isMatrix;
+  final bool isGroup;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final pins = ref.watch(pinnedIdsProvider(chatJid));
-    final messages = ref.watch(messagesProvider(chatJid));
+    final messages =
+        ref.watch(messagesProvider(chatJid)).value ?? const <ChatMessage>[];
+    final targets = LoadedReplyTargets.watch(
+      ref,
+      canViewRetracted: isMatrix,
+      chatKey: chatJid,
+      isGroup: isGroup,
+      messages: messages,
+    );
     final pinned = pins.value?.toSet() ?? const <String>{};
     final byId = {
-      for (final message in messages.value ?? const <ChatMessage>[])
+      for (final message in messages)
         if (!message.retracted && pinned.contains(message.eventId))
           message.eventId: message,
     };
@@ -40,14 +57,19 @@ class PinnedSheet extends ConsumerWidget {
           shrinkWrap: true,
           children: [
             if (ids.isEmpty) ListTile(title: Text(l.noPinnedMessages)),
-            for (final id in ids) _tile(context, id, byId[id]),
+            for (final id in ids) _tile(context, id, byId[id], targets),
           ],
         ),
       ),
     );
   }
 
-  Widget _tile(BuildContext context, String id, ChatMessage? message) {
+  Widget _tile(
+    BuildContext context,
+    String id,
+    ChatMessage? message,
+    LoadedReplyTargets? targets,
+  ) {
     final l = context.l10n;
     return Dismissible(
       key: ValueKey('pinned-$id'),
@@ -67,7 +89,10 @@ class PinnedSheet extends ConsumerWidget {
       },
       child: ListTile(
         title: Text(
-          message?.body ?? l.pinnedMessageUnavailable,
+          message == null
+              ? l.pinnedMessageUnavailable
+              : targets?.pinnedBody(message, l.previewRetracted) ??
+                    message.body,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),

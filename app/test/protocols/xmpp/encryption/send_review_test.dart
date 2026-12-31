@@ -30,16 +30,27 @@ class _Lists extends Fake implements OmemoPubSub {
     alice: {1},
     bob: {},
   };
-  var reads = 0;
+  final _requests = <(String, Track)>[];
+  int get reads => _requests.length;
+  int readsFor(String jid, Track track) =>
+      _requests.where((request) => request == (jid, track)).length;
+
+  bool _readList(JID jid, Track track) {
+    final owner = jid.toString();
+    _requests.add((owner, track));
+    if (ids.containsKey(owner)) return true;
+    failures.record(track, owner, null, KeyIssue.temporary, 'timeout');
+    return false;
+  }
+
   Map<int, KeyIssue> bundleFailures(JID jid) =>
       ids[jid.toString()]?.contains(99) == true ? {99: KeyIssue.temporary} : {};
   @override
   Future<ClassicDeviceList> resolveOmemoDevices(JID jid) async {
-    reads++;
     return ClassicDeviceList(
       (ids[jid.toString()] ?? <int>{}).difference({99}),
       failures: bundleFailures(jid),
-      listReadable: ids.containsKey(jid.toString()),
+      listReadable: _readList(jid, Track.omemo),
     );
   }
 
@@ -48,7 +59,7 @@ class _Lists extends Fake implements OmemoPubSub {
     JID jid,
   ) async => (
     devices: ids[jid.toString()] ?? <int>{},
-    listReadable: ids.containsKey(jid.toString()),
+    listReadable: _readList(jid, Track.pqOmemo),
   );
 }
 
@@ -369,6 +380,72 @@ void main() {
           isNull,
         );
       });
+      test('only an explicit send immediately retries a temporarily unreadable list', () async {
+        await device(bob, 2, FingerprintTrust.verified);
+        lists.ids.remove(bob);
+        expect(
+          await service.prepareEncryptedSend(
+            bob,
+            track,
+            group: false,
+            review: (review) async {
+              expect(
+                review.issues[(jid: bob, device: null)],
+                KeyIssue.temporary,
+              );
+              return false;
+            },
+          ),
+          isNull,
+        );
+        expect(lists.readsFor(bob, track), 1);
+
+        lists.ids[bob] = {2};
+        expect(
+          await service.prepareEncryptedSend(bob, track, group: false),
+          isNull,
+        );
+        expect(lists.readsFor(bob, track), 1);
+
+        expect(
+          await service.prepareEncryptedSend(
+            bob,
+            track,
+            group: false,
+            review: (_) async => true,
+          ),
+          [bob],
+        );
+        expect(lists.readsFor(bob, track), 2);
+      });
+
+      test('manual refresh retries a temporarily unreadable list in the same review', () async {
+        await device(bob, 2, FingerprintTrust.verified);
+        lists.ids.remove(bob);
+        var reviews = 0;
+        expect(
+          await service.prepareEncryptedSend(
+            bob,
+            track,
+            group: false,
+            review: (review) async {
+              reviews++;
+              expect(
+                review.issues[(jid: bob, device: null)],
+                KeyIssue.temporary,
+              );
+              expect(lists.readsFor(bob, track), 1);
+              lists.ids[bob] = {2};
+              expect(await review.refresh!(bob), isNull);
+              return true;
+            },
+          ),
+          [bob],
+        );
+        expect(reviews, 1);
+        expect(lists.readsFor(bob, track), 2);
+      });
+
       test(
         'manual refresh can finish a blocked review without a second prompt',
         () async {

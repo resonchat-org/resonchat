@@ -24,6 +24,7 @@ import 'package:resonchat/ui_features/calls/call_history_tile.dart';
 import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
 import 'package:resonchat/ui_features/chat/composer/chat_nicks.dart';
 import 'package:resonchat/ui_features/chat/matrix/polls_page.dart';
+import 'package:resonchat/ui_features/chat/message/loaded_reply_targets.dart';
 import 'package:resonchat/ui_features/chat/message/message_bubble.dart';
 import 'package:resonchat/ui_features/chat/message/reply_quote.dart';
 import 'package:resonchat/ui_features/chat/room_presentation.dart';
@@ -31,14 +32,16 @@ import 'package:resonchat/ui_features/chat/timeline/chat_scroll.dart';
 import 'package:resonchat/ui_features/chat/timeline/message_merge.dart';
 import 'package:resonchat/ui_features/chat/timeline/room_activity_tile.dart';
 import 'package:resonchat/ui_features/chat/timeline/thread_identicon.dart';
+import 'package:resonchat/ui_features/chat/timeline/transcript_notice.dart';
 import 'package:resonchat/ui_features/chat/timeline/transcript_rows.dart';
 import 'package:resonchat/ui_features/chats/unread.dart';
 
 /// ChatMessage list with day separators and an unread marker.
-class ChatMessageList extends StatefulWidget {
+class ChatMessageList extends ConsumerStatefulWidget {
   const ChatMessageList({
     super.key,
     required this.chatKey,
+    required this.canViewRetracted,
     required this.transcript,
     required this.scroll,
     required this.onReact,
@@ -75,6 +78,7 @@ class ChatMessageList extends StatefulWidget {
 
   final Transcript transcript;
   final String chatKey;
+  final bool canViewRetracted;
   List<ChatMessage> get messages => transcript.messages;
 
   /// When true, show Github-style thread identicons on bubbles that have a
@@ -187,10 +191,10 @@ class ChatMessageList extends StatefulWidget {
   final String selfNick;
 
   @override
-  State<ChatMessageList> createState() => _ChatMessageListState();
+  ConsumerState<ChatMessageList> createState() => _ChatMessageListState();
 }
 
-class _ChatMessageListState extends State<ChatMessageList> {
+class _ChatMessageListState extends ConsumerState<ChatMessageList> {
   /// ChatMessage ids already present. Used to find the rows that are genuinely new
   /// rather than merely rebuilt (a status tick, a reaction, a translation).
   final Set<String> _known = <String>{};
@@ -296,6 +300,13 @@ class _ChatMessageListState extends State<ChatMessageList> {
   @override
   Widget build(BuildContext context) {
     final transcript = widget.transcript;
+    final replyTargets = LoadedReplyTargets.watch(
+      ref,
+      canViewRetracted: widget.canViewRetracted,
+      chatKey: widget.chatKey,
+      isGroup: widget.isGroup,
+      messages: transcript.source.messages,
+    );
     final rows = transcript.rows;
     final selfLabel = widget.selfNick.isNotEmpty
         ? widget.selfNick
@@ -340,6 +351,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
               m: row.message!,
               previousBubble: _previousBubbleForMerge(rows, ascendingIndex),
               transcript: transcript,
+              replyTargets: replyTargets,
               selfLabel: selfLabel,
             ),
           },
@@ -353,6 +365,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
     required ChatMessage m,
     required ChatMessage? previousBubble,
     required Transcript transcript,
+    required LoadedReplyTargets? replyTargets,
     required String selfLabel,
   }) {
     Widget wrap(Widget child) {
@@ -368,18 +381,18 @@ class _ChatMessageListState extends State<ChatMessageList> {
     final chatKey = widget.chatKey;
 
     if (m.retracted) {
-      final line = RetractedNotice(
+      final label = _retractionLabel(
+        context.l10n,
         message: m,
-        chatKey: chatKey,
-        label: _retractionLabel(
-          context.l10n,
-          message: m,
-          isGroup: isGroup,
-          peerName: peerName,
-          selfNick: selfNick,
-        ),
+        isGroup: isGroup,
+        peerName: peerName,
+        selfNick: selfNick,
       );
-      return wrap(line);
+      return wrap(
+        widget.canViewRetracted
+            ? RetractedNotice(message: m, chatKey: chatKey, label: label)
+            : TranscriptNotice(label),
+      );
     }
 
     final mergeChrome =
@@ -388,15 +401,29 @@ class _ChatMessageListState extends State<ChatMessageList> {
         ? m.eventId
         : 'body:${m.body.hashCode}';
     final hasForward = m.forwardBody.trim().isNotEmpty;
-    final reply = hasForward
-        ? ReplyPresentation(body: m.body, quote: '', author: '')
-        : replyPresentation(
-            m,
-            quoted: m.replyTo.isEmpty ? null : transcript.quotedById[m.replyTo],
-            isGroup: isGroup,
-            peerName: peerName,
-            selfLabel: selfLabel,
-          );
+    final ReplyPresentation reply;
+    if (hasForward) {
+      reply = ReplyPresentation(body: m.body, quote: '', author: '');
+    } else {
+      final loaded = replyTargets?.resolve(m);
+      final quoted = widget.canViewRetracted && m.replyTo.isNotEmpty
+          ? transcript.quotedById[m.replyTo]
+          : loaded?.target;
+      final cleanBody = loaded?.cleanBody;
+      reply = cleanBody != null
+          ? ReplyPresentation(
+              body: cleanBody,
+              quote: context.l10n.previewRetracted,
+              author: '',
+            )
+          : replyPresentation(
+              m,
+              quoted: quoted,
+              isGroup: isGroup,
+              peerName: peerName,
+              selfLabel: selfLabel,
+            );
+    }
     final hasReply =
         !hasForward && (m.replyTo.isNotEmpty || reply.quote.isNotEmpty);
     final bubble = _ChatReactionBubble(

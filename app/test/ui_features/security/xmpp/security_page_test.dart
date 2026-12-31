@@ -85,40 +85,145 @@ class _Review extends SecurityViewModel {
   );
 }
 
+Future<({AppLocalizations l, Future<bool?> result})> _openReview(
+  WidgetTester tester,
+  SendReview request,
+) async {
+  final key = const ChatRef(
+    accountId: 'account',
+    conversationId: 'bob@example.org',
+  ).key;
+  final navigator = GlobalKey<NavigatorState>();
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        sendReviewProvider((key, request)).overrideWith(() => _Review(key)),
+      ],
+      child: MaterialApp(
+        navigatorKey: navigator,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const SizedBox(),
+      ),
+    ),
+  );
+  final result = navigator.currentState!.push<bool>(
+    MaterialPageRoute<bool>(
+      builder: (_) => SendReviewTask(chatJid: key, request: request),
+    ),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 350));
+  return (l: tester.element(find.byType(SendReviewTask)).l10n, result: result);
+}
+
 void main() {
   testWidgets(
     'a slow lookup with no review completes without a second dialog',
     (tester) async {
       final pending = Completer<SendReview?>();
-      final navigator = GlobalKey<NavigatorState>();
-      await tester.pumpWidget(
-        MaterialApp(
-          navigatorKey: navigator,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: const SizedBox(),
+      final (:result, l: _) = await _openReview(
+        tester,
+        SendReview(
+          track: Track.pqOmemo,
+          members: const [],
+          group: false,
+          pending: pending.future,
         ),
       );
-      final result = navigator.currentState!.push<bool>(
-        MaterialPageRoute<bool>(
-          builder: (_) => SendReviewTask(
-            chatJid: 'bob@example.org',
-            request: SendReview(
-              track: Track.pqOmemo,
-              members: const [],
-              group: false,
-              pending: pending.future,
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
       pending.complete(null);
       await tester.pumpAndSettle();
       expect(find.byType(SendReviewTask), findsNothing);
       expect(await result, isTrue);
     },
   );
+
+  for (final track in [Track.omemo, Track.pqOmemo]) {
+    const peer = 'bob@example.org';
+    SendReview temporary(Future<SendReview?> Function(String?) refresh) =>
+        SendReview(
+          track: track,
+          members: const [peer],
+          group: false,
+          issues: const {(jid: peer, device: 4): KeyIssue.temporary},
+          available: const {
+            peer: {1, 2},
+          },
+          refresh: refresh,
+        );
+
+    for (final retry in [false, true]) {
+      testWidgets(
+        '$track ${retry ? 'refresh' : 'pending'} error only allows cancellation',
+        (tester) async {
+          final lookup = Completer<SendReview?>();
+          final retries = <String?>[];
+          final request = retry
+              ? temporary((only) {
+                  retries.add(only);
+                  return lookup.future;
+                })
+              : SendReview(
+                  track: track,
+                  members: const [],
+                  group: false,
+                  pending: lookup.future,
+                );
+          final (:l, :result) = await _openReview(tester, request);
+          if (retry) {
+            await tester.pumpAndSettle();
+            await tester.tap(find.widgetWithText(TextButton, l.keyRetry));
+            await tester.pump();
+          }
+          expect(find.text(l.fetchingKeys), findsOneWidget);
+          lookup.completeError(StateError('Review interrupted'));
+          await tester.pumpAndSettle();
+          expect(find.text(l.operationFailed), findsOneWidget);
+          expect(find.text(l.keyTemporary), findsNothing);
+          expect(find.text(l.fetchingKeys), findsNothing);
+          expect(find.text(l.keyRetry), findsNothing);
+          expect(find.byTooltip(l.keyRetry), findsNothing);
+          expect(find.byType(FilledButton), findsNothing);
+          expect(retries, [if (retry) null]);
+          await tester.tap(find.text(l.cancel));
+          await tester.pumpAndSettle();
+          expect(await result, isFalse);
+        },
+      );
+    }
+
+    for (final only in [peer, null]) {
+      testWidgets('$track temporary key issue can retry ${only ?? 'all'}', (
+        tester,
+      ) async {
+        final retries = <String?>[];
+        final (:l, :result) = await _openReview(
+          tester,
+          temporary((jid) async {
+            retries.add(jid);
+            return null;
+          }),
+        );
+        await tester.pumpAndSettle();
+        final list = find.byType(Scrollable);
+        expect(
+          find.descendant(of: list, matching: find.text(l.keyTemporary)),
+          findsOneWidget,
+        );
+        expect(find.text(l.operationFailed), findsNothing);
+        expect(retries, isEmpty);
+        await tester.tap(
+          only == null
+              ? find.widgetWithText(TextButton, l.keyRetry)
+              : find.descendant(of: list, matching: find.byTooltip(l.keyRetry)),
+        );
+        await tester.pumpAndSettle();
+        expect(retries, [only]);
+        expect(find.byType(SendReviewTask), findsNothing);
+        expect(await result, isTrue);
+      });
+    }
+  }
 
   for (final narrow in [true, false]) {
     testWidgets(

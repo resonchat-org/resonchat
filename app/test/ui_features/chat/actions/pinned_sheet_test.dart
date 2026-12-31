@@ -24,6 +24,7 @@ void main() {
       final pins = StreamController<List<String>>();
       addTearDown(pins.close);
       String? selected;
+      String? unpinned;
       final message = ChatMessage(
         id: '1',
         eventId: 'm1',
@@ -35,12 +36,25 @@ void main() {
         incoming: true,
         sendStatus: 0,
       );
+      final withdrawn = ChatMessage(
+        id: '2',
+        eventId: 'removed',
+        conversationId: 'chat',
+        sender: 'Alice',
+        body: 'Old caption',
+        mediaName: 'old.pdf',
+        timestamp: DateTime(2026),
+        security: const MessageSecurity.plaintext(),
+        incoming: true,
+        sendStatus: 0,
+        retracted: true,
+      );
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             pinnedIdsProvider.overrideWith((ref, key) => pins.stream),
             messagesProvider.overrideWith(
-              (ref, key) => Stream.value([message]),
+              (ref, key) => Stream.value([message, withdrawn]),
             ),
           ],
           child: MaterialApp(
@@ -57,7 +71,7 @@ void main() {
                       builder: (_) => PinnedSheet(
                         chatJid: 'chat',
                         onUnpin: (id) async {
-                          expect(id, 'm1');
+                          unpinned = id;
                           pins.add([]);
                         },
                       ),
@@ -89,8 +103,21 @@ void main() {
       }
       await tester.tap(find.byTooltip('取消置顶'));
       await tester.pumpAndSettle();
+      expect(unpinned, 'm1');
       expect(find.text('暂无置顶消息'), findsOneWidget);
       expect(find.text('hello'), findsNothing);
+      pins.add(['removed', 'unloaded']);
+      await tester.pumpAndSettle();
+      final l = tester.element(find.byType(PinnedSheet)).l10n;
+      expect(find.text(l.pinnedMessageUnavailable), findsNWidgets(2));
+      expect(find.text('Old caption'), findsNothing);
+      expect(find.text('old.pdf'), findsNothing);
+      for (final tile in tester.widgetList<ListTile>(find.byType(ListTile))) {
+        expect(tile.onTap, isNull);
+      }
+      await tester.tap(find.byTooltip(l.unpin).first);
+      await tester.pumpAndSettle();
+      expect(unpinned, 'removed');
       pins.add(['m1']);
       await tester.pumpAndSettle();
       await tester.tap(find.text('hello'));

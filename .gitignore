@@ -151,3 +151,6 @@ debug.sh
 
 # Local session handover (not uploaded)
 HANDOFF.md
+
+# Local agent workspace: local-only skills and scratch files (not uploaded)
+.agents/

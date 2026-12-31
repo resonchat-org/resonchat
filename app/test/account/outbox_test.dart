@@ -215,6 +215,35 @@ void main() {
       expect(session.sent.map((s) => s.$1), ['first', 'second']);
     });
 
+    test(
+      'a blocked OMEMO submission keeps the draft until explicit resubmission',
+      () async {
+        const draft = ' private message ';
+        const content = TextContent('private message', submittedDraft: draft);
+        await db.draftsDao.setDraft(id, draft);
+        session.xmpp.blockedJids.add(id);
+
+        expect(await box.submit(id, content, l), isA<Rejected>());
+        expect(await db.draftsDao.draft(id), draft);
+        expect(await db.outboxDao.pending(id), isEmpty);
+        expect(await db.conversationsDao.plaintextAcknowledged(id), isFalse);
+        expect(session.sent, isEmpty);
+
+        session.xmpp.blockedJids.remove(id);
+        await box.drain();
+        expect(session.sent, isEmpty);
+        expect(await db.draftsDao.draft(id), draft);
+
+        final result = await box.submit(id, content, l);
+        expect(result, isA<Accepted>());
+        await box.drain();
+        expect(session.sent, [
+          ('private message', (result as Accepted).id.token, Track.omemo),
+        ]);
+        expect(await db.outboxDao.pending(id), isEmpty);
+      },
+    );
+
     test('offline submission hands off the exact draft and preserves thread and reply', () async {
       session.outboxReady = false;
       await db.draftsDao.setDraft(id, ' raw ');
@@ -889,6 +918,97 @@ void main() {
       expect(session.sent.map((e) => e.$1), ['never handed', 'never handed']);
     },
   );
+
+  group('XMPP outbox history', () {
+    final l = lookupAppLocalizations(const Locale('en'));
+    late _Session session;
+    late Outbox outbox;
+
+    setUp(() async {
+      session = _Session();
+      outbox = Outbox(XmppDelivery(session, db), db);
+      addTearDown(outbox.close);
+      await db.conversationsDao.setTrackOverride(id, Track.omemo);
+    });
+
+    Future<List<String>> pendingTokens() async =>
+        (await db.outboxDao.pending(id)).map((e) => e.token).toList();
+
+    void connect() {
+      session.status = ConnectionStatus.connected;
+      session.outboxReady = true;
+    }
+
+    Future<void> seedAmbiguousHistory(String token) async {
+      final incoming = await db.messagesDao.insertMessageRow(
+        MessagesCompanion.insert(
+          chatJid: id,
+          sender: id,
+          body: 'received',
+          incoming: true,
+          stanzaId: Value(token),
+        ),
+      );
+      final outgoing = await db.messagesDao.insertMessageRow(
+        MessagesCompanion.insert(
+          chatJid: id,
+          sender: 'me',
+          body: 'already sent',
+          incoming: false,
+          stanzaId: Value(token),
+          sendStatus: const Value(MessageSendStatus.send),
+        ),
+      );
+      expect((await db.messagesDao.messageById(incoming))?.incoming, isTrue);
+      expect((await db.messagesDao.messageById(outgoing))?.incoming, isFalse);
+      expect(await db.messagesDao.messageWithStanzaId(id, token), isNull);
+    }
+
+    test(
+      'incoming and outgoing rows sharing a token pause the queue',
+      () async {
+        await outbox.submit(id, const TextContent('already sent'), l);
+        await outbox.submit(id, const TextContent('after'), l);
+        final entries = await db.outboxDao.pending(id);
+        expect(entries, hasLength(2));
+        await seedAmbiguousHistory(entries.first.token);
+        connect();
+        for (var attempt = 0; attempt < 2; attempt++) {
+          await outbox.drain();
+          expect(session.sent, isEmpty);
+          expect(await db.outboxDao.pending(id), entries);
+        }
+      },
+    );
+
+    test('no local row sends the original token exactly once', () async {
+      await outbox.submit(id, const TextContent('never handed'), l);
+      final token = (await pendingTokens()).single;
+      connect();
+      for (var attempt = 0; attempt < 2; attempt++) {
+        await outbox.drain();
+        expect(await pendingTokens(), isEmpty);
+        expect(session.sent, [('never handed', token, Track.omemo)]);
+      }
+    });
+
+    test(
+      'an ambiguous live send rejects without consuming the draft',
+      () async {
+        await seedAmbiguousHistory('id1');
+        await db.draftsDao.setDraft(id, 'new');
+        connect();
+        const content = TextContent('new', submittedDraft: 'new');
+        expect(await outbox.submit(id, content, l), isA<Rejected>());
+        expect(await db.draftsDao.draft(id), 'new');
+        expect(await pendingTokens(), isEmpty);
+        expect(session.sent, isEmpty);
+
+        expect(await outbox.submit(id, content, l), isA<Accepted>());
+        expect(session.sent, [('new', 'id2', Track.omemo)]);
+      },
+    );
+  });
 
   test(
     'an ambiguous local row keeps its queue entry and attachment payload',

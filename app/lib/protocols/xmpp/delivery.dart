@@ -94,7 +94,9 @@ class XmppDelivery implements DeliveryAdapter {
   }) async {
     final id = job.conversation;
     final token = job.token;
-    final existing = await db.messagesDao.messageWithStanzaId(id, token);
+    final lookup = await db.messagesDao.lookupStanzaId(id, token);
+    if (lookup.ambiguous) return null;
+    final existing = lookup.message;
     if (existing != null && !existing.incoming) return _owned(existing, job);
     final chat = await db.conversationsDao.getChat(id);
     final track = Track.fromStored(job.track ?? '');

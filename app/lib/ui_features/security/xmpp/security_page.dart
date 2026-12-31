@@ -103,7 +103,7 @@ class _SendReviewTaskState extends State<SendReviewTask> {
           children: [
             if (!_failed) const CircularProgressIndicator(),
             const SizedBox(height: 16),
-            Text(_failed ? l.keyTemporary : l.fetchingKeys),
+            Text(_failed ? l.operationFailed : l.fetchingKeys),
             TextButton(
               onPressed: () => DesktopWindows.finish(context, false),
               child: Text(l.cancel),

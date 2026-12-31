@@ -1719,10 +1719,17 @@ class _ChatPageState extends ConsumerState<_ChatContent>
 
   Future<void> _showPinned() async {
     if (!mounted) return;
+    final isGroup = _ui.isGroup;
+    final isMatrix = _vm.isMatrix;
     final id = await showAdaptiveForm<String>(
       context: context,
       size: FormSize.large,
-      builder: (_) => PinnedSheet(chatJid: widget.chatJid, onUnpin: _vm.unpin),
+      builder: (_) => PinnedSheet(
+        chatJid: widget.chatJid,
+        onUnpin: _vm.unpin,
+        isMatrix: isMatrix,
+        isGroup: isGroup,
+      ),
     );
     if (mounted && id != null) _jumpToReply(id);
   }
@@ -2814,6 +2821,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       },
       listBuilder: (transcript, incoming, originals) => ChatMessageList(
         chatKey: widget.chatJid,
+        canViewRetracted: _vm.isMatrix,
         transcript: transcript,
         onSwipeReply: _startReply,
         showThreadFeature: threadsOn,

@@ -16,6 +16,7 @@ import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/chat/chat_viewmodel.dart';
 import 'package:resonchat/ui_features/chat/layout/chat_status_banner.dart';
 import 'package:resonchat/ui_features/chat/layout/glass_panel.dart';
+import 'package:resonchat/ui_features/chat/message/loaded_reply_targets.dart';
 import 'package:resonchat/ui_features/chat/xmpp/chat_subscription_banner.dart';
 import 'package:resonchat/ui_features/security/xmpp/track_dialogs.dart';
 
@@ -38,32 +39,16 @@ class ChatBanners extends ConsumerWidget {
     final ui = ref.watch(chatViewModelProvider(chat.key));
     final desktop = AppLayout.isDesktop;
     final topicBanner = topic;
-    final pinnedIds =
-        ref.watch(pinnedIdsProvider(chat.key)).value ?? const <String>[];
-    ChatMessage? pinnedPreview;
-    if (pinnedIds.isNotEmpty) {
-      final messages = ref.watch(messagesProvider(chat.key));
-      for (final message in messages.value ?? const <ChatMessage>[]) {
-        if (!message.retracted && pinnedIds.contains(message.eventId)) {
-          pinnedPreview = message;
-          break;
-        }
-      }
-    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (pinnedIds.isNotEmpty)
-          _PinnedMessageBanner(
-            count: pinnedIds.length,
-            body: pinnedPreview?.body.trim().isNotEmpty == true
-                ? pinnedPreview!.body.trim()
-                : pinnedPreview?.mediaName.isNotEmpty == true
-                ? pinnedPreview!.mediaName
-                : null,
-            onTap: () => unawaited(onPinned()),
-            glass: !desktop,
-          ),
+        PinnedMessageBanner(
+          chatKey: chat.key,
+          isMatrix: vm.isMatrix,
+          isGroup: ui.isGroup,
+          onTap: () => unawaited(onPinned()),
+          glass: !desktop,
+        ),
         if (vm.isMatrix && ui.isGroup) CallButton.groupBanner(chat),
         // Rooms are not roster contacts — no subscription banner.
         if (vm.xmpp != null && !ui.isGroup)
@@ -90,26 +75,51 @@ class ChatBanners extends ConsumerWidget {
 }
 
 /// Nagram-style pinned-message capsule: glass strip with an accent bar.
-class _PinnedMessageBanner extends StatelessWidget {
-  const _PinnedMessageBanner({
-    required this.count,
-    required this.body,
+class PinnedMessageBanner extends ConsumerWidget {
+  const PinnedMessageBanner({
+    super.key,
+    required this.chatKey,
+    required this.isMatrix,
+    required this.isGroup,
     required this.onTap,
     this.glass = true,
   });
 
-  final int count;
-  final String? body;
+  final String chatKey;
+  final bool isMatrix;
+  final bool isGroup;
   final VoidCallback onTap;
   final bool glass;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ids = ref.watch(pinnedIdsProvider(chatKey)).value;
+    if (ids == null || ids.isEmpty) return const SizedBox.shrink();
+    final count = ids.length;
+    final pinned = ids.toSet();
+    final messages =
+        ref.watch(messagesProvider(chatKey)).value ?? const <ChatMessage>[];
+    final message = messages
+        .where((m) => !m.retracted && pinned.contains(m.eventId))
+        .firstOrNull;
+    final targets = LoadedReplyTargets.watch(
+      ref,
+      canViewRetracted: isMatrix,
+      chatKey: chatKey,
+      isGroup: isGroup,
+      messages: messages,
+    );
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final l10n = context.l10n;
-    final preview = (body ?? '').trim().isNotEmpty
-        ? body!.trim()
+    final body = message == null
+        ? ''
+        : (targets?.pinnedBody(message, l10n.previewRetracted) ?? message.body)
+              .trim();
+    final preview = body.isNotEmpty
+        ? body
+        : message != null && message.mediaName.trim().isNotEmpty
+        ? message.mediaName.trim()
         : l10n.pinnedMessageUnavailable;
     final content = Padding(
       padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),

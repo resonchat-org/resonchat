@@ -817,10 +817,17 @@ class MessagesDao extends DatabaseAccessor<AccountDatabase> {
         .distinct();
   }
 
-  /// The stored row addressed by [stanzaId], or null.
-  Future<Message?> messageWithStanzaId(String chatJid, String stanzaId) async {
-    if (stanzaId.isEmpty) return null;
-    return _uniqueMessage(
+  /// The unique stored row addressed by [stanzaId], or null.
+  Future<Message?> messageWithStanzaId(String chatJid, String stanzaId) async =>
+      (await lookupStanzaId(chatJid, stanzaId)).message;
+
+  /// Delivery must distinguish a missing echo from an ambiguous history.
+  Future<({Message? message, bool ambiguous})> lookupStanzaId(
+    String chatJid,
+    String stanzaId,
+  ) async {
+    if (stanzaId.isEmpty) return (message: null, ambiguous: false);
+    return _lookupMessage(
       chatJid,
       attachedDatabase.messages.stanzaId.equals(stanzaId),
     );
@@ -848,13 +855,19 @@ class MessagesDao extends DatabaseAccessor<AccountDatabase> {
 
   // Imported histories may reuse the same origin ID for different senders.
   // An ambiguous reference cannot safely select a message to edit or retract.
-  Future<Message?> _uniqueMessage(String chat, Expression<bool> match) async {
+  Future<Message?> _uniqueMessage(String chat, Expression<bool> match) async =>
+      (await _lookupMessage(chat, match)).message;
+
+  Future<({Message? message, bool ambiguous})> _lookupMessage(
+    String chat,
+    Expression<bool> match,
+  ) async {
     final rows =
         await (select(attachedDatabase.messages)
               ..where((m) => m.chatJid.equals(chat) & match)
               ..limit(2))
             .get();
-    return rows.length == 1 ? rows.single : null;
+    return (message: rows.singleOrNull, ambiguous: rows.length > 1);
   }
 
   /// Fills the room's stanza-id on a message we already stored.

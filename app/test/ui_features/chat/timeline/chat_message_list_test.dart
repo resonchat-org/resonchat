@@ -40,16 +40,6 @@ void main() {
     testWidgets(
       'sender details, PM labels and undecryptable actions (group: $group, PM: $private, dark: $dark, width: $width)',
       (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = Size(width, 900);
-        addTearDown(tester.view.reset);
-        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
-        tester.platformDispatcher.accessibilityFeaturesTestValue =
-            const FakeAccessibilityFeatures(disableAnimations: true);
-        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-        addTearDown(
-          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
-        );
         const recipient = (
           room: 'room@example.org',
           nick: 'Alice',
@@ -87,63 +77,15 @@ void main() {
                   : MessageSendStatus.received,
             ),
         ];
-        final TranscriptSource source = (
-          messages: messages,
-          thread: null,
-          history: const [],
-          activities: const [],
-          readAt: null,
-          unreadCount: 0,
-          loadingOlder: false,
-        );
-        final transcript = Transcript(source, messages);
-        final scroll = TranscriptScrollController(
-          onManualScroll: () {},
-          onOlder: () {},
-        );
-        addTearDown(scroll.dispose);
-
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [accountSessionProvider.overrideWith((ref, _) => null)],
-            child: MaterialApp(
-              theme: dark ? AppThemeTokens.dark() : AppThemeTokens.light(),
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
-              supportedLocales: AppLocalizations.supportedLocales,
-              home: Scaffold(
-                body: ChatMessageList(
-                  chatKey: ChatRef(
-                    accountId: 'account',
-                    conversationId: 'peer@example.org',
-                  ).key,
-                  transcript: transcript,
-                  scroll: scroll,
-                  onReact: (_, _) {},
-                  onMenu: (_, _, _, {pointer}) {},
-                  onToggleSelected: (_) {},
-                  onMentionNick: (_) {},
-                  onOccupantAvatarLongPress: (_, _) {},
-                  onPrivateAvatar: (value) => tapped = value,
-                  selectionMode: false,
-                  selectedIds: const [],
-                  translations: const {},
-                  translatingIds: const {},
-                  unreadDividerKey: GlobalKey(),
-                  focusMessageAnchor: null,
-                  focusMessageKey: GlobalKey(),
-                  onReplyTap: (_) {},
-                  onForwardTap: (_, _) {},
-                  bubbleStyle: BubbleStyle.rounded,
-                  isGroup: group,
-                  groupReads: private,
-                  room: null,
-                  highlightNicks: const [],
-                  peerName: 'Peer',
-                  selfNick: '',
-                ),
-              ),
-            ),
-          ),
+        await _pumpList(
+          tester,
+          messages,
+          canViewRetracted: false,
+          group: group,
+          groupReads: private,
+          dark: dark,
+          width: width,
+          onPrivateAvatar: (value) => tapped = value,
         );
 
         final l10n = tester.element(find.byType(ChatMessageList)).l10n;
@@ -190,4 +132,397 @@ void main() {
       },
     );
   }
+
+  for (final (matrix, group, dark, width) in [
+    (false, false, false, 340.0),
+    (false, true, true, 1100.0),
+    (true, false, true, 390.0),
+  ]) {
+    testWidgets(
+      '${matrix ? 'Matrix retains' : 'XMPP hides'} the original message action '
+      '(group: $group, width: $width)',
+      (tester) async {
+        final sender = group ? 'room@example.org/Alice' : 'peer@example.org';
+        final messages = [
+          ChatMessage(
+            id: 'normal',
+            conversationId: 'peer@example.org',
+            sender: sender,
+            body: 'Visible message',
+            timestamp: DateTime(2026, 1, 1, 12),
+            security: const MessageSecurity.plaintext(),
+            incoming: true,
+            sendStatus: MessageSendStatus.received,
+          ),
+          ChatMessage(
+            id: 'withdrawn',
+            conversationId: 'peer@example.org',
+            sender: sender,
+            body: 'Original text',
+            timestamp: DateTime(2026, 1, 1, 12, 1),
+            security: const MessageSecurity.plaintext(),
+            incoming: true,
+            sendStatus: MessageSendStatus.received,
+            retracted: true,
+          ),
+          if (!matrix)
+            ChatMessage(
+              id: 'withdrawn-file',
+              conversationId: 'peer@example.org',
+              sender: 'me',
+              body: 'Original caption',
+              mediaUrl: 'https://example.org/hidden.pdf',
+              mediaName: 'hidden.pdf',
+              mediaMime: 'application/pdf',
+              timestamp: DateTime(2026, 1, 1, 12, 2),
+              security: const MessageSecurity.plaintext(),
+              incoming: false,
+              sendStatus: MessageSendStatus.send,
+              retracted: true,
+              retractedBy: group ? 'Moderator' : '',
+              retractedReason: group ? 'Off topic' : '',
+            ),
+        ];
+        await _pumpList(
+          tester,
+          messages,
+          canViewRetracted: matrix,
+          group: group,
+          dark: dark,
+          width: width,
+        );
+
+        final l10n = tester.element(find.byType(ChatMessageList)).l10n;
+        final bubble = tester.widget<MessageBubble>(find.byType(MessageBubble));
+        expect(bubble.text, 'Visible message');
+        expect(bubble.onMenu, isNotNull);
+        expect(
+          find.text(l10n.peerRetractedMessage(group ? 'Alice' : 'Peer')),
+          findsOneWidget,
+        );
+        final original = find.text('Original text', findRichText: true);
+        final view = find.byTooltip(l10n.viewRetractedMessage);
+        expect(original, findsNothing);
+        if (matrix) {
+          expect(view, findsOneWidget);
+          await tester.tap(view);
+          await tester.pumpAndSettle();
+          expect(original, findsOneWidget);
+          return;
+        }
+
+        expect(
+          find.text(
+            group
+                ? l10n.retractionWithReason(
+                    l10n.peerRetractedYours('Moderator'),
+                    'Off topic',
+                  )
+                : l10n.youRetractedMessage,
+          ),
+          findsOneWidget,
+        );
+        expect(view, findsNothing);
+        expect(find.byIcon(Icons.visibility_outlined), findsNothing);
+        expect(find.text('Original caption', findRichText: true), findsNothing);
+        expect(find.text('hidden.pdf', findRichText: true), findsNothing);
+        expect(find.text(l10n.tapToDownload), findsNothing);
+      },
+    );
+  }
+
+  group('loaded reply previews', () {
+    const peer = 'peer@example.org';
+    const room = 'room@example.org';
+    const alice = (room: room, nick: 'Alice', identity: 'id:a');
+    const other = (room: room, nick: 'Alice', identity: 'id:b');
+
+    ChatMessage target({
+      String id = '1',
+      String eventId = 'original',
+      String serverId = 'server',
+      String conversation = peer,
+      RoomRecipient? recipient,
+      bool retracted = true,
+    }) => ChatMessage(
+      id: id,
+      eventId: eventId,
+      serverId: serverId,
+      conversationId: conversation,
+      privateRecipient: recipient,
+      publicRoomMessage: conversation == room && recipient == null,
+      sender: conversation == room ? '$room/Alice' : peer,
+      body: 'Target body',
+      timestamp: DateTime(2026, 1, 1, 12),
+      security: const MessageSecurity.plaintext(),
+      incoming: true,
+      sendStatus: MessageSendStatus.received,
+      retracted: retracted,
+    );
+
+    ChatMessage reply({
+      String id = '3',
+      String replyTo = 'original',
+      String body = 'Answer',
+      String stored = 'Saved quote',
+      String conversation = peer,
+      RoomRecipient? recipient,
+    }) => ChatMessage(
+      id: id,
+      eventId: 'reply-$id',
+      conversationId: conversation,
+      privateRecipient: recipient,
+      publicRoomMessage: conversation == room && recipient == null,
+      sender: 'me',
+      body: body,
+      replyTo: replyTo,
+      replyBody: stored,
+      replyAuthor: 'Saved author',
+      timestamp: DateTime(2026, 1, 1, 12, 1),
+      security: const MessageSecurity.plaintext(),
+      incoming: false,
+      sendStatus: MessageSendStatus.send,
+    );
+
+    Future<void> show(
+      WidgetTester tester,
+      List<ChatMessage> visible,
+      List<ChatMessage> targets, {
+      bool matrix = false,
+      ValueChanged<String>? onReplyTap,
+    }) => _pumpList(
+      tester,
+      visible,
+      loadedMessages: [...targets, ...visible],
+      canViewRetracted: matrix,
+      group: visible.first.conversationId == room,
+      dark: false,
+      width: 390,
+      onReplyTap: onReplyTap,
+    );
+
+    MessageBubble bubble(WidgetTester tester) =>
+        tester.widget<MessageBubble>(find.byType(MessageBubble));
+
+    testWidgets(
+      'XMPP hides embedded and saved quotes when the source changes',
+      (tester) async {
+        final replies = [
+          reply(body: '> Embedded quote\n\nAnswer'),
+          reply(id: '4', replyTo: 'server', body: 'Another answer'),
+        ];
+        await show(tester, replies, [target(retracted: false)]);
+        final list = find.byType(ChatMessageList);
+        final state = tester.state(list);
+        expect(find.text('Embedded quote', findRichText: true), findsOneWidget);
+        expect(find.text('Saved quote', findRichText: true), findsOneWidget);
+
+        // The visible thread is identical: only the full snapshot changed.
+        final taps = <String>[];
+        await show(tester, replies, [target()], onReplyTap: taps.add);
+        expect(tester.state(list), same(state));
+        final placeholder = tester.element(list).l10n.previewRetracted;
+        final bubbles = tester.widgetList<MessageBubble>(
+          find.byType(MessageBubble),
+        );
+        expect(
+          bubbles.map((b) => b.text),
+          unorderedEquals(['Answer', 'Another answer']),
+        );
+        for (final b in bubbles) {
+          expect(b.replyBody, placeholder);
+          expect(b.replyAuthor, isEmpty);
+          b.onReplyTap!();
+        }
+        expect(taps, unorderedEquals(['original', 'server']));
+        final hidden = RegExp(
+          'Embedded quote|Saved quote|Saved author|Target body',
+        );
+        expect(find.textContaining(hidden, findRichText: true), findsNothing);
+        expect(find.bySemanticsLabel(hidden), findsNothing);
+      },
+    );
+
+    testWidgets('XMPP resolves aliases only for one loaded local row', (
+      tester,
+    ) async {
+      final replies = [reply()];
+      await show(tester, replies, [
+        target(serverId: 'original'),
+        target(eventId: 'different', serverId: 'original'),
+      ]);
+      final l10n = tester.element(find.byType(ChatMessageList)).l10n;
+      expect(bubble(tester).replyBody, l10n.previewRetracted);
+
+      final collision = target(
+        id: '2',
+        eventId: 'second',
+        serverId: 'original',
+        retracted: false,
+      );
+      for (final targets in <List<ChatMessage>>[
+        [],
+        [target(conversation: 'elsewhere@example.org')],
+        [target(), collision],
+        [collision, target(), target()],
+        [target(id: ''), target(id: '')],
+        [target(id: 'temporary'), target(id: 'temporary')],
+        [target(id: '0x1'), target(id: '0x1')],
+      ]) {
+        await show(tester, replies, targets);
+        expect(bubble(tester).replyBody, 'Saved quote');
+        expect(bubble(tester).replyAuthor, 'Saved author');
+      }
+      await show(tester, [reply(stored: '')], [target(), collision]);
+      expect(bubble(tester).replyBody, isEmpty);
+    });
+
+    testWidgets('XMPP keeps the public room and verified PM routes separate', (
+      tester,
+    ) async {
+      const wrongRoom = (
+        room: 'other@example.org',
+        nick: 'Alice',
+        identity: 'id:a',
+      );
+      const unverified = (room: room, nick: 'Alice', identity: '');
+      for (final (route, to, from, hidden) in [
+        ('public', null, null, true),
+        ('same PM', alice, alice, true),
+        ('public to PM', null, alice, false),
+        ('PM to public', alice, null, false),
+        ('same nick, different identity', other, alice, false),
+        ('wrong room', wrongRoom, wrongRoom, false),
+        ('unverified PM', unverified, unverified, false),
+      ]) {
+        await show(
+          tester,
+          [reply(conversation: room, recipient: to)],
+          [target(conversation: room, recipient: from)],
+        );
+        final l10n = tester.element(find.byType(ChatMessageList)).l10n;
+        expect(
+          bubble(tester).replyBody,
+          hidden ? l10n.previewRetracted : 'Saved quote',
+          reason: route,
+        );
+      }
+
+      // Neither a public row nor a different PM can shadow Alice's target.
+      await show(
+        tester,
+        [reply(conversation: room, recipient: alice)],
+        [
+          target(conversation: room, recipient: alice),
+          target(id: '2', conversation: room, retracted: false),
+          target(
+            id: '4',
+            conversation: room,
+            recipient: other,
+            retracted: false,
+          ),
+        ],
+      );
+      final l10n = tester.element(find.byType(ChatMessageList)).l10n;
+      expect(bubble(tester).replyBody, l10n.previewRetracted);
+    });
+
+    testWidgets('ordinary XMPP and Matrix quotes keep their existing sources', (
+      tester,
+    ) async {
+      await show(tester, [reply(stored: '')], [target(retracted: false)]);
+      expect(bubble(tester).replyBody, 'Target body');
+      await show(
+        tester,
+        [reply(body: '» Embedded quote\nAnswer')],
+        [target()],
+        matrix: true,
+      );
+      expect(bubble(tester).replyBody, 'Embedded quote');
+      expect(bubble(tester).text, 'Answer');
+      await show(tester, [reply()], [target()], matrix: true);
+      expect(bubble(tester).replyBody, 'Saved quote');
+    });
+  });
+}
+
+Future<void> _pumpList(
+  WidgetTester tester,
+  List<ChatMessage> messages, {
+  required bool canViewRetracted,
+  required bool group,
+  required bool dark,
+  required double width,
+  List<ChatMessage>? loadedMessages,
+  ValueChanged<String>? onReplyTap,
+  bool groupReads = false,
+  ValueChanged<RoomRecipient>? onPrivateAvatar,
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = Size(width, 900);
+  addTearDown(tester.view.reset);
+  tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+  tester.platformDispatcher.accessibilityFeaturesTestValue =
+      const FakeAccessibilityFeatures(disableAnimations: true);
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+  final TranscriptSource source = (
+    messages: loadedMessages ?? messages,
+    thread: loadedMessages == null ? null : 'locked',
+    history: const [],
+    activities: const [],
+    readAt: null,
+    unreadCount: 0,
+    loadingOlder: false,
+  );
+  final transcript = Transcript(source, messages);
+  final scroll = TranscriptScrollController(
+    onManualScroll: () {},
+    onOlder: () {},
+  );
+  addTearDown(scroll.dispose);
+
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [accountSessionProvider.overrideWith((ref, _) => null)],
+      child: MaterialApp(
+        theme: dark ? AppThemeTokens.dark() : AppThemeTokens.light(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ChatMessageList(
+            chatKey: ChatRef(
+              accountId: 'account',
+              conversationId: messages.first.conversationId,
+            ).key,
+            canViewRetracted: canViewRetracted,
+            transcript: transcript,
+            scroll: scroll,
+            onReact: (_, _) {},
+            onMenu: (_, _, _, {pointer}) {},
+            onToggleSelected: (_) {},
+            onMentionNick: (_) {},
+            onOccupantAvatarLongPress: (_, _) {},
+            onPrivateAvatar: onPrivateAvatar,
+            selectionMode: false,
+            selectedIds: const [],
+            translations: const {},
+            translatingIds: const {},
+            unreadDividerKey: GlobalKey(),
+            focusMessageAnchor: null,
+            focusMessageKey: GlobalKey(),
+            onReplyTap: onReplyTap ?? (_) {},
+            onForwardTap: (_, _) {},
+            bubbleStyle: BubbleStyle.rounded,
+            isGroup: group,
+            groupReads: groupReads,
+            room: null,
+            highlightNicks: const [],
+            peerName: 'Peer',
+            selfNick: '',
+          ),
+        ),
+      ),
+    ),
+  );
 }

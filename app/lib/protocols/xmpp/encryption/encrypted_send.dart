@@ -498,6 +498,7 @@ mixin EncryptedSend on OmemoDevices {
     final trust = fingerprintTrust;
     final db = accountDb;
     final epoch = connectionEpoch;
+    final foreground = review != null && !warmOnly;
     if (own == null || trust == null || db == null || track == Track.none) {
       throw const SendKeysUnavailable();
     }
@@ -545,6 +546,11 @@ mixin EncryptedSend on OmemoDevices {
         announced.addAll(approved.available);
         issues.addAll(approved.issues);
       } else {
+        if (foreground && !retry) {
+          for (final jid in owners) {
+            retryTemporaryKeys(jid, track);
+          }
+        }
         await forEachBounded(owners, kBundleFetchConcurrency, (
           String jid,
         ) async {

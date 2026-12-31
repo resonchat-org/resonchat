@@ -97,6 +97,17 @@ class KeyFailures {
     );
   }
 
+  /// A foreground send may retry a transient failure immediately. Confirmed
+  /// missing, restricted and security outcomes keep their negative cache.
+  void clearTemporary(String jid, {Track? track}) {
+    _entries.removeWhere(
+      (key, entry) =>
+          key.$2.jid == jid &&
+          entry.issue == KeyIssue.temporary &&
+          (track == null || key.$1 == track),
+    );
+  }
+
   void clearAll() {
     _epoch++;
     _generation.clear();
