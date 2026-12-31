@@ -9,15 +9,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:matrix/matrix.dart' as mx;
 
+import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/sticker_library.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/matrix/matrix_database.dart';
+import 'package:resonchat/persistence/account/matrix/matrix_store.dart';
+import 'package:resonchat/persistence/account/sticker_library.dart';
 import 'package:resonchat/protocols/matrix/messaging.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
-import 'package:resonchat/protocols/matrix/store.dart';
 
 class _Client extends Fake implements mx.Client {
+  _Client(DriftMatrixStore store)
+    : database = MatrixDatabase('stickers', store);
+  @override
+  final MatrixDatabase database;
   int uploads = 0;
   @override
   Future<Uri> uploadContent(
@@ -48,11 +54,11 @@ class _Room extends Fake implements mx.Room {
 }
 
 class _Session extends Fake implements MatrixSession {
-  _Session(AppDatabase db) : store = DriftMatrixStore(db);
+  _Session(AccountDatabase db) : store = DriftMatrixStore(db);
   @override
   final DriftMatrixStore store;
   @override
-  final _Client client = _Client();
+  late final _Client client = _Client(store);
   @override
   late final rooms = MatrixRooms(this);
   final target = _Room();
@@ -61,10 +67,26 @@ class _Session extends Fake implements MatrixSession {
 }
 
 void main() {
+  test('a rejected sticker never enters the Matrix send queue', () async {
+    final db = AccountDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final session = _Session(db);
+    final l = lookupAppLocalizations(const Locale('en'));
+    final result = await MatrixMessaging(session, '!room:test').sendSticker(
+      OutgoingSticker(Uint8List(0), asImage: false),
+      l10n: l,
+      onQueued: () => fail('invalid sticker was queued'),
+    );
+    expect(result.retained, isFalse);
+    expect(result.failureReason, l.stickerNeedsImage);
+    expect(session.client.uploads, 0);
+    expect(session.target.events, isEmpty);
+  });
+
   test(
     'custom albums share one Matrix upload across m.sticker and m.image',
     () async {
-      final db = AppDatabase(NativeDatabase.memory());
+      final db = AccountDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       final session = _Session(db);
       final bytes = img.encodePng(img.Image(width: 8, height: 4));
@@ -72,7 +94,7 @@ void main() {
       final cats = (await library.saveAlbum('Cats'))!;
       final pets = (await library.saveAlbum('Pets'))!;
       final saved = await library.save(bytes, 'image/png', {cats, pets});
-      expect(await db.albumStickers(), isEmpty);
+      expect(await db.stickersDao.albumStickers(), isEmpty);
       final l = lookupAppLocalizations(const Locale('en'));
       for (final image in [false, true]) {
         final sender = MatrixMessaging(

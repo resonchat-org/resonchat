@@ -58,7 +58,7 @@ on the adapter.
 /// Returns the database owned by the active session for [id].
 ///
 /// The hub closes it on disable. Callers must not close it themselves.
-AppDatabase database(String id) => _active[id]!.db;
+AccountDatabase database(String id) => _active[id]!.db;
 ```
 
 ## Regenerate and check

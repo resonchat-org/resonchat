@@ -5,7 +5,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 
 void main() {
@@ -25,10 +25,10 @@ void main() {
   });
 
   test('saved roster survives reopen and leaves with the chat', () async {
-    final db = AppDatabase(NativeDatabase.memory());
+    final db = AccountDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     const room = 'room@muc.example';
-    await db.saveRoomMembers(
+    await db.roomsDao.saveRoomMembers(
       room,
       encodeRoomMembers(const [
         Occupant(
@@ -39,14 +39,14 @@ void main() {
         ),
       ]),
     );
-    await db.setMetaValue('roomXmembers:other', 'unrelated');
-    await db.setMetaValue('ROOM_MEMBERS:upper', 'unrelated');
-    final blobs = await db.roomMemberBlobs();
+    await db.metadataDao.setMetaValue('roomXmembers:other', 'unrelated');
+    await db.metadataDao.setMetaValue('ROOM_MEMBERS:upper', 'unrelated');
+    final blobs = await db.roomsDao.roomMemberBlobs();
     expect(blobs.keys, ['room@muc.example']);
     expect(decodeRoomMembers(blobs[room]!).single.realJid, 'alice@example.com');
 
-    await db.upsertChat(room, isGroup: true, mucNick: 'me');
-    await db.deleteChat(room);
-    expect(await db.roomMemberBlobs(), isEmpty);
+    await db.conversationsDao.upsertChat(room, isGroup: true, mucNick: 'me');
+    await db.conversationsDao.deleteChat(room);
+    expect(await db.roomsDao.roomMemberBlobs(), isEmpty);
   });
 }

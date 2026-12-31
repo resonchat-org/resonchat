@@ -3,7 +3,7 @@
 
 import 'package:uuid/uuid.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/platform/app_version.dart';
 
 /// Per-account presentation only. Never derive a public label from an account
@@ -24,12 +24,12 @@ class ClientIdentity {
     return os == null ? base : '$base on $os';
   }
 
-  static Future<String> suffix(AppDatabase db) => db.transaction(() async {
+  static Future<String> suffix(AccountDatabase db) => db.transaction(() async {
     const key = 'client_suffix';
-    final old = await db.metaValue(key);
+    final old = await db.metadataDao.metaValue(key);
     if (old != null && RegExp(r'^[0-9a-f]{8}$').hasMatch(old)) return old;
     final value = const Uuid().v4().substring(0, 8);
-    await db.setMetaValue(key, value);
+    await db.metadataDao.setMetaValue(key, value);
     return value;
   });
 }

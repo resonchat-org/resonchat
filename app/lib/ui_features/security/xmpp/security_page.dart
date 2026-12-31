@@ -16,9 +16,10 @@ import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/encryption/fingerprint.dart';
+import 'package:resonchat/protocols/xmpp/encryption/fingerprint_rows.dart';
+import 'package:resonchat/protocols/xmpp/encryption/key_fetch.dart';
 import 'package:resonchat/protocols/xmpp/encryption/send_review.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
-import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
@@ -30,8 +31,98 @@ import 'package:resonchat/ui_features/qr/qr_scan_page.dart';
 import 'package:resonchat/ui_features/qr/qr_scan_result.dart';
 import 'package:resonchat/ui_features/security/xmpp/security_viewmodel.dart';
 
+/// One navigation task throughout discovery, trust review and manual retries.
+class SendReviewTask extends StatefulWidget {
+  const SendReviewTask({
+    super.key,
+    required this.chatJid,
+    required this.request,
+  });
+  final String chatJid;
+  final SendReview request;
+  @override
+  State<SendReviewTask> createState() => _SendReviewTaskState();
+}
+
+class _SendReviewTaskState extends State<SendReviewTask> {
+  SendReview? _current;
+  bool _failed = false;
+  @override
+  void initState() {
+    super.initState();
+    final pending = widget.request.pending;
+    if (pending != null) {
+      unawaited(_load(pending));
+    } else {
+      _current = widget.request;
+    }
+  }
+
+  Future<void> _load(Future<SendReview?> future) async {
+    try {
+      final review = await future;
+      if (!mounted) return;
+      if (review == null) {
+        // Do not pop an unrelated route if the user has already cancelled.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && ModalRoute.of(context)?.isCurrent != false) {
+            DesktopWindows.finish(context, true);
+          }
+        });
+        WidgetsBinding.instance.scheduleFrame();
+      } else {
+        setState(() => _current = review);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = _current;
+    if (current != null) {
+      return SecurityPage(
+        key: ObjectKey(current),
+        chatJid: widget.chatJid,
+        review: current,
+        onRefresh: (only) {
+          if (_current != current) return;
+          setState(() => _current = null);
+          unawaited(_load(current.refresh!(only)));
+        },
+      );
+    }
+    final l = context.l10n;
+    return ExpressiveScaffold(
+      standalone: true,
+      title: l.encryptionDetails,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!_failed) const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            Text(_failed ? l.keyTemporary : l.fetchingKeys),
+            TextButton(
+              onPressed: () => DesktopWindows.finish(context, false),
+              child: Text(l.cancel),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class SecurityPage extends ConsumerStatefulWidget {
-  const SecurityPage({super.key, required this.chatJid, this.review});
+  const SecurityPage({
+    super.key,
+    required this.chatJid,
+    this.review,
+    this.onRefresh,
+  });
+  final void Function(String?)? onRefresh;
   final SendReview? review;
 
   final String chatJid;
@@ -47,6 +138,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
       : sendReviewProvider((widget.chatJid, widget.review!));
 
   bool _cameraHintShown = false;
+  bool _remember = false;
   ChatRef get _chat => ChatRef.tryParse(widget.chatJid)!;
 
   Future<void> _copyFingerprint(String fingerprint) async {
@@ -213,7 +305,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
 
   Future<void> _done(Track track) async {
     final notifier = ref.read(_provider.notifier);
-    final ok = await notifier.commitTrusts(track: track);
+    final ok = await notifier.commitTrusts(track: track, remember: _remember);
     if (!mounted) return;
     if (!ok) {
       AppNotice.of(context).error(context.l10n.operationFailed);
@@ -228,9 +320,6 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
       (row.trust == FingerprintTrust.blind ||
           row.trust == FingerprintTrust.verified);
 
-  static bool _accepted(Set<String> accepted, String jid) =>
-      accepted.any((entry) => entry.toLowerCase() == jid.toLowerCase());
-
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -242,12 +331,25 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
         widget.review?.track ??
         ref.watch(chatTrackProvider(widget.chatJid)).value ??
         Track.omemo;
+    final review = widget.review;
+    final issues = review?.issues ?? ui.issues;
+    final byOwner = <String, KeyIssues>{};
+    for (final entry in issues.entries) {
+      (byOwner[entry.key.jid] ??= {})[entry.key] = entry.value;
+    }
+    final allMissing =
+        review != null &&
+        review.members.isNotEmpty &&
+        review.members.every(review.keyless.contains);
     final title = track == Track.pqOmemo
         ? l10n.trustOmemo2Fingerprints
         : l10n.trustLegacyOmemoFingerprints;
     bool visible(PeerFingerprintRow row) =>
         widget.review == null ||
-        (row.active && row.omemo2 == (track == Track.pqOmemo));
+        (row.active &&
+            row.omemo2 == (track == Track.pqOmemo) &&
+            (review!.available.isEmpty ||
+                review.available[row.peerJid]?.contains(row.deviceId) == true));
     final rows = (ui.peerRows ?? const <PeerFingerprintRow>[]).where(visible);
     final ownRows = (ui.ownRows ?? const <PeerFingerprintRow>[]).where(visible);
     List<_KeyItem> heading(String jid) => [
@@ -283,13 +385,19 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     final peerBare = _chat.conversationId;
     final canCommit = !busy && _canCommit(ui, rowsByPeer, peerBare, track);
     final showError =
+        review == null &&
+        issues.isEmpty &&
         !ui.peerLoading &&
         !ui.peerRefreshing &&
         rowsByPeer.isEmpty &&
         !(ui.isGroup && ui.groupMembers.isNotEmpty);
     final notifier = ref.read(provider.notifier);
 
-    if (supportsQrScan && hasKeys && !_cameraHintShown && !busy) {
+    if (review == null &&
+        supportsQrScan &&
+        hasKeys &&
+        !_cameraHintShown &&
+        !busy) {
       _cameraHintShown = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -324,18 +432,50 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
           : null,
     );
 
-    Widget keylessCheckbox(String jid) => CheckboxListTile(
-      contentPadding: const EdgeInsets.fromLTRB(8, 0, 16, 8),
-      controlAffinity: ListTileControlAffinity.leading,
-      value: _accepted(ui.acceptedKeyless, jid),
-      onChanged: busy
-          ? null
-          : (value) => notifier.setKeylessAccepted(jid, value ?? false),
-      title: Text(
-        l10n.sendWithoutThisParticipant,
-        style: theme.textTheme.bodyMedium?.copyWith(height: 1.35),
-      ),
-    );
+    void refresh([String? only]) {
+      if (review != null) {
+        widget.onRefresh?.call(only);
+      } else {
+        unawaited(notifier.refresh(track, only: only));
+      }
+    }
+
+    List<_KeyItem> warnings(String jid) {
+      final failures = byOwner[jid];
+      if (failures == null) return [];
+      return [
+        for (final e in failures.entries)
+          _KeyItem(
+            (e.value, e.key.device != null, e.key == failures.keys.first),
+            () => ListTile(
+              leading: Icon(
+                e.value == KeyIssue.missing
+                    ? Icons.info_outline
+                    : Icons.warning_amber_rounded,
+                color: e.value == KeyIssue.security
+                    ? scheme.error
+                    : scheme.onSurfaceVariant,
+              ),
+              title: Text(switch (e.value) {
+                KeyIssue.temporary => l10n.keyTemporary,
+                KeyIssue.missing => l10n.keyMissing,
+                KeyIssue.restricted => l10n.keyRestricted,
+                KeyIssue.security => l10n.keySecurity,
+              }),
+              subtitle: e.key.device == null
+                  ? null
+                  : Text(l10n.keyDevice(e.key.device.toString())),
+              trailing: e.key == failures.keys.first
+                  ? IconButton(
+                      tooltip: l10n.keyRetry,
+                      icon: const Icon(Icons.refresh),
+                      onPressed: busy ? null : () => refresh(jid),
+                    )
+                  : null,
+            ),
+          ),
+      ];
+    }
 
     _KeyItem device(PeerFingerprintRow row, {bool own = false}) => _KeyItem((
       length: row.shownFingerprint.length,
@@ -343,8 +483,6 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
       active: row.active,
       pending: row.trust == FingerprintTrust.undecided,
     ), () => trustRow(row, own: own));
-    _KeyItem consent(String jid) =>
-        _KeyItem('consent', () => keylessCheckbox(jid));
     final items = <_KeyItem>[
       if (hasOwnKeys) ...[
         _KeyItem.heading(ui.ownJid ?? l10n.appName),
@@ -355,12 +493,22 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
             when widget.review == null || track == Track.omemo)
           ownCopyRow(fp, hybrid: false),
         for (final row in ownRows) device(row, own: true),
+        ...warnings(ui.ownJid ?? ''),
       ],
       for (final peers in rowsByPeer.values) ...[
         ...heading(peers.first.peerJid),
         for (final row in peers) device(row),
+        ...warnings(peers.first.peerJid),
       ],
-      for (final member in keylessMembers) ...[
+      for (final jid in byOwner.keys)
+        if (!rowsByPeer.containsKey(jid.toLowerCase()) &&
+            (!hasOwnKeys || jid != ui.ownJid)) ...[
+          ...heading(jid),
+          ...warnings(jid),
+        ],
+      for (final member in keylessMembers.where(
+        (jid) => !byOwner.containsKey(jid),
+      )) ...[
         ...heading(member),
         _KeyItem(
           'missing',
@@ -379,7 +527,6 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
             ),
           ),
         ),
-        if (notifier.canExclude(member)) consent(member),
       ],
     ];
 
@@ -387,6 +534,12 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
       standalone: true,
       title: title,
       actions: [
+        if (review == null)
+          IconButton(
+            tooltip: l10n.refresh,
+            onPressed: busy ? null : () => refresh(),
+            icon: const Icon(Icons.refresh),
+          ),
         if (supportsQrScan && hasKeys)
           IconButton(
             tooltip: l10n.scanQrCode,
@@ -402,6 +555,13 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
             child: _KeyList(
               items: items,
               before: [
+                if (review != null && issues.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      allMissing ? l10n.keyNoRecipients : l10n.keySkipHint,
+                    ),
+                  ),
                 if (showError)
                   _ErrorCard(
                     title: l10n.trustKeysErrorTitle,
@@ -420,6 +580,22 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
                   ),
               ],
               after: [
+                if (review == null && ui.canReset)
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            try {
+                              await notifier.restoreReminders(track);
+                            } catch (_) {
+                              if (context.mounted) {
+                                AppNotice.of(context)
+                                    .error(l10n.operationFailed);
+                              }
+                            }
+                          },
+                    child: Text(l10n.keyReset),
+                  ),
                 if (!showError && ui.peerError != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(24, 6, 24, 0),
@@ -433,11 +609,21 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
               ],
             ),
           ),
+          if (review != null && issues.isNotEmpty && !allMissing)
+            CheckboxListTile(
+              value: _remember,
+              onChanged: busy
+                  ? null
+                  : (value) => setState(() => _remember = value ?? false),
+              controlAffinity: ListTileControlAffinity.leading,
+              title: Text(l10n.keyRemember),
+            ),
           SafeArea(
             top: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: Row(
+              child: OverflowBar(
+                spacing: 8,
                 children: [
                   TextButton(
                     onPressed: ui.saving
@@ -445,10 +631,20 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
                         : () => DesktopWindows.finish(context),
                     child: Text(l10n.cancel),
                   ),
-                  const Spacer(),
+                  if (review?.refresh != null && issues.isNotEmpty)
+                    TextButton(
+                      onPressed: busy ? null : () => refresh(),
+                      child: Text(l10n.keyRetry),
+                    ),
                   FilledButton(
                     onPressed: canCommit ? () => unawaited(_done(track)) : null,
-                    child: Text(busy ? l10n.fetchingKeys : l10n.done),
+                    child: Text(
+                      busy
+                          ? l10n.fetchingKeys
+                          : review != null && issues.isNotEmpty
+                          ? l10n.keyContinue
+                          : l10n.done,
+                    ),
                   ),
                 ],
               ),
@@ -472,7 +668,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
 
     if (widget.review == null) return true;
     if (ui.peerError != null ||
-        [...?ui.peerRows, ...?ui.ownRows].any(
+        [...rowsByPeer.values.expand((list) => list), ...?ui.ownRows].any(
           (r) =>
               r.active &&
               r.omemo2 == (track == Track.pqOmemo) &&
@@ -480,7 +676,9 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
         )) {
       return false;
     }
-    if (!ui.isGroup) return trustedOf(peerBare);
+    if (!ui.isGroup) {
+      return !widget.review!.keyless.contains(peerBare) && trustedOf(peerBare);
+    }
     if (ui.groupMembers.isEmpty) return false;
     var included = false;
     for (final jid in ui.groupMembers) {
@@ -488,7 +686,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
         included = true;
         continue;
       }
-      if (_accepted(ui.acceptedKeyless, jid)) continue;
+      if (widget.review!.keyless.contains(jid)) continue;
       return false;
     }
     return included;

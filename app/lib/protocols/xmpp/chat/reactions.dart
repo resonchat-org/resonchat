@@ -19,17 +19,21 @@
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/domain/messaging/reactions.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 
 /// Reaction chips for [targetId], ready to hand to a bubble.
 Future<List<ReactionGroup>> reactionsFor(
-  AppDatabase db,
+  AccountDatabase db,
   String chatJid,
   String targetId,
   String myJid,
 ) async {
-  final rows = await db.reactionGroups(chatJid, targetId, myJid: myJid);
+  final rows = await db.messagesDao.reactionGroups(
+    chatJid,
+    targetId,
+    myJid: myJid,
+  );
   return rows.map(ReactionGroup.fromRow).toList();
 }
 

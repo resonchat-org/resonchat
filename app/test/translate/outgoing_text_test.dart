@@ -10,21 +10,20 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
 import 'package:resonchat/translate/outgoing_text.dart';
-import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/translate/translation_service.dart';
 
 void main() {
   test(
     'only opted-in chats translate and keep originals per conversation',
     () async {
-      final prefs = PrefsDatabase(NativeDatabase.memory());
-      installAppPrefs(prefs);
+      final prefs = GlobalDatabase(NativeDatabase.memory());
+      installGlobalDatabase(prefs);
       addTearDown(prefs.close);
-      final db = AppDatabase(NativeDatabase.memory());
+      final db = AccountDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       final l10n = lookupAppLocalizations(const Locale('en'));
       var requests = 0;
@@ -38,7 +37,7 @@ void main() {
           );
         }),
       );
-      await prefs.setString(
+      await prefs.preferencesDao.setString(
         prefTranslationBaseUrlKey,
         'https://translate.example.org',
       );
@@ -46,7 +45,7 @@ void main() {
         final plain = await service.prepareOutgoingText(db, id, '你好', l10n);
         expect(plain.text, '你好');
         expect(plain.original, isNull);
-        await db.setChatAutoTranslate(chatJid: id, lang: 'en');
+        await db.translationsDao.setChatAutoTranslate(chatJid: id, lang: 'en');
         final prepared = await service.prepareOutgoingText(db, id, '你好', l10n);
         expect(prepared.failure, isNull);
         expect(prepared.text, 'hello');
@@ -54,7 +53,9 @@ void main() {
       }
       expect(requests, 2);
       for (final id in ['alice@example.org', '!room:example.org']) {
-        final row = (await db.watchMessageTranslations(id).first).single;
+        final row =
+            (await db.translationsDao.watchMessageTranslations(id).first)
+                .single;
         expect(row.body, '你好');
         expect(row.lang, kLocalOriginalLang);
         expect(row.sourceLang, 'zh');

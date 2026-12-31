@@ -5,6 +5,7 @@ import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
+import 'package:resonchat/persistence/account/matrix/matrix_store.dart';
 import 'package:resonchat/protocols/matrix/notify_settings.dart';
 import 'package:resonchat/protocols/matrix/polls.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
@@ -19,11 +20,11 @@ class MatrixConversations implements ConversationService {
   mx.Client get client => session.client;
 
   final _archived = <String, DateTime>{};
-  mx.Box<int> get _archive => session.store.openBox<int>('archive');
   Future<void> restorePreferences() async {
-    for (final e in (await _archive.getAllValues()).entries) {
-      _archived[e.key] = DateTime.fromMillisecondsSinceEpoch(e.value);
-    }
+    final stored = await session.store.archivedRooms();
+    _archived
+      ..clear()
+      ..addAll(stored);
   }
 
   ChatNotifyMode notifyMode(mx.Room room) => switch (room.pushRuleState) {
@@ -63,7 +64,7 @@ class MatrixConversations implements ConversationService {
   @override
   Future<void> archive(String id) async {
     final at = rooms.room(id).latestEventReceivedTime;
-    await _archive.put(id, at.millisecondsSinceEpoch);
+    await session.store.setArchived(id, at);
     _archived[id] = at;
     session.refresh();
   }
@@ -75,7 +76,7 @@ class MatrixConversations implements ConversationService {
   @override
   Future<void> restore(String id) async {
     if (!_archived.containsKey(id)) return;
-    await _archive.delete(id);
+    await session.store.setArchived(id, null);
     _archived.remove(id);
     session.refresh();
   }

@@ -13,7 +13,7 @@ import 'package:resonchat/security/lock_method.dart';
 import 'package:resonchat/security/password_derivation.dart';
 
 // Never let a transient Android keystore failure erase the only device key.
-const platformKeyStore = FlutterSecureStorage(
+const _platformKeyStore = FlutterSecureStorage(
   aOptions: AndroidOptions(resetOnError: false),
 );
 
@@ -30,8 +30,8 @@ class NativeDeviceKeys implements DeviceKeys {
     final key = SecretKeyData.random(length: 32);
     try {
       final value = base64Encode(key.bytes);
-      await platformKeyStore.write(key: id, value: value);
-      if (await platformKeyStore.read(key: id) != value) {
+      await _platformKeyStore.write(key: id, value: value);
+      if (await _platformKeyStore.read(key: id) != value) {
         throw StateError('Device key write failed');
       }
       return key;
@@ -43,15 +43,15 @@ class NativeDeviceKeys implements DeviceKeys {
 
   @override
   Future<SecretKey> load(String id) async {
-    final raw = await platformKeyStore.read(key: id);
+    final raw = await _platformKeyStore.read(key: id);
     if (raw == null) throw StateError('Device key unavailable');
     return SecretKeyData(base64Decode(raw), overwriteWhenDestroyed: true);
   }
 
   @override
   Future<void> delete(String id) async {
-    await platformKeyStore.delete(key: id);
-    if (await platformKeyStore.read(key: id) != null) {
+    await _platformKeyStore.delete(key: id);
+    if (await _platformKeyStore.read(key: id) != null) {
       throw StateError('Device key deletion failed');
     }
   }
@@ -353,32 +353,5 @@ class Vault {
       throw StateError('Session closed');
     }
     return key;
-  }
-}
-
-/// Credentials require the current unlocked session on every platform.
-class ProtectedStorage {
-  const ProtectedStorage(this.storage);
-  final FlutterSecureStorage storage;
-
-  Future<String?> read({required String key}) async {
-    final session = Vault.instance.session;
-    final raw = await storage.read(key: key);
-    Vault.instance.checkSession(session);
-    if (raw == null) return raw;
-    return utf8.decode(
-      await Vault.instance.open('storage/$key', base64Decode(raw)),
-    );
-  }
-
-  Future<void> write({required String key, required String value}) async {
-    final session = Vault.instance.session;
-    final sealed = await Vault.instance.seal(
-      'storage/$key',
-      utf8.encode(value),
-    );
-    Vault.instance.checkSession(session);
-    await storage.write(key: key, value: base64Encode(sealed));
-    Vault.instance.checkSession(session);
   }
 }

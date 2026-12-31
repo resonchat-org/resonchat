@@ -9,8 +9,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/sticker_pack.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/sticker_library.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/sticker_library.dart';
 import 'package:resonchat/protocols/xmpp/stickers/sticker_image.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/media/crop_selection.dart';
@@ -47,13 +47,13 @@ StickerPackRecord _record() {
 }
 
 void main() {
-  late AppDatabase database;
+  late AccountDatabase database;
   late StickerLibrary library;
   setUp(() async {
-    database = AppDatabase(NativeDatabase.memory());
+    database = AccountDatabase(NativeDatabase.memory());
     library = StickerLibrary(database);
     addTearDown(database.close);
-    await database.albumStickers();
+    await database.stickersDao.albumStickers();
   });
 
   test('a crop preserves shape, removes transparent padding and fits XMPP', () {
@@ -249,9 +249,12 @@ void main() {
   testWidgets(
     'long press keeps the original album selected and adds other albums',
     (tester) async {
-      final albumId = (await database.saveStickerAlbum('Cats'))!;
+      final albumId = (await database.stickersDao.saveStickerAlbum('Cats'))!;
       final bytes = img.encodePng(img.Image(width: 8, height: 8));
-      final saved = await database.addSticker(image: bytes, mime: 'image/png');
+      final saved = await database.stickersDao.addSticker(
+        image: bytes,
+        mime: 'image/png',
+      );
       Set<int>? published;
       await tester.pumpWidget(
         MaterialApp(
@@ -289,7 +292,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
-      expect(await database.stickerAlbumIds(saved.resourceId), {
+      expect(await database.stickersDao.stickerAlbumIds(saved.resourceId), {
         defaultStickerAlbumId,
         albumId,
       });
@@ -306,7 +309,7 @@ void main() {
   testWidgets('saving a new image can target only a custom album', (
     tester,
   ) async {
-    final id = (await database.saveStickerAlbum('Cats'))!;
+    final id = (await database.stickersDao.saveStickerAlbum('Cats'))!;
     final bytes = img.encodePng(img.Image(width: 8, height: 8));
     await tester.pumpWidget(
       MaterialApp(
@@ -333,8 +336,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
-    expect(await database.albumStickers(), isEmpty);
-    expect((await database.albumStickers(id)).single.image, bytes);
+    expect(await database.stickersDao.albumStickers(), isEmpty);
+    expect((await database.stickersDao.albumStickers(id)).single.image, bytes);
   });
 
   testWidgets('add pack opens import and create choices', (tester) async {

@@ -10,20 +10,27 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:resonchat/account/delivery_adapter.dart';
 import 'package:resonchat/account/message_schedule.dart';
 import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/auto_reply.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
+import 'package:resonchat/domain/messaging/outgoing_message.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/auto_reply.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/auto_reply.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
+import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/delivery.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
+import 'package:resonchat/protocols/xmpp/muc/private_message.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 
 class _Service extends Fake implements XmppService {
@@ -38,22 +45,46 @@ class _Session extends Fake implements XmppSession {
   @override
   final _Service xmpp = _Service();
   @override
+  final account = StoredAccount(
+    id: 'account',
+    config: const XmppConfig('me@example.org', '', null),
+  );
+  Completer<void>? pending;
+  @override
   bool outboxReady = false;
   final threads = <(String, String)>[];
   final stickers = <OutgoingSticker>[];
   final sent = <(String, String?, Track?)>[];
   ChatSendResult? sendResult;
   @override
-  MessagingService messaging(String id, {SendOptions? options}) =>
-      _Sender(this, options as XmppSendOptions);
+  OutgoingTransport transport(String id, XmppSendOptions options) =>
+      _Sender(this, options);
   @override
   ConnectionStatus status = ConnectionStatus.disconnected;
 }
 
-class _Sender extends Fake implements MessagingService {
+class _FailedMessage extends Fake implements ChatMessage {
+  _FailedMessage(this.conversationId);
+  @override
+  final String conversationId;
+}
+
+class _Sender extends Fake implements MessagingService, OutgoingTransport {
   _Sender(this.session, this.options);
   final _Session session;
   final XmppSendOptions options;
+  final retryStarted = Completer<void>();
+  @override
+  Future<bool> retry(
+    ChatMessage message,
+    AppLocalizations l, {
+    String? edited,
+  }) async {
+    retryStarted.complete();
+    await session.pending?.future;
+    return true;
+  }
+
   @override
   Future<ChatAttachResult> sendSticker(
     OutgoingSticker sticker, {
@@ -80,19 +111,21 @@ class _Sender extends Fake implements MessagingService {
   }) async {
     if (session.sendResult case final result?) return result;
     session.sent.add((text, options.originId, options.pinnedTrack));
+    onQueued();
+    await session.pending?.future;
     return const ChatSendResult(sent: true, queued: true);
   }
 }
 
 void main() {
   const id = 'alice@example.org';
-  late AppDatabase db;
-  late PrefsDatabase prefs;
+  late AccountDatabase db;
+  late GlobalDatabase prefs;
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
-    prefs = PrefsDatabase(NativeDatabase.memory());
-    installAppPrefs(prefs);
-    await db.upsertChat(id);
+    db = AccountDatabase(NativeDatabase.memory());
+    prefs = GlobalDatabase(NativeDatabase.memory());
+    installGlobalDatabase(prefs);
+    await db.conversationsDao.upsertChat(id);
   });
   tearDown(() async {
     await db.close();
@@ -109,54 +142,186 @@ void main() {
       session = _Session()
         ..status = ConnectionStatus.connected
         ..outboxReady = true;
-      box = Outbox(session, db, now: () => now);
+      box = Outbox(XmppDelivery(session, db), db, now: () => now);
       addTearDown(() => box.close());
-      await db.setTrackOverride(id, Track.omemo);
+      await db.conversationsDao.setTrackOverride(id, Track.omemo);
+    });
+
+    test(
+      'restart advances a committed occurrence without review or resend',
+      () async {
+        final at = now.add(const Duration(hours: 1));
+        await box.scheduleText(
+          id,
+          'daily',
+          at,
+          l,
+          repeat: ScheduleRepeat.daily,
+        );
+        final row = (await db.outboxDao.activeSchedules()).single;
+        await db.transaction(
+          () => db.outboxDao.handoff(id, row.token, expected: row),
+        );
+        expect(await box.schedule.watch().first, isEmpty);
+        box.close();
+        now = at;
+        box = Outbox(XmppDelivery(session, db), db, now: () => now);
+        await box.schedule.refresh();
+        final next = (await db.outboxDao.activeSchedules()).single;
+        expect(next.token, isNot(row.token));
+        expect(next.committed, isFalse);
+        expect(
+          (await box.schedule.watch().first).single.needsConfirmation,
+          isFalse,
+        );
+        expect(session.sent, isEmpty);
+      },
+    );
+
+    test('retries share the conversation slot with new submissions', () async {
+      final service = _Sender(session, const XmppSendOptions());
+      final pending = session.pending = Completer<void>();
+      final message = _FailedMessage(id);
+      final retry = box.retry(service, message, l);
+      await service.retryStarted.future;
+      expect(await box.retry(service, message, l), isFalse);
+      expect(
+        await box.submit(id, const TextContent('next'), l),
+        isA<Accepted>(),
+      );
+      expect(session.sent, isEmpty);
+      pending.complete();
+      expect(await retry, isTrue);
+      await db.outboxDao.watchPending(id).firstWhere((rows) => rows.isEmpty);
+      expect(session.sent.single.$1, 'next');
+    });
+
+    test('a committed send releases input but keeps subsequent messages in FIFO order', () async {
+      final pending = session.pending = Completer<void>();
+      final first = await box.submit(id, const TextContent('first'), l);
+      expect((first as Accepted).id, (
+        accountId: 'account',
+        conversationId: id,
+        token: 'id1',
+      ));
+      expect(
+        await box.submit(id, const TextContent('second'), l),
+        isA<Accepted>(),
+      );
+      expect(session.sent.map((s) => s.$1), ['first']);
+      expect((await db.outboxDao.pending(id)).single.body, 'second');
+      pending.complete();
+      await db.outboxDao.watchPending(id).firstWhere((rows) => rows.isEmpty);
+      expect(session.sent.map((s) => s.$1), ['first', 'second']);
+    });
+
+    test('offline submission hands off the exact draft and preserves thread and reply', () async {
+      session.outboxReady = false;
+      await db.draftsDao.setDraft(id, ' raw ');
+      final result = await box.submit(
+        id,
+        const TextContent('raw', submittedDraft: ' raw '),
+        l,
+        thread: (id: 'topic', parent: 'root'),
+        reply: (id: 'r', author: 'A', body: 'quote'),
+      );
+      final job = (await db.outboxDao.pending(id)).single;
+      expect(job.token, (result as Accepted).id.token);
+      expect((job.thread, job.parent, job.replyId), ('topic', 'root', 'r'));
+      expect(await db.draftsDao.draft(id), isNull);
+      expect(session.sent, isEmpty);
+    });
+
+    test(
+      'queue policy follows readiness and only the destination backlog',
+      () async {
+        const other = 'other@example.org';
+        await db.conversationsDao.upsertChat(other);
+        await db.conversationsDao.setTrackOverride(other, Track.omemo);
+        session.outboxReady = false;
+        await box.submit(id, const TextContent('first'), l);
+        expect(await db.outboxDao.hasPending(id), isTrue);
+        session.outboxReady = true;
+        const copy = ForwardContent.text('copy');
+        expect(await box.forward(id, copy, l), isNull);
+        expect(await box.forward(other, copy, l), isNotNull);
+        await box.drain();
+        expect(await box.forward(id, copy, l), isNotNull);
+        expect(session.sent.map((entry) => entry.$1), [
+          'copy',
+          'first',
+          'copy',
+        ]);
+      },
+    );
+
+    test('invalid private targets cannot become public queued sends', () async {
+      session.outboxReady = false;
+      await expectLater(
+        box.submit(
+          id,
+          const TextContent('private'),
+          l,
+          privateRecipient: 'nick',
+        ),
+        completion(isA<Rejected>()),
+      );
+      await db.conversationsDao.upsertChat(id, isGroup: true, mucNick: 'me');
+      await expectLater(
+        box.submit(id, const TextContent('private'), l, privateRecipient: ''),
+        completion(isA<Rejected>()),
+      );
+      expect(await db.outboxDao.hasPending(id), isFalse);
     });
 
     test('targeted reconnect sends only the selected anonymous room and rechecks room changes', () async {
       const other = 'other@example.org';
       session.outboxReady = false;
       for (final room in [id, other]) {
-        await db.upsertChat(room, isGroup: true, mucNick: 'me');
-        await box.enqueue(room, room, l);
+        await db.conversationsDao.upsertChat(
+          room,
+          isGroup: true,
+          mucNick: 'me',
+        );
+        await box.submit(room, TextContent(room), l);
       }
       session.outboxReady = true;
       await box.drain(only: id);
       expect(session.sent, [(id, 'id1', Track.none)]);
-      expect(await db.plaintextAcknowledged(id), isFalse);
-      await db.upsertChat(other, mucPrivateNonAnonymous: true);
+      expect(await db.conversationsDao.plaintextAcknowledged(id), isFalse);
+      await db.conversationsDao.upsertChat(other, mucPrivateNonAnonymous: true);
       await box.drain();
       expect(session.sent, hasLength(1));
-      await db.upsertChat(other, mucPrivateNonAnonymous: false);
+      await db.conversationsDao.upsertChat(
+        other,
+        mucPrivateNonAnonymous: false,
+      );
       await box.drain();
       expect(session.sent.last, (other, 'id2', Track.none));
     });
 
     test('online enqueue does not retry an unrelated conversation', () async {
       const other = 'other@example.org';
-      await db.upsertChat(other, isGroup: true, mucNick: 'me');
+      await db.conversationsDao.upsertChat(other, isGroup: true, mucNick: 'me');
       session.outboxReady = false;
-      await box.enqueue(other, 'unrelated', l);
+      await box.submit(other, TextContent('unrelated'), l);
       session.outboxReady = true;
-      await box.enqueue(id, 'new', l);
+      await box.submit(id, TextContent('new'), l);
       await box.drain(only: id);
       expect(session.sent, [('new', 'id2', Track.omemo)]);
-      expect(await db.metaValue(Outbox.key(other)), isNotNull);
+      expect(await db.outboxDao.hasPending(other), isTrue);
     });
 
     test('backlog replay spaces attempts and rechecks cancellation', () async {
       session.outboxReady = false;
       for (final text in ['first', 'cancelled', 'last']) {
-        await box.enqueue(id, text, l);
+        await box.submit(id, TextContent(text), l);
       }
       session.outboxReady = true;
       final elapsed = Stopwatch()..start();
       final replay = box.drain();
-      await db
-          .watchMetaValue(Outbox.key(id))
-          .firstWhere((raw) => Outbox.decode(raw).length == 2);
-      await box.remove(id, 'id2');
+      await db.outboxDao.watchPending(id).firstWhere((raw) => raw.length == 2);
+      await db.outboxDao.remove(id, 'id2');
       await replay;
       expect(elapsed.elapsedMilliseconds, greaterThanOrEqualTo(240));
       expect(session.sent.map((e) => e.$1), ['first', 'last']);
@@ -165,17 +330,17 @@ void main() {
     test('queued stickers keep the chosen format through reconnect', () async {
       session.outboxReady = false;
       for (final image in [true, false]) {
-        await box.enqueue(
+        await box.submit(
           id,
-          'favorite',
-          l,
-          thread: 'topic',
-          parent: 'root',
-          sticker: OutgoingSticker(
-            Uint8List.fromList([7, 8]),
-            asImage: image,
-            resourceId: 42,
+          StickerContent(
+            OutgoingSticker(
+              Uint8List.fromList([7, 8]),
+              asImage: image,
+              resourceId: 42,
+            ),
           ),
+          l,
+          thread: (id: 'topic', parent: 'root'),
         );
       }
       session.outboxReady = true;
@@ -216,7 +381,7 @@ void main() {
           repeat: ScheduleRepeat.daily,
         );
         box.close();
-        box = Outbox(session, db, now: () => now);
+        box = Outbox(XmppDelivery(session, db), db, now: () => now);
         final due = DateTime(2026, 3, 7, 9);
         now = due.subtract(const Duration(milliseconds: 1));
         await box.schedule.refresh();
@@ -251,12 +416,12 @@ void main() {
       final sent = <String>[];
       final schedule = MessageSchedule(
         db,
-        (chat, entry, _) async {
-          if (entry['id'] == 'first') {
+        (entry, _) async {
+          if (entry.token == 'first') {
             started.complete();
             return finish.future;
           }
-          sent.add(entry['id']);
+          sent.add(entry.token);
           return true;
         },
         session.xmpp.allocateStanzaId,
@@ -264,8 +429,7 @@ void main() {
       );
       addTearDown(schedule.close);
       await schedule.save(
-        id,
-        {'id': 'first', 'text': 'daily'},
+        outgoingJob(id, 'first', 'daily'),
         DateTime(2026, 3, 5, 9),
         repeat: ScheduleRepeat.daily,
       );
@@ -349,9 +513,10 @@ void main() {
         final sent = <String>[];
         final schedule = MessageSchedule(
           db,
-          (chat, entry, _) async {
+          (entry, _) async {
+            final chat = entry.conversation;
             sent.add(chat);
-            await db.clearChatMessages(chat);
+            await db.messagesDao.clearChatMessages(chat);
             return true;
           },
           session.xmpp.allocateStanzaId,
@@ -361,8 +526,7 @@ void main() {
         final due = now.add(const Duration(milliseconds: 10));
         for (final chat in [id, 'other@example.org']) {
           await schedule.save(
-            chat,
-            {'id': chat, 'text': 'test'},
+            outgoingJob(chat, chat, 'test'),
             due,
             repeat: ScheduleRepeat.daily,
           );
@@ -379,7 +543,7 @@ void main() {
     test(
       'plaintext-only room schedules and delivers without a waiver',
       () async {
-        await db.upsertChat(id, isGroup: true, mucNick: 'me');
+        await db.conversationsDao.upsertChat(id, isGroup: true, mucNick: 'me');
         final due = now.add(const Duration(milliseconds: 1));
         expect(await box.scheduleText(id, 'room', due, l), isTrue);
         now = due;
@@ -388,7 +552,7 @@ void main() {
             .firstWhere((rows) => rows.isEmpty)
             .timeout(const Duration(seconds: 3));
         expect(session.sent, [('room', 'id1', Track.none)]);
-        expect(await db.plaintextAcknowledged(id), isFalse);
+        expect(await db.conversationsDao.plaintextAcknowledged(id), isFalse);
       },
     );
 
@@ -404,13 +568,13 @@ void main() {
     test(
       'a scheduled plaintext send cannot bypass a later encryption choice',
       () async {
-        await db.setTrackOverride(id, Track.none);
+        await db.conversationsDao.setTrackOverride(id, Track.none);
         final due = now.add(const Duration(hours: 1));
         expect(await box.scheduleText(id, 'plaintext', due, l), isFalse);
         expect(await box.schedule.watch().first, isEmpty);
-        await db.acknowledgePlaintext(id);
+        await db.conversationsDao.acknowledgePlaintext(id);
         expect(await box.scheduleText(id, 'plaintext', due, l), isTrue);
-        await db.setTrackOverride(id, Track.pqOmemo);
+        await db.conversationsDao.setTrackOverride(id, Track.pqOmemo);
         now = due;
         await box.schedule.refresh();
         final task = (await box.schedule.watch().first).single;
@@ -436,7 +600,7 @@ void main() {
         await box.scheduleText(id, 'late', due, l);
         box.close();
         now = due.add(const Duration(seconds: 1));
-        box = Outbox(session, db, now: () => now);
+        box = Outbox(XmppDelivery(session, db), db, now: () => now);
         await box.schedule.refresh();
         await box.drain();
         final task = (await box.schedule.watch().first).single;
@@ -499,12 +663,12 @@ void main() {
         );
         expect(await box.schedule.confirm(old), isFalse);
         session.status = ConnectionStatus.disconnected;
-        await box.enqueue(id, 'regular', l);
+        await box.submit(id, TextContent('regular'), l);
         session.status = ConnectionStatus.connected;
         await box.drain();
         expect(session.sent, [('regular', 'id3', Track.omemo)]);
         expect((await box.schedule.watch().first).single.text, 'new');
-        await db.clearOutbox(id);
+        await db.outboxDao.clearOutbox(id);
         await box.schedule.refresh();
         expect(await box.schedule.watch().first, isEmpty);
       },
@@ -512,54 +676,57 @@ void main() {
   });
 
   test('offline enqueue consumes only the submitted composer text', () async {
-    final outbox = Outbox(_Session(), db);
+    final outbox = Outbox(XmppDelivery(_Session(), db), db);
     addTearDown(outbox.close);
     final l = lookupAppLocalizations(const Locale('en'));
-    await db.setDraft(id, 'original');
-    await outbox.enqueue(id, 'cleaned', l, submittedDraft: 'original');
-    expect(await db.draft(id), isNull);
-    expect(
-      Outbox.decode(await db.metaValue(Outbox.key(id))).single['text'],
-      'cleaned',
+    await db.draftsDao.setDraft(id, 'original');
+    await outbox.submit(
+      id,
+      const TextContent('cleaned', submittedDraft: 'original'),
+      l,
     );
-    await db.setDraft(id, 'next');
-    await outbox.enqueue(id, 'previous', l, submittedDraft: 'previous');
-    expect(await db.draft(id), 'next');
+    expect(await db.draftsDao.draft(id), isNull);
+    expect((await db.outboxDao.pending(id)).single.body, 'cleaned');
+    await db.draftsDao.setDraft(id, 'next');
+    await outbox.submit(
+      id,
+      const TextContent('previous', submittedDraft: 'previous'),
+      l,
+    );
+    expect(await db.draftsDao.draft(id), 'next');
   });
 
   test('a damaged queue is preserved and does not block other chats', () async {
     final session = _Session();
-    final outbox = Outbox(session, db);
-    final broken = Outbox.key('aaa');
-    await db.setMetaValue(broken, '[{}]');
+    final outbox = Outbox(XmppDelivery(session, db), db);
+    await db.outboxDao.enqueue(outgoingJob('aaa', 'broken', 'missing track'));
     final l = lookupAppLocalizations(const Locale('en'));
-    await db.setTrackOverride(id, Track.omemo);
-    await outbox.enqueue(id, 'ok', l);
+    await db.conversationsDao.setTrackOverride(id, Track.omemo);
+    await outbox.submit(id, TextContent('ok'), l);
     session.status = ConnectionStatus.connected;
     session.outboxReady = true;
     await outbox.drain();
     expect(session.sent, [('ok', 'id1', Track.omemo)]);
-    expect(await db.metaValue(broken), '[{}]');
+    expect((await db.outboxDao.pending('aaa')).single.token, 'broken');
     outbox.close();
   });
 
   test(
     'removing a message cannot delete an attachment owned by another chat',
     () async {
-      final outbox = Outbox(_Session(), db);
+      final outbox = Outbox(XmppDelivery(_Session(), db), db);
       addTearDown(outbox.close);
-      await outbox.enqueue(
+      await outbox.submit(
         id,
-        'file',
+        AttachmentContent([42], fileName: 'file'),
         lookupAppLocalizations(const Locale('en')),
-        bytes: [42],
       );
       await db.customStatement(
         "UPDATE queued_files SET conversation = 'other'",
       );
-      expect(await db.queuedFile(id, 'id1'), isNull);
-      await outbox.remove(id, 'id1');
-      expect(await db.queuedFile('other', 'id1'), [42]);
+      expect(await db.outboxDao.queuedFile(id, 'id1'), isNull);
+      await db.outboxDao.remove(id, 'id1');
+      expect(await db.outboxDao.queuedFile('other', 'id1'), [42]);
     },
   );
 
@@ -570,12 +737,12 @@ void main() {
           : 'connected sessions wait for bootstrap',
       () async {
         final session = _Session();
-        final outbox = Outbox(session, db);
+        final outbox = Outbox(XmppDelivery(session, db), db);
         addTearDown(outbox.close);
-        await db.setTrackOverride(id, Track.omemo);
-        await outbox.enqueue(
+        await db.conversationsDao.setTrackOverride(id, Track.omemo);
+        await outbox.submit(
           id,
-          'pending',
+          const TextContent('pending'),
           lookupAppLocalizations(const Locale('en')),
         );
         session.status = ConnectionStatus.connected;
@@ -598,7 +765,7 @@ void main() {
     'concurrent drains respect per-message tracks, consent and FIFO order',
     () async {
       final session = _Session();
-      final outbox = Outbox(session, db);
+      final outbox = Outbox(XmppDelivery(session, db), db);
       addTearDown(outbox.close);
       final l = lookupAppLocalizations(const Locale('en'));
       for (final (text, track) in [
@@ -606,14 +773,14 @@ void main() {
         ('second', Track.none),
         ('third', Track.pqOmemo),
       ]) {
-        await db.setTrackOverride(id, track);
-        await outbox.enqueue(id, text, l);
+        await db.conversationsDao.setTrackOverride(id, track);
+        await outbox.submit(id, TextContent(text), l);
       }
       session.status = ConnectionStatus.connected;
       session.outboxReady = true;
       await outbox.drain();
       expect(session.sent, [('first', 'id1', Track.omemo)]);
-      await db.acknowledgePlaintext(id);
+      await db.conversationsDao.acknowledgePlaintext(id);
       await Future.wait([outbox.drain(), outbox.drain()]);
       expect(session.sent, [
         ('first', 'id1', Track.omemo),
@@ -632,37 +799,46 @@ void main() {
       final l = lookupAppLocalizations(const Locale('en'));
       final session = _Session();
       await db.close();
-      db = AppDatabase(NativeDatabase(file));
-      await db.upsertChat(id);
-      final outbox = Outbox(session, db);
-      await outbox.enqueue(id, 'one', l, thread: 'thread');
-      await outbox.enqueue(id, 'photo.png', l, bytes: [1, 2, 3]);
+      db = AccountDatabase(NativeDatabase(file));
+      await db.conversationsDao.upsertChat(id);
+      final outbox = Outbox(XmppDelivery(session, db), db);
+      await outbox.submit(
+        id,
+        const TextContent('one'),
+        l,
+        thread: (id: 'thread', parent: ''),
+      );
+      await outbox.submit(
+        id,
+        AttachmentContent([1, 2, 3], fileName: 'photo.png'),
+        l,
+      );
       outbox.close();
       await db.close();
-      db = AppDatabase(NativeDatabase(file));
-      final restored = Outbox(session, db);
-      final entries = Outbox.decode(await db.metaValue(Outbox.key(id)));
-      expect(entries.first['thread'], 'thread');
-      expect(await db.queuedFile(id, 'id2'), [1, 2, 3]);
+      db = AccountDatabase(NativeDatabase(file));
+      final restored = Outbox(XmppDelivery(session, db), db);
+      final entries = await db.outboxDao.pending(id);
+      expect(entries.first.thread, 'thread');
+      expect(await db.outboxDao.queuedFile(id, 'id2'), [1, 2, 3]);
       for (final item in entries) {
-        await db.insertMessageRow(
+        await db.messagesDao.insertMessageRow(
           MessagesCompanion.insert(
             chatJid: id,
             sender: 'me',
             body: 'sent',
             incoming: false,
-            stanzaId: Value(item['id'] as String),
+            stanzaId: Value(item.token),
             sendStatus: const Value(MessageSendStatus.send),
           ),
         );
       }
       session.status = ConnectionStatus.connected;
-      await restored.remove('wrong', 'id2');
-      expect(await db.queuedFile(id, 'id2'), [1, 2, 3]);
+      await db.outboxDao.remove('wrong', 'id2');
+      expect(await db.outboxDao.queuedFile(id, 'id2'), [1, 2, 3]);
       session.outboxReady = true;
       await restored.drain();
-      expect(await db.metaValue(Outbox.key(id)), isNull);
-      expect(await db.queuedFile(id, 'id2'), isNull);
+      expect(await db.outboxDao.hasPending(id), isFalse);
+      expect(await db.outboxDao.queuedFile(id, 'id2'), isNull);
       restored.close();
     },
   );
@@ -671,41 +847,41 @@ void main() {
     'startup recovery detaches terminal row results and replays unhanded tasks',
     () async {
       final session = _Session();
-      final outbox = Outbox(session, db);
+      final outbox = Outbox(XmppDelivery(session, db), db);
       addTearDown(outbox.close);
       final l = lookupAppLocalizations(const Locale('en'));
-      await db.setTrackOverride(id, Track.omemo);
+      await db.conversationsDao.setTrackOverride(id, Track.omemo);
       for (final status in [
         MessageSendStatus.waiting,
         MessageSendStatus.unsend,
       ]) {
         session.status = ConnectionStatus.disconnected;
         session.outboxReady = false;
-        await outbox.enqueue(id, 'already handed', l);
-        await outbox.enqueue(id, 'never handed', l);
-        final entries = Outbox.decode(await db.metaValue(Outbox.key(id)));
+        await outbox.submit(id, const TextContent('already handed'), l);
+        await outbox.submit(id, const TextContent('never handed'), l);
+        final entries = (await db.outboxDao.pending(id));
         expect(entries, hasLength(2));
         // The first task reached its durable row before the process stopped.
         // Recovery marks it failed; the Outbox must not replay or silently
         // drop that row, and it detaches only because the row is now terminal.
-        await db.insertMessageRow(
+        await db.messagesDao.insertMessageRow(
           MessagesCompanion.insert(
             chatJid: id,
             sender: 'me',
             body: 'already handed',
             incoming: false,
-            stanzaId: Value(entries[0]['id'] as String),
+            stanzaId: Value(entries[0].token),
             sendStatus: Value(status),
           ),
         );
-        expect(await db.failInterruptedSends(), 1);
+        expect(await db.messagesDao.failInterruptedSends(), 1);
         session.status = ConnectionStatus.connected;
         session.outboxReady = true;
         await outbox.drain();
-        expect(await db.metaValue(Outbox.key(id)), isNull);
-        final row = await db.messageWithStanzaId(
+        expect(await db.outboxDao.hasPending(id), isFalse);
+        final row = await db.messagesDao.messageWithStanzaId(
           id,
-          entries[0]['id'] as String,
+          entries[0].token,
         );
         expect(row?.sendStatus, MessageSendStatus.sendFailed);
         expect(row?.body, 'already handed');
@@ -718,21 +894,25 @@ void main() {
     'an ambiguous local row keeps its queue entry and attachment payload',
     () async {
       final session = _Session();
-      final outbox = Outbox(session, db);
+      final outbox = Outbox(XmppDelivery(session, db), db);
       addTearDown(outbox.close);
       final l = lookupAppLocalizations(const Locale('en'));
-      await db.setTrackOverride(id, Track.omemo);
+      await db.conversationsDao.setTrackOverride(id, Track.omemo);
       for (final status in [
         MessageSendStatus.waiting,
         MessageSendStatus.unsend,
       ]) {
         session.status = ConnectionStatus.disconnected;
         session.outboxReady = false;
-        await outbox.enqueue(id, 'a.txt', l, bytes: [9, status]);
-        await outbox.enqueue(id, 'after', l);
-        final entries = Outbox.decode(await db.metaValue(Outbox.key(id)));
-        final token = entries.first['id'] as String;
-        await db.insertMessageRow(
+        await outbox.submit(
+          id,
+          AttachmentContent([9, status], fileName: 'a.txt'),
+          l,
+        );
+        await outbox.submit(id, const TextContent('after'), l);
+        final entries = (await db.outboxDao.pending(id));
+        final token = entries.first.token;
+        await db.messagesDao.insertMessageRow(
           MessagesCompanion.insert(
             chatJid: id,
             sender: 'me',
@@ -747,11 +927,17 @@ void main() {
         session.outboxReady = true;
         await outbox.drain();
         expect(session.sent, isEmpty);
-        expect(Outbox.decode(await db.metaValue(Outbox.key(id))), hasLength(2));
-        expect(await db.queuedFile(id, token), [9, status]);
-        expect((await db.messageWithStanzaId(id, token))?.sendStatus, status);
-        await db.deleteOutgoingByStanzaId(id, token);
-        await db.clearOutbox(id);
+        expect((await db.outboxDao.pending(id)), hasLength(2));
+        expect(await db.outboxDao.queuedFile(id, token), [9, status]);
+        expect(
+          (await db.messagesDao.messageWithStanzaId(id, token))?.sendStatus,
+          status,
+        );
+        await db.customStatement(
+          'DELETE FROM messages WHERE chat_jid=? AND stanza_id=?',
+          [id, token],
+        );
+        await db.outboxDao.clearOutbox(id);
       }
     },
   );
@@ -760,21 +946,24 @@ void main() {
     'a failed row with retained bytes and route owns the queued payload',
     () async {
       final session = _Session();
-      final outbox = Outbox(session, db);
+      final outbox = Outbox(XmppDelivery(session, db), db);
       addTearDown(outbox.close);
       final l = lookupAppLocalizations(const Locale('en'));
-      await db.upsertChat(id, isGroup: true, mucNick: 'me');
-      await outbox.enqueue(
+      await db.conversationsDao.upsertChat(id, isGroup: true, mucNick: 'me');
+      await outbox.submit(
         id,
-        'secret.txt',
+        AttachmentContent([7, 8], fileName: 'secret.txt'),
         l,
-        bytes: [7, 8],
-        pm: (room: id, nick: 'alice', identity: 'jid:alice@example.org'),
+        privateRecipient: (
+          room: id,
+          nick: 'alice',
+          identity: 'jid:alice@example.org',
+        ).encode(),
       );
-      final entry = Outbox.decode(await db.metaValue(Outbox.key(id))).single;
-      final token = entry['id'] as String;
-      final route = entry['mucRoute'] as String;
-      await db.insertMessageRow(
+      final entry = (await db.outboxDao.pending(id)).single;
+      final token = entry.token;
+      final route = entry.pm!;
+      await db.messagesDao.insertMessageRow(
         MessagesCompanion.insert(
           chatJid: id,
           sender: 'me',
@@ -792,9 +981,9 @@ void main() {
       session.outboxReady = true;
       await outbox.drain();
       expect(session.sent, isEmpty);
-      expect(await db.metaValue(Outbox.key(id)), isNull);
-      expect(await db.queuedFile(id, token), isNull);
-      final row = (await db.messageWithStanzaId(id, token))!;
+      expect(await db.outboxDao.hasPending(id), isFalse);
+      expect(await db.outboxDao.queuedFile(id, token), isNull);
+      final row = (await db.messagesDao.messageWithStanzaId(id, token))!;
       expect(row.sendStatus, MessageSendStatus.sendFailed);
       expect(row.localPath, 'local:secret.txt');
       expect(row.mediaName, 'secret.txt');
@@ -806,19 +995,19 @@ void main() {
     'a failed row missing bytes or with another route keeps the queued payload',
     () async {
       final session = _Session();
-      final outbox = Outbox(session, db);
+      final outbox = Outbox(XmppDelivery(session, db), db);
       addTearDown(outbox.close);
       final l = lookupAppLocalizations(const Locale('en'));
-      await db.setTrackOverride(id, Track.omemo);
-      await outbox.enqueue(id, 'a.txt', l, bytes: [4, 5]);
-      final direct = Outbox.decode(await db.metaValue(Outbox.key(id))).single;
-      await db.insertMessageRow(
+      await db.conversationsDao.setTrackOverride(id, Track.omemo);
+      await outbox.submit(id, AttachmentContent([4, 5], fileName: 'a.txt'), l);
+      final direct = (await db.outboxDao.pending(id)).single;
+      await db.messagesDao.insertMessageRow(
         MessagesCompanion.insert(
           chatJid: id,
           sender: 'me',
           body: 'a.txt',
           incoming: false,
-          stanzaId: Value(direct['id'] as String),
+          stanzaId: Value(direct.token),
           sendStatus: const Value(MessageSendStatus.sendFailed),
         ),
       );
@@ -826,30 +1015,36 @@ void main() {
       session.outboxReady = true;
       await outbox.drain();
       expect(session.sent, isEmpty);
-      expect(await db.metaValue(Outbox.key(id)), isNotNull);
-      expect(await db.queuedFile(id, direct['id'] as String), [4, 5]);
-      await db.deleteOutgoingByStanzaId(id, direct['id'] as String);
-      await db.clearOutbox(id);
+      expect(await db.outboxDao.hasPending(id), isTrue);
+      expect(await db.outboxDao.queuedFile(id, direct.token), [4, 5]);
+      await db.customStatement(
+        'DELETE FROM messages WHERE chat_jid=? AND stanza_id=?',
+        [id, direct.token],
+      );
+      await db.outboxDao.clearOutbox(id);
 
-      await db.upsertChat(id, isGroup: true, mucNick: 'me');
+      await db.conversationsDao.upsertChat(id, isGroup: true, mucNick: 'me');
       session.status = ConnectionStatus.disconnected;
       session.outboxReady = false;
-      await outbox.enqueue(
+      await outbox.submit(
         id,
-        'secret.txt',
+        AttachmentContent([6, 7], fileName: 'secret.txt'),
         l,
-        bytes: [6, 7],
-        pm: (room: id, nick: 'alice', identity: 'jid:alice@example.org'),
+        privateRecipient: (
+          room: id,
+          nick: 'alice',
+          identity: 'jid:alice@example.org',
+        ).encode(),
       );
-      final private = Outbox.decode(await db.metaValue(Outbox.key(id))).single;
-      expect(private['mucRoute'], isNot(publicRoomRoute));
-      await db.insertMessageRow(
+      final private = (await db.outboxDao.pending(id)).single;
+      expect(private.pm, isNot(publicRoomRoute));
+      await db.messagesDao.insertMessageRow(
         MessagesCompanion.insert(
           chatJid: id,
           sender: 'me',
           body: 'secret.txt',
           incoming: false,
-          stanzaId: Value(private['id'] as String),
+          stanzaId: Value(private.token),
           sendStatus: const Value(MessageSendStatus.sendFailed),
           mediaName: const Value('secret.txt'),
           localPath: const Value('local:secret.txt'),
@@ -860,8 +1055,8 @@ void main() {
       session.outboxReady = true;
       await outbox.drain();
       expect(session.sent, isEmpty);
-      expect(await db.metaValue(Outbox.key(id)), isNotNull);
-      expect(await db.queuedFile(id, private['id'] as String), [6, 7]);
+      expect(await db.outboxDao.hasPending(id), isTrue);
+      expect(await db.outboxDao.queuedFile(id, private.token), [6, 7]);
     },
   );
 
@@ -869,23 +1064,24 @@ void main() {
     'a failed sticker row without local bytes keeps the queued sticker',
     () async {
       final session = _Session();
-      final outbox = Outbox(session, db);
+      final outbox = Outbox(XmppDelivery(session, db), db);
       addTearDown(outbox.close);
       final l = lookupAppLocalizations(const Locale('en'));
-      await db.upsertChat(id, isGroup: true, mucNick: 'me');
-      await outbox.enqueue(
+      await db.conversationsDao.upsertChat(id, isGroup: true, mucNick: 'me');
+      await outbox.submit(
         id,
-        'favorite',
-        l,
-        sticker: OutgoingSticker(
-          Uint8List.fromList([1, 2, 3]),
-          asImage: false,
-          resourceId: 42,
+        StickerContent(
+          OutgoingSticker(
+            Uint8List.fromList([1, 2, 3]),
+            asImage: false,
+            resourceId: 42,
+          ),
         ),
+        l,
       );
-      final entry = Outbox.decode(await db.metaValue(Outbox.key(id))).single;
-      final token = entry['id'] as String;
-      await db.insertMessageRow(
+      final entry = (await db.outboxDao.pending(id)).single;
+      final token = entry.token;
+      await db.messagesDao.insertMessageRow(
         MessagesCompanion.insert(
           chatJid: id,
           sender: 'me',
@@ -901,8 +1097,8 @@ void main() {
       session.outboxReady = true;
       await outbox.drain();
       expect(session.sent, isEmpty);
-      expect(await db.metaValue(Outbox.key(id)), isNotNull);
-      expect(await db.queuedFile(id, token), [1, 2, 3]);
+      expect(await db.outboxDao.hasPending(id), isTrue);
+      expect(await db.outboxDao.queuedFile(id, token), [1, 2, 3]);
     },
   );
 
@@ -910,15 +1106,15 @@ void main() {
     'discarding a failed row also removes its queued copy and file',
     () async {
       final session = _Session();
-      final outbox = Outbox(session, db);
+      final outbox = Outbox(XmppDelivery(session, db), db);
       addTearDown(outbox.close);
       final l = lookupAppLocalizations(const Locale('en'));
-      await db.setTrackOverride(id, Track.omemo);
-      await outbox.enqueue(id, 'a.txt', l, bytes: [1, 2]);
-      await outbox.enqueue(id, 'stays', l);
-      final entries = Outbox.decode(await db.metaValue(Outbox.key(id)));
-      final discarded = entries.first['id'] as String;
-      final row = await db.insertMessageRow(
+      await db.conversationsDao.setTrackOverride(id, Track.omemo);
+      await outbox.submit(id, AttachmentContent([1, 2], fileName: 'a.txt'), l);
+      await outbox.submit(id, const TextContent('stays'), l);
+      final entries = (await db.outboxDao.pending(id));
+      final discarded = entries.first.token;
+      final row = await db.messagesDao.insertMessageRow(
         MessagesCompanion.insert(
           chatJid: id,
           sender: 'me',
@@ -929,11 +1125,11 @@ void main() {
           localPath: const Value('local:a.txt'),
         ),
       );
-      expect((await db.discardFailed(row, id)).count, 1);
-      expect(await db.messageWithStanzaId(id, discarded), isNull);
-      expect(await db.queuedFile(id, discarded), isNull);
-      final remaining = Outbox.decode(await db.metaValue(Outbox.key(id)));
-      expect(remaining.map((e) => e['id']), [entries.last['id']]);
+      expect((await db.messagesDao.discardFailed(row, id)).count, 1);
+      expect(await db.messagesDao.messageWithStanzaId(id, discarded), isNull);
+      expect(await db.outboxDao.queuedFile(id, discarded), isNull);
+      final remaining = (await db.outboxDao.pending(id));
+      expect(remaining.map((e) => e.token), [entries.last.token]);
       session.status = ConnectionStatus.connected;
       session.outboxReady = true;
       await outbox.drain();
@@ -945,11 +1141,11 @@ void main() {
     'a queued failure without a durable row keeps the queue entry',
     () async {
       final session = _Session();
-      final outbox = Outbox(session, db);
+      final outbox = Outbox(XmppDelivery(session, db), db);
       addTearDown(outbox.close);
       final l = lookupAppLocalizations(const Locale('en'));
-      await db.setTrackOverride(id, Track.omemo);
-      await outbox.enqueue(id, 'keep', l);
+      await db.conversationsDao.setTrackOverride(id, Track.omemo);
+      await outbox.submit(id, const TextContent('keep'), l);
       session.sendResult = const ChatSendResult(
         queued: true,
         failureReason: 'row gone',
@@ -958,14 +1154,11 @@ void main() {
       session.outboxReady = true;
       await outbox.drain();
       expect(session.sent, isEmpty);
-      expect(
-        Outbox.decode(await db.metaValue(Outbox.key(id))).map((e) => e['text']),
-        ['keep'],
-      );
+      expect((await db.outboxDao.pending(id)).map((e) => e.body), ['keep']);
       session.sendResult = null;
       await outbox.drain();
       expect(session.sent.map((e) => e.$1), ['keep']);
-      expect(await db.metaValue(Outbox.key(id)), isNull);
+      expect(await db.outboxDao.hasPending(id), isFalse);
     },
   );
 }

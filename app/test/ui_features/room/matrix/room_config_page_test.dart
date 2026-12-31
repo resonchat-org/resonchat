@@ -7,11 +7,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/matrix/room_profile.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_features/room/matrix/room_config_page.dart';
-import 'package:resonchat/ui_features/room/matrix/room_profile_viewmodel.dart';
 
 class _Client extends Fake implements mx.Client {}
 
@@ -73,7 +73,7 @@ void main() {
         final room = session.current..manage = manage;
         await tester.binding.setSurfaceSize(Size(manage ? 760 : 340, 900));
         addTearDown(() => tester.binding.setSurfaceSize(null));
-        final model = MatrixRoomProfileViewModel(session, room.id);
+        final model = MatrixRoomProfile(session, room.id);
         Future<void> show() => tester.pumpWidget(
           ProviderScope(
             child: MaterialApp(

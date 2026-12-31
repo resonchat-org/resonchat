@@ -69,21 +69,21 @@ class ChatTrackOverride extends AsyncNotifier<Track?> {
   @override
   Future<Track?> build() {
     final r = resolveChatKey(chatKey);
-    return r.session.db.trackOverride(r.jid);
+    return r.session.db.conversationsDao.trackOverride(r.jid);
   }
 
   /// The picker, profile or chat may close while the database is writing.
   /// Invalidate from the owner of the cached choice, which outlives all three.
   Future<void> save(Track? track) async {
     final r = resolveChatKey(chatKey);
-    await r.session.db.setTrackOverride(r.jid, track);
+    await r.session.db.conversationsDao.setTrackOverride(r.jid, track);
     if (ref.mounted) ref.invalidateSelf();
   }
 }
 
 /// The track used by conversations with no override of their own.
 final globalTrackProvider = FutureProvider<Track>(
-  (ref) => ref.watch(prefsDatabaseProvider).globalTrack(),
+  (ref) => ref.watch(globalDatabaseProvider).preferencesDao.globalTrack(),
 );
 
 /// Pins [chatKey] to [track], or clears the override when null.

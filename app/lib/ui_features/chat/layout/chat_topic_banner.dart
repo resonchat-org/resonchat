@@ -19,12 +19,12 @@ final _readTopicProvider = FutureProvider.autoDispose.family<String?, String>((
   key,
 ) {
   final chat = localChat(key);
-  return chat.db.readTopic(chat.id);
+  return chat.db.conversationsDao.readTopic(chat.id);
 });
 
 Future<void> _markTopicRead(WidgetRef ref, String key, String topic) async {
   final chat = localChat(key);
-  await chat.db.setReadTopic(chat.id, topic);
+  await chat.db.conversationsDao.setReadTopic(chat.id, topic);
   if (ref.context.mounted) ref.invalidate(_readTopicProvider(key));
 }
 

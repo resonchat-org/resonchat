@@ -4,11 +4,12 @@
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/domain/messaging/security.dart';
+import 'package:resonchat/persistence/account/xmpp/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
+import 'package:resonchat/protocols/xmpp/encryption/fingerprint_rows.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_omemo_manager.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust.dart';
-import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 
 /// Account identity storage survives reconnects. Resolve the current device
 /// and network managers at use time, including after key regeneration.
@@ -104,7 +105,10 @@ class FingerprintService {
     if (caps.classicReliable) {
       await trust?.syncAnnouncedDevices(
         jid: bare,
-        announcedIds: caps.peerDevices,
+        announcedIds: {
+          ...caps.peerDevices,
+          ...?caps.classicList?.failures.keys,
+        },
         omemo2: false,
       );
       for (final id in caps.peerDevices) {

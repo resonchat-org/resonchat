@@ -7,12 +7,9 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/contacts.dart';
-import 'package:resonchat/persistence/media_store.dart';
-import 'package:resonchat/protocols/xmpp/roster/blocking.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/pending.dart';
 
@@ -29,11 +26,10 @@ class PendingRequestsViewModel extends Notifier<void> {
     MessageRequest request, {
     required bool accept,
   }) async {
-    final paths = await request.session.db.resolveMessageRequest(
+    await request.session.conversations.answerMessage(
       request.chat.jid,
       accept: accept,
     );
-    if (paths.isNotEmpty) await mediaStore.deletePaths(paths);
   }
 
   XmppSession _owner(ContactRequest request) =>
@@ -42,28 +38,21 @@ class PendingRequestsViewModel extends Notifier<void> {
 
   Future<void> cancelOutgoing(ContactRequest request) async {
     final owner = _owner(request);
-    await owner.xmpp.cancelSubscription(JID.fromString(request.userId));
+    await owner.contacts.cancelSubscription(request.userId);
   }
 
   Future<void> answerSubscription(
     ContactRequest request, {
     required bool accept,
   }) async {
-    final jid = JID.fromString(request.userId);
-    final owner = _owner(request);
-    final xmpp = owner.xmpp;
-    if (accept) {
-      await xmpp.acceptSubscription(jid);
-    } else {
-      await xmpp.rejectSubscription(jid);
-    }
+    await _owner(request).contacts
+        .answerSubscription(request.userId, accept: accept);
   }
 
   /// Decline and block (Gajim subscription menu "Block").
   Future<void> blockSubscription(ContactRequest request) async {
     final owner = _owner(request);
-    await blockContact(owner.xmpp, owner.db, request.userId);
-    await owner.refreshBlockedContacts();
+    await owner.contacts.setBlocked(request.userId, true);
   }
 
   Future<void> declineInvite(GroupInvitation invite) async {

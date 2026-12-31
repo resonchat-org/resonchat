@@ -9,8 +9,8 @@ import 'dart:js_interop';
 import 'package:drift/remote.dart';
 import 'package:web/web.dart' as web;
 
-import 'package:resonchat/persistence/database_channel_web.dart';
-import 'package:resonchat/persistence/database_worker_web.dart';
+import 'package:resonchat/persistence/connection/database_channel_web.dart';
+import 'package:resonchat/persistence/connection/database_worker_web.dart';
 
 @JS('self')
 external web.DedicatedWorkerGlobalScope get scope;

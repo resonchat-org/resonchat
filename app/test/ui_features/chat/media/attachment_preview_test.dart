@@ -10,7 +10,7 @@ import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/media/attachment_preview.dart';
@@ -23,8 +23,8 @@ void main() {
     bytes: img.encodePng(img.Image(width: 200, height: 100)),
   );
   setUp(() {
-    final db = PrefsDatabase(NativeDatabase.memory());
-    installAppPrefs(db);
+    final db = GlobalDatabase(NativeDatabase.memory());
+    installGlobalDatabase(db);
     addTearDown(db.close);
   });
   Widget host(

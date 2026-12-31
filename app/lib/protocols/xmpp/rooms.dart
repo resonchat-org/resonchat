@@ -15,6 +15,7 @@ import 'package:moxxmpp/moxxmpp.dart'
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/room_address.dart';
 import 'package:resonchat/persistence/media_store.dart';
+import 'package:resonchat/protocols/xmpp/muc/channel_discovery.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc_create.dart';
 import 'package:resonchat/protocols/xmpp/muc/room_lifecycle.dart'
@@ -26,6 +27,37 @@ enum DestroyRoomResult { failed, syncFailed, destroyed }
 class XmppRooms {
   XmppRooms(this.session);
   final XmppSession session;
+
+  ChannelDiscoveryService openDirectory() =>
+      ChannelDiscoveryService(xmpp: session.xmpp);
+
+  Stream<GroupChat?> watchRoom(String jid) =>
+      session.xmpp.membership.occupants(jid);
+  String? topic(String id, {required String nick}) =>
+      session.xmpp.membership.localChat(id, nick: nick)?.subject;
+
+  Future<String?> description(String jid) =>
+      session.db.roomsDao.roomDescription(jid);
+
+  Future<bool> setName(String jid, String name) async {
+    if (!await session.xmpp.setRoomName(jid, name)) return false;
+    await session.db.conversationsDao.upsertChat(
+      jid,
+      isGroup: true,
+      title: name.isEmpty ? jid : name,
+    );
+    return true;
+  }
+
+  Future<bool> setDescription(String jid, String description) async {
+    if (!await session.xmpp.setRoomDescription(jid, description)) return false;
+    await session.db.roomsDao.saveRoomDescription(jid, description);
+    return true;
+  }
+
+  Future<void> setTopic(String jid, String topic) =>
+      session.xmpp.setGroupChatSubject(jid, topic);
+
   ChatRef refFor(String id) =>
       ChatRef(accountId: session.account.id, conversationId: id);
 
@@ -36,11 +68,11 @@ class XmppRooms {
 
   Future<DestroyRoomResult> destroy(String jid) async {
     if (!await session.xmpp.destroyRoom(jid)) return DestroyRoomResult.failed;
-    await session.db.markRoomDestroyed(jid);
+    await session.db.roomsDao.markRoomDestroyed(jid);
     if (!await session.xmpp.retractConferenceBookmark(jid)) {
       return DestroyRoomResult.syncFailed;
     }
-    final result = await session.db.deleteChat(jid);
+    final result = await session.db.conversationsDao.deleteChat(jid);
     await mediaStore.deletePaths(result.paths);
     return DestroyRoomResult.destroyed;
   }
@@ -49,8 +81,8 @@ class XmppRooms {
   Future<void> openBookmark(ConferenceBookmark bookmark) async {
     final createAuto =
         bookmark.autoJoin &&
-        !await session.db.roomDestroyed(bookmark.jid) &&
-        await session.db.getChat(bookmark.jid) == null;
+        !await session.db.roomsDao.roomDestroyed(bookmark.jid) &&
+        await session.db.conversationsDao.getChat(bookmark.jid) == null;
     await _storeRoom(bookmark, nick: createAuto ? _nick(bookmark) : null);
   }
 
@@ -74,13 +106,14 @@ class XmppRooms {
     final join = <({String roomJid, String nick})>[];
     final leave = <String>[];
     await db.transaction(() async {
-      final destroyed = await db.destroyedRooms();
+      final destroyed = await db.roomsDao.destroyedRooms();
       final previous = {
         for (final b in await session.roster.loadConferenceBookmarks())
           b.jid: b,
       };
       final active = {
-        for (final room in await db.groupChatsForJoin()) room.jid,
+        for (final room in await db.conversationsDao.groupChatsForJoin())
+          room.jid,
       };
       await session.roster.saveConferenceBookmarks(bookmarks);
       for (final b in bookmarks) {
@@ -91,7 +124,7 @@ class XmppRooms {
         // rename our live occupant or turn a failed join into a success.
         if (!onLogin && old != null && old.autoJoin == b.autoJoin) {
           if (old.name != b.name &&
-              (wasActive || await db.getChat(b.jid) != null)) {
+              (wasActive || await db.conversationsDao.getChat(b.jid) != null)) {
             await _storeRoom(b);
           }
           continue;
@@ -101,20 +134,21 @@ class XmppRooms {
           join.add((roomJid: b.jid, nick: nick));
           await _storeRoom(b, nick: nick);
           if (old?.autoJoin == false) {
-            await db.setChatFlag(b.jid, archived: false);
+            await db.conversationsDao.setChatFlag(b.jid, archived: false);
           }
-        } else if (wasActive || await db.getChat(b.jid) != null) {
+        } else if (wasActive ||
+            await db.conversationsDao.getChat(b.jid) != null) {
           await _storeRoom(b, nick: '');
           if (wasActive) leave.add(b.jid);
         }
       }
       for (final jid in previous.keys.where(destroyed.contains)) {
-        await db.setChatFlag(jid, archived: true);
+        await db.conversationsDao.setChatFlag(jid, archived: true);
       }
       // Retraction also removes the instruction to join, never the history.
       for (final jid in active) {
         if (onLogin || previous.containsKey(jid)) {
-          await db.clearRoomNick(jid);
+          await db.conversationsDao.clearRoomNick(jid);
           leave.add(jid);
         }
       }
@@ -139,7 +173,7 @@ class XmppRooms {
   /// has a fresh MUC manager. Restore only previously active autojoin rooms.
   Future<void> resumeRooms() async {
     final epoch = session.xmpp.connectionEpoch;
-    final rooms = await session.db.groupChatsForJoin();
+    final rooms = await session.db.conversationsDao.groupChatsForJoin();
     if (epoch != session.xmpp.connectionEpoch) return;
     await Future.wait([
       for (final room in rooms) _rejoin(room.jid, room.mucNick, resume: true),
@@ -180,13 +214,13 @@ class XmppRooms {
       if (resume && error is! MUCJoinError) return;
       if (xmpp.conferenceBookmark(jid)?.autoJoin != true) return;
       _rejoinFailures[jid] = error;
-      await session.db.clearRoomNick(jid, expectedNick: nick);
+      await session.db.conversationsDao.clearRoomNick(jid, expectedNick: nick);
     } else if (xmpp.conferenceBookmark(jid)?.autoJoin != true) {
       if ((await xmpp.groupChatState(jid))?.joined == true) {
         await xmpp.leaveGroupChat(jid);
       }
     } else if (info != null) {
-      await session.db.updateRoomEncryption(
+      await session.db.conversationsDao.updateRoomEncryption(
         jid,
         nick,
         isPrivateAndNonAnonymous(info.features),
@@ -222,7 +256,7 @@ class XmppRooms {
     final epoch = xmpp.connectionEpoch;
     final info = await xmpp.joinedRoomInformation(jid);
     if (info == null || epoch != xmpp.connectionEpoch) return null;
-    await session.db.updateRoomEncryption(
+    await session.db.conversationsDao.updateRoomEncryption(
       jid,
       nick,
       isPrivateAndNonAnonymous(info.features),
@@ -232,6 +266,7 @@ class XmppRooms {
 
   /// The profile needs the description and the latest encryption eligibility.
   Future<String?> refreshDescription(String jid, String nick) async {
+    final cached = await description(jid);
     final info = nick.isEmpty
         ? await session.xmpp.queryRoomInformation(jid)
         : await _refreshPolicy(jid, nick);
@@ -239,7 +274,12 @@ class XmppRooms {
     if (nick.isNotEmpty) {
       unawaited(session.xmpp.membership.refresh(jid, force: false));
     }
-    return info.description?.trim() ?? '';
+    final value = info.description?.trim() ?? '';
+    return session.db.transaction(() async {
+      if (await description(jid) != cached) return null;
+      await session.db.roomsDao.saveRoomDescription(jid, value);
+      return value;
+    });
   }
 
   /// Persist the policy before waiting for offline members. Failed discovery
@@ -256,7 +296,11 @@ class XmppRooms {
       final info = await _refreshPolicy(jid, nick);
       final name = info?.name.trim() ?? '';
       if (name.isNotEmpty) {
-        titleChanged = await session.db.fillRoomTitle(jid, nick, name);
+        titleChanged = await session.db.conversationsDao.fillRoomTitle(
+          jid,
+          nick,
+          name,
+        );
       }
     }
     if (epoch != xmpp.connectionEpoch) return false;
@@ -292,7 +336,7 @@ class XmppRooms {
   }
 
   Future<Map<String, String>> invitees() async => {
-    for (final row in await session.db.allRosterEntries())
+    for (final row in await session.db.contactsDao.allRosterEntries())
       if (const {'both', 'from', 'to'}.contains(row.subscription))
         row.jid: row.name.trim().isEmpty ? row.jid : row.name.trim(),
   };
@@ -316,15 +360,15 @@ class XmppRooms {
       await session.xmpp.leaveGroupChat(jid);
       return const BookmarkSyncFailed();
     }
-    await session.db.clearRoomDestroyed(jid);
-    await session.db.upsertChat(
+    await session.db.roomsDao.clearRoomDestroyed(jid);
+    await session.db.conversationsDao.upsertChat(
       jid,
       isGroup: true,
       mucNick: nick,
       title: name,
       mucPrivateNonAnonymous: encryptable,
     );
-    if (await session.db.rosterEntry(jid) != null) {
+    if (await session.db.contactsDao.rosterEntry(jid) != null) {
       await session.xmpp.removeFromRosterIfPresent(jid);
     }
     return null;

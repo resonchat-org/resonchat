@@ -9,6 +9,12 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 
+typedef DirectoryPage = ({
+  String query,
+  List<mx.PublishedRoomsChunk> rooms,
+  String? next,
+});
+
 typedef MatrixRoomAudience = ({mx.UserId? peer, bool showMembers});
 
 /// m.direct identifies the intended peer even when we created the room.
@@ -72,6 +78,32 @@ class _RoomLabels extends mx.MatrixDefaultLocalizations {
 class MatrixRooms {
   MatrixRooms(this.session);
   final MatrixSession session;
+
+  String? topic(String id) => session.room(id)?.topic;
+
+  Future<DirectoryPage> directoryPage(
+    String query, [
+    DirectoryPage? previous,
+  ]) async {
+    final page = await client.queryPublicRooms(
+      filter: query.isEmpty
+          ? null
+          : mx.PublicRoomQueryFilter(genericSearchTerm: query),
+      since: previous?.next,
+      limit: 30,
+    );
+    final byId = {
+      for (final room in previous?.rooms ?? const <mx.PublishedRoomsChunk>[])
+        room.roomId: room,
+      for (final room in page.chunk) room.roomId: room,
+    };
+    return (
+      query: query,
+      rooms: byId.values.toList(),
+      next: page.nextBatch == previous?.next ? null : page.nextBatch,
+    );
+  }
+
   mx.Client get client => session.client;
   _RoomLabels? _labels;
 

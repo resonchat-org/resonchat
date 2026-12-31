@@ -6,8 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/conversation/visibility.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 
@@ -17,7 +17,7 @@ void main() {
   test(
     'a direct label alone cannot authorize a private send or call',
     () async {
-      final db = AppDatabase(NativeDatabase.memory());
+      final db = AccountDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       final session = createMatrixSession(
         const StoredAccount(
@@ -71,7 +71,7 @@ void main() {
   test(
     'Matrix search matches the displayed edit at the original anchor',
     () async {
-      final db = AppDatabase(NativeDatabase.memory());
+      final db = AccountDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       final session = createMatrixSession(
         const StoredAccount(

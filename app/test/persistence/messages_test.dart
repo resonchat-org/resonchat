@@ -9,11 +9,11 @@ import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
 import 'package:resonchat/domain/messaging/message_send_status.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
 
 void main() {
-  late AppDatabase db;
+  late AccountDatabase db;
 
   /// Fixed clock: drift stores DateTime at second precision and returns
   /// local-time values, so tests must not rely on sub-second ordering
@@ -21,12 +21,12 @@ void main() {
   DateTime clock(int offsetSeconds) =>
       DateTime(2026).add(Duration(seconds: offsetSeconds));
 
-  setUp(() => db = AppDatabase(NativeDatabase.memory()));
+  setUp(() => db = AccountDatabase(NativeDatabase.memory()));
   tearDown(() => db.close());
 
   Future<void> seedOutgoing(String stanzaId) async {
-    await db.upsertChat('bob@example.org');
-    await db.insertMessageRow(
+    await db.conversationsDao.upsertChat('bob@example.org');
+    await db.messagesDao.insertMessageRow(
       MessagesCompanion(
         chatJid: const Value('bob@example.org'),
         sender: const Value('me'),
@@ -38,7 +38,7 @@ void main() {
   }
 
   test('insertMessage bumps the chat activity timestamp', () async {
-    await db.upsertChat('bob@example.org', at: clock(0));
+    await db.conversationsDao.upsertChat('bob@example.org', at: clock(0));
     await XmppMessageStore(db).insertMessage(
       MessagesCompanion(
         chatJid: const Value('bob@example.org'),
@@ -48,12 +48,13 @@ void main() {
         incoming: const Value(false),
       ),
     );
-    final after = (await db.watchChats().first).single.lastActivity;
+    final after =
+        (await db.conversationsDao.watchChats().first).single.lastActivity;
     expect(after, clock(60));
   });
 
   test('importing older history does not regress the chat activity', () async {
-    await db.upsertChat('bob@example.org', at: clock(100));
+    await db.conversationsDao.upsertChat('bob@example.org', at: clock(100));
     final messages = XmppMessageStore(db);
     await messages.insertMessage(
       MessagesCompanion(
@@ -73,25 +74,32 @@ void main() {
         incoming: const Value(true),
       ),
     );
-    final after = (await db.watchChats().first).single.lastActivity;
+    final after =
+        (await db.conversationsDao.watchChats().first).single.lastActivity;
     expect(after, clock(200));
   });
 
   test('findByStanzaId detects an already-stored message', () async {
     await seedOutgoing('stanza-1');
-    expect(await db.findByStanzaId('bob@example.org', 'stanza-1'), isNotNull);
-    expect(await db.findByStanzaId('bob@example.org', 'stanza-2'), isNull);
+    expect(
+      await db.messagesDao.findByStanzaId('bob@example.org', 'stanza-1'),
+      isNotNull,
+    );
+    expect(
+      await db.messagesDao.findByStanzaId('bob@example.org', 'stanza-2'),
+      isNull,
+    );
   });
 
   test('findByStanzaId ignores empty ids', () async {
     await seedOutgoing('');
-    expect(await db.findByStanzaId('bob@example.org', ''), isNull);
+    expect(await db.messagesDao.findByStanzaId('bob@example.org', ''), isNull);
   });
 
   test('an empty protocol ID cannot mutate unrelated outgoing rows', () async {
     const chat = 'bob@example.org';
-    await db.upsertChat(chat);
-    await db.insertMessageRow(
+    await db.conversationsDao.upsertChat(chat);
+    await db.messagesDao.insertMessageRow(
       const MessagesCompanion(
         chatJid: Value(chat),
         sender: Value('me'),
@@ -100,15 +108,17 @@ void main() {
         sendStatus: Value(MessageSendStatus.send),
       ),
     );
-    expect(await db.markDelivered(chat, ''), 0);
-    expect(await db.updateOutgoingBody(chat, '', 'other'), 0);
-    expect(await db.deleteOutgoingByStanzaId(chat, ''), 0);
-    expect((await db.watchMessages(chat).first).single.body, 'local');
+    expect(await db.messagesDao.markDelivered(chat, ''), 0);
+    expect(await db.messagesDao.updateOutgoingBody(chat, '', 'other'), 0);
+    expect(
+      (await db.messagesDao.watchMessages(chat).first).single.body,
+      'local',
+    );
   });
 
   test('markDelivered only touches our own outgoing messages', () async {
-    await db.upsertChat('bob@example.org');
-    await db.insertMessageRow(
+    await db.conversationsDao.upsertChat('bob@example.org');
+    await db.messagesDao.insertMessageRow(
       MessagesCompanion(
         chatJid: const Value('bob@example.org'),
         sender: const Value('me'),
@@ -119,7 +129,7 @@ void main() {
         sendStatus: const Value(MessageSendStatus.send),
       ),
     );
-    await db.insertMessageRow(
+    await db.messagesDao.insertMessageRow(
       MessagesCompanion(
         chatJid: const Value('bob@example.org'),
         sender: const Value('bob@example.org/laptop'),
@@ -129,11 +139,11 @@ void main() {
       ),
     );
 
-    expect(await db.markDelivered('bob@example.org', 'out-1'), 1);
-    expect(await db.markDelivered('bob@example.org', 'in-1'), 0);
-    expect(await db.markDelivered('bob@example.org', 'missing'), 0);
+    expect(await db.messagesDao.markDelivered('bob@example.org', 'out-1'), 1);
+    expect(await db.messagesDao.markDelivered('bob@example.org', 'in-1'), 0);
+    expect(await db.messagesDao.markDelivered('bob@example.org', 'missing'), 0);
 
-    final rows = await db.watchMessages('bob@example.org').first;
+    final rows = await db.messagesDao.watchMessages('bob@example.org').first;
     final byBody = {for (final r in rows) r.body: r};
     expect(byBody['sent']!.sendStatus, MessageSendStatus.sendReceived);
     expect(byBody['received']!.sendStatus, MessageSendStatus.received);
@@ -141,7 +151,7 @@ void main() {
 
   test('updateEncMode rewrites only our own outgoing row', () async {
     await seedOutgoing('out-1');
-    await db.insertMessageRow(
+    await db.messagesDao.insertMessageRow(
       MessagesCompanion(
         chatJid: const Value('bob@example.org'),
         sender: const Value('bob@example.org'),
@@ -153,10 +163,16 @@ void main() {
 
     // The row is queued with the track the composer was set to; the track
     // resolution that follows can substitute a different one.
-    expect(await db.updateEncMode('bob@example.org', 'out-1', 'pq'), 1);
-    expect(await db.updateEncMode('bob@example.org', 'missing', 'pq'), 0);
+    expect(
+      await db.messagesDao.updateEncMode('bob@example.org', 'out-1', 'pq'),
+      1,
+    );
+    expect(
+      await db.messagesDao.updateEncMode('bob@example.org', 'missing', 'pq'),
+      0,
+    );
 
-    final rows = await db.watchMessages('bob@example.org').first;
+    final rows = await db.messagesDao.watchMessages('bob@example.org').first;
     final byBody = {for (final r in rows) r.body: r};
     expect(byBody['hi']!.encMode, 'pq');
     expect(
@@ -166,31 +182,10 @@ void main() {
     );
   });
 
-  test('deleteOutgoingByStanzaId drops only the placeholder row', () async {
-    await seedOutgoing('out-1');
-    await db.insertMessageRow(
-      MessagesCompanion(
-        chatJid: const Value('bob@example.org'),
-        sender: const Value('bob@example.org'),
-        stanzaId: const Value('out-1'),
-        body: const Value('theirs'),
-        incoming: const Value(true),
-      ),
-    );
-
-    // A send cancelled at a track dialog must leave nothing behind; only the
-    // outgoing row with that id is affected.
-    expect(await db.deleteOutgoingByStanzaId('bob@example.org', 'out-1'), 1);
-    expect(await db.deleteOutgoingByStanzaId('bob@example.org', 'out-1'), 0);
-
-    final rows = await db.watchMessages('bob@example.org').first;
-    expect(rows.map((r) => r.body), ['theirs']);
-  });
-
   test('messages stream is ordered oldest first', () async {
-    await db.upsertChat('bob@example.org', at: clock(0));
+    await db.conversationsDao.upsertChat('bob@example.org', at: clock(0));
     for (final (i, body) in ['a', 'b', 'c'].indexed) {
-      await db.insertMessageRow(
+      await db.messagesDao.insertMessageRow(
         MessagesCompanion(
           chatJid: const Value('bob@example.org'),
           sender: const Value('me'),
@@ -200,14 +195,14 @@ void main() {
         ),
       );
     }
-    final rows = await db.watchMessages('bob@example.org').first;
+    final rows = await db.messagesDao.watchMessages('bob@example.org').first;
     expect(rows.map((r) => r.body), ['a', 'b', 'c']);
   });
 
   test('same-second messages keep insertion order', () async {
-    await db.upsertChat('bob@example.org', at: clock(0));
+    await db.conversationsDao.upsertChat('bob@example.org', at: clock(0));
     for (final body in ['first', 'second', 'third']) {
-      await db.insertMessageRow(
+      await db.messagesDao.insertMessageRow(
         MessagesCompanion(
           chatJid: const Value('bob@example.org'),
           sender: const Value('me'),
@@ -217,16 +212,19 @@ void main() {
         ),
       );
     }
-    final rows = await db.watchMessages('bob@example.org').first;
+    final rows = await db.messagesDao.watchMessages('bob@example.org').first;
     expect(rows.map((r) => r.body), ['first', 'second', 'third']);
   });
 
   test(
     'a group marker covers only its room ID; every member must read',
     () async {
-      await db.upsertChat('room@conference.example', isGroup: true);
+      await db.conversationsDao.upsertChat(
+        'room@conference.example',
+        isGroup: true,
+      );
       Future<void> outgoing(String id, int seconds) {
-        return db.insertMessageRow(
+        return db.messagesDao.insertMessageRow(
           MessagesCompanion(
             chatJid: const Value('room@conference.example'),
             sender: const Value('me'),
@@ -244,13 +242,16 @@ void main() {
       await outgoing('marked', 20);
       await outgoing('later', 20);
       const chat = 'room@conference.example';
-      final target = (await db.groupMarkerTarget(chat, 'room-marked'))!;
-      expect(await db.groupMarkerTarget(chat, 'marked'), isNull);
-      Future<void> read(String reader, {Set<String>? members}) => db
+      final target = (await db.messagesDao.groupMarkerTarget(
+        chat,
+        'room-marked',
+      ))!;
+      expect(await db.messagesDao.groupMarkerTarget(chat, 'marked'), isNull);
+      Future<void> read(String reader, {Set<String>? members}) => db.messagesDao
           .noteGroupRead(target: target, readerJid: reader, audience: members);
       await Future.wait([read('Ada@Example.org'), read('bob@example.org')]);
       expect(
-        (await db.messageById(target.id))!.sendStatus,
+        (await db.messagesDao.messageById(target.id))!.sendStatus,
         MessageSendStatus.sendReceived,
       );
       await read(
@@ -259,7 +260,7 @@ void main() {
       );
       await read('ada@example.org', members: {'someone-else@example.org'});
       expect(
-        (await db.messageById(target.id))!.sendStatus,
+        (await db.messagesDao.messageById(target.id))!.sendStatus,
         MessageSendStatus.sendDisplayed,
       );
       final rows = await (db.select(
@@ -276,8 +277,11 @@ void main() {
   test(
     'room stanza id fills an empty column and leaves a stored one',
     () async {
-      await db.upsertChat('room@conference.example', isGroup: true);
-      await db.insertMessageRow(
+      await db.conversationsDao.upsertChat(
+        'room@conference.example',
+        isGroup: true,
+      );
+      await db.messagesDao.insertMessageRow(
         const MessagesCompanion(
           chatJid: Value('room@conference.example'),
           sender: Value('me'),
@@ -287,9 +291,17 @@ void main() {
           incoming: Value(false),
         ),
       );
-      await db.setRoomStanzaId('room@conference.example', 'origin-1', 'room-a');
-      await db.setRoomStanzaId('room@conference.example', 'origin-1', 'room-b');
-      final row = await db.messageWithStanzaId(
+      await db.messagesDao.setRoomStanzaId(
+        'room@conference.example',
+        'origin-1',
+        'room-a',
+      );
+      await db.messagesDao.setRoomStanzaId(
+        'room@conference.example',
+        'origin-1',
+        'room-b',
+      );
+      final row = await db.messagesDao.messageWithStanzaId(
         'room@conference.example',
         'origin-1',
       );
@@ -298,14 +310,23 @@ void main() {
   );
 
   test('manual mark unread sets a badge and markChatRead clears it', () async {
-    await db.upsertChat('bob@example.org');
-    await db.markChatRead('bob@example.org');
-    await db.markChatManuallyUnread('bob@example.org');
-    expect((await db.getChat('bob@example.org'))!.unreadCount, 1);
+    await db.conversationsDao.upsertChat('bob@example.org');
+    await db.conversationsDao.markChatRead('bob@example.org');
+    await db.conversationsDao.markChatManuallyUnread('bob@example.org');
+    expect(
+      (await db.conversationsDao.getChat('bob@example.org'))!.unreadCount,
+      1,
+    );
     // A second manual mark keeps the existing count untouched.
-    await db.markChatManuallyUnread('bob@example.org');
-    expect((await db.getChat('bob@example.org'))!.unreadCount, 1);
-    await db.markChatRead('bob@example.org');
-    expect((await db.getChat('bob@example.org'))!.unreadCount, 0);
+    await db.conversationsDao.markChatManuallyUnread('bob@example.org');
+    expect(
+      (await db.conversationsDao.getChat('bob@example.org'))!.unreadCount,
+      1,
+    );
+    await db.conversationsDao.markChatRead('bob@example.org');
+    expect(
+      (await db.conversationsDao.getChat('bob@example.org'))!.unreadCount,
+      0,
+    );
   });
 }

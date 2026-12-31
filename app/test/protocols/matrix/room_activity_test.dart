@@ -6,14 +6,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/messaging/room_activity.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/matrix/matrix_store.dart';
 import 'package:resonchat/protocols/matrix/room_activity.dart';
-import 'package:resonchat/protocols/matrix/store.dart';
 
 void main() {
   late mx.Room room;
   setUp(() {
-    final db = AppDatabase(NativeDatabase.memory());
+    final db = AccountDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final client = mx.Client(
       'events',

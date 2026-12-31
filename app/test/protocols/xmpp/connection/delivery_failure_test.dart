@@ -10,8 +10,8 @@ import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/domain/conversation/visibility.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/connection/account_connection_controller.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
@@ -28,7 +28,7 @@ class _Service extends XmppService {
 void main() {
   test('a session records bounces while no conversation is open', () async {
     final xmpp = _Service();
-    final db = AppDatabase(NativeDatabase.memory());
+    final db = AccountDatabase(NativeDatabase.memory());
     final protocol = XmppProtocol(wakeScheduler: NoopWakeScheduler());
     addTearDown(protocol.dispose);
     final session = XmppSession(
@@ -44,8 +44,8 @@ void main() {
     addTearDown(db.close);
     addTearDown(session.dispose);
     const chat = 'peer@example.org';
-    await db.upsertChat(chat);
-    await db.insertMessageRow(
+    await db.conversationsDao.upsertChat(chat);
+    await db.messagesDao.insertMessageRow(
       MessagesCompanion.insert(
         chatJid: chat,
         sender: 'me',
@@ -55,7 +55,7 @@ void main() {
         sendStatus: const Value(MessageSendStatus.send),
       ),
     );
-    final stored = db
+    final stored = db.messagesDao
         .watchMessages(chat)
         .firstWhere(
           (rows) => rows.single.sendStatus == MessageSendStatus.sendFailed,
@@ -105,10 +105,10 @@ void main() {
   });
 
   group('delivery failure is recorded against the right message', () {
-    late AppDatabase db;
+    late AccountDatabase db;
     const peer = 'peer@example.org';
     const other = 'other@example.org';
-    setUp(() => db = AppDatabase(NativeDatabase.memory()));
+    setUp(() => db = AccountDatabase(NativeDatabase.memory()));
     tearDown(() => db.close());
 
     Future<void> seed(
@@ -118,8 +118,8 @@ void main() {
       int status = MessageSendStatus.waiting,
       int second = 0,
     }) async {
-      await db.upsertChat(chat);
-      await db.insertMessageRow(
+      await db.conversationsDao.upsertChat(chat);
+      await db.messagesDao.insertMessageRow(
         MessagesCompanion.insert(
           chatJid: chat,
           sender: incoming ? chat : 'me',
@@ -141,19 +141,25 @@ void main() {
         incoming: true,
         status: MessageSendStatus.received,
       );
-      expect(await db.markDeliveryFailure(peer, 'same', 'forbidden'), isTrue);
+      expect(
+        await db.messagesDao.markDeliveryFailure(peer, 'same', 'forbidden'),
+        isTrue,
+      );
       for (final id in ['incoming', 'missing', '']) {
         expect(
-          await db.markDeliveryFailure(peer, id, 'forbidden'),
+          await db.messagesDao.markDeliveryFailure(peer, id, 'forbidden'),
           isFalse,
           reason: id,
         );
       }
-      final row = (await db.messageWithStanzaId(peer, 'same'))!;
+      final row = (await db.messagesDao.messageWithStanzaId(peer, 'same'))!;
       expect(row.deliveryError, 'forbidden');
       expect(row.sendStatus, MessageSendStatus.sendFailed);
       expect(
-        (await db.messageWithStanzaId(other, 'same'))!.deliveryError,
+        (await db.messagesDao.messageWithStanzaId(
+          other,
+          'same',
+        ))!.deliveryError,
         isEmpty,
       );
     });
@@ -163,17 +169,24 @@ void main() {
       () async {
         await seed(peer, 'sent');
         await seed(peer, 'failed');
-        await db.markDelivered(peer, 'sent');
-        await db.markDeliveryFailure(peer, 'failed', 'offline');
+        await db.messagesDao.markDelivered(peer, 'sent');
+        await db.messagesDao.markDeliveryFailure(peer, 'failed', 'offline');
         for (final id in ['sent', 'failed']) {
-          await db.updateSendStatus(peer, id, MessageSendStatus.send);
+          await db.messagesDao.updateSendStatus(
+            peer,
+            id,
+            MessageSendStatus.send,
+          );
         }
         expect(
-          (await db.messageWithStanzaId(peer, 'sent'))!.sendStatus,
+          (await db.messagesDao.messageWithStanzaId(peer, 'sent'))!.sendStatus,
           MessageSendStatus.sendReceived,
         );
         expect(
-          (await db.messageWithStanzaId(peer, 'failed'))!.deliveryError,
+          (await db.messagesDao.messageWithStanzaId(
+            peer,
+            'failed',
+          ))!.deliveryError,
           'offline',
         );
       },
@@ -185,7 +198,10 @@ void main() {
         MessageSendStatus.sendDisplayed,
       ]) {
         await seed(peer, '$status', status: status);
-        expect(await db.markDeliveryFailure(peer, '$status', 'late'), isFalse);
+        expect(
+          await db.messagesDao.markDeliveryFailure(peer, '$status', 'late'),
+          isFalse,
+        );
       }
     });
 
@@ -193,17 +209,17 @@ void main() {
       for (final id in ['one', 'two', 'three']) {
         await seed(peer, id, status: MessageSendStatus.sendReceived);
       }
-      await db.markDisplayed(peer, 'two');
+      await db.messagesDao.markDisplayed(peer, 'two');
       expect(
-        (await db.messageWithStanzaId(peer, 'one'))!.sendStatus,
+        (await db.messagesDao.messageWithStanzaId(peer, 'one'))!.sendStatus,
         MessageSendStatus.sendReceived,
       );
       expect(
-        (await db.messageWithStanzaId(peer, 'two'))!.sendStatus,
+        (await db.messagesDao.messageWithStanzaId(peer, 'two'))!.sendStatus,
         MessageSendStatus.sendDisplayed,
       );
       expect(
-        (await db.messageWithStanzaId(peer, 'three'))!.sendStatus,
+        (await db.messagesDao.messageWithStanzaId(peer, 'three'))!.sendStatus,
         MessageSendStatus.sendReceived,
       );
     });
@@ -232,9 +248,11 @@ void main() {
             status: MessageSendStatus.sendReceived,
           );
           await seed(peer, 'target', second: 3, status: MessageSendStatus.send);
-          expect(await db.markDisplayed(peer, 'target'), 2);
+          expect(await db.messagesDao.markDisplayed(peer, 'target'), 2);
           expect(
-            (await db.watchMessages(peer).first).map((m) => m.sendStatus),
+            (await db.messagesDao.watchMessages(peer).first).map(
+              (m) => m.sendStatus,
+            ),
             [
               MessageSendStatus.sendReceived,
               barrier,

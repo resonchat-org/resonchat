@@ -22,7 +22,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
-import 'package:resonchat/persistence/database.dart' show publicRoomRoute;
+import 'package:resonchat/persistence/account/account_database.dart'
+    show publicRoomRoute;
 
 import 'xmpp_live_plan.dart';
 import 'xmpp_live_support.dart';
@@ -99,7 +100,7 @@ void main() {
           );
         }
         for (final client in clients) {
-          final chat = await client.db.getChat(createdRoom);
+          final chat = await client.db.conversationsDao.getChat(createdRoom);
           harness.check(
             '${client.account} stored the room as private non-anonymous',
             chat != null && chat.isGroup && chat.mucPrivateNonAnonymous,

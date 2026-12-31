@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // External message translation (LibreTranslate / DeepL / Offline Translator).
-// Prefs in [appPrefs]. Offline Translator is the Android app's binder API.
+// Prefs in [globalDatabase]. Offline Translator is the Android app's binder API.
 
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/translate/offline_translator_engine.dart';
 import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
@@ -72,7 +73,7 @@ class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
   }
 
   Future<void> _load() async {
-    final prefs = await TranslationPrefs.load();
+    final prefs = await globalDatabase.preferencesDao.loadTranslation();
     if (!mounted) return;
     setState(() {
       _engine = prefs.engine;
@@ -94,7 +95,7 @@ class _TranslationSettingsSheetState extends State<_TranslationSettingsSheet> {
   );
 
   Future<void> _save() async {
-    await _current().save();
+    await globalDatabase.preferencesDao.saveTranslation(_current());
     if (!mounted) return;
     AppNotice.of(context).success(context.l10n.translationSettingsSaved);
     Navigator.of(context).pop();

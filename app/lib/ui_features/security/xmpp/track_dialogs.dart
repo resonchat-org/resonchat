@@ -234,30 +234,6 @@ class _TrackOption extends StatelessWidget {
   }
 }
 
-/// Retry discovery on the original track without offering a downgrade.
-Future<bool> _retryKeys(BuildContext context) async {
-  final l10n = context.l10n;
-  return await showAdaptiveForm<bool>(
-        size: FormSize.confirmation,
-        context: context,
-        builder: (context) => AdaptiveDialog(
-          title: Text(l10n.messageNotSent),
-          content: Text(l10n.trustKeysErrorBundle),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: Text(l10n.retry),
-            ),
-          ],
-        ),
-      ) ??
-      false;
-}
-
 Future<bool> confirmPlaintext(
   BuildContext context, {
   required String contact,
@@ -292,21 +268,23 @@ Future<bool> confirmPlaintext(
 ChatTrackConfirm sendConfirmation(
   BuildContext context, {
   required String chatJid,
-}) => ChatTrackConfirm(
-  confirmPlaintext: ({required contact, required alternative}) async =>
-      context.mounted &&
-      await confirmPlaintext(
-        context,
-        contact: contact,
-        alternative: alternative,
-      ),
-  retryKeys: () async => context.mounted && await _retryKeys(context),
-  reviewTrust: (review) async {
-    if (!context.mounted) return false;
-    final result = await AppNavigator.of(context).openTaskForResult<bool>(
-      DesktopTask.security,
-      (_) => SecurityPage(chatJid: chatJid, review: review),
-    );
-    return context.mounted && result == true;
-  },
-);
+}) {
+  return ChatTrackConfirm(
+    confirmPlaintext: ({required contact, required alternative}) async =>
+        context.mounted &&
+        await confirmPlaintext(
+          context,
+          contact: contact,
+          alternative: alternative,
+        ),
+
+    reviewTrust: (review) async {
+      if (!context.mounted) return false;
+      final result = await AppNavigator.of(context).openTaskForResult<bool>(
+        DesktopTask.security,
+        (_) => SendReviewTask(chatJid: chatJid, request: review),
+      );
+      return context.mounted && result == true;
+    },
+  );
+}

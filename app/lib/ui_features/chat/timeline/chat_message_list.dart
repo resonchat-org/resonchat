@@ -768,16 +768,19 @@ class _ChatReactionBubble extends ConsumerWidget {
           : recipient != null
           ? (_) => onPrivateAvatar?.call(recipient)
           : (anchor) => onOccupantAvatarLongPress(anchor, chromeNick),
-      onReact: recipient == null ? onReact : null,
+      onReact: recipient == null && message.queueToken == null ? onReact : null,
       onReactionLongPress: recipient == null
           ? (group) => _showReactors(context, group)
           : null,
-      onSwipeReply: onSwipeReply == null || message.retracted
+      onSwipeReply:
+          onSwipeReply == null ||
+              message.retracted ||
+              message.queueToken != null
           ? null
           : () => onSwipeReply!(message, _actionBody),
       // Mobile tap → context menu, long-press → multi-select. Tap toggles
       // only while already selecting; desktop keeps right-click/long-press.
-      onMenu: message.retracted
+      onMenu: message.retracted || message.queueToken != null
           ? null
           : selectionMode
           ? (message.eventId.isEmpty
@@ -785,8 +788,11 @@ class _ChatReactionBubble extends ConsumerWidget {
                 : (_, {pointer}) => onToggleSelected())
           : (anchor, {pointer}) =>
                 onMenu(_actionBody, anchor, pointer: pointer),
-      onLongSelect: onLongSelect,
-      onSecondaryMenu: message.retracted || onSecondaryMenu == null
+      onLongSelect: message.queueToken == null ? onLongSelect : null,
+      onSecondaryMenu:
+          message.queueToken != null ||
+              message.retracted ||
+              onSecondaryMenu == null
           ? null
           : (anchor, globalPosition) =>
                 onSecondaryMenu!(_actionBody, anchor, globalPosition),

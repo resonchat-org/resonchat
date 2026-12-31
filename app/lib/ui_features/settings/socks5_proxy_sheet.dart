@@ -1,7 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Shared SOCKS5 editor (login + settings). Prefs live in [appPrefs].
+// Shared SOCKS5 editor (login + settings). Prefs live in [globalDatabase].
 
 import 'dart:async';
 
@@ -11,7 +11,7 @@ import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/net/socks5_config.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_features/calls/call_settings.dart';
@@ -65,7 +65,7 @@ class _Socks5ProxySheetState extends State<_Socks5ProxySheet> {
     )) {
       return;
     }
-    await appPrefs.setSocks5Proxy(config);
+    await globalDatabase.preferencesDao.setSocks5Proxy(config);
     appNetwork.config = config;
 
     if (!mounted) return;

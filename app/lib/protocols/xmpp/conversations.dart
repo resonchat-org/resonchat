@@ -8,7 +8,8 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 
@@ -20,47 +21,58 @@ class XmppConversations implements ConversationService {
 
   final String accountId;
   final String _owner;
-  final AppDatabase db;
+  final AccountDatabase db;
   final XmppService xmpp;
+
+  Future<void> answerMessage(String id, {required bool accept}) async {
+    final paths = await db.conversationsDao.resolveMessageRequest(
+      id,
+      accept: accept,
+    );
+    if (paths.isNotEmpty) await mediaStore.deletePaths(paths);
+  }
 
   @override
   Stream<List<Conversation>> watch({required bool archived}) =>
-      (archived ? db.watchArchivedChats() : db.watchChats()).map(
-        (rows) => [
-          for (final row in rows)
-            Conversation(
-              localNickname: row.localNickname,
-              id: row.jid,
-              conversationName: row.conversationName,
-              lastActivity: row.lastActivity,
-              isGroup: row.isGroup,
-              pinned: row.pinned,
-              archived: row.archived,
-              lastReadAt: row.lastReadAt,
-              lastReadId: row.lastReadId,
-              unreadCount: row.unreadCount,
-              unreadMentions: row.unreadMentions,
-              canEncrypt: !row.isGroup || row.mucPrivateNonAnonymous,
-              notifyMode: chatNotifyModeOf(
-                muted: row.muted,
-                alwaysNotify: row.alwaysNotify,
-              ),
-            ),
-        ],
-      );
+      (archived
+              ? db.conversationsDao.watchArchivedChats()
+              : db.conversationsDao.watchChats())
+          .map(
+            (rows) => [
+              for (final row in rows)
+                Conversation(
+                  localNickname: row.localNickname,
+                  id: row.jid,
+                  conversationName: row.conversationName,
+                  lastActivity: row.lastActivity,
+                  isGroup: row.isGroup,
+                  pinned: row.pinned,
+                  archived: row.archived,
+                  lastReadAt: row.lastReadAt,
+                  lastReadId: row.lastReadId,
+                  unreadCount: row.unreadCount,
+                  unreadMentions: row.unreadMentions,
+                  canEncrypt: !row.isGroup || row.mucPrivateNonAnonymous,
+                  notifyMode: chatNotifyModeOf(
+                    muted: row.muted,
+                    alwaysNotify: row.alwaysNotify,
+                  ),
+                ),
+            ],
+          );
 
   @override
   Future<void> pin(String id, bool pinned) =>
-      db.setChatFlag(id, pinned: pinned);
+      db.conversationsDao.setChatFlag(id, pinned: pinned);
   @override
   Future<void> setNotifyMode(String id, ChatNotifyMode mode) =>
-      db.setChatNotifyMode(id, mode);
+      db.conversationsDao.setChatNotifyMode(id, mode);
   @override
   Stream<List<MessageMatch>> search(
     String needle, {
     String? conversationId,
     HistoryFilter filter = noFilter,
-  }) => db
+  }) => db.messagesDao
       .searchMessages(
         needle,
         chatJid: conversationId,
@@ -71,7 +83,10 @@ class XmppConversations implements ConversationService {
       .asyncMap((rows) async {
         final names = filter.sender.isEmpty
             ? const <String, String>{}
-            : {for (final r in await db.allRosterEntries()) r.jid: r.name};
+            : {
+                for (final r in await db.contactsDao.allRosterEntries())
+                  r.jid: r.name,
+              };
         final matches = rows.where(
           (m) => filter.matches(
             author:
@@ -100,7 +115,7 @@ class XmppConversations implements ConversationService {
       });
 
   Future<bool> leaveRoom(String id) async {
-    if (await db.roomDestroyed(id)) {
+    if (await db.roomsDao.roomDestroyed(id)) {
       return xmpp.conferenceBookmark(id) == null ||
           await xmpp.retractConferenceBookmark(id);
     }
@@ -109,40 +124,43 @@ class XmppConversations implements ConversationService {
       return false;
     }
     // A push from our own publish can already have applied the change.
-    if (await db.clearRoomNick(id)) await xmpp.leaveGroupChat(id);
+    if (await db.conversationsDao.clearRoomNick(id)) {
+      await xmpp.leaveGroupChat(id);
+    }
     return true;
   }
 
   @override
   Future<void> archive(String id) async {
-    final chat = await db.getChat(id);
+    final chat = await db.conversationsDao.getChat(id);
     if (chat == null || (chat.isGroup && !await leaveRoom(id))) return;
-    if (!chat.isGroup && await db.hasIncomingSubscriptionRequest(id)) {
+    if (!chat.isGroup &&
+        await db.contactsDao.hasIncomingSubscriptionRequest(id)) {
       await xmpp.rejectSubscription(JID.fromString(id));
     }
     await AppNotifications.instance.cancelChat(
       accountId: accountId,
       chatJid: id,
     );
-    await db.setXmppDraft(id, null);
-    await db.markChatRead(id);
+    await db.draftsDao.setXmppDraft(id, null);
+    await db.conversationsDao.markChatRead(id);
 
-    await db.setChatFlag(id, archived: true);
+    await db.conversationsDao.setChatFlag(id, archived: true);
   }
 
   @override
   Future<void> setUnread(String id, bool unread) async {
     if (unread) {
-      await db.markChatManuallyUnread(id);
+      await db.conversationsDao.markChatManuallyUnread(id);
     } else {
-      await db.markChatRead(id);
+      await db.conversationsDao.markChatRead(id);
     }
   }
 
   @override
   Future<void> restore(String id) async {
-    final chat = await db.getChat(id);
+    final chat = await db.conversationsDao.getChat(id);
     if (chat == null || !chat.archived) return;
-    await db.setChatFlag(id, archived: false);
+    await db.conversationsDao.setChatFlag(id, archived: false);
   }
 }

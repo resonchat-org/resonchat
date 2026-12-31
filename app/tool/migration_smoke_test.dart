@@ -9,8 +9,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:resonchat/migration/migration.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 
@@ -29,7 +29,7 @@ void main() {
       id: 'source',
       config: XmppConfig('a@example.org', '', null),
     );
-    final db = AppDatabase(NativeDatabase.memory());
+    final db = AccountDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     const chunkSize = 128 * 1024;
     Stream<Uint8List> source() async* {

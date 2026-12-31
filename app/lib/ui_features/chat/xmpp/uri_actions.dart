@@ -119,7 +119,7 @@ Future<void> handleXmppUri(
 
   switch (kind) {
     case XmppUriQuerytype.join:
-      final existing = await session.db.getChat(bare);
+      final existing = await session.db.conversationsDao.getChat(bare);
       if (!context.mounted) return;
       if (existing != null && existing.isGroup) {
         openChat(

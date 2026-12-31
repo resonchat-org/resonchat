@@ -15,7 +15,7 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:moxxmpp/moxxmpp.dart' show JID, formatOffset;
+import 'package:moxxmpp/moxxmpp.dart' show formatOffset;
 
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/blog/blog.dart';
@@ -51,7 +51,7 @@ final contactVCardProvider = FutureProvider.autoDispose.family<VCard?, String>((
 ) async {
   ref.watch(accountSessionProvider(ChatRef.tryParse(chatJid)!.accountId));
   final resolved = resolveChatKey(chatJid);
-  return resolved.session.xmpp.fetchVCard(JID.fromString(resolved.jid));
+  return resolved.session.contacts.profile(resolved.jid);
 });
 
 class XmppContactProfilePage extends ConsumerWidget {
@@ -65,7 +65,7 @@ class XmppContactProfilePage extends ConsumerWidget {
     final l10n = context.l10n;
     final resolved = resolveChatKey(chatJid);
     final peer = resolved.jid;
-    final xmpp = resolved.session.xmpp;
+    final contacts = resolved.session.contacts;
     final chat = ref.watch(chatProvider(chatJid)).value;
     final contact = ref.watch(contactStateProvider(chatJid)).value;
     final presence = ref.watch(contactPresenceProvider(chatJid)).value;
@@ -83,9 +83,9 @@ class XmppContactProfilePage extends ConsumerWidget {
     final groups = sanitiseVCardLine(contact?.groups, maxLength: 400);
     final resources = !connected || blocked
         ? <String>[]
-        : xmpp.presence
+        : contacts
               .resources(peer)
-              .map((full) => sanitiseVCardLine(full.substring(peer.length + 1)))
+              .map((full) => sanitiseVCardLine(full))
               .whereType<String>()
               .toList();
     final liveStatus = presence?.status?.trim();
@@ -201,11 +201,7 @@ class XmppContactProfilePage extends ConsumerWidget {
                   isRoom: false,
                 ),
 
-                ContactNoteTile(
-                  connected ? xmpp.annotations : null,
-                  peer,
-                  db: resolved.session.db,
-                ),
+                ContactNoteTile(contacts.note(peer, connected: connected)),
                 if (groups != null)
                   ListTile(
                     leading: const Icon(Icons.folder_outlined),
@@ -235,7 +231,7 @@ class XmppContactProfilePage extends ConsumerWidget {
                       : () async {
                           Duration? offset;
                           try {
-                            offset = await xmpp.contactOffset(peer);
+                            offset = await contacts.contactOffset(peer);
                           } catch (_) {
                             offset = null;
                           }
@@ -266,9 +262,7 @@ class XmppContactProfilePage extends ConsumerWidget {
                         : TextButton(
                             onPressed: () async {
                               try {
-                                if (await xmpp.requestSubscription(
-                                  JID.fromString(peer),
-                                )) {
+                                if (await contacts.requestSubscription(peer)) {
                                   return;
                                 }
                               } catch (_) {
@@ -378,8 +372,7 @@ Future<void> confirmDeleteContact(
     destructive: true,
   );
   if (!confirmed || !context.mounted) return;
-  final xmpp = resolveChatKey(chatJid).session.xmpp;
-  final ok = await xmpp.removeContact(peer);
+  final ok = await resolveChatKey(chatJid).session.contacts.removeContact(peer);
   if (!context.mounted) return;
   if (!ok) {
     AppNotice.of(context).error(l10n.contactDeleteFailed);

@@ -18,7 +18,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/roster/roster_state.dart';
@@ -44,7 +44,7 @@ void main() {
 
     Logger.root.level = Level.WARNING;
 
-    final db = await openAppDatabase(accountId: 'interop-listen');
+    final db = await openAccountDatabase(accountId: 'interop-listen');
     final xmpp = XmppService();
     try {
       final ok = await xmpp.connect(

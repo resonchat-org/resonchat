@@ -11,7 +11,7 @@ import 'package:resonchat/state/xmpp/encryption.dart';
 class SettingsViewModel extends Notifier<AutomaticMessageDeletion> {
   @override
   AutomaticMessageDeletion build() {
-    final prefs = ref.watch(prefsDatabaseProvider);
+    final prefs = ref.watch(globalDatabaseProvider);
     Future.microtask(() async {
       state = await loadAutomaticMessageDeletion(prefs);
     });
@@ -19,7 +19,7 @@ class SettingsViewModel extends Notifier<AutomaticMessageDeletion> {
   }
 
   Future<void> setGlobalEncryption(Track track) async {
-    await ref.read(prefsDatabaseProvider).setGlobalTrack(track);
+    await ref.read(globalDatabaseProvider).preferencesDao.setGlobalTrack(track);
     ref.invalidate(globalTrackProvider);
   }
 
@@ -30,7 +30,7 @@ class SettingsViewModel extends Notifier<AutomaticMessageDeletion> {
     state = value;
     await saveAutomaticMessageDeletion(
       value,
-      prefs: ref.read(prefsDatabaseProvider),
+      prefs: ref.read(globalDatabaseProvider),
     );
     await expireOldMessagesAcrossAccounts(setting: value);
   }

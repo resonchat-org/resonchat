@@ -4,82 +4,44 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:cryptography/cryptography.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:synchronized/synchronized.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/security/vault.dart';
 
 /// Shared storage envelope for OMEMO devices. Each track supplies its own
-/// database entry, per-account keystore key and snapshot codec.
+/// database entry, per-account key purpose and snapshot codec.
 abstract class SealedDeviceStore<T> {
   SealedDeviceStore({
     required this.accountId,
     required Future<List<int>?> Function() loadSecret,
     required Future<void> Function(List<int>) saveSecret,
     required Future<void> Function() deleteSecret,
-    FlutterSecureStorage secureStorage = platformKeyStore,
   }) : _read = loadSecret,
        _write = saveSecret,
-       _delete = deleteSecret,
-       _secure = ProtectedStorage(secureStorage);
+       _delete = deleteSecret;
 
-  SealedDeviceStore.database(String accountId, AppDatabase db, String entry)
+  SealedDeviceStore.database(String accountId, AccountDatabase db, String entry)
     : this(
         accountId: accountId,
         loadSecret: () async {
-          final value = await db.metaValue(entry);
+          final value = await db.metadataDao.metaValue(entry);
           return value == null ? null : base64Decode(value);
         },
-        saveSecret: (bytes) => db.setMetaValue(entry, base64Encode(bytes)),
-        deleteSecret: () => db.deleteMetaValue(entry),
+        saveSecret: (bytes) =>
+            db.metadataDao.setMetaValue(entry, base64Encode(bytes)),
+        deleteSecret: () => db.metadataDao.deleteMetaValue(entry),
       );
 
   final String accountId;
   final Future<List<int>?> Function() _read;
   final Future<void> Function(List<int>) _write;
   final Future<void> Function() _delete;
-  final ProtectedStorage _secure;
-  final _cipher = AesGcm.with256bits();
 
-  String get sealingKeyName;
+  String get sealingPurpose;
   FutureOr<T> restoreSnapshot(Map<String, dynamic> json);
 
   final _operations = Lock();
-  // Concurrent stores for one account must agree on the first wrapping key.
-  // Never wait for a database transaction while holding this lock.
-  static final _creation = Lock();
-
-  Future<SecretKey?> _readKey() async {
-    final value = await _secure.read(key: sealingKeyName);
-    return value == null ? null : SecretKey(base64Decode(value));
-  }
-
-  Future<SecretKey> _keyForWrite() async {
-    final existing = await _readKey();
-    if (existing != null) return existing;
-    // Create a key only for the first write. A transient keystore miss
-    // must never replace the key protecting a previous snapshot.
-    if (await _read() != null) throw StateError('Missing sealing key');
-    return _creation.synchronized(() async {
-      final concurrent = await _readKey();
-      if (concurrent != null) return concurrent;
-      final fresh = await _cipher.newSecretKey();
-      try {
-        final encoded = base64Encode(await fresh.extractBytes());
-        await _secure.write(key: sealingKeyName, value: encoded);
-        if (await _secure.read(key: sealingKeyName) != encoded) {
-          throw StateError('Device key write failed');
-        }
-        return fresh;
-      } catch (_) {
-        fresh.destroy();
-        rethrow;
-      }
-    });
-  }
-
   Future<void> saveSnapshot(Map<String, dynamic> json) =>
       savePrepared(() => json);
 
@@ -98,14 +60,9 @@ abstract class SealedDeviceStore<T> {
   ) => _run((session) async {
     final bytes = utf8.encode(jsonEncode(await prepare()));
     Vault.instance.checkSession(session);
-    final key = await _keyForWrite();
-    try {
-      final sealed = await _cipher.encrypt(bytes, secretKey: key);
-      Vault.instance.checkSession(session);
-      await _write(sealed.concatenation());
-    } finally {
-      key.destroy();
-    }
+    final sealed = await Vault.instance.seal(sealingPurpose, bytes);
+    Vault.instance.checkSession(session);
+    await _write(sealed);
   });
 
   Future<void> clear() => _run((_) => _delete());
@@ -119,24 +76,7 @@ abstract class SealedDeviceStore<T> {
       _run((_) async {
         final packed = await _read();
         if (packed == null) return null;
-        final key = await _readKey();
-        if (key == null) throw StateError('Missing sealing key');
-        try {
-          return await decode(await _unseal(packed, key));
-        } finally {
-          key.destroy();
-        }
+        final bytes = await Vault.instance.open(sealingPurpose, packed);
+        return decode(jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>);
       });
-
-  Future<Map<String, dynamic>> _unseal(List<int> packed, SecretKey key) async {
-    final bytes = await _cipher.decrypt(
-      SecretBox.fromConcatenation(
-        packed,
-        nonceLength: _cipher.nonceLength,
-        macLength: _cipher.macAlgorithm.macLength,
-      ),
-      secretKey: key,
-    );
-    return jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
-  }
 }

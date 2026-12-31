@@ -14,11 +14,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/platform/system_accent_color.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
-
-const prefAccentKey = 'pref_accent_color';
 
 /// Platform accent for desktop shells (portal / GTK / Windows / macOS).
 ///
@@ -164,8 +162,6 @@ AppColors _colorsFromPlatformAccent(Color accent, Brightness brightness) {
   );
 }
 
-const prefThemeModeKey = 'pref_theme_mode';
-
 String themeModeStored(ThemeMode mode) => switch (mode) {
   ThemeMode.light => 'light',
   ThemeMode.dark => 'dark',
@@ -191,14 +187,14 @@ class ThemeModeNotifier extends StateNotifier<ThemeMode> {
 
   Future<void> _load() async {
     try {
-      final raw = await appPrefs.getString(prefThemeModeKey);
+      final raw = await globalDatabase.preferencesDao.themeMode();
       state = themeModeFromStored(raw);
     } catch (_) {}
   }
 
   Future<void> setMode(ThemeMode mode) async {
     state = mode;
-    await appPrefs.setString(prefThemeModeKey, themeModeStored(mode));
+    await globalDatabase.preferencesDao.setThemeMode(themeModeStored(mode));
   }
 }
 
@@ -213,7 +209,7 @@ class AccentPreferenceNotifier extends StateNotifier<AccentPreference> {
   }
 
   Future<void> _load() async {
-    final raw = await appPrefs.getString(prefAccentKey);
+    final raw = await globalDatabase.preferencesDao.accent();
     // First launch / unset: Material You when we can probe later; default
     // stored value stays dynamic. Existing installs with a fixed colour keep it.
     if (raw == null || raw.isEmpty) {
@@ -225,6 +221,6 @@ class AccentPreferenceNotifier extends StateNotifier<AccentPreference> {
 
   Future<void> setPreference(AccentPreference preference) async {
     state = preference;
-    await appPrefs.setString(prefAccentKey, preference.stored);
+    await globalDatabase.preferencesDao.setAccent(preference.stored);
   }
 }

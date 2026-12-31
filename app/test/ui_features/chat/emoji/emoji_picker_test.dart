@@ -6,26 +6,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
-import 'package:resonchat/persistence/recent_emoji.dart';
-import 'package:resonchat/persistence/sticker_library.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/sticker_library.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/recent_emoji.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/layout/glass_panel.dart';
 import 'package:resonchat/ui_features/chat/stickers/sticker_panel.dart';
 
 void main() {
-  late AppDatabase database;
+  late AccountDatabase database;
   late StickerLibrary library;
   setUp(() {
-    database = AppDatabase(NativeDatabase.memory());
+    database = AccountDatabase(NativeDatabase.memory());
     library = StickerLibrary(database);
     addTearDown(database.close);
   });
 
   setUp(() {
-    final db = PrefsDatabase(NativeDatabase.memory());
-    installAppPrefs(db);
+    final db = GlobalDatabase(NativeDatabase.memory());
+    installGlobalDatabase(db);
     addTearDown(db.close);
   });
 

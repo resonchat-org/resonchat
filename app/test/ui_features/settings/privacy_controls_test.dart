@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/settings/privacy_controls.dart';
 
@@ -16,8 +16,8 @@ void main() {
     testWidgets('OS sharing requires app sharing (XMPP: $xmpp)', (
       tester,
     ) async {
-      final prefs = PrefsDatabase(NativeDatabase.memory());
-      installAppPrefs(prefs);
+      final prefs = GlobalDatabase(NativeDatabase.memory());
+      installGlobalDatabase(prefs);
       addTearDown(prefs.close);
       installAccountHub(AccountHub(protocols: []));
       tester.view.devicePixelRatio = 1;

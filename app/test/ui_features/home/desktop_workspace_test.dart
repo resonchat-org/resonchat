@@ -18,11 +18,12 @@ import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/domain/conversation/visibility.dart';
+import 'package:resonchat/domain/messaging/outgoing_message.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/connection/account_connection_controller.dart';
@@ -71,7 +72,7 @@ class _OfflineXmpp extends XmppProtocol {
   @override
   Future<XmppSession> openSession(
     StoredAccount account,
-    AppDatabase db,
+    AccountDatabase db,
     ConversationVisibility visibility,
   ) async => XmppSession(
     owner: this,
@@ -82,7 +83,7 @@ class _OfflineXmpp extends XmppProtocol {
   );
 }
 
-class _WorkspaceDatabase extends AppDatabase {
+class _WorkspaceDatabase extends AccountDatabase {
   _WorkspaceDatabase() : super(NativeDatabase.memory());
 
   bool closed = false;
@@ -121,14 +122,17 @@ void main() {
     );
     installAccountHub(hub);
     addTearDown(hub.dispose);
-    final prefs = PrefsDatabase(NativeDatabase.memory());
-    installAppPrefs(prefs);
+    final prefs = GlobalDatabase(NativeDatabase.memory());
+    installGlobalDatabase(prefs);
     addTearDown(prefs.close);
     if (openAccount) {
       FlutterSecureStorage.setMockInitialValues({});
-      await AccountStore().saveAll([account]);
+      await globalDatabase.accountsDao.saveAll([account]);
       await hub.openSessions();
-      await hub.database(account.id).upsertChat('peer@example.org');
+      await hub
+          .database(account.id)
+          .conversationsDao
+          .upsertChat('peer@example.org');
     }
     final container = ProviderContainer(
       overrides: [
@@ -199,7 +203,10 @@ void main() {
     'XMPP account actions open the shared block list with stored entries',
     (tester) async {
       await mount(tester, largeTextDark(const HomeShell()), openAccount: true);
-      await accountHub.database(account.id).addBlocked('blocked@example.org');
+      await accountHub
+          .database(account.id)
+          .contactsDao
+          .addBlocked('blocked@example.org');
       final context = tester.element(find.byType(HomeShell));
       final l = context.l10n;
       openAccountProfile(AppNavigator.of(context), account);
@@ -233,7 +240,7 @@ void main() {
       );
       final db = accountHub.database(account.id);
       if (mobile) {
-        await db.upsertChat(
+        await db.conversationsDao.upsertChat(
           'peer@example.org',
           isGroup: true,
           mucNick: 'Alice',
@@ -248,7 +255,7 @@ void main() {
           tester.widget<ChatComposerPanel>(find.byType(ChatComposerPanel));
       expect(composer().thread?.locked, isTrue);
       Future<void> incoming(String topic) async {
-        await db.insertMessageRow(
+        await db.messagesDao.insertMessageRow(
           MessagesCompanion.insert(
             chatJid: 'peer@example.org',
             sender: 'peer@example.org/x',
@@ -314,16 +321,25 @@ void main() {
     final box = accountHub.outbox(account.id);
     final context = tester.element(find.byType(HomeShell));
     const text = 'pending offline text';
-    await box.enqueue('peer@example.org', text, context.l10n);
+    expect(
+      await box.submit(
+        'peer@example.org',
+        const TextContent(text),
+        context.l10n,
+      ),
+      isA<Accepted>(),
+    );
     openChat(context, chatKey);
     await tester.pumpAndSettle();
     expect(find.byType(ChatPage), findsOneWidget);
     expect(find.byIcon(Icons.outbox_outlined), findsNothing);
-    expect(find.textContaining(text), findsNothing);
+    expect(find.textContaining(text, findRichText: true), findsWidgets);
     expect(
       await accountHub
           .database(account.id)
-          .metaValue('outbox:peer@example.org'),
+          .outboxDao
+          .pending('peer@example.org')
+          .then((jobs) => jobs.map((job) => job.body)),
       contains(text),
     );
   }, variant: desktop);
@@ -411,7 +427,10 @@ void main() {
       oldInput('late input');
       await tester.pumpAndSettle();
       expect(
-        await accountHub.database(account.id).draft('peer@example.org'),
+        await accountHub
+            .database(account.id)
+            .draftsDao
+            .draft('peer@example.org'),
         'new',
       );
       clearSelectedChat(context);
@@ -434,7 +453,7 @@ void main() {
         // Exercise a nearby row hidden by the header and a distant unbuilt row.
         final count = linked ? 17 : 30;
         for (var i = 0; i < count; i++) {
-          await db.insertMessageRow(
+          await db.messagesDao.insertMessageRow(
             MessagesCompanion.insert(
               chatJid: 'peer@example.org',
               sender: 'me',
@@ -444,7 +463,7 @@ void main() {
             ),
           );
         }
-        await db.insertMessageRow(
+        await db.messagesDao.insertMessageRow(
           MessagesCompanion.insert(
             chatJid: 'peer@example.org',
             sender: 'peer@example.org/x',
@@ -513,7 +532,7 @@ void main() {
     const message =
         '» > Nested line\r\n» First line\r\n> Second line\r\n\r\nAnswer';
     final db = accountHub.database(account.id);
-    await db.insertMessageRow(
+    await db.messagesDao.insertMessageRow(
       MessagesCompanion.insert(
         chatJid: 'peer@example.org',
         sender: 'peer@example.org/x',

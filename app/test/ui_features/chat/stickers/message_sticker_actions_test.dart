@@ -13,7 +13,7 @@ import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/media/file_preview.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/ui_features/chat/stickers/message_sticker_actions.dart';
 import 'package:resonchat/ui_features/chat/stickers/sticker_message_view.dart';
 
@@ -65,8 +65,8 @@ void main() {
   testWidgets('disabled previews leave a manual sticker download action', (
     tester,
   ) async {
-    final prefs = PrefsDatabase(NativeDatabase.memory());
-    installAppPrefs(prefs);
+    final prefs = GlobalDatabase(NativeDatabase.memory());
+    installGlobalDatabase(prefs);
     addTearDown(prefs.close);
     await savePreviewMaxFileSize(0);
     final meta = StickerMessageMeta(

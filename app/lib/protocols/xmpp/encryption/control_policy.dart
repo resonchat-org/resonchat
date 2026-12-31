@@ -1,7 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
 /// How an outbound XMPP control event may travel.
@@ -34,14 +34,14 @@ class ControlEventPolicy {
 /// plaintext; callers decide whether their control event can safely fall
 /// back to the existing plaintext path.
 Future<ControlEventPolicy?> resolveControlEventPolicy({
-  required AppDatabase? db,
+  required AccountDatabase? db,
   required String chatJid,
   required Future<Track> Function() globalTrack,
 }) async {
   if (db == null) return null;
   final Chat? chat;
   try {
-    chat = await db.getChat(chatJid);
+    chat = await db.conversationsDao.getChat(chatJid);
   } catch (_) {
     return null;
   }

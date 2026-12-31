@@ -14,6 +14,7 @@
 import 'package:test/test.dart';
 
 import 'package:resonchat/migration/history_format.dart';
+import 'package:resonchat/persistence/account/history_schema.dart';
 
 void main() {
   group('key material cannot reach an archive', () {

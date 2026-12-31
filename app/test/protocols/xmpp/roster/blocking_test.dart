@@ -16,7 +16,7 @@ import 'package:drift/native.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:test/test.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/roster/blocked_inbound.dart';
 import 'package:resonchat/protocols/xmpp/roster/blocking.dart';
 
@@ -149,21 +149,21 @@ void main() {
   });
 
   group('the stored list', () {
-    late AppDatabase db;
-    setUp(() => db = AppDatabase(NativeDatabase.memory()));
+    late AccountDatabase db;
+    setUp(() => db = AccountDatabase(NativeDatabase.memory()));
     tearDown(() => db.close());
 
     test('round trips', () async {
       expect(await isBlocked(db, 'a@example.org'), isFalse);
-      await db.addBlocked('a@example.org');
+      await db.contactsDao.addBlocked('a@example.org');
       expect(await isBlocked(db, 'a@example.org'), isTrue);
-      await db.removeBlocked('a@example.org');
+      await db.contactsDao.removeBlocked('a@example.org');
       expect(await isBlocked(db, 'a@example.org'), isFalse);
     });
 
     test('adding twice does not throw', () async {
-      await db.addBlocked('a@example.org');
-      await db.addBlocked('a@example.org');
+      await db.contactsDao.addBlocked('a@example.org');
+      await db.contactsDao.addBlocked('a@example.org');
       expect(await blockedJids(db), {'a@example.org'});
     });
 
@@ -189,7 +189,7 @@ void main() {
     });
 
     test('unblocking something not blocked is harmless', () async {
-      await db.removeBlocked('never@example.org');
+      await db.contactsDao.removeBlocked('never@example.org');
       expect(await blockedJids(db), isEmpty);
     });
   });

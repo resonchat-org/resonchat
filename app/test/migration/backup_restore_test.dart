@@ -14,9 +14,9 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/migration/backup_restore.dart';
 import 'package:resonchat/migration/codec.dart';
 import 'package:resonchat/migration/migration.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/persistence/encrypted_stream.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
@@ -25,7 +25,7 @@ class _RestoreHub extends AccountHub {
   _RestoreHub({required this.db, required this.accounts})
     : super(protocols: const []);
 
-  final AppDatabase db;
+  final AccountDatabase db;
   @override
   final List<StoredAccount> accounts;
   int restores = 0;
@@ -33,7 +33,7 @@ class _RestoreHub extends AccountHub {
   @override
   Future<T> migrateOffline<T>(
     StoredAccount account,
-    Future<T> Function(AppDatabase) action, {
+    Future<T> Function(AccountDatabase) action, {
     bool Function(T)? leaveDisabled,
   }) async {
     restores++;
@@ -96,7 +96,7 @@ void main() {
       expect(pending.replacesIdentity, isTrue);
       expect(pending.matches(ProtocolId.matrix, '@alice:example.org'), isTrue);
       await pending.close();
-      final db = AppDatabase(NativeDatabase.memory());
+      final db = AccountDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       const account = StoredAccount(
         id: 'mx',
@@ -133,7 +133,7 @@ void main() {
       final temp = await Directory.systemTemp.createTemp();
       addTearDown(() => temp.delete(recursive: true));
       final cache = MediaStore(supportDirectory: () async => temp);
-      final db = AppDatabase(NativeDatabase.memory());
+      final db = AccountDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       final account = StoredAccount(
         id: 'a',
@@ -160,7 +160,7 @@ void main() {
       format: MigrationFormat.ceb,
     );
     addTearDown(pending.close);
-    final db = AppDatabase(NativeDatabase.memory());
+    final db = AccountDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final other = StoredAccount(
       id: 'other',
@@ -177,7 +177,7 @@ void main() {
       id: 'mx',
       config: MatrixConfig('@me:example.org'),
     );
-    final db = AppDatabase(NativeDatabase.memory());
+    final db = AccountDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final blocks = await exportMigration(db, account, password).toList();
     final pending = await stageBackupRestore(
@@ -191,7 +191,7 @@ void main() {
     expect(pending.matches(ProtocolId.matrix, ' @me:example.org '), isTrue);
     expect(pending.matches(ProtocolId.xmpp, account.userId), isFalse);
 
-    final to = AppDatabase(NativeDatabase.memory());
+    final to = AccountDatabase(NativeDatabase.memory());
     addTearDown(to.close);
     final hub = _RestoreHub(db: to, accounts: [account]);
     expect(await pending.restore(hub, account), 0);

@@ -17,11 +17,7 @@ class MatrixAccountDevicesViewModel extends AsyncNotifier<String?> {
   final MatrixSession session;
 
   @override
-  Future<String?> build() async {
-    if (deviceId.isEmpty) return null;
-    final device = await session.client.getDevice(mx.DeviceId(deviceId));
-    return device.displayName;
-  }
+  Future<String?> build() => session.security.deviceName();
 
   Future<void> rename(String name) async {
     if (name.isEmpty || name == state.value) return;
@@ -29,17 +25,8 @@ class MatrixAccountDevicesViewModel extends AsyncNotifier<String?> {
     if (ref.mounted) state = AsyncData(name);
   }
 
-  String get deviceId => session.client.deviceID ?? '';
-  Iterable<mx.DeviceKeys> get otherDevices sync* {
-    final client = session.client;
-    for (final device
-        in client.userDeviceKeys[client.userID]?.deviceKeys.values ??
-            const <mx.DeviceKeys>[]) {
-      if (device.deviceId != null && device.deviceId != client.deviceID) {
-        yield device;
-      }
-    }
-  }
+  String get deviceId => session.security.deviceId;
+  Iterable<mx.DeviceKeys> get otherDevices => session.security.otherDevices;
 
   Future<KeyVerification> verify(mx.DeviceKeys device) async {
     final request = await device.startVerification();

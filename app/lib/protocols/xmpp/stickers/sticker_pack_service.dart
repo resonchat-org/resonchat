@@ -13,7 +13,7 @@ import 'package:moxxmpp/moxxmpp.dart' hide StickerPack;
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/sticker_link.dart';
 import 'package:resonchat/domain/messaging/sticker_pack.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
 import 'package:resonchat/protocols/xmpp/stickers/sticker_image.dart';
@@ -52,7 +52,7 @@ class StickerPackPublishResult {
 class StickerPackService {
   StickerPackService(this.db, this.xmpp);
 
-  final AppDatabase db;
+  final AccountDatabase db;
   final XmppService xmpp;
 
   // Share network work only. Each manifest has its own display constraints.
@@ -69,9 +69,10 @@ class StickerPackService {
   }
 
   Stream<List<StickerPackRecord>> watchRecords() =>
-      db.watchStickerPackRecords();
+      db.stickersDao.watchStickerPackRecords();
 
-  Future<List<StickerPackRecord>> records() => db.stickerPackRecords();
+  Future<List<StickerPackRecord>> records() =>
+      db.stickersDao.stickerPackRecords();
 
   /// Imports a pack named by its `xmpp:` pubsub URI.
   ///
@@ -178,7 +179,7 @@ class StickerPackService {
       own: own,
       sourceUri: location.uri,
     );
-    await db.upsertStickerPackRecord(record);
+    await db.stickersDao.upsertStickerPackRecord(record);
     return StickerPackImportResult(
       record: record,
       publishedCopy: publishedCopy,
@@ -192,7 +193,7 @@ class StickerPackService {
   }) async {
     final bytes = resource.image;
     final mime = resource.mime;
-    final cached = await db.stickerLink(
+    final cached = await db.stickersDao.stickerLink(
       id: resource.id,
       kind: kind,
       asImage: asImage,
@@ -211,7 +212,7 @@ class StickerPackService {
     if (!stickerLinkUsable(url: url, uploadedAt: now, kind: kind, now: now)) {
       return null;
     }
-    await db.rememberStickerLink(
+    await db.stickersDao.rememberStickerLink(
       id: resource.id,
       kind: kind,
       asImage: asImage,
@@ -267,7 +268,10 @@ class StickerPackService {
         failure: StickerPackFailure.invalidPack,
       );
     }
-    final saved = await db.confirmedAlbumStickers(albumId, resourceIds);
+    final saved = await db.stickersDao.confirmedAlbumStickers(
+      albumId,
+      resourceIds,
+    );
     final items = <StickerItem>[];
     for (final row in saved) {
       try {
@@ -303,7 +307,7 @@ class StickerPackService {
       );
     }
     final record = StickerPackRecord(pack: pack, own: true);
-    await db.upsertStickerPackRecord(record);
+    await db.stickersDao.upsertStickerPackRecord(record);
     return StickerPackPublishResult(record: record);
   }
 
@@ -351,9 +355,9 @@ class StickerPackService {
     }
     for (final item in record.pack.items) {
       final key = stickerIntegrityKey(item);
-      if (key != null) await db.deleteStickerCache(key);
+      if (key != null) await db.stickersDao.deleteStickerCache(key);
     }
-    await db.deleteStickerPackRecord(record.uri);
+    await db.stickersDao.deleteStickerPackRecord(record.uri);
   }
 
   /// Returns verified bytes for [item], downloading and caching them once.
@@ -381,16 +385,18 @@ class StickerPackService {
               StickerIntegrity.sha256) {
         final digest = decodeStickerIntegrityValue(integrity);
         if (digest != null) {
-          final resource = await db.stickerByHash(stickerHashHex(digest));
+          final resource = await db.stickersDao.stickerByHash(
+            stickerHashHex(digest),
+          );
           if (resource != null) return displayable(resource.image);
         }
       }
-      final cached = await db.stickerCache(cacheKey);
+      final cached = await db.stickersDao.stickerCache(cacheKey);
       if (cached != null) {
         if (await verifyStickerIntegrity(item.integrity!, cached.bytes)) {
           return displayable(cached.bytes);
         }
-        await db.deleteStickerCache(cacheKey);
+        await db.stickersDao.deleteStickerCache(cacheKey);
       }
     }
     for (final source in sources) {
@@ -420,7 +426,7 @@ class StickerPackService {
         continue;
       }
       if (cacheKey != null && verdict.canCache) {
-        await db.putStickerCache(
+        await db.stickersDao.putStickerCache(
           key: cacheKey,
           bytes: bytes,
           mime: sniffStickerFormat(bytes).mediaType,

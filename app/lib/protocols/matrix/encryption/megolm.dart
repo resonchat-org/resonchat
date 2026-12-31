@@ -21,6 +21,10 @@ class MatrixNoEligibleDevice implements Exception {
   const MatrixNoEligibleDevice();
 }
 
+// Share only in-flight work for the same SDK room and encryption instance.
+// Each caller still checks the current peer and the resulting device list.
+final _preparing = Expando<({Object owner, Future<void> task})>();
+
 /// Let the SDK fetch missing participants, rotate Megolm and distribute keys
 /// before creating a local echo or uploading media. It checks again at send.
 Future<void> prepareMatrixSend(mx.Room room) async {
@@ -30,7 +34,23 @@ Future<void> prepareMatrixSend(mx.Room room) async {
   if (!client.encryptionEnabled || encryption == null) {
     throw StateError('Encryption unavailable');
   }
-  await encryption.keyManager.prepareOutboundGroupSession(room.id);
+  final pending = _preparing[room];
+  if (pending != null && identical(pending.owner, encryption)) {
+    await pending.task;
+  } else {
+    final task = encryption.keyManager.prepareOutboundGroupSession(room.id);
+    _preparing[room] = (owner: encryption, task: task);
+    try {
+      await task;
+    } finally {
+      if (identical(_preparing[room]?.task, task)) _preparing[room] = null;
+    }
+  }
+  if (!identical(client.encryption, encryption) ||
+      !client.encryptionEnabled ||
+      !room.encrypted) {
+    throw StateError('Encryption changed while preparing a send');
+  }
   final peer = room.directChatMatrixID;
   if (peer == null || peer == client.userID) return;
   final devices = client.userDeviceKeys[peer];

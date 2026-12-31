@@ -5,8 +5,10 @@ import 'dart:convert';
 
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
+import 'package:resonchat/account/delivery_adapter.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/l10n/generated/app_localizations.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
 extension PrivateRoute on RoomRecipient {
@@ -39,13 +41,22 @@ extension StoredRoomRoute on Message {
   RoomRecipient? get privateRecipient => decodeRecipient(chatJid, mucRoute);
 }
 
-enum RoomSendFailure implements Exception { recipient, encryption }
+enum RoomSendFailure implements SubmissionFailure {
+  recipient,
+  encryption;
+
+  @override
+  String label(AppLocalizations l) => switch (this) {
+    recipient => l.privateRecipientUnavailable,
+    encryption => l.privateMessageEncryptionUnavailable,
+  };
+}
 
 /// Resolve from the original row even when a caller has no composer state.
 /// The queue repeats the same check. Conflicting, deleted, duplicate and
 /// legacy targets fail closed; a selected PM never changes the quoted peer.
 Future<RoomRecipient?> resolveRoomRecipient(
-  AppDatabase db,
+  AccountDatabase db,
   String room, {
   required bool group,
   required RoomRecipient? selected,
@@ -56,7 +67,7 @@ Future<RoomRecipient?> resolveRoomRecipient(
     throw RoomSendFailure.recipient;
   }
   if (!group || replyId == null) return selected;
-  final row = await db.messageWithStanzaId(room, replyId);
+  final row = await db.messagesDao.messageWithStanzaId(room, replyId);
   if (row == null || row.retracted) throw RoomSendFailure.recipient;
   if (row.publicRoomMessage) return selected;
   final original = row.privateRecipient;

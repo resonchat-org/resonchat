@@ -3,7 +3,7 @@
 //
 // Apply inbound peertrans: crypto gates, trust filter, candidate store, winner.
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/peertrans.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
@@ -33,7 +33,7 @@ bool peertransCryptoAllowsMerge({
 
 /// Supplements and edits share the same affiliation and encryption policy.
 Future<void> applyInboundPeerTrans({
-  required AppDatabase db,
+  required AccountDatabase db,
   required String chatJid,
   required InboundMessage msg,
   required PeerTransData data,
@@ -46,7 +46,7 @@ Future<void> applyInboundPeerTrans({
       msg.encryptionError != null) {
     return;
   }
-  if (await db.peertransAdminsOnly() &&
+  if (await db.translationsDao.peertransAdminsOnly() &&
       !peertransSenderIsAdmin(senderAffiliation)) {
     return;
   }
@@ -55,11 +55,14 @@ Future<void> applyInboundPeerTrans({
       ? msg.from.resource
       : msg.from.toBare().toString();
   final stamp = msg.archiveTimestamp ?? DateTime.now();
-  final parent = await db.messageAddressedInChat(chatJid, data.parentId);
+  final parent = await db.messagesDao.messageAddressedInChat(
+    chatJid,
+    data.parentId,
+  );
   if (parent == null) {
     if (editing || (msg.track ?? Track.none) != Track.none) return;
     for (final body in data.bodies) {
-      await db.storePendingPeerTrans(
+      await db.translationsDao.storePendingPeerTrans(
         chatJid: chatJid,
         parentId: data.parentId,
         lang: body.lang,
@@ -102,16 +105,16 @@ Future<void> applyInboundPeerTrans({
 ///
 /// Only plaintext parents accept flushed (plaintext) pending rows.
 Future<void> flushPendingPeerTrans({
-  required AppDatabase db,
+  required AccountDatabase db,
   required String chatJid,
   required String parentId,
 }) async {
-  final pending = await db.takePendingPeerTransForParent(
+  final pending = await db.translationsDao.takePendingPeerTransForParent(
     chatJid: chatJid,
     parentId: parentId,
   );
   if (pending.isEmpty) return;
-  final parent = await db.messageAddressedInChat(chatJid, parentId);
+  final parent = await db.messagesDao.messageAddressedInChat(chatJid, parentId);
   if (parent == null ||
       parent.retracted ||
       EncModeToken.parse(parent.encMode).track != Track.none) {
@@ -136,7 +139,7 @@ Future<void> flushPendingPeerTrans({
 }
 
 Future<void> _acceptCandidate({
-  required AppDatabase db,
+  required AccountDatabase db,
   required String chatJid,
   required String parentId,
   required String lang,
@@ -150,7 +153,7 @@ Future<void> _acceptCandidate({
   bool editing = false,
 }) async {
   if (lang.isEmpty || body.trim().isEmpty) return;
-  final existing = await db.peerTransBySupplementId(
+  final existing = await db.translationsDao.peerTransBySupplementId(
     chatJid,
     supplementId,
     lang,
@@ -165,7 +168,7 @@ Future<void> _acceptCandidate({
   } else if (existing != null) {
     return;
   }
-  final prior = await db.peerTransCandidatesForSender(
+  final prior = await db.translationsDao.peerTransCandidatesForSender(
     chatJid: chatJid,
     parentId: parentId,
     lang: lang,
@@ -184,7 +187,7 @@ Future<void> _acceptCandidate({
     }
   }
 
-  final all = await db.upsertPeerTransCandidate(
+  final all = await db.translationsDao.upsertPeerTransCandidate(
     chatJid: chatJid,
     parentId: parentId,
     lang: lang,
@@ -217,7 +220,7 @@ Future<void> _acceptCandidate({
       ),
   ];
   final winner = selectPeerTransWinner(ranked);
-  await db.applyPeerTransWinner(
+  await db.translationsDao.applyPeerTransWinner(
     chatJid: chatJid,
     parentId: parentId,
     lang: lang,

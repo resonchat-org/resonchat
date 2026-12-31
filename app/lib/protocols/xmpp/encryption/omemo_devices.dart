@@ -10,9 +10,11 @@ import 'package:omemo_pq/omemo_pq.dart' as pqo;
 import 'package:xml/xml.dart' show XmlDocument;
 
 import 'package:resonchat/domain/messaging/security.dart';
+import 'package:resonchat/persistence/account/xmpp/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
 import 'package:resonchat/protocols/xmpp/encryption/eme.dart';
 import 'package:resonchat/protocols/xmpp/encryption/fingerprint_service.dart';
+import 'package:resonchat/protocols/xmpp/encryption/key_fetch.dart';
 import 'package:resonchat/protocols/xmpp/encryption/negotiation.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo/defacto.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo/device_store.dart';
@@ -23,7 +25,6 @@ import 'package:resonchat/protocols/xmpp/encryption/send_review.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust.dart';
-import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/stickers/stickers.dart';
 
 /// Classic OMEMO manager that keeps XEP-0449 sticker metadata on the stanza.
@@ -67,6 +68,8 @@ class _ResonOmemoManager extends OmemoManager {
 final _log = Logger('OmemoDevices');
 
 /// Long-lived account identities and per-stream discovery and publication.
+typedef PreparedDevices = ({Set<int> ids, KeyIssues issues});
+
 mixin OmemoDevices {
   String? get myJid;
   XmppConnection? get connection;
@@ -105,6 +108,7 @@ mixin OmemoDevices {
 
   /// Both protocols share a fresh capability cache for each stream.
   CapabilityService attachOmemoPubSub(OmemoPubSub publisher) {
+    _lastDeviceLists.clear();
     _omemoPubSub = publisher;
     pqOmemo
       ?..sendKeyTransport = _sendPqKeyTransport
@@ -152,6 +156,8 @@ mixin OmemoDevices {
     // An early delivery on the next stream must not use the old publisher.
     _omemoPubSub = null;
   }
+
+  Duration get deviceSnapshotLifetime => _capabilities?.ttl ?? Duration.zero;
 
   Object? deviceRevision(String bare) => _capabilities?.revision(bare);
 
@@ -210,12 +216,12 @@ mixin OmemoDevices {
   // Reuse completed preparation only for the same live capability snapshot.
   // The weak key expires with the PEP cache. Trust is always read afresh.
   final _preparedIds = Expando<Set<int>>();
-  final _deviceLoads = <(String, Track), Future<Set<int>>>{};
+  final _deviceLoads = <(String, Track), Future<PreparedDevices>>{};
 
-  Future<Set<int>> prepareDevicesForSend(String bare, Track track) {
+  Future<PreparedDevices> prepareDevicesForSend(String bare, Track track) {
     final key = (bare, track);
     return _deviceLoads.putIfAbsent(key, () {
-      late final Future<Set<int>> task;
+      late final Future<PreparedDevices> task;
       task = _loadDevices(bare, track)
           .then((ids) {
             if (!identical(_deviceLoads[key], task)) {
@@ -230,39 +236,59 @@ mixin OmemoDevices {
     });
   }
 
-  Future<Set<int>> _loadDevices(String bare, Track track) async {
+  Future<PreparedDevices> _loadDevices(String bare, Track track) async {
     final jid = JID.fromString(bare);
     final pq = track == Track.pqOmemo;
+    final issues = <KeyTarget, KeyIssue>{};
+    PreparedDevices unavailable() => (
+      ids: <int>{},
+      issues: {
+        (jid: bare, device: null):
+            omemoPubSub?.failures.get(track, bare) ?? KeyIssue.temporary,
+      },
+    );
     final Set<int> ids;
     final Object source;
     ClassicDeviceList? classic;
     if (pq) {
+      if (!pqOmemoReady) throw const SendKeysUnavailable();
       final snapshot = await _capabilities?.pqSnapshotFor(jid);
-      if (snapshot == null || !snapshot.reliable || !pqOmemoReady) {
-        throw const SendKeysUnavailable();
-      }
+      if (snapshot == null || !snapshot.reliable) return unavailable();
       source = snapshot;
-      final prepared = _preparedIds[source];
-      if (prepared != null) return prepared;
       ids = {...snapshot.devices};
-      if (!await pqOmemo!.prepareDevices(bare, ids)) {
-        throw const SendKeysUnavailable();
-      }
-      if (bare == myJid) ids.remove(pqOmemo!.deviceId);
     } else {
       final caps = await capabilitiesFor(jid, requiredTrack: track);
-      if (caps == null || !caps.classicReliable) {
-        throw const SendKeysUnavailable();
+      classic = caps?.classicList;
+      if (caps == null ||
+          (!caps.classicReliable &&
+              (classic == null || classic.failures.isEmpty))) {
+        return unavailable();
       }
       source = caps;
-      classic = caps.classicList;
-      final prepared = _preparedIds[source];
-      if (prepared != null) return prepared;
       ids = {...caps.peerDevices};
-      if (bare == myJid) ids.remove(await _omemo?.getDeviceId());
+      classic?.failures.forEach((id, reason) {
+        issues[(jid: bare, device: id)] = reason;
+      });
     }
-    final trust = fingerprintTrust!;
-    await trust.syncAnnouncedDevices(jid: bare, announcedIds: ids, omemo2: pq);
+    final prepared = _preparedIds[source];
+    if (prepared != null) return (ids: prepared, issues: issues);
+    if (pq) {
+      if (!await pqOmemo!.prepareDevices(bare, ids)) {
+        for (final id in ids) {
+          final reason = pqOmemo!.failureFor(bare, id);
+          if (reason != null) issues[(jid: bare, device: id)] = reason;
+        }
+        if (issues.isEmpty) throw const SendKeysUnavailable();
+      }
+      if (bare == myJid) ids.remove(pqOmemo!.deviceId);
+    } else if (bare == myJid) {
+      ids.remove(await _omemo?.getDeviceId());
+    }
+    await fingerprintTrust!.syncAnnouncedDevices(
+      jid: bare,
+      announcedIds: {...ids, ...?classic?.failures.keys},
+      omemo2: pq,
+    );
     if (!pq) {
       for (final id in ids) {
         if (await fingerprints.fingerprintFor(
@@ -272,11 +298,14 @@ mixin OmemoDevices {
               classic: classic,
             ) ==
             null) {
-          throw const SendKeysUnavailable();
+          issues[(jid: bare, device: id)] = KeyIssue.security;
         }
       }
     }
-    return _preparedIds[source] = Set<int>.unmodifiable(ids);
+    ids.removeWhere((id) => issues.containsKey((jid: bare, device: id)));
+    final result = Set<int>.unmodifiable(ids);
+    if (issues.isEmpty) _preparedIds[source] = result;
+    return (ids: result, issues: issues);
   }
 
   /// Returns our omemo_dart manager, creating and restoring the device on
@@ -352,7 +381,7 @@ mixin OmemoDevices {
     final bare = JID.fromString(jid).toBare().toString();
     final trust = fingerprintTrust;
     if (trust == null) return null;
-    final ids = await prepareDevicesForSend(bare, Track.omemo);
+    final ids = (await prepareDevicesForSend(bare, Track.omemo)).ids;
     final rows = await trust.identitiesFor(bare, omemo2: false);
     final active = rows.where((r) => r.active && ids.contains(r.deviceId));
     if (active.length != ids.length ||
@@ -610,13 +639,20 @@ mixin OmemoDevices {
     ]);
   }
 
+  final _lastDeviceLists = <(String, String), String>{};
   void handleDeviceNotification(PubSubNotificationEvent event) {
     final node = event.item.node;
     if (!_subscribedPepNodes.contains(node)) {
       return;
     }
     final owner = JID.fromString(event.from).toBare();
-    _log.info('PEP change on $node by $owner; dropping cached capabilities');
+    final key = (owner.toString(), node);
+    final payloadXml = event.item.payload.toXml();
+    if (_lastDeviceLists[key] == payloadXml &&
+        omemoPubSub?.failures.restricted(owner.toString()) != true) {
+      return;
+    }
+    _lastDeviceLists[key] = payloadXml;
     invalidateCapabilities(owner);
     final pq = pqOmemo;
     pq?.invalidatePeer(owner);

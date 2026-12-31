@@ -12,8 +12,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/local_cache.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/local_cache.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
@@ -37,7 +37,7 @@ class _Offline extends Fake implements XmppService {
 
 class _Xmpp extends Fake implements XmppSession {
   @override
-  late AppDatabase db;
+  late AccountDatabase db;
   @override
   final xmpp = _Offline();
 }
@@ -56,7 +56,7 @@ void main() {
   test(
     'stored thumbnails preserve aspect, original revision and small images',
     () async {
-      final db = AppDatabase(NativeDatabase.memory());
+      final db = AccountDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       for (final (width, height, w, h) in [
         (640, 320, 128, 64),
@@ -71,7 +71,7 @@ void main() {
         picture.dispose();
         image.dispose();
         await cacheAvatar(db, 'peer', 'original', source!.buffer.asUint8List());
-        final stored = (await db.cachedAvatar('peer'))!;
+        final stored = (await db.cacheDao.cachedAvatar('peer'))!;
         expect(stored.revision, 'original');
         final codec = await ui.instantiateImageCodec(stored.bytes);
         final result = (await codec.getNextFrame()).image;
@@ -87,16 +87,16 @@ void main() {
     () async {
       final dir = await Directory.systemTemp.createTemp();
       addTearDown(() => dir.delete(recursive: true));
-      AppDatabase open() =>
-          AppDatabase(NativeDatabase(File('${dir.path}/account.db')));
+      AccountDatabase open() =>
+          AccountDatabase(NativeDatabase(File('${dir.path}/account.db')));
       final source = open();
       const room = 'room@example.org';
       final bytes = Uint8List.fromList([1, 2, 3]);
-      await source.storeThumbnail(room, 'old', Uint8List(1));
-      await source.storeThumbnail(room, 'new', bytes);
-      await source.storeThumbnail('$room/nick', 'stale', bytes);
-      await source.saveRoomDescription(room, 'description');
-      await source.saveRoomMembers(room, 'members');
+      await source.cacheDao.storeThumbnail(room, 'old', Uint8List(1));
+      await source.cacheDao.storeThumbnail(room, 'new', bytes);
+      await source.cacheDao.storeThumbnail('$room/nick', 'stale', bytes);
+      await source.roomsDao.saveRoomDescription(room, 'description');
+      await source.roomsDao.saveRoomMembers(room, 'members');
       await source.close();
 
       final session = _Xmpp()..db = open();
@@ -117,10 +117,10 @@ void main() {
 
       expect(await read(room), bytes);
       expect(await read('$room/nick'), isNull);
-      expect(await session.db.roomDescription(room), 'description');
-      expect((await session.db.roomMemberBlobs())[room], 'members');
-      await session.db.forgetAvatar(room);
-      expect(await session.db.cachedAvatar(room), isNull);
+      expect(await session.db.roomsDao.roomDescription(room), 'description');
+      expect((await session.db.roomsDao.roomMemberBlobs())[room], 'members');
+      await session.db.cacheDao.forgetAvatar(room);
+      expect(await session.db.cacheDao.cachedAvatar(room), isNull);
     },
   );
 

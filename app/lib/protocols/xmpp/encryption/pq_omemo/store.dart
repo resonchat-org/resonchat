@@ -10,10 +10,10 @@ import 'package:omemo_pq/omemo_pq.dart';
 import 'package:synchronized/synchronized.dart';
 
 import 'package:resonchat/domain/messaging/security.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/xmpp/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/device_store.dart';
-import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pin_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust.dart';
-import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 
 /// monocles `FingerprintStatus.Trust` ↔ the stored Gajim-style label.
 /// TRUSTED is blind trust; COMPROMISED is never written by monocles' own
@@ -41,7 +41,7 @@ class AppOmemo2Store implements Omemo2Store {
   });
 
   final Omemo2DeviceStore sealed;
-  final Omemo2PqPinDatabase pins;
+  final DevicesDao pins;
   final FingerprintTrustStore trust;
 
   Omemo2SealedState? _state;

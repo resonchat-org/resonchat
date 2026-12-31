@@ -10,11 +10,11 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/domain/messaging/security.dart';
-import 'package:resonchat/protocols/xmpp/connection/connection.dart';
-import 'package:resonchat/protocols/xmpp/encryption/own_fingerprints.dart';
+import 'package:resonchat/protocols/xmpp/encryption/chat_security.dart';
+import 'package:resonchat/protocols/xmpp/encryption/fingerprint_rows.dart';
+import 'package:resonchat/protocols/xmpp/encryption/key_fetch.dart';
 import 'package:resonchat/protocols/xmpp/encryption/send_review.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
-import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
 
@@ -28,7 +28,8 @@ class SecurityUiState {
     this.ownRows,
     this.peerRows,
     this.groupMembers = const [],
-    this.acceptedKeyless = const {},
+    this.issues = const {},
+    this.canReset = false,
     this.peerMutualPresence = true,
     this.peerLoading = true,
     this.peerRefreshing = false,
@@ -49,8 +50,8 @@ class SecurityUiState {
   /// Real bare JIDs of group members, including keyless ones.
   final List<String> groupMembers;
 
-  /// Keyless group members the user agreed to send without.
-  final Set<String> acceptedKeyless;
+  final KeyIssues issues;
+  final bool canReset;
 
   /// False when a 1:1 peer or any group member lacks mutual presence.
   final bool peerMutualPresence;
@@ -67,7 +68,8 @@ class SecurityUiState {
   SecurityUiState copyWith({
     List<PeerFingerprintRow>? ownRows,
     List<PeerFingerprintRow>? peerRows,
-    Set<String>? acceptedKeyless,
+    KeyIssues? issues,
+    bool? canReset,
     bool? peerLoading,
     bool? peerRefreshing,
     String? peerError,
@@ -82,7 +84,8 @@ class SecurityUiState {
       ownRows: ownRows ?? this.ownRows,
       peerRows: peerRows ?? this.peerRows,
       groupMembers: groupMembers,
-      acceptedKeyless: acceptedKeyless ?? this.acceptedKeyless,
+      issues: issues ?? this.issues,
+      canReset: canReset ?? this.canReset,
       peerMutualPresence: peerMutualPresence,
       peerLoading: peerLoading ?? this.peerLoading,
       peerRefreshing: peerRefreshing ?? this.peerRefreshing,
@@ -107,10 +110,6 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
   final String chatKey;
 
   final Map<String, FingerprintTrust> _committedTrust = {};
-  Set<String> _initialExcluded = {};
-  bool canExclude(String jid) =>
-      (review?.keyless ?? _initialExcluded).contains(jid);
-
   static String _rowKey(PeerFingerprintRow row) =>
       '${row.peerJid.toLowerCase()}|${row.omemo2}|${row.fingerprint}';
 
@@ -120,58 +119,25 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
     return const SecurityUiState();
   }
 
-  String get _peerBare => resolveChatKey(chatKey).jid;
+  late final _security = _bind();
+
+  XmppChatSecurity _bind() {
+    final (:session, :jid) = resolveChatKey(chatKey);
+    return XmppChatSecurity(session, jid);
+  }
+
+  String get _peerBare => _security.peer;
 
   Future<void> load() async {
-    final session = resolveChatKey(chatKey).session;
-    final store = session.xmpp.deviceStore;
-    final om = session.xmpp.omemo;
-    final ownJid = session.account.userId.split('/').first;
-    if (store == null || om == null) {
+    final ownJid = _security.ownJid;
+    final profile = await _security.load(review);
+    if (!ref.mounted) return;
+    if (profile == null) {
       state = SecurityUiState(ownJid: ownJid, peerLoading: false);
       return;
     }
-    final device = await om.getDevice();
-    final id = await device.deviceId;
-    final fps = await loadOwnFingerprints(
-      legacyDevice: device,
-      hybrid: session.xmpp.pqOmemo?.hybridFingerprint,
-    );
-    final chat = await session.db.getChat(_peerBare);
-    final isGroup = review?.group ?? chat?.isGroup ?? false;
-    final members = isGroup
-        ? review?.members ?? await session.xmpp.encryptionMembers(_peerBare)
-        : const <String>[];
-    var mutual = true;
-    if (!isGroup) {
-      mutual =
-          (await session.db.rosterEntry(_peerBare))?.subscription == 'both';
-    } else {
-      for (final member in members) {
-        final row = await session.db.rosterEntry(member);
-        if (row?.subscription != 'both') {
-          mutual = false;
-          break;
-        }
-      }
-    }
-
-    if (!ref.mounted) return;
-    final accepted =
-        review?.excluded ??
-        (isGroup
-            ? await GroupConsent(
-                session.db,
-                _peerBare,
-                await ref.read(chatTrackProvider(chatKey).future),
-              ).excluded()
-            : <String>{});
-
-    _initialExcluded = accepted;
+    final (:id, :fps, :isGroup, :members, :mutual) = profile;
     _committedTrust.clear();
-    // Own fingerprints first. Peer rows: SQLite immediately, then PEP
-    // (Gajim `get_fingerprints` then live device-list updates).
-    if (!ref.mounted) return;
     state = SecurityUiState(
       ownJid: ownJid,
       deviceId: id,
@@ -181,7 +147,7 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
       ownRows: const [],
       peerRows: const [],
       groupMembers: members,
-      acceptedKeyless: accepted,
+      issues: review?.issues ?? const {},
       peerMutualPresence: mutual,
       peerLoading: true,
     );
@@ -190,10 +156,10 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
     // its decision with a second fetch of both tracks.
     if (review != null) {
       try {
-        final own = await session.xmpp.fingerprints.otherDevices(
+        final own = await _security.fingerprints.otherDevices(
           refreshFromNetwork: false,
         );
-        final peers = await session.xmpp.fingerprints.groupRows(
+        final peers = await _security.fingerprints.groupRows(
           review!.members,
           refreshFromNetwork: false,
         );
@@ -210,26 +176,26 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
       }
       return;
     }
-    unawaited(_loadOwnDevices(session.xmpp));
+    unawaited(_loadOwnDevices());
 
     await loadFingerprintsLocalThenRefresh(
       loadLocal: () async {
         if (isGroup) {
-          return session.xmpp.fingerprints.groupRows(
+          return _security.fingerprints.groupRows(
             members,
             refreshFromNetwork: false,
           );
         }
-        return session.xmpp.fingerprints.peerRows(
+        return _security.fingerprints.peerRows(
           _peerBare,
           refreshFromNetwork: false,
         );
       },
       refresh: () async {
         if (isGroup) {
-          return session.xmpp.fingerprints.groupRows(members);
+          return _security.fingerprints.groupRows(members);
         }
-        return session.xmpp.fingerprints.peerRows(_peerBare);
+        return _security.fingerprints.peerRows(_peerBare);
       },
       onLocal: (rows) {
         _publishPeerRows(rows, refreshing: true, clearError: true);
@@ -243,16 +209,19 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
       },
       disposed: () => !ref.mounted,
     );
+    if (ref.mounted) {
+      await _updateIssues(await ref.read(chatTrackProvider(chatKey).future));
+    }
   }
 
-  Future<void> _loadOwnDevices(XmppService xmpp) async {
+  Future<void> _loadOwnDevices() async {
     try {
-      final local = await xmpp.fingerprints.otherDevices(
+      final local = await _security.fingerprints.otherDevices(
         refreshFromNetwork: false,
       );
       if (!ref.mounted) return;
       state = state.copyWith(ownRows: _mergeRows(local, state.ownRows));
-      final fresh = await xmpp.fingerprints.otherDevices();
+      final fresh = await _security.fingerprints.otherDevices();
       if (!ref.mounted) return;
       state = state.copyWith(ownRows: _mergeRows(fresh, state.ownRows));
     } catch (_) {}
@@ -313,23 +282,53 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
     );
   }
 
-  /// Stage the MUC "send without this participant" consent for [jid].
-  void setKeylessAccepted(String jid, bool accepted) {
-    final next = {...state.acceptedKeyless};
-    if (accepted) {
-      next.add(jid);
-    } else {
-      next.remove(jid);
+  Future<void> refresh(Track track, {String? only}) async {
+    if (state.peerRefreshing || state.saving || state.peerLoading) return;
+    final members = state.isGroup ? state.groupMembers : [_peerBare];
+    state = state.copyWith(peerRefreshing: true, clearPeerError: true);
+    try {
+      final owners = only == null ? {...members, ?state.ownJid} : {only};
+      final peers = await _security.refresh(owners);
+      if (!ref.mounted) return;
+      _publishPeerRows(
+        [
+          for (final row in state.peerRows ?? <PeerFingerprintRow>[])
+            if (!owners.contains(row.peerJid)) row,
+          ...peers,
+        ],
+        refreshing: true,
+        clearError: true,
+      );
+      if (owners.contains(state.ownJid)) await _loadOwnDevices();
+      if (ref.mounted) await _updateIssues(track);
+    } catch (_) {
+      if (ref.mounted) state = state.copyWith(peerError: 'refresh');
+    } finally {
+      if (ref.mounted) state = state.copyWith(peerRefreshing: false);
     }
-    state = state.copyWith(acceptedKeyless: next);
+  }
+
+  Future<void> _updateIssues(Track track) async {
+    final issues = _security.issues(track, state.groupMembers);
+    final reset = await _security.consent(track).hasRemindersDisabled();
+    if (ref.mounted) {
+      state = state.copyWith(issues: issues, canReset: reset);
+    }
+  }
+
+  Future<void> restoreReminders(Track track) async {
+    await _security.consent(track).rememberIssues({});
+    if (ref.mounted) state = state.copyWith(canReset: false);
   }
 
   /// Remove one inactive own device fingerprint from storage.
   Future<bool> removeOwnDevice(PeerFingerprintRow row) async {
     if (row.trust == FingerprintTrust.verified) return false;
     try {
-      await resolveChatKey(chatKey).session.xmpp.fingerprints
-          .remove(bareJid: row.peerJid, fingerprint: row.fingerprint);
+      await _security.fingerprints.remove(
+        bareJid: row.peerJid,
+        fingerprint: row.fingerprint,
+      );
       _committedTrust.remove(_rowKey(row));
       if (ref.mounted) {
         state = state.copyWith(
@@ -346,44 +345,25 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
   }
 
   /// Persist all staged trust choices and keyless-group consents.
-  Future<bool> commitTrusts({required Track track}) async {
+  Future<bool> commitTrusts({
+    required Track track,
+    bool remember = false,
+  }) async {
     if (state.saving) return false;
     final rows = [...?state.peerRows, ...?state.ownRows];
     final changes = [
       for (final row in rows)
         if ((_committedTrust[_rowKey(row)] ?? row.trust) != row.trust) row,
     ];
-    final plugin = resolveChatKey(chatKey);
-    final session = plugin.session;
-    final nextAccepted = state.acceptedKeyless.intersection(
-      review?.keyless ?? _initialExcluded,
-    );
-    final removed = _initialExcluded.difference(nextAccepted);
-    if (changes.isEmpty && review == null && removed.isEmpty) return true;
-
+    if (changes.isEmpty && !remember) return true;
     state = state.copyWith(saving: true);
     try {
-      final xmpp = session.xmpp;
-      for (final row in changes) {
-        await xmpp.fingerprints.setTrust(
-          bareJid: row.peerJid,
-          fingerprint: row.fingerprint,
-          trust: row.trust,
-        );
-      }
-      if (state.isGroup && (review != null || removed.isNotEmpty)) {
-        final consent = GroupConsent(session.db, _peerBare, track);
-        await consent.saveExcluded(
-          review != null
-              ? nextAccepted
-              : (await consent.excluded()).difference(removed),
-        );
-      }
+      await _security.commit(changes, track, remember ? review : null);
       for (final row in rows) {
         _committedTrust[_rowKey(row)] = row.trust;
       }
       if (ref.mounted) {
-        state = state.copyWith(saving: false, acceptedKeyless: nextAccepted);
+        state = state.copyWith(saving: false);
       }
       return true;
     } catch (_) {

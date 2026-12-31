@@ -10,7 +10,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:synchronized/synchronized.dart';
 
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/security/lock_method.dart';
 import 'package:resonchat/security/vault.dart';
 
@@ -28,7 +28,7 @@ class AppLock extends ChangeNotifier {
   Timer? _timer;
   Future<void> setDelay(int seconds) async {
     if (!delays.contains(seconds)) return;
-    await appPrefs.setString('lock_delay', '$seconds');
+    await globalDatabase.preferencesDao.setLockDelay(seconds);
     _seconds = seconds;
     notifyListeners();
   }
@@ -83,8 +83,8 @@ class AppLock extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> load(PrefsDatabase prefs) async {
-    final delay = int.tryParse(await prefs.getString('lock_delay') ?? '');
+  Future<void> load(GlobalDatabase prefs) async {
+    final delay = await prefs.preferencesDao.lockDelay();
     _seconds = delays.contains(delay) ? delay! : 0;
     if (_background) background();
   }

@@ -99,7 +99,11 @@ class LoginViewModel extends Notifier<void> {
   Future<bool> _needsEncryptionChoice() async {
     // A saved default survives removal of the last XMPP account.
     try {
-      return await ref.read(prefsDatabaseProvider).storedGlobalTrack() == null;
+      return await ref
+              .read(globalDatabaseProvider)
+              .preferencesDao
+              .storedGlobalTrack() ==
+          null;
     } catch (error, stack) {
       // A preferences error must not turn a completed login into a failure.
       _log.warning(

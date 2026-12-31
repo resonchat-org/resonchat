@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as mx;
 
+import 'package:resonchat/protocols/matrix/room_profile.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
@@ -13,11 +14,10 @@ import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_features/profile/matrix/profile_actions.dart';
 import 'package:resonchat/ui_features/room/matrix/permissions.dart';
 import 'package:resonchat/ui_features/room/matrix/room_encryption_tile.dart';
-import 'package:resonchat/ui_features/room/matrix/room_profile_viewmodel.dart';
 
 class MatrixRoomConfigPage extends ConsumerStatefulWidget {
   const MatrixRoomConfigPage(this.model, {super.key});
-  final MatrixRoomProfileViewModel model;
+  final MatrixRoomProfile model;
 
   @override
   ConsumerState<MatrixRoomConfigPage> createState() =>
@@ -26,7 +26,7 @@ class MatrixRoomConfigPage extends ConsumerStatefulWidget {
 
 class _MatrixRoomConfigPageState extends ConsumerState<MatrixRoomConfigPage>
     with MatrixProfileActions<MatrixRoomConfigPage> {
-  MatrixRoomProfileViewModel get model => widget.model;
+  MatrixRoomProfile get model => widget.model;
   @override
   MatrixSession get session => model.session;
 

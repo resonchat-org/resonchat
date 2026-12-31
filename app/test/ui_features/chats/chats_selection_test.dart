@@ -16,8 +16,8 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/state/providers.dart' show chatsProvider;
 import 'package:resonchat/ui_core/theme/theme.dart';
@@ -53,8 +53,8 @@ void main() {
     final hub = AccountHub(protocols: []);
     installAccountHub(hub);
     addTearDown(hub.dispose);
-    final prefs = PrefsDatabase(NativeDatabase.memory());
-    installAppPrefs(prefs);
+    final prefs = GlobalDatabase(NativeDatabase.memory());
+    installGlobalDatabase(prefs);
     addTearDown(prefs.close);
     final container = ProviderContainer(
       overrides: [chatsProvider.overrideWith((_) => Stream.value(chats))],

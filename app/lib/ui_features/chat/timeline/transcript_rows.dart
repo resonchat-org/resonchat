@@ -9,7 +9,7 @@
 
 import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
-import 'package:resonchat/persistence/call_history.dart';
+import 'package:resonchat/persistence/account/call_history.dart';
 import 'package:resonchat/ui_features/chats/unread.dart';
 
 /// A provider emission replaces its list. Compare these inputs by identity

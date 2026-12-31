@@ -1,7 +1,6 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui';
@@ -11,17 +10,22 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
+import 'package:resonchat/account/delivery_adapter.dart';
 import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
+import 'package:resonchat/domain/messaging/outgoing_message.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/xmpp/chat/archive_batch.dart';
+import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/connection/message_confirmation.dart';
+import 'package:resonchat/protocols/xmpp/delivery.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_mapper.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
@@ -120,7 +124,15 @@ class _Service extends XmppService {
 class _Session extends Fake implements XmppSession {
   _Session(this.db);
   @override
-  final AppDatabase db;
+  final account = StoredAccount(
+    id: 'a',
+    config: const XmppConfig(me, '', null),
+  );
+  @override
+  OutgoingTransport transport(String id, XmppSendOptions options) =>
+      XmppMessaging(this, id, options);
+  @override
+  final AccountDatabase db;
   @override
   final _Service xmpp = _Service()..occupy();
   @override
@@ -146,17 +158,17 @@ class _Session extends Fake implements XmppSession {
 }
 
 void main() {
-  late AppDatabase db;
+  late AccountDatabase db;
   late _Session session;
   late List<Stanza> sent;
   setUp(() async {
-    final prefs = PrefsDatabase(NativeDatabase.memory());
-    installAppPrefs(prefs);
+    final prefs = GlobalDatabase(NativeDatabase.memory());
+    installGlobalDatabase(prefs);
     addTearDown(prefs.close);
-    db = AppDatabase(NativeDatabase.memory());
+    db = AccountDatabase(NativeDatabase.memory());
     session = _Session(db);
     sent = session.xmpp.connection.sent;
-    await db.upsertChat(room, isGroup: true, mucNick: 'me');
+    await db.conversationsDao.upsertChat(room, isGroup: true, mucNick: 'me');
   });
   tearDown(() => db.close());
 
@@ -203,7 +215,7 @@ void main() {
     'incoming and own PM quotes bind the same occupant, never the bare room',
     () async {
       await receive();
-      final row = (await db.messageWithStanzaId(room, 'original'))!;
+      final row = (await db.messagesDao.messageWithStanzaId(room, 'original'))!;
       expect(row.markable, isFalse);
       expect(mapXmppMessage(row).privateRecipient, alice);
       expect((await reply()).sent, isTrue);
@@ -211,7 +223,7 @@ void main() {
       expectPm(first);
       expect(first.firstTag('request', xmlns: 'urn:xmpp:receipts'), isNotNull);
       expect(first.firstTag('reply')?.attributes['id'], 'original');
-      final echo = (await db.messageWithStanzaId(room, first.id!))!;
+      final echo = (await db.messagesDao.messageWithStanzaId(room, first.id!))!;
       expect(echo.incoming, isFalse);
       expect(mapXmppMessage(echo).privateRecipient, alice);
       expect(
@@ -322,7 +334,10 @@ void main() {
     expect(await service.submitCorrection(id, 'edited', l10n: l), isNull);
     expectPm(sent.last);
     expect(sent.last.firstTag('replace')?.attributes['id'], id);
-    expect((await db.messageWithStanzaId(room, id))?.body, 'edited');
+    expect(
+      (await db.messagesDao.messageWithStanzaId(room, id))?.body,
+      'edited',
+    );
     session.xmpp.occupy('replacement@example.org');
     expect(
       await service.submitCorrection(id, 'other', l10n: l),
@@ -336,7 +351,7 @@ void main() {
     'missing or reused nick, mismatched target and encrypted track keep draft',
     () async {
       await receive();
-      await db.setDraft(room, 'answer');
+      await db.draftsDao.setDraft(room, 'answer');
       final other = (room: room, nick: 'Bob', identity: 'jid:b@example.org');
       expect(
         (await reply(selected: other)).failureReason,
@@ -350,7 +365,7 @@ void main() {
       expect((await reply()).failureReason, l.privateRecipientUnavailable);
       session.xmpp.live.members.clear();
       expect((await reply()).failureReason, l.privateRecipientUnavailable);
-      expect(await db.draft(room), 'answer');
+      expect(await db.draftsDao.draft(room), 'answer');
       expect(sent, isEmpty);
     },
   );
@@ -382,7 +397,7 @@ void main() {
           ),
           ownBare: me,
         );
-        final row = (await db.messageWithStanzaId(room, id))!;
+        final row = (await db.messagesDao.messageWithStanzaId(room, id))!;
         expect(row.incoming, isFalse);
         expect(row.privateRecipient, (room: room, nick: 'Alice', identity: ''));
         expect(
@@ -397,7 +412,7 @@ void main() {
   test(
     'an unclassified pre-upgrade row cannot authorize a broadcast',
     () async {
-      await db.insertMessageRow(
+      await db.messagesDao.insertMessageRow(
         MessagesCompanion.insert(
           chatJid: room,
           sender: '$room/Alice',
@@ -407,9 +422,12 @@ void main() {
         ),
       );
       expect((await reply()).failureReason, l.privateRecipientUnavailable);
-      await db.setRoomStanzaId(room, 'original', 'collision');
+      await db.messagesDao.setRoomStanzaId(room, 'original', 'collision');
       expect(
-        (await db.messageWithStanzaId(room, 'original'))?.roomStanzaId,
+        (await db.messagesDao.messageWithStanzaId(
+          room,
+          'original',
+        ))?.roomStanzaId,
         isEmpty,
       );
       expect(sent, isEmpty);
@@ -417,57 +435,42 @@ void main() {
   );
 
   test(
-    'schema 3 nickname is retained for display but is not a trusted route',
+    'a nickname without a verified identity cannot authorize a private send',
     () async {
-      await db.close();
-      db = AppDatabase(
-        NativeDatabase.memory(
-          setup: (raw) => raw.execute('''
-      CREATE TABLE sticker_resources(id INTEGER PRIMARY KEY);
-      CREATE TABLE matrix_state(bucket TEXT,key TEXT,value TEXT);
-      CREATE TABLE chats(jid TEXT PRIMARY KEY,is_group INTEGER);
-      CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT);
-      CREATE TABLE messages(id INTEGER PRIMARY KEY,chat_jid TEXT,room_stanza_id TEXT,
-          stanza_id TEXT,incoming INTEGER);
-      INSERT INTO chats VALUES('$room',1);
-      INSERT INTO messages VALUES(1,'$room','','old',0),(2,'$room','','received',1);
-      INSERT INTO meta VALUES('pm:old','Alice');
-      PRAGMA user_version=3;
-    '''),
-        ),
-      );
-      final rows = await db
-          .customSelect(
-            'SELECT muc_route,silent_history FROM messages ORDER BY id',
-          )
-          .get();
-      expect(rows.every((row) => row.read<int>('silent_history') == 0), isTrue);
-      expect(
-        (await db.customSelect('SELECT last_read_id FROM chats').getSingle())
-            .readNullable<int>('last_read_id'),
-        isNull,
-      );
-      final pm = decodeRecipient(room, rows.first.read<String>('muc_route'));
+      const nickname = (room: room, nick: 'Alice', identity: '');
+      final pm = decodeRecipient(room, nickname.encode());
       expect(pm?.nick, 'Alice');
       expect(pm?.verified, isFalse);
-      expect(rows.last.read<String>('muc_route'), isEmpty);
+      await expectLater(
+        resolveRoomRecipient(db, room, group: true, selected: pm),
+        throwsA(RoomSendFailure.recipient),
+      );
+      expect((await db.conversationsDao.getChat(room))!.lastReadId, isNull);
+      await receive();
+      expect(
+        (await db.messagesDao.watchMessages(room).first).single.silentHistory,
+        isFalse,
+      );
     },
   );
 
   test('private drafts retain identity and cannot be handed off as normal room text', () async {
     final route = alice.encode();
-    await db.setXmppDraft(room, 'one', route: route);
-    expect(await db.draft(room), isNull);
-    expect(await db.xmppDraft(room), (text: 'one', route: route));
-    await db.clearSentDraft(room, 'one');
-    await db.clearSentDraft(room, 'one', route: 'wrong');
-    expect((await db.xmppDraft(room))?.text, 'one');
-    await db.clearSentDraft(room, 'one', route: route);
-    expect(await db.xmppDraft(room), isNull);
-    await db.restoreUnsentDraft(room, 'original', route: route);
-    expect(await db.xmppDraft(room), (text: 'original', route: route));
-    await db.setXmppDraft(room, '');
-    expect(await db.xmppDraft(room), isNull);
+    await db.draftsDao.setXmppDraft(room, 'one', route: route);
+    expect(await db.draftsDao.draft(room), isNull);
+    expect(await db.draftsDao.xmppDraft(room), (text: 'one', route: route));
+    await db.draftsDao.clearSentDraft(room, 'one');
+    await db.draftsDao.clearSentDraft(room, 'one', route: 'wrong');
+    expect((await db.draftsDao.xmppDraft(room))?.text, 'one');
+    await db.draftsDao.clearSentDraft(room, 'one', route: route);
+    expect(await db.draftsDao.xmppDraft(room), isNull);
+    await db.draftsDao.restoreUnsentDraft(room, 'original', route: route);
+    expect(await db.draftsDao.xmppDraft(room), (
+      text: 'original',
+      route: route,
+    ));
+    await db.draftsDao.setXmppDraft(room, '');
+    expect(await db.draftsDao.xmppDraft(room), isNull);
   });
 
   test(
@@ -515,7 +518,7 @@ void main() {
           );
       expect(result.failureReason, l.privateRecipientUnavailable);
       final failed = mapXmppMessage(
-        (await db.watchMessages(room).first).single,
+        (await db.messagesDao.watchMessages(room).first).single,
       );
       expect(failed.privateRecipient, alice);
       expect(failed.sendStatus, MessageSendStatus.sendFailed);
@@ -534,62 +537,66 @@ void main() {
       addTearDown(() => dir.delete(recursive: true));
       final file = File('${dir.path}/account.db');
       await db.close();
-      db = AppDatabase(NativeDatabase(file));
+      db = AccountDatabase(NativeDatabase(file));
       session = _Session(db);
-      await db.upsertChat(room, isGroup: true, mucNick: 'me');
+      await db.conversationsDao.upsertChat(room, isGroup: true, mucNick: 'me');
       await receive();
-      final box = Outbox(session, db);
-      await box.enqueue(room, 'answer', l, reply: quote);
-      await box.enqueue(room, 'a.txt', l, pm: alice, bytes: [1, 2, 3]);
+      final box = Outbox(XmppDelivery(session, db), db);
+      await box.submit(room, const TextContent('answer'), l, reply: quote);
+      await box.submit(
+        room,
+        AttachmentContent([1, 2, 3], fileName: 'a.txt'),
+        l,
+        privateRecipient: alice.encode(),
+      );
       box.close();
       await db.close();
-      db = AppDatabase(NativeDatabase(file));
+      db = AccountDatabase(NativeDatabase(file));
       session = _Session(db)..outboxReady = true;
       sent = session.xmpp.connection.sent;
-      final restored = Outbox(session, db);
+      final timeline = XmppTimeline(db, session.xmpp, room);
+      final rows = await timeline.watch().first;
+      expect(
+        rows
+            .where((row) => row.queueToken != null)
+            .map((row) => row.privateRecipient),
+        [alice, alice],
+      );
+      final restored = Outbox(XmppDelivery(session, db), db);
       addTearDown(restored.close);
       session.xmpp.occupy('replacement@example.org');
-      final failures = <RoomSendFailure>[];
+      final failures = <SubmissionFailure>[];
       await restored.drain(onRoomFailure: failures.add);
       expect(failures, [RoomSendFailure.recipient]);
       expect(sent, isEmpty);
-      expect(Outbox.decode(await db.metaValue(Outbox.key(room))), hasLength(2));
+      expect(await db.outboxDao.pending(room), hasLength(2));
       session.xmpp.occupy();
       await restored.drain();
       expect(sent, hasLength(2));
       sent.forEach(expectPm);
-      expect(await db.metaValue(Outbox.key(room)), isNull);
+      expect(await db.outboxDao.hasPending(room), isFalse);
     },
   );
 
-  test('pre-upgrade queued PM and unbound quote cannot replay', () async {
-    final box = Outbox(session, db);
+  test('unbound quotes and invalid private routes never replay', () async {
+    final box = Outbox(XmppDelivery(session, db), db);
     addTearDown(box.close);
     session.outboxReady = true;
-    for (final legacy in [
-      {'pm': 'Alice'},
-      {
-        'reply': ['original', 'Alice', 'private'],
-      },
-      {'mucRoute': 'invalid'},
-    ]) {
-      await db.setMetaValue(
-        Outbox.key(room),
-        jsonEncode([
-          {
-            'id': 'queued',
-            'text': 'answer',
-            'group': true,
-            'track': Track.none.stored,
-            'thread': '',
-            'parent': '',
-            'lang': 'en',
-            ...legacy,
-          },
-        ]),
+    for (final route in ['Alice', null, 'invalid']) {
+      await db.outboxDao.enqueue(
+        outgoingJob(
+          room,
+          'queued',
+          'answer',
+          pm: route,
+          replyId: quote.id,
+          replyAuthor: quote.author,
+          replyBody: quote.body,
+        ).copyWith(isGroup: true, track: Value(Track.none.stored)),
       );
       await box.drain();
-      expect(await db.metaValue(Outbox.key(room)), isNotNull);
+      expect(await db.outboxDao.hasPending(room), isTrue);
+      await db.outboxDao.clearOutbox(room);
     }
     expect(sent, isEmpty);
   });

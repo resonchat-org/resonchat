@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
 
 class PrivacyControls extends StatefulWidget {
@@ -85,7 +85,7 @@ class _PrivacyControlsState extends State<PrivacyControls> {
   final sharing = <StatusSharing, bool>{};
   Future<void> _sharing(StatusSharing key, bool enabled) async {
     try {
-      await key.write(appPrefs, enabled);
+      await key.write(globalDatabase, enabled);
       sharing[key] = enabled;
       if (mounted) setState(() {});
       await Future.wait(
@@ -108,7 +108,7 @@ class _PrivacyControlsState extends State<PrivacyControls> {
 
   Future<void> _load() async {
     for (final key in PrivacyControls._keys(widget.deviceInfo)) {
-      sharing[key] = await key.read(appPrefs);
+      sharing[key] = await key.read(globalDatabase);
     }
     if (mounted) setState(() {});
   }

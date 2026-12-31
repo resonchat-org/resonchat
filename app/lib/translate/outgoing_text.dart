@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:resonchat/l10n/generated/app_localizations.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
 import 'package:resonchat/translate/translatable_text.dart';
 import 'package:resonchat/translate/translation_engine.dart';
-import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/translate/translation_service.dart';
 
 /// The wire text and, for translated messages, the caption kept locally.
@@ -18,13 +18,13 @@ class OutgoingText {
   original;
 
   Future<void> saveOriginal(
-    AppDatabase db,
+    AccountDatabase db,
     String conversationId,
     String eventId,
   ) async {
     final row = original;
     if (row == null) return;
-    await db.replaceMessageTranslations(
+    await db.translationsDao.replaceMessageTranslations(
       chatJid: conversationId,
       stanzaId: eventId,
       rows: [row],
@@ -34,15 +34,15 @@ class OutgoingText {
 
 extension OutgoingTranslation on TranslationService {
   Future<OutgoingText> prepareOutgoingText(
-    AppDatabase db,
+    AccountDatabase db,
     String conversationId,
     String text,
     AppLocalizations l10n,
   ) async {
     if (!isTranslatableText(text)) return OutgoingText(text);
-    final lang = await db.chatAutoTranslate(conversationId);
+    final lang = await db.translationsDao.chatAutoTranslate(conversationId);
     if (lang == null || lang.isEmpty) return OutgoingText(text);
-    final prefs = await TranslationPrefs.load();
+    final prefs = await globalDatabase.preferencesDao.loadTranslation();
     if (!isConfigured(prefs)) {
       return OutgoingText(text, failure: l10n.translationNotConfigured);
     }

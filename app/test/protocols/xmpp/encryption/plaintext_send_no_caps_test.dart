@@ -13,10 +13,13 @@ import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
+import 'package:resonchat/protocols/xmpp/encryption/key_fetch.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
 class _FakeOmemoPubSub implements OmemoPubSub {
+  @override
+  final failures = KeyFailures();
   @override
   Future<ClassicDeviceList> resolveOmemoDevices(JID jid) async =>
       ClassicDeviceList(const {1}, listReadable: true);

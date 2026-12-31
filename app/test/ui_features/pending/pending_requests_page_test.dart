@@ -11,7 +11,7 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/state/pending.dart';
 import 'package:resonchat/state/providers.dart';

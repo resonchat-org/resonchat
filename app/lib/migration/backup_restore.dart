@@ -7,7 +7,7 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/migration/codec.dart';
 import 'package:resonchat/migration/migration.dart';
-import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/migration_file_io.dart'
     if (dart.library.js_interop) 'package:resonchat/platform/migration_file_web.dart';

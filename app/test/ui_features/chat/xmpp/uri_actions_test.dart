@@ -13,7 +13,7 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/platform/shared_files.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';

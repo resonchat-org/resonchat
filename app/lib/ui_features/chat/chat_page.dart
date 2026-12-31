@@ -19,19 +19,19 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/messaging/location.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
-import 'package:resonchat/domain/messaging/messaging_service.dart';
+import 'package:resonchat/domain/messaging/outgoing_message.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/sticker_pack.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/room_errors.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/platform/shared_files.dart';
 import 'package:resonchat/platform/voice_recorder.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
-import 'package:resonchat/protocols/xmpp/messaging.dart';
 import 'package:resonchat/protocols/xmpp/muc/occupant_nick.dart';
 import 'package:resonchat/protocols/xmpp/muc/private_message.dart';
 import 'package:resonchat/state/chat_preferences.dart';
@@ -40,7 +40,6 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
 import 'package:resonchat/translate/translatable_text.dart';
 import 'package:resonchat/translate/translation_engine.dart';
-import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/translate/translation_service.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
@@ -1022,22 +1021,10 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     _handleAttachmentResult(result);
   }
 
-  void _handleAttachmentResult(ChatAttachResult result) {
-    if (!mounted) return;
-    if (result.queued || result.sent) return;
-    if (result.uploadUnavailable) {
-      _followNewest = false;
-      AppNotice.of(context).error(context.l10n.httpUploadUnavailable);
-      return;
-    }
-    final error = result.error;
-    if (error != null) {
-      AppNotice.of(context).error(context.l10n.uploadFailed(error));
-    } else if (result.failureReason != null) {
-      _showNotSent(result.failureReason!);
-    }
-    // No row will arrive to trigger the scroll.
+  void _handleAttachmentResult(SubmissionResult result) {
+    if (!mounted || result is Accepted) return;
     _followNewest = false;
+    if (result case Rejected(:final reason)) _showNotSent(reason);
   }
 
   String _stickerPackError(AppLocalizations l10n, StickerPackFailure failure) {
@@ -1661,34 +1648,29 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     }
   }
 
+  bool _preparingBody = false;
   Future<void> _send({GeoPoint? location}) async {
-    if (_ui.sending || _ui.needsRoomJoin) return;
+    if (_ui.sending || _ui.needsRoomJoin || _preparingBody) return;
     final recipient = _ui.privateRecipient;
-    final owner = _vm;
-    final submission = _input.takeMessage(location: location);
+    final submission = _input.snapshotMessage(location: location);
     if (submission == null) return;
-    if (submission.draft != null) _submissionRevision++;
+    final owner = _vm;
     final reply = _replyingTo;
-    if (reply != null) setState(() => _replyingTo = null);
-
     final threadId = _outgoingThreadId;
     final threadParent = _outgoingThreadParent;
-    final body = await prepareBodyForSend(context, submission.body);
-    if (!mounted || owner != _vm) return;
-    if (_ui.privateRecipient != recipient) {
-      if (_input.text.isEmpty) {
-        _vm.setPrivateRecipient(recipient);
-        _restoreUnsentDraft(submission.draft, reply);
-      }
-      _showNotSent(context.l10n.privateRecipientUnavailable);
+    _preparingBody = true;
+    final String? body;
+    try {
+      body = await prepareBodyForSend(context, submission.body);
+    } finally {
+      _preparingBody = false;
+    }
+    if (!mounted ||
+        owner != _vm ||
+        body == null ||
+        !_sameRecipient(recipient)) {
       return;
     }
-    if (body == null) {
-      // Cancelled at the tracking prompt — put the draft back.
-      _restoreUnsentDraft(submission.draft, reply);
-      return;
-    }
-
     // After insertion the bubble owns delivery feedback.
     // Watch for the row instead of scrolling now: `sendText` resolves the track
     // first, so the bubble does not exist yet at the next frame.
@@ -1696,6 +1678,18 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     final result = await _vm.sendText(
       body,
       draft: submission.draft,
+      onRetained: () {
+        if (!mounted || owner != _vm) return;
+        if (_ui.privateRecipient == recipient &&
+            submission.draft != null &&
+            _input.text == submission.draft) {
+          _submissionRevision++;
+          _input.clear();
+        }
+        if (reply != null && _replyingTo == reply) {
+          setState(() => _replyingTo = null);
+        }
+      },
       confirm: sendConfirmation(context, chatJid: widget.chatJid),
       l10n: context.l10n,
       reply: reply,
@@ -1703,20 +1697,8 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       threadParent: threadParent,
     );
     if (!mounted || owner != _vm) return;
-    final failure = result.failureReason;
-    if (!result.queued && failure != null) _showNotSent(failure);
-
-    // A socket failure keeps the bubble with STATUS_SEND_FAILED and does not
-    // restore the text. Only a send the user cancelled at a track dialog left
-    // no row behind, and that draft must come back.
-    if (!result.queued && !result.sent) {
-      _followNewest = false;
-      if (_input.text.isEmpty && _ui.privateRecipient != recipient) {
-        _vm.setPrivateRecipient(recipient);
-      }
-      _restoreUnsentDraft(submission.draft, reply);
-      if (failure == null) _showUnsentNotice();
-    }
+    if (result is! Accepted) _followNewest = false;
+    if (result case Rejected(:final reason)) _showNotSent(reason);
   }
 
   /// Loads the saved front row. Ignored if the user already picked an emoji
@@ -2114,7 +2096,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       if (mounted) setState(() {});
       return;
     }
-    final prefs = await TranslationPrefs.load();
+    final prefs = await globalDatabase.preferencesDao.loadTranslation();
     if (!mounted) return;
     if (!translationService.isConfigured(prefs)) {
       AppNotice.of(context).error(l10n.translationNotConfigured);
@@ -2547,6 +2529,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     final notices = AppNotice.of(context);
     final l10n = context.l10n;
     final result = await _vm.xmpp!.forwardToChat(
+      l10n: l10n,
       confirm: sendConfirmation(context, chatJid: target),
       items: items,
       targetKey: target,
@@ -2684,29 +2667,6 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     _clearSelection();
   }
 
-  void _showUnsentNotice() {
-    AppNotice.of(context).error(context.l10n.messageNotSent);
-  }
-
-  /// Puts a draft back after a send that never reached the DB.
-  ///
-  /// The composer is emptied up front (so the bubble can appear at once), so
-  /// anything that stops the send before the row is written has to undo that —
-  /// text and the reply-quote it was going to carry.
-  void _restoreUnsentDraft(
-    String? text,
-    ({String id, String body, String author})? reply,
-  ) {
-    if (!mounted) return;
-    setState(() {
-      if (text != null) {
-        if (_input.text.isNotEmpty) return;
-        _input.text = text;
-      }
-      if (reply != null && _replyingTo == null) _replyingTo = reply;
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -2723,7 +2683,9 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     final history = _showCallHistory
         ? ref.watch(callHistoryProvider(widget.chatJid)).value
         : null;
-    _renderedLatest = messages.value?.lastOrNull;
+    _renderedLatest = messages.value?.reversed
+        .where((m) => m.queueToken == null)
+        .firstOrNull;
     final threadsOn =
         _vm.isMatrix ||
         (_vm.xmpp != null && ref.watch(showThreadFeatureProvider));

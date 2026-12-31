@@ -4,14 +4,14 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/ui_features/chat/location/map_prefs.dart';
 
 void main() {
   test('failed server change rolls back the map preview switch', () async {
-    final db = PrefsDatabase(NativeDatabase.memory());
+    final db = GlobalDatabase(NativeDatabase.memory());
     addTearDown(db.close);
-    await db.setString(prefMapPreviewsKey, '0');
+    await db.preferencesDao.setString(prefMapPreviewsKey, '0');
     await db.customStatement("""
       CREATE TRIGGER reject_tile BEFORE INSERT ON prefs
       WHEN NEW.key = '$prefMapTileUrlKey'

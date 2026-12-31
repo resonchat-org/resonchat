@@ -7,7 +7,7 @@ import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/room_errors.dart';
-import 'package:resonchat/persistence/local_cache.dart';
+import 'package:resonchat/persistence/account/local_cache.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';

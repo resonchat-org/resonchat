@@ -13,11 +13,14 @@ import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
+import 'package:resonchat/domain/messaging/outgoing_message.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/l10n/generated/app_localizations.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/forwarding.dart';
 import 'package:resonchat/protocols/xmpp/chat/threads.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/encryption/encrypted_send.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_advice.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
@@ -108,7 +111,7 @@ class XmppRoomActions {
     }
     // Non-anonymous → bare JID 1:1.
     if (jid != null && jid.isNotEmpty) {
-      await session.db.upsertChat(jid, isGroup: false);
+      await session.db.conversationsDao.upsertChat(jid, isGroup: false);
       return ChatMemberEffect(ChatMemberEffectKind.openChat, jid: jid);
     }
     // Stay in room UI, but address the next message privately.
@@ -157,7 +160,7 @@ class XmppChatActions {
 
   late final peerJid = ChatRef.tryParse(chatKey)!.conversationId;
   XmppService get _xmpp => session.xmpp;
-  AppDatabase get _db => session.db;
+  AccountDatabase get _db => session.db;
   StreamSubscription<GroupChat?>? _roomSub;
   StreamSubscription<({String nick, bool encryptable})>? _accessSub;
   StreamSubscription<TrackAdvice>? _adviceSub;
@@ -208,11 +211,11 @@ class XmppChatActions {
   /// Loads MODE_MULTI state from the chat row (bare room JID + nick).
   Future<void> bootstrapRoom() async {
     // Conversations findOrCreateConversation → restoreFromArchive on open.
-    var row = await session.db.getChat(peerJid);
+    var row = await session.db.conversationsDao.getChat(peerJid);
     if (row != null && row.archived) {
       await session.conversations.restore(peerJid);
       if (_disposed) return;
-      row = await session.db.getChat(peerJid);
+      row = await session.db.conversationsDao.getChat(peerJid);
     }
     if (_disposed || row == null) return;
     if (!row.isGroup) {
@@ -225,7 +228,7 @@ class XmppChatActions {
       state = state.copyWith(room: XmppRoomPresentation(chatKey, chat));
       unawaited(refreshCanModerate());
     });
-    _accessSub = _db.watchRoomAccess(peerJid).listen((access) {
+    _accessSub = _db.conversationsDao.watchRoomAccess(peerJid).listen((access) {
       if (_disposed) return;
       final (:nick, :encryptable) = access;
       if (encryptable && nick.isNotEmpty) _warmKeys();
@@ -364,6 +367,7 @@ class XmppChatActions {
   /// Multi-select resend: new messages on the destination track (not XEP-0297).
   Future<ChatForwardResult> forwardToChat({
     required List<String> items,
+    required AppLocalizations l10n,
     required ChatTrackConfirm confirm,
     required String targetKey,
   }) async {
@@ -372,26 +376,29 @@ class XmppChatActions {
     if (ref.read(isBlockedProvider(targetKey))) {
       return ChatForwardResult(destPeer: destPeer, blocked: true);
     }
-    var track = await ref.read(chatTrackProvider(targetKey).future);
-    if (_disposed) return ChatForwardResult(destPeer: destPeer);
-
-    final chat = await dest.session.db.getChat(destPeer);
-    final isGroup = chat?.isGroup ?? false;
-    final mucEncryptable = chat?.mucPrivateNonAnonymous ?? false;
-    if (isGroup && !mucEncryptable) track = Track.none;
-    final messageType = isGroup ? 'groupchat' : 'chat';
-
-    final outcome = await forwardMessages(
-      dest.session.xmpp,
-      toJid: JID.fromString(destPeer).toBare(),
-      store: (message) => dest.session.messages.storeForward(destPeer, message),
+    final epoch = dest.session.xmpp.connectionEpoch;
+    final track = await ref.read(chatTrackProvider(targetKey).future);
+    final outcome = await runForward(
       items: [
         for (final text in items)
           ForwardItem(body: text, chatJid: peerJid, preformatted: true),
       ],
       track: track,
-      review: confirm.reviewTrust,
-      messageType: messageType,
+      send: (text, requested) async {
+        if (_disposed || dest.session.xmpp.connectionEpoch != epoch) {
+          return SendOutcome(stanzaId: null, track: requested);
+        }
+        final sent = await dest.session.outbox.forward(
+          destPeer,
+          ForwardContent.text(text),
+          l10n,
+          confirm: confirm,
+        );
+        return SendOutcome(
+          stanzaId: sent?.token,
+          track: Track.fromStored(sent?.track ?? '') ?? requested,
+        );
+      },
     );
     return ChatForwardResult(destPeer: destPeer, outcome: outcome);
   }
@@ -409,7 +416,7 @@ class XmppChatActions {
     }
     if (_disposed) return ChatForwardResult(destPeer: destPeer);
 
-    final chat = await dest.session.db.getChat(destPeer);
+    final chat = await dest.session.db.conversationsDao.getChat(destPeer);
     final isGroup = chat?.isGroup ?? false;
     final messageType = isGroup ? 'groupchat' : 'chat';
     final outerBody = comment.trim();

@@ -6,9 +6,9 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart' as mx;
 
+import 'package:resonchat/persistence/account/matrix/matrix_store.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
-import 'package:resonchat/protocols/matrix/store.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
 
 class _Timeline extends Fake implements mx.Timeline {

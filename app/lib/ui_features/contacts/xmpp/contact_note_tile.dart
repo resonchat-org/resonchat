@@ -3,45 +3,31 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/local_cache.dart';
+import 'package:resonchat/protocols/xmpp/roster/contact_note.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 
-class _NoteConflict implements Exception {}
-
-typedef _Target = (AnnotationsManager, String);
-
-final _note = FutureProvider.autoDispose.family<String, _Target>(
-  (ref, target) => target.$1.load(JID.fromString(target.$2)),
+final _note = FutureProvider.autoDispose.family<String, ContactNote>(
+  (ref, target) => target.load(),
   // Refresh on login or explicit retry. A timeout should leave the disk copy visible.
   retry: (_, _) => null,
 );
 
-final _cachedNote = FutureProvider.autoDispose
-    .family<String?, (AppDatabase, String)>(
-      (ref, target) => target.$1.cachedContactNote(target.$2),
-    );
+final _cachedNote = FutureProvider.autoDispose.family<String?, ContactNote>(
+  (ref, target) => target.cached(),
+);
 
 /// Edits a contact annotation on the signed-in account's server.
 class ContactNoteTile extends ConsumerWidget {
-  const ContactNoteTile(this.notes, this.peer, {this.db, super.key});
-  final AppDatabase? db;
-  final AnnotationsManager? notes;
-  final String peer;
+  const ContactNoteTile(this.note, {super.key});
+  final ContactNote note;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
-    final manager = notes;
-    String? cached() {
-      final database = db;
-      if (database == null || manager?.notes != null) return null;
-      return ref.watch(_cachedNote((database, peer))).value;
-    }
-
+    String? cached() =>
+        note.useCache ? ref.watch(_cachedNote(note)).value : null;
     Widget tile(Widget subtitle, {Widget? trailing, VoidCallback? onTap}) =>
         ListTile(
           leading: const Icon(Icons.edit_note_outlined),
@@ -56,13 +42,13 @@ class ContactNoteTile extends ConsumerWidget {
       overflow: TextOverflow.ellipsis,
     );
 
-    if (manager == null) {
+    if (!note.online) {
       final value = cached();
       return value == null || value.isEmpty
           ? const SizedBox.shrink()
           : tile(text(value));
     }
-    final provider = _note((manager, peer));
+    final provider = _note(note);
     final state = ref.watch(provider);
     void refresh() => ref.invalidate(provider);
     return state.when(
@@ -88,7 +74,7 @@ class ContactNoteTile extends ConsumerWidget {
         onTap: () async {
           await showAdaptiveForm<void>(
             context: context,
-            builder: (_) => _Editor(manager, peer, value),
+            builder: (_) => _Editor(note, value),
           );
           if (context.mounted) refresh();
         },
@@ -98,9 +84,8 @@ class ContactNoteTile extends ConsumerWidget {
 }
 
 class _Editor extends StatefulWidget {
-  const _Editor(this.notes, this.peer, this.original);
-  final AnnotationsManager notes;
-  final String peer;
+  const _Editor(this.note, this.original);
+  final ContactNote note;
   final String original;
 
   @override
@@ -121,19 +106,13 @@ class _EditorState extends State<_Editor> {
   Future<void> _save() async {
     setState(() => _saving = true);
     try {
-      final raw = _controller.text;
-      final next = raw.trim().isEmpty ? '' : raw;
-      final original = widget.original;
-      await widget.notes.update(JID.fromString(widget.peer), (current) {
-        if (current != original && current != next) throw _NoteConflict();
-        return next;
-      });
+      await widget.note.save(widget.original, _controller.text);
       if (mounted) Navigator.pop(context);
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _error = error is _NoteConflict
+        _error = error is NoteConflict
             ? context.l10n.contactNoteChanged
             : context.l10n.contactNoteSaveFailed;
       });
@@ -149,7 +128,7 @@ class _EditorState extends State<_Editor> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(widget.peer),
+          Text(widget.note.peer),
           const SizedBox(height: 12),
           TextField(
             controller: _controller,

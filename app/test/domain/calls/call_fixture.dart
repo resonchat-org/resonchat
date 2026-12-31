@@ -4,7 +4,7 @@
 import 'dart:async';
 
 import 'package:resonchat/domain/calls/calls.dart';
-import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 
 class TestCall extends CallSession {

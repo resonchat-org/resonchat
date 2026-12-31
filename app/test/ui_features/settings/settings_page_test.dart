@@ -4,6 +4,7 @@
 import 'package:flutter/services.dart';
 
 import 'package:animations/animations.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,10 +15,11 @@ import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/net/socks5_config.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
+import 'package:resonchat/protocols/xmpp/delivery.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/translate/translation_engine.dart';
@@ -42,22 +44,22 @@ import 'package:resonchat/ui_features/settings/translation_settings_sheet.dart';
 
 class _Xmpp extends Fake implements XmppSession {
   @override
-  final db = AppDatabase(NativeDatabase.memory());
+  final db = AccountDatabase(NativeDatabase.memory());
   @override
   final account = const StoredAccount(
     id: 'test',
     config: XmppConfig('a@example.org', '', null),
   );
   @override
-  late final outbox = Outbox(this, db);
+  late final outbox = Outbox(XmppDelivery(this, db), db);
 }
 
 void main() {
   testWidgets(
     'the SOCKS5 switch names the action and reveals the endpoint fields',
     (tester) async {
-      final prefs = PrefsDatabase(NativeDatabase.memory());
-      installAppPrefs(prefs);
+      final prefs = GlobalDatabase(NativeDatabase.memory());
+      installGlobalDatabase(prefs);
       addTearDown(prefs.close);
       final original = appNetwork.config;
       addTearDown(() => appNetwork.config = original);
@@ -94,15 +96,18 @@ void main() {
       await tester.tap(find.text(l.save));
       await tester.pumpAndSettle();
       expect(find.byType(BottomSheet), findsNothing);
-      expect(await prefs.socks5Proxy(), Socks5ProxyConfig.disabled);
+      expect(
+        await prefs.preferencesDao.socks5Proxy(),
+        Socks5ProxyConfig.disabled,
+      );
     },
   );
 
   testWidgets(
     'translation keys stay with their service and cancel discards edits',
     (tester) async {
-      final prefs = PrefsDatabase(NativeDatabase.memory());
-      installAppPrefs(prefs);
+      final prefs = GlobalDatabase(NativeDatabase.memory());
+      installGlobalDatabase(prefs);
       addTearDown(prefs.close);
       const saved = TranslationPrefs(
         engine: TranslationEngineId.deepL,
@@ -110,7 +115,7 @@ void main() {
         apiKey: 'test-key',
         deepLPro: false,
       );
-      await saved.save();
+      await globalDatabase.preferencesDao.saveTranslation(saved);
       await tester.pumpWidget(
         MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -155,15 +160,18 @@ void main() {
       await tester.enterText(find.byType(TextField).last, 'new-key');
       Navigator.of(tester.element(find.text(l.translationEngine))).pop();
       await tester.pumpAndSettle();
-      expect((await TranslationPrefs.load()).apiKey, saved.apiKey);
+      expect(
+        (await globalDatabase.preferencesDao.loadTranslation()).apiKey,
+        saved.apiKey,
+      );
     },
   );
 
   testWidgets('a failed screenshot query does not hide message rules', (
     tester,
   ) async {
-    final prefs = PrefsDatabase(NativeDatabase.memory());
-    installAppPrefs(prefs);
+    final prefs = GlobalDatabase(NativeDatabase.memory());
+    installGlobalDatabase(prefs);
     addTearDown(prefs.close);
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('org.resonchat.resonchat/privacy'),
@@ -187,7 +195,7 @@ void main() {
     expect(find.text(l.preventScreenshots), findsNothing);
     await tester.tap(find.text(l.strangerInvites));
     await tester.pumpAndSettle();
-    expect(await prefs.strangerInvites(), isFalse);
+    expect(await prefs.preferencesDao.strangerInvites(), isFalse);
   });
 
   for (final (platform, size) in [
@@ -201,9 +209,9 @@ void main() {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;
       addTearDown(tester.view.reset);
-      final prefs = PrefsDatabase(NativeDatabase.memory());
-      installAppPrefs(prefs);
-      await prefs.setString(prefTextScaleKey, '1.15');
+      final prefs = GlobalDatabase(NativeDatabase.memory());
+      installGlobalDatabase(prefs);
+      await prefs.preferencesDao.setString(prefTextScaleKey, '1.15');
       addTearDown(prefs.close);
       final hub = AccountHub(protocols: []);
       installAccountHub(hub);
@@ -243,14 +251,17 @@ void main() {
         final expected = direction == 1 ? 130 : 85;
         expect(scale(), closeTo(expected, 0.01));
         expect(find.textContaining('$expected%'), findsOneWidget);
-        expect(await prefs.getString(prefTextScaleKey), '${expected / 100}');
+        expect(
+          await prefs.preferencesDao.getString(prefTextScaleKey),
+          '${expected / 100}',
+        );
       }
       await tester.ensureVisible(find.byTooltip(l.reset));
       await tester.tap(find.byTooltip(l.reset));
       await tester.pumpAndSettle();
       expect(scale(), 100);
       expect(find.text('${l.textSizeDefault} (100%)'), findsOneWidget);
-      expect(await prefs.getString(prefTextScaleKey), '1.0');
+      expect(await prefs.preferencesDao.getString(prefTextScaleKey), '1.0');
     }, variant: TargetPlatformVariant.only(platform));
   }
 
@@ -265,8 +276,8 @@ void main() {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
     addTearDown(tester.view.reset);
-    final prefs = PrefsDatabase(NativeDatabase.memory());
-    installAppPrefs(prefs);
+    final prefs = GlobalDatabase(NativeDatabase.memory());
+    installGlobalDatabase(prefs);
     addTearDown(prefs.close);
     final hub = AccountHub(protocols: []);
     installAccountHub(hub);
@@ -527,11 +538,11 @@ void main() {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(340, 560);
     addTearDown(tester.view.reset);
-    final prefs = PrefsDatabase(NativeDatabase.memory());
+    final prefs = GlobalDatabase(NativeDatabase.memory());
     addTearDown(prefs.close);
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [prefsDatabaseProvider.overrideWithValue(prefs)],
+        overrides: [globalDatabaseProvider.overrideWithValue(prefs)],
         child: const MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
@@ -693,21 +704,24 @@ void main() {
     'review opens the scheduled tab and cancelling keeps the reminder',
     (tester) async {
       final session = _Xmpp();
-      final prefs = PrefsDatabase(NativeDatabase.memory());
+      final prefs = GlobalDatabase(NativeDatabase.memory());
       addTearDown(prefs.close);
       addTearDown(session.db.close);
       addTearDown(session.outbox.close);
-      await session.db.setMetaValue(
-        'scheduled:b@example.org',
-        '[{"id":"id1","text":"private text","at":1}]',
-      );
+      await session.db.outboxDao.replaceScheduled('b@example.org', null, [
+        outgoingJob(
+          'b@example.org',
+          'id1',
+          'private text',
+        ).copyWith(scheduledAt: const Value(1)),
+      ], allowCleared: false);
       await session.outbox.schedule.refresh();
       final nav = GlobalKey<NavigatorState>();
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             activeSessionsProvider.overrideWithValue([session]),
-            prefsDatabaseProvider.overrideWithValue(prefs),
+            globalDatabaseProvider.overrideWithValue(prefs),
           ],
           child: MaterialApp(
             navigatorKey: nav,
@@ -752,8 +766,8 @@ void main() {
   testWidgets(
     'mobile settings preserve section state on a full page across the 840 dp breakpoint',
     (tester) async {
-      final prefs = PrefsDatabase(NativeDatabase.memory());
-      installAppPrefs(prefs);
+      final prefs = GlobalDatabase(NativeDatabase.memory());
+      installGlobalDatabase(prefs);
       addTearDown(prefs.close);
       final hub = AccountHub(protocols: []);
       installAccountHub(hub);
@@ -866,7 +880,7 @@ void main() {
       await tester.tap(find.text(l.save));
       await tester.pumpAndSettle();
       expect(find.text('512 MB'), findsOneWidget);
-      expect(await prefs.cacheLimitMb(), 512);
+      expect(await prefs.preferencesDao.cacheLimitMb(), 512);
       await tester.tap(find.text(l.settingsMigration));
       await tester.pumpAndSettle();
       final migration = tester.state(find.byType(MigrationSection));
@@ -913,8 +927,8 @@ void main() {
     final first = _Xmpp(), second = _Xmpp();
     addTearDown(first.db.close);
     addTearDown(second.db.close);
-    await first.db.setPeertransAdminsOnly(false);
-    await second.db.setPeertransAdminsOnly(false);
+    await first.db.translationsDao.setPeertransAdminsOnly(false);
+    await second.db.translationsDao.setPeertransAdminsOnly(false);
     await tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
@@ -934,7 +948,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byType(Switch).last);
     await tester.pumpAndSettle();
-    expect(await first.db.peertransAdminsOnly(), isFalse);
-    expect(await second.db.peertransAdminsOnly(), isTrue);
+    expect(await first.db.translationsDao.peertransAdminsOnly(), isFalse);
+    expect(await second.db.translationsDao.peertransAdminsOnly(), isTrue);
   });
 }

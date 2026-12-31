@@ -5,8 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:omemo_dart/omemo_dart.dart' show AxolotlDevice;
 
+import 'package:resonchat/protocols/xmpp/encryption/key_fetch.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo/defacto.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
 class _Pep extends Fake implements PubSubManager {
   final items = <String, XMLNode>{};
@@ -47,6 +49,30 @@ void main() {
   });
 
   test(
+    'fallback lookup errors preserve malformed list and bundle failures',
+    () async {
+      pep.offline = true;
+      pep.items[omemoDefactoDevicesNode] = XMLNode.fromString('<invalid/>');
+      final unreadable = await omemoPubSub.resolveOmemoDevices(jid);
+      expect(unreadable.listReadable, isFalse);
+      expect(
+        omemoPubSub.failures.get(Track.omemo, jid.toString()),
+        KeyIssue.security,
+      );
+
+      omemoPubSub.failures.clear(jid.toString());
+      pep.items[omemoDefactoDevicesNode] = XMLNode.fromString(
+        deviceListToDefactoXml([1]).toXmlString(),
+      );
+      pep.items['$omemoDefactoBundlesNode:1'] = XMLNode.fromString(
+        '<invalid/>',
+      );
+      final result = await omemoPubSub.resolveOmemoDevices(jid);
+      expect(result.failures[1], KeyIssue.security);
+    },
+  );
+
+  test(
     'missing nodes are keyless, inaccessible nodes and missing bundles are not',
     () async {
       final absent = await omemoPubSub.resolveOmemoDevices(jid);
@@ -63,6 +89,22 @@ void main() {
       );
       expect(
         (await omemoPubSub.resolveOmemoDevices(jid)).listReadable,
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'never replace an unreadable device list with our device alone',
+    () async {
+      pep.offline = true;
+      expect(
+        await omemoPubSub.publishOwnOmemoDeviceIdIfNeeded(jid, 7),
+        isFalse,
+      );
+      pep.items[omemoDefactoDevicesNode] = XMLNode.fromString('<invalid/>');
+      expect(
+        await omemoPubSub.publishOwnOmemoDeviceIdIfNeeded(jid, 7),
         isFalse,
       );
     },

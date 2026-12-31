@@ -11,8 +11,8 @@ import 'package:moxxmpp/moxxmpp.dart' as xmpp;
 import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/protocols/matrix/store.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/matrix/matrix_store.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_mapper.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
@@ -61,12 +61,12 @@ void main() {
   });
 
   test('XMPP previews use the room nick and distinguish identical messages from different members', () async {
-    final db = AppDatabase(NativeDatabase.memory());
+    final db = AccountDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     const room = 'group@example.org';
-    await db.upsertChat(room, isGroup: true);
+    await db.conversationsDao.upsertChat(room, isGroup: true);
     for (final name in ['Alice', 'Bob/phone']) {
-      await db.insertMessageRow(
+      await db.messagesDao.insertMessageRow(
         MessagesCompanion(
           chatJid: const Value(room),
           sender: Value('$room/$name'),
@@ -75,7 +75,7 @@ void main() {
           body: const Value('hello'),
         ),
       );
-      final preview = (await db.watchLastMessage(room).first)!;
+      final preview = (await db.messagesDao.watchLastMessage(room).first)!;
       expect(preview.label(l, group: true), '$name: hello');
     }
   });
@@ -178,13 +178,13 @@ void main() {
   });
 
   test('XMPP and Matrix show the same image name and type', () async {
-    final db = AppDatabase(NativeDatabase.memory());
+    final db = AccountDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     const jid = 'alice@example.org';
     const url =
         'aesgcm://files.example.org/download/My%20cat.png?token=hidden#secret';
-    await db.upsertChat(jid);
-    await db.insertMessageRow(
+    await db.conversationsDao.upsertChat(jid);
+    await db.messagesDao.insertMessageRow(
       MessagesCompanion(
         chatJid: const Value(jid),
         sender: const Value(jid),
@@ -194,7 +194,7 @@ void main() {
         mediaUrl: const Value(url),
       ),
     );
-    final xmpp = (await db.watchLastMessage(jid).first)!;
+    final xmpp = (await db.messagesDao.watchLastMessage(jid).first)!;
     expect(xmpp.label(l), 'My cat.png');
 
     final client = mx.Client(

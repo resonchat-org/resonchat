@@ -20,13 +20,13 @@ void main() {
     input.selection = const TextSelection.collapsed(offset: 5);
     final before = input.value;
     const point = GeoPoint(latitude: 31, longitude: 121);
-    expect(input.takeMessage(location: point), (
+    expect(input.snapshotMessage(location: point), (
       body: point.toGeoUri(),
       draft: null,
     ));
     expect(input.value, before);
-    expect(input.takeMessage(), (body: before.text, draft: before.text));
-    expect(input.takeMessage(), isNull);
+    expect(input.snapshotMessage(), (body: before.text, draft: before.text));
+    expect(input.value, before);
   });
 
   test('emoji and pasted text replace a reversed selection or append without focus', () {

@@ -8,15 +8,16 @@ import 'package:test/test.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/migration/history_format.dart';
 import 'package:resonchat/migration/history_store.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/history_schema.dart';
 
 void main() {
-  late AppDatabase source;
-  late AppDatabase target;
+  late AccountDatabase source;
+  late AccountDatabase target;
 
   setUp(() {
-    source = AppDatabase(NativeDatabase.memory());
-    target = AppDatabase(NativeDatabase.memory());
+    source = AccountDatabase(NativeDatabase.memory());
+    target = AccountDatabase(NativeDatabase.memory());
   });
 
   tearDown(() async {
@@ -24,13 +25,13 @@ void main() {
     await target.close();
   });
 
-  Future<void> seed(AppDatabase db) async {
-    await db.upsertChat(
+  Future<void> seed(AccountDatabase db) async {
+    await db.conversationsDao.upsertChat(
       'bob@example.org',
       title: 'Bob',
       at: DateTime(2026, 1, 2),
     );
-    await db.insertMessageRow(
+    await db.messagesDao.insertMessageRow(
       MessagesCompanion(
         chatJid: const Value('bob@example.org'),
         sender: const Value('me'),
@@ -49,7 +50,7 @@ void main() {
         sendStatus: const Value(MessageSendStatus.unsend),
       ),
     );
-    await db.insertMessageRow(
+    await db.messagesDao.insertMessageRow(
       MessagesCompanion(
         chatJid: const Value('bob@example.org'),
         sender: const Value('bob@example.org'),
@@ -62,15 +63,15 @@ void main() {
         incoming: const Value(true),
       ),
     );
-    await db.setReactions(
+    await db.messagesDao.setReactions(
       chatJid: 'bob@example.org',
       targetId: 'stanza-1',
       reactor: 'bob@example.org',
       emojis: const ['👍'],
     );
-    await db.setDraft('bob@example.org', 'unfinished draft');
-    await db.setMetaValue('pm:stanza-1', 'original nick');
-    await db.setMetaValue('omemo_sealed_key', 'must-never-leave');
+    await db.draftsDao.setDraft('bob@example.org', 'unfinished draft');
+    await db.metadataDao.setMetaValue('pm:stanza-1', 'original nick');
+    await db.metadataDao.setMetaValue('omemo_sealed_key', 'must-never-leave');
   }
 
   Future<HistoryArchive> fixture() async {
@@ -115,12 +116,12 @@ void main() {
 
   test('same-second room messages keep distinct server IDs across repeated imports', () async {
     const chat = 'room@example.org';
-    await source.upsertChat(chat, isGroup: true);
+    await source.conversationsDao.upsertChat(chat, isGroup: true);
     await (source.update(source.chats)..where((c) => c.jid.equals(chat))).write(
       const ChatsCompanion(notifyExcept: Value('["alice"]')),
     );
     for (final roomId in ['one', 'two']) {
-      await source.insertMessageRow(
+      await source.messagesDao.insertMessageRow(
         MessagesCompanion(
           chatJid: const Value(chat),
           sender: const Value('alice'),
@@ -134,9 +135,14 @@ void main() {
     final archive = await fixture();
     await restoreHistoryInto(target, archive);
     await restoreHistoryInto(target, archive);
-    expect((await target.getChat(chat))!.notifyExcept, '["alice"]');
     expect(
-      (await target.watchMessages(chat).first).map((m) => m.roomStanzaId),
+      (await target.conversationsDao.getChat(chat))!.notifyExcept,
+      '["alice"]',
+    );
+    expect(
+      (await target.messagesDao.watchMessages(chat).first).map(
+        (m) => m.roomStanzaId,
+      ),
       ['one', 'two'],
     );
   });
@@ -147,10 +153,12 @@ void main() {
     final first = await restoreHistoryInto(target, archive);
     expect(first, greaterThan(0));
 
-    final chats = await target.watchChats().first;
+    final chats = await target.conversationsDao.watchChats().first;
     expect(chats.single.jid, 'bob@example.org');
     expect(chats.single.title, 'Bob');
-    final messages = await target.watchMessages('bob@example.org').first;
+    final messages = await target.messagesDao
+        .watchMessages('bob@example.org')
+        .first;
     expect(messages, hasLength(2));
     expect(messages.first.body, 'hello encrypted world');
     expect(messages.first.roomStanzaId, 'room-1');
@@ -164,13 +172,18 @@ void main() {
     expect(messages.last.retractedBy, 'moderator');
     expect(messages.last.retractedReason, 'duplicate');
     expect(messages.first.timestamp, DateTime(2026, 1, 2, 10));
-    expect(await target.metaValue('draft:bob@example.org'), 'unfinished draft');
-    expect(await target.metaValue('omemo_sealed_key'), isNull);
-    expect(await target.metaValue('pm:stanza-1'), 'original nick');
+    expect(
+      await target.metadataDao.metaValue('draft:bob@example.org'),
+      'unfinished draft',
+    );
+    expect(await target.metadataDao.metaValue('omemo_sealed_key'), isNull);
+    expect(await target.metadataDao.metaValue('pm:stanza-1'), 'original nick');
 
     // Restoring the same archive again must not duplicate messages.
     final second = await restoreHistoryInto(target, archive);
-    final after = await target.watchMessages('bob@example.org').first;
+    final after = await target.messagesDao
+        .watchMessages('bob@example.org')
+        .first;
     expect(after, hasLength(2));
     expect(second, lessThan(first));
   });

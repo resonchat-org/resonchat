@@ -4,7 +4,7 @@
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/contacts.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
@@ -135,8 +135,8 @@ class MatrixContacts implements ContactService {
         ],
       )
       .asyncMap((rows) async {
-        final messages = await appPrefs.strangerMessages();
-        final invites = await appPrefs.strangerInvites();
+        final messages = await globalDatabase.preferencesDao.strangerMessages();
+        final invites = await globalDatabase.preferencesDao.strangerInvites();
         final known = {
           for (final r in client.rooms)
             if (r.membership == mx.Membership.join && r.isDirectChat)

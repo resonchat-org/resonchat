@@ -1,6 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,9 +11,10 @@ import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/encryption/fingerprint.dart';
+import 'package:resonchat/protocols/xmpp/encryption/fingerprint_rows.dart';
+import 'package:resonchat/protocols/xmpp/encryption/key_fetch.dart';
 import 'package:resonchat/protocols/xmpp/encryption/send_review.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
-import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/widgets/expressive.dart';
@@ -83,6 +86,118 @@ class _Review extends SecurityViewModel {
 }
 
 void main() {
+  testWidgets(
+    'a slow lookup with no review completes without a second dialog',
+    (tester) async {
+      final pending = Completer<SendReview?>();
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const SizedBox(),
+        ),
+      );
+      final result = navigator.currentState!.push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => SendReviewTask(
+            chatJid: 'bob@example.org',
+            request: SendReview(
+              track: Track.pqOmemo,
+              members: const [],
+              group: false,
+              pending: pending.future,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      pending.complete(null);
+      await tester.pumpAndSettle();
+      expect(find.byType(SendReviewTask), findsNothing);
+      expect(await result, isTrue);
+    },
+  );
+
+  for (final narrow in [true, false]) {
+    testWidgets(
+      'slow review keeps one task and offers a single reminder choice (narrow=$narrow)',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = narrow
+            ? const Size(320, 620)
+            : const Size(920, 720);
+        addTearDown(tester.view.reset);
+        const peer = 'bob@example.org';
+        final key = const ChatRef(
+          accountId: 'account',
+          conversationId: peer,
+        ).key;
+        final pending = Completer<SendReview?>();
+        final request = SendReview(
+          track: Track.pqOmemo,
+          members: const [],
+          group: false,
+          pending: pending.future,
+        );
+        final issue = SendReview(
+          track: Track.pqOmemo,
+          members: const [peer],
+          group: false,
+          issues: const {(jid: peer, device: 4): KeyIssue.temporary},
+          available: const {
+            peer: {2},
+          },
+          refresh: (_) async => null,
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              sendReviewProvider((key, issue)).overrideWith(() => _Review(key)),
+            ],
+            child: MaterialApp(
+              theme: narrow ? AppThemeTokens.dark() : AppThemeTokens.light(),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: MediaQuery(
+                data: MediaQueryData(
+                  size: tester.view.physicalSize,
+                  textScaler: TextScaler.linear(narrow ? 1.35 : 1),
+                ),
+                child: SendReviewTask(chatJid: key, request: request),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        final l = tester.element(find.byType(SendReviewTask)).l10n;
+        expect(find.text(l.fetchingKeys), findsOneWidget);
+        pending.complete(issue);
+        await tester.pumpAndSettle();
+        expect(find.text(l.keyRemember), findsOneWidget);
+        expect(
+          tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+          isFalse,
+        );
+        await tester.tap(find.text(l.keyRemember));
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+          isTrue,
+        );
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, l.keyContinue),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
   testWidgets(
     'review shows only the pinned track and requires an explicit device decision',
     (tester) async {

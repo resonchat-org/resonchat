@@ -11,10 +11,10 @@ import 'package:resonchat/domain/blog/blog.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/xmpp/blog.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
+import 'package:resonchat/protocols/xmpp/contacts.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_features/avatar/xmpp/avatar_provider.dart';
@@ -71,7 +71,9 @@ class _FakeBlog extends Fake implements XmppBlog {
   }
 }
 
-class _FakeContacts extends Fake implements ContactService {
+class _FakeContacts extends Fake implements XmppContacts {
+  @override
+  Future<bool> hasContact(String jid) async => true;
   _FakeContacts(this.contacts);
   final List<AccountContact> contacts;
 
@@ -88,17 +90,6 @@ class _FakeContacts extends Fake implements ContactService {
   Stream<List<GroupInvitation>> watchInvitations() => Stream.value(const []);
 }
 
-class _FakeDb extends Fake implements AppDatabase {
-  @override
-  Future<RosterEntry?> rosterEntry(String jid) async => RosterEntry(
-    jid: jid,
-    name: 'Bob',
-    subscription: 'both',
-    ask: '',
-    groups: '',
-  );
-}
-
 class _FakeSession extends Fake implements XmppSession {
   _FakeSession(this.account, this.blog, this.contacts);
 
@@ -108,8 +99,6 @@ class _FakeSession extends Fake implements XmppSession {
   final _FakeBlog blog;
   @override
   final _FakeContacts contacts;
-  @override
-  final AppDatabase db = _FakeDb();
   @override
   ConnectionStatus get status => ConnectionStatus.connected;
 }

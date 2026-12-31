@@ -5,7 +5,7 @@ import 'package:drift/native.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:test/test.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/connection/stream_management_store.dart';
 
 class _Attributes implements XmppManagerAttributes {
@@ -14,8 +14,8 @@ class _Attributes implements XmppManagerAttributes {
 }
 
 void main() {
-  late AppDatabase db;
-  setUp(() => db = AppDatabase(NativeDatabase.memory()));
+  late AccountDatabase db;
+  setUp(() => db = AccountDatabase(NativeDatabase.memory()));
   tearDown(() => db.close());
 
   test(
@@ -65,7 +65,7 @@ void main() {
       expect(state.streamResumptionLocation, 'xmpp.example');
       await manager.resetState();
       expect(manager.state.streamResumptionId, isNull);
-      expect(await db.metaValue(smStateMetaKey), isNull);
+      expect(await db.metadataDao.metaValue(smStateMetaKey), isNull);
     },
   );
 
@@ -77,7 +77,7 @@ void main() {
         for (final n in ['"bad"', '-1', '4294967296', '3.5', 'null'])
           '{"c2s":$n,"s2c":7,"streamResumptionId":"abc","resource":"phone"}',
       ]) {
-        await db.setMetaValue(smStateMetaKey, raw);
+        await db.metadataDao.setMetaValue(smStateMetaKey, raw);
         final manager = DriftStreamManagementManager(db)
           ..register(_Attributes());
         await manager.loadState();

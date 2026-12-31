@@ -24,7 +24,7 @@
 
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 
 /// One XEP-0191 push from the server (or another of our devices).
@@ -50,10 +50,12 @@ class BlocklistCleared extends BlocklistChange {
 }
 
 /// What the local block list looks like right now.
-Future<Set<String>> blockedJids(AppDatabase db) => db.blockedJids();
+Future<Set<String>> blockedJids(AccountDatabase db) =>
+    db.contactsDao.blockedJids();
 
 /// True when [jid] is blocked.
-Future<bool> isBlocked(AppDatabase db, String jid) => db.isBlocked(jid);
+Future<bool> isBlocked(AccountDatabase db, String jid) =>
+    db.contactsDao.isBlocked(jid);
 
 /// Blocks [jid] on the server and locally.
 ///
@@ -67,12 +69,12 @@ Future<bool> isBlocked(AppDatabase db, String jid) => db.isBlocked(jid);
 /// Returns true when the server accepted it.
 Future<bool> blockContact(
   XmppService xmpp,
-  AppDatabase db,
+  AccountDatabase db,
   String jid, {
   bool alsoUnfollow = true,
 }) async {
   final bare = JID.fromString(jid).toBare().toString();
-  await db.addBlocked(bare);
+  await db.contactsDao.addBlocked(bare);
   // A block means we never want their presence request either.
   try {
     await xmpp.rejectSubscription(JID.fromString(bare));
@@ -90,11 +92,11 @@ Future<bool> blockContact(
 /// out the hard way.
 Future<void> unblockContact(
   XmppService xmpp,
-  AppDatabase db,
+  AccountDatabase db,
   String jid,
 ) async {
   final bare = JID.fromString(jid).toBare().toString();
-  await db.removeBlocked(bare);
+  await db.contactsDao.removeBlocked(bare);
   await xmpp.unblockOnServer([bare]);
 }
 
@@ -102,13 +104,13 @@ Future<void> unblockContact(
 ///
 /// Local-only blocks are kept: many servers lack Blocking and a replace would
 /// erase the user's device-side decisions.
-Future<void> mergeServerBlocklist(XmppService xmpp, AppDatabase db) async {
+Future<void> mergeServerBlocklist(XmppService xmpp, AccountDatabase db) async {
   final remote = await xmpp.fetchServerBlocklist();
   if (remote == null) return;
   for (final jid in remote) {
     final bare = JID.fromString(jid).toBare().toString();
     if (bare.isEmpty) continue;
-    await db.addBlocked(bare);
+    await db.contactsDao.addBlocked(bare);
   }
 }
 
@@ -117,23 +119,23 @@ Future<void> mergeServerBlocklist(XmppService xmpp, AppDatabase db) async {
 /// From another of our devices, so it is as authoritative as tapping the
 /// button here. Idempotent, because the server pushes the whole list and we
 /// will see entries we already have.
-Future<void> applyBlockPush(AppDatabase db, Set<String> pushed) async {
+Future<void> applyBlockPush(AccountDatabase db, Set<String> pushed) async {
   for (final jid in pushed) {
-    await db.addBlocked(jid);
+    await db.contactsDao.addBlocked(jid);
   }
 }
 
 /// Applies an unblock push. An empty list means "unblock everything".
-Future<void> applyUnblockPush(AppDatabase db, Set<String> pushed) async {
+Future<void> applyUnblockPush(AccountDatabase db, Set<String> pushed) async {
   if (pushed.isEmpty) {
-    final all = await db.blockedJids();
+    final all = await db.contactsDao.blockedJids();
     for (final jid in all) {
-      await db.removeBlocked(jid);
+      await db.contactsDao.removeBlocked(jid);
     }
     return;
   }
   for (final jid in pushed) {
-    await db.removeBlocked(jid);
+    await db.contactsDao.removeBlocked(jid);
   }
 }
 

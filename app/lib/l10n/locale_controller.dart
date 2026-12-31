@@ -5,12 +5,10 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/generated/app_localizations.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 
 /// Meta key for the user's language override.
 ///
-/// Empty / absent means follow the device locale (English unless Chinese).
-const prefLocaleKey = 'pref_locale';
 
 /// A missing or unsupported preference follows the device language.
 Locale? localeFromPref(String? raw) {
@@ -35,7 +33,7 @@ class LocaleOverrideNotifier extends StateNotifier<Locale?> {
   }
 
   Future<void> _load() async {
-    final raw = await appPrefs.getString(prefLocaleKey);
+    final raw = await globalDatabase.preferencesDao.locale();
     state = localeFromPref(raw);
   }
 
@@ -43,9 +41,9 @@ class LocaleOverrideNotifier extends StateNotifier<Locale?> {
     state = localeFromPref(locale?.languageCode);
     final value = state?.languageCode ?? '';
     if (value.isEmpty) {
-      await appPrefs.remove(prefLocaleKey);
+      await globalDatabase.preferencesDao.clearLocale();
     } else {
-      await appPrefs.setString(prefLocaleKey, value);
+      await globalDatabase.preferencesDao.setLocale(value);
     }
   }
 }

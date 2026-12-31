@@ -11,17 +11,16 @@ import 'package:moxxmpp/moxxmpp.dart';
 import 'package:omemo_dart/omemo_dart.dart' as classic;
 import 'package:omemo_pq/omemo_pq.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/xmpp/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo/device_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/device_store.dart';
-import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pin_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_incoming.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_omemo_manager.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_stanza.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/store.dart';
-import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 
 class _PendingPep extends Fake implements OmemoPubSub {
   final started = Completer<void>();
@@ -43,16 +42,16 @@ void main() {
   setUpAll(OmemoPq.init);
   const sender = 'alice@example.org';
   const me = 'bob@example.org';
-  late AppDatabase db;
+  late AccountDatabase db;
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
-    db = AppDatabase(NativeDatabase.memory());
+    db = AccountDatabase(NativeDatabase.memory());
   });
   tearDown(() => db.close());
 
   AppOmemo2Store openStore() => AppOmemo2Store(
     sealed: Omemo2DeviceStore.database('bob', db),
-    pins: Omemo2PqPinDatabase(db),
+    pins: db.devicesDao,
     trust: FingerprintTrustStore(db),
   );
 

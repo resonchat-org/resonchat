@@ -8,8 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/muc/channel_discovery.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
@@ -18,7 +18,9 @@ import 'package:resonchat/ui_features/room/room_setup_viewmodel.dart';
 import 'package:resonchat/ui_features/room/xmpp/channel_discovery_page.dart';
 import 'package:resonchat/ui_features/room/xmpp/directory_viewmodel.dart';
 
-class _Prefs extends Fake implements PrefsDatabase {
+class _Prefs extends Fake implements GlobalDatabase, PreferencesDao {
+  @override
+  PreferencesDao get preferencesDao => this;
   @override
   Future<String?> getString(String key) async => 'local_server';
 }
@@ -56,7 +58,7 @@ void main() {
             ? const Size(340, 590)
             : const Size(980, 730);
         addTearDown(tester.view.reset);
-        installAppPrefs(_Prefs());
+        installGlobalDatabase(_Prefs());
         final setup = _Setup();
         var attempts = 0;
         const search = (

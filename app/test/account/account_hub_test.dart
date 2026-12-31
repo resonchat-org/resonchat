@@ -9,12 +9,12 @@ import 'package:flutter/services.dart' show MethodChannel;
 
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart' as mx;
 import 'package:moxxmpp/moxxmpp.dart' show ConferenceBookmark, XMLNode;
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/account/delivery_adapter.dart';
 import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/account/account.dart';
@@ -24,12 +24,13 @@ import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/visibility.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/matrix/matrix_store.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
-import 'package:resonchat/protocols/matrix/store.dart';
 import 'package:resonchat/protocols/protocol.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/connection/account_connection_controller.dart';
@@ -46,7 +47,7 @@ class _TestProtocol implements Protocol {
   @override
   Future<AccountSession> openSession(
     StoredAccount account,
-    AppDatabase db,
+    AccountDatabase db,
     ConversationVisibility visibility,
   ) async {
     if (account.id == 'bad') throw StateError('Cannot open');
@@ -67,21 +68,26 @@ class _MatrixProtocol extends _TestProtocol {
   @override
   Future<AccountSession> openSession(
     StoredAccount account,
-    AppDatabase db,
+    AccountDatabase db,
     ConversationVisibility visibility,
   ) async => createMatrixSession(account, db, visibility);
 }
 
+class _Delivery extends Fake implements DeliveryAdapter {
+  @override
+  bool get ready => false;
+}
+
 class _Session implements AccountSession {
   @override
-  late final outbox = Outbox(this, db);
+  late final outbox = Outbox(_Delivery(), db);
 
   @override
   Future<void> setSharing(StatusSharing setting, bool enabled) async {}
   @override
   CallService get calls => throw UnimplementedError();
   _Session(this.account, this.db);
-  final AppDatabase db;
+  final AccountDatabase db;
   @override
   StoredAccount account;
   bool closed = false;
@@ -149,18 +155,19 @@ void main() {
     config: XmppConfig('bob@example.org', 'pw', null),
   );
   late AccountHub hub;
-  late AccountStore store;
-  late Map<String, AppDatabase> dbs;
+  late AccountsDao store;
+  late Map<String, AccountDatabase> dbs;
 
   setUp(() async {
-    FlutterSecureStorage.setMockInitialValues({});
-    store = AccountStore();
+    installGlobalDatabase(GlobalDatabase(NativeDatabase.memory()));
+    addTearDown(closeGlobalDatabase);
+    store = globalDatabase.accountsDao;
     dbs = {};
     hub = AccountHub(
       protocols: [_TestProtocol(), _MatrixProtocol()],
       store: store,
       openDatabase: (id) async {
-        final db = AppDatabase(NativeDatabase.memory());
+        final db = AccountDatabase(NativeDatabase.memory());
         dbs[id] = db;
         return db;
       },
@@ -357,22 +364,22 @@ void main() {
     () async {
       await hub.openSessions();
       final a = dbs['a']!, b = dbs['b']!;
-      await a.storeThumbnail('first', 'r', Uint8List(300000));
-      await a.storeThumbnail('second', 'r', Uint8List(300000));
-      await a.saveRoomMembers('room', 'members');
-      await b.saveRoomDescription('room', 'd' * 500000);
-      await b.setMetaValue('draft:room', 'keep');
+      await a.cacheDao.storeThumbnail('first', 'r', Uint8List(300000));
+      await a.cacheDao.storeThumbnail('second', 'r', Uint8List(300000));
+      await a.roomsDao.saveRoomMembers('room', 'members');
+      await b.roomsDao.saveRoomDescription('room', 'd' * 500000);
+      await b.metadataDao.setMetaValue('draft:room', 'keep');
       await hub.setCacheLimitMb(1);
-      expect(await a.cachedAvatar('first'), isNull);
-      expect(await a.cachedAvatar('second'), isNotNull);
-      expect((await a.roomMemberBlobs())['room'], 'members');
-      expect((await b.roomDescription('room'))?.length, 500000);
-      await b.saveRoomMembers('room', 'x' * 600000);
+      expect(await a.cacheDao.cachedAvatar('first'), isNull);
+      expect(await a.cacheDao.cachedAvatar('second'), isNotNull);
+      expect((await a.roomsDao.roomMemberBlobs())['room'], 'members');
+      expect((await b.roomsDao.roomDescription('room'))?.length, 500000);
+      await b.roomsDao.saveRoomMembers('room', 'x' * 600000);
       await hub.setCacheLimitMb(1);
-      expect(await a.cachedAvatar('second'), isNull);
-      expect(await b.roomDescription('room'), isNull);
-      expect((await b.roomMemberBlobs())['room']?.length, 600000);
-      expect(await b.metaValue('draft:room'), 'keep');
+      expect(await a.cacheDao.cachedAvatar('second'), isNull);
+      expect(await b.roomsDao.roomDescription('room'), isNull);
+      expect((await b.roomsDao.roomMemberBlobs())['room']?.length, 600000);
+      expect(await b.metadataDao.metaValue('draft:room'), 'keep');
     },
   );
 
@@ -386,7 +393,7 @@ void main() {
       enabled: false,
     );
     await store.saveAll([alice, disabled]);
-    final db = AppDatabase(NativeDatabase(file));
+    final db = AccountDatabase(NativeDatabase(file));
     final sdk = DriftMatrixStore(db);
     await sdk.openBox<Map>('box_room_members').put('user', {
       'displayname': 'x' * 600000,
@@ -398,7 +405,7 @@ void main() {
     hub = AccountHub(
       protocols: [_TestProtocol()],
       store: store,
-      openDatabase: (id) async => AppDatabase(
+      openDatabase: (id) async => AccountDatabase(
         id == 'm' ? NativeDatabase(file) : NativeDatabase.memory(),
       ),
     );
@@ -409,11 +416,11 @@ void main() {
     );
     await hub.setCacheLimitMb(1);
     expect(hub.session('m'), isNull);
-    final reopened = AppDatabase(NativeDatabase(file));
+    final reopened = AccountDatabase(NativeDatabase(file));
     addTearDown(reopened.close);
     final check = DriftMatrixStore(reopened);
     expect(await check.openBox<Map>('box_room_members').get('user'), isNull);
-    expect(await reopened.metaValue('matrix_members_evicted'), '1');
+    expect(await reopened.metadataDao.metaValue('matrix_members_evicted'), '1');
     expect(await check.openBox<String>('box_events').get('event'), 'history');
     expect(
       await check.openBox<String>('box_client').get('olm_account'),
@@ -482,14 +489,14 @@ void main() {
   test('one conversation address in two accounts stays separate in inbox and archive', () async {
     await hub.openSessions();
     const peer = 'same@example.org';
-    await dbs['a']!.upsertChat(peer, at: DateTime(2025));
-    await dbs['b']!.upsertChat(peer, at: DateTime(2024));
-    await dbs['b']!.setChatFlag(peer, pinned: true);
+    await dbs['a']!.conversationsDao.upsertChat(peer, at: DateTime(2025));
+    await dbs['b']!.conversationsDao.upsertChat(peer, at: DateTime(2024));
+    await dbs['b']!.conversationsDao.setChatFlag(peer, pinned: true);
     final rows = await hub.watchMergedChats().firstWhere(
       (list) => list.length == 2 && list.first.chat.pinned,
     );
     expect(rows.map((r) => r.ref.key), ['b\x1f$peer', 'a\x1f$peer']);
-    await dbs['a']!.setChatFlag(peer, archived: true);
+    await dbs['a']!.conversationsDao.setChatFlag(peer, archived: true);
     final archived = await hub
         .watchMergedChats(archivedOnly: true)
         .firstWhere((list) => list.isNotEmpty);
@@ -506,7 +513,7 @@ void main() {
   test(
     'XMPP group list observes the saved bookmarks through final removal',
     () async {
-      final db = AppDatabase(NativeDatabase.memory());
+      final db = AccountDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       final protocol = XmppProtocol(wakeScheduler: NoopWakeScheduler());
       addTearDown(protocol.dispose);
@@ -535,7 +542,7 @@ void main() {
       expect(row.autoJoin, isTrue);
       expect(row.remove, isNotNull);
       await row.open();
-      expect((await db.getChat(group.jid))!.mucNick, 'Ali');
+      expect((await db.conversationsDao.getChat(group.jid))!.mucNick, 'Ali');
       final cleared = bookmarks.firstWhere((rows) => rows.isEmpty);
       await session.roster.saveConferenceBookmarks([]);
       await cleared;
@@ -586,7 +593,7 @@ void main() {
       );
       await store.saveAll([alice, matrix]);
       await hub.openSessions();
-      await dbs['a']!.upsertChat('friend@example.org');
+      await dbs['a']!.conversationsDao.upsertChat('friend@example.org');
       final rows = await hub.watchMergedChats().firstWhere(
         (rows) => rows.length == 2,
       );
@@ -633,12 +640,12 @@ void main() {
     await hub.openSessions();
     const peer = 'friend@example.org';
     for (final id in ['a', 'b']) {
-      await dbs[id]!.upsertChat(peer);
-      await dbs[id]!.setChatFlag(peer, archived: true);
+      await dbs[id]!.conversationsDao.upsertChat(peer);
+      await dbs[id]!.conversationsDao.setChatFlag(peer, archived: true);
     }
     await hub.session('a')!.conversations.restore(peer);
-    expect((await dbs['a']!.getChat(peer))!.archived, isFalse);
-    expect((await dbs['b']!.getChat(peer))!.archived, isTrue);
+    expect((await dbs['a']!.conversationsDao.getChat(peer))!.archived, isFalse);
+    expect((await dbs['b']!.conversationsDao.getChat(peer))!.archived, isTrue);
   });
 
   test('concurrent logins reuse the same local session', () async {

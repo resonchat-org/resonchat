@@ -16,11 +16,11 @@ import 'package:vodozemac/vodozemac.dart' as vod;
 
 import 'package:resonchat/migration/codec.dart';
 import 'package:resonchat/migration/migration.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/matrix/matrix_store.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
-import 'package:resonchat/protocols/matrix/store.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo/device_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/device_store.dart';
@@ -34,8 +34,8 @@ void main() {
   final vectors = jsonDecode(
     File('test/migration/vectors.json').readAsStringSync(),
   ) as Json;
-  AppDatabase database() {
-    final db = AppDatabase(NativeDatabase.memory());
+  AccountDatabase database() {
+    final db = AccountDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     return db;
   }
@@ -148,8 +148,8 @@ void main() {
       await pq.migrationSnapshot(),
     );
     expect(
-      await to.metaValue('omemo_device_blob'),
-      isNot(await db.metaValue('omemo_device_blob')),
+      await to.metadataDao.metaValue('omemo_device_blob'),
+      isNot(await db.metadataDao.metaValue('omemo_device_blob')),
     );
     blocks.last.last ^= 1;
     await expectLater(
@@ -170,9 +170,9 @@ void main() {
       "INSERT INTO messages(chat_jid,sender,body,incoming,local_path) VALUES ('peer','peer','body',1,?)",
       [path],
     );
-    await db.saveRoomMembers('peer', 'cached-member');
-    await db.saveRoomDescription('peer', 'cached-description');
-    await db.storeThumbnail(
+    await db.roomsDao.saveRoomMembers('peer', 'cached-member');
+    await db.roomsDao.saveRoomDescription('peer', 'cached-description');
+    await db.cacheDao.storeThumbnail(
       'peer',
       'cached-avatar',
       Uint8List.fromList([4, 5]),

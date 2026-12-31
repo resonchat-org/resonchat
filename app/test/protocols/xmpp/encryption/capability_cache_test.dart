@@ -12,14 +12,14 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
-import 'package:resonchat/domain/messaging/security.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/xmpp/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
+import 'package:resonchat/protocols/xmpp/encryption/key_fetch.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
-import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 
 /// Thrown by the fake omemoPubSub() so we can count resolution attempts.
@@ -33,6 +33,8 @@ class _Boom implements Exception {
 /// methods are reached, and satisfying the superclass constructor would mean
 /// building an [OmemoManager], which needs a live connection for no benefit.
 class _FakeOmemoPubSub implements OmemoPubSub {
+  @override
+  final failures = KeyFailures();
   _FakeOmemoPubSub({
     required this.devices,
     required this.readable,
@@ -74,7 +76,7 @@ class _FakeOmemoPubSub implements OmemoPubSub {
 }
 
 class _RoomService extends XmppService {
-  _RoomService({AppDatabase? db, FingerprintTrustStore? trust})
+  _RoomService({AccountDatabase? db, FingerprintTrustStore? trust})
     : super(accountDb: db, fingerprintTrust: trust);
 
   @override
@@ -350,69 +352,21 @@ void main() {
     expect(resolves, 1, reason: 'PQ-only answer must be cacheable');
   });
 
-  test(
-    'keyless consent excludes members and is cleared when a PQ key returns',
-    () async {
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
-      final trust = FingerprintTrustStore(db);
-      const room = 'room@conference.example.org';
-      const recovered = 'user0@example.org';
-      await db.setMetaValue(
-        'keyless_excluded:$room',
-        '["$recovered", "user1@example.org"]',
-      );
-      await db.setMetaValue('keyless_accepted:$room', '["$recovered"]');
-      await trust.writeOmemo2Identity(
-        recovered,
-        'recovered-key',
-        deviceId: 7,
-        trust: FingerprintTrust.undecided,
-        active: true,
-      );
+  test('a room without a usable device has no PQ recipient', () async {
+    final db = AccountDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    const room = 'room@conference.example.org';
+    final service = _RoomService(db: db, trust: FingerprintTrustStore(db));
 
-      final service = _RoomService(db: db, trust: trust);
-      await service.resolveGroupchatTrack(
-        roomJid: room,
-        requested: Track.omemo,
-      );
-      expect(await db.metaValue('keyless_accepted:$room'), '["$recovered"]');
-      await service.resolveGroupchatTrack(
-        roomJid: room,
-        requested: Track.pqOmemo,
-      );
-      expect(
-        await db.metaValue('keyless_excluded:$room'),
-        '["user1@example.org"]',
-      );
-      expect(await db.metaValue('keyless_accepted:$room'), '[]');
-    },
-  );
+    final result = await service.sendGroupchatOnTrack(
+      JID.fromString(room),
+      'hello',
+      track: Track.pqOmemo,
+    );
 
-  test(
-    'a room with only explicitly skipped members has no PQ recipient',
-    () async {
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
-      const room = 'room@conference.example.org';
-      await db.setMetaValue(
-        'keyless_excluded:$room',
-        '["user0@example.org", "user1@example.org", "user2@example.org", '
-            '"user3@example.org", "user4@example.org", "user5@example.org", '
-            '"user6@example.org"]',
-      );
-      final service = _RoomService(db: db, trust: FingerprintTrustStore(db));
-
-      final result = await service.sendGroupchatOnTrack(
-        JID.fromString(room),
-        'hello',
-        track: Track.pqOmemo,
-      );
-
-      expect(result.sent, isFalse);
-      expect(result.blocked, TrackBlocked.unknownPeers);
-    },
-  );
+    expect(result.sent, isFalse);
+    expect(result.blocked, TrackBlocked.unknownPeers);
+  });
 
   test('a readable snapshot is reused until it expires', () async {
     var resolves = 0;

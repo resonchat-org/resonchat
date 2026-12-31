@@ -21,8 +21,8 @@ import 'package:resonchat/logging/dev_log_prefs.dart';
 import 'package:resonchat/logging/log_line.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/net/socks5_config.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/persistence/media_store.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/platform/chat_shortcuts.dart';
@@ -102,7 +102,7 @@ class StartupResult {
 /// Separate from [main] so [StartupGate] can report a failure and try again.
 /// These steps open the on-disk databases, and opening one refuses to proceed
 /// unencrypted rather than quietly falling back to plaintext (see
-/// `openAppDatabase`). Before this split, a refusal — or an unreadable keystore,
+/// `openAccountDatabase`). Before this split, a refusal — or an unreadable keystore,
 /// or a build without SQLCipher — surfaced as an unhandled exception *before*
 /// `runApp`: no window, no message, the reason only in logcat.
 ///
@@ -114,8 +114,8 @@ Future<StartupResult> bootApp() async {
   // Other platforms keep emojiTextStyle's Apple/Segoe/Noto name list.
   await ensureSystemColorEmojiFont();
 
-  // Shared prefs DB first (SOCKS / locale), before any account session.
-  final prefs = await openAppPrefs();
+  // Global database first (SOCKS / locale), before any account session.
+  final prefs = await openGlobalDatabase();
   await mediaStore.initialize();
   await refreshMapPreviewSettings(prefs);
   await AppLock.instance.load(prefs);
@@ -131,14 +131,14 @@ Future<StartupResult> bootApp() async {
   _checkUnlocked();
   appNetwork.resume();
   // Load the outbound route before constructing either protocol's clients.
-  appNetwork.config = await prefs.socks5Proxy();
-  final policy = await prefs.callPolicy().catchError(
+  appNetwork.config = await prefs.preferencesDao.socks5Proxy();
+  final policy = await prefs.preferencesDao.callPolicy().catchError(
     (Object _) => (false, false),
   );
   calls.configure(policy.$1, policy.$2);
   final hub = AccountHub(
     protocols: [XmppProtocol(), MatrixProtocol()],
-    cacheLimitMb: await prefs.cacheLimitMb(),
+    cacheLimitMb: await prefs.preferencesDao.cacheLimitMb(),
   );
   installAccountHub(hub);
   _checkUnlocked();
@@ -180,7 +180,7 @@ Future<void> _closeRuntime() async {
     appNetwork.config = Socks5ProxyConfig.disabled;
     imageCache.clear();
     imageCache.clearLiveImages();
-    await closeAppPrefs();
+    await closeGlobalDatabase();
   }
 }
 

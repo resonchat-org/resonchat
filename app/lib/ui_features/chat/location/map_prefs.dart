@@ -6,12 +6,10 @@
 
 import 'package:flutter/foundation.dart';
 
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 
 const String kDefaultMapTileTemplate =
     'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const String prefMapPreviewsKey = 'pref_map_previews';
-const String prefMapTileUrlKey = 'pref_map_tile_url';
 
 @immutable
 class MapPreviewSettings {
@@ -66,37 +64,38 @@ final ValueNotifier<MapPreviewSettings> mapPreviewSettings =
     ValueNotifier<MapPreviewSettings>(const MapPreviewSettings());
 
 Future<MapPreviewSettings> loadMapPreviewSettings([
-  PrefsDatabase? prefs,
+  GlobalDatabase? prefs,
 ]) async {
   try {
-    final db = prefs ?? appPrefs;
+    final db = prefs ?? globalDatabase;
+    final saved = await db.preferencesDao.mapPreview();
     return MapPreviewSettings.fromStored(
-      enabledRaw: await db.getString(prefMapPreviewsKey),
-      templateRaw: await db.getString(prefMapTileUrlKey),
+      enabledRaw: saved.enabled,
+      templateRaw: saved.template,
     );
   } catch (_) {
     return const MapPreviewSettings();
   }
 }
 
-Future<void> refreshMapPreviewSettings([PrefsDatabase? prefs]) async {
+Future<void> refreshMapPreviewSettings([GlobalDatabase? prefs]) async {
   mapPreviewSettings.value = await loadMapPreviewSettings(prefs);
 }
 
 Future<void> saveMapPreviewSettings(
   MapPreviewSettings value, {
-  PrefsDatabase? prefs,
+  GlobalDatabase? prefs,
 }) async {
-  final db = prefs ?? appPrefs;
+  final db = prefs ?? globalDatabase;
   final normalized = MapPreviewSettings(
     enabled: value.enabled,
     tileTemplate: MapPreviewSettings.isValidTemplate(value.tileTemplate)
         ? value.tileTemplate.trim()
         : kDefaultMapTileTemplate,
   );
-  await db.transaction(() async {
-    await db.setString(prefMapPreviewsKey, normalized.enabled ? '1' : '0');
-    await db.setString(prefMapTileUrlKey, normalized.tileTemplate);
-  });
+  await db.preferencesDao.setMapPreview(
+    normalized.enabled,
+    normalized.tileTemplate,
+  );
   mapPreviewSettings.value = normalized;
 }

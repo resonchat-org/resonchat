@@ -8,7 +8,7 @@ import 'package:matrix/matrix.dart' as mx;
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_features/chat/matrix/polls_page.dart';
@@ -37,7 +37,7 @@ class _Session extends Fake implements MatrixSession {
   mx.Room room(String id) => client.rooms.single;
 }
 
-class _Db extends Fake implements AppDatabase {}
+class _Db extends Fake implements AccountDatabase {}
 
 class _Hub extends Fake implements AccountHub {
   _Hub(this.owner);
@@ -45,7 +45,7 @@ class _Hub extends Fake implements AccountHub {
   @override
   MatrixSession session(String id) => owner;
   @override
-  AppDatabase database(String id) => _Db();
+  AccountDatabase database(String id) => _Db();
 }
 
 void main() {

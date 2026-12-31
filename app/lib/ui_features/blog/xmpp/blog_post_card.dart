@@ -148,7 +148,7 @@ class _BlogPostCardState extends ConsumerState<BlogPostCard> {
         candidates.add(session);
         continue;
       }
-      if (await session.db.rosterEntry(_post.author) != null) {
+      if (await session.contacts.hasContact(_post.author)) {
         candidates.add(session);
       }
     }

@@ -8,7 +8,6 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/protocols/matrix/timeline.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_features/chat/message/message_security.dart';
@@ -26,10 +25,7 @@ Future<void> showMessageDetails(
   String key,
   ChatMessage m,
 ) async {
-  final timeline = timelineFor(key);
-  final events = timeline is MatrixTimeline
-      ? await timeline.history(m)
-      : await localChat(key).db.messageHistory(int.parse(m.id));
+  final events = await timelineFor(key).history(m);
   if (!context.mounted) return;
   await showAdaptivePanel<void>(
     context: context,

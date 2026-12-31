@@ -28,7 +28,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID, RosterManager, rosterManager;
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/negotiation.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo/defacto.dart';
@@ -74,14 +74,14 @@ void main() {
     });
 
     final xmpp = XmppService();
-    AppDatabase? db;
+    AccountDatabase? db;
     try {
       // --- connect ------------------------------------------------------
       // A real, persistent roster store. With the in-memory default the
       // server is told we have no contacts, so it refuses to route anything
       // and every message comes back as an error — which looks exactly like
       // a client bug.
-      db = await openAppDatabase(accountId: 'interop-m2');
+      db = await openAccountDatabase(accountId: 'interop-m2');
       final ok = await xmpp.connect(
         jid: jid,
         password: password,

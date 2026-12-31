@@ -8,13 +8,13 @@ import 'dart:typed_data';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/migration/codec.dart';
 import 'package:resonchat/migration/history_store.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
 /// Only consume account-scoped history. Foreign key stores and passwords
 /// never enter the target database. Paths are opaque IDs, never opened.
 Future<int> importCeb(
-  AppDatabase db,
+  AccountDatabase db,
   Json data,
   StreamIterator<Object> rows,
   Future<String> Function(Stream<Uint8List>) save,
@@ -37,8 +37,7 @@ Future<int> importCeb(
     final body = v['body'] as String? ?? '';
     final path = v['relativeFilePath'] as String?;
     final sender = incoming ? v['counterpart'] as String? ?? jid : 'me';
-    final existing = await matchImportedMessage(
-      db,
+    final existing = await db.historyDao.matchImportedMessage(
       chat: jid,
       sender: sender,
       stanzaId: id,
@@ -54,45 +53,34 @@ Future<int> importCeb(
     }
     if (existing != null) {
       if (local.isNotEmpty) {
-        await db.setMessageLocalPath(existing.id, local);
+        await db.messagesDao.setMessageLocalPath(existing.id, local);
       } else if (path != null) {
         (pending[path] ??= []).add(existing.id);
       }
       return;
     }
-    await db.customStatement(
-      'INSERT INTO messages (chat_jid,stanza_id,sender,timestamp,room_stanza_id,body,incoming,send_status,enc_mode,local_path,media_name,media_url) '
-      'VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-      [
-        jid,
-        id,
-        sender,
-        stamp,
-        roomId,
-        body,
-        incoming ? 1 : 0,
-        importedSendStatus(status),
-        switch ('${v['encryption']}') {
-          '5' => Track.omemo.stored,
-          '8' => Track.pqOmemo.stored,
-          _ => Track.none.stored,
-        },
-        local,
-        path?.split('/').last ?? '',
-        path != null && body.startsWith('https://')
-            ? body.split('|').first
-            : '',
-      ],
-    );
-    await db.customStatement(
-      'UPDATE chats SET last_activity=max(last_activity,?) WHERE jid=?',
-      [stamp, jid],
+    final rowId = await db.historyDao.importMessage(
+      jid: jid,
+      id: id,
+      sender: sender,
+      stamp: stamp,
+      roomId: roomId,
+      body: body,
+      incoming: incoming,
+      status: importedSendStatus(status),
+      encryption: switch ('${v['encryption']}') {
+        '5' => Track.omemo.stored,
+        '8' => Track.pqOmemo.stored,
+        _ => Track.none.stored,
+      },
+      path: local,
+      name: path?.split('/').last ?? '',
+      url: path != null && body.startsWith('https://')
+          ? body.split('|').first
+          : '',
     );
     if (path != null && local.isEmpty) {
-      final id = await db
-          .customSelect('SELECT last_insert_rowid() AS id')
-          .getSingle();
-      (pending[path] ??= []).add(id.read<int>('id'));
+      (pending[path] ??= []).add(rowId);
     }
     count++;
   }
@@ -108,14 +96,11 @@ Future<int> importCeb(
         throw const FormatException();
       }
       chats[v['uuid'] as String] = jid;
-      await db.customStatement(
-        'INSERT OR IGNORE INTO chats (jid,title,is_group,last_activity) VALUES (?,?,?,?)',
-        [
-          jid,
-          v['name'] ?? jid,
-          '${v['mode']}' == '1' ? 1 : 0,
-          (int.tryParse('${v['created']}') ?? 0) ~/ 1000,
-        ],
+      await db.historyDao.importConversation(
+        jid,
+        v['name'] ?? jid,
+        '${v['mode']}' == '1',
+        (int.tryParse('${v['created']}') ?? 0) ~/ 1000,
       );
     } else if (row['table'] == 'files') {
       final path = v['path'] as String;
@@ -146,7 +131,7 @@ Future<int> importCeb(
       } else {
         files[path] = local;
         for (final id in pending.remove(path) ?? const <int>[]) {
-          await db.setMessageLocalPath(id, local);
+          await db.messagesDao.setMessageLocalPath(id, local);
           used.add(path);
         }
       }

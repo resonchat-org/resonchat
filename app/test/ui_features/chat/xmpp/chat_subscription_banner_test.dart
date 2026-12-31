@@ -13,8 +13,8 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/contacts.dart';
@@ -26,10 +26,10 @@ import 'package:resonchat/ui_features/chat/xmpp/chat_subscription_banner.dart';
 
 class _Service extends Fake implements XmppService {
   _Service(this.db);
-  final AppDatabase db;
+  final AccountDatabase db;
   @override
   Future<void> acceptSubscription(JID peer) =>
-      db.resolveRequest(peer.toBare().toString(), outgoing: false);
+      db.contactsDao.resolveRequest(peer.toBare().toString(), outgoing: false);
 }
 
 class _Contacts extends XmppContacts {
@@ -53,7 +53,7 @@ class _Session extends Fake implements XmppSession {
   @override
   final StoredAccount account;
   @override
-  final db = AppDatabase(NativeDatabase.memory());
+  final db = AccountDatabase(NativeDatabase.memory());
   @override
   late final xmpp = _Service(db);
   @override
@@ -149,13 +149,15 @@ void main() {
       expect(find.textContaining('拒绝消息'), findsNothing);
 
       final db = hub.session('b')!.db;
-      await db.addIncomingRequest('Alice@example.org');
+      await db.contactsDao.addIncomingRequest('Alice@example.org');
       await tester.pumpAndSettle();
       expect(find.text(l10n.subscriptionBannerIncoming), findsOneWidget);
       await tester.tap(find.text(l10n.accept));
       await tester.pumpAndSettle();
       expect(
-        await db.hasIncomingSubscriptionRequest('Alice@example.org'),
+        await db.contactsDao.hasIncomingSubscriptionRequest(
+          'Alice@example.org',
+        ),
         isFalse,
       );
       expect(find.text(l10n.subscriptionBannerAccepted), findsOneWidget);

@@ -6,10 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/account/client_identity.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/matrix/matrix_store.dart';
 import 'package:resonchat/protocols/matrix/device_names.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
-import 'package:resonchat/protocols/matrix/store.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 
 class _Client extends Fake implements mx.Client {
@@ -28,8 +28,8 @@ class _Client extends Fake implements mx.Client {
 }
 
 void main() {
-  late AppDatabase db;
-  setUp(() => db = AppDatabase(NativeDatabase.memory()));
+  late AccountDatabase db;
+  setUp(() => db = AccountDatabase(NativeDatabase.memory()));
   tearDown(() => db.close());
 
   test(

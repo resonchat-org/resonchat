@@ -6,14 +6,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/domain/messaging/security.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/xmpp/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
+import 'package:resonchat/protocols/xmpp/encryption/encrypted_send.dart';
+import 'package:resonchat/protocols/xmpp/encryption/key_fetch.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_omemo_manager.dart';
 import 'package:resonchat/protocols/xmpp/encryption/send_review.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
-import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 
 const own = 'me@example.org';
 const alice = 'alice@example.org';
@@ -21,17 +23,22 @@ const bob = 'bob@example.org';
 const room = 'group@rooms.example.org';
 
 class _Lists extends Fake implements OmemoPubSub {
+  @override
+  final failures = KeyFailures();
   final ids = <String, Set<int>>{
     own: {},
     alice: {1},
     bob: {},
   };
   var reads = 0;
+  Map<int, KeyIssue> bundleFailures(JID jid) =>
+      ids[jid.toString()]?.contains(99) == true ? {99: KeyIssue.temporary} : {};
   @override
   Future<ClassicDeviceList> resolveOmemoDevices(JID jid) async {
     reads++;
     return ClassicDeviceList(
-      ids[jid.toString()] ?? <int>{},
+      (ids[jid.toString()] ?? <int>{}).difference({99}),
+      failures: bundleFailures(jid),
       listReadable: ids.containsKey(jid.toString()),
     );
   }
@@ -53,11 +60,15 @@ class _Pq extends Fake implements PqOmemoManager {
   @override
   void attachCapabilities(CapabilityService capabilities) {}
   @override
-  Future<bool> prepareDevices(String owner, Set<int> ids) async => true;
+  Future<bool> prepareDevices(String owner, Set<int> ids) async =>
+      !ids.contains(99);
+  @override
+  KeyIssue? failureFor(String owner, int id) =>
+      id == 99 ? KeyIssue.temporary : null;
 }
 
 class _Service extends XmppService {
-  _Service(AppDatabase db, FingerprintTrustStore trust)
+  _Service(AccountDatabase db, FingerprintTrustStore trust)
     : super(accountDb: db, fingerprintTrust: trust, pqOmemo: _Pq());
   @override
   String get myJid => own;
@@ -73,12 +84,12 @@ class _Service extends XmppService {
 void main() {
   for (final track in [Track.omemo, Track.pqOmemo]) {
     group(track.name, () {
-      late AppDatabase db;
+      late AccountDatabase db;
       late FingerprintTrustStore trust;
       late _Service service;
       late _Lists lists;
       late CapabilityService caps;
-      late GroupConsent consent;
+      late SendConsent consent;
       Future<void> device(String jid, int id, FingerprintTrust status) async {
         await trust.rememberDevice(
           jid: jid,
@@ -90,7 +101,7 @@ void main() {
       }
 
       setUp(() async {
-        db = AppDatabase(NativeDatabase.memory());
+        db = AccountDatabase(NativeDatabase.memory());
         trust = FingerprintTrustStore(db, blindTrustEnabled: () async => false);
         lists = _Lists();
         caps = CapabilityService(
@@ -98,10 +109,41 @@ void main() {
           ourDeviceId: () async => 100,
         );
         service = _Service(db, trust)..attachCapabilities(caps);
-        consent = GroupConsent(db, room, track);
+        consent = SendConsent(db, room, track);
         await device(alice, 1, FingerprintTrust.verified);
       });
       tearDown(() => db.close());
+
+      test('a prepared send cannot reuse approval after a trust change or device push', () async {
+        for (final changeTrust in [false, true]) {
+          final preparation = SendPreparation();
+          expect(
+            await service.prepareEncryptedSend(
+              alice,
+              track,
+              group: false,
+              preparation: preparation,
+            ),
+            [alice],
+          );
+          final reads = lists.reads;
+          if (changeTrust) {
+            await trust.setTrust(alice, 'aa1', FingerprintTrust.untrusted);
+          } else {
+            service.invalidateCapabilities(JID.fromString(alice));
+          }
+          for (var attempt = 0; attempt < 2; attempt++) {
+            final result = await service.sendOnTrack(
+              JID.fromString(alice),
+              'test',
+              track: track,
+              preparation: preparation,
+            );
+            expect(result.sent, isFalse);
+            expect(lists.reads, reads);
+          }
+        }
+      });
 
       test(
         'warmup shares discovery, does not approve and never opens a dialog',
@@ -169,7 +211,7 @@ void main() {
             group: true,
             review: (review) async {
               expect(review.keyless, {bob});
-              await consent.saveExcluded({bob});
+              await consent.rememberIssues(review.tokens);
               return true;
             },
           ),
@@ -182,7 +224,7 @@ void main() {
           await service.prepareEncryptedSend(room, track, group: true),
           isNull,
         );
-        expect(await consent.excluded(), isEmpty);
+        expect(await consent.hasRemindersDisabled(), isFalse);
         await trust.setTrust(bob, 'aa2', FingerprintTrust.blind);
         expect(await service.prepareEncryptedSend(room, track, group: true), [
           alice,
@@ -222,19 +264,131 @@ void main() {
         },
       );
 
-      test('an unreadable list is never a keyless member', () async {
+      test('unreadable lists require consent and retry without losing the working member', () async {
         service.members.add(bob);
         lists.ids.remove(bob);
-        await expectLater(
-          service.prepareEncryptedSend(
+        expect(
+          await service.prepareEncryptedSend(room, track, group: true),
+          isNull,
+        );
+        expect(
+          await service.prepareEncryptedSend(
             room,
             track,
             group: true,
-            review: (_) => fail('unreliable list'),
+            review: (request) async {
+              expect(
+                request.issues[(jid: bob, device: null)],
+                KeyIssue.temporary,
+              );
+              expect(request.available[alice], {1});
+              return true;
+            },
           ),
-          throwsA(isA<SendKeysUnavailable>()),
+          [alice],
+        );
+        expect(
+          await service.prepareEncryptedSend(room, track, group: true),
+          isNull,
         );
       });
+      test('remembered exclusions expire on recovery and do not cover a later loss', () async {
+        service.members.add(bob);
+        expect(
+          await service.prepareEncryptedSend(
+            room,
+            track,
+            group: true,
+            review: (request) async {
+              await consent.rememberIssues(request.tokens);
+              return true;
+            },
+          ),
+          [alice],
+        );
+        expect(await service.prepareEncryptedSend(room, track, group: true), [
+          alice,
+        ]);
+        lists.ids[bob] = {2};
+        await device(bob, 2, FingerprintTrust.verified);
+        caps.invalidate(JID.fromString(bob));
+        expect(await service.prepareEncryptedSend(room, track, group: true), [
+          alice,
+          bob,
+        ]);
+        lists.ids[bob] = {};
+        caps.invalidate(JID.fromString(bob));
+        expect(
+          await service.prepareEncryptedSend(room, track, group: true),
+          isNull,
+        );
+      });
+      test(
+        'no recipient cannot be overridden by approving the review',
+        () async {
+          expect(
+            await service.prepareEncryptedSend(bob, track, group: false),
+            isNull,
+          );
+          await expectLater(
+            service.prepareEncryptedSend(
+              bob,
+              track,
+              group: false,
+              review: (_) async => true,
+            ),
+            throwsA(isA<SendKeysUnavailable>()),
+          );
+        },
+      );
+
+      test('a failed secondary device permits a reviewed send only to working devices', () async {
+        lists.ids[alice] = {1, 99};
+        expect(
+          await service.prepareEncryptedSend(alice, track, group: false),
+          isNull,
+        );
+        expect(
+          await service.prepareEncryptedSend(
+            alice,
+            track,
+            group: false,
+            review: (review) async {
+              expect(review.issues, {
+                (jid: alice, device: 99): KeyIssue.temporary,
+              });
+              expect(review.available[alice], {1});
+              expect(review.keyless, isEmpty);
+              return true;
+            },
+          ),
+          [alice],
+        );
+        expect(
+          await service.prepareEncryptedSend(alice, track, group: false),
+          isNull,
+        );
+      });
+      test(
+        'manual refresh can finish a blocked review without a second prompt',
+        () async {
+          expect(
+            await service.prepareEncryptedSend(
+              bob,
+              track,
+              group: false,
+              review: (review) async {
+                expect(review.keyless, {bob});
+                await device(bob, 2, FingerprintTrust.verified);
+                lists.ids[bob] = {2};
+                expect(await review.refresh!(bob), isNull);
+                return true;
+              },
+            ),
+            [bob],
+          );
+        },
+      );
 
       test(
         'pending other own device blocks even with verified recipient',

@@ -4,19 +4,22 @@
 // Gajim `omemo_blind_trust`: when on, new devices default to Blind Trust;
 // when off, they default to Undecided (not encrypted to until the user picks).
 
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 
 const prefOmemoBlindTrustKey = 'pref_omemo_blind_trust';
 
 /// Default **on**, matching Gajim's account setting default.
-Future<bool> loadOmemoBlindTrust([PrefsDatabase? prefs]) async {
-  final db = prefs ?? appPrefs;
-  final raw = await db.getString(prefOmemoBlindTrustKey);
+Future<bool> loadOmemoBlindTrust([GlobalDatabase? prefs]) async {
+  final db = prefs ?? globalDatabase;
+  final raw = await db.preferencesDao.getString(prefOmemoBlindTrustKey);
   if (raw == null) return true;
   return raw == '1';
 }
 
-Future<void> saveOmemoBlindTrust(bool enabled, [PrefsDatabase? prefs]) async {
-  final db = prefs ?? appPrefs;
-  await db.setString(prefOmemoBlindTrustKey, enabled ? '1' : '0');
+Future<void> saveOmemoBlindTrust(bool enabled, [GlobalDatabase? prefs]) async {
+  final db = prefs ?? globalDatabase;
+  await db.preferencesDao.setString(
+    prefOmemoBlindTrustKey,
+    enabled ? '1' : '0',
+  );
 }

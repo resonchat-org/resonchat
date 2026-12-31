@@ -3,7 +3,7 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 
 /// The single action revealed by swiping a chat row to the left.
 ///
@@ -12,16 +12,14 @@ import 'package:resonchat/persistence/prefs_database.dart';
 /// phone.
 enum ChatSwipeAction { archive, pin, read, mute }
 
-const String prefChatSwipeActionKey = 'pref_chat_swipe_action';
-
 ChatSwipeAction _parseChatSwipeAction(String? raw) =>
     ChatSwipeAction.values.where((action) => action.name == raw).firstOrNull ??
     ChatSwipeAction.archive;
 
-Future<ChatSwipeAction> loadChatSwipeAction([PrefsDatabase? prefs]) async {
+Future<ChatSwipeAction> loadChatSwipeAction([GlobalDatabase? prefs]) async {
   try {
-    final db = prefs ?? appPrefs;
-    return _parseChatSwipeAction(await db.getString(prefChatSwipeActionKey));
+    final db = prefs ?? globalDatabase;
+    return _parseChatSwipeAction(await db.preferencesDao.chatSwipeAction());
   } catch (_) {
     return ChatSwipeAction.archive;
   }
@@ -29,10 +27,10 @@ Future<ChatSwipeAction> loadChatSwipeAction([PrefsDatabase? prefs]) async {
 
 Future<void> saveChatSwipeAction(
   ChatSwipeAction action, [
-  PrefsDatabase? prefs,
+  GlobalDatabase? prefs,
 ]) async {
-  final db = prefs ?? appPrefs;
-  await db.setString(prefChatSwipeActionKey, action.name);
+  final db = prefs ?? globalDatabase;
+  await db.preferencesDao.setChatSwipeAction(action.name);
 }
 
 final chatSwipeActionProvider = FutureProvider<ChatSwipeAction>(

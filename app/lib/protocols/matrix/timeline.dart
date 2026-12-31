@@ -7,12 +7,14 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart' as mx;
 
+import 'package:resonchat/account/outgoing_timeline.dart';
 import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/media/file_preview.dart';
+import 'package:resonchat/persistence/account/matrix/matrix_store.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/matrix/encryption/megolm.dart';
 import 'package:resonchat/protocols/matrix/polls.dart';
@@ -194,9 +196,7 @@ class MatrixTimeline implements Timeline {
     final timeline = await room.getTimeline(onUpdate: refresh);
     try {
       if (_ticks.isClosed) throw StateError('Timeline closed');
-      final paths = await session.store
-          .openBox<String>('media:$id')
-          .getAllValues();
+      final paths = await session.store.mediaPaths(id);
       if (_ticks.isClosed) throw StateError('Timeline closed');
       _paths.addAll(paths);
       return _timeline = timeline;
@@ -320,28 +320,33 @@ class MatrixTimeline implements Timeline {
   }
 
   @override
-  Stream<List<ChatMessage>> watch() => _watch((timeline) {
-    final readers = matrixReaders(
-      timeline.events,
-      room,
-      session.blocks.contains,
-    );
-    final roots = timeline.events
-        .map(matrixThreadRoot)
-        .whereType<String>()
-        .toSet();
-    return [
-      for (final e in timeline.events.reversed)
-        if (_visible(e) && !session.blocks.contains(e.senderId))
-          matrixMessage(
-            e,
-            e.getDisplayEvent(timeline),
-            _paths[e.eventId] ?? '',
-            roots: roots,
-            readers: readers[e.eventId] ?? const {},
-          ),
-    ];
-  });
+  Stream<List<ChatMessage>> watch() => outgoingTimeline(
+    session.store.db,
+    id,
+    _watch<ChatMessage>((timeline) {
+      final readers = matrixReaders(
+        timeline.events,
+        room,
+        session.blocks.contains,
+      );
+      final roots = timeline.events
+          .map(matrixThreadRoot)
+          .whereType<String>()
+          .toSet();
+      return [
+        for (final e in timeline.events.reversed)
+          if (_visible(e) && !session.blocks.contains(e.senderId))
+            matrixMessage(
+              e,
+              e.getDisplayEvent(timeline),
+              _paths[e.eventId] ?? '',
+              roots: roots,
+              readers: readers[e.eventId] ?? const {},
+            ),
+      ];
+    }),
+    sender: session.client.userID ?? 'me',
+  );
 
   @override
   Stream<List<RoomActivity>> watchRoomActivity() =>
@@ -367,15 +372,19 @@ class MatrixTimeline implements Timeline {
   }
 
   @override
-  Stream<MessagePreview?> watchPreview() => session.rooms.watchRooms(() {
-    final last = session.room(id)?.lastEvent;
-    return last == null ||
-            session.blocks.contains(last.senderId) ||
-            isPollUpdate(last.type) ||
-            isVerificationEvent(last)
-        ? null
-        : matrixMessagePreview(last);
-  }).distinct();
+  Stream<MessagePreview?> watchPreview() => outgoingPreview(
+    session.store.db,
+    id,
+    session.rooms.watchRooms(() {
+      final last = session.room(id)?.lastEvent;
+      return last == null ||
+              session.blocks.contains(last.senderId) ||
+              isPollUpdate(last.type) ||
+              isVerificationEvent(last)
+          ? null
+          : matrixMessagePreview(last);
+    }),
+  );
 
   @override
   Future<int?> loadHistory() async =>
@@ -475,18 +484,16 @@ class MatrixTimeline implements Timeline {
   }
 
   /// Reads a locally cached image or downloads it first, returning its bytes.
+  @override
   Future<Uint8List?> downloadImageBytes(ChatMessage message) async {
+    if (message.conversationId != id) return null;
     var path = _paths[message.eventId] ?? message.localPath;
     if (path.isEmpty || !mediaStore.existsSync(path)) {
       await download(message);
       path = _paths[message.eventId] ?? '';
       if (path.isEmpty) {
         try {
-          path =
-              await session.store
-                  .openBox<String>('media:$id')
-                  .get(message.eventId) ??
-              '';
+          path = await session.store.mediaPath(id, message.eventId) ?? '';
         } catch (_) {
           path = '';
         }
@@ -496,31 +503,6 @@ class MatrixTimeline implements Timeline {
     return mediaStore.readBytes(path);
   }
 
-  Future<bool> retry(ChatMessage m, {String? edited}) async {
-    final event = await localEvent(m);
-    if (event == null ||
-        m.incoming ||
-        !event.status.isError ||
-        session.blocks.contains(room.directChatMatrixID)) {
-      return false;
-    }
-    try {
-      await prepareMatrixSend(room);
-    } on MatrixNoEligibleDevice {
-      return false;
-    } on StateError {
-      return false;
-    }
-    if (edited == null) return await event.sendAgain() != null;
-    return await room.sendEvent(
-          {...event.content, 'body': edited}
-            ..remove('formatted_body')
-            ..remove('format'),
-          txid: event.transactionId ?? event.eventId,
-        ) !=
-        null;
-  }
-
   Future<mx.Event?> localEvent(ChatMessage message) async => (await _load())
       .events
       .where(
@@ -528,9 +510,20 @@ class MatrixTimeline implements Timeline {
       )
       .firstOrNull;
 
+  @override
+  Future<void> discardFailed(ChatMessage message) async {
+    if (message.conversationId != id || message.incoming) return;
+    final event = await localEvent(message);
+    if (event != null && event.status == mx.EventStatus.error) {
+      await event.cancelSend();
+    }
+  }
+
+  @override
   Future<List<({String kind, String value, DateTime at})>> history(
     ChatMessage message,
   ) async {
+    if (message.conversationId != id) return [];
     final e = await localEvent(message);
     if (e == null) return [];
     final timeline = await _load();

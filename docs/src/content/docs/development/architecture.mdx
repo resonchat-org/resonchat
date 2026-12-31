@@ -24,7 +24,7 @@ which account owns the operation.
 
 ## Account lifetime
 
-1. The app opens the shared preferences database and loads network settings.
+1. The app opens the global database and loads network settings.
    `AccountHub` restores enabled accounts and opens their stores.
 2. The selected `Protocol` creates an `AccountSession` for each account. Apply
    sharing preferences before the first presence update or sync.
@@ -88,13 +88,13 @@ The [code reference](../../reference/code/) maps contracts to classes.
 
 | Store | Scope | Examples |
 | --- | --- | --- |
-| `PrefsDatabase` | Application | Proxy, locale and defaults |
-| `AppDatabase` | Local account | Conversations, outbox, device state and history |
+| `GlobalDatabase` | Application | Account credentials, proxy, locale and defaults |
+| `AccountDatabase` | Local account | Conversations, outbox, device state and history |
 | `DriftMatrixStore` | Matrix SDK adapter | SDK state and events in that account's database |
 
 The Matrix adapter reads SDK events from the account store. Copying them into
 a second message table would introduce two competing histories.
-`persistence/database_connection.dart` selects the platform backend.
+`persistence/connection/database_connection.dart` selects the platform backend.
 Native builds use SQLCipher files. Browser builds run SQLite3MultipleCiphers
 in a dedicated worker per database. The first open selects OPFS or IndexedDB.
 Subsequent opens require the same backend. A Web Lock prevents two tabs

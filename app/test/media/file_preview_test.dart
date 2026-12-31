@@ -11,8 +11,8 @@ import 'package:matrix/matrix.dart' as mx;
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/media/file_preview.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/matrix/blocks.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
@@ -66,16 +66,16 @@ void main() {
   test(
     'XMPP strangers, pending requests and blocked contacts stay manual',
     () async {
-      final db = AppDatabase(NativeDatabase.memory());
+      final db = AccountDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       const peer = 'alice@test';
       final timeline = XmppTimeline(db, XmppService(), peer);
       final event = message(peer, 'alice@test/Phone');
-      await db.upsertChat(peer);
+      await db.conversationsDao.upsertChat(peer);
       expect(await timeline.allowsAutomaticPreviews(event), isFalse);
-      await db.reviewPeer(peer);
+      await db.conversationsDao.reviewPeer(peer);
       expect(await timeline.allowsAutomaticPreviews(event), isFalse);
-      await db.resolveMessageRequest(peer, accept: true);
+      await db.conversationsDao.resolveMessageRequest(peer, accept: true);
       expect(await timeline.allowsAutomaticPreviews(event), isTrue);
       expect(
         await timeline.allowsAutomaticPreviews(message(peer, 'stranger@test')),
@@ -88,10 +88,10 @@ void main() {
 
   test('XMPP public or unknown rooms cannot inherit DM trust or own-message exceptions', () async {
     const room = 'room@muc.test';
-    final db = AppDatabase(NativeDatabase.memory());
+    final db = AccountDatabase(NativeDatabase.memory());
     addTearDown(db.close);
-    await db.upsertChat(room, isGroup: true);
-    await db.setMetaValue('trusted:$room', '1');
+    await db.conversationsDao.upsertChat(room, isGroup: true);
+    await db.metadataDao.setMetaValue('trusted:$room', '1');
     final timeline = XmppTimeline(db, XmppService(), room);
     expect(
       await timeline.allowsAutomaticPreviews(

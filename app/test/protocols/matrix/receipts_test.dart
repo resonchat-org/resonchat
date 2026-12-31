@@ -8,19 +8,19 @@ import 'package:matrix/matrix.dart' as mx;
 import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/visibility.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/matrix/matrix_store.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
-import 'package:resonchat/protocols/matrix/store.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
 
 import 'session_fixture.dart';
 
 void main() {
   test('Matrix loads shared privacy settings before sync and stays offline during lifecycle changes', () async {
-    final db = AppDatabase(NativeDatabase.memory());
-    final prefs = PrefsDatabase(NativeDatabase.memory());
+    final db = AccountDatabase(NativeDatabase.memory());
+    final prefs = GlobalDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     addTearDown(prefs.close);
     final session = createMatrixSession(
@@ -56,7 +56,7 @@ void main() {
   test(
     'Matrix read markers cover older messages in their own timeline only',
     () {
-      final db = AppDatabase(NativeDatabase.memory());
+      final db = AccountDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       final client = mx.Client(
         'receipts',

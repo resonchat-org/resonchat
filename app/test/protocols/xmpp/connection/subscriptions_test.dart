@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/domain/account/account.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 
 class _Presence extends Fake implements PresenceManager {
@@ -36,7 +36,7 @@ class _Connection extends Fake implements XmppConnection {
 }
 
 class _Service extends XmppService {
-  _Service(AppDatabase db) : super(accountDb: db);
+  _Service(AccountDatabase db) : super(accountDb: db);
   @override
   final _Connection connection = _Connection();
   @override
@@ -47,9 +47,9 @@ void main() {
   const bare = 'alice@example.org';
   final peer = JID.fromString('$bare/phone');
   late _Service service;
-  late AppDatabase db;
+  late AccountDatabase db;
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = AccountDatabase(NativeDatabase.memory());
     service = _Service(db);
   });
   tearDown(() => db.close());
@@ -61,7 +61,8 @@ void main() {
       await service.applySubscriptionChange(
         SubscriptionChangedEvent(from: peer, change: change),
       );
-      final remaining = (await db.watchSubscriptionRequests().first).single;
+      final remaining =
+          (await db.contactsDao.watchSubscriptionRequests().first).single;
       final withdrew = change == SubscriptionChange.unsubscribe;
       expect(remaining.jid, bare);
       expect(remaining.outgoing, withdrew);
@@ -78,7 +79,7 @@ void main() {
           ),
         );
     expect(await service.requestSubscription(peer), isTrue);
-    expect(await db.watchSubscriptionRequests().first, isEmpty);
+    expect(await db.contactsDao.watchSubscriptionRequests().first, isEmpty);
     expect(service.pendingOutgoingRequests, isEmpty);
   });
   test(
@@ -92,15 +93,20 @@ void main() {
       await expectLater(service.rejectSubscription(peer), throwsStateError);
       expect(service.pendingOutgoingRequests, {bare});
       expect(service.pendingIncomingRequests, {bare});
-      expect(await db.watchSubscriptionRequests().first, hasLength(2));
+      expect(
+        await db.contactsDao.watchSubscriptionRequests().first,
+        hasLength(2),
+      );
       service.state = ConnectionStatus.connected;
       await service.cancelSubscription(peer);
       expect(
-        (await db.watchSubscriptionRequests().first).single.outgoing,
+        (await db.contactsDao.watchSubscriptionRequests().first)
+            .single
+            .outgoing,
         isFalse,
       );
       await service.acceptSubscription(peer);
-      expect(await db.watchSubscriptionRequests().first, isEmpty);
+      expect(await db.contactsDao.watchSubscriptionRequests().first, isEmpty);
       expect(service.pendingOutgoingRequests, isEmpty);
       expect(service.pendingIncomingRequests, isEmpty);
       expect(service.connection.manager.sent, [

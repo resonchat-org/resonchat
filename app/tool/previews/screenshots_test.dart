@@ -30,10 +30,11 @@ import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/domain/presence/contact_presence.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/media/image.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart' show AppDatabase;
+import 'package:resonchat/persistence/account/account_database.dart'
+    show AccountDatabase;
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/persistence/media_store_io.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/security/envelope_store_io.dart';
@@ -67,9 +68,9 @@ const _matrix = StoredAccount(
 
 class _Hub extends AccountHub {
   _Hub() : super(protocols: []);
-  final db = AppDatabase(NativeDatabase.memory());
+  final db = AccountDatabase(NativeDatabase.memory());
   @override
-  AppDatabase database(String id) => db;
+  AccountDatabase database(String id) => db;
   @override
   List<StoredAccount> get accounts => const [_xmpp, _matrix];
 }
@@ -253,8 +254,8 @@ Future<void> _installServices(WidgetTester tester) async {
   final hub = _Hub();
   installAccountHub(hub);
   addTearDown(hub.dispose);
-  final prefs = PrefsDatabase(NativeDatabase.memory());
-  installAppPrefs(prefs);
+  final prefs = GlobalDatabase(NativeDatabase.memory());
+  installGlobalDatabase(prefs);
   addTearDown(hub.db.close);
   addTearDown(prefs.close);
   // Open Drift outside the test clock before widgets subscribe to queries.

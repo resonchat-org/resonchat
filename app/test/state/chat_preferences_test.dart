@@ -6,18 +6,18 @@ import 'dart:async';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/state/chat_preferences.dart';
 
-class _DelayedPrefs extends PrefsDatabase {
-  _DelayedPrefs() : super(NativeDatabase.memory());
+class _DelayedPrefs extends PreferencesDao {
+  _DelayedPrefs() : super(GlobalDatabase(NativeDatabase.memory()));
   final initial = Completer<String?>();
   @override
   Future<String?> getString(String key) => initial.future;
 }
 
-class _FailingPrefs extends PrefsDatabase {
-  _FailingPrefs() : super(NativeDatabase.memory());
+class _FailingPrefs extends PreferencesDao {
+  _FailingPrefs() : super(GlobalDatabase(NativeDatabase.memory()));
 
   @override
   Future<void> setString(String key, String value) async {
@@ -29,7 +29,7 @@ class _FailingPrefs extends PrefsDatabase {
 void main() {
   test('a failed toggle leaves the last saved setting active', () async {
     final db = _FailingPrefs();
-    addTearDown(db.close);
+    addTearDown(db.attachedDatabase.close);
     final toggle = ChatToggle(db, 'test');
     addTearDown(toggle.dispose);
     final values = <bool>[];
@@ -43,7 +43,7 @@ void main() {
 
   test('an initial settings read cannot overwrite a user change', () async {
     final db = _DelayedPrefs();
-    addTearDown(db.close);
+    addTearDown(db.attachedDatabase.close);
     final toggle = ChatToggle(db, 'test');
     addTearDown(toggle.dispose);
     final values = <bool>[];

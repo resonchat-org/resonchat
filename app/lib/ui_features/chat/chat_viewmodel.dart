@@ -10,21 +10,20 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:matrix/matrix.dart' show EventStatus;
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
+import 'package:resonchat/domain/messaging/outgoing_message.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/sticker_pack.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/generated/app_localizations.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/media_store.dart';
-import 'package:resonchat/persistence/sticker_library.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/sticker_library.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
@@ -77,13 +76,9 @@ class ChatViewModel extends Notifier<ChatUiState> {
       identical(accountHub.session(_owner.account.id), _owner);
   late final _local = localChat(chatKey);
   String get conversationId => _local.id;
-  AppDatabase get _db => _local.db;
+  AccountDatabase get _db => _local.db;
   Outbox get outbox => _owner.outbox;
   bool get _offline => !outbox.online;
-  Future<bool> _shouldQueue() => _offline
-      ? Future.value(true)
-      : _db.metaValue(Outbox.key(conversationId)).then((v) => v != null);
-
   @override
   ChatUiState build() {
     final session = _owner;
@@ -120,6 +115,11 @@ class ChatViewModel extends Notifier<ChatUiState> {
     state = f(state);
   }
 
+  bool _isOwnFailure(ChatMessage m) =>
+      !m.incoming &&
+      m.sendStatus == MessageSendStatus.sendFailed &&
+      m.conversationId == conversationId;
+
   /// Retries an outgoing failure in the current chat while online.
   ///
   /// Returns false for a stale selection or an ineligible message.
@@ -129,41 +129,27 @@ class ChatViewModel extends Notifier<ChatUiState> {
     AppLocalizations l, {
     String? edited,
   }) async {
-    if (m.incoming ||
-        m.sendStatus != MessageSendStatus.sendFailed ||
-        m.conversationId != conversationId ||
-        _offline) {
+    if (!_isOwnFailure(m) || _offline) {
       return false;
     }
-    if (matrixTimeline case final matrix?) {
-      return matrix.retry(m, edited: edited);
-    }
-    return (_messaging(confirm) as XmppMessaging).retry(m, l, edited: edited);
+    return outbox.retry(_messaging(confirm), m, l, edited: edited);
   }
 
   /// Discards a failed outgoing message only if it belongs to this
   /// conversation.
   Future<void> discardFailed(ChatMessage m) async {
-    if (m.incoming ||
-        m.sendStatus != MessageSendStatus.sendFailed ||
-        m.conversationId != conversationId) {
+    if (!_isOwnFailure(m)) {
       return;
     }
-    if (matrixTimeline case final matrix?) {
-      final e = await matrix.localEvent(m);
-      if (e != null && e.status == EventStatus.error) await e.cancelSend();
-      return;
-    }
-    final result = await _db.discardFailed(int.parse(m.id), conversationId);
-    await mediaStore.deletePaths(result.paths);
+    await timeline.discardFailed(m);
   }
 
   Future<({String text, RoomRecipient? recipient})?> loadDraft() async {
     if (xmpp == null) {
-      final text = await _db.draft(conversationId);
+      final text = await _db.draftsDao.draft(conversationId);
       return text == null ? null : (text: text, recipient: null);
     }
-    final draft = await _db.xmppDraft(conversationId);
+    final draft = await _db.draftsDao.xmppDraft(conversationId);
     if (draft == null) return null;
     final route = draft.route;
     final recipient = route == null
@@ -196,8 +182,8 @@ class ChatViewModel extends Notifier<ChatUiState> {
     if (!_sessionActive) return;
     unawaited(
       xmpp == null
-          ? _db.setDraft(conversationId, value)
-          : _db.setXmppDraft(
+          ? _db.draftsDao.setDraft(conversationId, value)
+          : _db.draftsDao.setXmppDraft(
               conversationId,
               value,
               route: state.privateRecipient?.encode(),
@@ -212,82 +198,59 @@ class ChatViewModel extends Notifier<ChatUiState> {
 
   // --- Sending --------------------------------------------------------------
 
+  /// Early acknowledgement may allow a new send before the old Future
+  /// completes. Its finally block must never unlock the next submission.
+  void Function() _beginSubmission() {
+    _set((s) => s.copyWith(sending: true));
+    var released = false;
+    return () {
+      if (released) return;
+      released = true;
+      _set((s) => s.copyWith(sending: false));
+    };
+  }
+
   /// Sends [text] on the conversation's track, asking via [confirm] when it
   /// cannot be used. Transfer the draft before any local echo can appear.
   /// A retained bubble owns the message even when delivery fails.
-  Future<ChatSendResult> sendText(
+  Future<SubmissionResult> sendText(
     String text, {
     required String? draft,
+    void Function()? onRetained,
     required ChatTrackConfirm confirm,
     required AppLocalizations l10n,
     ChatReplyTarget? reply,
     String threadId = '',
     String threadParent = '',
   }) async {
-    if (state.sending || state.needsRoomJoin) return const ChatSendResult();
-    _set((s) => s.copyWith(sending: true));
+    if (state.sending || state.needsRoomJoin) return const Cancelled();
+    final releaseComposer = _beginSubmission();
     final db = _db;
     final id = conversationId;
     if (draft != null) unawaited(publishComposerChatState(composerEmpty: true));
-    final finishHandoff = draft == null ? null : db.beginDraftHandoff(id);
-    var released = false;
-    void releaseComposer() {
-      if (released) return;
-      released = true;
-      finishHandoff?.call();
-      _set((s) => s.copyWith(sending: false));
-    }
-
-    var retained = false;
-    final recipient = state.privateRecipient;
+    final finishHandoff = draft == null
+        ? null
+        : db.draftsDao.beginDraftHandoff(id);
     try {
-      final messaging = _messaging(confirm);
-      if (await _shouldQueue()) {
-        await outbox.enqueue(
-          conversationId,
-          text,
-          l10n,
-          thread: threadId,
-          parent: threadParent,
-          reply: reply,
-          pm: recipient,
-          submittedDraft: draft,
-        );
-        retained = true;
-        return const ChatSendResult(queued: true);
-      }
-      if (!ref.mounted) return const ChatSendResult();
-      final result = await messaging.sendText(
-        text,
-        l10n: l10n,
+      final result = await outbox.submit(
+        id,
+        TextContent(text, submittedDraft: draft),
+        l10n,
+        thread: _thread(threadId, threadParent),
         reply: reply,
-        onQueued: releaseComposer,
-        submittedDraft: draft,
-        threadId: threadId,
-        threadParent: threadParent,
+        privateRecipient: state.privateRecipient?.encode(),
+        confirm: confirm,
       );
-      retained = result.queued || result.sent;
+      if (result is Accepted) onRetained?.call();
       return result;
-    } on RoomSendFailure catch (failure) {
-      return ChatSendResult(failureReason: failure.label(l10n));
-    } catch (_) {
-      retained = released;
-      return ChatSendResult(
-        queued: retained,
-        failureReason: l10n.notConnectedTryAgain,
-      );
     } finally {
-      try {
-        // After onQueued, only the adapter may remove its local echo and
-        // restore the corresponding draft in the same transaction.
-        if (!released && !retained && draft != null) {
-          await db.restoreUnsentDraft(id, draft, route: recipient?.encode());
-        }
-      } finally {
-        releaseComposer();
-      }
+      finishHandoff?.call();
+      releaseComposer();
     }
   }
+
+  ThreadTarget? _thread(String id, String parent) =>
+      id.isEmpty ? null : (id: id, parent: parent);
 
   /// Whether the server offers XEP-0363 upload.
   Future<bool> isUploadAvailable() async =>
@@ -303,7 +266,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
 
   /// Sends [bytes] or stores them in the account outbox for a deferred
   /// transfer.
-  Future<ChatAttachResult> sendAttachmentBytes(
+  Future<SubmissionResult> sendAttachmentBytes(
     List<int> bytes, {
     String threadId = '',
     String threadParent = '',
@@ -312,33 +275,17 @@ class ChatViewModel extends Notifier<ChatUiState> {
     required AppLocalizations l10n,
     String? mimeOverride,
   }) async {
-    if (state.sending || state.needsRoomJoin) return const ChatAttachResult();
-    _set((s) => s.copyWith(sending: true));
+    if (state.sending || state.needsRoomJoin) return const Cancelled();
+    final releaseComposer = _beginSubmission();
     final key = chatKey;
     try {
-      final recipient = state.privateRecipient;
-      final messaging = _messaging(confirm);
-      if (await _shouldQueue()) {
-        await outbox.enqueue(
-          conversationId,
-          fileName,
-          l10n,
-          thread: threadId,
-          parent: threadParent,
-          bytes: bytes,
-          mime: mimeOverride,
-          pm: recipient,
-        );
-        return const ChatAttachResult(queued: true);
-      }
-      if (!ref.mounted) return const ChatAttachResult();
-      return await messaging.sendAttachmentBytes(
-        bytes,
-        fileName: fileName,
-        l10n: l10n,
-        threadId: threadId,
-        threadParent: threadParent,
-        mimeOverride: mimeOverride,
+      return await outbox.submit(
+        conversationId,
+        AttachmentContent(bytes, fileName: fileName, mimeType: mimeOverride),
+        l10n,
+        thread: _thread(threadId, threadParent),
+        privateRecipient: state.privateRecipient?.encode(),
+        confirm: confirm,
         progress: (id, sent, total) {
           if (!ref.mounted) return;
           ref.read(fileUploadProgressProvider((key, id)).notifier).state =
@@ -346,17 +293,17 @@ class ChatViewModel extends Notifier<ChatUiState> {
         },
       );
     } on RoomSendFailure catch (failure) {
-      return ChatAttachResult(failureReason: failure.label(l10n));
+      return Rejected(failure.label(l10n));
     } catch (_) {
-      return ChatAttachResult(failureReason: l10n.notConnectedTryAgain);
+      return Rejected(l10n.notConnectedTryAgain);
     } finally {
-      _set((s) => s.copyWith(sending: false));
+      releaseComposer();
     }
   }
 
   late final stickerLibrary = StickerLibrary(_db);
 
-  Future<ChatAttachResult> sendSticker({
+  Future<SubmissionResult> sendSticker({
     required StickerSource source,
     required bool asImage,
     required ReviewSticker review,
@@ -365,27 +312,19 @@ class ChatViewModel extends Notifier<ChatUiState> {
     required ChatTrackConfirm confirm,
     required AppLocalizations l10n,
   }) async {
-    if (state.sending || state.needsRoomJoin) return const ChatAttachResult();
-    _set((s) => s.copyWith(sending: true));
-    var released = false;
-    void releaseComposer() {
-      if (released) return;
-      released = true;
-      _set((s) => s.copyWith(sending: false));
-    }
-
+    if (state.sending || state.needsRoomJoin) return const Cancelled();
+    final releaseComposer = _beginSubmission();
     try {
       final recipient = state.privateRecipient;
-      final messaging = _messaging(confirm);
       OutgoingSticker selection;
       switch (source) {
         case AlbumSticker():
           selection = source.outgoing(asImage: asImage);
         case PackSticker(:final record):
           final bytes = await stickerPackItemBytes(record.pack.items.single);
-          if (!ref.mounted) return const ChatAttachResult();
+          if (!ref.mounted) return const Cancelled();
           if (bytes == null || bytes.isEmpty) {
-            return ChatAttachResult(failureReason: l10n.stickerCannotSend);
+            return Rejected(l10n.stickerCannotSend);
           }
           selection = OutgoingSticker(bytes, asImage: asImage, pack: record);
       }
@@ -398,7 +337,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
             canCrop: info != null,
             publishing: false,
           );
-          if (result == null || !ref.mounted) return const ChatAttachResult();
+          if (result == null || !ref.mounted) return const Cancelled();
           if (result.choice == StickerChoice.image) {
             selection = selection.asImageAttachment();
           } else {
@@ -414,32 +353,19 @@ class ChatViewModel extends Notifier<ChatUiState> {
           }
         }
       }
-      if (!ref.mounted) return const ChatAttachResult();
-      if (await _shouldQueue()) {
-        await outbox.enqueue(
-          conversationId,
-          selection.asImage ? l10n.sendAsImage : l10n.sendAsSticker,
-          l10n,
-          thread: threadId,
-          parent: threadParent,
-          sticker: selection,
-          pm: recipient,
-        );
-        releaseComposer();
-        return const ChatAttachResult(queued: true);
-      }
-      if (!ref.mounted) return const ChatAttachResult();
-      return await messaging.sendSticker(
-        selection,
-        threadId: threadId,
-        threadParent: threadParent,
-        l10n: l10n,
-        onQueued: releaseComposer,
+      if (!ref.mounted) return const Cancelled();
+      return await outbox.submit(
+        conversationId,
+        StickerContent(selection),
+        l10n,
+        thread: _thread(threadId, threadParent),
+        privateRecipient: recipient?.encode(),
+        confirm: confirm,
       );
     } on RoomSendFailure catch (failure) {
-      return ChatAttachResult(failureReason: failure.label(l10n));
+      return Rejected(failure.label(l10n));
     } catch (_) {
-      return ChatAttachResult(failureReason: l10n.notConnectedTryAgain);
+      return Rejected(l10n.notConnectedTryAgain);
     } finally {
       releaseComposer();
     }
@@ -487,7 +413,10 @@ class ChatViewModel extends Notifier<ChatUiState> {
     // Finish all decisions before uploading anything. Keep this snapshot
     // fixed even when saving a crop adds a new item to the album.
     final ids = <int>{};
-    for (final row in await _db.confirmedAlbumStickers(albumId, resourceIds)) {
+    for (final row in await _db.stickersDao.confirmedAlbumStickers(
+      albumId,
+      resourceIds,
+    )) {
       if (!ref.mounted) return null;
       final info = inspectStickerImage(row.image);
       if (info != null && info.ready) {
@@ -552,11 +481,11 @@ class ChatViewModel extends Notifier<ChatUiState> {
 
   /// Whether the message with [stanzaId] is pinned in this chat.
   Future<bool> isPinned(String stanzaId) =>
-      _db.isPinned(conversationId, stanzaId);
+      _db.pinsDao.isPinned(conversationId, stanzaId);
 
   /// Pins or unpins a message.
   Future<void> togglePinned(String stanzaId) =>
-      _db.togglePinned(conversationId, stanzaId);
+      _db.pinsDao.togglePinned(conversationId, stanzaId);
 
   /// Whether [message]'s pin key resolves unambiguously to its stored row.
   ///
@@ -566,7 +495,10 @@ class ChatViewModel extends Notifier<ChatUiState> {
   /// message-identity change. Those rows are not offered as pin targets.
   Future<bool> isPinTargetUnique(ChatMessage message) async {
     if (message.eventId.isEmpty || message.retracted) return false;
-    final row = await _db.messageWithStanzaId(conversationId, message.eventId);
+    final row = await _db.messagesDao.messageWithStanzaId(
+      conversationId,
+      message.eventId,
+    );
     return row != null && row.id.toString() == message.id;
   }
 
@@ -578,7 +510,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
     if (rowId == null || message.eventId.isEmpty || message.retracted) {
       return Future.value(false);
     }
-    return _db.setMessagePinned(
+    return _db.pinsDao.setMessagePinned(
       chatJid: conversationId,
       rowId: rowId,
       stanzaId: message.eventId,
@@ -586,7 +518,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
     );
   }
 
-  Future<void> unpin(String id) => _db.unpin(conversationId, id);
+  Future<void> unpin(String id) => _db.devicesDao.unpin(conversationId, id);
 
   late final Timeline timeline = timelineFor(chatKey);
 }

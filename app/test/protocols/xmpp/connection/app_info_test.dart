@@ -5,17 +5,17 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 
 void main() {
   test(
     'only unblocked subscribers may request app information after opt-in',
     () async {
-      final db = AppDatabase(NativeDatabase.memory());
+      final db = AccountDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       final xmpp = XmppService(accountDb: db);
-      await db.commitRosterRows(
+      await db.contactsDao.commitRosterRows(
         version: null,
         removed: [],
         upserts: [

@@ -8,7 +8,7 @@ import 'dart:convert';
 import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 
 const smStateMetaKey = 'sm_state';
 
@@ -20,7 +20,7 @@ class DriftStreamManagementManager extends StreamManagementManager {
     super.ackTimeout,
   });
 
-  final AppDatabase _db;
+  final AccountDatabase _db;
   // The server may assign a different resource. Resume only if our own
   // requested name (including its disclosure policy) has not changed.
   final String? requestedResource;
@@ -36,7 +36,7 @@ class DriftStreamManagementManager extends StreamManagementManager {
     if (s.streamResumptionId == null || (s.resource ?? '').isEmpty) {
       if (s.c2s == 0 && s.s2c == 0) {
         try {
-          await _db.deleteMetaValue(smStateMetaKey);
+          await _db.metadataDao.deleteMetaValue(smStateMetaKey);
         } catch (e, st) {
           _log.warning('failed to clear SM state: $e', e, st);
         }
@@ -52,7 +52,7 @@ class DriftStreamManagementManager extends StreamManagementManager {
       'streamResumptionLocation': s.streamResumptionLocation,
     });
     try {
-      await _db.setMetaValue(smStateMetaKey, payload);
+      await _db.metadataDao.setMetaValue(smStateMetaKey, payload);
     } catch (e, st) {
       _log.warning('failed to commit SM state: $e', e, st);
     }
@@ -61,7 +61,7 @@ class DriftStreamManagementManager extends StreamManagementManager {
   @override
   Future<void> loadState() async {
     try {
-      final raw = await _db.metaValue(smStateMetaKey);
+      final raw = await _db.metadataDao.metaValue(smStateMetaKey);
       if (raw == null || raw.isEmpty) return;
       final map = jsonDecode(raw) as Map<String, dynamic>;
       if (map['requestedResource'] != requestedResource) return;

@@ -26,16 +26,15 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/visibility.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
+import 'package:resonchat/domain/messaging/outgoing_message.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/generated/app_localizations.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/connection/account_connection_controller.dart'
     show NoopWakeScheduler;
-import 'package:resonchat/protocols/xmpp/connection/connection.dart'
-    show XmppService;
 import 'package:resonchat/protocols/xmpp/encryption/send_review.dart'
     show SendReview;
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
@@ -116,7 +115,7 @@ class LiveClient {
   /// MUC nickname. Unique within the test room.
   final String nick;
   final XmppSession session;
-  final AppDatabase db;
+  final AccountDatabase db;
 
   /// Inbound events observed on the app pipeline for this client.
   final List<LiveInbound> inbound = [];
@@ -180,7 +179,7 @@ class LiveHarness {
 
   final LiveRunConfig config;
   final XmppProtocol protocol;
-  final PrefsDatabase prefs;
+  final GlobalDatabase prefs;
   final AppLocalizations l10n;
   final Directory stateDir;
   final File secureFile;
@@ -241,8 +240,8 @@ class LiveHarness {
     // keystore state so the next run can decrypt the persisted device blobs.
     await _writeSecureFile(secureFile);
 
-    final prefs = PrefsDatabase(NativeDatabase.memory());
-    installAppPrefs(prefs);
+    final prefs = GlobalDatabase(NativeDatabase.memory());
+    installGlobalDatabase(prefs);
 
     final protocol = XmppProtocol(wakeScheduler: NoopWakeScheduler());
     final l10n = lookupAppLocalizations(const Locale('en'));
@@ -344,7 +343,7 @@ class LiveHarness {
     final dir = Directory('${stateDir.path}/$key');
     await dir.create(recursive: true);
     await _restrict(dir.path, '700');
-    final db = AppDatabase(NativeDatabase(File('${dir.path}/db.sqlite3')));
+    final db = AccountDatabase(NativeDatabase(File('${dir.path}/db.sqlite3')));
     final stored = StoredAccount(
       id: 'live-$key',
       config: XmppConfig(
@@ -545,12 +544,10 @@ class LiveHarness {
   /// by a completed archive query (`saveCursor`), so a change across a
   /// reconnect is evidence that the query ran; it is not evidence that any
   /// particular archived message decrypted.
-  Future<({String? id, String? ts})> accountMamCursor(
-    LiveClient client,
-  ) async => (
-    id: await client.db.metaValue(XmppService.mamCatchupIdKey),
-    ts: await client.db.metaValue(XmppService.mamCatchupTsKey),
-  );
+  Future<({String? id, String? ts})> accountMamCursor(LiveClient client) async {
+    final cursor = await client.db.messagesDao.archiveCursor();
+    return (id: cursor.afterId, ts: cursor.start?.toIso8601String());
+  }
 
   /// Device ids another account currently publishes for [peer] on the legacy
   /// and post-quantum PEP nodes, as read by [observer]. Used to prove a second
@@ -577,7 +574,6 @@ class LiveHarness {
           print('[xmpp-live] plaintext send confirmed for $contact');
           return true;
         },
-    retryKeys: () async => true,
     reviewTrust: (SendReview review) async {
       // ignore: avoid_print
       print(
@@ -600,10 +596,10 @@ class LiveHarness {
     final rosterB = b.session.xmpp.connection!.getManagerById<RosterManager>(
       rosterManager,
     )!;
-    if (await a.db.rosterEntry(b.jid) == null) {
+    if (await a.db.contactsDao.rosterEntry(b.jid) == null) {
       await rosterA.addToRoster(b.jid, b.account);
     }
-    if (await b.db.rosterEntry(a.jid) == null) {
+    if (await b.db.contactsDao.rosterEntry(a.jid) == null) {
       await rosterB.addToRoster(a.jid, a.account);
     }
     await a.session.xmpp.requestSubscription(JID.fromString(b.jid));
@@ -622,13 +618,13 @@ class LiveHarness {
             );
           }
         }
-        final aSub = (await a.db.rosterEntry(b.jid))?.subscription;
-        final bSub = (await b.db.rosterEntry(a.jid))?.subscription;
+        final aSub = (await a.db.contactsDao.rosterEntry(b.jid))?.subscription;
+        final bSub = (await b.db.contactsDao.rosterEntry(a.jid))?.subscription;
         return aSub == 'both' && bSub == 'both';
       },
       diagnose: () async =>
-          '${a.label}->${b.label}=${(await a.db.rosterEntry(b.jid))?.subscription} '
-          '${b.label}->${a.label}=${(await b.db.rosterEntry(a.jid))?.subscription} '
+          '${a.label}->${b.label}=${(await a.db.contactsDao.rosterEntry(b.jid))?.subscription} '
+          '${b.label}->${a.label}=${(await b.db.contactsDao.rosterEntry(a.jid))?.subscription} '
           'pendingA=${a.session.xmpp.pendingIncomingRequests} '
           'pendingB=${b.session.xmpp.pendingIncomingRequests}',
     );
@@ -703,9 +699,9 @@ class LiveHarness {
   }) async {
     await from.session.messages.syncChat(to.jid);
     final result = await from.session
-        .messaging(
+        .transport(
           to.jid,
-          options: XmppSendOptions(pinnedTrack: track, confirm: _confirm),
+          XmppSendOptions(pinnedTrack: track, confirm: _confirm),
         )
         .sendText(body, l10n: l10n, onQueued: () {});
     final ok = result.sent && result.queued;
@@ -759,7 +755,7 @@ class LiveHarness {
     );
     for (final member in members) {
       if (member == owner) continue;
-      final existing = await member.db.getChat(room);
+      final existing = await member.db.conversationsDao.getChat(room);
       check(
         '${member.account} had no record of $room before the invite',
         existing == null,
@@ -856,7 +852,7 @@ class LiveHarness {
     RoomRecipient? recipient,
     ChatReplyTarget? reply,
   }) async {
-    final chat = await from.db.getChat(room);
+    final chat = await from.db.conversationsDao.getChat(room);
     if (chat == null || !chat.isGroup) {
       fail('$label: room conversation exists on ${from.label}', 'missing');
       throw LiveAbort('$label room conversation');
@@ -869,7 +865,7 @@ class LiveHarness {
       confirm: _confirm,
     );
     final result = await from.session
-        .messaging(room, options: options)
+        .transport(room, options)
         .sendText(body, l10n: l10n, onQueued: () {}, reply: reply);
     final ok = result.sent && result.queued;
     check(
@@ -935,7 +931,7 @@ class LiveHarness {
         issues.add('${member.label} bookmark: $error');
       }
       try {
-        await member.db.clearRoomNick(room);
+        await member.db.conversationsDao.clearRoomNick(room);
       } catch (error) {
         issues.add('${member.label} clear nick: $error');
       }
@@ -967,7 +963,7 @@ class LiveHarness {
         try {
           await owner.session.xmpp.leaveGroupChat(room);
           await owner.session.xmpp.retractConferenceBookmark(room);
-          await owner.db.clearRoomNick(room);
+          await owner.db.conversationsDao.clearRoomNick(room);
         } catch (_) {
           // Best effort after a failed destroy.
         }
@@ -1009,7 +1005,7 @@ class LiveHarness {
       issues.add('protocol: $error');
     }
     try {
-      await closeAppPrefs();
+      await closeGlobalDatabase();
     } catch (error) {
       issues.add('prefs: $error');
     }

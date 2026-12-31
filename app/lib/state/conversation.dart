@@ -8,7 +8,7 @@ import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/domain/presence/contact_presence.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/protocols/matrix/contact_presence.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
@@ -58,7 +58,7 @@ final contactTypingProvider = StreamProvider.autoDispose
 /// Global pref: pinned status banner at the top of 1:1 chats.
 final pinnedStatusEnabledProvider = FutureProvider<bool>((ref) async {
   try {
-    return await appPrefs.pinnedStatusMessageEnabled();
+    return await globalDatabase.preferencesDao.pinnedStatusMessageEnabled();
   } catch (_) {
     return true;
   }

@@ -11,28 +11,38 @@ import 'package:flutter/widgets.dart';
 
 import 'package:web/web.dart' as web;
 
+import 'package:resonchat/account/delivery_adapter.dart';
 import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
+import 'package:resonchat/domain/messaging/outgoing_message.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/connection/database_connection_web.dart';
 import 'package:resonchat/persistence/constants.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/database_connection_web.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/persistence/media_store_web.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/web_instance.dart';
+import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/delivery.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
+import 'package:resonchat/protocols/xmpp/messaging.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/security/envelope_store_web.dart';
 import 'package:resonchat/security/lock_method.dart';
-import 'package:resonchat/security/vault.dart';
 
 // Exercise the real outbox without connecting to a public server.
 class _OfflineSession implements XmppSession {
   @override
   final xmpp = _Transport();
+  @override
+  final account = StoredAccount(
+    id: 'probe',
+    config: const XmppConfig('me@example.org', '', null),
+  );
   final sender = _Sender();
   @override
   bool outboxReady = false;
@@ -40,7 +50,7 @@ class _OfflineSession implements XmppSession {
   ConnectionStatus get status =>
       outboxReady ? ConnectionStatus.connected : ConnectionStatus.disconnected;
   @override
-  MessagingService messaging(String id, {SendOptions? options}) => sender;
+  OutgoingTransport transport(String id, XmppSendOptions options) => sender;
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -55,7 +65,7 @@ class _Transport implements XmppService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _Sender implements MessagingService {
+class _Sender implements MessagingService, OutgoingTransport {
   int sent = 0;
   @override
   Future<ChatSendResult> sendText(
@@ -99,7 +109,7 @@ Future<void> probe() async {
   }
   const pin = 'AD39';
   const password = 'test-only local phrase';
-  const credentials = ProtectedStorage(platformKeyStore);
+
   final keys = BrowserKeys();
   final fresh = await keys.read() == null;
   if (!fresh) check(web.window.localStorage.getItem('lock-probe') == 'ready');
@@ -116,33 +126,33 @@ Future<void> probe() async {
   }
 
   web.document.title = 'preferences';
-  final prefs = await openAppPrefs();
+  final prefs = await openGlobalDatabase();
   web.document.title = 'account';
   final db = fresh
-      ? AppDatabase(
+      ? AccountDatabase(
           await openEncryptedStore(
             '${accountDatabasePrefix}probe',
             preferIndexedDb: true,
           ),
         )
-      : await openAppDatabase(accountId: 'probe');
+      : await openAccountDatabase(accountId: 'probe');
   const peer = 'test@example.org';
   final session = _OfflineSession();
-  final outbox = Outbox(session, db);
+  final outbox = Outbox(XmppDelivery(session, db), db);
   lock.onClose = () async {
     outbox.close();
     await db.close();
-    await closeAppPrefs();
+    await closeGlobalDatabase();
     await mediaStore.clearViewerFiles();
   };
   if (fresh) {
-    await prefs.setString('probe', 'saved');
+    await prefs.preferencesDao.setString('probe', 'saved');
     web.document.title = 'transaction';
-    await db.upsertChat(peer);
-    await db.setTrackOverride(peer, Track.omemo);
-    await outbox.enqueue(
+    await db.conversationsDao.upsertChat(peer);
+    await db.conversationsDao.setTrackOverride(peer, Track.omemo);
+    await outbox.submit(
       peer,
-      'queued',
+      const TextContent('queued'),
       lookupAppLocalizations(const Locale('en')),
     );
     check(session.sender.sent == 0);
@@ -154,7 +164,7 @@ Future<void> probe() async {
     });
     try {
       await db.transaction(() async {
-        await db.setMetaValue(Outbox.key(peer), 'rollback');
+        await db.outboxDao.clearOutbox(peer);
         throw const FormatException();
       });
     } on FormatException {
@@ -165,9 +175,14 @@ Future<void> probe() async {
       Uint8List.fromList([4, 5]),
       'probe',
     );
-    await prefs.setString('file', path);
+    await prefs.preferencesDao.setString('file', path);
     web.document.title = 'credential';
-    await credentials.write(key: 'probe', value: 'sealed');
+    await globalDatabase.accountsDao.upsert(
+      const StoredAccount(
+        id: 'probe',
+        config: XmppConfig(peer, 'sealed', null),
+      ),
+    );
     web.document.title = 'enable';
     check(await lock.change(next: pin, method: LockMethod.pin));
     web.document.title = 'close';
@@ -177,12 +192,12 @@ Future<void> probe() async {
     check(await lock.tryUnlock(pin));
     web.window.localStorage.setItem('lock-probe', 'ready');
     // Leave both transactions open. Reload or kill the renderer here.
-    final reopened = await openAppPrefs();
-    final account = await openAppDatabase(accountId: 'probe');
+    final reopened = await openGlobalDatabase();
+    final account = await openAccountDatabase(accountId: 'probe');
     await reopened.transaction(() async {
-      await reopened.setString('probe', 'uncommitted');
+      await reopened.preferencesDao.setString('probe', 'uncommitted');
       await account.transaction(() async {
-        await account.deleteMetaValue(Outbox.key(peer));
+        await account.outboxDao.clearOutbox(peer);
         web.document.title = 'RELOAD';
         await Completer<void>().future;
       });
@@ -200,28 +215,27 @@ Future<void> probe() async {
     );
   }
   try {
-    await openAppDatabase(accountId: 'probe');
+    await openAccountDatabase(accountId: 'probe');
     throw Exception('Second writer accepted');
   } on StateError {
     // Already open in this document.
   }
 
-  check(await prefs.getString('probe') == 'saved');
-  check(
-    Outbox.decode(await db.metaValue(Outbox.key(peer))).single['text'] ==
-        'queued',
-  );
+  check(await prefs.preferencesDao.getString('probe') == 'saved');
+  check((await db.outboxDao.pending(peer)).single.body == 'queued');
   session.outboxReady = true;
   await outbox.drain();
   await outbox.drain();
-  check(
-    session.sender.sent == 1 && await db.metaValue(Outbox.key(peer)) == null,
-  );
+  check(session.sender.sent == 1 && !await db.outboxDao.hasPending(peer));
   final row = await db.customSelect('SELECT data FROM probe_bytes').getSingle();
   check(row.read<Uint8List>('data').last == 3);
-  final path = (await prefs.getString('file'))!;
+  final path = (await prefs.preferencesDao.getString('file'))!;
   check((await mediaStore.readBytes(path))?.last == 5);
-  check(await credentials.read(key: 'probe') == 'sealed');
+  check(
+    ((await globalDatabase.accountsDao.loadAll()).single.config as XmppConfig)
+            .password ==
+        'sealed',
+  );
   web.document.title = 'switch';
   check(
     await lock.change(
@@ -235,7 +249,10 @@ Future<void> probe() async {
   check(await lock.tryUnlock(password));
   web.document.title = 'disable';
   check(await lock.change(current: password));
-  check((await (await openAppPrefs()).getString('probe')) == 'saved');
-  await closeAppPrefs();
+  check(
+    (await (await openGlobalDatabase()).preferencesDao.getString('probe')) ==
+        'saved',
+  );
+  await closeGlobalDatabase();
   web.document.title = 'PASS';
 }

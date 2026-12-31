@@ -11,7 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/net/app_network.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 
 const prefChannelDiscoveryMethodKey = 'pref_channel_discovery_method';
@@ -131,33 +131,40 @@ class PublicChannel {
 }
 
 Future<ChannelDiscoveryMethod> loadChannelDiscoveryMethod([
-  PrefsDatabase? prefs,
+  GlobalDatabase? prefs,
 ]) async {
-  final db = prefs ?? appPrefs;
+  final db = prefs ?? globalDatabase;
   return ChannelDiscoveryMethod.parse(
-    await db.getString(prefChannelDiscoveryMethodKey),
+    await db.preferencesDao.getString(prefChannelDiscoveryMethodKey),
   );
 }
 
 Future<void> saveChannelDiscoveryMethod(
   ChannelDiscoveryMethod method, [
-  PrefsDatabase? prefs,
+  GlobalDatabase? prefs,
 ]) async {
-  final db = prefs ?? appPrefs;
-  await db.setString(prefChannelDiscoveryMethodKey, method.stored);
+  final db = prefs ?? globalDatabase;
+  await db.preferencesDao.setString(
+    prefChannelDiscoveryMethodKey,
+    method.stored,
+  );
 }
 
-Future<bool> loadChannelDiscoveryOptIn([PrefsDatabase? prefs]) async {
-  final db = prefs ?? appPrefs;
-  return (await db.getString(prefChannelDiscoveryOptInKey)) == '1';
+Future<bool> loadChannelDiscoveryOptIn([GlobalDatabase? prefs]) async {
+  final db = prefs ?? globalDatabase;
+  return (await db.preferencesDao.getString(prefChannelDiscoveryOptInKey)) ==
+      '1';
 }
 
 Future<void> saveChannelDiscoveryOptIn(
   bool optedIn, [
-  PrefsDatabase? prefs,
+  GlobalDatabase? prefs,
 ]) async {
-  final db = prefs ?? appPrefs;
-  await db.setString(prefChannelDiscoveryOptInKey, optedIn ? '1' : '0');
+  final db = prefs ?? globalDatabase;
+  await db.preferencesDao.setString(
+    prefChannelDiscoveryOptInKey,
+    optedIn ? '1' : '0',
+  );
 }
 
 /// Discovers public channels like Conversations `ChannelDiscoveryService`.

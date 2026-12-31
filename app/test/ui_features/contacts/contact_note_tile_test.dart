@@ -10,8 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/local_cache.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/contact_note_tile.dart';
 
@@ -40,15 +39,21 @@ void main() {
   testWidgets('offline notes are readable but cannot be edited', (
     tester,
   ) async {
-    final db = AppDatabase(NativeDatabase.memory());
+    final db = AccountDatabase(NativeDatabase.memory());
     addTearDown(db.close);
-    await db.cacheContactNotes({'alice@test': 'Offline note'});
+    await db.cacheDao.cacheContactNotes({'alice@test': 'Offline note'});
     await tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(body: ContactNoteTile(null, 'alice@test', db: db)),
+          home: Scaffold(
+            body: ContactNoteTile((
+              manager: null,
+              peer: 'alice@test',
+              cache: db.cacheDao,
+            )),
+          ),
         ),
       ),
     );
@@ -60,16 +65,22 @@ void main() {
   testWidgets('a timeout keeps the disk note until explicit retry', (
     tester,
   ) async {
-    final db = AppDatabase(NativeDatabase.memory());
+    final db = AccountDatabase(NativeDatabase.memory());
     addTearDown(db.close);
-    await db.cacheContactNotes({'alice@test': 'Offline note'});
+    await db.cacheDao.cacheContactNotes({'alice@test': 'Offline note'});
     final notes = _Notes()..offline = true;
     await tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(body: ContactNoteTile(notes, 'alice@test', db: db)),
+          home: Scaffold(
+            body: ContactNoteTile((
+              manager: notes,
+              peer: 'alice@test',
+              cache: db.cacheDao,
+            )),
+          ),
         ),
       ),
     );
@@ -97,7 +108,13 @@ void main() {
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           locale: const Locale('en'),
-          home: Scaffold(body: ContactNoteTile(notes, 'alice@test')),
+          home: Scaffold(
+            body: ContactNoteTile((
+              manager: notes,
+              peer: 'alice@test',
+              cache: null,
+            )),
+          ),
         ),
       ),
     );

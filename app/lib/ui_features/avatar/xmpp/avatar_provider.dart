@@ -9,7 +9,7 @@ import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
-import 'package:resonchat/persistence/local_cache.dart';
+import 'package:resonchat/persistence/account/local_cache.dart';
 import 'package:resonchat/protocols/xmpp/roster/avatar.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
@@ -74,7 +74,7 @@ Stream<Uint8List?> _avatars(
   final db = session.db;
   final xmpp = session.xmpp;
   final key = jid.toString();
-  final cached = await db.cachedAvatar(key);
+  final cached = await db.cacheDao.cachedAvatar(key);
   if (disposed()) return;
   final connected = xmpp.state == ConnectionStatus.connected;
   if (jid.resource.isNotEmpty) {
@@ -141,7 +141,7 @@ Stream<Uint8List?> _avatars(
     final bytes = await cacheAvatar(db, key, hash, photo.bytes);
     if (bytes != null && !disposed()) yield bytes;
   } else if (empty && cached != null) {
-    await db.forgetAvatar(key);
+    await db.cacheDao.forgetAvatar(key);
     yield null;
   }
 }

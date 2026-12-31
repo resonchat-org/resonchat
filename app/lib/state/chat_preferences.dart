@@ -4,7 +4,7 @@
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:synchronized/synchronized.dart';
 
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/state/providers.dart';
 
 final stickersAsImagesProvider = _toggle('pref_stickers_as_images');
@@ -14,7 +14,8 @@ final followThreadInChannelProvider = _toggle('pref_follow_thread_in_channel');
 
 StateNotifierProvider<ChatToggle, bool> _toggle(String key) =>
     StateNotifierProvider(
-      (ref) => ChatToggle(ref.watch(prefsDatabaseProvider), key),
+      (ref) =>
+          ChatToggle(ref.watch(globalDatabaseProvider).preferencesDao, key),
     );
 
 /// These switches default to off. A change made during the initial
@@ -24,7 +25,7 @@ class ChatToggle extends StateNotifier<bool> {
     _load();
   }
 
-  final PrefsDatabase _db;
+  final PreferencesDao _db;
   final String _key;
   final _writes = Lock();
   bool _edited = false;

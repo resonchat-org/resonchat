@@ -5,7 +5,7 @@ import 'package:drift/native.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:test/test.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/connection/message_confirmation.dart';
 import 'package:resonchat/protocols/xmpp/connection/stream_management_store.dart';
 
@@ -30,7 +30,7 @@ void main() {
   test(
     'enqueue is not a socket write and SM requires a matching server ack',
     () async {
-      final db = AppDatabase(NativeDatabase.memory());
+      final db = AccountDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       final sm = DriftStreamManagementManager(db);
       final tracker = MessageConfirmation(sm.isStreamManagementEnabled);

@@ -9,7 +9,7 @@
 // do we. There is no "no threshold" choice. Gajim's private-room default
 // of unlimited sync is not offered; the longest window is one year.
 
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 
 /// What limits automatic MAM catch-up. [off] fetches nothing on its own.
 enum HistorySyncMode { off, count, days }
@@ -46,10 +46,6 @@ class HistorySyncSetting {
     count: defaultCount,
     days: defaultDays,
   );
-
-  static const String modeKey = 'pref_history_sync_mode';
-  static const String countKey = 'pref_history_sync_count';
-  static const String daysKey = 'pref_history_sync_days';
 
   /// Snaps [value] onto [countOptions]. Values outside the list move to the
   /// nearest end, so a stored 0 or a huge number cannot mean "unlimited".
@@ -101,22 +97,23 @@ class HistorySyncSetting {
   }
 }
 
-Future<HistorySyncSetting> loadHistorySyncSetting(PrefsDatabase prefs) async {
+Future<HistorySyncSetting> loadHistorySyncSetting(GlobalDatabase prefs) async {
+  final saved = await prefs.preferencesDao.historySync();
   return HistorySyncSetting.fromStored(
-    mode: await prefs.getString(HistorySyncSetting.modeKey),
-    count: await prefs.getString(HistorySyncSetting.countKey),
-    days: await prefs.getString(HistorySyncSetting.daysKey),
+    mode: saved.mode,
+    count: saved.count,
+    days: saved.days,
   );
 }
 
 Future<void> saveHistorySyncSetting(
-  PrefsDatabase prefs,
+  GlobalDatabase prefs,
   HistorySyncSetting setting,
-) async {
-  await prefs.setString(HistorySyncSetting.modeKey, setting.mode.name);
-  await prefs.setString(HistorySyncSetting.countKey, '${setting.count}');
-  await prefs.setString(HistorySyncSetting.daysKey, '${setting.days}');
-}
+) => prefs.preferencesDao.setHistorySync(
+  mode: setting.mode.name,
+  count: setting.count,
+  days: setting.days,
+);
 
 /// Whether another MAM page should be requested.
 ///

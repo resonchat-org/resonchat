@@ -26,15 +26,48 @@ the server processes a send.
     Adapter-->>Client: Reconcile timeline`}
 />
 
-`AccountSession.messaging(id)` binds the send service to a conversation.
-The account outbox holds queued sends until the protocol owns a local echo.
-Preserve the transaction ID across a restart during that handoff. A queued
-notification, server acknowledgement and read receipt mark distinct stages.
+The composer calls `Outbox.submit` with text, an attachment or a sticker.
+`Outbox.retry` reserves the same conversation slot before retrying an echo.
+`AccountSession.messaging(id)` handles conversation actions such as edits, reactions
+and read markers. Ordinary forwards use `Outbox.forward` for confirmed batch
+counts and preserve the source text without automatic translation.
+XEP-0297 forwarding has a separate plaintext stanza format.
 
-`Timeline` reads messages and pages older history. Compare the original send
-with a subsequent sync or archive result before inserting another row.
-Use the [implementation table](../../reference/code/#service-contracts)
-to switch between adapters.
+### Submission and replay
+
+1. `OutgoingMessage` binds the content, reply, thread and private recipient to
+   one account, conversation and token. `DeliveryAdapter.prepare` captures the
+   conversation policy. Retain the input until a transaction succeeds.
+2. `SendQueue` reserves one transport per conversation. Offline submissions
+   and messages behind an active send commit an `OutgoingJob` and any
+   `queued_files` bytes together with removal of the matching draft.
+   `outgoing_timeline.dart` projects pending jobs into the timeline and preview.
+3. `DeliveryAdapter.deliver` checks the destination, protection and existing
+   echoes before passing a bound `OutgoingTransport` to the dispatcher.
+   Reconnect replay follows insertion order and pauses a refused conversation.
+4. Return `Accepted` once the visible job or echo commits. `Cancelled` and
+   `Rejected` leave the input intact. Later failures stay on the message.
+   Keep the same token when retrying. A delivery or read receipt takes
+   precedence over a late failure.
+
+Scheduled occurrences are hidden from the timeline until sent. A replacement
+gets a new row identity. The echo transaction checks that identity and marks
+the occurrence committed so recovery can advance a series without repeating
+the send. Missed occurrences need confirmation.
+
+### Protocol handoff
+
+`XmppMessageStore.insertMessage` and `MatrixDatabase` transfer ownership
+in the same account transaction as the echo. On startup, both adapters mark
+interrupted local sends for manual retry. Only jobs that still own the
+submission can replay automatically.
+
+For Matrix, match the sender, room, local event ID and transaction ID in
+`storeEventUpdate`. SDK streams can fire before commit. Notify the composer
+after the outer transaction succeeds and keep network waits outside it.
+The first file echo precedes upload. Store the bytes in `matrix_uploads`
+for retry across restarts and remove them when the SDK removes the echo.
+See `matrix_handoff_test.dart` for rollback and restart cases.
 
 ## XMPP
 

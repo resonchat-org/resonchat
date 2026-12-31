@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/net/app_network.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 
@@ -57,7 +57,7 @@ class _CallSettingsState extends State<CallSettings> {
         return;
       }
       if (!enabled) calls.configure(false, relay);
-      await appPrefs.setCallPolicy(enabled, relay);
+      await globalDatabase.preferencesDao.setCallPolicy(enabled, relay);
       calls.configure(enabled, relay);
     } catch (_) {
       if (mounted) {

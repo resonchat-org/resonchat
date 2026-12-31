@@ -1,13 +1,17 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:typed_data';
+
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
+import 'package:resonchat/account/outgoing_timeline.dart';
 import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/xmpp/chat/group_read.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
@@ -59,28 +63,80 @@ class XmppTimeline implements Timeline {
   XmppTimeline(this.db, this.xmpp, this.id, {StickerPackService? stickers})
     : _stickers = stickers ?? StickerPackService(db, xmpp);
   final StickerPackService _stickers;
-  final AppDatabase db;
+  final AccountDatabase db;
+
+  Future<List<RecentMessageThread>> recentThreads() =>
+      db.messagesDao.recentMessageThreads(id);
+
+  Future<void> clearHistory() async {
+    final result = await db.messagesDao.clearChatMessages(id);
+    await mediaStore.deletePaths(result.paths);
+  }
+
+  @override
+  Future<Uint8List?> downloadImageBytes(ChatMessage message) async {
+    if (message.conversationId != id) return null;
+    var path = message.localPath;
+    if (path.isEmpty || !mediaStore.existsSync(path)) {
+      final localId = int.tryParse(message.id);
+      if (localId == null) return null;
+      await download(message);
+      final row = await db.messagesDao.messageById(localId);
+      if (row == null || row.chatJid != id) return null;
+      path = row.localPath;
+    }
+    if (path.isEmpty || !mediaStore.existsSync(path)) return null;
+    return mediaStore.readBytes(path);
+  }
+
+  @override
+  Future<List<({String kind, String value, DateTime at})>> history(
+    ChatMessage message,
+  ) async {
+    if (message.conversationId != id) return [];
+    return db.messagesDao.messageHistory(int.parse(message.id));
+  }
+
+  @override
+  Future<void> discardFailed(ChatMessage message) async {
+    if (message.conversationId != id || message.incoming) return;
+    final result = await db.messagesDao.discardFailed(
+      int.parse(message.id),
+      id,
+    );
+    await mediaStore.deletePaths(result.paths);
+  }
+
   final XmppService xmpp;
   final String id;
 
   @override
-  Stream<List<ChatMessage>> watch() => db
-      .watchMessages(id)
-      .map((rows) => List.unmodifiable(rows.map(mapXmppMessage)));
+  Stream<List<ChatMessage>> watch() => outgoingTimeline(
+    db,
+    id,
+    db.messagesDao
+        .watchMessages(id)
+        .map(
+          (rows) => List<ChatMessage>.unmodifiable(rows.map(mapXmppMessage)),
+        ),
+    sender: 'me',
+    decodeRecipient: decodeRecipient,
+  );
   @override
   Stream<List<RoomActivity>> watchRoomActivity() =>
-      visibleRoomActivity(db.watchRoomActivity(id));
+      visibleRoomActivity(db.roomsDao.watchRoomActivity(id));
 
   @override
-  Stream<MessagePreview?> watchPreview() => db.watchLastMessage(id);
+  Stream<MessagePreview?> watchPreview() =>
+      outgoingPreview(db, id, db.messagesDao.watchLastMessage(id));
   @override
-  Future<bool> olderHistoryExhausted() => db.mamOlderExhausted(id);
+  Future<bool> olderHistoryExhausted() => db.messagesDao.mamOlderExhausted(id);
   @override
   Future<void> setOlderHistoryExhausted(bool exhausted) =>
-      db.setMamOlderExhausted(id, exhausted);
+      db.messagesDao.setMamOlderExhausted(id, exhausted);
   @override
   Future<int?> loadHistory() async {
-    final group = (await db.getChat(id))?.isGroup ?? false;
+    final group = (await db.conversationsDao.getChat(id))?.isGroup ?? false;
     return xmpp.archive?.fetchHistory(JID.fromString(id), group: group);
   }
 
@@ -89,7 +145,7 @@ class XmppTimeline implements Timeline {
     required DateTime end,
     String? beforeId,
   }) async {
-    final group = (await db.getChat(id))?.isGroup ?? false;
+    final group = (await db.conversationsDao.getChat(id))?.isGroup ?? false;
     return xmpp.archive?.fetchOlderHistory(
       JID.fromString(id),
       group: group,
@@ -103,17 +159,17 @@ class XmppTimeline implements Timeline {
     if (message.conversationId != id ||
         message.retracted ||
         xmpp.blockedJids.contains(id) ||
-        await db.isBlocked(id)) {
+        await db.contactsDao.isBlocked(id)) {
       return false;
     }
-    final chat = await db.getChat(id);
+    final chat = await db.conversationsDao.getChat(id);
     if (chat == null) return false;
     if (chat.isGroup) return xmpp.allowsRoomPreviews(id);
     if (message.incoming &&
         JID.fromString(message.sender).toBare().toString() != id) {
       return false;
     }
-    return id == xmpp.myJid || await db.knownPeer(id);
+    return id == xmpp.myJid || await db.conversationsDao.knownPeer(id);
   }
 
   @override

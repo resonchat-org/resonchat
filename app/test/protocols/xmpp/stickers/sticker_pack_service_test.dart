@@ -13,7 +13,7 @@ import 'package:moxxmpp/moxxmpp.dart' hide StickerPack;
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/sticker_link.dart';
 import 'package:resonchat/domain/messaging/sticker_pack.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/media/http_files.dart';
 import 'package:resonchat/protocols/xmpp/stickers/sticker_pack_service.dart';
@@ -164,13 +164,13 @@ Uint8List _pngBytes() => Uint8List.fromList(<int>[
 ]);
 
 void main() {
-  late AppDatabase db;
+  late AccountDatabase db;
   late _FakePubSub pubsub;
   late _FakeHttpFiles http;
   late StickerPackService service;
 
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = AccountDatabase(NativeDatabase.memory());
     pubsub = _FakePubSub();
     http = _FakeHttpFiles();
     service = StickerPackService(db, _FakeXmpp(pubsub, http));
@@ -180,8 +180,11 @@ void main() {
 
   test('publishing never converts an unsuitable original', () async {
     final original = img.encodePng(img.Image(width: 40, height: 8));
-    final saved = await db.addSticker(image: original, mime: 'image/png');
-    final resource = (await db.stickerById(saved.resourceId))!;
+    final saved = await db.stickersDao.addSticker(
+      image: original,
+      mime: 'image/png',
+    );
+    final resource = (await db.stickersDao.stickerById(saved.resourceId))!;
     final result = await service.publishStickerAlbum(
       albumId: 1,
       name: 'Test',
@@ -190,13 +193,16 @@ void main() {
     expect(result.failure, StickerPackFailure.noSafeStickers);
     expect(http.uploads, isEmpty);
     expect(pubsub.published, isEmpty);
-    expect((await db.albumStickers()).single.image, original);
+    expect((await db.stickersDao.albumStickers()).single.image, original);
     expect(await db.select(db.stickerResources).get(), hasLength(1));
   });
 
   test('encrypted sticker uploads use an opaque upload name', () async {
-    final saved = await db.addSticker(image: _pngBytes(), mime: 'image/png');
-    final resource = (await db.stickerById(saved.resourceId))!;
+    final saved = await db.stickersDao.addSticker(
+      image: _pngBytes(),
+      mime: 'image/png',
+    );
+    final resource = (await db.stickersDao.stickerById(saved.resourceId))!;
 
     expect(
       await service.uploadResource(resource, StickerSendKind.pq),
@@ -208,18 +214,18 @@ void main() {
   test(
     'publishing intersects the confirmed selection with the named pack',
     () async {
-      final albumId = (await db.saveStickerAlbum('Cats'))!;
+      final albumId = (await db.stickersDao.saveStickerAlbum('Cats'))!;
       final bytes = img.encodePng(img.Image(width: 12, height: 12));
-      final chosen = await db.addSticker(
+      final chosen = await db.stickersDao.addSticker(
         image: bytes,
         mime: 'image/png',
         albumIds: {albumId},
       );
-      final private = await db.addSticker(
+      final private = await db.stickersDao.addSticker(
         image: img.encodePng(img.Image(width: 10, height: 10)),
         mime: 'image/png',
       );
-      await db.addSticker(
+      await db.stickersDao.addSticker(
         image: img.encodePng(img.Image(width: 11, height: 11)),
         mime: 'image/png',
         albumIds: {albumId},
@@ -237,8 +243,11 @@ void main() {
 
   test('rectangular image and sticker reuse the exact same upload', () async {
     final original = img.encodePng(img.Image(width: 12, height: 8));
-    final saved = await db.addSticker(image: original, mime: 'image/png');
-    final resource = (await db.stickerById(saved.resourceId))!;
+    final saved = await db.stickersDao.addSticker(
+      image: original,
+      mime: 'image/png',
+    );
+    final resource = (await db.stickersDao.stickerById(saved.resourceId))!;
     await service.uploadResource(resource, StickerSendKind.plain);
     final prepared = await service.prepareLocalSticker(resource);
     expect((prepared!.width, prepared.height), (12, 8));
@@ -356,7 +365,7 @@ void main() {
     expect(first, bytes);
     expect(http.fetched, [item.sources.first]);
     final key = stickerIntegrityKey(item)!;
-    expect((await db.stickerCache(key))!.bytes, bytes);
+    expect((await db.stickersDao.stickerCache(key))!.bytes, bytes);
 
     final second = await service.bytesForItem(item);
     expect(second, bytes);
@@ -446,9 +455,9 @@ void main() {
         ),
         own: true,
       );
-      await db.upsertStickerPackRecord(record);
-      await db.upsertChat('juliet@shakespeare.lit');
-      final inserted = await db.insertMessageRow(
+      await db.stickersDao.upsertStickerPackRecord(record);
+      await db.conversationsDao.upsertChat('juliet@shakespeare.lit');
+      final inserted = await db.messagesDao.insertMessageRow(
         MessagesCompanion(
           chatJid: const Value('juliet@shakespeare.lit'),
           sender: const Value('romeo@montague.lit'),
@@ -464,7 +473,10 @@ void main() {
         sourceUrl: 'https://download.montague.lit/kiss.png',
       );
       expect(ok, isTrue);
-      final row = await db.messageWithStanzaId('juliet@shakespeare.lit', 'm1');
+      final row = await db.messagesDao.messageWithStanzaId(
+        'juliet@shakespeare.lit',
+        'm1',
+      );
       expect(row!.localPath, startsWith('cache://'));
       expect(http.stored, hasLength(1));
       expect(base64.encode(http.stored.single.$1), base64.encode(bytes));

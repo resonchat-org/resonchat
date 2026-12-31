@@ -14,8 +14,7 @@ import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/domain/presence/presence_lifecycle.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/call_history.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
@@ -67,6 +66,7 @@ class _AppWiringState extends ConsumerState<AppWiring>
       unawaited(
         accountHub
             .database(call.account.id)
+            .callsDao
             .recordCall(call)
             .catchError((Object _) {}),
       );
@@ -120,16 +120,16 @@ class _AppWiringState extends ConsumerState<AppWiring>
         }
         return;
       }
-      final prefs = ref.read(prefsDatabaseProvider);
+      final prefs = ref.read(globalDatabaseProvider);
       if (!access.canRequest ||
-          await prefs.androidNotificationPromptShown() ||
+          await prefs.preferencesDao.androidNotificationPromptShown() ||
           !_canPrompt) {
         return;
       }
       final granted = await AppNotifications.instance
           .requestAndroidPermission();
       if (granted == null) return;
-      await prefs.markAndroidNotificationPromptShown();
+      await prefs.preferencesDao.markAndroidNotificationPromptShown();
       if (!mounted) return;
       ref.invalidate(androidNotificationAccessProvider);
       if (granted && _canPrompt) {
@@ -190,7 +190,7 @@ class _AppWiringState extends ConsumerState<AppWiring>
   Future<void> _maybeSetAway() async {
     bool enabled;
     try {
-      enabled = await appPrefs.awayWhenScreenOff();
+      enabled = await globalDatabase.preferencesDao.awayWhenScreenOff();
     } catch (_) {
       return;
     }

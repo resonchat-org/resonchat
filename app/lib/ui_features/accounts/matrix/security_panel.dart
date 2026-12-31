@@ -4,7 +4,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:resonchat/protocols/matrix/account_security.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
@@ -29,7 +28,7 @@ class _MatrixSecurityPanelState extends ConsumerState<MatrixSecurityPanel>
     with MatrixProfileActions<MatrixSecurityPanel> {
   @override
   MatrixSession get session => widget.session;
-  late final service = MatrixAccountSecurity(session.client);
+  late final service = session.security;
   int _revision = 0;
   void _refresh() => setState(() => _revision++);
 
@@ -81,7 +80,7 @@ class _MatrixSecurityPanelState extends ConsumerState<MatrixSecurityPanel>
         ),
       ),
     );
-    await session.client.database.markInboundGroupSessionsAsNeedingUpload();
+    await service.queueKeyBackup();
     session.refresh();
     if (mounted) _refresh();
   }

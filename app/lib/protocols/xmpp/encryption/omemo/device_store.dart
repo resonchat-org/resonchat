@@ -3,7 +3,7 @@
 
 import 'package:omemo_dart/omemo_dart.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/encryption/sealed_device_store.dart';
 
 class OmemoDeviceStore extends SealedDeviceStore<AxolotlDevice> {
@@ -12,14 +12,13 @@ class OmemoDeviceStore extends SealedDeviceStore<AxolotlDevice> {
     required super.loadSecret,
     required super.saveSecret,
     required super.deleteSecret,
-    super.secureStorage,
   });
 
-  OmemoDeviceStore.database(String accountId, AppDatabase db)
+  OmemoDeviceStore.database(String accountId, AccountDatabase db)
     : super.database(accountId, db, 'omemo_device_blob');
 
   @override
-  String get sealingKeyName => 'resonchat.device.sealing-key.$accountId';
+  String get sealingPurpose => 'omemo/classic/$accountId';
 
   Future<int> save(AxolotlDevice device) async {
     await savePrepared(() async {

@@ -17,10 +17,11 @@ import 'package:resonchat/domain/conversation/visibility.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/media/file_preview.dart';
-import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/local_cache.dart';
 import 'package:resonchat/persistence/constants.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/local_cache.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/protocols/protocol.dart';
 
@@ -28,7 +29,7 @@ class _ActiveAccount {
   _ActiveAccount(this.session, this.db);
   Outbox get outbox => session.outbox;
   final AccountSession session;
-  final AppDatabase db;
+  final AccountDatabase db;
   final subscriptions = <StreamSubscription<void>>[];
   final inbox = <bool, List<Conversation>>{};
   final ready = <bool, Completer<void>>{
@@ -56,23 +57,24 @@ class _ActiveAccount {
 class AccountHub extends ChangeNotifier {
   AccountHub({
     required List<Protocol> protocols,
-    AccountStore? store,
+    AccountsDao? store,
     this._cacheLimitMb = defaultCacheLimitMb,
-    Future<AppDatabase> Function(String)? openDatabase,
+    Future<AccountDatabase> Function(String)? openDatabase,
   }) : _protocols = {for (final p in protocols) p.id: p},
-       _store = store ?? AccountStore(),
+       _accountsDao = store,
        _openDatabase =
-           openDatabase ?? ((id) => openAppDatabase(accountId: id)) {
+           openDatabase ?? ((id) => openAccountDatabase(accountId: id)) {
     if (_protocols.length != protocols.length) {
       throw ArgumentError('Duplicate protocol');
     }
   }
 
-  final Future<AppDatabase> Function(String) _openDatabase;
+  final Future<AccountDatabase> Function(String) _openDatabase;
   final Map<ProtocolId, Protocol> _protocols;
   final _active = <String, _ActiveAccount>{};
   final _storeLock = Lock();
-  final AccountStore _store;
+  final AccountsDao? _accountsDao;
+  late final AccountsDao _store = _accountsDao ?? globalDatabase.accountsDao;
   final _log = Logger('AccountHub');
   final _sessionChanges = StreamController<void>.broadcast();
   final _updates = StreamController<SessionUpdate>.broadcast();
@@ -91,7 +93,7 @@ class AccountHub extends ChangeNotifier {
   /// Returns the database owned by the active session for [id].
   ///
   /// The hub closes it on disable. Callers must not close it themselves.
-  AppDatabase database(String id) => _active[id]!.db;
+  AccountDatabase database(String id) => _active[id]!.db;
   List<StoredAccount> get accounts => List.unmodifiable(_accounts);
   Iterable<AccountSession> get sessions => _active.values.map((s) => s.session);
 
@@ -410,7 +412,7 @@ class AccountHub extends ChangeNotifier {
   /// after a failure, unless [leaveDisabled] accepts the successful result.
   Future<T> migrateOffline<T>(
     StoredAccount account,
-    Future<T> Function(AppDatabase) action, {
+    Future<T> Function(AccountDatabase) action, {
     bool Function(T)? leaveDisabled,
   }) => _storeLock.synchronized(() async {
     final id = account.id;
@@ -719,7 +721,7 @@ Future<Timeline?> automaticPreviewTimeline(
 MessagingService messagingFor(String key, {SendOptions? options}) =>
     sessionForChat(key)
         .messaging(ChatRef.tryParse(key)!.conversationId, options: options);
-({AppDatabase db, String id}) localChat(String key) {
+({AccountDatabase db, String id}) localChat(String key) {
   final chat = ChatRef.tryParse(key)!;
   return (db: accountHub.database(chat.accountId), id: chat.conversationId);
 }

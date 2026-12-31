@@ -5,9 +5,9 @@ import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
 import 'package:resonchat/domain/messaging/security.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/xmpp/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/fingerprint_service.dart';
-import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 
 void main() {
   const me = 'me@example.org';
@@ -19,7 +19,7 @@ void main() {
   late List<String> invalidated;
 
   setUp(() {
-    final db = AppDatabase(NativeDatabase.memory());
+    final db = AccountDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     store = FingerprintTrustStore(db);
     current = 1;

@@ -4,20 +4,20 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 
 void main() {
   const id = 'alice@example.org';
-  late AppDatabase db;
+  late AccountDatabase db;
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
-    await db.upsertChat(id);
+    db = AccountDatabase(NativeDatabase.memory());
+    await db.conversationsDao.upsertChat(id);
   });
   tearDown(() => db.close());
 
   test('review isolates the request until explicit acceptance', () async {
-    await db.reviewPeer(id);
-    await db.insertMessageRow(
+    await db.conversationsDao.reviewPeer(id);
+    await db.messagesDao.insertMessageRow(
       MessagesCompanion.insert(
         chatJid: id,
         sender: id,
@@ -25,22 +25,32 @@ void main() {
         incoming: true,
       ),
     );
-    expect(await db.searchMessages('secret').first, isEmpty);
-    expect(await db.watchChats().first, isEmpty);
-    expect((await db.watchChats(requestsOnly: true).first).single.jid, id);
-    final restored = db.watchChats().firstWhere((rows) => rows.isNotEmpty);
-    await db.resolveMessageRequest(id, accept: true);
+    expect(await db.messagesDao.searchMessages('secret').first, isEmpty);
+    expect(await db.conversationsDao.watchChats().first, isEmpty);
+    expect(
+      (await db.conversationsDao.watchChats(requestsOnly: true).first)
+          .single
+          .jid,
+      id,
+    );
+    final restored = db.conversationsDao.watchChats().firstWhere(
+      (rows) => rows.isNotEmpty,
+    );
+    await db.conversationsDao.resolveMessageRequest(id, accept: true);
     expect((await restored).single.jid, id);
-    expect(await db.searchMessages('secret').first, hasLength(1));
-    expect(await db.knownPeer(id), isTrue);
-    expect(await db.watchChats(requestsOnly: true).first, isEmpty);
+    expect(await db.messagesDao.searchMessages('secret').first, hasLength(1));
+    expect(await db.conversationsDao.knownPeer(id), isTrue);
+    expect(
+      await db.conversationsDao.watchChats(requestsOnly: true).first,
+      isEmpty,
+    );
   });
 
   test('reject removes only a pending chat', () async {
-    await db.resolveMessageRequest(id, accept: false);
-    expect(await db.getChat(id), isNotNull);
-    await db.reviewPeer(id);
-    await db.resolveMessageRequest(id, accept: false);
-    expect(await db.getChat(id), isNull);
+    await db.conversationsDao.resolveMessageRequest(id, accept: false);
+    expect(await db.conversationsDao.getChat(id), isNotNull);
+    await db.conversationsDao.reviewPeer(id);
+    await db.conversationsDao.resolveMessageRequest(id, accept: false);
+    expect(await db.conversationsDao.getChat(id), isNull);
   });
 }

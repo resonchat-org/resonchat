@@ -10,8 +10,8 @@ import 'package:resonchat/domain/contacts.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 
 /// Drain resources in dependency order, reporting the first failure only
 /// after network and database cleanup have also been attempted.
@@ -77,7 +77,7 @@ abstract interface class AccountSession {
 
 extension SessionPrivacy on AccountSession {
   /// Apply preferences before the first presence or sync request.
-  Future<void> loadSharing(PrefsDatabase prefs) async {
+  Future<void> loadSharing(GlobalDatabase prefs) async {
     for (final key in StatusSharing.values) {
       if (!key.appliesTo(account.protocol)) continue;
       await setSharing(key, await key.read(prefs));

@@ -17,10 +17,10 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/xmpp/account_share_uri.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
-import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
+import 'package:resonchat/protocols/xmpp/encryption/fingerprint_rows.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
@@ -691,7 +691,7 @@ class PeerTranslationTile extends ConsumerWidget {
       onChanged: current.hasValue && !current.isLoading
           ? (value) async {
               try {
-                await session.db.setPeertransAdminsOnly(value);
+                await session.db.translationsDao.setPeertransAdminsOnly(value);
                 if (context.mounted) ref.invalidate(provider);
               } catch (_) {
                 if (!context.mounted) return;

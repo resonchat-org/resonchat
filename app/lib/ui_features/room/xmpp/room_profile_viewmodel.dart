@@ -73,8 +73,7 @@ class RoomProfileViewModel extends Notifier<RoomProfileUiState> {
 
   Future<void> load() async {
     final session = resolveChatKey(chatKey).session;
-    final db = session.db;
-    final cached = await db.roomDescription(roomJid);
+    final cached = await session.rooms.description(roomJid);
     if (!ref.mounted) return;
     state = state.copyWith(description: cached);
     final chat = await ref.read(chatProvider(chatKey).future);
@@ -91,19 +90,11 @@ class RoomProfileViewModel extends Notifier<RoomProfileUiState> {
     if (desc != null) ref.invalidate(chatProvider(chatKey));
     if (desc == null || state.description != cached) return;
     state = state.copyWith(description: desc.isEmpty ? null : desc);
-    await db.saveRoomDescription(roomJid, desc);
   }
 
   Future<bool> saveRoomName(String trimmed) async {
-    final xmpp = resolveChatKey(chatKey).session.xmpp;
-    final ok = await xmpp.setRoomName(roomJid, trimmed);
-    if (!ok) return false;
-    final db = resolveChatKey(chatKey).session.db;
-    await db.upsertChat(
-      roomJid,
-      isGroup: true,
-      title: trimmed.isEmpty ? roomJid : trimmed,
-    );
+    final (:session, :jid) = resolveChatKey(chatKey);
+    if (!await session.rooms.setName(jid, trimmed)) return false;
     if (!ref.mounted) return true;
     state = state.copyWith(roomTitle: trimmed.isEmpty ? null : trimmed);
     ref.invalidate(chatProvider(chatKey));
@@ -126,19 +117,16 @@ class RoomProfileViewModel extends Notifier<RoomProfileUiState> {
   }
 
   Future<bool> saveDescription(String trimmed) async {
-    final ok = await resolveChatKey(chatKey).session.xmpp
-        .setRoomDescription(roomJid, trimmed);
+    final ok = await resolveChatKey(chatKey).session.rooms
+        .setDescription(roomJid, trimmed);
     if (!ok) return false;
     if (!ref.mounted) return true;
     state = state.copyWith(description: trimmed.isEmpty ? null : trimmed);
-    await resolveChatKey(chatKey).session.db
-        .saveRoomDescription(roomJid, trimmed);
     return true;
   }
 
   Future<void> saveSubject(String trimmed) async {
-    await resolveChatKey(chatKey).session.xmpp
-        .setGroupChatSubject(roomJid, trimmed);
+    await resolveChatKey(chatKey).session.rooms.setTopic(roomJid, trimmed);
     if (!ref.mounted) return;
     state = state.copyWith(editedSubject: trimmed);
   }

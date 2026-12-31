@@ -16,7 +16,7 @@ import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/encrypted_send.dart';
@@ -93,6 +93,7 @@ class _Service extends Fake implements XmppService {
     required bool group,
     ReviewTrustFn? review,
     bool warmOnly = false,
+    SendPreparation? preparation,
   }) async {
     if (needsReview &&
         (review == null ||
@@ -130,6 +131,7 @@ class _Service extends Fake implements XmppService {
     StickerSendShape? sticker,
     List<StickerStanzaNode> fileSharingNodes = const <StickerStanzaNode>[],
     ReviewTrustFn? onTrustRequired,
+    SendPreparation? preparation,
   }) async {
     threads.add((threadId, threadParent));
     bodies.add(body);
@@ -149,7 +151,7 @@ class _Session extends Fake implements XmppSession {
   @override
   final _Service xmpp = _Service();
   @override
-  late AppDatabase db;
+  late AccountDatabase db;
   @override
   late final messages = XmppMessageStore(db);
 }
@@ -196,10 +198,10 @@ List<int> _stickerPng() {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const id = 'alice@example.org';
-  late AppDatabase db;
+  late AccountDatabase db;
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
-    await db.upsertChat(id);
+    db = AccountDatabase(NativeDatabase.memory());
+    await db.conversationsDao.upsertChat(id);
   });
   tearDown(() => db.close());
 
@@ -229,8 +231,12 @@ void main() {
         l10n: l,
       );
       expect(result.sent, isTrue, reason: result.error);
-      await db.updateSendStatus(id, 'file-1', MessageSendStatus.sendFailed);
-      final row = await db.messageWithStanzaId(id, 'file-1');
+      await db.messagesDao.updateSendStatus(
+        id,
+        'file-1',
+        MessageSendStatus.sendFailed,
+      );
+      final row = await db.messagesDao.messageWithStanzaId(id, 'file-1');
       expect(await service.retry(mapXmppMessage(row!), l), isTrue);
       expect(session.xmpp.threads, List.filled(2, ('topic', 'parent')));
     },
@@ -260,8 +266,12 @@ void main() {
         reply: (id: 'original', body: 'question', author: 'Alice'),
       );
       expect(result.sent, isTrue);
-      await db.updateSendStatus(id, 'reply-1', MessageSendStatus.sendFailed);
-      final row = await db.messageWithStanzaId(id, 'reply-1');
+      await db.messagesDao.updateSendStatus(
+        id,
+        'reply-1',
+        MessageSendStatus.sendFailed,
+      );
+      final row = await db.messagesDao.messageWithStanzaId(id, 'reply-1');
       expect(await service.retry(mapXmppMessage(row!), l10n), isTrue);
       expect(
         session.xmpp.replies,
@@ -298,9 +308,9 @@ void main() {
           ),
         );
       }
-      expect(await db.failInterruptedSends(), 1);
+      expect(await db.messagesDao.failInterruptedSends(), 1);
       for (final name in ['waiting-file', 'failed-file']) {
-        final row = (await db.messageWithStanzaId(id, name))!;
+        final row = (await db.messagesDao.messageWithStanzaId(id, name))!;
         expect(row.sendStatus, MessageSendStatus.sendFailed);
         final service = XmppMessaging(
           session,
@@ -326,7 +336,7 @@ void main() {
       expect(session.xmpp.oobs, List.filled(2, 'https://example.org/file'));
       expect(session.xmpp.threads, List.filled(2, ('topic', 'parent')));
       for (final name in ['waiting-file', 'failed-file']) {
-        final row = (await db.messageWithStanzaId(id, name))!;
+        final row = (await db.messagesDao.messageWithStanzaId(id, name))!;
         expect(row.sendStatus, MessageSendStatus.send);
         expect(row.body, 'https://example.org/file');
         expect(row.mediaUrl, 'https://example.org/file');
@@ -365,8 +375,11 @@ void main() {
           localPath: Value(path),
         ),
       );
-      expect(await db.failInterruptedSends(), 1);
-      final row = (await db.messageWithStanzaId(id, 'waiting-sticker'))!;
+      expect(await db.messagesDao.failInterruptedSends(), 1);
+      final row = (await db.messagesDao.messageWithStanzaId(
+        id,
+        'waiting-sticker',
+      ))!;
       final service = XmppMessaging(
         session,
         id,
@@ -387,7 +400,10 @@ void main() {
       final files = session.xmpp.httpFiles as _Files;
       expect(files.uploads.single.$1, meta.encode());
       expect(files.uploads.single.$2, bytes);
-      final done = (await db.messageWithStanzaId(id, 'waiting-sticker'))!;
+      final done = (await db.messagesDao.messageWithStanzaId(
+        id,
+        'waiting-sticker',
+      ))!;
       expect(done.sendStatus, MessageSendStatus.send);
       expect(done.mediaUrl, 'https://example.org/file');
       expect(StickerMessageMeta.parse(done.mediaName)?.hashValue, hash);
@@ -402,7 +418,7 @@ void main() {
         nick: 'alice',
         identity: 'jid:alice@example.org',
       );
-      await db.upsertChat(id, isGroup: true, mucNick: 'me');
+      await db.conversationsDao.upsertChat(id, isGroup: true, mucNick: 'me');
       await XmppMessageStore(db).insertMessage(
         MessagesCompanion.insert(
           chatJid: id,
@@ -415,7 +431,7 @@ void main() {
         ),
         privateRecipient: recipient,
       );
-      final row = (await db.messageWithStanzaId(id, 'failed-pm'))!;
+      final row = (await db.messagesDao.messageWithStanzaId(id, 'failed-pm'))!;
       expect(row.privateRecipient, recipient);
       final session = _Session()..db = db;
       final l = lookupAppLocalizations(const Locale('en'));
@@ -437,7 +453,7 @@ void main() {
       expect(session.xmpp.recipients.single, recipient);
       expect(session.xmpp.bodies.single, 'for alice');
       expect(
-        (await db.messageWithStanzaId(id, 'failed-pm'))?.sendStatus,
+        (await db.messagesDao.messageWithStanzaId(id, 'failed-pm'))?.sendStatus,
         MessageSendStatus.send,
       );
     },
@@ -449,7 +465,7 @@ void main() {
       () async {
         final session = _Session()..db = db;
         session.xmpp.needsReview = true;
-        await db.setDraft(id, '  unsent  ');
+        await db.draftsDao.setDraft(id, '  unsent  ');
         for (final background in [false, true]) {
           final service = XmppMessaging(
             session,
@@ -471,8 +487,11 @@ void main() {
             onQueued: () => fail('queued before approval'),
           );
           expect(result.sent || result.queued, isFalse);
-          expect(await db.messageWithStanzaId(id, 'pending'), isNull);
-          expect(await db.draft(id), '  unsent  ');
+          expect(
+            await db.messagesDao.messageWithStanzaId(id, 'pending'),
+            isNull,
+          );
+          expect(await db.draftsDao.draft(id), '  unsent  ');
           expect(session.xmpp.corrections, isEmpty);
         }
       },
@@ -484,12 +503,12 @@ void main() {
     () async {
       final session = _Session()..db = db;
       final pending = session.xmpp.pending = Completer<void>();
-      await db.acknowledgePlaintext(id);
+      await db.conversationsDao.acknowledgePlaintext(id);
       const draft = '  original draft  ';
-      await db.setDraft(id, draft);
+      await db.draftsDao.setDraft(id, draft);
       var disposed = false;
-      final finish = db.beginDraftHandoff(id);
-      final reopened = db.draft(id);
+      final finish = db.draftsDao.beginDraftHandoff(id);
+      final reopened = db.draftsDao.draft(id);
       final service = XmppMessaging(
         session,
         id,
@@ -515,29 +534,29 @@ void main() {
         submittedDraft: draft,
       );
       expect(await reopened, isNull);
-      final handed = await db
+      final handed = await db.messagesDao
           .watchMessages(id)
           .firstWhere(
             (rows) => rows.single.sendStatus == MessageSendStatus.unsend,
           );
       expect(handed.single.body, 'cleaned');
-      await db.setDraft(id, draft);
+      await db.draftsDao.setDraft(id, draft);
       pending.complete();
       expect((await sending).sent, isTrue);
       expect(
-        (await db.messageWithStanzaId(id, 'pending'))?.sendStatus,
+        (await db.messagesDao.messageWithStanzaId(id, 'pending'))?.sendStatus,
         MessageSendStatus.send,
       );
-      expect(await db.draft(id), draft);
+      expect(await db.draftsDao.draft(id), draft);
     },
   );
 
   test(
-    'cancelling a prompt removes the placeholder and restores the raw draft',
+    'plaintext confirmation precedes draft consumption and echo creation',
     () async {
       final session = _Session()..db = db;
       const draft = '  original  ';
-      await db.setDraft(id, draft);
+      await db.draftsDao.setDraft(id, draft);
       final service = XmppMessaging(
         session,
         id,
@@ -546,8 +565,11 @@ void main() {
           pinnedTrack: Track.none,
           confirm: ChatTrackConfirm(
             confirmPlaintext: ({required contact, required alternative}) async {
-              expect(await db.draft(id), isNull);
-              expect(await db.messageWithStanzaId(id, 'cancelled'), isNotNull);
+              expect(await db.draftsDao.draft(id), draft);
+              expect(
+                await db.messagesDao.messageWithStanzaId(id, 'cancelled'),
+                isNull,
+              );
               return false;
             },
           ),
@@ -560,8 +582,8 @@ void main() {
         onQueued: () {},
       );
       expect(result.queued, isFalse);
-      expect(await db.draft(id), draft);
-      expect(await db.messageWithStanzaId(id, 'cancelled'), isNull);
+      expect(await db.draftsDao.draft(id), draft);
+      expect(await db.messagesDao.messageWithStanzaId(id, 'cancelled'), isNull);
     },
   );
 
@@ -594,7 +616,7 @@ void main() {
             onQueued: () {},
           );
       expect(result.sent, isFalse);
-      final row = await db.messageWithStanzaId(id, 'blocked');
+      final row = await db.messagesDao.messageWithStanzaId(id, 'blocked');
       expect(row?.sendStatus, MessageSendStatus.sendFailed);
       expect(row?.deliveryError, isNotEmpty);
     },
@@ -623,15 +645,18 @@ void main() {
         (await service.sendText('first', l10n: l, onQueued: () {})).sent,
         isTrue,
       );
-      await db.updateSendStatus(
+      await db.messagesDao.updateSendStatus(
         id,
         'retry-status',
         MessageSendStatus.sendFailed,
         deliveryError: 'refused',
       );
-      final failed = await db.messageWithStanzaId(id, 'retry-status');
+      final failed = await db.messagesDao.messageWithStanzaId(
+        id,
+        'retry-status',
+      );
       final pending = session.xmpp.pending = Completer<void>();
-      final watching = db
+      final watching = db.messagesDao
           .watchMessages(id)
           .firstWhere(
             (rows) => rows.single.sendStatus == MessageSendStatus.unsend,
@@ -640,7 +665,7 @@ void main() {
       await watching;
       pending.complete();
       expect(await retrying, isTrue);
-      final row = await db.messageWithStanzaId(id, 'retry-status');
+      final row = await db.messagesDao.messageWithStanzaId(id, 'retry-status');
       expect(row?.sendStatus, MessageSendStatus.send);
       expect(row?.deliveryError, isEmpty);
       expect(session.xmpp.replies.last, (null, null, 'retry-status'));
@@ -661,7 +686,7 @@ void main() {
           sendStatus: const Value(MessageSendStatus.unsend),
         ),
       );
-      final row = await db.messageWithStanzaId(id, 'handed');
+      final row = await db.messagesDao.messageWithStanzaId(id, 'handed');
       final service = XmppMessaging(session, id, const XmppSendOptions());
       expect(
         await service.retry(
@@ -722,7 +747,10 @@ void main() {
               false,
           reviewTrust: (review) async {
             expect(review.track, Track.pqOmemo);
-            expect(await db.messageWithStanzaId(id, 'pq-trust'), isNull);
+            expect(
+              await db.messagesDao.messageWithStanzaId(id, 'pq-trust'),
+              isNull,
+            );
             reviews++;
             return true;
           },
@@ -737,7 +765,7 @@ void main() {
     );
 
     expect(result.sent, isTrue);
-    expect(session.xmpp.trustCallback, isNotNull);
+    expect(session.xmpp.trustCallback, isNull);
     expect(reviews, 1);
   });
 
@@ -762,20 +790,20 @@ void main() {
       expect(await room(false).resolveTrackForSend(track), Track.none);
     }
     expect(prompts, 0);
-    expect(await db.plaintextAcknowledged(id), isFalse);
+    expect(await db.conversationsDao.plaintextAcknowledged(id), isFalse);
     expect(await room(true).resolveTrackForSend(Track.none), isNull);
     expect(prompts, 1);
   });
 
   test('edits retain the room, private recipient and original track', () async {
     final session = _Session()..db = db;
-    await db.upsertChat(
+    await db.conversationsDao.upsertChat(
       id,
       isGroup: true,
       mucNick: 'me',
       mucPrivateNonAnonymous: true,
     );
-    await db.acknowledgePlaintext(id);
+    await db.conversationsDao.acknowledgePlaintext(id);
     final service = XmppMessaging(
       session,
       id,
@@ -821,14 +849,29 @@ void main() {
         track,
         track.name,
       ));
-      expect((await db.messageWithStanzaId(id, track.name))!.body, 'new');
+      expect(
+        (await db.messagesDao.messageWithStanzaId(id, track.name))!.body,
+        'new',
+      );
     }
+    // The open page still describes an encryptable room after a policy change.
+    await db.conversationsDao.upsertChat(id, mucPrivateNonAnonymous: false);
+    final count = session.xmpp.corrections.length;
+    expect(
+      await service.submitCorrection(
+        Track.omemo.name,
+        'again',
+        l10n: lookupAppLocalizations(const Locale('en')),
+      ),
+      isNotNull,
+    );
+    expect(session.xmpp.corrections, hasLength(count));
   });
 
   test(
     'private recipient survives a failed send until the row is discarded',
     () async {
-      await db.upsertChat(id, isGroup: true, mucNick: 'me');
+      await db.conversationsDao.upsertChat(id, isGroup: true, mucNick: 'me');
       const target = (
         room: id,
         nick: 'alice',
@@ -845,11 +888,14 @@ void main() {
         ),
         privateRecipient: target,
       );
-      final row = (await db.messageWithStanzaId(id, 'private'))!;
+      final row = (await db.messagesDao.messageWithStanzaId(id, 'private'))!;
       expect(row.privateRecipient, target);
-      expect((await db.discardFailed(row.id, 'elsewhere')).count, 0);
-      expect((await db.discardFailed(row.id, id)).count, 1);
-      expect(await db.messageWithStanzaId(id, 'private'), isNull);
+      expect(
+        (await db.messagesDao.discardFailed(row.id, 'elsewhere')).count,
+        0,
+      );
+      expect((await db.messagesDao.discardFailed(row.id, id)).count, 1);
+      expect(await db.messagesDao.messageWithStanzaId(id, 'private'), isNull);
     },
   );
 }

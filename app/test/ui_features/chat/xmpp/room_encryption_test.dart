@@ -10,7 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
@@ -34,7 +34,9 @@ class _Room extends Fake implements Chat {
   bool get isGroup => true;
 }
 
-class _Database extends Fake implements AppDatabase {
+class _Database extends Fake implements AccountDatabase, ConversationsDao {
+  @override
+  ConversationsDao get conversationsDao => this;
   final changes = StreamController<({String nick, bool encryptable})>();
   bool enabled = false;
   Track? chosen;
@@ -90,7 +92,7 @@ class _Hub extends AccountHub {
   @override
   XmppSession? session(String id) => owner;
   @override
-  AppDatabase database(String id) => owner.db;
+  AccountDatabase database(String id) => owner.db;
 }
 
 void main() {

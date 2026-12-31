@@ -20,7 +20,9 @@ import 'package:synchronized/synchronized.dart';
 import 'package:xml/xml.dart';
 
 import 'package:resonchat/protocols/xmpp/encryption/bounded.dart';
+import 'package:resonchat/protocols/xmpp/encryption/key_fetch.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo/defacto.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
 final Logger _log = Logger('OmemoPubSub');
 
@@ -58,25 +60,28 @@ class ClassicDeviceList {
   ClassicDeviceList(
     this.devices, {
     required this.listReadable,
+    this.failures = const {},
     Map<int, AxolotlBundle>? bundles,
   }) : _bundles = bundles ?? {};
   final Set<int> devices;
   final bool listReadable;
+  final Map<int, KeyIssue> failures;
   final Map<int, AxolotlBundle> _bundles;
   String? fingerprint(int id) => _bundles[id]?.fingerprint;
   AxolotlBundle? takeBundle(int id) => _bundles.remove(id);
 }
 
-bool _missingNode(PubSubError error) =>
-    error is ItemNotFoundError ||
-    error is NodeNotFoundError ||
-    error is NoItemReturnedError;
+// A fallback node that is absent or unreachable cannot explain away a
+// malformed response already seen on another OMEMO dialect.
+bool _replaceFailure(KeyIssue current, KeyIssue next) =>
+    next != KeyIssue.missing && current != KeyIssue.security;
 
 /// Reconciles each protocol's device list independently on the current stream.
 class OmemoPubSub {
   OmemoPubSub(this._pubsub);
 
   final PubSubManager _pubsub;
+  final failures = KeyFailures();
 
   // Several peers can be prepared at once. Bound their combined traffic,
   // including concurrent foreground sends and background preparation.
@@ -89,17 +94,22 @@ class OmemoPubSub {
 
   /// Device ids on one PEP dialect node only (Conversations reads a single
   /// node before `publishOwnDeviceId`).
-  Future<Set<int>> _fetchOmemoDeviceIdsFromNode(JID jid, String node) async {
+  Future<Set<int>?> _fetchOmemoDeviceIdsFromNode(JID jid, String node) async {
     final listed = <int>{};
     final items = await _pubsub.getItems(jid, node);
-    if (!items.isType<List<PubSubItem>>()) return listed;
+    if (!items.isType<List<PubSubItem>>()) {
+      return pubSubIssue(items.get<PubSubError>()) == KeyIssue.missing
+          ? listed
+          : null;
+    }
     for (final item in items.get<List<PubSubItem>>()) {
       try {
         final doc = XmlDocument.parse(item.payload.toXml());
         final parsed = parseOmemoDeviceList(doc.rootElement);
-        if (parsed != null) listed.addAll(parsed);
+        if (parsed == null) return null;
+        listed.addAll(parsed);
       } catch (_) {
-        // Unreadable payload contributes nothing.
+        return null;
       }
     }
     return listed;
@@ -112,30 +122,32 @@ class OmemoPubSub {
   /// devices" is a real, actionable answer, while "we could not read the
   /// list" means we know nothing and must not decide anything on that basis.
   Future<ClassicDeviceList> resolveOmemoDevices(JID jid) async {
+    final bare = jid.toBare().toString();
+    final startedFetch = failures.generation(bare);
+
     try {
-      return await _resolveOmemoDevices(jid);
-    } on TimeoutException {
-      // The caller can only act on one of the two answers, so "we could not
-      // read it in time" has to be the same answer as "we could not read it".
-      // Returning the ids we happened to collect instead would be the dangerous
-      // version: a partial list looks exactly like a complete one, so every
-      // device that had not answered yet would read as "this contact has no such
-      // device", and the send would go out encrypted to a subset — which is the
-      // failure this project refuses to have, arrived at from the other
-      // direction.
-      //
-      // So a timeout yields "we know nothing", the track blocks, and the user is
-      // told the truth rather than handed a message addressed to a guess.
-      //
-      // Logged, because this is the one path where the app refuses to send and
-      // the UI can only say "we could not check": without a line here there is
-      // no record anywhere of *why*, which makes it the hardest failure in this
-      // app to read from outside.
-      _log.warning(
-        'device list for $jid did not finish within $kDeviceListDeadline; '
-        'treating it as unreadable, which blocks sending',
+      final list = await _resolveOmemoDevices(jid);
+      if (list.devices.isEmpty && list.failures.isEmpty && list.listReadable) {
+        failures.record(
+          Track.omemo,
+          bare,
+          null,
+          KeyIssue.missing,
+          'empty',
+          started: startedFetch,
+        );
+      }
+      return list;
+    } on Exception catch (error) {
+      failures.record(
+        Track.omemo,
+        bare,
+        null,
+        KeyIssue.temporary,
+        error.runtimeType,
+        started: startedFetch,
       );
-      return ClassicDeviceList(const <int>{}, listReadable: false);
+      return ClassicDeviceList({}, listReadable: false);
     }
   }
 
@@ -149,38 +161,58 @@ class OmemoPubSub {
   Future<ClassicDeviceList> _resolveOmemoDevicesUnbounded(JID jid) async {
     final listed = <int>{};
     var listReadable = false;
-    var allMissing = true;
+    var issue = KeyIssue.missing;
+    final bare = jid.toBare().toString();
+    final startedFetch = failures.generation(bare);
     final started = DateTime.now();
     for (final node in [omemoDefactoDevicesNode, ...omemoSpecDevicesNodes]) {
       final items = await _pubsub.getItems(jid, node);
       if (!items.isType<List<PubSubItem>>()) {
-        if (!_missingNode(items.get<PubSubError>())) allMissing = false;
+        final error = items.get<PubSubError>();
+        final failure = pubSubIssue(error);
+        if (_replaceFailure(issue, failure)) {
+          issue = failure;
+          _log.info('classic list result=${error.runtimeType}');
+        }
         continue;
       }
-      final published = items.get<List<PubSubItem>>();
-      if (published.isEmpty) continue;
-      allMissing = false;
-      for (final item in published) {
+      for (final item in items.get<List<PubSubItem>>()) {
         try {
           final doc = XmlDocument.parse(item.payload.toXml());
           final parsed = parseOmemoDeviceList(doc.rootElement);
-          if (parsed == null) continue;
+          if (parsed == null) {
+            issue = KeyIssue.security;
+            continue;
+          }
           listReadable = true;
           listed.addAll(parsed);
         } catch (_) {
-          // A payload we cannot read simply contributes nothing.
+          issue = KeyIssue.security;
         }
       }
     }
     if (!listReadable) {
-      return ClassicDeviceList(const <int>{}, listReadable: allMissing);
+      if (issue != KeyIssue.missing) {
+        failures.record(
+          Track.omemo,
+          bare,
+          null,
+          issue,
+          'noReadableList',
+          started: startedFetch,
+        );
+      }
+      return ClassicDeviceList(
+        const <int>{},
+        listReadable: issue == KeyIssue.missing,
+      );
     }
 
     // Both numbers, because the deadline above is a budget for the sweep and
     // the sweep is the only part whose cost grows with the contact's history.
     // "30 devices, 22 bundles" and "30 devices, 0 bundles" are the same
     // `reliable` value and completely different situations.
-    _log.fine('$jid publishes ${listed.length} OMEMO device ids');
+    _log.fine('Classic device count=${listed.length}');
 
     // One round-trip per device, and *concurrently* rather than one after
     // another.
@@ -198,24 +230,41 @@ class OmemoPubSub {
     // four hundred. The cap is high enough that a normal account finishes in one
     // round-trip's time and low enough to stay a polite client.
     final bundles = <int, AxolotlBundle>{};
-    var completed = 0;
+    final failed = <int, KeyIssue>{};
     await forEachBounded(listed, kBundleFetchConcurrency, (id) async {
-      final bundle = await _readOmemoBundle(jid, id, requireReachable: true);
-      if (bundle != null) bundles[id] = bundle;
-      completed++;
+      final cached = failures.get(Track.omemo, bare, id);
+      if (cached != null) {
+        failed[id] = cached;
+        return;
+      }
+      try {
+        final bundle = await _readOmemoBundle(jid, id, requireReachable: true);
+        if (bundle != null) {
+          bundles[id] = bundle;
+        } else {
+          failed[id] = failures.get(Track.omemo, bare, id) ?? KeyIssue.missing;
+        }
+      } on Exception catch (error) {
+        failures.record(
+          Track.omemo,
+          bare,
+          id,
+          KeyIssue.temporary,
+          error.runtimeType,
+          started: startedFetch,
+        );
+        failed[id] = KeyIssue.temporary;
+      }
     });
     _log.fine(
-      '$jid: ${bundles.length} of ${listed.length} device bundles usable, '
-      'took ${DateTime.now().difference(started).inMilliseconds}ms '
-      '(budget ${kDeviceListDeadline.inSeconds}s)',
+      'classic bundles usable=${bundles.length} elapsedMs=${DateTime.now().difference(started).inMilliseconds}',
     );
-    // An unreachable bundle cannot authorize skipping a member. Definitively
-    // stale ids may coexist with usable devices on older installations.
-    final complete =
-        completed == listed.length && (listed.isEmpty || bundles.isNotEmpty);
     return ClassicDeviceList(
       bundles.keys.toSet(),
-      listReadable: complete,
+      listReadable:
+          bundles.length + failed.length == listed.length &&
+          (listed.isEmpty || bundles.isNotEmpty),
+      failures: failed,
       bundles: bundles,
     );
   }
@@ -302,7 +351,9 @@ class OmemoPubSub {
     int deviceId, {
     required bool requireReachable,
   }) async {
-    var unreachable = false;
+    final startedFetch = failures.generation(jid.toBare().toString());
+    var issue = KeyIssue.missing;
+    Object reason = 'noBundle';
     final nodes = [
       '$omemoDefactoBundlesNode:$deviceId',
       for (final n in omemoSpecBundlesNodes) '$n:$deviceId',
@@ -312,7 +363,12 @@ class OmemoPubSub {
         () => _pubsub.getItems(jid, node).timeout(kDeviceListDeadline),
       );
       if (!items.isType<List<PubSubItem>>()) {
-        if (!_missingNode(items.get<PubSubError>())) unreachable = true;
+        final error = items.get<PubSubError>();
+        final failure = pubSubIssue(error);
+        if (_replaceFailure(issue, failure)) {
+          issue = failure;
+          reason = error.runtimeType;
+        }
         continue;
       }
       for (final item in items.get<List<PubSubItem>>()) {
@@ -325,32 +381,28 @@ class OmemoPubSub {
             deviceId: deviceId,
           );
         } catch (_) {
-          // Try the next item, then the next dialect.
+          issue = KeyIssue.security;
+          reason = 'malformedBundle';
           continue;
         }
-        // Parsing is not reachability.
-        //
-        // An account accumulates devices — reinstalls, test runs, a signed
-        // prekey rotated out from under its own signature — and every bundle
-        // that no longer verifies is a device *no* client can open a session
-        // with. Offering one to the session builder does not merely lose that
-        // device: the failure is recorded as an error against the recipient,
-        // and an error against the recipient cancels the send as a whole
-        // (`canSendAllDevicesReached`). One dead entry is therefore enough to
-        // make the contact unmessageable, which is exactly what the 33 dead
-        // entries on the peer account did. Conversations skips such a device
-        // and delivers to the rest; so do we.
         if (!omemoBundleUsable(bundle)) {
-          _log.fine(
-            '$jid:$deviceId: bundle on $node does not verify, '
-            'skipping device',
-          );
+          issue = KeyIssue.security;
+          reason = 'invalidSignature';
           continue;
         }
         return bundle;
       }
     }
-    if (unreachable && requireReachable) throw StateError('Bundle unavailable');
+    if (requireReachable) {
+      failures.record(
+        Track.omemo,
+        jid.toBare().toString(),
+        deviceId,
+        issue,
+        reason,
+        started: startedFetch,
+      );
+    }
     return null;
   }
 
@@ -447,6 +499,7 @@ class OmemoPubSub {
   Future<bool> publishOwnOmemoDeviceIdIfNeeded(JID bareJid, int ourId) async {
     for (final node in [omemoDefactoDevicesNode, ...omemoSpecDevicesNodes]) {
       final ids = await _fetchOmemoDeviceIdsFromNode(bareJid, node);
+      if (ids == null) return false;
       if (!ids.contains(ourId)) {
         final ok = await publishOwnOmemoDeviceId(bareJid, ourId);
         if (ok) await notePublishedOmemoDevice(ourId);
@@ -464,6 +517,7 @@ class OmemoPubSub {
     var listOk = false;
     for (final node in [omemoDefactoDevicesNode, ...omemoSpecDevicesNodes]) {
       final ids = await _fetchOmemoDeviceIdsFromNode(bareJid, node);
+      if (ids == null) continue;
       ids.removeWhere((id) => id != ourId && ours.contains(id));
       ids.add(ourId);
       final listResult = await _pubsub.publish(
@@ -515,22 +569,31 @@ class OmemoPubSub {
   /// Announce our OMEMO2 device id only when missing from the PQ OMEMO list.
   Future<bool> publishOwnPqDeviceIdIfNeeded(JID bareJid, int ourId) async {
     final listed = await fetchPqDeviceIds(bareJid);
-    if (listed.listReadable && listed.devices.contains(ourId)) {
+    if (!listed.listReadable) return false;
+    if (listed.devices.contains(ourId)) {
       _log.fine('OMEMO2 device $ourId already on device list');
       return true;
     }
-    final ok = await publishOwnPqDeviceId(bareJid, ourId);
+    final ok = await _mergePqDevice(bareJid, ourId, listed.devices);
     if (ok) await notePublishedPqDevice(ourId);
     return ok;
   }
 
   /// Merge [ourId] onto the OMEMO2 device list (PQ OMEMO only).
   Future<bool> publishOwnPqDeviceId(JID bareJid, int ourId) async {
+    final list = await fetchPqDeviceIds(bareJid);
+    if (!list.listReadable) return false;
+    return _mergePqDevice(bareJid, ourId, list.devices);
+  }
+
+  Future<bool> _mergePqDevice(JID bareJid, int ourId, Set<int> devices) async {
     final ours = await publishedPqDeviceIds();
-    final ids = (await fetchPqDeviceIds(bareJid)).devices;
+    final ids = {...devices};
     ids.removeWhere((id) => id != ourId && ours.contains(id));
     ids.add(ourId);
-    return publishPqDeviceIds(bareJid, ids);
+    final ok = await publishPqDeviceIds(bareJid, ids);
+    if (ok) failures.clear(bareJid.toString(), track: Track.pqOmemo);
+    return ok;
   }
 
   /// OMEMO2 device ids published on the PQ OMEMO PEP node — list only.
@@ -542,26 +605,35 @@ class OmemoPubSub {
   Future<({Set<int> devices, bool listReadable})> fetchPqDeviceIds(
     JID jid,
   ) async {
-    final items = await () async {
-      try {
-        // A pubsub query issued while the connection is dropping can be queued
-        // with an awaiter moxxmpp never resolves. This lookup is used to decide
-        // whether a send may proceed, so "we could not read it" must arrive in
-        // bounded time rather than pinning every later send for this contact.
-        return await _pubsub
-            .getItems(jid, omemo2DevicesNode)
-            .timeout(kDeviceListDeadline);
-      } on TimeoutException {
-        return null;
-      }
-    }();
-    if (items == null) {
-      return (devices: <int>{}, listReadable: false);
+    final bare = jid.toBare().toString();
+    final startedFetch = failures.generation(bare);
+
+    ({Set<int> devices, bool listReadable}) failed(
+      KeyIssue issue,
+      Object reason,
+    ) {
+      failures.record(
+        Track.pqOmemo,
+        bare,
+        null,
+        issue,
+        reason,
+        started: startedFetch,
+      );
+      return (devices: <int>{}, listReadable: issue == KeyIssue.missing);
+    }
+
+    final Result<PubSubError, List<PubSubItem>> items;
+    try {
+      items = await _pubsub
+          .getItems(jid, omemo2DevicesNode)
+          .timeout(kDeviceListDeadline);
+    } on Exception catch (error) {
+      return failed(KeyIssue.temporary, error.runtimeType);
     }
     if (!items.isType<List<PubSubItem>>()) {
-      // No node / no item is an empty list, not an unreadable one.
       final error = items.get<PubSubError>();
-      return (devices: <int>{}, listReadable: _missingNode(error));
+      return failed(pubSubIssue(error), error.runtimeType);
     }
     // monocles `IqParser.itemCarrying(items, "devices", OMEMO2)`.
     for (final item in items.get<List<PubSubItem>>()) {
@@ -569,15 +641,16 @@ class OmemoPubSub {
       if (payload.tag != 'devices' || payload.xmlns != omemo2Xmlns) continue;
       try {
         final el = XmlDocument.parse(payload.toXml()).rootElement;
-        return (devices: omemo2DeviceListFromXml(el), listReadable: true);
+        final ids = omemo2DeviceListFromXml(el);
+        if (ids.isEmpty) return failed(KeyIssue.missing, 'emptyList');
+        return (devices: ids, listReadable: true);
       } catch (_) {
-        return (devices: <int>{}, listReadable: false);
+        return failed(KeyIssue.security, 'invalidList');
       }
     }
-    return (
-      devices: <int>{},
-      listReadable: items.get<List<PubSubItem>>().isEmpty,
-    );
+    return items.get<List<PubSubItem>>().isEmpty
+        ? failed(KeyIssue.missing, 'emptyNode')
+        : failed(KeyIssue.security, 'unexpectedPayload');
   }
 
   /// One device's OMEMO2 bundle, parsed like monocles `IqParser.omemo2Bundle`
@@ -587,6 +660,7 @@ class OmemoPubSub {
     JID jid,
     int deviceId,
   ) async {
+    final startedFetch = failures.generation(jid.toBare().toString());
     final Result<PubSubError, PubSubItem> res;
     try {
       res = await _withBundleSlot(
@@ -594,24 +668,54 @@ class OmemoPubSub {
             .getItem(jid, omemo2BundlesNode, '$deviceId')
             .timeout(kPqBundleDeadline),
       );
-    } on TimeoutException {
-      _log.warning('PQ bundle for $jid:$deviceId timed out');
+    } on Exception catch (error) {
+      failures.record(
+        Track.pqOmemo,
+        jid.toBare().toString(),
+        deviceId,
+        KeyIssue.temporary,
+        error.runtimeType,
+        started: startedFetch,
+      );
       return (bundle: null, reachable: false);
     }
     if (!res.isType<PubSubItem>()) {
       final error = res.get<PubSubError>();
-      return (bundle: null, reachable: _missingNode(error));
+      final issue = pubSubIssue(error);
+      failures.record(
+        Track.pqOmemo,
+        jid.toBare().toString(),
+        deviceId,
+        issue,
+        error.runtimeType,
+        started: startedFetch,
+      );
+      return (bundle: null, reachable: issue == KeyIssue.missing);
     }
     try {
       final el = XmlDocument.parse(res.get<PubSubItem>().payload.toXml())
           .rootElement;
       final bundle = Omemo2Bundle.fromXml(el);
       if (bundle == null) {
-        _log.warning('PQ bundle for $jid:$deviceId refused by the parser');
+        failures.record(
+          Track.pqOmemo,
+          jid.toBare().toString(),
+          deviceId,
+          KeyIssue.security,
+          'invalidBundle',
+          started: startedFetch,
+        );
       }
       return (bundle: bundle, reachable: true);
     } catch (e) {
-      _log.warning('PQ bundle parse failed for $jid:$deviceId: $e');
+      failures.record(
+        Track.pqOmemo,
+        jid.toBare().toString(),
+        deviceId,
+        KeyIssue.security,
+        e.runtimeType,
+        started: startedFetch,
+      );
       return (bundle: null, reachable: true);
     }
   }

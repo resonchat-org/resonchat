@@ -3,20 +3,23 @@
 //
 // Pre-send tracking check preference (warn before replace; no silent mode).
 
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 
 const prefRemoveTrackingEnabledKey = 'pref_remove_tracking_enabled';
 
-Future<bool> loadRemoveTrackingEnabled([PrefsDatabase? prefs]) async {
-  final db = prefs ?? appPrefs;
-  final raw = await db.getString(prefRemoveTrackingEnabledKey);
+Future<bool> loadRemoveTrackingEnabled([GlobalDatabase? prefs]) async {
+  final db = prefs ?? globalDatabase;
+  final raw = await db.preferencesDao.getString(prefRemoveTrackingEnabledKey);
   return raw == '1';
 }
 
 Future<void> saveRemoveTrackingEnabled(
   bool enabled, [
-  PrefsDatabase? prefs,
+  GlobalDatabase? prefs,
 ]) async {
-  final db = prefs ?? appPrefs;
-  await db.setString(prefRemoveTrackingEnabledKey, enabled ? '1' : '0');
+  final db = prefs ?? globalDatabase;
+  await db.preferencesDao.setString(
+    prefRemoveTrackingEnabledKey,
+    enabled ? '1' : '0',
+  );
 }

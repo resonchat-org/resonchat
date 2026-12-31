@@ -5,8 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/protocols/matrix/room_profile.dart';
 import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
-import 'package:resonchat/ui_features/room/matrix/room_profile_viewmodel.dart';
 
 class MatrixRoomEncryptionTile extends StatelessWidget {
   const MatrixRoomEncryptionTile(
@@ -15,7 +15,7 @@ class MatrixRoomEncryptionTile extends StatelessWidget {
     super.key,
     required this.busy,
   });
-  final MatrixRoomProfileViewModel model;
+  final MatrixRoomProfile model;
   final Future<void> Function(Future<void> Function()) run;
   final bool busy;
 

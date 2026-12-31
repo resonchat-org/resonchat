@@ -17,12 +17,14 @@ import 'package:omemo_pq/omemo_pq.dart';
 import 'package:synchronized/synchronized.dart';
 import 'package:xml/xml.dart';
 
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/encryption/bounded.dart';
 import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
+import 'package:resonchat/protocols/xmpp/encryption/key_fetch.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/device_list_snapshot.dart';
-import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pin_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/store.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
 /// Why a PQ send cannot proceed.
 enum PqBlockReason {
@@ -91,9 +93,8 @@ class PqOmemoManager {
   final _deviceLock = Lock();
   CapabilityService? _capabilities;
 
-  /// Devices whose bundle fetch / session build failed (`FetchStatus.ERROR`);
-  /// retried once the owner's device list changes.
-  final Set<(String, int)> _fetchFailed = {};
+  KeyIssue? failureFor(String owner, int id) =>
+      _publisher.failures.get(Track.pqOmemo, owner, id);
 
   /// `healingAttempts`: at most one heal per device per run.
   final Set<(String, int)> _healingAttempts = {};
@@ -109,7 +110,7 @@ class PqOmemoManager {
   /// Classical fingerprint (trust key, hex of [identityKey]).
   String? get fingerprint => _manager?.fingerprint;
 
-  Omemo2PqPinDatabase get pqPins => store.pins;
+  DevicesDao get pqPins => store.pins;
 
   /// The single device-list owner is wired after the XmppService exists.
   void attachCapabilities(CapabilityService capabilities) {
@@ -120,7 +121,7 @@ class PqOmemoManager {
   /// fetch failed (monocles `clearErrorsInFetchStatusMap`).
   void invalidatePeer(JID jid) {
     final bare = omemo2BareJid(jid.toBare().toString());
-    _fetchFailed.removeWhere((k) => k.$1 == bare);
+    _publisher.failures.clear(bare, track: Track.pqOmemo);
   }
 
   Future<PqDeviceListSnapshot> _snapshotFor(String jid) {
@@ -198,7 +199,7 @@ class PqOmemoManager {
       return false;
     }
     if (regenerate) {
-      _fetchFailed.clear();
+      _publisher.failures.clearAll();
       _healingAttempts.clear();
     }
     final published = await publish(force: forcePublish);
@@ -269,7 +270,6 @@ class PqOmemoManager {
   /// failure even if no device-list notification arrived in the meantime.
   Future<bool> prepareDevices(String owner, Set<int> ids) async {
     if (_manager == null) return false;
-    invalidatePeer(JID.fromString(owner));
     return _syncDevices({owner: ids});
   }
 
@@ -290,7 +290,7 @@ class PqOmemoManager {
         );
       }
       for (final rid in update.devicesNeedingSession) {
-        if (_fetchFailed.contains((owner, rid))) {
+        if (failureFor(owner, rid) != null) {
           complete = false;
         } else {
           pending.add((owner, rid));
@@ -312,20 +312,28 @@ class PqOmemoManager {
   }) async {
     final manager = _manager;
     if (manager == null) return false;
-    final bundle = await _publisher.getPqBundle(JID.fromString(owner), rid);
-    if (bundle == null) {
-      _fetchFailed.add((owner, rid));
+    final publisher = _publisher;
+    final started = publisher.failures.generation(owner);
+    final bundle = await publisher.getPqBundle(JID.fromString(owner), rid);
+    if (publisher != _resolvePublisher() ||
+        manager != _manager ||
+        publisher.failures.generation(owner) != started) {
       return false;
     }
+    if (bundle == null) return false;
     try {
       await manager.buildSession(owner, rid, bundle, ifNeeded: !replace);
       return true;
-    } on Omemo2PqIdentityChangedException catch (e) {
-      _log.warning('OMEMO2 PQ identity changed for $owner/$rid: $e');
     } on Omemo2CryptoException catch (e) {
-      _log.warning('OMEMO2 session for $owner/$rid refused: $e');
+      publisher.failures.record(
+        Track.pqOmemo,
+        owner,
+        rid,
+        KeyIssue.security,
+        e.runtimeType,
+        started: started,
+      );
     }
-    _fetchFailed.add((owner, rid));
     return false;
   }
 
@@ -340,7 +348,7 @@ class PqOmemoManager {
     }
     final existing = await manager.sessionFingerprint(name, rid);
     if (existing != null) return existing;
-    if (_fetchFailed.contains((name, rid))) return null;
+    if (failureFor(name, rid) != null) return null;
     if (!await _buildSessionFromPep(name, rid)) return null;
     return manager.sessionFingerprint(name, rid);
   }
@@ -373,6 +381,7 @@ class PqOmemoManager {
     String? body,
     List<XmlElement> extraContent = const [],
     bool acceptEmpty = false,
+    Map<String, Set<int>>? reviewed,
   }) async {
     final manager = _manager;
     if (manager == null) {
@@ -393,37 +402,42 @@ class PqOmemoManager {
     }
 
     final announced = <String, Set<int>>{};
-    for (final jid in [...peers, own]) {
-      final PqDeviceListSnapshot snapshot;
-      try {
-        snapshot = await _snapshotFor(jid);
-      } catch (e) {
-        _log.warning('PQ device list for $jid failed: $e');
-        if (jid == own) continue;
-        return PqSendResult.blocked(
-          PqBlockReason.deviceListUnreadable,
-          blockedJid: jid,
-        );
+    if (reviewed != null) {
+      for (final jid in [...peers, own]) {
+        announced[jid] = reviewed[jid] ?? {};
       }
-      if (!snapshot.reliable) {
-        if (jid == own) continue;
-        return PqSendResult.blocked(
-          PqBlockReason.deviceListUnreadable,
-          blockedJid: jid,
-        );
+    } else {
+      for (final jid in [...peers, own]) {
+        final PqDeviceListSnapshot snapshot;
+        try {
+          snapshot = await _snapshotFor(jid);
+        } catch (e) {
+          _log.warning('PQ device list for $jid failed: $e');
+          if (jid == own) continue;
+          return PqSendResult.blocked(
+            PqBlockReason.deviceListUnreadable,
+            blockedJid: jid,
+          );
+        }
+        if (!snapshot.reliable) {
+          if (jid == own) continue;
+          return PqSendResult.blocked(
+            PqBlockReason.deviceListUnreadable,
+            blockedJid: jid,
+          );
+        }
+        if (jid != own && snapshot.devices.isEmpty) {
+          return PqSendResult.blocked(
+            PqBlockReason.noAnnouncedDevices,
+            blockedJid: jid,
+          );
+        }
+        announced[jid] = snapshot.devices;
       }
-      if (jid != own && snapshot.devices.isEmpty) {
-        return PqSendResult.blocked(
-          PqBlockReason.noAnnouncedDevices,
-          blockedJid: jid,
-        );
+      if (!await _syncDevices(announced)) {
+        return const PqSendResult.blocked(PqBlockReason.deviceListUnreadable);
       }
-      announced[jid] = snapshot.devices;
     }
-    if (!await _syncDevices(announced)) {
-      return const PqSendResult.blocked(PqBlockReason.deviceListUnreadable);
-    }
-
     for (final entry in announced.entries) {
       var hasTrustedDevice = false;
       for (final rid in entry.value) {
@@ -456,6 +470,7 @@ class PqOmemoManager {
         body: body,
         extraContent: extraContent,
         acceptEmpty: acceptEmpty,
+        devices: reviewed == null ? null : announced,
       );
       return PqSendResult.sent(message);
     } on Omemo2NoRecipientException catch (e) {

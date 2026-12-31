@@ -8,6 +8,7 @@ import 'package:moxxmpp/moxxmpp.dart' show PresenceShow;
 import 'package:omemo_pq/omemo_pq.dart' show OmemoPq;
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/account/delivery_adapter.dart';
 import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/account/account.dart';
@@ -15,8 +16,9 @@ import 'package:resonchat/domain/conversation/visibility.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/net/app_network.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/xmpp/trust_store.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/protocols/protocol.dart';
 import 'package:resonchat/protocols/xmpp/blog.dart';
@@ -29,14 +31,13 @@ import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/connection/connectivity_plus_manager.dart';
 import 'package:resonchat/protocols/xmpp/contacts.dart';
 import 'package:resonchat/protocols/xmpp/conversations.dart';
+import 'package:resonchat/protocols/xmpp/delivery.dart';
 import 'package:resonchat/protocols/xmpp/encryption/blind_trust_prefs.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo/device_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/device_store.dart';
-import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pin_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_omemo_manager.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/store.dart';
-import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/inbound.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
@@ -50,7 +51,7 @@ import 'package:resonchat/protocols/xmpp/timeline.dart';
 /// Owns the XMPP connection and protocol services for one account.
 class XmppSession implements AccountSession {
   @override
-  late final outbox = Outbox(this, db);
+  late final outbox = Outbox(XmppDelivery(this, db), db);
 
   @override
   late final XmppCalls calls;
@@ -69,7 +70,7 @@ class XmppSession implements AccountSession {
   }
 
   Future<void> _recordFailure(DeliveryFailure failure) async {
-    await db.markDeliveryFailure(
+    await db.messagesDao.markDeliveryFailure(
       failure.from.toBare().toString(),
       failure.stanzaId,
       failure.reason,
@@ -78,10 +79,13 @@ class XmppSession implements AccountSession {
 
   @override
   StoredAccount account;
-  final AppDatabase db;
+  final AccountDatabase db;
   @override
-  late final contacts = XmppContacts(this);
+  late final XmppContacts contacts = XmppContacts(this);
   late final rooms = XmppRooms(this);
+  OutgoingTransport transport(String id, XmppSendOptions options) =>
+      XmppMessaging(this, id, options);
+
   @override
   MessagingService messaging(String id, {SendOptions? options}) =>
       XmppMessaging(
@@ -141,7 +145,7 @@ class XmppSession implements AccountSession {
 
   /// Re-read the effective block list after both local edits and server pushes.
   Future<void> refreshBlockedContacts() async {
-    xmpp.blockedJids = await db.blockedJids();
+    xmpp.blockedJids = await db.contactsDao.blockedJids();
     for (final bare in xmpp.blockedJids) {
       xmpp.presence.remove(bare);
       xmpp.typing.apply(bare.toLowerCase(), TypingState.inactive);
@@ -254,7 +258,7 @@ class XmppProtocol implements Protocol {
     _controller.start();
   }
 
-  XmppService _buildXmpp(AppDatabase db, String accountId) {
+  XmppService _buildXmpp(AccountDatabase db, String accountId) {
     late final XmppService xmpp;
     final deviceStore = OmemoDeviceStore.database(accountId, db);
     final omemo2Store = Omemo2DeviceStore.database(accountId, db);
@@ -266,7 +270,7 @@ class XmppProtocol implements Protocol {
       omemoPubSub: () => xmpp.omemoPubSub,
       store: AppOmemo2Store(
         sealed: omemo2Store,
-        pins: Omemo2PqPinDatabase(db),
+        pins: db.devicesDao,
         trust: fingerprintTrust,
       ),
     );
@@ -277,22 +281,24 @@ class XmppProtocol implements Protocol {
       accountDb: db,
       connectivityManager: _connectivity,
     );
-    xmpp.membership.onRoster = (room) =>
-        db.saveRoomMembers(room.roomJid, encodeRoomMembers(room.occupants));
+    xmpp.membership.onRoster = (room) => db.roomsDao.saveRoomMembers(
+      room.roomJid,
+      encodeRoomMembers(room.occupants),
+    );
     return xmpp;
   }
 
   @override
   Future<XmppSession> openSession(
     StoredAccount account,
-    AppDatabase db,
+    AccountDatabase db,
     ConversationVisibility visibility,
   ) async {
     await _initializeCrypto;
 
-    await db.failInterruptedSends();
+    await db.messagesDao.failInterruptedSends();
     final xmpp = _buildXmpp(db, account.id);
-    xmpp.membership.restore(await db.roomMemberBlobs());
+    xmpp.membership.restore(await db.roomsDao.roomMemberBlobs());
     final session = XmppSession(
       owner: this,
       visibility: visibility,
@@ -371,7 +377,7 @@ class XmppProtocol implements Protocol {
       _controller.setState(accountId, AccountConnectionState.connecting);
     }
     // RFC 6121 availability for the initial presence broadcast.
-    final showWire = await session.db.ownPresenceShowWire();
+    final showWire = await session.db.contactsDao.ownPresenceShowWire();
     await session.xmpp.setOwnPresence(PresenceShow.parse(showWire));
     lastConnectFailure = null;
     final ok = await session.xmpp.connect(
@@ -486,7 +492,7 @@ class XmppProtocol implements Protocol {
         if (epoch != xmpp.connectionEpoch) return;
         await xmpp.fetchBookmarks();
         if (epoch != xmpp.connectionEpoch) return;
-        final knownRoomJids = await db.groupChatJids();
+        final knownRoomJids = await db.conversationsDao.groupChatJids();
         for (final item in items) {
           if (epoch != xmpp.connectionEpoch) return;
           // Never materialise a MUC as a 1:1 chat row from the roster.
@@ -505,29 +511,16 @@ class XmppProtocol implements Protocol {
       } else {
         await session.rooms.resumeRooms();
       }
-      final afterId = await db.metaValue(XmppService.mamCatchupIdKey);
-      final startRaw = await db.metaValue(XmppService.mamCatchupTsKey);
-      // Only a completed archive query can establish a time boundary. Live
-      // messages and room history can arrive before the first account sync.
-      final start = startRaw == null ? null : DateTime.tryParse(startRaw);
+      final (:afterId, :start) = await db.messagesDao.archiveCursor();
       if (epoch != xmpp.connectionEpoch) return;
       await xmpp.catchUpHistory(
         afterId: afterId,
         start: start,
-        saveCursor: (id, ts) => db.transaction(() async {
-          if (epoch != xmpp.connectionEpoch) return;
-          if (id != null && id.isNotEmpty) {
-            await db.setMetaValue(XmppService.mamCatchupIdKey, id);
-          } else {
-            await db.deleteMetaValue(XmppService.mamCatchupIdKey);
-          }
-          if (ts != null) {
-            await db.setMetaValue(
-              XmppService.mamCatchupTsKey,
-              ts.toUtc().toIso8601String(),
-            );
-          }
-        }),
+        saveCursor: (id, ts) => db.messagesDao.saveArchiveCursor(
+          id,
+          ts,
+          isCurrent: () => epoch == xmpp.connectionEpoch,
+        ),
       );
     } catch (e, st) {
       _log.severe('bootstrap failed for $label: $e', e, st);
@@ -540,12 +533,12 @@ class XmppProtocol implements Protocol {
     if (pubsub == null) return;
     final omemoPubSub = OmemoPubSub(pubsub);
     omemoPubSub.omemoDeviceMemory = PublishedDeviceMemory(
-      load: session.db.publishedOmemoDeviceIds,
-      save: session.db.savePublishedOmemoDeviceIds,
+      load: session.db.devicesDao.publishedOmemoDeviceIds,
+      save: session.db.devicesDao.savePublishedOmemoDeviceIds,
     );
     omemoPubSub.pqDeviceMemory = PublishedDeviceMemory(
-      load: session.db.publishedPqDeviceIds,
-      save: session.db.savePublishedPqDeviceIds,
+      load: session.db.devicesDao.publishedPqDeviceIds,
+      save: session.db.devicesDao.savePublishedPqDeviceIds,
     );
     xmpp.attachOmemoPubSub(omemoPubSub);
   }

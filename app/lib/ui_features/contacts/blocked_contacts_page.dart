@@ -11,7 +11,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
-import 'package:resonchat/protocols/xmpp/roster/blocking.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
@@ -170,8 +169,7 @@ class _XmppBlockedState extends ConsumerState<_XmppBlocked> {
     final s = widget.session;
     setState(() => _syncing = true);
     try {
-      await mergeServerBlocklist(s.xmpp, s.db);
-      await s.refreshBlockedContacts();
+      await s.contacts.syncBlocked();
     } finally {
       if (mounted) setState(() => _syncing = false);
     }
@@ -186,8 +184,7 @@ class _XmppBlockedState extends ConsumerState<_XmppBlocked> {
       confirmLabel: l10n.block,
     );
     if (result == null || !mounted) return;
-    await blockContact(s.xmpp, s.db, result.jid);
-    await s.refreshBlockedContacts();
+    await s.contacts.setBlocked(result.jid, true);
     if (mounted) {
       AppNotice.of(context).success(l10n.contactBlocked);
     }
@@ -196,8 +193,7 @@ class _XmppBlockedState extends ConsumerState<_XmppBlocked> {
   Future<void> _remove(String jid) async {
     final l10n = context.l10n;
     final s = widget.session;
-    await unblockContact(s.xmpp, s.db, jid);
-    await s.refreshBlockedContacts();
+    await s.contacts.setBlocked(jid, false);
     if (mounted) {
       AppNotice.of(context).success(l10n.contactUnblocked);
     }

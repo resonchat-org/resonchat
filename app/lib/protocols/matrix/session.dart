@@ -19,16 +19,20 @@ import 'package:resonchat/domain/conversation/visibility.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/net/app_network.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/matrix/matrix_database.dart';
+import 'package:resonchat/persistence/account/matrix/matrix_store.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/platform/app_notifications.dart';
+import 'package:resonchat/protocols/matrix/account_security.dart';
 import 'package:resonchat/protocols/matrix/auto_reply.dart';
 import 'package:resonchat/protocols/matrix/blocks.dart';
 import 'package:resonchat/protocols/matrix/calls.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/matrix/contacts.dart';
 import 'package:resonchat/protocols/matrix/conversations.dart';
+import 'package:resonchat/protocols/matrix/delivery.dart';
 import 'package:resonchat/protocols/matrix/device_names.dart';
 import 'package:resonchat/protocols/matrix/login_failure.dart';
 import 'package:resonchat/protocols/matrix/messaging.dart';
@@ -36,7 +40,6 @@ import 'package:resonchat/protocols/matrix/polls.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/rtc/matrix_live_kit_call.dart';
 import 'package:resonchat/protocols/matrix/rtc/matrix_live_kit_call_member.dart';
-import 'package:resonchat/protocols/matrix/store.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
 import 'package:resonchat/protocols/protocol.dart';
 
@@ -45,7 +48,7 @@ import 'package:resonchat/protocols/protocol.dart';
 class MatrixClient extends mx.Client {
   MatrixClient(super.clientName, DriftMatrixStore store, http.Client network)
     : super(
-        database: mx.MatrixSdkDatabase(clientName, store),
+        database: MatrixDatabase(clientName, store),
         httpClient: network,
         importantStateEvents: {MatrixRtcCallMember.eventType},
         receiptsPublicByDefault: false,
@@ -68,7 +71,7 @@ class MatrixProtocol implements Protocol {
   @override
   Future<MatrixSession> openSession(
     StoredAccount account,
-    AppDatabase db,
+    AccountDatabase db,
     ConversationVisibility visibility,
   ) async {
     try {
@@ -77,23 +80,14 @@ class MatrixProtocol implements Protocol {
       _crypto = null;
       throw MatrixLoginFailure.device.classify(e, stack);
     }
-    // Start with initial sync after eviction, even if the previous session
-    // wrote another incremental token before shutdown.
-    if (await db.metaValue('matrix_members_evicted') != null) {
-      await db.transaction(() async {
-        await db.customStatement(
-          "DELETE FROM matrix_state WHERE bucket='box_client' AND key='prev_batch'",
-        );
-        await db.deleteMetaValue('matrix_members_evicted');
-      });
-    }
     // The session owns this client. AppNetwork rotates the underlying pool
     // on proxy changes without discarding the SDK session or its sync token.
-    final network = appNetwork.createHttpClient();
     final store = DriftMatrixStore(db);
+    await store.prepareSync();
+    final network = appNetwork.createHttpClient();
     final client = MatrixClient(account.id, store, network);
     final session = MatrixSession(account, client, network, store, visibility);
-    await session.loadSharing(appPrefs);
+    await session.loadSharing(globalDatabase);
     return session;
   }
 
@@ -108,7 +102,8 @@ class MatrixProtocol implements Protocol {
 /// Owns one Matrix SDK client, its HTTP client and the account’s room services.
 class MatrixSession implements AccountSession {
   @override
-  late final outbox = Outbox(this, store.db);
+  late final outbox = Outbox(MatrixDelivery(this), store.db);
+  late final security = MatrixAccountSecurity(client);
   late final deviceNames = MatrixDeviceNames(client, store.db);
 
   @override
@@ -202,10 +197,11 @@ class MatrixSession implements AccountSession {
       if (room.membership != mx.Membership.invite) return;
       final direct = room.isDirectChat;
       if (!rooms.joined.any((r) => r.directChatMatrixID == event.senderId)) {
-        if (!await appPrefs.strangerAlerts()) return;
+        if (!await globalDatabase.preferencesDao.strangerAlerts()) return;
         if (direct
-            ? await appPrefs.strangerMessages() == StrangerMessages.ignore
-            : !await appPrefs.strangerInvites()) {
+            ? await globalDatabase.preferencesDao.strangerMessages() ==
+                  StrangerMessages.ignore
+            : !await globalDatabase.preferencesDao.strangerInvites()) {
           return;
         }
       }
@@ -333,7 +329,7 @@ class MatrixSession implements AccountSession {
 
   final _messaging = <String, MatrixMessaging>{};
   @override
-  MatrixMessaging messaging(String id, {SendOptions? options}) =>
+  MatrixConversation messaging(String id, {SendOptions? options}) =>
       _messaging.putIfAbsent(id, () => MatrixMessaging(this, id));
   @override
   void updateAccount(StoredAccount value) => account = value;

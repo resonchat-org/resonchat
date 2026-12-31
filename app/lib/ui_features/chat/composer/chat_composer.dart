@@ -48,11 +48,10 @@ class ChatComposer extends TextEditingController {
     );
   }
 
-  ComposerSubmission? takeMessage({GeoPoint? location}) {
+  ComposerSubmission? snapshotMessage({GeoPoint? location}) {
     if (location != null) return (body: location.toGeoUri(), draft: null);
     final draft = text;
     if (draft.trim().isEmpty) return null;
-    clear();
     return (body: draft, draft: draft);
   }
 }

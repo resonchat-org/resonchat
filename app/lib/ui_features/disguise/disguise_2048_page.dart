@@ -11,15 +11,12 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_features/disguise/game_2048.dart';
-
-/// App-wide best score for the disguise board ([PrefsDatabase]).
-const prefDisguise2048BestKey = 'pref_disguise_2048_best';
 
 /// Shared width so SCORE / BEST boxes stay aligned across locales.
 const _scoreBoxWidth = 96.0;
@@ -56,8 +53,7 @@ class _Disguise2048PageState extends State<Disguise2048Page> {
   Future<void> _loadBest() async {
     if (AppLock.instance.locked) return;
     try {
-      final raw = await appPrefs.getString(prefDisguise2048BestKey);
-      final best = int.tryParse(raw ?? '') ?? 0;
+      final best = await globalDatabase.recentActivityDao.bestScore();
       if (!mounted || best <= 0) return;
       setState(() => _game.best = best);
     } catch (_) {
@@ -68,7 +64,7 @@ class _Disguise2048PageState extends State<Disguise2048Page> {
   Future<void> _persistBest() async {
     if (AppLock.instance.locked) return;
     try {
-      await appPrefs.setString(prefDisguise2048BestKey, '${_game.best}');
+      await globalDatabase.recentActivityDao.saveBestScore(_game.best);
     } catch (_) {}
   }
 

@@ -11,8 +11,8 @@ import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/domain/conversation/notify_policy.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/protocols/xmpp/chat/archive_batch.dart';
 import 'package:resonchat/protocols/xmpp/chat/auto_reply.dart';
@@ -44,7 +44,7 @@ class XmppInbound implements XmppInboundSink {
 
   @override
   Future<void> storeDelivery(DeliveryReceipt receipt) async {
-    await session.db.markDelivered(
+    await session.db.messagesDao.markDelivered(
       receipt.from.toBare().toString(),
       receipt.stanzaId,
     );
@@ -123,7 +123,7 @@ class XmppInbound implements XmppInboundSink {
       }
     }
 
-    final chat = await db.getChat(bare);
+    final chat = await db.conversationsDao.getChat(bare);
     if (chat == null) return missing();
     if (chat.isGroup != group) return; // Including PM markers in a room.
     Message? target;
@@ -132,13 +132,16 @@ class XmppInbound implements XmppInboundSink {
       if (event.sender != null) return;
       if (!sent) {
         if (!_markerMayUpdateProtectedTarget(event, own)) {
-          final target = await db.outgoingMarkerTarget(bare, event.id);
+          final target = await db.messagesDao.outgoingMarkerTarget(
+            bare,
+            event.id,
+          );
           if (target != null && isPqProtectedWire(target.encMode)) return;
         }
-        if (await db.markDisplayed(bare, event.id) == 0) missing();
+        if (await db.messagesDao.markDisplayed(bare, event.id) == 0) missing();
         return;
       }
-      target = await db.receivedMarkerTarget(bare, event.id);
+      target = await db.messagesDao.receivedMarkerTarget(bare, event.id);
     } else {
       final reader = event.roomReader?.toBare().toString();
       final author = event.sender;
@@ -164,7 +167,7 @@ class XmppInbound implements XmppInboundSink {
           reader != own) {
         return;
       }
-      target = await db.groupMarkerTarget(
+      target = await db.messagesDao.groupMarkerTarget(
         bare,
         event.id,
         author: author == null
@@ -179,7 +182,7 @@ class XmppInbound implements XmppInboundSink {
         return;
       }
       if (reader != own) {
-        await db.noteGroupRead(
+        await db.messagesDao.noteGroupRead(
           target: target,
           readerJid: reader,
           audience: xmpp.membership.readAudience(bare, state, own),
@@ -190,8 +193,12 @@ class XmppInbound implements XmppInboundSink {
     if (batch?.purpose == ArchivePurpose.history) return;
     if (target == null) return missing();
     if (!target.incoming || chat.covers(target.timestamp, target.id)) return;
-    await db.markChatRead(bare, at: target.timestamp, throughId: target.id);
-    if ((await db.getChat(bare))?.unreadCount == 0) {
+    await db.conversationsDao.markChatRead(
+      bare,
+      at: target.timestamp,
+      throughId: target.id,
+    );
+    if ((await db.conversationsDao.getChat(bare))?.unreadCount == 0) {
       batch?.readThrough(bare, target.timestamp);
       await AppNotifications.instance.cancelChat(
         accountId: session.account.id,
@@ -204,10 +211,11 @@ class XmppInbound implements XmppInboundSink {
     final db = session.db;
     final xmpp = session.xmpp;
     final subscriptions = session.subs;
-    xmpp.knownContact = (bare) async => await db.rosterEntry(bare) != null;
-    await session.loadSharing(appPrefs);
+    xmpp.knownContact = (bare) async =>
+        await db.contactsDao.rosterEntry(bare) != null;
+    await session.loadSharing(globalDatabase);
     await session.refreshBlockedContacts();
-    await db.resolveGrantedSubscriptions();
+    await db.contactsDao.resolveGrantedSubscriptions();
     subscriptions.add(
       xmpp.capabilityChanges.listen((jid) {
         unawaited(_noticeCapabilityChange(session, jid));
@@ -216,10 +224,11 @@ class XmppInbound implements XmppInboundSink {
     subscriptions.add(
       xmpp.roomInvites.listen((invite) async {
         final sender = invite.inviter?.toBare().toString() ?? '';
-        if (!await appPrefs.strangerInvites() && !await db.knownPeer(sender)) {
+        if (!await globalDatabase.preferencesDao.strangerInvites() &&
+            !await db.conversationsDao.knownPeer(sender)) {
           return;
         }
-        await db.upsertRoomInvitation(
+        await db.roomsDao.upsertRoomInvitation(
           roomJid: invite.roomJid.toBare().toString(),
           fromJid: invite.inviter?.toBare().toString() ?? '',
           password: invite.password,
@@ -263,7 +272,8 @@ class XmppInbound implements XmppInboundSink {
       if (after == null) return;
       _lastCapabilities[cacheKey] = after;
       final chosen =
-          await session.db.trackOverride(bare) ?? await appPrefs.globalTrack();
+          await session.db.conversationsDao.trackOverride(bare) ??
+          await globalDatabase.preferencesDao.globalTrack();
       final track = chosen;
       final advice = compareCapabilities(
         chatJid: bare,
@@ -283,7 +293,7 @@ class XmppInbound implements XmppInboundSink {
     final ownBare = session.xmpp.myJid ?? session.account.userId;
     if (!msg.validFor(ownBare)) return false;
     final chatJid = msg.chatJidFor(ownBare);
-    final prior = await db.getChat(chatJid);
+    final prior = await db.conversationsDao.getChat(chatJid);
     // A sender-controlled stanza type alone cannot turn a request into a room.
     if (msg.type == 'groupchat' &&
         prior?.isGroup != true &&
@@ -294,15 +304,15 @@ class XmppInbound implements XmppInboundSink {
         msg.type != 'groupchat' &&
         msg.from.toBare().toString() != ownBare &&
         prior?.isGroup != true &&
-        !await db.knownPeer(chatJid);
+        !await db.conversationsDao.knownPeer(chatJid);
     if (stranger) {
-      final policy = await appPrefs.strangerMessages();
+      final policy = await globalDatabase.preferencesDao.strangerMessages();
       if (policy == StrangerMessages.ignore) return false;
       if (policy == StrangerMessages.review && msg.reactions == null) {
-        await db.reviewPeer(chatJid);
+        await db.conversationsDao.reviewPeer(chatJid);
       }
-    } else if (await db.metaValue('request:$chatJid') != null) {
-      await db.deleteMetaValue('request:$chatJid');
+    } else if (await db.metadataDao.metaValue('request:$chatJid') != null) {
+      await db.metadataDao.deleteMetaValue('request:$chatJid');
     }
     String? senderAffiliation;
     if (msg.peerTrans != null &&
@@ -327,7 +337,7 @@ class XmppInbound implements XmppInboundSink {
         senderAffiliation: senderAffiliation,
       );
       if (result == InboundResult.silent) return result;
-      final chat = await db.getChat(chatJid);
+      final chat = await db.conversationsDao.getChat(chatJid);
       if (chat == null) return InboundResult.silent;
       if (result == InboundResult.read) {
         cleared = chat.unreadCount == 0;
@@ -341,14 +351,14 @@ class XmppInbound implements XmppInboundSink {
       if (decision.countsAsUnread ||
           (decision.reason == NotifyReason.readingThisConversation &&
               !chat.archived)) {
-        await db.markChatUnread(
+        await db.conversationsDao.markChatUnread(
           chatJid,
           arrivedAt: stamp,
           mentionsMe:
               result == InboundResult.highlighted || mentionsUser(policy),
         );
       }
-      if (!stranger || await appPrefs.strangerAlerts()) {
+      if (!stranger || await globalDatabase.preferencesDao.strangerAlerts()) {
         preview = decision.notificationBody;
       }
       return result;
@@ -372,7 +382,7 @@ class XmppInbound implements XmppInboundSink {
         unawaited(post(chatJid, prior?.conversationName ?? chatJid, body));
       } else {
         batch.notify(chatJid, stamp, () async {
-          final chat = await db.getChat(chatJid);
+          final chat = await db.conversationsDao.getChat(chatJid);
           if (chat == null ||
               chat.unreadCount == 0 ||
               (!chat.isGroup && chat.lastActivity.isAfter(stamp)) ||

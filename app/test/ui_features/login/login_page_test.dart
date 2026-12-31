@@ -11,8 +11,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
@@ -274,17 +274,17 @@ void main() {
 
   group('XMPP default encryption', () {
     late _LoginHub hub;
-    late PrefsDatabase prefs;
+    late GlobalDatabase prefs;
     late ProviderContainer container;
 
     setUp(() {
       hub = _LoginHub();
-      prefs = PrefsDatabase(NativeDatabase.memory());
+      prefs = GlobalDatabase(NativeDatabase.memory());
       addTearDown(prefs.close);
       container = ProviderContainer.test(
         overrides: [
           accountHubProvider.overrideWithValue(hub),
-          prefsDatabaseProvider.overrideWithValue(prefs),
+          globalDatabaseProvider.overrideWithValue(prefs),
         ],
       );
     });
@@ -307,7 +307,7 @@ void main() {
         );
         hub.accounts[0] = hub.accounts.single.copyWith(enabled: false);
         expect((await signIn('bob@example.org')).chooseXmppEncryption, isFalse);
-        expect(await prefs.storedGlobalTrack(), isNull);
+        expect(await prefs.preferencesDao.storedGlobalTrack(), isNull);
       },
     );
 
@@ -377,7 +377,7 @@ void main() {
             isA<TextButton>(),
             isA<FilledButton>(),
           ]);
-          expect(await prefs.storedGlobalTrack(), isNull);
+          expect(await prefs.preferencesDao.storedGlobalTrack(), isNull);
           final button = find.text(
             choice == Track.pqOmemo ? l.useRecommendedPq : l.keepStandardOmemo,
           );
@@ -386,7 +386,7 @@ void main() {
           await tester.tap(button);
           await tester.pumpAndSettle();
           expect(find.text('chats'), findsOneWidget);
-          expect(await prefs.storedGlobalTrack(), choice);
+          expect(await prefs.preferencesDao.storedGlobalTrack(), choice);
           expect(await container.read(globalTrackProvider.future), choice);
 
           hub.accounts.clear();

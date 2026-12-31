@@ -8,13 +8,13 @@
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 
 void main() {
-  late AppDatabase db;
+  late AccountDatabase db;
 
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = AccountDatabase(NativeDatabase.memory());
   });
 
   tearDown(() async {
@@ -22,47 +22,61 @@ void main() {
   });
 
   test('join persists isGroup and mucNick', () async {
-    await db.upsertChat(
+    await db.conversationsDao.upsertChat(
       'room@conference.example.org',
       isGroup: true,
       mucNick: 'alice',
       title: 'room@conference.example.org',
     );
-    final row = await db.getChat('room@conference.example.org');
+    final row = await db.conversationsDao.getChat(
+      'room@conference.example.org',
+    );
     expect(row?.isGroup, isTrue);
     expect(row?.mucNick, 'alice');
   });
 
   test('a later 1:1-style upsert does not wipe room flags', () async {
-    await db.upsertChat(
+    await db.conversationsDao.upsertChat(
       'room@conference.example.org',
       isGroup: true,
       mucNick: 'alice',
     );
     // Inbound / roster-style bump — no isGroup / mucNick arguments.
-    await db.upsertChat('room@conference.example.org');
-    final row = await db.getChat('room@conference.example.org');
+    await db.conversationsDao.upsertChat('room@conference.example.org');
+    final row = await db.conversationsDao.getChat(
+      'room@conference.example.org',
+    );
     expect(row?.isGroup, isTrue);
     expect(row?.mucNick, 'alice');
   });
 
   test('groupChatsForJoin only returns rooms with a nick', () async {
-    await db.upsertChat('a@conf.example', isGroup: true, mucNick: 'me');
-    await db.upsertChat('b@conf.example', isGroup: true, mucNick: '');
-    await db.upsertChat('peer@example.org');
-    final rooms = await db.groupChatsForJoin();
+    await db.conversationsDao.upsertChat(
+      'a@conf.example',
+      isGroup: true,
+      mucNick: 'me',
+    );
+    await db.conversationsDao.upsertChat(
+      'b@conf.example',
+      isGroup: true,
+      mucNick: '',
+    );
+    await db.conversationsDao.upsertChat('peer@example.org');
+    final rooms = await db.conversationsDao.groupChatsForJoin();
     expect(rooms.map((c) => c.jid), ['a@conf.example']);
   });
 
   test('mucPrivateNonAnonymous survives ordinary upserts', () async {
-    await db.upsertChat(
+    await db.conversationsDao.upsertChat(
       'room@conference.example.org',
       isGroup: true,
       mucNick: 'alice',
       mucPrivateNonAnonymous: true,
     );
-    await db.upsertChat('room@conference.example.org');
-    final row = await db.getChat('room@conference.example.org');
+    await db.conversationsDao.upsertChat('room@conference.example.org');
+    final row = await db.conversationsDao.getChat(
+      'room@conference.example.org',
+    );
     expect(row?.mucPrivateNonAnonymous, isTrue);
   });
 }

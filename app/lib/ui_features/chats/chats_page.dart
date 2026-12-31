@@ -16,8 +16,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
-import 'package:resonchat/persistence/recent_searches.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/state/chat_selection.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
@@ -327,7 +326,7 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
   }
 
   void _openHit(SearchHit hit) {
-    unawaited(appPrefs.rememberQuery(_needle));
+    unawaited(globalDatabase.recentActivityDao.rememberQuery(_needle));
     openChat(
       context,
       hit.chatKey,

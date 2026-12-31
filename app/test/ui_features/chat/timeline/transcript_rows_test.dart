@@ -9,16 +9,16 @@ import 'package:test/test.dart';
 
 import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
-import 'package:resonchat/persistence/call_history.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/call_history.dart';
 import 'package:resonchat/protocols/xmpp/timeline.dart';
 import 'package:resonchat/ui_features/chat/timeline/transcript_rows.dart';
 import 'package:resonchat/ui_features/chats/unread.dart';
 
 void main() {
-  late AppDatabase db;
+  late AccountDatabase db;
 
-  setUp(() => db = AppDatabase(NativeDatabase.memory()));
+  setUp(() => db = AccountDatabase(NativeDatabase.memory()));
   tearDown(() => db.close());
 
   DateTime at(int minute) =>
@@ -32,9 +32,9 @@ void main() {
     String replyTo = '',
     DateTime? day,
   }) async {
-    await db.upsertChat('peer@example.org');
+    await db.conversationsDao.upsertChat('peer@example.org');
     final ts = day ?? at(minute);
-    await db.insertMessageRow(
+    await db.messagesDao.insertMessageRow(
       MessagesCompanion.insert(
         chatJid: 'peer@example.org',
         sender: incoming ? 'peer@example.org/x' : 'me',
@@ -47,7 +47,7 @@ void main() {
     );
   }
 
-  Future<List<ChatMessage>> messages() => db
+  Future<List<ChatMessage>> messages() => db.messagesDao
       .watchMessages('peer@example.org')
       .first
       .then((rows) => rows.map(mapXmppMessage).toList());
@@ -198,17 +198,22 @@ void main() {
   );
 
   test(
-    'older XMPP logs distinguish occupancy from membership after a rewrite',
+    'XMPP logs distinguish occupancy from membership after a second batch',
     () async {
       const room = 'room@example.org';
-      await db.setMetaValue(
-        'roomActivity:$room',
-        '[["joined",1,"a",""],["left",2,"a",""],["member",3,"b",""],["unaffiliated",4,"b",""]]',
-      );
-      await db.recordRoomActivity(room, [
+      await db.roomsDao.recordRoomActivity(room, [
+        for (final kind in [
+          RoomActivityKind.online,
+          RoomActivityKind.offline,
+          RoomActivityKind.joined,
+          RoomActivityKind.left,
+        ])
+          RoomActivity(kind, at(0)),
+      ]);
+      await db.roomsDao.recordRoomActivity(room, [
         RoomActivity(RoomActivityKind.member, at(1)),
       ]);
-      final events = await db.watchRoomActivity(room).first;
+      final events = await db.roomsDao.watchRoomActivity(room).first;
       expect(events.map((e) => e.kind), [
         RoomActivityKind.online,
         RoomActivityKind.offline,
@@ -223,11 +228,11 @@ void main() {
     'a simultaneous join and admin grant stay in order in the transcript',
     () async {
       const room = 'room@example.org';
-      await db.recordRoomActivity(room, [
+      await db.roomsDao.recordRoomActivity(room, [
         RoomActivity(RoomActivityKind.joined, at(1), name: 'Alice'),
         RoomActivity(RoomActivityKind.admin, at(1), name: 'Alice'),
       ]);
-      final events = await db.watchRoomActivity(room).first;
+      final events = await db.roomsDao.watchRoomActivity(room).first;
       final rows = buildTranscriptRows([], activities: events);
       expect(rows.map((row) => row.activity?.kind).nonNulls, [
         RoomActivityKind.joined,
@@ -241,17 +246,20 @@ void main() {
     () async {
       const room = 'room@example.org';
       for (var i = 0; i < 101; i++) {
-        await db.recordRoomActivity(room, [
+        await db.roomsDao.recordRoomActivity(room, [
           RoomActivity(RoomActivityKind.joined, at(i), name: 'nick$i'),
         ]);
       }
-      final events = await db.watchRoomActivity(room).first;
+      final events = await db.roomsDao.watchRoomActivity(room).first;
       expect(events, hasLength(100));
       expect(events.first.name, 'nick1');
-      await db.expireMessagesOlderThan(at(100));
-      expect((await db.watchRoomActivity(room).first).single.name, 'nick100');
-      await db.clearChatMessages(room);
-      expect(await db.watchRoomActivity(room).first, isEmpty);
+      await db.messagesDao.expireMessagesOlderThan(at(100));
+      expect(
+        (await db.roomsDao.watchRoomActivity(room).first).single.name,
+        'nick100',
+      );
+      await db.messagesDao.clearChatMessages(room);
+      expect(await db.roomsDao.watchRoomActivity(room).first, isEmpty);
     },
   );
 

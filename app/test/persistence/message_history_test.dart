@@ -6,21 +6,21 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:resonchat/domain/messaging/message_send_status.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 
 void main() {
   const id = 'alice@example.org';
-  late AppDatabase db;
+  late AccountDatabase db;
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
-    await db.upsertChat(id);
+    db = AccountDatabase(NativeDatabase.memory());
+    await db.conversationsDao.upsertChat(id);
   });
   tearDown(() => db.close());
 
   test('only the last reference releases a cached attachment', () async {
     for (final chat in [id, 'other']) {
-      await db.upsertChat(chat);
-      await db.insertMessageRow(
+      await db.conversationsDao.upsertChat(chat);
+      await db.messagesDao.insertMessageRow(
         MessagesCompanion.insert(
           chatJid: chat,
           sender: 'me',
@@ -30,16 +30,16 @@ void main() {
         ),
       );
     }
-    expect((await db.clearChatMessages(id)).paths, isEmpty);
-    expect((await db.deleteChat('other')).paths, ['shared']);
+    expect((await db.messagesDao.clearChatMessages(id)).paths, isEmpty);
+    expect((await db.conversationsDao.deleteChat('other')).paths, ['shared']);
   });
 
   for (final action in ['clear', 'delete', 'expire']) {
     test('$action removes related data only for affected messages', () async {
       final cutoff = DateTime(2026);
       for (final jid in [id, 'other']) {
-        await db.upsertChat(jid);
-        await db.insertMessageRow(
+        await db.conversationsDao.upsertChat(jid);
+        await db.messagesDao.insertMessageRow(
           MessagesCompanion.insert(
             chatJid: jid,
             sender: 'me',
@@ -67,11 +67,11 @@ void main() {
       }
       switch (action) {
         case 'clear':
-          await db.clearChatMessages(id);
+          await db.messagesDao.clearChatMessages(id);
         case 'delete':
-          await db.deleteChat(id);
+          await db.conversationsDao.deleteChat(id);
         case 'expire':
-          await db.expireMessagesOlderThan(cutoff);
+          await db.messagesDao.expireMessagesOlderThan(cutoff);
       }
       for (final table in [
         'reactions',
@@ -91,7 +91,7 @@ void main() {
   test(
     'history retains previous versions and receipts until deletion',
     () async {
-      await db.insertMessageRow(
+      await db.messagesDao.insertMessageRow(
         MessagesCompanion.insert(
           chatJid: id,
           sender: 'me',
@@ -101,24 +101,28 @@ void main() {
           sendStatus: const Value(MessageSendStatus.waiting),
         ),
       );
-      final row = (await db.messageWithStanzaId(id, 'id'))!;
-      await db.updateSendStatus(id, 'id', MessageSendStatus.send);
-      await db.updateSendStatus(id, 'id', MessageSendStatus.sendReceived);
+      final row = (await db.messagesDao.messageWithStanzaId(id, 'id'))!;
+      await db.messagesDao.updateSendStatus(id, 'id', MessageSendStatus.send);
+      await db.messagesDao.updateSendStatus(
+        id,
+        'id',
+        MessageSendStatus.sendReceived,
+      );
       for (final body in ['second', 'third']) {
-        await db.updateMessageRow(
+        await db.messagesDao.updateMessageRow(
           row.id,
           MessagesCompanion(body: Value(body), editedAt: Value(DateTime.now())),
         );
       }
-      final values = await db.messageHistory(row.id);
+      final values = await db.messagesDao.messageHistory(row.id);
       expect(values.map((v) => v.value), [
         '${MessageSendStatus.send}',
         '${MessageSendStatus.sendReceived}',
         'original',
         'second',
       ]);
-      await db.clearChatMessages(id);
-      expect(await db.messageHistory(row.id), isEmpty);
+      await db.messagesDao.clearChatMessages(id);
+      expect(await db.messagesDao.messageHistory(row.id), isEmpty);
     },
   );
 }

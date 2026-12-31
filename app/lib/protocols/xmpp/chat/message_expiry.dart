@@ -12,8 +12,8 @@ import 'dart:async';
 import 'package:logging/logging.dart';
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/persistence/media_store.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 
 final _log = Logger('MessageExpiry');
@@ -83,20 +83,23 @@ enum AutomaticMessageDeletion {
 }
 
 Future<AutomaticMessageDeletion> loadAutomaticMessageDeletion([
-  PrefsDatabase? prefs,
+  GlobalDatabase? prefs,
 ]) async {
-  final db = prefs ?? appPrefs;
+  final db = prefs ?? globalDatabase;
   return AutomaticMessageDeletion.fromStored(
-    await db.getString(kAutomaticMessageDeletionPref),
+    await db.preferencesDao.getString(kAutomaticMessageDeletionPref),
   );
 }
 
 Future<void> saveAutomaticMessageDeletion(
   AutomaticMessageDeletion value, {
-  PrefsDatabase? prefs,
+  GlobalDatabase? prefs,
 }) async {
-  final db = prefs ?? appPrefs;
-  await db.setString(kAutomaticMessageDeletionPref, '${value.seconds}');
+  final db = prefs ?? globalDatabase;
+  await db.preferencesDao.setString(
+    kAutomaticMessageDeletionPref,
+    '${value.seconds}',
+  );
 }
 
 /// Deletes expired message rows (and their cached files) for every open session.
@@ -114,7 +117,8 @@ Future<int> expireOldMessagesAcrossAccounts({
   var total = 0;
   for (final session in accountHub.xmppSessions) {
     try {
-      final (:count, :paths) = await session.db.expireMessagesOlderThan(cutoff);
+      final (:count, :paths) = await session.db.messagesDao
+          .expireMessagesOlderThan(cutoff);
       total += count;
       await mediaStore.deletePaths(paths);
     } catch (e, st) {

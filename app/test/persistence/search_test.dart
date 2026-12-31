@@ -11,13 +11,13 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
 
 void main() {
-  late AppDatabase db;
+  late AccountDatabase db;
 
-  setUp(() => db = AppDatabase(NativeDatabase.memory()));
+  setUp(() => db = AccountDatabase(NativeDatabase.memory()));
   tearDown(() => db.close());
 
   DateTime clock(int seconds) => DateTime(2026).add(Duration(seconds: seconds));
@@ -30,8 +30,8 @@ void main() {
     String sender = 'me',
     String? stanzaId,
   }) async {
-    await db.upsertChat(chat);
-    await db.insertMessageRow(
+    await db.conversationsDao.upsertChat(chat);
+    await db.messagesDao.insertMessageRow(
       MessagesCompanion.insert(
         chatJid: chat,
         sender: sender,
@@ -47,7 +47,7 @@ void main() {
     test('finds a substring anywhere in the body', () async {
       await seed('a@example.org', 'the meeting is at noon');
       await seed('a@example.org', 'unrelated');
-      final hits = await db.searchMessages('meeting').first;
+      final hits = await db.messagesDao.searchMessages('meeting').first;
       expect(hits.map((m) => m.body), ['the meeting is at noon']);
     });
 
@@ -57,9 +57,12 @@ void main() {
         // Making someone reach for a capitals toggle to find their own message
         // is the kind of friction that gets reported as "search is broken".
         await seed('a@example.org', 'OK thanks');
-        expect(await db.searchMessages('ok').first, hasLength(1));
+        expect(await db.messagesDao.searchMessages('ok').first, hasLength(1));
         await seed('a@example.org', 'MIXED Case');
-        expect(await db.searchMessages('mixed').first, hasLength(1));
+        expect(
+          await db.messagesDao.searchMessages('mixed').first,
+          hasLength(1),
+        );
       },
     );
 
@@ -67,8 +70,8 @@ void main() {
       // The dangerous failure: an empty query matching all rows turns "I typed
       // nothing" into "here is your entire history".
       await seed('a@example.org', 'anything');
-      expect(await db.searchMessages('').first, isEmpty);
-      expect(await db.searchMessages('   ').first, isEmpty);
+      expect(await db.messagesDao.searchMessages('').first, isEmpty);
+      expect(await db.messagesDao.searchMessages('   ').first, isEmpty);
     });
 
     test(
@@ -77,7 +80,7 @@ void main() {
         // `LIKE '%%%'` is true of every row. Same failure as above, reached by
         // typing three percent signs.
         await seed('a@example.org', 'anything');
-        expect(await db.searchMessages('%%%').first, isEmpty);
+        expect(await db.messagesDao.searchMessages('%%%').first, isEmpty);
       },
     );
 
@@ -85,7 +88,7 @@ void main() {
       await seed('a@example.org', 'needle one', at: 10);
       await seed('a@example.org', 'needle two', at: 20);
       await seed('a@example.org', 'needle three', at: 30);
-      final hits = await db.searchMessages('needle').first;
+      final hits = await db.messagesDao.searchMessages('needle').first;
       expect(hits.map((m) => m.body), [
         'needle three',
         'needle two',
@@ -98,7 +101,10 @@ void main() {
       for (var i = 0; i < 30; i++) {
         await seed('a@example.org', 'hit $i', at: i);
       }
-      expect(await db.searchMessages('hit', limit: 10).first, hasLength(10));
+      expect(
+        await db.messagesDao.searchMessages('hit', limit: 10).first,
+        hasLength(10),
+      );
     });
   });
 
@@ -106,8 +112,8 @@ void main() {
     test('a message we could not decrypt', () async {
       // Its body is a placeholder, and a placeholder that happens to contain
       // the needle would send the user looking for text that does not exist.
-      await db.upsertChat('a@example.org');
-      await db.insertMessageRow(
+      await db.conversationsDao.upsertChat('a@example.org');
+      await db.messagesDao.insertMessageRow(
         MessagesCompanion.insert(
           chatJid: 'a@example.org',
           sender: 'a@example.org/x',
@@ -117,7 +123,7 @@ void main() {
         ),
       );
       expect(
-        await db.searchMessages('this message is encrypted').first,
+        await db.messagesDao.searchMessages('this message is encrypted').first,
         isEmpty,
       );
     });
@@ -128,8 +134,8 @@ void main() {
         // body, enc_mode = error. A body search that ignores the second half of
         // that pair fills the results with the same sentence, once per message
         // nobody could read.
-        await db.upsertChat('a@example.org');
-        await db.insertMessageRow(
+        await db.conversationsDao.upsertChat('a@example.org');
+        await db.messagesDao.insertMessageRow(
           MessagesCompanion.insert(
             chatJid: 'a@example.org',
             sender: 'a@example.org/x',
@@ -138,8 +144,11 @@ void main() {
             encMode: Value(mode),
           ),
         );
-        expect(await db.searchMessages('encrypted').first, isEmpty);
-        expect(await db.searchMessages('supported client').first, isEmpty);
+        expect(await db.messagesDao.searchMessages('encrypted').first, isEmpty);
+        expect(
+          await db.messagesDao.searchMessages('supported client').first,
+          isEmpty,
+        );
       });
     }
     test('a retracted message', () async {
@@ -148,15 +157,17 @@ void main() {
       await seed('a@example.org', 'the secret plan');
       await XmppMessageStore(db).markRetracted(
         'a@example.org',
-        (await db.watchMessages('a@example.org').first).single.stanzaId,
+        (await db.messagesDao.watchMessages('a@example.org').first)
+            .single
+            .stanzaId,
       );
-      expect(await db.searchMessages('secret plan').first, isEmpty);
+      expect(await db.messagesDao.searchMessages('secret plan').first, isEmpty);
     });
 
     test('another conversation, when searching one', () async {
       await seed('a@example.org', 'shared word');
       await seed('b@example.org', 'shared word');
-      final hits = await db
+      final hits = await db.messagesDao
           .searchMessages('shared', chatJid: 'a@example.org')
           .first;
       expect(hits.map((m) => m.chatJid), ['a@example.org']);
@@ -168,7 +179,9 @@ void main() {
       await seed('a@example.org', 'needle');
       await seed('b@example.org', 'needle');
       expect(
-        await db.searchMessages('needle', chatJid: 'b@example.org').first,
+        await db.messagesDao
+            .searchMessages('needle', chatJid: 'b@example.org')
+            .first,
         hasLength(1),
       );
     });
@@ -176,7 +189,7 @@ void main() {
     test('an empty needle returns nothing', () async {
       await seed('a@example.org', 'needle');
       expect(
-        await db.searchMessages('', chatJid: 'a@example.org').first,
+        await db.messagesDao.searchMessages('', chatJid: 'a@example.org').first,
         isEmpty,
       );
     });

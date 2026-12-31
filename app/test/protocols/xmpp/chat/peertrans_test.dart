@@ -6,7 +6,7 @@ import 'package:drift/native.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:test/test.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/peertrans.dart';
 import 'package:resonchat/protocols/xmpp/chat/peertrans_apply.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
@@ -182,19 +182,19 @@ void main() {
   });
 
   group('store merge', () {
-    late AppDatabase db;
+    late AccountDatabase db;
     late XmppMessageStore service;
     const chat = 'room@muc.example';
 
     setUp(() {
-      db = AppDatabase(NativeDatabase.memory());
+      db = AccountDatabase(NativeDatabase.memory());
       service = XmppMessageStore(db);
     });
     tearDown(() => db.close());
 
     Future<void> insertParent() async {
-      await db.upsertChat(chat, isGroup: true);
-      await db.insertMessageRow(
+      await db.conversationsDao.upsertChat(chat, isGroup: true);
+      await db.messagesDao.insertMessageRow(
         MessagesCompanion.insert(
           chatJid: chat,
           sender: 'room@muc.example/alice',
@@ -235,7 +235,7 @@ void main() {
       'only an authorized author can correct a single translation language',
       () async {
         await insertParent();
-        await db.setPeertransAdminsOnly(true);
+        await db.translationsDao.setPeertransAdminsOnly(true);
         Future<void> deliver(
           String sender,
           String affiliation,
@@ -362,7 +362,7 @@ void main() {
     });
 
     test('early peertrans flushes when parent arrives', () async {
-      await db.upsertChat(chat, isGroup: true);
+      await db.conversationsDao.upsertChat(chat, isGroup: true);
       await service.storeInbound(
         peerTransMsg(supplementId: 'b1', priority: 3, text: '早上好'),
       );
@@ -392,7 +392,7 @@ void main() {
 
     test('admins-only drops non-admin senders', () async {
       await insertParent();
-      await db.setPeertransAdminsOnly(true);
+      await db.translationsDao.setPeertransAdminsOnly(true);
       await service.storeInbound(
         peerTransMsg(supplementId: 'b1', priority: 3, text: '丢'),
         senderAffiliation: 'member',

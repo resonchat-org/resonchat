@@ -9,8 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
-import 'package:resonchat/persistence/recent_searches.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
@@ -207,7 +206,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   }
 
   Future<void> _history() async {
-    final (:enabled, queries: list) = await appPrefs.searchHistory();
+    final (:enabled, queries: list) = await globalDatabase.recentActivityDao
+        .searchHistory();
     if (mounted) {
       setState(() {
         remember = enabled;
@@ -217,7 +217,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   }
 
   Future<void> _save() async {
-    await appPrefs.rememberQuery(_query.text);
+    await globalDatabase.recentActivityDao.rememberQuery(_query.text);
     if (mounted) await _history();
   }
 
@@ -403,7 +403,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 title: Text(l10n.rememberQueries),
                 value: remember,
                 onChanged: (v) async {
-                  await appPrefs.enableSearches(v);
+                  await globalDatabase.recentActivityDao.enableSearches(v);
                   await _history();
                 },
               ),
@@ -412,7 +412,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   title: Text(l10n.recentQueries),
                   trailing: TextButton(
                     onPressed: () async {
-                      await appPrefs.remove('recent_queries');
+                      await globalDatabase.recentActivityDao.clearSearches();
                       await _history();
                     },
                     child: Text(l10n.clear),

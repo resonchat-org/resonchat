@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mime/mime.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_features/chat/media/photo_editor.dart';
@@ -30,7 +30,6 @@ class AttachmentPreview extends StatefulWidget {
 }
 
 class _AttachmentPreviewState extends State<AttachmentPreview> {
-  static const _qualityKey = 'photo_quality';
   final _edited = <int, PreparedPhoto>{};
   PhotoQuality? _quality;
   bool _qualityChanged = false;
@@ -44,7 +43,7 @@ class _AttachmentPreviewState extends State<AttachmentPreview> {
   void initState() {
     super.initState();
     if (_photos.isEmpty) return;
-    appPrefs.getString(_qualityKey).then((saved) {
+    globalDatabase.preferencesDao.photoQuality().then((saved) {
       if (mounted && _quality == null && !_busy) {
         setState(
           () => _quality = PhotoQuality.values
@@ -112,7 +111,7 @@ class _AttachmentPreviewState extends State<AttachmentPreview> {
         }
       }
       if (_qualityChanged) {
-        await appPrefs.setString(_qualityKey, quality.name);
+        await globalDatabase.preferencesDao.setPhotoQuality(quality.name);
       }
       if (mounted && _isCurrent) Navigator.pop(context, files);
     } catch (_) {

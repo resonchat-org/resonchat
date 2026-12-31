@@ -7,16 +7,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 import 'package:omemo_pq/omemo_pq.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/xmpp/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
+import 'package:resonchat/protocols/xmpp/encryption/key_fetch.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/device_store.dart';
-import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pin_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_omemo_manager.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/store.dart';
-import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 
 class _Pep extends Fake implements OmemoPubSub {
+  @override
+  final failures = KeyFailures();
   final bundles = <(String, int), Omemo2Bundle>{};
   var active = 0;
   var peak = 0;
@@ -59,7 +61,7 @@ void main() {
   test(
     'PQ initialisation waits for the stream publisher before opening storage',
     () async {
-      final db = AppDatabase(NativeDatabase.memory());
+      final db = AccountDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       var reads = 0;
       final sender = PqOmemoManager(
@@ -74,7 +76,7 @@ void main() {
             saveSecret: (_) async {},
             deleteSecret: () async {},
           ),
-          pins: Omemo2PqPinDatabase(db),
+          pins: db.devicesDao,
           trust: FingerprintTrustStore(db),
         ),
       );
@@ -87,7 +89,7 @@ void main() {
     'a transient storage error does not regenerate an existing device',
     () async {
       FlutterSecureStorage.setMockInitialValues({});
-      final db = AppDatabase(NativeDatabase.memory());
+      final db = AccountDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       List<int>? snapshot;
       var failRead = false;
@@ -112,7 +114,7 @@ void main() {
         _Pep(),
         AppOmemo2Store(
           sealed: sealed,
-          pins: Omemo2PqPinDatabase(db),
+          pins: db.devicesDao,
           trust: FingerprintTrustStore(db),
         ),
       );
@@ -130,12 +132,12 @@ void main() {
 
   test('regeneration replaces the device and sessions in one write', () async {
     FlutterSecureStorage.setMockInitialValues({});
-    final db = AppDatabase(NativeDatabase.memory());
+    final db = AccountDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final sealed = Omemo2DeviceStore.database('sender', db);
     final store = AppOmemo2Store(
       sealed: sealed,
-      pins: Omemo2PqPinDatabase(db),
+      pins: db.devicesDao,
       trust: FingerprintTrustStore(db),
     );
     const me = 'me@example.org';
@@ -177,7 +179,7 @@ void main() {
 
   test('room bundles share a limit and each outgoing message commits all sessions once', () async {
     FlutterSecureStorage.setMockInitialValues({});
-    final db = AppDatabase(NativeDatabase.memory());
+    final db = AccountDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     List<int>? snapshot;
     var writes = 0;
@@ -193,7 +195,7 @@ void main() {
         },
         deleteSecret: () async => snapshot = null,
       ),
-      pins: Omemo2PqPinDatabase(db),
+      pins: db.devicesDao,
       trust: FingerprintTrustStore(db),
     );
     const me = 'me@example.org';
@@ -284,5 +286,27 @@ void main() {
     expect(partial.blockedReason, PqBlockReason.noTrustedDevice);
     expect(partial.blockedJid, last.jid);
     expect(writes, 1);
+
+    final peer = members.first;
+    expect(
+      await sender.prepareDevices(peer.jid, {peer.deviceId, peer.deviceId + 1}),
+      isFalse,
+    );
+    final fetched = pep.fetched;
+    final reviewed = await sender.encrypt(
+      recipients: [peer.jid],
+      reviewed: {
+        peer.jid: {peer.deviceId},
+      },
+      to: peer.jid,
+      body: 'reviewed',
+    );
+    expect(pep.fetched, fetched);
+    final received = await peer.decryptMessage(
+      reviewed.message!,
+      from: me,
+      expectedTo: peer.jid,
+    );
+    expect(received.content?.body, 'reviewed');
   });
 }

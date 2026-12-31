@@ -12,8 +12,8 @@ import 'package:xml/xml.dart';
 
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/archive_batch.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/connection/receipts.dart';
@@ -100,6 +100,7 @@ class _Pq extends Fake implements PqOmemoManager {
     String? body,
     List<XmlElement> extraContent = const [],
     bool acceptEmpty = false,
+    Map<String, Set<int>>? reviewed,
   }) async {
     calls.add((
       recipients: recipients,
@@ -116,7 +117,7 @@ class _Pq extends Fake implements PqOmemoManager {
 }
 
 class _Service extends XmppService {
-  _Service({PqOmemoManager? pq, AppDatabase? db})
+  _Service({PqOmemoManager? pq, AccountDatabase? db})
     : super(pqOmemo: pq, accountDb: db) {
     if (db != null) inboundSink = _Sink();
   }
@@ -428,21 +429,21 @@ void main() {
     },
   );
 
-  Future<({_Service service, _Pq pq, AppDatabase db})> dispatchService({
+  Future<({_Service service, _Pq pq, AccountDatabase db})> dispatchService({
     required bool trusted,
     required Track track,
   }) async {
-    final prefs = PrefsDatabase(NativeDatabase.memory());
-    installAppPrefs(prefs);
+    final prefs = GlobalDatabase(NativeDatabase.memory());
+    installGlobalDatabase(prefs);
     addTearDown(prefs.close);
-    final db = AppDatabase(NativeDatabase.memory());
+    final db = AccountDatabase(NativeDatabase.memory());
     addTearDown(db.close);
-    await db.upsertChat(peer.toString());
+    await db.conversationsDao.upsertChat(peer.toString());
     if (trusted) {
-      await db.setMetaValue('trusted:${peer.toString()}', '1');
+      await db.metadataDao.setMetaValue('trusted:${peer.toString()}', '1');
     }
     if (track != Track.omemo) {
-      await db.setTrackOverride(peer.toString(), track);
+      await db.conversationsDao.setTrackOverride(peer.toString(), track);
     }
     final pq = _Pq();
     return (service: _Service(pq: pq, db: db), pq: pq, db: db);
@@ -654,13 +655,13 @@ void main() {
     'protected or unknown group reactions never fall back to plaintext',
     () async {
       final env = await dispatchService(trusted: true, track: Track.pqOmemo);
-      await env.db.upsertChat(
+      await env.db.conversationsDao.upsertChat(
         room.toString(),
         isGroup: true,
         mucPrivateNonAnonymous: true,
       );
       for (final track in [Track.pqOmemo, Track.omemo]) {
-        await env.db.setTrackOverride(room.toString(), track);
+        await env.db.conversationsDao.setTrackOverride(room.toString(), track);
         expect(
           await env.service.setReactions(
             room,
@@ -701,7 +702,10 @@ void main() {
       );
       // An explicit plaintext group still cannot react in the clear to a
       // target whose own protection is protected or unknown.
-      await env.db.setTrackOverride(room.toString(), Track.none);
+      await env.db.conversationsDao.setTrackOverride(
+        room.toString(),
+        Track.none,
+      );
       for (final target in [
         EncModeToken.forOutgoing(Track.pqOmemo).wire,
         'mystery',
@@ -725,12 +729,12 @@ void main() {
 
   test('explicit plaintext group reactions keep the legacy path', () async {
     final env = await dispatchService(trusted: true, track: Track.none);
-    await env.db.upsertChat(
+    await env.db.conversationsDao.upsertChat(
       room.toString(),
       isGroup: true,
       mucPrivateNonAnonymous: true,
     );
-    await env.db.setTrackOverride(room.toString(), Track.none);
+    await env.db.conversationsDao.setTrackOverride(room.toString(), Track.none);
     expect(
       await env.service.setReactions(
         room,

@@ -13,8 +13,8 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chats/chat_row.dart';
@@ -41,8 +41,8 @@ void main() {
     final hub = AccountHub(protocols: []);
     installAccountHub(hub);
     addTearDown(hub.dispose);
-    final prefs = PrefsDatabase(NativeDatabase.memory());
-    installAppPrefs(prefs);
+    final prefs = GlobalDatabase(NativeDatabase.memory());
+    installGlobalDatabase(prefs);
     addTearDown(prefs.close);
     if (swipeAction != null) {
       await saveChatSwipeAction(swipeAction, prefs);
@@ -92,12 +92,12 @@ void main() {
   );
 
   test('swipe action preference defaults safely and round-trips', () async {
-    final prefs = PrefsDatabase(NativeDatabase.memory());
+    final prefs = GlobalDatabase(NativeDatabase.memory());
     addTearDown(prefs.close);
     expect(await loadChatSwipeAction(prefs), ChatSwipeAction.archive);
     await saveChatSwipeAction(ChatSwipeAction.read, prefs);
     expect(await loadChatSwipeAction(prefs), ChatSwipeAction.read);
-    await prefs.setString(prefChatSwipeActionKey, 'corrupt');
+    await prefs.preferencesDao.setString(prefChatSwipeActionKey, 'corrupt');
     expect(await loadChatSwipeAction(prefs), ChatSwipeAction.archive);
   });
 

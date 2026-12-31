@@ -22,15 +22,18 @@ import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/migration/migration.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/auto_reply.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/matrix/matrix_database.dart';
+import 'package:resonchat/persistence/account/matrix/matrix_store.dart';
+import 'package:resonchat/persistence/global/auto_reply.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
+import 'package:resonchat/protocols/matrix/delivery.dart';
 import 'package:resonchat/protocols/matrix/encryption/megolm.dart';
 import 'package:resonchat/protocols/matrix/login_failure.dart';
+import 'package:resonchat/protocols/matrix/messaging.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
-import 'package:resonchat/protocols/matrix/store.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
 import 'package:resonchat/ui_features/accounts/matrix/account_devices_viewmodel.dart';
 import 'package:resonchat/ui_features/login/login_viewmodel.dart';
@@ -122,10 +125,10 @@ class _Server extends mx.FakeMatrixApi {
 void main() {
   test('password login, sync, encrypted device and session restoration', () async {
     await vod.init(libraryPath: 'build/linux/x64/debug/bundle/lib/');
-    final prefs = PrefsDatabase(NativeDatabase.memory());
-    installAppPrefs(prefs);
+    final prefs = GlobalDatabase(NativeDatabase.memory());
+    installGlobalDatabase(prefs);
     addTearDown(prefs.close);
-    final db = AppDatabase(NativeDatabase.memory());
+    final db = AccountDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final config = MatrixConfig.login(
       '@test:fakeServer.notExisting',
@@ -138,7 +141,7 @@ void main() {
       final client = mx.Client(
         current.id,
         httpClient: network,
-        database: mx.MatrixSdkDatabase(current.id, store),
+        database: MatrixDatabase(current.id, store),
       );
       mx.FakeMatrixApi.client = client;
       return MatrixSession(
@@ -284,16 +287,25 @@ void main() {
       expect(marker['m.read.private'], latest.lastEvent!.eventId);
       expect(marker.containsKey('m.read'), isFalse);
 
+      // FakeMatrixApi supplies device keys for Alice, not the default DM peer.
+      const peer = '@alice:example.com';
+      session.client.accountData['m.direct'] = mx.BasicEvent(
+        type: 'm.direct',
+        content: {
+          peer: [room.id],
+        },
+      );
+      room.summary
+        ..mJoinedMemberCount = 2
+        ..mInvitedMemberCount = 0;
       const text = 'ResonChat encrypted test';
-      final result = await session
-          .messaging(room.id)
-          .sendText(
-            text,
-            l10n: lookupAppLocalizations(const Locale('en')),
-            onQueued: () {},
-            threadId: r'$root',
-          );
-      expect(result.sent, isTrue);
+      final result = await MatrixMessaging(session, room.id).sendText(
+        text,
+        l10n: lookupAppLocalizations(const Locale('en')),
+        onQueued: () {},
+        threadId: r'$root',
+      );
+      expect(result.sent, isTrue, reason: result.failureReason);
       final content = (session.network as _Server).encrypted!;
       expect(content['algorithm'], 'm.megolm.v1.aes-sha2');
       expect(jsonEncode(content), isNot(contains(text)));
@@ -349,16 +361,17 @@ void main() {
       expect(security.scheme, EncryptionScheme.megolm);
       expect(security.decryptionFailed, isFalse);
       server.encrypted = null;
-      await db.setChatAutoTranslate(chatJid: room.id, lang: 'en');
+      await db.translationsDao.setChatAutoTranslate(
+        chatJid: room.id,
+        lang: 'en',
+      );
       final english = lookupAppLocalizations(const Locale('en'));
-      final failed = await session
-          .messaging(room.id)
-          .sendText(
-            'do not send',
-            l10n: english,
-            onQueued: () =>
-                fail('Translation failure must not queue original text'),
-          );
+      final failed = await MatrixMessaging(session, room.id).sendText(
+        'do not send',
+        l10n: english,
+        onQueued: () =>
+            fail('Translation failure must not queue original text'),
+      );
       expect(failed.failureReason, english.translationNotConfigured);
       expect(server.encrypted, isNull);
       // Forwarding and auto-replies bypass the composer translation setting.
@@ -373,16 +386,6 @@ void main() {
       expect(jsonEncode(server.encrypted), isNot(contains(text)));
 
       // A live DM triggers an encrypted notice, independently of push rules.
-      const peer = '@alice:example.com';
-      session.client.accountData['m.direct'] = mx.BasicEvent(
-        type: 'm.direct',
-        content: {
-          peer: [room.id],
-        },
-      );
-      room.summary
-        ..mJoinedMemberCount = 2
-        ..mInvitedMemberCount = 0;
       await saveAutoReply(
         const AutoReplyConfig(
           enabled: true,
@@ -420,9 +423,12 @@ void main() {
       expect(automatic.text, 'away');
 
       // Unlike live replies, scheduled text remains a regular Matrix message.
-      await db.setChatAutoTranslate(chatJid: room.id, lang: null);
+      await db.translationsDao.setChatAutoTranslate(
+        chatJid: room.id,
+        lang: null,
+      );
       var now = DateTime.utc(2026, 1, 2);
-      final box = Outbox(session, db, now: () => now);
+      final box = Outbox(MatrixDelivery(session), db, now: () => now);
       try {
         server.encrypted = null;
         final due = now.add(const Duration(hours: 1));

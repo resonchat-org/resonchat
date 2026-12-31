@@ -13,15 +13,15 @@ import 'package:moxxmpp/moxxmpp.dart' show PresenceShow;
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/security.dart';
-import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
+import 'package:resonchat/protocols/xmpp/encryption/fingerprint_rows.dart';
 import 'package:resonchat/protocols/xmpp/encryption/own_fingerprints.dart';
-import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/ui_features/avatar/xmpp/avatar_provider.dart';
 
 final peerTranslationProvider = FutureProvider.autoDispose
     .family<bool, XmppSession>(
-      (ref, session) => session.db.peertransAdminsOnly(),
+      (ref, session) => session.db.translationsDao.peertransAdminsOnly(),
     );
 
 class AccountProfileUiState {
@@ -220,7 +220,7 @@ class AccountProfileViewModel extends Notifier<AccountProfileUiState> {
     final session = _session;
     if (session == null) return;
     await session.xmpp.setOwnPresence(show);
-    await session.db.setOwnPresenceShowWire(show.wire ?? 'online');
+    await session.db.contactsDao.setOwnPresenceShowWire(show.wire ?? 'online');
   }
 
   Future<bool> removeOtherDevice(PeerFingerprintRow row) async {

@@ -9,6 +9,7 @@ import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/protocols/matrix/address.dart';
 import 'package:resonchat/protocols/matrix/notify_settings.dart';
+import 'package:resonchat/protocols/matrix/room_profile.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
@@ -32,7 +33,6 @@ import 'package:resonchat/ui_features/room/invite_member_sheet.dart';
 import 'package:resonchat/ui_features/room/matrix/members_page.dart';
 import 'package:resonchat/ui_features/room/matrix/room_config_page.dart';
 import 'package:resonchat/ui_features/room/matrix/room_encryption_tile.dart';
-import 'package:resonchat/ui_features/room/matrix/room_profile_viewmodel.dart';
 import 'package:resonchat/ui_features/security/matrix/verification_page.dart';
 
 class MatrixRoomProfilePage extends ConsumerStatefulWidget {
@@ -49,7 +49,7 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
   @override
   MatrixSession get session => widget.session;
 
-  late final model = MatrixRoomProfileViewModel(session, widget.roomId);
+  late final model = MatrixRoomProfile(session, widget.roomId);
   @override
   Widget build(BuildContext context) {
     final room = model.room;

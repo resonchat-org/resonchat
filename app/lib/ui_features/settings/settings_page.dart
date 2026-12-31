@@ -16,8 +16,8 @@ import 'package:resonchat/logging/dev_log.dart';
 import 'package:resonchat/media/file_preview.dart';
 import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/persistence/constants.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
-import 'package:resonchat/persistence/quiet_hours.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/quiet_hours.dart';
 import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/protocols/xmpp/chat/history_sync.dart';
 import 'package:resonchat/protocols/xmpp/chat/message_expiry.dart';
@@ -78,7 +78,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   MapPreviewSettings _mapSettings = const MapPreviewSettings();
   bool _notificationPreview = true;
 
-  PrefsDatabase get _prefs => ref.read(prefsDatabaseProvider);
+  GlobalDatabase get _prefs => ref.read(globalDatabaseProvider);
 
   @override
   void initState() {
@@ -97,12 +97,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     load(loadRemoveTrackingEnabled(prefs), (v) => _removeTrackingEnabled = v);
     load(loadOmemoBlindTrust(prefs), (v) => _omemoBlindTrust = v);
     load(loadPreviewMaxFileSize(prefs), (v) => _previewMaxBytes = v);
-    load(prefs.cacheLimitMb(), (v) => _cacheLimitMb = v);
+    load(prefs.preferencesDao.cacheLimitMb(), (v) => _cacheLimitMb = v);
     load(loadHistorySyncSetting(prefs), (v) => _historySync = v);
     load(loadQuietHours(prefs), (v) => _quietHours = v);
-    load(prefs.awayWhenScreenOff(), (v) => _awayWhenScreenOff = v);
+    load(
+      prefs.preferencesDao.awayWhenScreenOff(),
+      (v) => _awayWhenScreenOff = v,
+    );
     load(loadMapPreviewSettings(prefs), (v) => _mapSettings = v);
-    load(prefs.notificationPreviewEnabled(), (v) => _notificationPreview = v);
+    load(
+      prefs.preferencesDao.notificationPreviewEnabled(),
+      (v) => _notificationPreview = v,
+    );
   }
 
   Future<void> _saveSetting(Future<void> write) async {
@@ -116,7 +122,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Future<void> _setNotificationPreview(bool enabled) async {
-    await _prefs.setNotificationPreviewEnabled(enabled);
+    await _prefs.preferencesDao.setNotificationPreviewEnabled(enabled);
     if (!mounted) return;
     setState(() => _notificationPreview = enabled);
   }
@@ -157,7 +163,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Future<void> _setAwayWhenScreenOff(bool enabled) async {
-    await _prefs.setAwayWhenScreenOff(enabled);
+    await _prefs.preferencesDao.setAwayWhenScreenOff(enabled);
     if (!mounted) return;
     setState(() => _awayWhenScreenOff = enabled);
   }
@@ -195,7 +201,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Future<void> _reloadTranslationPrefs() async {
-    final prefs = await TranslationPrefs.load();
+    final prefs = await globalDatabase.preferencesDao.loadTranslation();
     if (!mounted) return;
     setState(() => _translationPrefs = prefs);
   }
@@ -226,7 +232,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final limit = int.parse(result, radix: 10);
     if (limit == _cacheLimitMb) return;
     final hub = ref.read(accountHubProvider);
-    await _prefs.setCacheLimitMb(limit);
+    await _prefs.preferencesDao.setCacheLimitMb(limit);
     if (mounted) setState(() => _cacheLimitMb = limit);
     await hub.setCacheLimitMb(limit);
   }
@@ -627,7 +633,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           subtitle: Text(l10n.pinnedStatusMessageSummary),
           value: ref.watch(pinnedStatusEnabledProvider).value ?? true,
           onChanged: (value) async {
-            await _prefs.setPinnedStatusMessageEnabled(value);
+            await _prefs.preferencesDao.setPinnedStatusMessageEnabled(value);
             if (context.mounted) {
               ref.invalidate(pinnedStatusEnabledProvider);
             }

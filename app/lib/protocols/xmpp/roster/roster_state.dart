@@ -7,29 +7,20 @@
 
 import 'package:moxxmpp/moxxmpp.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/roster_store.dart';
 
 class DriftRosterStateManager extends BaseRosterStateManager {
   DriftRosterStateManager(this._db) : _roster = XmppRosterStore(_db);
 
-  final AppDatabase _db;
+  final AccountDatabase _db;
   final XmppRosterStore _roster;
 
   @override
   Future<RosterCacheLoadResult> loadRosterCache() async {
-    // Ignore partial pushes received after eviction until a full roster
-    // has been requested on a fresh session.
-    if (await _db.metaValue('roster_evicted') != null) {
-      await _db.transaction(() async {
-        await _db.delete(_db.rosterEntries).go();
-        await _db.deleteMetaValue('roster_version');
-        await _db.deleteMetaValue('roster_fetched');
-        await _db.deleteMetaValue('roster_evicted');
-      });
-    }
-    final rows = await _db.allRosterEntries();
-    return RosterCacheLoadResult(await _db.rosterVersion(), [
+    await _db.contactsDao.prepareSync();
+    final rows = await _db.contactsDao.allRosterEntries();
+    return RosterCacheLoadResult(await _db.contactsDao.rosterVersion(), [
       for (final r in rows)
         XmppRosterItem(
           jid: r.jid,
@@ -45,7 +36,7 @@ class DriftRosterStateManager extends BaseRosterStateManager {
   Future<void> handleRosterFetch(RosterRequestResult result) async {
     await super.handleRosterFetch(result);
     // A single push cannot confirm that other contacts are absent.
-    if (result.ver == null) await _db.setMetaValue('roster_fetched', '1');
+    if (result.ver == null) await _db.contactsDao.markFetched();
   }
 
   @override

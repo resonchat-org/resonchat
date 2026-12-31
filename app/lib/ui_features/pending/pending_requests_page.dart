@@ -252,7 +252,7 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
       leading: ContactAvatar(accountId: account.id, jid: jid, title: jid),
       title: jid,
       subtitle: StreamBuilder<MessagePreview?>(
-        stream: row.session.db.watchLastMessage(jid),
+        stream: row.session.timeline(jid).watchPreview(),
         builder: (_, snapshot) => Text.rich(
           snapshot.data?.span(l) ?? TextSpan(text: l.messageRequestHint),
           maxLines: 2,

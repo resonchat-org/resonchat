@@ -6,14 +6,14 @@ import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
 import 'package:resonchat/domain/messaging/message_send_status.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 
 void main() {
-  late AppDatabase db;
+  late AccountDatabase db;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
-    await db.upsertChat('a@example.org');
+    db = AccountDatabase(NativeDatabase.memory());
+    await db.conversationsDao.upsertChat('a@example.org');
   });
   tearDown(() => db.close());
 
@@ -21,7 +21,7 @@ void main() {
     String stanzaId, {
     required DateTime at,
     required int status,
-  }) => db.insertMessageRow(
+  }) => db.messagesDao.insertMessageRow(
     MessagesCompanion.insert(
       chatJid: 'a@example.org',
       sender: 'me',
@@ -49,12 +49,12 @@ void main() {
     await seed('queued', at: now, status: MessageSendStatus.waiting);
     await seed('pending', at: now, status: MessageSendStatus.unsend);
     await seed('sent', at: now, status: MessageSendStatus.send);
-    expect(await db.failInterruptedSends(), 2);
+    expect(await db.messagesDao.failInterruptedSends(), 2);
     expect(await statusOf('queued'), MessageSendStatus.sendFailed);
     expect(await statusOf('pending'), MessageSendStatus.sendFailed);
     expect(await statusOf('sent'), MessageSendStatus.send);
-    expect(await db.failInterruptedSends(), 0);
-    await db.markDelivered('a@example.org', 'pending');
+    expect(await db.messagesDao.failInterruptedSends(), 0);
+    await db.messagesDao.markDelivered('a@example.org', 'pending');
     expect(await statusOf('pending'), MessageSendStatus.sendReceived);
   });
 
@@ -64,7 +64,7 @@ void main() {
       final now = DateTime.now();
       await seed('fresh', at: now, status: MessageSendStatus.waiting);
       expect(
-        await db.updateSendStatus(
+        await db.messagesDao.updateSendStatus(
           'a@example.org',
           'fresh',
           MessageSendStatus.unsend,
@@ -73,7 +73,7 @@ void main() {
       );
       expect(await statusOf('fresh'), MessageSendStatus.unsend);
       expect(
-        await db.updateSendStatus(
+        await db.messagesDao.updateSendStatus(
           'a@example.org',
           'fresh',
           MessageSendStatus.send,
@@ -84,7 +84,7 @@ void main() {
       // A delayed socket completion or ACK cannot move a confirmed row back to
       // "handed to stream"; a late explicit rejection is covered separately.
       expect(
-        await db.updateSendStatus(
+        await db.messagesDao.updateSendStatus(
           'a@example.org',
           'fresh',
           MessageSendStatus.unsend,
@@ -101,7 +101,7 @@ void main() {
       final now = DateTime.now();
       await seed('failed', at: now, status: MessageSendStatus.waiting);
       expect(
-        await db.updateSendStatus(
+        await db.messagesDao.updateSendStatus(
           'a@example.org',
           'failed',
           MessageSendStatus.sendFailed,
@@ -110,7 +110,7 @@ void main() {
         1,
       );
       expect(
-        await db.updateSendStatus(
+        await db.messagesDao.updateSendStatus(
           'a@example.org',
           'failed',
           MessageSendStatus.send,
@@ -120,7 +120,7 @@ void main() {
       expect(await statusOf('failed'), MessageSendStatus.sendFailed);
       // A receipt is positive evidence and may still promote it.
       expect(
-        await db.updateSendStatus(
+        await db.messagesDao.updateSendStatus(
           'a@example.org',
           'failed',
           MessageSendStatus.sendReceived,

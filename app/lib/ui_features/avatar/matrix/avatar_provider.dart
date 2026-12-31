@@ -88,7 +88,7 @@ final matrixUserAvatarProvider = StreamProvider.autoDispose
       final uri = previous?.avatarUrl;
       final cached = uri == null
           ? null
-          : await session.store.db.cachedAvatar(uri.toString());
+          : await session.store.db.cacheDao.cachedAvatar(uri.toString());
       if (cached != null) yield cached.bytes;
       final profile = await client.getUserProfile(key.userId);
       if (cached != null && profile.avatarUrl == uri) return;

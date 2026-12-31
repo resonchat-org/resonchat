@@ -16,9 +16,9 @@ import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
-import 'package:resonchat/persistence/call_history.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/call_history.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
@@ -44,9 +44,11 @@ final accountSessionProvider = Provider.family<AccountSession?, String>(
   (ref, id) => ref.watch(accountHubProvider.select((hub) => hub.session(id))),
 );
 
-/// Shared prefs DB (SOCKS / locale / global track). Always available after
+/// Global database (SOCKS / locale / global track). Always available after
 /// [main] opens it — does not require an account session.
-final prefsDatabaseProvider = Provider<PrefsDatabase>((ref) => appPrefs);
+final globalDatabaseProvider = Provider<GlobalDatabase>(
+  (ref) => globalDatabase,
+);
 
 final androidNotificationAccessProvider = FutureProvider(
   (ref) => AndroidKeepAlive.notificationAccess(),
@@ -171,7 +173,10 @@ final chatProvider = FutureProvider.autoDispose.family<Chat?, String>((
   final chat = ChatRef.tryParse(key)!;
   final session = ref.watch(accountSessionProvider(chat.accountId));
   if (session == null) return null;
-  return accountHub.database(chat.accountId).getChat(chat.conversationId);
+  return accountHub
+      .database(chat.accountId)
+      .conversationsDao
+      .getChat(chat.conversationId);
 });
 
 final roomActivityProvider = StreamProvider.autoDispose
@@ -189,6 +194,7 @@ final callHistoryProvider = StreamProvider.autoDispose
       if (session == null) return Stream.value(const []);
       return accountHub
           .database(chat.accountId)
+          .callsDao
           .watchCalls(chat.conversationId);
     });
 
@@ -261,7 +267,7 @@ final searchableChatsProvider = Provider.autoDispose((ref) {
 final messageTranslationsProvider = StreamProvider.autoDispose
     .family<List<MessageTranslation>, String>((ref, chatKey) {
       final r = localChat(chatKey);
-      return r.db.watchMessageTranslations(r.id);
+      return r.db.translationsDao.watchMessageTranslations(r.id);
     });
 
 /// Invalidates local metadata after a profile or appearance change.
@@ -271,7 +277,7 @@ final chatRowRevisionProvider = StateProvider<int>((ref) => 0);
 final pinnedIdsProvider = StreamProvider.autoDispose
     .family<List<String>, String>((ref, chatKey) {
       final chat = localChat(chatKey);
-      return chat.db.watchPinned(chat.id);
+      return chat.db.pinsDao.watchPinned(chat.id);
     });
 
 /// Reaction chips for one message in one chat.

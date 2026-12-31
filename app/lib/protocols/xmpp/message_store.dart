@@ -8,15 +8,15 @@ import 'package:drift/drift.dart' show BooleanExpressionOperators, Value;
 import 'package:resonchat/domain/conversation/notify_policy.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/xmpp/trust_store.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/persistence/media_store.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/forwarding.dart' show SentForward;
 import 'package:resonchat/protocols/xmpp/chat/message_expiry.dart';
 import 'package:resonchat/protocols/xmpp/chat/peertrans_apply.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
-import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
 import 'package:resonchat/protocols/xmpp/inbound/reaction_update.dart';
 import 'package:resonchat/protocols/xmpp/muc/private_message.dart';
@@ -26,13 +26,13 @@ import 'package:resonchat/translate/chat_auto_translate.dart';
 /// can instead move the local read boundary, without sending a read marker.
 enum InboundResult { silent, incoming, highlighted, read }
 
-/// Domain rules for chat messages. Persistence stays on [AppDatabase].
+/// Domain rules for chat messages. Persistence stays on [AccountDatabase].
 class XmppMessageStore {
   XmppMessageStore(this._db);
 
-  final AppDatabase _db;
+  final AccountDatabase _db;
 
-  AppDatabase get db => _db;
+  AccountDatabase get db => _db;
 
   /// Discovering a chat via roster, bookmarks or incoming messages does not
   /// mean that the user read it at login. Only initialise a *new* row; an
@@ -43,8 +43,13 @@ class XmppMessageStore {
     bool? isGroup,
     String? mucNick,
   }) => _db.transaction(() async {
-    final fresh = await _db.getChat(jid) == null;
-    await _db.upsertChat(jid, title: title, isGroup: isGroup, mucNick: mucNick);
+    final fresh = await _db.conversationsDao.getChat(jid) == null;
+    await _db.conversationsDao.upsertChat(
+      jid,
+      title: title,
+      isGroup: isGroup,
+      mucNick: mucNick,
+    );
     if (fresh) {
       await (_db.update(_db.chats)..where((c) => c.jid.equals(jid))).write(
         ChatsCompanion(
@@ -59,12 +64,12 @@ class XmppMessageStore {
       mediaStore.attachDownload(
         path,
         () => _db.transaction(() async {
-          final message = await _db.messageById(id);
+          final message = await _db.messagesDao.messageById(id);
           if (message == null || message.retracted) return null;
           if (mediaStore.existsSync(message.localPath)) {
             return message.localPath;
           }
-          await _db.setMessageLocalPath(id, path);
+          await _db.messagesDao.setMessageLocalPath(id, path);
           return path;
         }),
       );
@@ -86,8 +91,8 @@ class XmppMessageStore {
     bool Function(Message target)? authorize,
   }) => _db.transaction(() async {
     final row = roomIdOnly
-        ? await _db.messageWithRoomId(chatJid, targetId)
-        : await _db.messageAddressedInChat(chatJid, targetId);
+        ? await _db.messagesDao.messageWithRoomId(chatJid, targetId)
+        : await _db.messagesDao.messageAddressedInChat(chatJid, targetId);
     if (row == null || (author != null && !_owns(row, author))) return false;
     if (roomIdOnly && !row.publicRoomMessage) return false;
     if (author != null && !_matchesPrivateSender(row, privateSender)) {
@@ -99,7 +104,7 @@ class XmppMessageStore {
     final nick = row.retractedBy.isEmpty ? by ?? '' : '';
     final why = row.retractedReason.isEmpty ? reason?.trim() ?? '' : '';
     if (row.retracted && nick.isEmpty && why.isEmpty) return false;
-    await _db.updateMessageRow(
+    await _db.messagesDao.updateMessageRow(
       row.id,
       MessagesCompanion(
         retracted: const Value(true),
@@ -110,7 +115,9 @@ class XmppMessageStore {
         retractedReason: why.isEmpty ? const Value.absent() : Value(why),
       ),
     );
-    if (!row.retracted) await _db.invalidateMessageTranslations(row);
+    if (!row.retracted) {
+      await _db.translationsDao.invalidateMessageTranslations(row);
+    }
     return true;
   });
 
@@ -146,7 +153,7 @@ class XmppMessageStore {
   }) => _db.transaction(() async {
     if (targetId.isEmpty) return;
     final now = correctedAt ?? DateTime.now();
-    final row = await _db.messageWithStanzaId(chatJid, targetId);
+    final row = await _db.messagesDao.messageWithStanzaId(chatJid, targetId);
     if (row != null) {
       if (row.retracted ||
           !_matchesPrivateSender(row, privateSender) ||
@@ -155,7 +162,7 @@ class XmppMessageStore {
           (row.editedAt?.isAfter(now) ?? false)) {
         return;
       }
-      await _db.updateMessageRow(
+      await _db.messagesDao.updateMessageRow(
         row.id,
         MessagesCompanion(
           body: Value(body),
@@ -163,18 +170,18 @@ class XmppMessageStore {
           encMode: Value(encMode),
         ),
       );
-      await _db.invalidateMessageTranslations(row);
+      await _db.translationsDao.invalidateMessageTranslations(row);
       return;
     }
     // Pending edits are keyed by author, not a stable room occupant.
     if (privateSender != null) return;
-    final prior = await _db.pendingCorrection(
+    final prior = await _db.messagesDao.pendingCorrection(
       chatJid,
       targetId,
       author: author,
     );
     if (prior != null && prior.correctedAt.isAfter(now)) return;
-    await _db.upsertPendingCorrection(
+    await _db.messagesDao.upsertPendingCorrection(
       author: author,
       chatJid: chatJid,
       targetId: targetId,
@@ -190,7 +197,7 @@ class XmppMessageStore {
     ReactionUpdate update, {
     DateTime? at,
   }) {
-    return _db.setReactions(
+    return _db.messagesDao.setReactions(
       chatJid: chatJid,
       targetId: update.targetId,
       reactor: update.reactor,
@@ -222,10 +229,11 @@ class XmppMessageStore {
   Future<void> insertMessage(
     MessagesCompanion message, {
     RoomRecipient? privateRecipient,
+    OutgoingJob? expected,
     String? submittedDraft,
   }) => _db.transaction(() async {
     final chat = message.chatJid.value;
-    final group = (await _db.getChat(chat))?.isGroup == true;
+    final group = (await _db.conversationsDao.getChat(chat))?.isGroup == true;
     if (privateRecipient != null && (!group || privateRecipient.room != chat)) {
       throw RoomSendFailure.recipient;
     }
@@ -236,8 +244,15 @@ class XmppMessageStore {
         ),
       ),
     );
+    if (!message.incoming.value && message.stanzaId.present) {
+      await _db.outboxDao.handoff(
+        chat,
+        message.stanzaId.value,
+        expected: expected,
+      );
+    }
     if (submittedDraft != null) {
-      await _db.clearSentDraft(
+      await _db.draftsDao.clearSentDraft(
         message.chatJid.value,
         submittedDraft,
         route: privateRecipient?.encode(),
@@ -250,7 +265,7 @@ class XmppMessageStore {
     String? inboundAuthor,
   }) async {
     final targetId = message.stanzaId.present ? message.stanzaId.value : '';
-    final id = await _db.insertMessageRow(message);
+    final id = await _db.messagesDao.insertMessageRow(message);
     if (targetId.isNotEmpty &&
         (!message.mucRoute.present ||
             message.mucRoute.value.isEmpty ||
@@ -260,22 +275,22 @@ class XmppMessageStore {
           inboundAuthor ??
           (!message.incoming.value
               ? 'me'
-              : (await _db.getChat(chat))?.isGroup == true
+              : (await _db.conversationsDao.getChat(chat))?.isGroup == true
               ? message.sender.value
               : chat);
-      final pending = await _db.pendingCorrection(
+      final pending = await _db.messagesDao.pendingCorrection(
         chat,
         targetId,
         author: author,
       );
       if (pending != null) {
-        await _db.clearPendingCorrection(chat, targetId, author);
+        await _db.messagesDao.clearPendingCorrection(chat, targetId, author);
         if (!(message.retracted.present && message.retracted.value) &&
             _canEdit(
               message.encMode.present ? message.encMode.value : 'NO',
               pending.encMode,
             )) {
-          await _db.updateMessageRow(
+          await _db.messagesDao.updateMessageRow(
             id,
             MessagesCompanion(
               body: Value(pending.body),
@@ -289,7 +304,10 @@ class XmppMessageStore {
     final ts = message.timestamp.present
         ? message.timestamp.value
         : DateTime.now();
-    await _db.bumpChatActivityIfNewer(message.chatJid.value, ts);
+    await _db.conversationsDao.bumpChatActivityIfNewer(
+      message.chatJid.value,
+      ts,
+    );
     return id;
   }
 
@@ -305,7 +323,7 @@ class XmppMessageStore {
     final ownCopy = msg.isOwnCopy(ownBare);
     final chatJid = msg.chatJidFor(ownBare);
     final isGroupchat = msg.type == 'groupchat';
-    final chat = await _db.getChat(chatJid);
+    final chat = await _db.conversationsDao.getChat(chatJid);
     final isGroup = isGroupchat || chat?.isGroup == true;
     final privateMessage = isGroup && msg.type == 'chat';
     final RoomRecipient? counterpart = privateMessage
@@ -320,8 +338,14 @@ class XmppMessageStore {
       if (privateMessage) return InboundResult.silent;
       if (!msg.authenticated && !_isOwnAccountEvent(msg, ownBare)) {
         final target = isGroupchat
-            ? await _db.messageWithRoomId(chatJid, reaction.targetId)
-            : await _db.messageWithStanzaId(chatJid, reaction.targetId);
+            ? await _db.messagesDao.messageWithRoomId(
+                chatJid,
+                reaction.targetId,
+              )
+            : await _db.messagesDao.messageWithStanzaId(
+                chatJid,
+                reaction.targetId,
+              );
         if (target != null && isPqProtectedWire(target.encMode)) {
           return InboundResult.silent;
         }
@@ -384,7 +408,8 @@ class XmppMessageStore {
       return InboundResult.silent;
     }
     try {
-      final cutoff = (await loadAutomaticMessageDeletion(appPrefs)).cutoffAt();
+      final cutoff = (await loadAutomaticMessageDeletion(globalDatabase))
+          .cutoffAt();
       if (cutoff != null && stamp.isBefore(cutoff)) return InboundResult.silent;
     } catch (_) {}
     if (msg.corrects != null) {
@@ -411,9 +436,9 @@ class XmppMessageStore {
         !isGroup &&
         storedId.isNotEmpty &&
         !msg.retractionTombstone) {
-      final row = await _db.messageWithStanzaId(chatJid, storedId);
+      final row = await _db.messagesDao.messageWithStanzaId(chatJid, storedId);
       if (row != null && !row.incoming && row.mucRoute.isEmpty) {
-        await _db.markDelivered(chatJid, storedId);
+        await _db.messagesDao.markDelivered(chatJid, storedId);
         await _keepTranslations(chatJid, msg);
         return InboundResult.silent;
       }
@@ -429,7 +454,7 @@ class XmppMessageStore {
         if ((msg.stanzaId ?? '').isNotEmpty) msg.stanzaId!,
       };
       for (final key in keys) {
-        await _db.setRoomStanzaId(
+        await _db.messagesDao.setRoomStanzaId(
           chatJid,
           key,
           roomId,
@@ -441,12 +466,12 @@ class XmppMessageStore {
     if (ownMuc && !msg.retractionTombstone && storedId.isNotEmpty) {
       // The outgoing lookup also matches private messages in this room. A
       // public reflection must never acknowledge a PM with a colliding id.
-      final row = await _db.messageWithStanzaId(chatJid, storedId);
+      final row = await _db.messagesDao.messageWithStanzaId(chatJid, storedId);
       if (row != null &&
           !row.incoming &&
           row.publicRoomMessage &&
           (roomId == null || row.roomStanzaId == roomId) &&
-          await _db.markDelivered(chatJid, storedId) > 0) {
+          await _db.messagesDao.markDelivered(chatJid, storedId) > 0) {
         await _keepTranslations(chatJid, msg);
         return InboundResult.silent;
       }
@@ -457,8 +482,8 @@ class XmppMessageStore {
       final target = isGroupchat ? roomId : storedId;
       if (target != null && target.isNotEmpty) {
         final existing = isGroupchat
-            ? await _db.messageWithRoomId(chatJid, target)
-            : await _db.messageWithStanzaId(chatJid, target);
+            ? await _db.messagesDao.messageWithRoomId(chatJid, target)
+            : await _db.messagesDao.messageWithStanzaId(chatJid, target);
         if (existing != null) {
           await markRetracted(
             chatJid,
@@ -566,11 +591,11 @@ class XmppMessageStore {
             !fromMe &&
             !duplicate.retracted &&
             duplicate.stanzaId == storedId) {
-          await _db.updateMessageRow(
+          await _db.messagesDao.updateMessageRow(
             duplicate.id,
             const MessagesCompanion(silentHistory: Value(false)),
           );
-          final current = await _db.getChat(chatJid);
+          final current = await _db.conversationsDao.getChat(chatJid);
           if (current != null &&
               !current.covers(duplicate.timestamp, duplicate.id)) {
             return duplicate.mentionsMe
@@ -596,11 +621,15 @@ class XmppMessageStore {
         if ((!ownCopy && !msg.catchUp) || msg.encryptionError != null) {
           return InboundResult.silent;
         }
-        final current = await _db.getChat(chatJid);
+        final current = await _db.conversationsDao.getChat(chatJid);
         if (current == null || current.covers(stamp, rowId)) {
           return InboundResult.silent;
         }
-        await _db.markChatRead(chatJid, at: stamp, throughId: rowId);
+        await _db.conversationsDao.markChatRead(
+          chatJid,
+          at: stamp,
+          throughId: rowId,
+        );
         return InboundResult.read;
       }
       return mentionsMe ? InboundResult.highlighted : InboundResult.incoming;
@@ -664,7 +693,10 @@ class XmppMessageStore {
       return;
     }
     // The unique lookup also rejects ambiguous IDs in imported histories.
-    final row = await _db.messageWithStanzaId(chatJid, msg.storageId);
+    final row = await _db.messagesDao.messageWithStanzaId(
+      chatJid,
+      msg.storageId,
+    );
     if (row == null ||
         !row.incoming ||
         row.sender != msg.from.toString() ||
@@ -674,7 +706,7 @@ class XmppMessageStore {
         row.encMode != EncModeToken.failed(track).wire) {
       return;
     }
-    await _db.updateMessageRow(row.id, content);
+    await _db.messagesDao.updateMessageRow(row.id, content);
   }
 
   /// Stores every translation carried on [msg], including ones on our own
@@ -683,9 +715,9 @@ class XmppMessageStore {
     final storedId = msg.storageId;
     if (storedId.isEmpty || msg.translations.isEmpty) return;
     await _db.transaction(() async {
-      final row = await _db.messageWithStanzaId(chatJid, storedId);
+      final row = await _db.messagesDao.messageWithStanzaId(chatJid, storedId);
       if (row == null || row.editedAt != null || row.retracted) return;
-      await _db.upsertInboundTranslations(
+      await _db.translationsDao.upsertInboundTranslations(
         chatJid: chatJid,
         stanzaId: storedId,
         keepLang: kLocalOriginalLang,

@@ -9,8 +9,8 @@ import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/domain/conversation/visibility.dart';
 import 'package:resonchat/domain/messaging/room_activity.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/connection/account_connection_controller.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
@@ -272,10 +272,11 @@ void main() {
   const manual = ConferenceBookmark(jid: jid, nick: 'nick', name: 'Room');
   final auto = manual.copyWith(autoJoin: true);
   late _Service xmpp;
-  late AppDatabase db;
+  late AccountDatabase db;
   late XmppSession session;
 
-  Stream<String> nicks() => db.watchRoomAccess(jid).map((room) => room.nick);
+  Stream<String> nicks() =>
+      db.conversationsDao.watchRoomAccess(jid).map((room) => room.nick);
   RoomInformation policy(List<String> features) => RoomInformation(
     jid: JID.fromString(jid),
     features: features,
@@ -294,7 +295,7 @@ void main() {
 
   setUp(() {
     xmpp = _Service();
-    db = AppDatabase(NativeDatabase.memory());
+    db = AccountDatabase(NativeDatabase.memory());
     final protocol = XmppProtocol(wakeScheduler: NoopWakeScheduler());
     addTearDown(protocol.dispose);
     session = XmppSession(
@@ -422,15 +423,15 @@ void main() {
 
   test('destroy retracts the bookmark only after server success', () async {
     xmpp.cachedBookmarks = [auto];
-    await db.upsertChat(jid, isGroup: true, mucNick: 'me');
+    await db.conversationsDao.upsertChat(jid, isGroup: true, mucNick: 'me');
     xmpp.destroyOk = false;
     expect(await session.rooms.destroy(jid), DestroyRoomResult.failed);
     expect(xmpp.retracted, isEmpty);
-    expect((await db.getChat(jid))!.mucNick, 'me');
+    expect((await db.conversationsDao.getChat(jid))!.mucNick, 'me');
     xmpp.destroyOk = true;
     expect(await session.rooms.destroy(jid), DestroyRoomResult.destroyed);
     expect(xmpp.retracted, [jid]);
-    expect(await db.getChat(jid), isNull);
+    expect(await db.conversationsDao.getChat(jid), isNull);
   });
 
   test(
@@ -438,7 +439,7 @@ void main() {
     () async {
       xmpp.cachedBookmarks = [auto];
       xmpp.retractOk = false;
-      await db.upsertChat(jid, isGroup: true, mucNick: 'me');
+      await db.conversationsDao.upsertChat(jid, isGroup: true, mucNick: 'me');
       expect(await session.rooms.destroy(jid), DestroyRoomResult.syncFailed);
       await session.rooms.syncBookmarks(onLogin: true);
       expect(xmpp.joined, isEmpty);
@@ -450,17 +451,17 @@ void main() {
 
   test('remote destruction keeps history and retracts on archive', () async {
     xmpp.cachedBookmarks = [auto];
-    await db.upsertChat(jid, isGroup: true, mucNick: 'me');
-    await db.recordRoomActivity(jid, [
+    await db.conversationsDao.upsertChat(jid, isGroup: true, mucNick: 'me');
+    await db.roomsDao.recordRoomActivity(jid, [
       RoomActivity(RoomActivityKind.destroyed, DateTime.now()),
     ]);
     await session.rooms.syncBookmarks(onLogin: true);
     expect(xmpp.joined, isEmpty);
     expect(xmpp.retracted, isEmpty);
-    expect((await db.getChat(jid))!.mucNick, isEmpty);
+    expect((await db.conversationsDao.getChat(jid))!.mucNick, isEmpty);
     await session.conversations.archive(jid);
     expect(xmpp.retracted, [jid]);
-    expect((await db.getChat(jid))!.archived, isTrue);
+    expect((await db.conversationsDao.getChat(jid))!.archived, isTrue);
   });
 
   test(
@@ -473,13 +474,25 @@ void main() {
       const disabled = ConferenceBookmark(jid: 'manual@conference.example.org');
       xmpp.cachedBookmarks = [auto, inactive, disabled];
       xmpp.info = privateRoom;
-      await db.upsertChat(jid, isGroup: true, mucNick: 'actual');
-      await db.upsertChat(disabled.jid, isGroup: true, mucNick: 'old');
-      await db.upsertChat(inactive.jid, isGroup: true, mucNick: '');
+      await db.conversationsDao.upsertChat(
+        jid,
+        isGroup: true,
+        mucNick: 'actual',
+      );
+      await db.conversationsDao.upsertChat(
+        disabled.jid,
+        isGroup: true,
+        mucNick: 'old',
+      );
+      await db.conversationsDao.upsertChat(
+        inactive.jid,
+        isGroup: true,
+        mucNick: '',
+      );
       await session.rooms.resumeRooms();
       expect(xmpp.resumed, {jid});
       expect(xmpp.joined, {jid: 'actual'});
-      expect(await db.watchRoomAccess(jid).first, (
+      expect(await db.conversationsDao.watchRoomAccess(jid).first, (
         nick: 'actual',
         encryptable: true,
       ));
@@ -620,11 +633,11 @@ void main() {
     () async {
       xmpp.info = privateRoom;
       expect(await session.rooms.join(jid, nick: 'nick'), isNull);
-      expect(await db.watchRoomAccess(jid).first, (
+      expect(await db.conversationsDao.watchRoomAccess(jid).first, (
         nick: 'nick',
         encryptable: true,
       ));
-      expect((await db.getChat(jid))!.title, 'Team');
+      expect((await db.conversationsDao.getChat(jid))!.title, 'Team');
     },
   );
 
@@ -633,7 +646,7 @@ void main() {
     () async {
       xmpp.cachedBookmarks = [auto];
       await session.rooms.openBookmark(auto);
-      final access = db.watchRoomAccess(jid);
+      final access = db.conversationsDao.watchRoomAccess(jid);
       final observed = expectLater(
         access,
         emitsInOrder([
@@ -669,14 +682,16 @@ void main() {
         'nick',
         discover: true,
       );
-      await db.watchRoomAccess(jid).firstWhere((room) => room.encryptable);
+      await db.conversationsDao
+          .watchRoomAccess(jid)
+          .firstWhere((room) => room.encryptable);
       roster.complete();
       expect(await refreshed, isFalse);
-      expect((await db.getChat(jid))!.title, 'Room');
-      await db.clearRoomNick(jid);
+      expect((await db.conversationsDao.getChat(jid))!.title, 'Room');
+      await db.conversationsDao.clearRoomNick(jid);
       xmpp.info = policy(['muc_open']);
       await session.rooms.refreshMembership(jid, 'nick', discover: true);
-      expect(await db.watchRoomAccess(jid).first, (
+      expect(await db.conversationsDao.watchRoomAccess(jid).first, (
         nick: '',
         encryptable: true,
       ));
@@ -688,13 +703,22 @@ void main() {
     xmpp.pendingRoster = Completer<void>();
     xmpp.info = privateRoom;
     expect(await session.rooms.refreshDescription(jid, 'nick'), isEmpty);
-    expect((await db.watchRoomAccess(jid).first).encryptable, isTrue);
+    expect(
+      (await db.conversationsDao.watchRoomAccess(jid).first).encryptable,
+      isTrue,
+    );
     xmpp.info = null;
     expect(await session.rooms.refreshDescription(jid, 'nick'), isNull);
-    expect((await db.watchRoomAccess(jid).first).encryptable, isTrue);
+    expect(
+      (await db.conversationsDao.watchRoomAccess(jid).first).encryptable,
+      isTrue,
+    );
     xmpp.info = policy(['muc_open', 'muc_nonanonymous']);
     await session.rooms.refreshDescription(jid, 'nick');
-    expect((await db.watchRoomAccess(jid).first).encryptable, isFalse);
+    expect(
+      (await db.conversationsDao.watchRoomAccess(jid).first).encryptable,
+      isFalse,
+    );
   });
 
   test(
@@ -719,7 +743,7 @@ void main() {
           info: error == null ? policy(['muc_open']) : null,
         ));
         await login;
-        expect(await db.watchRoomAccess(jid).first, (
+        expect(await db.conversationsDao.watchRoomAccess(jid).first, (
           nick: 'nick',
           encryptable: true,
         ));
@@ -859,14 +883,17 @@ void main() {
         const ConferenceBookmark(jid: other, autoJoin: true),
       ];
       await session.rooms.syncBookmarks(onLogin: true);
-      expect((await db.watchChats().first).single.jid, other);
-      expect((await db.groupChatsForJoin()).single.mucNick, 'me');
+      expect((await db.conversationsDao.watchChats().first).single.jid, other);
+      expect(
+        (await db.conversationsDao.groupChatsForJoin()).single.mucNick,
+        'me',
+      );
       final bookmarks = await session.contacts.watchBookmarks().first;
       expect(bookmarks, hasLength(2));
       await bookmarks.singleWhere((b) => b.roomId == jid).open();
       expect(await nicks().first, isEmpty);
       expect(xmpp.joined, {other: 'me'});
-      expect((await db.groupChatsForJoin()).single.jid, other);
+      expect((await db.conversationsDao.groupChatsForJoin()).single.jid, other);
     },
   );
 
@@ -876,8 +903,8 @@ void main() {
       xmpp.cachedBookmarks = [auto];
       await session.rooms.syncBookmarks(onLogin: true);
       expect(xmpp.joined[jid], 'nick');
-      await db.setDraft(jid, 'draft');
-      await db.insertMessageRow(
+      await db.draftsDao.setDraft(jid, 'draft');
+      await db.messagesDao.insertMessageRow(
         MessagesCompanion.insert(
           chatJid: jid,
           sender: 'peer',
@@ -892,10 +919,13 @@ void main() {
       await session.rooms.syncBookmarks();
       await observed;
       expect(xmpp.left, [jid]);
-      expect((await db.watchChats().first).single.jid, jid);
-      expect((await db.watchMessages(jid).first).single.body, 'history');
-      expect(await db.draft(jid), 'draft');
-      expect(await db.groupChatsForJoin(), isEmpty);
+      expect((await db.conversationsDao.watchChats().first).single.jid, jid);
+      expect(
+        (await db.messagesDao.watchMessages(jid).first).single.body,
+        'history',
+      );
+      expect(await db.draftsDao.draft(jid), 'draft');
+      expect(await db.conversationsDao.groupChatsForJoin(), isEmpty);
     },
   );
 
@@ -905,16 +935,19 @@ void main() {
       xmpp.cachedBookmarks = [manual];
       await session.rooms.syncBookmarks(onLogin: true);
       await session.rooms.openBookmark(manual);
-      await db.setChatFlag(jid, archived: true);
+      await db.conversationsDao.setChatFlag(jid, archived: true);
       await session.conversations.restore(jid);
       expect(xmpp.joined, isEmpty);
       xmpp.failure = NicknameTakenError();
       expect(await session.rooms.join(jid), isA<NicknameTakenError>());
       expect(await nicks().first, isEmpty);
       xmpp.failure = null;
-      await db.upsertChat(jid, mucPrivateNonAnonymous: true);
+      await db.conversationsDao.upsertChat(jid, mucPrivateNonAnonymous: true);
       expect(await session.rooms.join(jid), isNull);
-      expect((await db.getChat(jid))!.mucPrivateNonAnonymous, isTrue);
+      expect(
+        (await db.conversationsDao.getChat(jid))!.mucPrivateNonAnonymous,
+        isTrue,
+      );
       expect(xmpp.joined[jid], 'nick');
       expect(xmpp.conferenceBookmark(jid)!.autoJoin, isTrue);
       await session.rooms.syncBookmarks();
@@ -924,7 +957,7 @@ void main() {
       await session.rooms.syncBookmarks();
       expect(xmpp.left, [jid]);
       expect(await nicks().first, isEmpty);
-      expect((await db.watchChats().first).single.jid, jid);
+      expect((await db.conversationsDao.watchChats().first).single.jid, jid);
     },
   );
 
@@ -940,7 +973,7 @@ void main() {
       await session.rooms.syncBookmarks();
       expect(xmpp.left, [jid]);
       expect(await nicks().first, isEmpty);
-      expect((await db.watchChats().first).single.jid, jid);
+      expect((await db.conversationsDao.watchChats().first).single.jid, jid);
     },
   );
 
@@ -982,10 +1015,10 @@ void main() {
 
   test('resume distinguishes an explicit refusal from silence', () async {
     xmpp.cachedBookmarks = [auto];
-    await db.upsertChat(jid, isGroup: true, mucNick: 'nick');
+    await db.conversationsDao.upsertChat(jid, isGroup: true, mucNick: 'nick');
     xmpp.failure = MucServiceUnresponsive(jid);
     await session.rooms.resumeRooms();
-    expect((await db.watchRoomAccess(jid).first).nick, 'nick');
+    expect((await db.conversationsDao.watchRoomAccess(jid).first).nick, 'nick');
     xmpp.failure = BannedFromRoomError('Removed');
     await session.rooms.resumeRooms();
     expect(await nicks().first, isEmpty);
@@ -999,7 +1032,7 @@ void main() {
       await session.rooms.syncBookmarks(onLogin: true);
       xmpp.cachedBookmarks = [auto.copyWith(name: 'Updated', nick: 'other')];
       await session.rooms.syncBookmarks();
-      final room = (await db.getChat(jid))!;
+      final room = (await db.conversationsDao.getChat(jid))!;
       expect(room.title, 'Updated');
       expect(room.mucNick, 'nick');
       expect(xmpp.joined[jid], 'nick');

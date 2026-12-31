@@ -16,9 +16,10 @@ import 'package:resonchat/domain/messaging/batch_pacer.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/domain/profile/status_message.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/local_cache.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/local_cache.dart';
+import 'package:resonchat/persistence/account/xmpp/trust_store.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/platform/app_version.dart';
 import 'package:resonchat/protocols/xmpp/chat/archive_batch.dart';
 import 'package:resonchat/protocols/xmpp/chat/history_sync.dart';
@@ -42,7 +43,6 @@ import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_incoming.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_omemo_manager.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_stanza.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
-import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_mapper.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
 import 'package:resonchat/protocols/xmpp/media/http_files.dart';
@@ -140,7 +140,7 @@ class XmppService
 
   Future<bool> canShareAppInfo(String bare) async {
     if (!_identity.shareApp || blockedJids.contains(bare)) return false;
-    final entry = await accountDb?.rosterEntry(bare);
+    final entry = await accountDb?.contactsDao.rosterEntry(bare);
     return _identity.shareApp &&
         !blockedJids.contains(bare) &&
         (entry?.subscription == 'from' || entry?.subscription == 'both');
@@ -223,7 +223,7 @@ class XmppService
 
   /// Per-account storage, absent in standalone protocol tools.
   @override
-  final AppDatabase? accountDb;
+  final AccountDatabase? accountDb;
 
   /// Network availability.
   ///
@@ -873,7 +873,7 @@ class XmppService
   Future<bool> requestSubscription(JID peer) async {
     final jid = peer.toBare();
     final bare = jid.toString();
-    final entry = await accountDb?.rosterEntry(bare);
+    final entry = await accountDb?.contactsDao.rosterEntry(bare);
     if (entry?.ask == 'subscribe' ||
         entry?.subscription == 'to' ||
         entry?.subscription == 'both' ||
@@ -890,7 +890,7 @@ class XmppService
       rethrow;
     }
     if (_pendingOutgoing.contains(bare)) {
-      await accountDb?.addOutgoingRequest(bare);
+      await accountDb?.contactsDao.addOutgoingRequest(bare);
     }
     return true;
   }
@@ -901,7 +901,7 @@ class XmppService
   Future<void> cancelSubscription(JID peer) async {
     final jid = peer.toBare();
     // A stale cancel button must not revoke an already granted subscription.
-    final entry = await accountDb?.rosterEntry(jid.toString());
+    final entry = await accountDb?.contactsDao.rosterEntry(jid.toString());
     if (entry?.subscription != 'to' && entry?.subscription != 'both') {
       await _subscriptionManager().unsubscribe(jid);
     }
@@ -933,7 +933,7 @@ class XmppService
   Future<void> _resolveSubscription(JID peer, {required bool outgoing}) async {
     final bare = peer.toBare().toString();
     (outgoing ? _pendingOutgoing : _pendingIncoming).remove(bare);
-    await accountDb?.resolveRequest(bare, outgoing: outgoing);
+    await accountDb?.contactsDao.resolveRequest(bare, outgoing: outgoing);
   }
 
   Future<void> receiveSubscriptionRequest(JID peer) async {
@@ -944,7 +944,7 @@ class XmppService
       return;
     }
     _pendingIncoming.add(bare);
-    await accountDb?.addIncomingRequest(bare);
+    await accountDb?.contactsDao.addIncomingRequest(bare);
   }
 
   bool _carbonsEnabled = false;
@@ -978,7 +978,7 @@ class XmppService
 
   Future<HistorySyncSetting> _loadHistorySync() async {
     try {
-      return await loadHistorySyncSetting(appPrefs);
+      return await loadHistorySyncSetting(globalDatabase);
     } catch (_) {
       return HistorySyncSetting.fallback;
     }
@@ -1158,7 +1158,7 @@ class XmppService
       if (accountDb case final db?)
         RoomActivityManager(
           groupChatState,
-          db.recordRoomActivity,
+          db.roomsDao.recordRoomActivity,
           (jid) => blockedJids.contains(jid),
         ),
       DirectMucInvitationManager(),
@@ -1410,12 +1410,6 @@ class XmppService
     );
   }
 
-  /// Meta key for the last MAM archive id we have caught up through.
-  static const String mamCatchupIdKey = 'mam_catchup_id';
-
-  /// Meta key for the timestamp of the last caught-up archive page.
-  static const String mamCatchupTsKey = 'mam_catchup_ts';
-
   /// Resolve against the current stream at the start of each operation.
   MessageArchive? get archive {
     final connection = _connection;
@@ -1528,7 +1522,7 @@ class XmppService
   Future<({ControlEventTransport transport, bool trusted, bool privateMessage})>
   _receiptContext(JID from) async {
     final bare = from.toBare().toString();
-    final chat = await accountDb?.getChat(bare);
+    final chat = await accountDb?.conversationsDao.getChat(bare);
     if (chat?.isGroup == true) {
       // MUC private messages stay on the existing plaintext path: the app
       // never encrypts PM content, and the baseline treats them as private.
@@ -1541,7 +1535,7 @@ class XmppService
     final own = myJid;
     final trusted =
         (own != null && bare.toLowerCase() == own.toLowerCase()) ||
-        (await accountDb?.trustedContact(bare) ?? false);
+        (await accountDb?.conversationsDao.trustedContact(bare) ?? false);
     final policy = await controlPolicyFor(bare);
     return (
       transport: plaintextOrPqTransport(policy),
@@ -1713,7 +1707,7 @@ class XmppService
     if (roster?.roster.any((i) => i.jid.toLowerCase() == bare) ?? false) {
       return true;
     }
-    return await accountDb?.hasSentMessagesTo(bare) ?? false;
+    return await accountDb?.messagesDao.hasSentMessagesTo(bare) ?? false;
   }
 
   /// Bare JID whose PQ bundle binds the inbound session.
@@ -1953,7 +1947,7 @@ class XmppService
         from.toBare().toString().toLowerCase() == own.toLowerCase()) {
       return true;
     }
-    final target = await accountDb?.outgoingMarkerTarget(
+    final target = await accountDb?.messagesDao.outgoingMarkerTarget(
       from.toBare().toString(),
       id,
     );
@@ -2231,7 +2225,7 @@ class XmppService
         _blocklistChanges.add(const BlocklistCleared());
       }
     } else if (event is AnnotationsUpdatedEvent) {
-      unawaited(accountDb?.cacheContactNotes(event.notes));
+      unawaited(accountDb?.cacheDao.cacheContactNotes(event.notes));
     } else if (event is BookmarksUpdatedEvent) {
       notifyBookmarksChanged();
     } else if (event is PubSubNotificationEvent) {
@@ -2256,6 +2250,9 @@ class XmppService
       if (!_presenceChanges.isClosed) _presenceChanges.add(null);
     } else if (event is RosterUpdatedEvent) {
       for (final item in event.modified.followedBy(event.added)) {
+        if (omemoPubSub?.failures.restricted(item.jid.toString()) == true) {
+          invalidateCapabilities(JID.fromString(item.jid.toString()));
+        }
         if (item.subscription == 'to' || item.subscription == 'both') {
           _pendingOutgoing.remove(item.jid);
         }

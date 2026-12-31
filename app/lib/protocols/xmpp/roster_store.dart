@@ -9,13 +9,13 @@ import 'package:drift/drift.dart' show Value;
 import 'package:moxxmpp/moxxmpp.dart'
     show ConferenceBookmark, XMLNode, XmppRosterItem;
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 
-/// Maps protocol roster/bookmark types onto [AppDatabase] SQL.
+/// Maps protocol roster/bookmark types onto [AccountDatabase] SQL.
 class XmppRosterStore {
   XmppRosterStore(this._db);
 
-  final AppDatabase _db;
+  final AccountDatabase _db;
 
   static const _conferenceBookmarksMetaKey = 'conference_bookmarks';
 
@@ -36,7 +36,7 @@ class XmppRosterStore {
           groups: Value(item.groups.join(',')),
         ),
     ];
-    await _db.commitRosterRows(
+    await _db.contactsDao.commitRosterRows(
       version: version,
       removed: removed,
       upserts: upserts,
@@ -45,10 +45,13 @@ class XmppRosterStore {
 
   /// Last-known XEP-0402 / legacy conference bookmarks (cold-start UI cache).
   Future<List<ConferenceBookmark>> loadConferenceBookmarks() async =>
-      _decodeBookmarks(await _db.metaValue(_conferenceBookmarksMetaKey));
+      _decodeBookmarks(
+        await _db.metadataDao.metaValue(_conferenceBookmarksMetaKey),
+      );
 
-  Stream<List<ConferenceBookmark>> watchConferenceBookmarks() =>
-      _db.watchMetaValue(_conferenceBookmarksMetaKey).map(_decodeBookmarks);
+  Stream<List<ConferenceBookmark>> watchConferenceBookmarks() => _db.metadataDao
+      .watchMetaValue(_conferenceBookmarksMetaKey)
+      .map(_decodeBookmarks);
 
   List<ConferenceBookmark> _decodeBookmarks(String? raw) {
     if (raw == null || raw.isEmpty) return const [];
@@ -97,6 +100,9 @@ class XmppRosterStore {
             'extensions': [for (final node in b.extensions) node.toXml()],
         },
     ];
-    await _db.setMetaValue(_conferenceBookmarksMetaKey, jsonEncode(payload));
+    await _db.metadataDao.setMetaValue(
+      _conferenceBookmarksMetaKey,
+      jsonEncode(payload),
+    );
   }
 }

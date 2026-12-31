@@ -10,8 +10,8 @@ import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/domain/conversation/visibility.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/matrix/calls.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/matrix/rtc/matrix_live_kit_call.dart';
@@ -39,7 +39,7 @@ void main() {
   });
 
   test('MatrixRTC membership expires, tolerates malformed peers and clears on leave', () async {
-    final db = AppDatabase(NativeDatabase.memory());
+    final db = AccountDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final session = createMatrixSession(
       const StoredAccount(id: 'm', config: MatrixConfig('@alice:example.org')),

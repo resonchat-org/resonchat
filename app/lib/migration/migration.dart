@@ -6,7 +6,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import 'package:drift/drift.dart' show Variable;
 import 'package:matrix/encryption/utils/pickle_key.dart';
 import 'package:matrix/matrix.dart' as mx;
 import 'package:vodozemac/vodozemac.dart' as vod;
@@ -17,11 +16,11 @@ import 'package:resonchat/migration/codec.dart';
 import 'package:resonchat/migration/history_format.dart';
 import 'package:resonchat/migration/history_store.dart';
 import 'package:resonchat/migration/json_stream.dart';
-import 'package:resonchat/persistence/account_store.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/matrix/matrix_store.dart';
 import 'package:resonchat/persistence/constants.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/persistence/media_store.dart';
-import 'package:resonchat/protocols/matrix/store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo/device_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/device_store.dart';
 
@@ -54,7 +53,7 @@ const _published = ['omemo_published_ids', 'omemo2_published_ids'];
 
 /// AccountHub holds the account offline until the consumer finishes saving.
 Stream<Uint8List> exportMigration(
-  AppDatabase db,
+  AccountDatabase db,
   StoredAccount account,
   String password, {
   bool identity = false,
@@ -66,7 +65,7 @@ Stream<Uint8List> exportMigration(
 );
 
 Stream<Object> _records(
-  AppDatabase db,
+  AccountDatabase db,
   StoredAccount account,
   bool identity,
   bool attachments,
@@ -118,27 +117,14 @@ Stream<Object> _records(
       'devices': {
         'classic': classic,
         'pq': pq,
-        for (final key in _published) key: await db.metaValue(key),
+        for (final key in _published) key: await db.metadataDao.metaValue(key),
       },
     };
-    var cursor = 0;
-    while (true) {
-      final pins = await db
-          .customSelect(
-            'SELECT rowid AS n,* FROM omemo2_pq_pins WHERE rowid>? ORDER BY rowid LIMIT 128',
-            variables: [Variable(cursor)],
-          )
-          .get();
-      if (pins.isEmpty) break;
-      cursor = pins.last.read<int>('n');
+    await for (final pins in db.devicesDao.pinPages()) {
       yield <String, dynamic>{
         'pins': [
           for (final row in pins)
-            [
-              row.data['bare_jid'],
-              row.data['classical_fingerprint'],
-              base64Encode(row.read<Uint8List>('pq_ik')),
-            ],
+            [row.jid, row.fingerprint, base64Encode(row.key)],
         ],
       };
     }
@@ -167,41 +153,27 @@ Stream<Object> _records(
   // through their contents when writing our own migration.
   final boxesToExport = {..._history, ..._extra, if (identity) ..._device}
     ..removeAll({'box_client', ...matrixCacheBoxes});
-  final placeholders = List.filled(boxesToExport.length, '?').join(',');
-  final mediaFilter = attachments ? " OR bucket GLOB 'media:!*'" : '';
-  for (final table in ['matrix_state', 'matrix_events']) {
-    String? bucket, key;
-    while (true) {
-      final rows = await db
-          .customSelect(
-            'SELECT bucket,key,value FROM $table '
-            'WHERE (bucket IN ($placeholders)$mediaFilter) '
-            "${bucket == null ? '' : 'AND (bucket,key) > (?,?)'} ORDER BY bucket,key LIMIT 128",
-            variables: [
-              for (final box in boxesToExport) Variable(box),
-              if (bucket != null) ...[Variable(bucket), Variable(key!)],
-            ],
-          )
-          .get();
-      if (rows.isEmpty) break;
-      final boxes = <String, Json>{};
-      for (final row in rows) {
-        bucket = row.read<String>('bucket');
-        key = row.read<String>('key');
-        if (boxesToExport.contains(bucket)) {
-          (boxes[bucket] ??= {})[key] = jsonDecode(row.read<String>('value'));
-        } else if (attachments && bucket.startsWith('media:!')) {
-          final path = jsonDecode(row.read<String>('value')) as String;
-          if (!cache.existsSync(path)) continue;
-          yield <String, dynamic>{
-            'file': [bucket, key],
-          };
-          yield* attachmentBlocks(cache.openRead(path));
-          yield <String, dynamic>{'endFile': true};
-        }
+  final store = DriftMatrixStore(db);
+  await for (final rows in store.exportPages(
+    boxesToExport,
+    attachments: attachments,
+  )) {
+    final boxes = <String, Json>{};
+    for (final row in rows) {
+      final (:bucket, :key, :value) = row;
+      if (boxesToExport.contains(bucket)) {
+        (boxes[bucket] ??= {})[key] = value;
+      } else if (attachments && bucket.startsWith('media:!')) {
+        final path = value as String;
+        if (!cache.existsSync(path)) continue;
+        yield <String, dynamic>{
+          'file': [bucket, key],
+        };
+        yield* attachmentBlocks(cache.openRead(path));
+        yield <String, dynamic>{'endFile': true};
       }
-      if (boxes.isNotEmpty) yield <String, dynamic>{'matrix': boxes};
     }
+    if (boxes.isNotEmpty) yield <String, dynamic>{'matrix': boxes};
   }
 }
 
@@ -286,7 +258,7 @@ Future<int> _mergeBoxes(
 }
 
 Future<void> _restoreDevices(
-  AppDatabase db,
+  AccountDatabase db,
   StoredAccount account,
   Json devices,
 ) async {
@@ -310,9 +282,9 @@ Future<void> _restoreDevices(
   for (final key in _published) {
     if (key == _published.first ? a == null : b == null) continue;
     if (devices[key] != null) {
-      await db.setMetaValue(key, devices[key]);
+      await db.metadataDao.setMetaValue(key, devices[key]);
     } else {
-      await db.deleteMetaValue(key);
+      await db.metadataDao.deleteMetaValue(key);
     }
   }
 }
@@ -427,7 +399,7 @@ class MigrationInput {
   /// mismatch. A failed transaction also removes attachments written during
   /// this import.
   Future<int> restore(
-    AppDatabase db,
+    AccountDatabase db,
     StoredAccount account, {
     MediaStore? media,
   }) async {
@@ -519,9 +491,10 @@ class MigrationInput {
             devices = true;
           } else if (devices && record.containsKey('pins')) {
             for (final pin in record['pins'] as List) {
-              await db.customStatement(
-                'INSERT OR IGNORE INTO omemo2_pq_pins (bare_jid,classical_fingerprint,pq_ik) VALUES (?,?,?)',
-                [pin[0], pin[1], base64Decode(pin[2])],
+              await db.devicesDao.importPin(
+                pin[0],
+                pin[1],
+                base64Decode(pin[2]),
               );
             }
           } else {

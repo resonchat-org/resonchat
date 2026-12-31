@@ -7,8 +7,8 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:resonchat/domain/conversation/conversation.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/platform/chat_shortcuts.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
@@ -36,7 +36,7 @@ void main() {
   );
 
   test('launcher cold and warm starts resolve active chats and respect the lock even after unlock', () async {
-    final prefs = PrefsDatabase(NativeDatabase.memory());
+    final prefs = GlobalDatabase(NativeDatabase.memory());
     addTearDown(prefs.close);
     final lock = AppLock.instance;
     await lock.load(prefs);

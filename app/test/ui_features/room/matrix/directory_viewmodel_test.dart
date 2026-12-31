@@ -5,12 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart' as mx;
 
+import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_features/room/matrix/directory_viewmodel.dart';
 
 class _Session extends Fake implements MatrixSession {
   @override
   final _Client client = _Client();
+  @override
+  late final rooms = MatrixRooms(this);
 }
 
 class _Client extends Fake implements mx.Client {

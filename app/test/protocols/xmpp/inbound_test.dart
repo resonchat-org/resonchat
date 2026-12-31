@@ -17,9 +17,9 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/visibility.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/xmpp/chat/archive_batch.dart';
 import 'package:resonchat/protocols/xmpp/chat/group_read.dart';
 import 'package:resonchat/protocols/xmpp/chat/message_archive.dart';
@@ -42,9 +42,18 @@ const _room = 'room@conference.example.org';
 final _start = DateTime.utc(2026, 1, 1);
 DateTime _at(int minute) => _start.add(Duration(minutes: minute));
 
-class _Database extends AppDatabase {
+class _Database extends AccountDatabase {
   _Database() : super(NativeDatabase.memory());
 
+  late final _conversations = _Conversations(this);
+  @override
+  _Conversations get conversationsDao => _conversations;
+  set beforeUnread(Future<void> Function()? hook) =>
+      conversationsDao.beforeUnread = hook;
+}
+
+class _Conversations extends ConversationsDao {
+  _Conversations(super.db);
   Future<void> Function()? beforeUnread;
 
   @override
@@ -164,6 +173,7 @@ class _Pq extends Fake implements PqOmemoManager {
     String? body,
     List<XmlElement> extraContent = const [],
     bool acceptEmpty = false,
+    Map<String, Set<int>>? reviewed,
   }) async {
     calls.add((
       recipients: recipients,
@@ -332,8 +342,8 @@ void main() {
   late List<String?> cursors;
 
   setUp(() async {
-    final prefs = PrefsDatabase(NativeDatabase.memory());
-    installAppPrefs(prefs);
+    final prefs = GlobalDatabase(NativeDatabase.memory());
+    installGlobalDatabase(prefs);
     addTearDown(prefs.close);
     session = _Session();
     db = session.db;
@@ -341,7 +351,7 @@ void main() {
     inbound = _Inbound(session);
     xmpp.inboundSink = inbound;
     cursors = [];
-    await db.setMetaValue('trusted:$_peer', '1');
+    await db.metadataDao.setMetaValue('trusted:$_peer', '1');
   });
   tearDown(() async {
     await inbound.dispose();
@@ -362,7 +372,7 @@ void main() {
   }
 
   Future<void> read(String id, {String chat = _peer}) async {
-    final message = (await db.messageWithStanzaId(chat, id))!;
+    final message = (await db.messagesDao.messageWithStanzaId(chat, id))!;
     await XmppMessaging(
       session,
       chat,
@@ -372,7 +382,7 @@ void main() {
 
   Future<void> join() async {
     await session.messages.syncChat(_room, isGroup: true, mucNick: 'me');
-    await db.updateRoomEncryption(_room, 'me', true);
+    await db.conversationsDao.updateRoomEncryption(_room, 'me', true);
     xmpp.membership.updatePolicy(
       _room,
       RoomInformation(
@@ -393,7 +403,7 @@ void main() {
     inbound = _Inbound(session);
     xmpp.inboundSink = inbound;
     cursors = [];
-    await db.setMetaValue('trusted:$_peer', '1');
+    await db.metadataDao.setMetaValue('trusted:$_peer', '1');
     return pq;
   }
 
@@ -406,14 +416,14 @@ void main() {
       );
     await xmpp.receiveMessageEvent(_message('one', markable: true));
     await xmpp.receiveMessageEvent(_message('two', markable: true));
-    expect((await db.getChat(_peer))!.unreadCount, 2);
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 2);
     await Future.wait([read('one'), read('one')]);
-    expect((await db.getChat(_peer))!.unreadCount, 1);
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 1);
     await xmpp.receiveMessageEvent(_message('not markable'));
     await read('not markable');
     await read('two');
     expect(xmpp.displayed, [(_peer, 'one', null)]);
-    expect((await db.getChat(_peer))!.unreadCount, 0);
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 0);
   });
 
   test('settings, blocking and stranger trust suppress markers without a later historical resend', () async {
@@ -423,16 +433,16 @@ void main() {
     xmpp.sendReadReceipts = true;
     await read('disabled');
     await xmpp.receiveMessageEvent(_message('blocked', markable: true));
-    await db.addBlocked(_peer);
+    await db.contactsDao.addBlocked(_peer);
     await read('blocked');
-    await db.removeBlocked(_peer);
-    await db.deleteMetaValue('trusted:$_peer');
+    await db.contactsDao.removeBlocked(_peer);
+    await db.metadataDao.deleteMetaValue('trusted:$_peer');
     await xmpp.receiveMessageEvent(_message('stranger', markable: true));
     await read('stranger');
-    await db.setMetaValue('trusted:$_peer', '1');
+    await db.metadataDao.setMetaValue('trusted:$_peer', '1');
     await read('stranger');
     expect(xmpp.displayed, isEmpty);
-    expect((await db.getChat(_peer))!.unreadCount, 0);
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 0);
   });
 
   test('silent manual history becomes unread only once on real catch-up, never once seen', () async {
@@ -442,12 +452,12 @@ void main() {
       return const MamQueryResult(count: 2, complete: true);
     };
     await xmpp.archive.fetchHistory(JID.fromString(_peer));
-    expect((await db.getChat(_peer))!.unreadCount, 0);
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 0);
     expect(inbound.alerts, isEmpty);
     await read('first');
     await archive([_message('first', minute: 1), _message('next', minute: 2)]);
     await xmpp.receiveMessageEvent(_message('next'));
-    expect((await db.getChat(_peer))!.unreadCount, 1);
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 1);
     expect(inbound.alerts, [(_peer, 'next')]);
     expect(xmpp.displayed, isEmpty);
     await read('next');
@@ -464,10 +474,10 @@ void main() {
       };
       await xmpp.archive.fetchHistory(JID.fromString(_peer));
       await read('first');
-      expect((await db.getChat(_peer))!.unreadCount, 0);
+      expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 0);
       expect(inbound.alerts, isEmpty);
       await xmpp.receiveMessageEvent(_message('next'));
-      expect((await db.getChat(_peer))!.unreadCount, 1);
+      expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 1);
       expect(inbound.alerts, [(_peer, 'next')]);
       expect(xmpp.displayed, isEmpty);
       // Catch-up and live replay must not count or notify the upgrade twice.
@@ -476,11 +486,11 @@ void main() {
         _message('next', minute: 2),
       ]);
       await xmpp.receiveMessageEvent(_message('next'));
-      expect((await db.getChat(_peer))!.unreadCount, 1);
+      expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 1);
       expect(inbound.alerts, [(_peer, 'next')]);
       expect(xmpp.displayed, isEmpty);
       await read('next');
-      expect((await db.getChat(_peer))!.unreadCount, 0);
+      expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 0);
       expect(xmpp.displayed, [(_peer, 'next', null)]);
     },
   );
@@ -505,7 +515,7 @@ void main() {
       _message('one', minute: 1),
       _message('two', minute: 2),
     ]);
-    expect((await db.getChat(_peer))!.unreadCount, 1);
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 1);
     await xmpp.receiveMessageEvent(own('two'));
     await xmpp.receiveMessageEvent(
       own('two', direction: CarbonDirection.received),
@@ -518,9 +528,9 @@ void main() {
       own('two', source: _me),
       ArchiveBatch(ArchivePurpose.history),
     );
-    expect((await db.getChat(_peer))!.unreadCount, 1);
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 1);
     await xmpp.receiveMessageEvent(own('two', direction: CarbonDirection.sent));
-    expect((await db.getChat(_peer))!.unreadCount, 0);
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 0);
     expect(xmpp.displayed, isEmpty);
     await read('two');
     expect(xmpp.displayed, isEmpty);
@@ -543,12 +553,12 @@ void main() {
       await marker('wrong@example.org');
       await marker(_me, type: 'groupchat');
       expect(
-        (await db.messageWithStanzaId(_peer, 'out'))!.sendStatus,
+        (await db.messagesDao.messageWithStanzaId(_peer, 'out'))!.sendStatus,
         MessageSendStatus.send,
       );
       await marker(_me);
       expect(
-        (await db.messageWithStanzaId(_peer, 'out'))!.sendStatus,
+        (await db.messagesDao.messageWithStanzaId(_peer, 'out'))!.sendStatus,
         MessageSendStatus.sendDisplayed,
       );
     },
@@ -556,7 +566,7 @@ void main() {
 
   test('room markers prefer room ID, require the author without it and never name a PM', () async {
     await join();
-    await db.setTrackOverride(_room, Track.none);
+    await db.conversationsDao.setTrackOverride(_room, Track.none);
     Future<void> receive(String id, {String? roomId, bool pm = false}) async {
       await inbound.storeMessage(
         InboundMessage(
@@ -596,9 +606,9 @@ void main() {
     await reflect(null);
     await reflect('Bob');
     await reflect('Alice', reader: null);
-    expect((await db.getChat(_room))!.unreadCount, 1);
+    expect((await db.conversationsDao.getChat(_room))!.unreadCount, 1);
     await reflect('Alice');
-    expect((await db.getChat(_room))!.unreadCount, 0);
+    expect((await db.conversationsDao.getChat(_room))!.unreadCount, 0);
   });
 
   test(
@@ -617,11 +627,14 @@ void main() {
         ),
         null,
       );
-      final row = (await db.messageWithStanzaId(_room, 'protected'))!;
-      expect((await db.getChat(_room))!.unreadCount, 1);
+      final row = (await db.messagesDao.messageWithStanzaId(
+        _room,
+        'protected',
+      ))!;
+      expect((await db.conversationsDao.getChat(_room))!.unreadCount, 1);
       expect(xmpp.sendReadReceipts, isTrue);
       await read('protected', chat: _room);
-      final chat = (await db.getChat(_room))!;
+      final chat = (await db.conversationsDao.getChat(_room))!;
       expect(chat.unreadCount, 0);
       expect(chat.lastReadId, row.id);
       expect(chat.lastReadAt, row.timestamp);
@@ -643,18 +656,18 @@ void main() {
         ),
         null,
       );
-      return (await db.messageWithStanzaId(_room, id))!;
+      return (await db.messagesDao.messageWithStanzaId(_room, id))!;
     }
 
     Future<void> expectLocalRead(Message row) async {
-      final chat = (await db.getChat(_room))!;
+      final chat = (await db.conversationsDao.getChat(_room))!;
       expect(chat.unreadCount, 0);
       expect(chat.lastReadId, row.id);
       expect(chat.lastReadAt, row.timestamp);
     }
 
     // A protected row in a plaintext room: gate on the message's own state.
-    await db.setTrackOverride(_room, Track.none);
+    await db.conversationsDao.setTrackOverride(_room, Track.none);
     await inbound.storeMessage(
       InboundMessage(
         from: JID.fromString('$_room/Alice'),
@@ -666,14 +679,14 @@ void main() {
       ),
       null,
     );
-    final mixed = (await db.messageWithStanzaId(_room, 'mixed'))!;
+    final mixed = (await db.messagesDao.messageWithStanzaId(_room, 'mixed'))!;
     await read('mixed', chat: _room);
     await expectLocalRead(mixed);
     expect(xmpp.displayed, isEmpty);
 
     // A recorded protection that is neither plaintext nor a known track is
     // unknown policy: keep the read local.
-    await db.setTrackOverride(_room, Track.none);
+    await db.conversationsDao.setTrackOverride(_room, Track.none);
     final unknownRow = await receive('unknown-row', roomId: 'server-unknown');
     await db.customStatement(
       "UPDATE messages SET enc_mode='mystery' WHERE id=?",
@@ -685,7 +698,7 @@ void main() {
 
     // A corrupt room override is unknown even when the global default is
     // explicitly plaintext.
-    await appPrefs.setGlobalTrack(Track.none);
+    await globalDatabase.preferencesDao.setGlobalTrack(Track.none);
     await db.customStatement(
       "UPDATE chats SET track_override='mystery' WHERE jid=?",
       [_room],
@@ -696,14 +709,14 @@ void main() {
     expect(xmpp.displayed, isEmpty);
 
     // An explicit plaintext override with a plaintext row may send its marker.
-    await db.setTrackOverride(_room, Track.none);
+    await db.conversationsDao.setTrackOverride(_room, Track.none);
     final allowedRow = await receive('allowed-row', roomId: 'server-allowed');
     await read('allowed-row', chat: _room);
     await expectLocalRead(allowedRow);
     expect(xmpp.displayed, [(_room, 'server-allowed', null)]);
 
     // The room's own track protects even a row that was stored as plaintext.
-    await db.setTrackOverride(_room, Track.omemo);
+    await db.conversationsDao.setTrackOverride(_room, Track.omemo);
     final roomProtected = await receive(
       'room-protected',
       roomId: 'server-room-protected',
@@ -718,7 +731,7 @@ void main() {
     () async {
       final pq = await usePqSession();
       await join();
-      await db.setTrackOverride(_room, Track.pqOmemo);
+      await db.conversationsDao.setTrackOverride(_room, Track.pqOmemo);
       await inbound.storeMessage(
         InboundMessage(
           from: JID.fromString('$_room/Alice'),
@@ -730,10 +743,10 @@ void main() {
         ),
         null,
       );
-      final row = (await db.messageWithStanzaId(_room, 'pq-room'))!;
-      expect((await db.getChat(_room))!.unreadCount, 1);
+      final row = (await db.messagesDao.messageWithStanzaId(_room, 'pq-room'))!;
+      expect((await db.conversationsDao.getChat(_room))!.unreadCount, 1);
       await read('pq-room', chat: _room);
-      final chat = (await db.getChat(_room))!;
+      final chat = (await db.conversationsDao.getChat(_room))!;
       expect(chat.unreadCount, 0);
       expect(chat.lastReadId, row.id);
       expect(xmpp.displayed, isEmpty);
@@ -758,12 +771,12 @@ void main() {
     'PQ direct markers encrypt instead of using the legacy plaintext path',
     () async {
       final pq = await usePqSession();
-      await db.setTrackOverride(_peer, Track.pqOmemo);
+      await db.conversationsDao.setTrackOverride(_peer, Track.pqOmemo);
       await xmpp.receiveMessageEvent(_message('one', markable: true));
-      final row = (await db.messageWithStanzaId(_peer, 'one'))!;
-      expect((await db.getChat(_peer))!.unreadCount, 1);
+      final row = (await db.messagesDao.messageWithStanzaId(_peer, 'one'))!;
+      expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 1);
       await read('one');
-      final chat = (await db.getChat(_peer))!;
+      final chat = (await db.conversationsDao.getChat(_peer))!;
       expect(chat.unreadCount, 0);
       expect(chat.lastReadId, row.id);
       expect(xmpp.displayed, isEmpty);
@@ -786,7 +799,7 @@ void main() {
 
   test('PQ direct retraction is encrypted and marks the local row', () async {
     final pq = await usePqSession();
-    await db.setTrackOverride(_peer, Track.pqOmemo);
+    await db.conversationsDao.setTrackOverride(_peer, Track.pqOmemo);
     await session.messages.insertMessage(
       MessagesCompanion.insert(
         chatJid: _peer,
@@ -817,7 +830,7 @@ void main() {
     expect(stanza.firstTag('encrypted'), isNotNull);
     expect(stanza.firstTag('store'), isNotNull);
     expect(
-      (await db.messageWithStanzaId(_peer, 'pq-target'))!.retracted,
+      (await db.messagesDao.messageWithStanzaId(_peer, 'pq-target'))!.retracted,
       isTrue,
     );
   });
@@ -826,7 +839,7 @@ void main() {
     'blocked PQ retraction sends nothing and does not mark locally',
     () async {
       final pq = await usePqSession();
-      await db.setTrackOverride(_peer, Track.pqOmemo);
+      await db.conversationsDao.setTrackOverride(_peer, Track.pqOmemo);
       pq.blocked = true;
       await session.messages.insertMessage(
         MessagesCompanion.insert(
@@ -846,7 +859,10 @@ void main() {
       expect(ok, isFalse);
       expect(xmpp.connection.sent, isEmpty);
       expect(
-        (await db.messageWithStanzaId(_peer, 'pq-blocked'))!.retracted,
+        (await db.messagesDao.messageWithStanzaId(
+          _peer,
+          'pq-blocked',
+        ))!.retracted,
         isFalse,
       );
     },
@@ -857,7 +873,7 @@ void main() {
     () async {
       final pq = await usePqSession();
       await join();
-      await db.setTrackOverride(_room, Track.pqOmemo);
+      await db.conversationsDao.setTrackOverride(_room, Track.pqOmemo);
       await session.messages.insertMessage(
         MessagesCompanion.insert(
           chatJid: _room,
@@ -889,7 +905,10 @@ void main() {
       expect(stanza.firstTag('encrypted'), isNotNull);
       expect(stanza.firstTag('store'), isNotNull);
       expect(
-        (await db.messageWithStanzaId(_room, 'origin-room'))!.retracted,
+        (await db.messagesDao.messageWithStanzaId(
+          _room,
+          'origin-room',
+        ))!.retracted,
         isTrue,
       );
     },
@@ -898,7 +917,7 @@ void main() {
   test(
     'retracting an encrypted original on a plaintext track is refused',
     () async {
-      await db.setTrackOverride(_peer, Track.none);
+      await db.conversationsDao.setTrackOverride(_peer, Track.none);
       await session.messages.insertMessage(
         MessagesCompanion.insert(
           chatJid: _peer,
@@ -917,14 +936,17 @@ void main() {
       expect(ok, isFalse);
       expect(xmpp.connection.sent, isEmpty);
       expect(
-        (await db.messageWithStanzaId(_peer, 'old-protected'))!.retracted,
+        (await db.messagesDao.messageWithStanzaId(
+          _peer,
+          'old-protected',
+        ))!.retracted,
         isFalse,
       );
     },
   );
 
   test('plaintext retraction keeps the existing outer stanza', () async {
-    await db.setTrackOverride(_peer, Track.none);
+    await db.conversationsDao.setTrackOverride(_peer, Track.none);
     await session.messages.insertMessage(
       MessagesCompanion.insert(
         chatJid: _peer,
@@ -946,7 +968,10 @@ void main() {
     expect(stanza.firstTag('body')?.innerText(), messageRetractionFallback);
     expect(stanza.firstTag('encrypted'), isNull);
     expect(
-      (await db.messageWithStanzaId(_peer, 'plain-target'))!.retracted,
+      (await db.messagesDao.messageWithStanzaId(
+        _peer,
+        'plain-target',
+      ))!.retracted,
       isTrue,
     );
   });
@@ -954,7 +979,7 @@ void main() {
   test(
     'legacy OMEMO retraction asks the stack to encrypt the fallback body',
     () async {
-      await db.setTrackOverride(_peer, Track.omemo);
+      await db.conversationsDao.setTrackOverride(_peer, Track.omemo);
       await session.messages.insertMessage(
         MessagesCompanion.insert(
           chatJid: _peer,
@@ -984,7 +1009,10 @@ void main() {
       );
       expect(details.stanza.firstTag('encrypted'), isNull);
       expect(
-        (await db.messageWithStanzaId(_peer, 'omemo-target'))!.retracted,
+        (await db.messagesDao.messageWithStanzaId(
+          _peer,
+          'omemo-target',
+        ))!.retracted,
         isTrue,
       );
     },
@@ -992,7 +1020,7 @@ void main() {
 
   test('legacy OMEMO group retraction keys to the room members', () async {
     await join();
-    await db.setTrackOverride(_room, Track.omemo);
+    await db.conversationsDao.setTrackOverride(_room, Track.omemo);
     await session.messages.insertMessage(
       MessagesCompanion.insert(
         chatJid: _room,
@@ -1026,7 +1054,7 @@ void main() {
     () async {
       await session.messages.syncChat(_peer);
       // The chat preference alone is not protection evidence for a row.
-      await db.setTrackOverride(_peer, Track.pqOmemo);
+      await db.conversationsDao.setTrackOverride(_peer, Track.pqOmemo);
       await session.messages.insertMessage(
         MessagesCompanion.insert(
           chatJid: _peer,
@@ -1047,7 +1075,7 @@ void main() {
       );
       await xmpp.receiveMessageEvent(bare);
       expect(
-        (await db.messageWithStanzaId(_peer, 'pq-out'))!.sendStatus,
+        (await db.messagesDao.messageWithStanzaId(_peer, 'pq-out'))!.sendStatus,
         MessageSendStatus.send,
       );
       await xmpp.receiveMessageEvent(
@@ -1061,7 +1089,7 @@ void main() {
         ),
       );
       expect(
-        (await db.messageWithStanzaId(_peer, 'pq-out'))!.sendStatus,
+        (await db.messagesDao.messageWithStanzaId(_peer, 'pq-out'))!.sendStatus,
         MessageSendStatus.sendDisplayed,
       );
       // A plaintext row is not PQ evidence and keeps accepting bare markers.
@@ -1085,7 +1113,10 @@ void main() {
         ),
       );
       expect(
-        (await db.messageWithStanzaId(_peer, 'plain-out'))!.sendStatus,
+        (await db.messagesDao.messageWithStanzaId(
+          _peer,
+          'plain-out',
+        ))!.sendStatus,
         MessageSendStatus.sendDisplayed,
       );
       // MAM and Carbon only prove how the server forwarded the marker; they
@@ -1113,7 +1144,10 @@ void main() {
         ArchiveBatch(ArchivePurpose.history),
       );
       expect(
-        (await db.messageWithStanzaId(_peer, 'archive-out'))!.sendStatus,
+        (await db.messagesDao.messageWithStanzaId(
+          _peer,
+          'archive-out',
+        ))!.sendStatus,
         MessageSendStatus.send,
       );
       await xmpp.receiveMessageEvent(
@@ -1127,7 +1161,10 @@ void main() {
         ),
       );
       expect(
-        (await db.messageWithStanzaId(_peer, 'archive-out'))!.sendStatus,
+        (await db.messagesDao.messageWithStanzaId(
+          _peer,
+          'archive-out',
+        ))!.sendStatus,
         MessageSendStatus.send,
       );
       // An authenticated SCE marker remains valid when MAM forwards it.
@@ -1144,7 +1181,10 @@ void main() {
         ArchiveBatch(ArchivePurpose.history),
       );
       expect(
-        (await db.messageWithStanzaId(_peer, 'archive-out'))!.sendStatus,
+        (await db.messagesDao.messageWithStanzaId(
+          _peer,
+          'archive-out',
+        ))!.sendStatus,
         MessageSendStatus.sendDisplayed,
       );
     },
@@ -1152,7 +1192,7 @@ void main() {
 
   test('own-account direct markers still advance PQ-protected reads', () async {
     await session.messages.syncChat(_peer);
-    await db.setTrackOverride(_peer, Track.pqOmemo);
+    await db.conversationsDao.setTrackOverride(_peer, Track.pqOmemo);
     for (final id in ['pq-in', 'pq-in-mam']) {
       await inbound.storeMessage(
         InboundMessage(
@@ -1165,7 +1205,7 @@ void main() {
         null,
       );
     }
-    expect((await db.getChat(_peer))!.unreadCount, 2);
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 2);
     // A sent Carbon from our other device is own-account state sync.
     await xmpp.receiveMessageEvent(
       ChatMarkerEvent(
@@ -1177,7 +1217,7 @@ void main() {
         carbonDirection: CarbonDirection.sent,
       ),
     );
-    expect((await db.getChat(_peer))!.unreadCount, 1);
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 1);
     // So is our own marker replayed through account catch-up MAM.
     await xmpp.receiveMessageEvent(
       ChatMarkerEvent(
@@ -1190,7 +1230,7 @@ void main() {
       ),
       ArchiveBatch(ArchivePurpose.accountCatchUp),
     );
-    expect((await db.getChat(_peer))!.unreadCount, 0);
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 0);
     expect(xmpp.displayed, isEmpty);
   });
 
@@ -1216,7 +1256,10 @@ void main() {
       ),
     );
     expect(
-      (await db.messageWithStanzaId(_peer, 'pq-receipt'))!.sendStatus,
+      (await db.messagesDao.messageWithStanzaId(
+        _peer,
+        'pq-receipt',
+      ))!.sendStatus,
       MessageSendStatus.send,
     );
     await xmpp.receiveMessageEvent(
@@ -1228,7 +1271,10 @@ void main() {
       ),
     );
     expect(
-      (await db.messageWithStanzaId(_peer, 'pq-receipt'))!.sendStatus,
+      (await db.messagesDao.messageWithStanzaId(
+        _peer,
+        'pq-receipt',
+      ))!.sendStatus,
       MessageSendStatus.sendReceived,
     );
   });
@@ -1272,12 +1318,18 @@ void main() {
       );
       await received(carbon: true);
       expect(
-        (await db.messageWithStanzaId(_peer, 'pq-received-marker'))!.sendStatus,
+        (await db.messagesDao.messageWithStanzaId(
+          _peer,
+          'pq-received-marker',
+        ))!.sendStatus,
         MessageSendStatus.send,
       );
       await received(authenticated: true);
       expect(
-        (await db.messageWithStanzaId(_peer, 'pq-received-marker'))!.sendStatus,
+        (await db.messagesDao.messageWithStanzaId(
+          _peer,
+          'pq-received-marker',
+        ))!.sendStatus,
         MessageSendStatus.sendReceived,
       );
     },
@@ -1297,7 +1349,10 @@ void main() {
         encMode: Value(EncModeToken.forOutgoing(Track.pqOmemo).wire),
       ),
     );
-    final target = (await db.messageWithRoomId(_room, 'server-pq-row'))!;
+    final target = (await db.messagesDao.messageWithRoomId(
+      _room,
+      'server-pq-row',
+    ))!;
     expect(target.encMode, EncModeToken.forOutgoing(Track.pqOmemo).wire);
     final reader = JID.fromString('$_peer/phone');
     final bare = ChatMarkerEvent(
@@ -1308,7 +1363,10 @@ void main() {
       messageType: 'groupchat',
     );
     await xmpp.receiveMessageEvent(bare);
-    expect(decodeReadBy((await db.messageById(target.id))!.readBy), isEmpty);
+    expect(
+      decodeReadBy((await db.messagesDao.messageById(target.id))!.readBy),
+      isEmpty,
+    );
     await xmpp.receiveMessageEvent(
       ChatMarkerEvent(
         JID.fromString('$_room/Alice'),
@@ -1320,7 +1378,7 @@ void main() {
       ),
     );
     expect(
-      decodeReadBy((await db.messageById(target.id))!.readBy),
+      decodeReadBy((await db.messagesDao.messageById(target.id))!.readBy),
       contains(_peer),
     );
 
@@ -1337,7 +1395,10 @@ void main() {
         encMode: Value(EncModeToken.forOutgoing(Track.pqOmemo).wire),
       ),
     );
-    final mamTarget = (await db.messageWithRoomId(_room, 'server-pq-row-mam'))!;
+    final mamTarget = (await db.messagesDao.messageWithRoomId(
+      _room,
+      'server-pq-row-mam',
+    ))!;
     ChatMarkerEvent archived({bool authenticated = false}) => ChatMarkerEvent(
       JID.fromString('$_room/Alice'),
       ChatMarker.displayed,
@@ -1351,7 +1412,10 @@ void main() {
       archived(),
       ArchiveBatch(ArchivePurpose.roomCatchUp),
     );
-    expect(decodeReadBy((await db.messageById(mamTarget.id))!.readBy), isEmpty);
+    expect(
+      decodeReadBy((await db.messagesDao.messageById(mamTarget.id))!.readBy),
+      isEmpty,
+    );
     // An authenticated SCE marker remains valid when the room archive
     // forwards it.
     await xmpp.receiveMessageEvent(
@@ -1359,7 +1423,7 @@ void main() {
       ArchiveBatch(ArchivePurpose.roomCatchUp),
     );
     expect(
-      decodeReadBy((await db.messageById(mamTarget.id))!.readBy),
+      decodeReadBy((await db.messagesDao.messageById(mamTarget.id))!.readBy),
       contains(_peer),
     );
 
@@ -1377,7 +1441,7 @@ void main() {
         encMode: Value(EncModeToken.forOutgoing(Track.pqOmemo).wire),
       ),
     );
-    final nickTarget = (await db.messageWithRoomId(
+    final nickTarget = (await db.messagesDao.messageWithRoomId(
       _room,
       'server-pq-row-nick',
     ))!;
@@ -1393,7 +1457,7 @@ void main() {
       ArchiveBatch(ArchivePurpose.roomCatchUp),
     );
     expect(
-      decodeReadBy((await db.messageById(nickTarget.id))!.readBy),
+      decodeReadBy((await db.messagesDao.messageById(nickTarget.id))!.readBy),
       isEmpty,
     );
   });
@@ -1401,7 +1465,7 @@ void main() {
   test('own-account group markers still advance a PQ-protected read', () async {
     await usePqSession();
     await join();
-    await db.setTrackOverride(_room, Track.pqOmemo);
+    await db.conversationsDao.setTrackOverride(_room, Track.pqOmemo);
     await inbound.storeMessage(
       InboundMessage(
         from: JID.fromString('$_room/Alice'),
@@ -1413,7 +1477,7 @@ void main() {
       ),
       null,
     );
-    expect((await db.getChat(_room))!.unreadCount, 1);
+    expect((await db.conversationsDao.getChat(_room))!.unreadCount, 1);
     await xmpp.receiveMessageEvent(
       ChatMarkerEvent(
         JID.fromString('$_room/me'),
@@ -1423,7 +1487,7 @@ void main() {
         messageType: 'groupchat',
       ),
     );
-    expect((await db.getChat(_room))!.unreadCount, 0);
+    expect((await db.conversationsDao.getChat(_room))!.unreadCount, 0);
 
     // A historical marker from a different own nickname is still own-account
     // state when the room's real-JID metadata identifies our account.
@@ -1438,7 +1502,7 @@ void main() {
       ),
       null,
     );
-    expect((await db.getChat(_room))!.unreadCount, 1);
+    expect((await db.conversationsDao.getChat(_room))!.unreadCount, 1);
     await xmpp.receiveMessageEvent(
       ChatMarkerEvent(
         JID.fromString('$_room/oldnick'),
@@ -1450,7 +1514,7 @@ void main() {
       ),
       ArchiveBatch(ArchivePurpose.roomCatchUp),
     );
-    expect((await db.getChat(_room))!.unreadCount, 0);
+    expect((await db.conversationsDao.getChat(_room))!.unreadCount, 0);
     expect(xmpp.displayed, isEmpty);
   });
 
@@ -1458,7 +1522,7 @@ void main() {
     'protected group reaction is refused locally without a plaintext stanza',
     () async {
       await join();
-      await db.setTrackOverride(_room, Track.pqOmemo);
+      await db.conversationsDao.setTrackOverride(_room, Track.pqOmemo);
       await inbound.storeMessage(
         InboundMessage(
           from: JID.fromString('$_room/Alice'),
@@ -1476,7 +1540,10 @@ void main() {
         const XmppSendOptions(isGroup: true, mucEncryptable: true),
       );
       expect(await messaging.toggleReaction('reaction-target', '👍'), isFalse);
-      expect(await db.allReactions(_room, 'reaction-target'), isEmpty);
+      expect(
+        await db.messagesDao.allReactions(_room, 'reaction-target'),
+        isEmpty,
+      );
       expect(xmpp.connection.sent, isEmpty);
     },
   );
@@ -1503,11 +1570,11 @@ void main() {
         _message('note', self: true, carbon: true),
       );
       await archive([_message('note', self: true, minute: 1)]);
-      final row = (await db.watchMessages(_me).first).single;
+      final row = (await db.messagesDao.watchMessages(_me).first).single;
       expect(row.incoming, isFalse);
       expect(row.body, 'original');
       expect(row.sendStatus, MessageSendStatus.sendReceived);
-      expect((await db.getChat(_me))!.unreadCount, 0);
+      expect((await db.conversationsDao.getChat(_me))!.unreadCount, 0);
       expect(inbound.alerts, isEmpty);
       expect(xmpp.receipts, isEmpty);
       expect(session.outbox.replies, isEmpty);
@@ -1532,10 +1599,10 @@ void main() {
             await xmpp.receiveMessageEvent(event);
           }
         }
-        final row = (await db.watchMessages(_me).first).single;
+        final row = (await db.messagesDao.watchMessages(_me).first).single;
         expect(row.incoming, isTrue);
         expect(row.sender, '$_me/pc');
-        expect((await db.getChat(_me))!.unreadCount, 1);
+        expect((await db.conversationsDao.getChat(_me))!.unreadCount, 1);
         expect(inbound.alerts, [(_me, 'note')]);
         expect(
           inbound.messages.map((m) => m.carbonDirection),
@@ -1560,21 +1627,21 @@ void main() {
             );
           }
         }
-        final rows = await db.watchMessages(_peer).first;
+        final rows = await db.messagesDao.watchMessages(_peer).first;
         expect(rows.single.stanzaId, 'stable');
         expect(rows.single.incoming, isTrue);
-        expect((await db.getChat(_peer))!.unreadCount, 1);
+        expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 1);
         expect(inbound.alerts, hasLength(1));
         expect(session.outbox.replies, order.startsWith('l') ? ['l'] : isEmpty);
         expect(xmpp.receipts, order.startsWith('c') ? isEmpty : hasLength(1));
-        expect(await db.getChat(_me), isNull);
+        expect(await db.conversationsDao.getChat(_me), isNull);
       },
     );
   }
 
   test('new chat catch-up batches alerts; reconnect and replays respect the read boundary', () async {
     await archive([_message('old', minute: 1), _message('new', minute: 2)]);
-    expect((await db.getChat(_peer))!.unreadCount, 2);
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 2);
     expect(inbound.alerts, [(_peer, 'new')]);
     expect(inbound.messages.first.archiveQueryId, 'auto');
     expect(
@@ -1583,14 +1650,14 @@ void main() {
     );
     await session.messages.syncChat(_peer, title: 'Alice');
     await archive([_message('old', minute: 1), _message('new', minute: 2)]);
-    expect((await db.getChat(_peer))!.unreadCount, 2);
-    await db.markChatRead(_peer, at: _at(3));
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 2);
+    await db.conversationsDao.markChatRead(_peer, at: _at(3));
     await session.messages.syncChat(_peer);
     await archive([
       _message('previously unseen', minute: 2),
       _message('current', minute: 4),
     ]);
-    final chat = (await db.getChat(_peer))!;
+    final chat = (await db.conversationsDao.getChat(_peer))!;
     expect(chat.lastReadAt.toUtc(), _at(3));
     expect(chat.unreadCount, 1);
     expect(inbound.alerts, [(_peer, 'new'), (_peer, 'current')]);
@@ -1604,24 +1671,24 @@ void main() {
       _message('newer', minute: 4),
       _message('older sent', minute: 3, sent: true),
     ]);
-    final rows = await db.watchMessages(_peer).first;
+    final rows = await db.messagesDao.watchMessages(_peer).first;
     expect(
       rows.where((m) => m.stanzaId == 'same').map((m) => m.incoming).toSet(),
       {false, true},
     );
-    expect((await db.getChat(_peer))!.unreadCount, 1);
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 1);
     expect(inbound.alerts, [(_peer, 'newer')]);
     await xmpp.receiveMessageEvent(
       _message('sent now', sent: true, carbon: true),
     );
-    expect((await db.getChat(_peer))!.unreadCount, 0);
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 0);
     await xmpp.receiveMessageEvent(_message('later', carbon: true));
     await xmpp.receiveMessageEvent(
       _message('sent now', sent: true, carbon: true),
     );
     await archive([_message('same', sent: true, minute: 2)]);
-    expect((await db.getChat(_peer))!.unreadCount, 1);
-    expect((await db.watchMessages(_peer).first), hasLength(6));
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 1);
+    expect((await db.messagesDao.watchMessages(_peer).first), hasLength(6));
     expect(inbound.alerts.last, (_peer, 'later'));
     expect(session.outbox.replies, isEmpty);
   });
@@ -1634,7 +1701,7 @@ void main() {
         _message('mine', sent: true, minute: 2),
       ]);
       expect(inbound.alerts, isEmpty);
-      expect((await db.getChat(_peer))!.unreadCount, 0);
+      expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 0);
       await archive([_message('two', minute: 3)]);
       xmpp.mam.page = (_, _, deliver) async {
         deliver(_message('historical', sent: true, minute: 4));
@@ -1642,7 +1709,7 @@ void main() {
         return const MamQueryResult(count: 2, complete: true);
       };
       await xmpp.archive.fetchHistory(JID.fromString(_peer));
-      expect((await db.getChat(_peer))!.unreadCount, 1);
+      expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 1);
       expect(inbound.alerts, [(_peer, 'two')]);
       expect(xmpp.receipts.map((r) => r.$2), ['one', 'two']);
     },
@@ -1658,7 +1725,10 @@ void main() {
     await xmpp.receiveMessageEvent(
       _message('private fallback', carbon: true, error: UnknownOmemoError()),
     );
-    expect((await db.watchMessages(_peer).first).single.body, isEmpty);
+    expect(
+      (await db.messagesDao.watchMessages(_peer).first).single.body,
+      isEmpty,
+    );
     expect(inbound.alerts.single.$2, isNot(contains('fallback')));
     expect(xmpp.receipts, isEmpty);
   });
@@ -1701,8 +1771,8 @@ void main() {
     expect(inbound.alerts, [(_room, 'Bob: room'), (_peer, 'live')]);
     expect(xmpp.receipts.last, ('$_peer/phone', 'pending'));
     expect(xmpp.receipts, hasLength(2));
-    expect((await db.getChat(_peer))!.unreadCount, 3);
-    expect((await db.getChat(_room))!.unreadCount, 1);
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 3);
+    expect((await db.conversationsDao.getChat(_room))!.unreadCount, 1);
     expect(
       inbound.messages.map((m) => m.archivePurpose),
       containsAll(ArchivePurpose.values),
@@ -1744,7 +1814,7 @@ void main() {
     expect(xmpp.receipts, [('$_peer/phone', 'ok')]);
     db.beforeUnread = null;
     await archive([_message('ok', minute: 1), _message('failed', minute: 2)]);
-    expect((await db.getChat(_peer))!.unreadCount, 2);
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 2);
     expect(inbound.alerts, [(_peer, 'ok'), (_peer, 'failed')]);
     expect(xmpp.receipts, [('$_peer/phone', 'ok'), ('$_peer/phone', 'failed')]);
   });
@@ -1758,7 +1828,7 @@ void main() {
       };
       await xmpp.archive.fetchHistory(JID.fromString(_peer));
       await archive([_message('mine', sent: true, minute: 2)]);
-      expect((await db.getChat(_peer))!.unreadCount, 0);
+      expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 0);
       expect(inbound.alerts, isEmpty);
     },
   );
@@ -1779,11 +1849,11 @@ void main() {
     resume.complete();
     expect(await pending, isNull);
     expect(cursors, isEmpty);
-    expect((await db.watchMessages(_peer).first), isEmpty);
+    expect((await db.messagesDao.watchMessages(_peer).first), isEmpty);
     db.beforeUnread = null;
     await archive(events);
     await archive(events);
-    expect((await db.getChat(_peer))!.unreadCount, 1);
+    expect((await db.conversationsDao.getChat(_peer))!.unreadCount, 1);
     expect(inbound.alerts, [(_peer, 'retry')]);
     expect(xmpp.receipts, [('$_peer/phone', 'retry')]);
     expect(cursors, ['end', 'end']);

@@ -17,7 +17,6 @@ import 'package:resonchat/domain/messaging/batch_pacer.dart';
 import 'package:resonchat/protocols/xmpp/chat/replies.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/encrypted_send.dart';
-import 'package:resonchat/protocols/xmpp/encryption/send_review.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
 /// Why a forward could not be sent.
@@ -154,34 +153,6 @@ Future<ForwardOutcome> runForward({
       ? null
       : SentForward(stanzaId: id, body: wire, track: outcome.track);
 });
-
-/// Forwards [items] into the conversation with [toJid] as new messages.
-Future<ForwardOutcome> forwardMessages(
-  XmppService xmpp, {
-  required JID toJid,
-  required StoreForward store,
-  required List<ForwardItem> items,
-  required Track track,
-  String messageType = 'chat',
-  ReviewTrustFn? review,
-}) {
-  final epoch = xmpp.connectionEpoch;
-  return runForward(
-    store: store,
-    items: items,
-    track: track,
-    send: (wireBody, t) {
-      _checkDestination(xmpp, toJid, epoch);
-      return xmpp.sendOnTrack(
-        toJid,
-        wireBody,
-        track: t,
-        messageType: messageType,
-        onTrustRequired: review,
-      );
-    },
-  );
-}
 
 // --- XEP-0297 (long-press) ---------------------------------------------------
 

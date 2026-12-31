@@ -8,7 +8,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 
 const previewMaxFileSizeKey = 'pref_preview_max_file_size';
 
@@ -26,8 +26,10 @@ const previewMaxFileSizeChoices = <int>[
   26214400,
 ];
 
-Future<int> loadPreviewMaxFileSize([PrefsDatabase? prefs]) async {
-  final raw = await (prefs ?? appPrefs).getString(previewMaxFileSizeKey);
+Future<int> loadPreviewMaxFileSize([GlobalDatabase? prefs]) async {
+  final raw = await (prefs ?? globalDatabase).preferencesDao.getString(
+    previewMaxFileSizeKey,
+  );
   final parsed = int.tryParse(raw ?? '');
   if (parsed == null || !previewMaxFileSizeChoices.contains(parsed)) {
     return kDefaultPreviewMaxFileSize;
@@ -35,11 +37,14 @@ Future<int> loadPreviewMaxFileSize([PrefsDatabase? prefs]) async {
   return parsed;
 }
 
-Future<void> savePreviewMaxFileSize(int bytes, [PrefsDatabase? prefs]) {
+Future<void> savePreviewMaxFileSize(int bytes, [GlobalDatabase? prefs]) {
   final stored = previewMaxFileSizeChoices.contains(bytes)
       ? bytes
       : kDefaultPreviewMaxFileSize;
-  return (prefs ?? appPrefs).setString(previewMaxFileSizeKey, '$stored');
+  return (prefs ?? globalDatabase).preferencesDao.setString(
+    previewMaxFileSizeKey,
+    '$stored',
+  );
 }
 
 /// Automatic preview stopped because the body is larger than the cap.

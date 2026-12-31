@@ -13,20 +13,20 @@ import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
 import 'package:resonchat/domain/messaging/reactions.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/reactions.dart';
 import 'package:resonchat/protocols/xmpp/inbound/reaction_update.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
 
 void main() {
-  late AppDatabase db;
+  late AccountDatabase db;
   late XmppMessageStore messages;
   const me = 'me@example.org';
   const peer = 'peer@example.org';
   const target = 'origin-id-1';
 
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = AccountDatabase(NativeDatabase.memory());
     messages = XmppMessageStore(db);
   });
   tearDown(() => db.close());
@@ -65,7 +65,7 @@ void main() {
       // leaves the withdrawn row on the sender's screen permanently.
       await react(peer, ['👍', '😂']);
       await react(peer, const []);
-      expect(await db.allReactions(peer, target), isEmpty);
+      expect(await db.messagesDao.allReactions(peer, target), isEmpty);
       expect(await reactionsFor(db, peer, target, me), isEmpty);
     });
 

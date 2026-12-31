@@ -13,8 +13,8 @@ import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/domain/messaging/chat_export.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/track_label.dart';
-import 'package:resonchat/persistence/database.dart' show RecentMessageThread;
-import 'package:resonchat/persistence/media_store.dart';
+import 'package:resonchat/persistence/account/account_database.dart'
+    show RecentMessageThread;
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
@@ -119,7 +119,7 @@ final _recentThreads = FutureProvider.autoDispose
     .family<List<RecentMessageThread>, String>((ref, key) {
       ref.watch(conversationProvider(key).select((chat) => chat?.lastActivity));
       final chat = resolveChatKey(key);
-      return chat.session.db.recentMessageThreads(chat.jid);
+      return chat.session.timeline(chat.jid).recentThreads();
     });
 
 /// Monocles "recent threads" list (≤5), opens chat locked to that thread.
@@ -254,10 +254,7 @@ Future<void> confirmClearChatHistory(
   );
   if (!confirmed || !context.mounted) return;
   final resolved = resolveChatKey(chatJid);
-  final db = resolved.session.db;
-  final bare = resolved.jid;
-  final paths = (await db.clearChatMessages(bare)).paths;
-  await mediaStore.deletePaths(paths);
+  await resolved.session.timeline(resolved.jid).clearHistory();
 }
 
 class XmppNotifySection extends ConsumerWidget {
@@ -308,7 +305,9 @@ Future<void> exportChatHistory(BuildContext context, String chatJid) async {
   if (confirmed != true) return;
   try {
     final resolved = resolveChatKey(chatJid);
-    final chat = await resolved.session.db.getChat(resolved.jid);
+    final chat = await resolved.session.db.conversationsDao.getChat(
+      resolved.jid,
+    );
     final messages = await resolved.session
         .timeline(resolved.jid)
         .watch()

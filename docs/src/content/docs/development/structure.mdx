@@ -22,7 +22,7 @@ that follow the application's lifetime.
 
 | Directory | Responsibility |
 | --- | --- |
-| `account/` | Account activation, session and database lifetime, client identity, outbox and scheduling |
+| `account/` | Account activation, session and database lifetime, client identity and scheduling. Use `outbox.dart` for submissions, `send_queue.dart` for ordering and replay, and `delivery_adapter.dart` for protocol contracts. |
 | `domain/` | Values, service contracts and rules. Use `conversation/` for identity, visibility and unread state, `messaging/` for message content and delivery, and `calls/` for call state. |
 | `state/` | Riverpod state shared across screens, including account selection and chat preferences. Use `xmpp/` or `matrix/` for providers tied to one protocol. |
 | `protocols/` | Protocol registration and [session adapters](#protocol-adapters) |
@@ -40,6 +40,38 @@ Keep native, web and stub Dart implementations beside the API they implement.
 For example, the database backend stays in `persistence/` even when its
 implementation depends on the platform.
 
+## Persistence
+
+Views use providers or view models. A service coordinates business decisions
+and network calls. A provider for a simple preference can use its data access
+object (DAO) directly. Keep SQL, storage keys, decoding and atomic writes with
+the data owner. Pass a specific DAO when a consumer only needs that domain.
+
+| Under `persistence/` | Responsibility |
+| --- | --- |
+| `connection/` | Platform executors, browser workers, session guards and connection lifetime |
+| `global/` | One `GlobalDatabase` for accounts, preferences and recent activity |
+| `account/` | One `AccountDatabase` per local account. Shared data includes drafts, outgoing jobs, message pins, calls, translations and stickers. |
+| `account/xmpp/` | XMPP conversations, history, contacts, room state and device records |
+| `account/matrix/` | Drift storage for SDK boxes, events and sync state |
+
+Group tables and queries by ownership and transaction boundaries. Keep table
+definitions separate from schema installation, indexes and triggers. A DAO owns
+transactions within its domain. Coordinate related writes on the same database
+in one transaction and keep network calls and user prompts outside it.
+
+Keep each handwritten DAO in an independent Dart library. The database
+constructs the accessors and exposes them to callers. Reserve `part` for the
+generated implementation and files that define the database itself. Use rows
+for independently updated or expired items. Keep opaque snapshots and single
+preferences with their owner.
+
+Match names and responsibilities across protocols. Share an implementation
+only when the stored values, lifecycle and behavior agree. MatrixSdkDatabase
+already organizes Matrix history and keys. Its Drift adapter serves the same
+storage role as XMPP's Drift accessors. Avoid duplicate event tables or an
+extra interface solely to make their types match.
+
 ## Protocol adapters
 
 Enter through `protocols/xmpp/session.dart` or `protocols/matrix/session.dart`.
@@ -48,6 +80,8 @@ at matching paths where possible. Keep adapters independent of Flutter views.
 
 | Under `protocols/` | Responsibility |
 | --- | --- |
+| `delivery.dart`, `messaging.dart`, `timeline.dart` | Capture and recheck submissions in delivery. Bind the protocol transport in messaging. Read history, resolve attachments and discard failed echoes through the timeline. |
+| `contacts.dart`, `rooms.dart` | Resolve contacts, directory searches, membership and profile changes. Keep protocol checks and local cache updates together. |
 | `xmpp/connection/` | Login, stream state, reconnects and delivery confirmations. Transport implementations live in `socket/`. |
 | `xmpp/roster/`, `xmpp/muc/` | Contacts, subscriptions and presence in the roster. Room discovery, membership, configuration and room bookmarks in MUC. |
 | `xmpp/inbound/`, `xmpp/chat/` | Map incoming events in `inbound/`. Handle replies, threads, forwarding and archive policy in `chat/`. |

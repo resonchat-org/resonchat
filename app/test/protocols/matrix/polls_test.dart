@@ -5,9 +5,9 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart' as mx;
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/matrix/matrix_store.dart';
 import 'package:resonchat/protocols/matrix/polls.dart';
-import 'package:resonchat/protocols/matrix/store.dart';
 
 void main() {
   test('only poll starts are standalone messages in either format', () {
@@ -24,7 +24,7 @@ void main() {
 void _roomPollTests() {
   late mx.Room room;
   setUp(() {
-    final db = AppDatabase(NativeDatabase.memory());
+    final db = AccountDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final client = mx.Client(
       'poll',

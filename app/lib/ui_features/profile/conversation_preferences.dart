@@ -33,7 +33,7 @@ Future<bool> setConversationDisplayName(
   final nick = LocalNickname.tryParse(raw);
   if (nick == null && raw.trim().isNotEmpty) return false;
   final r = localChat(chatKey);
-  await r.db.setLocalNickname(r.id, nick);
+  await r.db.conversationsDao.setLocalNickname(r.id, nick);
   if (ref.context.mounted) ref.read(chatRowRevisionProvider.notifier).state++;
   return true;
 }
@@ -45,7 +45,7 @@ Future<void> setChatAppearance(
   ChatAppearance? appearance,
 ) async {
   final r = localChat(chatKey);
-  await r.db.setChatAppearance(r.id, appearance?.encode());
+  await r.db.conversationsDao.setChatAppearance(r.id, appearance?.encode());
   if (ref.context.mounted) ref.read(chatRowRevisionProvider.notifier).state++;
 }
 
@@ -53,7 +53,7 @@ Future<void> setChatAppearance(
 final chatAutoTranslateProvider = FutureProvider.autoDispose
     .family<ChatAutoTranslate, String>((ref, chatKey) async {
       final r = localChat(chatKey);
-      final stored = await r.db.chatAutoTranslate(r.id);
+      final stored = await r.db.translationsDao.chatAutoTranslate(r.id);
       return ChatAutoTranslate(lang: stored);
     });
 
@@ -64,6 +64,9 @@ Future<void> setChatAutoTranslateSetting(
   ChatAutoTranslate setting,
 ) async {
   final r = localChat(chatKey);
-  await r.db.setChatAutoTranslate(chatJid: r.id, lang: setting.lang);
+  await r.db.translationsDao.setChatAutoTranslate(
+    chatJid: r.id,
+    lang: setting.lang,
+  );
   if (ref.context.mounted) ref.invalidate(chatAutoTranslateProvider(chatKey));
 }

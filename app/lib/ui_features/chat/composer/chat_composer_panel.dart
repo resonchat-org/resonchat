@@ -64,7 +64,6 @@ class ChatComposerPanel extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (ui.sending) const LinearProgressIndicator(minHeight: 2),
         // Editing replaces the input bar rather than sitting above it: two
         // text fields in one chat is ambiguous about which one a keystroke
         // goes to.

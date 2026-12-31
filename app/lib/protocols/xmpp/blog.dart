@@ -14,7 +14,7 @@ import 'package:synchronized/synchronized.dart';
 
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/blog/blog.dart';
-import 'package:resonchat/persistence/blog_cache.dart';
+import 'package:resonchat/persistence/account/xmpp/blog_cache.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 
 class XmppBlog {
@@ -60,14 +60,17 @@ class XmppBlog {
     }
   }
 
-  Stream<List<BlogPost>> watchPosts() =>
-      session.db.watchMetaValue(blogPostsMetaKey).map(decodeBlogPosts);
+  Stream<List<BlogPost>> watchPosts() => session.db.metadataDao
+      .watchMetaValue(blogPostsMetaKey)
+      .map(decodeBlogPosts);
 
-  Stream<Set<String>> watchFollowing() =>
-      session.db.watchMetaValue(blogFollowsMetaKey).map(decodeBlogFollows);
+  Stream<Set<String>> watchFollowing() => session.db.metadataDao
+      .watchMetaValue(blogFollowsMetaKey)
+      .map(decodeBlogFollows);
 
-  Future<Set<String>> following() async =>
-      decodeBlogFollows(await session.db.metaValue(blogFollowsMetaKey));
+  Future<Set<String>> following() async => decodeBlogFollows(
+    await session.db.metadataDao.metaValue(blogFollowsMetaKey),
+  );
 
   bool get _connected =>
       session.xmpp.state == ConnectionStatus.connected &&
@@ -78,11 +81,13 @@ class XmppBlog {
   // -------------------------------------------------------------------------
 
   Future<List<BlogPost>> _readPosts() async => [
-    ...decodeBlogPosts(await session.db.metaValue(blogPostsMetaKey)),
+    ...decodeBlogPosts(
+      await session.db.metadataDao.metaValue(blogPostsMetaKey),
+    ),
   ];
 
-  Future<void> _writePosts(List<BlogPost> posts) =>
-      session.db.setMetaValue(blogPostsMetaKey, encodeBlogPosts(posts));
+  Future<void> _writePosts(List<BlogPost> posts) => session.db.metadataDao
+      .setMetaValue(blogPostsMetaKey, encodeBlogPosts(posts));
 
   Future<void> _upsertPost(BlogPost post) => _storeLock.synchronized(() async {
     final posts = await _readPosts();
@@ -108,8 +113,8 @@ class XmppBlog {
     },
   );
 
-  Future<void> _saveFollows(Set<String> follows) =>
-      session.db.setMetaValue(blogFollowsMetaKey, encodeBlogFollows(follows));
+  Future<void> _saveFollows(Set<String> follows) => session.db.metadataDao
+      .setMetaValue(blogFollowsMetaKey, encodeBlogFollows(follows));
 
   // -------------------------------------------------------------------------
   // Inbound notifications

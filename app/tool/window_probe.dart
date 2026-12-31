@@ -9,7 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/main.dart' show App, appNavigatorKey;
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/security/envelope_store_io.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
@@ -29,7 +29,7 @@ void main() {
   }
   WidgetsFlutterBinding.ensureInitialized();
   installVault();
-  installAppPrefs(PrefsDatabase(NativeDatabase.memory()));
+  installGlobalDatabase(GlobalDatabase(NativeDatabase.memory()));
   installAccountHub(AccountHub(protocols: []));
   runApp(
     const ProviderScope(

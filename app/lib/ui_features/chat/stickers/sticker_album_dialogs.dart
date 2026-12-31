@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/sticker_library.dart';
+import 'package:resonchat/persistence/account/sticker_library.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 

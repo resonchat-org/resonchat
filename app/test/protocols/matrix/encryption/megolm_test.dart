@@ -1,6 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/encryption/encryption.dart';
 import 'package:matrix/encryption/key_manager.dart';
@@ -10,9 +12,11 @@ import 'package:resonchat/protocols/matrix/encryption/megolm.dart';
 
 class _Keys extends Fake implements KeyManager {
   int calls = 0;
+  Completer<void>? pending;
   @override
   Future<void> prepareOutboundGroupSession(mx.RoomId roomId) async {
     calls++;
+    await pending?.future;
   }
 }
 
@@ -51,6 +55,23 @@ class _Device extends Fake implements mx.DeviceKeys {
 }
 
 void main() {
+  test(
+    'concurrent sends share only in-flight preparation and can retry failures',
+    () async {
+      final room = _Room();
+      final keys = room.client.encryption.keyManager;
+      final pending = keys.pending = Completer<void>();
+      final first = prepareMatrixSend(room);
+      final second = prepareMatrixSend(room);
+      expect(keys.calls, 1);
+      pending.completeError(StateError('disconnected'));
+      await expectLater(Future.wait([first, second]), throwsStateError);
+      keys.pending = null;
+      await prepareMatrixSend(room);
+      expect(keys.calls, 2);
+    },
+  );
+
   test(
     'plaintext skips preparation and encrypted rooms require the SDK',
     () async {

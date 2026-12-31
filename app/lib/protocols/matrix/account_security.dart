@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:matrix/encryption/utils/crypto_setup_extension.dart';
+import 'package:matrix/encryption/utils/key_verification.dart';
 import 'package:matrix/matrix.dart' as mx;
 
 typedef RecoveryState = ({
@@ -17,6 +18,34 @@ typedef RecoveryState = ({
 class MatrixAccountSecurity {
   MatrixAccountSecurity(this.client);
   final mx.Client client;
+
+  Future<KeyVerification> verifyUser(mx.UserId user) async {
+    await client.updateUserDeviceKeys(additionalUsers: {user});
+    final keys = client.userDeviceKeys[user];
+    if (keys == null) throw StateError('Missing device keys');
+    return keys.startVerification(newDirectChatEnableEncryption: true);
+  }
+
+  Future<String?> deviceName() async {
+    if (deviceId.isEmpty) return null;
+    return (await client.getDevice(mx.DeviceId(deviceId))).displayName;
+  }
+
+  /// Queue the local keys for backup once the user has saved the recovery key.
+  Future<void> queueKeyBackup() async {
+    await client.database.markInboundGroupSessionsAsNeedingUpload();
+  }
+
+  String get deviceId => client.deviceID ?? '';
+  Iterable<mx.DeviceKeys> get otherDevices sync* {
+    for (final device
+        in client.userDeviceKeys[client.userID]?.deviceKeys.values ??
+            const <mx.DeviceKeys>[]) {
+      if (device.deviceId != null && device.deviceId != client.deviceID) {
+        yield device;
+      }
+    }
+  }
 
   /// Lists other devices in descending order of last activity.
   Future<List<mx.Device>> devices() async {

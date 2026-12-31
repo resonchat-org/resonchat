@@ -5,17 +5,17 @@ import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
 import 'package:resonchat/domain/messaging/security.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/xmpp/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust.dart';
-import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 
 void main() {
-  late AppDatabase db;
+  late AccountDatabase db;
   late FingerprintTrustStore store;
   var blindTrust = true;
 
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = AccountDatabase(NativeDatabase.memory());
     blindTrust = true;
     store = FingerprintTrustStore(
       db,

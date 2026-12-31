@@ -8,50 +8,36 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:omemo_pq/omemo_pq.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/xmpp/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/device_store.dart';
-import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pin_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/store.dart';
-import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(OmemoPq.init);
 
-  test(
-    'an unreadable keystore entry leaves the PQ snapshot recoverable',
-    () async {
-      FlutterSecureStorage.setMockInitialValues({});
-      const secure = FlutterSecureStorage();
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
-      final store = Omemo2DeviceStore.database('bob', db);
-      final device = await Omemo2DeviceState.generate(jid: 'bob@example.org');
-      await store.save(Omemo2SealedState(device));
-      final key = await secure.read(key: store.sealingKeyName);
-      await secure.delete(key: store.sealingKeyName);
-      await expectLater(store.load(), throwsStateError);
-      await expectLater(
-        store.save(Omemo2SealedState(device)),
-        throwsStateError,
-      );
-      expect(await secure.read(key: store.sealingKeyName), isNull);
-      await secure.write(key: store.sealingKeyName, value: 'invalid!');
-      await expectLater(store.load(), throwsFormatException);
-      await secure.write(key: store.sealingKeyName, value: key);
-      expect((await store.load())?.device.deviceId, device.deviceId);
-    },
-  );
+  test('PQ snapshots do not require a platform key', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+
+    final db = AccountDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final store = Omemo2DeviceStore.database('bob', db);
+    final device = await Omemo2DeviceState.generate(jid: 'bob@example.org');
+    await store.save(Omemo2SealedState(device));
+    FlutterSecureStorage.setMockInitialValues({});
+    expect((await store.load())?.device.deviceId, device.deviceId);
+  });
 
   test(
     'a SQLite write failure preserves existing records across reopen',
     () async {
       FlutterSecureStorage.setMockInitialValues({});
-      final db = AppDatabase(NativeDatabase.memory());
+      final db = AccountDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       AppOmemo2Store open() => AppOmemo2Store(
         sealed: Omemo2DeviceStore.database('bob', db),
-        pins: Omemo2PqPinDatabase(db),
+        pins: db.devicesDao,
         trust: FingerprintTrustStore(db),
       );
       final store = open();
@@ -110,7 +96,7 @@ void main() {
     'pre-key receive persists the session and key consumption together',
     () async {
       FlutterSecureStorage.setMockInitialValues({});
-      final db = AppDatabase(NativeDatabase.memory());
+      final db = AccountDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       List<int>? snapshot;
       var writes = 0;
@@ -127,7 +113,7 @@ void main() {
       );
       final store = AppOmemo2Store(
         sealed: sealed,
-        pins: Omemo2PqPinDatabase(db),
+        pins: db.devicesDao,
         trust: FingerprintTrustStore(db),
       );
       final alice = await Omemo2Manager.open(

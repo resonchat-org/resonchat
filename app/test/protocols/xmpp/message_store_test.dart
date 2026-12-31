@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/domain/messaging/message_preview.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/archive_batch.dart';
 import 'package:resonchat/protocols/xmpp/chat/forwarding.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
@@ -24,10 +24,10 @@ void main() {
   test(
     'the confirmed part of a stopped forward is stored with its attribution',
     () async {
-      final db = AppDatabase(NativeDatabase.memory());
+      final db = AccountDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       const chat = 'peer@example.org';
-      await db.upsertChat(chat);
+      await db.conversationsDao.upsertChat(chat);
       var calls = 0;
       final outcome = await runPlaintextForward(
         items: const [
@@ -52,7 +52,7 @@ void main() {
             }) async {
               if (++calls == 1) return 'confirmed';
               expect(
-                await db.messageWithStanzaId(chat, 'confirmed'),
+                await db.messagesDao.messageWithStanzaId(chat, 'confirmed'),
                 isNotNull,
               );
               return null;
@@ -60,7 +60,7 @@ void main() {
       );
       expect(outcome.ok, isFalse);
       expect(calls, 2);
-      final row = await db.messageWithStanzaId(chat, 'confirmed');
+      final row = await db.messagesDao.messageWithStanzaId(chat, 'confirmed');
       expect(row?.body, 'comment');
       expect(row?.forwardBody, 'first');
       expect(row?.forwardAuthor, 'a@test');
@@ -69,10 +69,10 @@ void main() {
   );
 
   group('inbound storage is idempotent', () {
-    late AppDatabase db;
+    late AccountDatabase db;
     late XmppMessageStore service;
     setUp(() {
-      db = AppDatabase(NativeDatabase.memory());
+      db = AccountDatabase(NativeDatabase.memory());
       service = XmppMessageStore(db);
     });
     tearDown(() => db.close());
@@ -91,8 +91,8 @@ void main() {
 
     test('a late download cannot restore cleared chat history', () async {
       const chat = 'peer@example.org';
-      await db.upsertChat(chat);
-      final id = await db.insertMessageRow(
+      await db.conversationsDao.upsertChat(chat);
+      final id = await db.messagesDao.insertMessageRow(
         MessagesCompanion.insert(
           chatJid: chat,
           sender: chat,
@@ -100,9 +100,9 @@ void main() {
           incoming: true,
         ),
       );
-      await db.clearChatMessages(chat);
+      await db.messagesDao.clearChatMessages(chat);
       expect(await service.attachDownload(id, 'missing'), isNull);
-      expect(await db.messageById(id), isNull);
+      expect(await db.messagesDao.messageById(id), isNull);
     });
 
     for (final source in ['room', 'no sender', 'MAM']) {
@@ -146,7 +146,7 @@ void main() {
           roomStableIds: const {},
         )!;
         expect(await service.storeInbound(inbound), InboundResult.silent);
-        final rows = await db.watchMessages(room.toString()).first;
+        final rows = await db.messagesDao.watchMessages(room.toString()).first;
         expect(
           rows.single.timestamp.toUtc(),
           source == 'MAM' ? DateTime.utc(2023) : DateTime.utc(2024, 1, 2, 2),
@@ -183,7 +183,9 @@ void main() {
         await service.storeInbound(
           delayedChat(DateTime.utc(2024, 2), edit: 'older'),
         );
-        final row = (await db.watchMessages('peer@example.org').first).single;
+        final row =
+            (await db.messagesDao.watchMessages('peer@example.org').first)
+                .single;
         expect(row.timestamp.toUtc(), DateTime.utc(2024));
         expect(row.editedAt?.toUtc(), DateTime.utc(2024, 3));
         expect(row.body, 'latest');
@@ -201,7 +203,7 @@ void main() {
       await service.storeInbound(message(body: 'hello'));
       await service.storeInbound(message(body: 'hello'));
 
-      final rows = await db.watchMessages('peer@example.org').first;
+      final rows = await db.messagesDao.watchMessages('peer@example.org').first;
       expect(rows.length, 1);
       expect(rows.single.body, 'hello');
       expect(rows.single.incoming, isTrue);
@@ -219,11 +221,11 @@ void main() {
         ),
         ownBare: own,
       );
-      final rows = await db.watchMessages('peer@example.org').first;
+      final rows = await db.messagesDao.watchMessages('peer@example.org').first;
       expect(result, InboundResult.incoming);
       expect(rows.single.incoming, isTrue);
       expect(rows.single.sender, 'peer@example.org/phone');
-      expect(await db.getChat(own), isNull);
+      expect(await db.conversationsDao.getChat(own), isNull);
     });
 
     test('own archived outbound lands in the peer chat as outgoing', () async {
@@ -238,11 +240,11 @@ void main() {
         ),
         ownBare: 'me@example.org',
       );
-      final rows = await db.watchMessages('peer@example.org').first;
+      final rows = await db.messagesDao.watchMessages('peer@example.org').first;
       expect(rows.length, 1);
       expect(rows.single.body, 'sent while offline');
       expect(rows.single.incoming, isFalse);
-      final self = await db.watchMessages('me@example.org').first;
+      final self = await db.messagesDao.watchMessages('me@example.org').first;
       expect(self, isEmpty);
     });
 
@@ -251,7 +253,11 @@ void main() {
       () async {
         const room = 'room@conference.example.org';
         const own = 'me@example.org';
-        await db.upsertChat(room, isGroup: true, mucNick: 'Me');
+        await db.conversationsDao.upsertChat(
+          room,
+          isGroup: true,
+          mucNick: 'Me',
+        );
         final copies = [
           for (final nick in ['Alice', 'Bob', 'Me'])
             InboundMessage(
@@ -281,12 +287,15 @@ void main() {
         for (final msg in [...copies.reversed, ...copies]) {
           await service.storeInbound(msg, ownBare: own);
         }
-        final stored = await db.watchMessages(room).first;
+        final stored = await db.messagesDao.watchMessages(room).first;
         expect(
           stored.map((m) => m.body),
           unorderedEquals(copies.map((m) => m.body)),
         );
-        expect(await db.messageWithStanzaId(room, 'shared'), isNull);
+        expect(
+          await db.messagesDao.messageWithStanzaId(room, 'shared'),
+          isNull,
+        );
       },
     );
 
@@ -302,7 +311,9 @@ void main() {
             encryptionError: 'no session',
           ),
         );
-        final rows = await db.watchMessages('peer@example.org').first;
+        final rows = await db.messagesDao
+            .watchMessages('peer@example.org')
+            .first;
         expect(rows.single.body, isEmpty);
         expect(rows.single.encMode, 'error');
         expect(rows.single.mediaUrl, isEmpty);
@@ -324,7 +335,9 @@ void main() {
         );
         final msg = inboundFromMessageEvent(event, roomStableIds: const {})!;
         await service.storeInbound(msg);
-        final row = (await db.watchMessages('peer@example.org').first).single;
+        final row =
+            (await db.messagesDao.watchMessages('peer@example.org').first)
+                .single;
         expect(row.body, isEmpty);
         expect(row.encMode, 'error');
       },
@@ -381,7 +394,8 @@ void main() {
           encryptionError: 'not ready',
         ),
       );
-      return (await db.watchMessages('peer@example.org').first).single;
+      return (await db.messagesDao.watchMessages('peer@example.org').first)
+          .single;
     }
 
     test(
@@ -394,7 +408,9 @@ void main() {
         );
         await service.storeInbound(archivedCopy(body: 'duplicate'));
         await failedCopy();
-        final row = (await db.watchMessages('peer@example.org').first).single;
+        final row =
+            (await db.messagesDao.watchMessages('peer@example.org').first)
+                .single;
         expect(row.id, before.id);
         expect(row.timestamp, before.timestamp);
         expect(row.markable, isTrue);
@@ -407,7 +423,7 @@ void main() {
     test('an EME declaration alone cannot repair an encrypted row', () async {
       final before = await failedCopy();
       await service.storeInbound(archivedCopy(encrypted: false));
-      expect(await db.messageById(before.id), before);
+      expect(await db.messagesDao.messageById(before.id), before);
     });
 
     test(
@@ -417,7 +433,8 @@ void main() {
         await service.storeInbound(
           archivedCopy(pq: true, id: 'new-id', originId: 'offline'),
         );
-        final row = (await db.watchMessages(before.chatJid).first).single;
+        final row =
+            (await db.messagesDao.watchMessages(before.chatJid).first).single;
         expect(row.id, before.id);
         expect(row.body, 'opened');
         expect(EncModeToken.parse(row.encMode).track, Track.pqOmemo);
@@ -441,22 +458,22 @@ void main() {
           archivedCopy(from: 'peer@example.org/other'),
         );
         await service.storeInbound(archivedCopy(originId: 'another-origin'));
-        expect(await db.messageById(before.id), before);
+        expect(await db.messagesDao.messageById(before.id), before);
       },
     );
 
     test('another encryption track cannot replace a failed row', () async {
       final before = await failedCopy(track: Track.pqOmemo);
       await service.storeInbound(archivedCopy());
-      expect(await db.messageById(before.id), before);
+      expect(await db.messagesDao.messageById(before.id), before);
     });
 
     for (final type in ['groupchat', 'chat']) {
       test('a room nick cannot authorize $type placeholder repair', () async {
-        await db.upsertChat('peer@example.org', isGroup: true);
+        await db.conversationsDao.upsertChat('peer@example.org', isGroup: true);
         final before = await failedCopy(type: type);
         await service.storeInbound(archivedCopy(type: type));
-        expect(await db.messageById(before.id), before);
+        expect(await db.messagesDao.messageById(before.id), before);
       });
     }
 
@@ -464,7 +481,7 @@ void main() {
       final before = await failedCopy();
       await service.markRetracted(before.chatJid, before.stanzaId);
       await service.storeInbound(archivedCopy());
-      final row = (await db.messageById(before.id))!;
+      final row = (await db.messagesDao.messageById(before.id))!;
       expect(row.retracted, isTrue);
       expect(row.body, isEmpty);
       expect(row.encMode, before.encMode);
@@ -492,14 +509,17 @@ void main() {
           expect(msg.corrects, isNull);
           expect(msg.mediaUrl, isEmpty);
           await service.storeInbound(msg);
-          final row = (await db.watchMessages('peer@example.org').first).single;
+          final row =
+              (await db.messagesDao.watchMessages('peer@example.org').first)
+                  .single;
           final token = EncModeToken.parse(row.encMode);
           expect(token.track, isNull);
           expect(token.security.decryptionFailed, isTrue);
           expect(token.security.scheme, track.scheme);
           expect(token.security.trust, isNull);
           expect(
-            (await db.watchLastMessage('peer@example.org').first)?.kind,
+            (await db.messagesDao.watchLastMessage('peer@example.org').first)
+                ?.kind,
             PreviewKind.decryptionFailed,
           );
         },
@@ -515,7 +535,9 @@ void main() {
         'inbound ${track?.name ?? "undeclared"} is stored as ${expected.wire}',
         () async {
           await service.storeInbound(message(body: 'hi', track: track));
-          final row = (await db.watchMessages('peer@example.org').first).single;
+          final row =
+              (await db.messagesDao.watchMessages('peer@example.org').first)
+                  .single;
           expect(row.encMode, expected.wire);
         },
       );
@@ -526,7 +548,7 @@ void main() {
       await service.storeInbound(message(body: 'x', stanzaId: null));
       // Without an id we cannot deduplicate, so the second copy is kept —
       // but the first must not be lost, which is the part that matters.
-      final rows = await db.watchMessages('peer@example.org').first;
+      final rows = await db.messagesDao.watchMessages('peer@example.org').first;
       expect(rows.map((m) => m.body), ['x', 'x']);
     });
 
@@ -541,7 +563,7 @@ void main() {
           archiveTimestamp: when,
         ),
       );
-      final rows = await db.watchMessages('peer@example.org').first;
+      final rows = await db.messagesDao.watchMessages('peer@example.org').first;
       expect(rows.single.timestamp, when);
     });
 
@@ -597,7 +619,7 @@ void main() {
             ownBare: own,
           );
           expect(result, InboundResult.silent);
-          final row = (await db.watchMessages(peer).first).single;
+          final row = (await db.messagesDao.watchMessages(peer).first).single;
           expect(row.body, 'edited');
           expect(row.retracted, !edit);
         }
@@ -616,7 +638,7 @@ void main() {
       );
       await service.storeInbound(event(peer, corrects: 'shared'));
       await service.storeInbound(event(peer, retracts: 'shared'));
-      final row = (await db.watchMessages(peer).first).single;
+      final row = (await db.messagesDao.watchMessages(peer).first).single;
       expect(row.body, 'mine');
       expect(row.retracted, isFalse);
     });
@@ -635,15 +657,21 @@ void main() {
           ),
         );
       }
-      final row = (await db.watchMessages(peer).first).single;
+      final row = (await db.messagesDao.watchMessages(peer).first).single;
       expect(row.body, 'before');
       expect(row.retracted, isFalse);
       await service.storeInbound(
         event(peer, corrects: 'shared', roomId: 'updated'),
       );
-      expect((await db.watchMessages(peer).first).single.body, 'after');
+      expect(
+        (await db.messagesDao.watchMessages(peer).first).single.body,
+        'after',
+      );
       await service.storeInbound(event(peer));
-      expect(await db.watchMessageTranslations(peer).first, isEmpty);
+      expect(
+        await db.translationsDao.watchMessageTranslations(peer).first,
+        isEmpty,
+      );
     });
 
     test('pending room edits are scoped to their author', () async {
@@ -658,7 +686,10 @@ void main() {
           stanzaId: 'shared',
         ),
       );
-      expect((await db.watchMessages(peer).first).single.body, 'original');
+      expect(
+        (await db.messagesDao.watchMessages(peer).first).single.body,
+        'original',
+      );
     });
 
     test('direct edits can switch devices but cannot downgrade an encrypted message', () async {
@@ -673,7 +704,7 @@ void main() {
             track: track,
           ),
         );
-        final row = (await db.watchMessages(peer).first).single;
+        final row = (await db.messagesDao.watchMessages(peer).first).single;
         expect(row.body, track == Track.none ? 'original' : 'edited');
         expect(EncModeToken.parse(row.encMode).track, Track.omemo);
       }
@@ -693,7 +724,10 @@ void main() {
           ),
         );
       }
-      expect((await db.watchMessages(peer).first).single.body, 'edit 2');
+      expect(
+        (await db.messagesDao.watchMessages(peer).first).single.body,
+        'edit 2',
+      );
     });
 
     test(
@@ -705,10 +739,22 @@ void main() {
           await service.storeInbound(event(peer, corrects: 'shared')),
           InboundResult.silent,
         );
-        expect((await db.watchMessages(peer).first).single.body, 'after');
-        expect((await db.watchMessages(other).first).single.body, 'before');
-        expect(await db.watchMessageTranslations(peer).first, isEmpty);
-        expect(await db.watchMessageTranslations(other).first, hasLength(2));
+        expect(
+          (await db.messagesDao.watchMessages(peer).first).single.body,
+          'after',
+        );
+        expect(
+          (await db.messagesDao.watchMessages(other).first).single.body,
+          'before',
+        );
+        expect(
+          await db.translationsDao.watchMessageTranslations(peer).first,
+          isEmpty,
+        );
+        expect(
+          await db.translationsDao.watchMessageTranslations(other).first,
+          hasLength(2),
+        );
       },
     );
 
@@ -719,10 +765,19 @@ void main() {
       );
       await service.storeInbound(event(other));
       await service.storeInbound(event(peer));
-      expect((await db.watchMessages(other).first).single.body, 'before');
-      expect((await db.watchMessages(peer).first).single.body, 'after');
+      expect(
+        (await db.messagesDao.watchMessages(other).first).single.body,
+        'before',
+      );
+      expect(
+        (await db.messagesDao.watchMessages(peer).first).single.body,
+        'after',
+      );
       await service.storeInbound(event(peer));
-      expect(await db.watchMessageTranslations(peer).first, isEmpty);
+      expect(
+        await db.translationsDao.watchMessageTranslations(peer).first,
+        isEmpty,
+      );
     });
 
     test(
@@ -745,15 +800,18 @@ void main() {
             moderationReason: 'spam',
           ),
         );
-        final first = (await db.watchMessages(peer).first).single;
+        final first = (await db.messagesDao.watchMessages(peer).first).single;
         expect(first.retracted, isTrue);
         expect(first.retractedBy, 'moderator');
         expect(first.retractedReason, 'spam');
-        final second = (await db.watchMessages(other).first).single;
+        final second = (await db.messagesDao.watchMessages(other).first).single;
         expect(second.retracted, isFalse);
         expect(second.retractedBy, isEmpty);
         expect(second.retractedReason, isEmpty);
-        expect(await db.watchMessageTranslations(other).first, hasLength(2));
+        expect(
+          await db.translationsDao.watchMessageTranslations(other).first,
+          hasLength(2),
+        );
       },
     );
 
@@ -766,8 +824,14 @@ void main() {
           await service.storeInbound(event(peer, retracts: 'shared')),
           InboundResult.silent,
         );
-        expect((await db.watchMessages(peer).first).single.retracted, isTrue);
-        expect((await db.watchMessages(other).first).single.retracted, isFalse);
+        expect(
+          (await db.messagesDao.watchMessages(peer).first).single.retracted,
+          isTrue,
+        );
+        expect(
+          (await db.messagesDao.watchMessages(other).first).single.retracted,
+          isFalse,
+        );
       },
     );
 
@@ -786,7 +850,10 @@ void main() {
         );
         expect(
           EncModeToken.parse(
-            (await db.messageWithStanzaId(peer, 'protected'))!.encMode,
+            (await db.messagesDao.messageWithStanzaId(
+              peer,
+              'protected',
+            ))!.encMode,
           ).track,
           Track.omemo,
         );
@@ -842,13 +909,19 @@ void main() {
           ),
         );
         expect(
-          (await db.messageWithStanzaId(peer, 'protected'))!.retracted,
+          (await db.messagesDao.messageWithStanzaId(
+            peer,
+            'protected',
+          ))!.retracted,
           isFalse,
         );
         // Local operations keep working without network authorization.
         expect(await service.markRetracted(peer, 'protected'), isTrue);
         expect(
-          (await db.messageWithStanzaId(peer, 'protected'))!.retracted,
+          (await db.messagesDao.messageWithStanzaId(
+            peer,
+            'protected',
+          ))!.retracted,
           isTrue,
         );
       },
@@ -890,14 +963,14 @@ void main() {
             ownBare: own,
           );
           expect(
-            (await db.messageWithStanzaId(peer, id))!.retracted,
+            (await db.messagesDao.messageWithStanzaId(peer, id))!.retracted,
             isFalse,
             reason: '$id still needs a stored device fingerprint',
           );
         }
         // The current room nickname alone is not proof of an old own event.
         const room = 'own-nick-room@example.org';
-        await db.upsertChat(
+        await db.conversationsDao.upsertChat(
           room,
           isGroup: true,
           mucNick: 'me',
@@ -926,7 +999,10 @@ void main() {
           ownBare: own,
         );
         expect(
-          (await db.messageWithStanzaId(room, 'own-room-protected'))!.retracted,
+          (await db.messagesDao.messageWithStanzaId(
+            room,
+            'own-room-protected',
+          ))!.retracted,
           isFalse,
         );
       },
@@ -946,7 +1022,10 @@ void main() {
             track: Track.pqOmemo,
           ),
         );
-        final original = (await db.messageWithStanzaId(room, 'room-orig'))!;
+        final original = (await db.messagesDao.messageWithStanzaId(
+          room,
+          'room-orig',
+        ))!;
         expect(EncModeToken.parse(original.encMode).track, Track.pqOmemo);
         // A plain room retraction without the moderation element is refused.
         await service.storeInbound(
@@ -959,7 +1038,10 @@ void main() {
           ),
         );
         expect(
-          (await db.messageWithStanzaId(room, 'room-orig'))!.retracted,
+          (await db.messagesDao.messageWithStanzaId(
+            room,
+            'room-orig',
+          ))!.retracted,
           isFalse,
         );
         // The room-authenticated moderation still applies.
@@ -976,7 +1058,10 @@ void main() {
             moderationReason: 'spam',
           ),
         );
-        final retracted = (await db.messageWithStanzaId(room, 'room-orig'))!;
+        final retracted = (await db.messagesDao.messageWithStanzaId(
+          room,
+          'room-orig',
+        ))!;
         expect(retracted.retracted, isTrue);
         expect(retracted.retractedBy, 'mod');
         expect(retracted.retractedReason, 'spam');
@@ -988,7 +1073,10 @@ void main() {
       () async {
         await service.storeInbound(event(peer, originId: ''));
         await service.storeInbound(event(peer, originId: ''));
-        expect((await db.watchMessages(peer).first).single.stanzaId, 'shared');
+        expect(
+          (await db.messagesDao.watchMessages(peer).first).single.stanzaId,
+          'shared',
+        );
       },
     );
 
@@ -1037,7 +1125,10 @@ void main() {
           ownBare: own,
         );
         Future<List<String>> emojis() async => [
-          for (final r in await db.allReactions(peer, 'protected-target'))
+          for (final r in await db.messagesDao.allReactions(
+            peer,
+            'protected-target',
+          ))
             r.emoji,
         ];
 
@@ -1077,7 +1168,7 @@ void main() {
         );
         expect(await emojis(), contains('👍'));
         expect(
-          (await db.allReactions(
+          (await db.messagesDao.allReactions(
             peer,
             'protected-target',
           )).where((r) => r.reactor == own).map((r) => r.emoji),
@@ -1097,7 +1188,7 @@ void main() {
       );
       // A PQ chat preference alone does not turn a plaintext row into
       // protection evidence.
-      await db.setTrackOverride(peer, Track.pqOmemo);
+      await db.conversationsDao.setTrackOverride(peer, Track.pqOmemo);
       await service.storeInbound(
         InboundMessage(
           from: JID.fromString('$peer/phone'),
@@ -1112,7 +1203,10 @@ void main() {
         ),
       );
       expect(
-        (await db.allReactions(peer, 'plain-target')).map((r) => r.emoji),
+        (await db.messagesDao.allReactions(
+          peer,
+          'plain-target',
+        )).map((r) => r.emoji),
         ['😂'],
       );
       // MAM and Carbon forwarding remain accepted when the target itself is
@@ -1134,7 +1228,10 @@ void main() {
         ownBare: 'me@example.org',
       );
       expect(
-        (await db.allReactions(peer, 'plain-target')).map((r) => r.emoji),
+        (await db.messagesDao.allReactions(
+          peer,
+          'plain-target',
+        )).map((r) => r.emoji),
         ['😀'],
       );
       await service.storeInbound(
@@ -1154,7 +1251,10 @@ void main() {
         ownBare: 'me@example.org',
       );
       expect(
-        (await db.allReactions(peer, 'plain-target')).map((r) => r.emoji),
+        (await db.messagesDao.allReactions(
+          peer,
+          'plain-target',
+        )).map((r) => r.emoji),
         ['🤔'],
       );
     });
@@ -1164,7 +1264,7 @@ void main() {
       () async {
         const room = 'reaction-room@example.org';
         const own = 'me@example.org';
-        await db.upsertChat(
+        await db.conversationsDao.upsertChat(
           room,
           isGroup: true,
           mucNick: 'me',
@@ -1196,7 +1296,10 @@ void main() {
           ),
           ownBare: own,
         );
-        expect(await db.allReactions(room, 'server-room-target'), isEmpty);
+        expect(
+          await db.messagesDao.allReactions(room, 'server-room-target'),
+          isEmpty,
+        );
       },
     );
 
@@ -1207,7 +1310,7 @@ void main() {
           message(body: 'first', stanzaId: '$peer/phone'),
         );
         await service.storeInbound(message(body: 'second', stanzaId: 'later'));
-        expect(await db.watchMessages(peer).first, hasLength(2));
+        expect(await db.messagesDao.watchMessages(peer).first, hasLength(2));
       },
     );
 
@@ -1223,7 +1326,7 @@ void main() {
           InboundResult.silent,
         ]),
       );
-      expect(await db.watchMessages(peer).first, hasLength(1));
+      expect(await db.messagesDao.watchMessages(peer).first, hasLength(1));
     });
 
     test('older archive pages cannot replace or restore reactions', () async {
@@ -1244,12 +1347,21 @@ void main() {
           );
       await replay(2, ['👍']);
       await replay(1, ['😂']);
-      expect((await db.allReactions(peer, 'shared')).single.emoji, '👍');
+      expect(
+        (await db.messagesDao.allReactions(peer, 'shared')).single.emoji,
+        '👍',
+      );
       await replay(3, []);
       await replay(2, ['👍']);
-      expect(await db.reactionGroups(peer, 'shared', myJid: 'me'), isEmpty);
+      expect(
+        await db.messagesDao.reactionGroups(peer, 'shared', myJid: 'me'),
+        isEmpty,
+      );
       await replay(4, ['😂']);
-      expect((await db.allReactions(peer, 'shared')).single.emoji, '😂');
+      expect(
+        (await db.messagesDao.allReactions(peer, 'shared')).single.emoji,
+        '😂',
+      );
     });
 
     test('a reaction is metadata and cannot create an empty message', () async {
@@ -1265,9 +1377,12 @@ void main() {
           ),
         ),
       );
-      expect(await db.watchMessages(peer).first, isEmpty);
+      expect(await db.messagesDao.watchMessages(peer).first, isEmpty);
       expect(result, InboundResult.silent);
-      expect((await db.allReactions(peer, 'shared')).single.emoji, '👍');
+      expect(
+        (await db.messagesDao.allReactions(peer, 'shared')).single.emoji,
+        '👍',
+      );
     });
 
     test('an incoming message stores every translation', () async {
@@ -1279,7 +1394,9 @@ void main() {
           translations: both,
         ),
       );
-      final rows = await db.watchMessageTranslations('peer@example.org').first;
+      final rows = await db.translationsDao
+          .watchMessageTranslations('peer@example.org')
+          .first;
       expect(rows.map((r) => r.lang).toSet(), {'fr', 'de'});
       expect(rows.map((r) => r.body).toSet(), {'bonjour', 'hallo'});
     });
@@ -1300,9 +1417,13 @@ void main() {
           translations: both,
         ),
       );
-      final messages = await db.watchMessages('peer@example.org').first;
+      final messages = await db.messagesDao
+          .watchMessages('peer@example.org')
+          .first;
       expect(messages, hasLength(1));
-      final rows = await db.watchMessageTranslations('peer@example.org').first;
+      final rows = await db.translationsDao
+          .watchMessageTranslations('peer@example.org')
+          .first;
       expect(rows.map((r) => r.lang).toSet(), {'fr', 'de'});
     });
 
@@ -1318,7 +1439,9 @@ void main() {
         ),
         ownBare: 'me@example.org',
       );
-      final rows = await db.watchMessageTranslations('peer@example.org').first;
+      final rows = await db.translationsDao
+          .watchMessageTranslations('peer@example.org')
+          .first;
       expect(rows.map((r) => r.lang).toSet(), {'fr', 'de'});
     });
 
@@ -1335,7 +1458,7 @@ void main() {
           ),
           ownBare: 'me@example.org',
         );
-        await db.replaceMessageTranslations(
+        await db.translationsDao.replaceMessageTranslations(
           chatJid: 'peer@example.org',
           stanzaId: 'tr4',
           rows: [
@@ -1358,10 +1481,12 @@ void main() {
           ),
           ownBare: 'me@example.org',
         );
-        expect(await db.getChat('me@example.org'), isNull);
-        final messages = await db.watchMessages('peer@example.org').first;
+        expect(await db.conversationsDao.getChat('me@example.org'), isNull);
+        final messages = await db.messagesDao
+            .watchMessages('peer@example.org')
+            .first;
         expect(messages, hasLength(1));
-        final rows = await db
+        final rows = await db.translationsDao
             .watchMessageTranslations('peer@example.org')
             .first;
         expect(rows.map((r) => r.lang).toSet(), {
@@ -1374,7 +1499,7 @@ void main() {
 
     test('a room reflection of our message keeps the translations', () async {
       const room = 'room@conference.example.org';
-      await db.upsertChat(room, isGroup: true, mucNick: 'me');
+      await db.conversationsDao.upsertChat(room, isGroup: true, mucNick: 'me');
       await service.storeInbound(
         InboundMessage(
           from: JID.fromString('$room/me'),
@@ -1392,10 +1517,12 @@ void main() {
           translations: both,
         ),
       );
-      final messages = await db.watchMessages(room).first;
+      final messages = await db.messagesDao.watchMessages(room).first;
       expect(messages, hasLength(1));
       expect(messages.single.incoming, isFalse);
-      final rows = await db.watchMessageTranslations(room).first;
+      final rows = await db.translationsDao
+          .watchMessageTranslations(room)
+          .first;
       expect(rows.map((r) => r.lang).toSet(), {'fr', 'de'});
     });
   });

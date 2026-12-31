@@ -15,26 +15,24 @@ header describes future sends. `MessageSecurity` describes a specific message.
 
 A conversation override takes precedence over the global preference.
 `resolveTrack` checks that choice against a capability snapshot for presentation
-and keeps the requested value even when the snapshot is incomplete. The PQ
-message path still attempts encryption when discovery is inconclusive; the
-OMEMO2 manager reports the actual failure after trying to prepare the stanza.
+and keeps the requested value even when the snapshot is incomplete. Keep the
+draft in the composer until a queue entry or local echo has been committed.
 
 <Diagram
-  label="PQ sends attempt OMEMO2 encryption and report a failure when discovery or trust cannot prepare a stanza."
+  label="Classic and PQ OMEMO check the recipients before accepting the draft."
   chart={`flowchart TD
-    A[Encrypted send] --> B{Selected track}
-    B -->|PQ| C[Attempt OMEMO2 encryption]
-    C --> D{Discovery, sessions and trust}
-    D -->|Failure| E[Keep a failed bubble]
-    D -->|Ready| F[Encrypt and send]
-    B -->|Classic OMEMO| G[Check capability snapshot]
-    G -->|Unavailable| H[Report unavailable mode]
-    G -->|Ready| I[Encrypt and send]`}
+    A[Encrypted send] --> B{Check devices and trust}
+    B -->|None available| C[Keep draft]
+    B -->|Partial or undecided| D[Review devices]
+    D -->|Cancel| C
+    D -->|Confirm| E[Commit local echo]
+    B -->|Ready| E
+    E --> F[Recheck recipients and encrypt]`}
 />
 
 | Resolver result | Interpretation |
 | --- | --- |
-| `unknownPeers` | Discovery is missing or the selected list could not be read. This remains a presentation state; PQ still attempts the real encryptor. |
+| `unknownPeers` | Discovery is missing or the selected list could not be read. |
 | `unreachableDevices` | The classic device list has no reachable target. |
 | `omemoUnavailable` | Classic OMEMO cannot cover the requested recipients. |
 | `pqOmemoUnavailable` | A reliable PQ device list is empty. |
@@ -60,7 +58,19 @@ Keep identity keys, fingerprints and sessions separate.
 3. Register devices and fetch bundles with bounded concurrency for missing
    sessions. An advertised device alone is insufficient to send.
 4. An undecided active device blocks sending. Exclude untrusted devices and
-   report `noTrustedDevice` if no trusted target remains.
+   require at least one trusted remote recipient for messages to others.
+5. Distinguish transient errors, missing devices, restricted access and security
+   failures. Back off automatic retries. Encryption details lets the user
+   refresh a contact or the whole conversation and restore reminders.
+6. Remember a confirmed omission only for the selected account, conversation,
+   encryption method and affected devices. Clear it on recovery. A recovered
+   device can receive future messages. Never rewrap a past message for it.
+
+A `SendPreparation` applies to one attempt. Before transmission, validate
+the connection, membership, device revisions and local fingerprints again.
+A changed or expired decision stops the attempt. A fresh attempt needs its
+own preparation. Concurrent Matrix sends share in-flight Megolm preparation
+for the same SDK room and encryption instance.
 
 On receive, inspect the encrypted element and EME namespace. Unsupported
 encryption and plaintext have different display states. An archive replay
@@ -81,12 +91,16 @@ serve different purposes. Resetting recovery replaces existing backup state.
 
 ## Local storage and migration
 
-The vault derives separate keys for preferences, account databases, credentials
-and attachments. Native builds use SQLCipher. Browser builds select the
+The encrypted global database (`resonchat.sqlite3`) stores preferences and one
+record per account, including its credentials. The native `resonchat.keys`
+file contains the master key envelope. The vault derives separate keys for
+the global database, account databases, OMEMO snapshots and attachments. Native builds use SQLCipher. Browser builds select the
 encrypted SQLite3MultipleCiphers filesystem before opening Drift. Both verify
 the cipher and read the schema before accepting a connection.
 
-Without app lock, the device unlocks the vault automatically. The browser
+Without app lock, the device unlocks the vault automatically. Only the native
+device key uses platform secure storage. Protected sessions may finish
+deleting a retired device key after an interrupted switch. The browser
 keeps a non-exportable WebCrypto key in IndexedDB. Enabling a PIN or password
 rewraps the master key using Argon2id and retires the device key. Changing
 the unlock method leaves the database and media keys unchanged.

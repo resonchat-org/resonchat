@@ -45,7 +45,7 @@ void main() {
   });
 
   test('without opened prefs the defaults are still a valid row', () async {
-    // Unit tests do not install appPrefs; the loader must not throw.
+    // Unit tests do not install globalDatabase; the loader must not throw.
     expect(await loadQuickReactions(), kQuickReactions);
     await saveQuickReactions(kQuickReactions);
   });

@@ -9,7 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/security/lock_method.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
@@ -222,10 +222,10 @@ class _StrangerControlsState extends State<StrangerControls> {
   }
 
   Future<void> _load() async {
-    messages = await appPrefs.strangerMessages();
-    invites = await appPrefs.strangerInvites();
-    alerts = await appPrefs.strangerAlerts();
-    calls = await appPrefs.strangerCalls();
+    messages = await globalDatabase.preferencesDao.strangerMessages();
+    invites = await globalDatabase.preferencesDao.strangerInvites();
+    alerts = await globalDatabase.preferencesDao.strangerAlerts();
+    calls = await globalDatabase.preferencesDao.strangerCalls();
     if (mounted) setState(() => loaded = true);
   }
 
@@ -234,7 +234,7 @@ class _StrangerControlsState extends State<StrangerControls> {
     if (!loaded) return const SizedBox.shrink();
     final l = context.l10n;
     Widget setting(
-      String key,
+      StrangerSetting setting,
       IconData icon,
       String title,
       String summary,
@@ -246,7 +246,7 @@ class _StrangerControlsState extends State<StrangerControls> {
       subtitle: Text(summary),
       value: value,
       onChanged: (v) async {
-        await appPrefs.setString('stranger_$key', v ? '1' : '0');
+        await globalDatabase.preferencesDao.setStrangerSetting(setting, v);
         if (mounted) setState(() => update(v));
       },
     );
@@ -264,12 +264,12 @@ class _StrangerControlsState extends State<StrangerControls> {
             StrangerMessages.ignore => l.ignoreAction,
           },
           onChanged: (v) async {
-            await appPrefs.setString('stranger_messages', v.name);
+            await globalDatabase.preferencesDao.setStrangerMessages(v);
             if (mounted) setState(() => messages = v);
           },
         ),
         setting(
-          'invites',
+          StrangerSetting.invites,
           Icons.group_add_outlined,
           l.strangerInvites,
           l.strangerInvitesSummary,
@@ -277,7 +277,7 @@ class _StrangerControlsState extends State<StrangerControls> {
           (v) => invites = v,
         ),
         setting(
-          'calls',
+          StrangerSetting.calls,
           Icons.call_outlined,
           l.strangerCalls,
           l.strangerCallsSummary,
@@ -285,7 +285,7 @@ class _StrangerControlsState extends State<StrangerControls> {
           (v) => calls = v,
         ),
         setting(
-          'alerts',
+          StrangerSetting.alerts,
           Icons.notifications_outlined,
           l.strangerAlerts,
           l.strangerAlertsSummary,

@@ -4,14 +4,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/conversation/notify_mode.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/ui_features/chats/notify_mode.dart';
 
 /// Conversations-style sheet: all / highlighted / never for groups.
 Future<void> pickChatNotifyMode(
   BuildContext context, {
-  required AppDatabase db,
+  required AccountDatabase db,
   required Chat chat,
   required String chatKey,
 }) async {
@@ -22,7 +22,7 @@ Future<void> pickChatNotifyMode(
     loadPeople: chat.isGroup ? () => _members(chat, chatKey) : null,
   );
   if (settings != null) {
-    await db.setChatNotifySettings(
+    await db.conversationsDao.setChatNotifySettings(
       chat.jid,
       mode: settings.mode,
       except: settings.except.toList(),

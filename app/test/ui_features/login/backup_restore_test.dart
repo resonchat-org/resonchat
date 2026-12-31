@@ -16,8 +16,8 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/migration/backup_restore.dart';
 import 'package:resonchat/migration/codec.dart';
 import 'package:resonchat/migration/migration.dart';
-import 'package:resonchat/persistence/account_store.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/state/providers.dart';
@@ -34,7 +34,7 @@ class _RestoreHub extends AccountHub {
   @override
   Future<T> migrateOffline<T>(
     StoredAccount account,
-    Future<T> Function(AppDatabase) action, {
+    Future<T> Function(AccountDatabase) action, {
     bool Function(T)? leaveDisabled,
   }) async {
     restores++;
@@ -156,7 +156,7 @@ void main() {
         config: MatrixConfig('@me:example.org'),
       );
       final pending = (await tester.runAsync(() async {
-        final db = AppDatabase(NativeDatabase.memory());
+        final db = AccountDatabase(NativeDatabase.memory());
         addTearDown(db.close);
         final blocks = await exportMigration(db, matrix, password).toList();
         return stageBackupRestore(

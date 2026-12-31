@@ -13,7 +13,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/app_wiring.dart';
@@ -45,7 +45,7 @@ void main() {
     ),
   );
   late _Hub hub;
-  late PrefsDatabase prefs;
+  late GlobalDatabase prefs;
   late Map<String, bool?> access;
   late List<String> calls;
   late Future<bool> Function() request;
@@ -55,8 +55,8 @@ void main() {
     hub = _Hub();
     installAccountHub(hub);
     addTearDown(hub.dispose);
-    prefs = PrefsDatabase(NativeDatabase.memory());
-    installAppPrefs(prefs);
+    prefs = GlobalDatabase(NativeDatabase.memory());
+    installGlobalDatabase(prefs);
     addTearDown(prefs.close);
     await AppLock.instance.load(prefs);
     access = {
@@ -111,7 +111,10 @@ void main() {
         'requestNotificationsPermission',
         'start',
       ]);
-      expect(await prefs.androidNotificationPromptShown(), isTrue);
+      expect(
+        await prefs.preferencesDao.androidNotificationPromptShown(),
+        isTrue,
+      );
       calls.clear();
       await resume(tester);
       expect(calls, ['notificationAccess']);
@@ -180,7 +183,10 @@ void main() {
     access['canRequest'] = true;
     request = () async => throw PlatformException(code: 'unavailable');
     await resume(tester);
-    expect(await prefs.androidNotificationPromptShown(), isFalse);
+    expect(
+      await prefs.preferencesDao.androidNotificationPromptShown(),
+      isFalse,
+    );
     request = () async => true;
     await resume(tester);
     expect(calls.last, 'start');

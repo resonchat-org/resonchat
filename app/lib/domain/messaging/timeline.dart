@@ -1,6 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:typed_data';
+
 import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/security.dart';
@@ -18,6 +20,7 @@ class ChatMessage {
     required this.id,
     required this.conversationId,
     required this.sender,
+    this.queueToken,
     this.eventId = '',
     this.serverId = '',
     this.privateRecipient,
@@ -55,6 +58,9 @@ class ChatMessage {
   final String id;
   final String conversationId;
   final String sender;
+
+  /// Present only until the protocol owns the local echo.
+  final String? queueToken;
   final String eventId;
   final String serverId;
   final RoomRecipient? privateRecipient;
@@ -126,6 +132,14 @@ abstract interface class Timeline {
   Stream<List<RoomActivity>> watchRoomActivity();
   Stream<MessagePreview?> watchPreview();
 
+  /// Local edits and delivery events for this conversation.
+  Future<List<({String kind, String value, DateTime at})>> history(
+    ChatMessage message,
+  );
+
+  /// Remove a failed local echo and release any owned media.
+  Future<void> discardFailed(ChatMessage message);
+
   /// Requests history and returns the count when the adapter supplies one.
   Future<int?> loadHistory();
 
@@ -140,6 +154,7 @@ abstract interface class Timeline {
   /// Fetches the attachment for [message] subject to an optional [maxBytes]
   /// limit.
   Future<void> download(ChatMessage message, {int? maxBytes});
+  Future<Uint8List?> downloadImageBytes(ChatMessage message);
 
   /// Applies to both remote attachments and external map tiles.
   Future<bool> allowsAutomaticPreviews(ChatMessage message);

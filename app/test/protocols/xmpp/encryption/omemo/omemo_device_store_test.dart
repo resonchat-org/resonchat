@@ -7,24 +7,21 @@
 import 'dart:convert';
 
 import 'package:cryptography/cryptography.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:omemo_dart/omemo_dart.dart';
 import 'package:test/test.dart';
 
 import 'package:resonchat/protocols/xmpp/encryption/omemo/device_store.dart';
+import 'package:resonchat/security/vault.dart';
 
 void main() {
   late Map<String, String> blob;
-  late _MemoryKeystore keystore;
   late OmemoDeviceStore store;
 
   OmemoDeviceStore buildStore(
-    _MemoryKeystore ks,
     Map<String, String> b, {
     String accountId = 'acct-a',
   }) => OmemoDeviceStore(
     accountId: accountId,
-    secureStorage: ks,
     loadSecret: () async {
       final v = b['blob'];
       return v == null ? null : _b64d(v);
@@ -35,8 +32,7 @@ void main() {
 
   setUp(() {
     blob = {};
-    keystore = _MemoryKeystore();
-    store = buildStore(keystore, blob);
+    store = buildStore(blob);
   });
 
   test('round-trips identity, signed prekey and one-time prekeys', () async {
@@ -102,9 +98,7 @@ void main() {
     );
     await store.save(device);
 
-    // A fresh store over the same storage: the sealing key lives in the
-    // keystore, not in the blob, so it must still open.
-    final reopened = buildStore(keystore, blob);
+    final reopened = buildStore(blob);
     final back = await reopened.load();
     expect(await back!.deviceId, await device.deviceId);
     final origIk = await device.identityKeyPair;
@@ -115,16 +109,18 @@ void main() {
     );
   });
 
-  test('a lost keystore key preserves the snapshot', () async {
+  test('a locked vault preserves the snapshot', () async {
     final device = await AxolotlDevice.generateNewDevice(
       'me@example.org',
       preKeyCount: 1,
     );
     await store.save(device);
 
-    // Simulate a reinstall: blob survives, keystore key does not.
-    keystore.values.clear();
-    await expectLater(buildStore(keystore, blob).load(), throwsStateError);
+    await Vault.instance.change(next: 'abcd');
+    await Vault.instance.lock();
+    await expectLater(store.load(), throwsStateError);
+    expect(await Vault.instance.unlock('abcd'), isTrue);
+    await Vault.instance.change(current: 'abcd');
     expect(blob, isNotEmpty);
   });
 
@@ -160,7 +156,7 @@ void main() {
 
   test('simultaneous first writes share one recoverable sealing key', () async {
     final other = <String, String>{};
-    final second = buildStore(keystore, other);
+    final second = buildStore(other);
     await Future.wait([
       store.saveSnapshot({'value': 1}),
       second.saveSnapshot({'value': 2}),
@@ -171,7 +167,7 @@ void main() {
 
   test('two accounts use distinct wrapping keys', () async {
     final blobB = <String, String>{};
-    final storeB = buildStore(keystore, blobB, accountId: 'acct-b');
+    final storeB = buildStore(blobB, accountId: 'acct-b');
 
     final a = await AxolotlDevice.generateNewDevice(
       'a@example.org',
@@ -184,60 +180,15 @@ void main() {
     await store.save(a);
     await storeB.save(b);
 
-    final keyA = keystore.values['resonchat.device.sealing-key.acct-a'];
-    final keyB = keystore.values['resonchat.device.sealing-key.acct-b'];
-    expect(keyA, isNotNull);
-    expect(keyB, isNotNull);
-    expect(keyA, isNot(keyB));
-
-    // A's wrapping key must not open B's ciphertext.
-    keystore.values['resonchat.device.sealing-key.acct-b'] = keyA!;
-    // Authentication fails before the device can be read or discarded.
+    final original = blobB['blob']!;
+    blobB['blob'] = blob['blob']!;
     await expectLater(
       storeB.load(),
       throwsA(isA<SecretBoxAuthenticationError>()),
     );
-    expect(blobB, isNotEmpty);
-    keystore.values['resonchat.device.sealing-key.acct-b'] = keyB!;
+    blobB['blob'] = original;
     expect(await storeB.load(), isNotNull);
   });
-}
-
-/// Minimal in-memory stand-in for the platform keystore.
-class _MemoryKeystore implements FlutterSecureStorage {
-  final Map<String, String> values = {};
-
-  @override
-  Future<String?> read({
-    required String key,
-    AppleOptions? iOptions,
-    AndroidOptions? aOptions,
-    LinuxOptions? lOptions,
-    WebOptions? webOptions,
-    AppleOptions? mOptions,
-    WindowsOptions? wOptions,
-  }) async => values[key];
-
-  @override
-  Future<void> write({
-    required String key,
-    required String? value,
-    AppleOptions? iOptions,
-    AndroidOptions? aOptions,
-    LinuxOptions? lOptions,
-    WebOptions? webOptions,
-    AppleOptions? mOptions,
-    WindowsOptions? wOptions,
-  }) async {
-    if (value == null) {
-      values.remove(key);
-    } else {
-      values[key] = value;
-    }
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 String _b64e(List<int> b) => base64Encode(b);

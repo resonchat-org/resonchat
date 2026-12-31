@@ -1,11 +1,10 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'package:drift/drift.dart';
-
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/migration/history_format.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/history_schema.dart';
 
 const String kMigrationAppVersion = '0.0.7';
 
@@ -53,18 +52,12 @@ HistoryValue? _historyCell(HistoryColumn column, Object? raw) {
 
 /// Use a keyset cursor so only one page is retained even for large accounts.
 Stream<({HistoryTable table, List<HistoryRow> rows, List<String> paths})>
-historyPages(AppDatabase db) async* {
+historyPages(AccountDatabase db) async* {
   for (final table in HistoryTable.values) {
     final spec = historySpecOf(table);
     int? cursor;
     while (true) {
-      final page = await db
-          .customSelect(
-            'SELECT rowid AS migration_id,* FROM ${table.tableName} '
-            "${cursor == null ? '' : 'WHERE rowid > ?'} ORDER BY rowid LIMIT 128",
-            variables: [if (cursor != null) Variable(cursor)],
-          )
-          .get();
+      final page = await db.historyDao.page(table, cursor);
       if (page.isEmpty) break;
       cursor = page.last.read<int>('migration_id');
       final rows = <HistoryRow>[];
@@ -101,46 +94,10 @@ Object? _sqlValue(HistoryValue? value) => switch (value) {
 int importedSendStatus(int status) =>
     MessageSendStatus.isPending(status) ? MessageSendStatus.sendFailed : status;
 
-/// Native and CEB imports share message identity. Two identical messages
-/// from the same second may have different room-assigned IDs. Only backfill
-/// an absent ID, never replace a different one.
-Future<Message?> matchImportedMessage(
-  AppDatabase db, {
-  required String chat,
-  required String sender,
-  required String stanzaId,
-  required String roomId,
-  required DateTime timestamp,
-  required String body,
-}) async {
-  if (roomId.isNotEmpty) {
-    final exact = await db.messageWithRoomId(chat, roomId);
-    if (exact != null && exact.sender == sender) return exact;
-  }
-  final query = db.select(db.messages)
-    ..where(
-      (m) =>
-          m.chatJid.equals(chat) &
-          m.sender.equals(sender) &
-          m.timestamp.equals(timestamp) &
-          m.stanzaId.equals(stanzaId),
-    )
-    ..limit(1);
-  if (roomId.isNotEmpty) query.where((m) => m.roomStanzaId.equals(''));
-  if (stanzaId.isEmpty) query.where((m) => m.body.equals(body));
-  final row = await query.getSingleOrNull();
-  if (row != null && roomId.isNotEmpty) {
-    await (db.update(db.messages)..where((m) => m.id.equals(row.id))).write(
-      MessagesCompanion(roomStanzaId: Value(roomId)),
-    );
-  }
-  return row;
-}
-
 /// Inserts the rows of [archive] into [db], skipping messages already present
 /// by chat, sender and message identifiers. Returns the number of rows written.
 Future<int> restoreHistoryInto(
-  AppDatabase db,
+  AccountDatabase db,
   HistoryArchive archive, {
   Future<String?> Function(int, String?)? attachment,
 }) {
@@ -149,10 +106,6 @@ Future<int> restoreHistoryInto(
     for (final table in HistoryTable.values) {
       final spec = historySpecOf(table);
       final cols = spec.columns.map((c) => c.name).toList(growable: false);
-      final placeholders = List.filled(cols.length, '?').join(', ');
-      final sql =
-          'INSERT OR IGNORE INTO ${spec.table.tableName} '
-          '(${cols.join(', ')}) VALUES ($placeholders)';
       var index = -1;
       for (final row in archive.rowsOf(table)) {
         index++;
@@ -160,8 +113,7 @@ Future<int> restoreHistoryInto(
         if (table == HistoryTable.messages) {
           final status = cols.indexOf('send_status');
           args[status] = importedSendStatus(args[status] as int);
-          final existing = await matchImportedMessage(
-            db,
+          final existing = await db.historyDao.matchImportedMessage(
             chat: (row['chat_jid'] as HistoryText).value,
             sender: (row['sender'] as HistoryText).value,
             stanzaId: (row['stanza_id'] as HistoryText).value,
@@ -171,21 +123,21 @@ Future<int> restoreHistoryInto(
           );
           final local = await attachment?.call(index, existing?.localPath);
           if (existing != null) {
-            if (local != null) await db.setMessageLocalPath(existing.id, local);
+            if (local != null) {
+              await db.messagesDao.setMessageLocalPath(existing.id, local);
+            }
             continue;
           }
           if (local != null) {
-            await db.customStatement(
-              'INSERT INTO messages (${cols.join(', ')},local_path) VALUES ($placeholders,?)',
-              [...args, local],
+            written += await db.historyDao.insertRow(
+              table,
+              args,
+              localPath: local,
             );
-            written++;
             continue;
           }
         }
-        await db.customStatement(sql, args);
-        written += (await db.customSelect('SELECT changes() as n').getSingle())
-            .read<int>('n');
+        written += await db.historyDao.insertRow(table, args);
       }
     }
     return written;

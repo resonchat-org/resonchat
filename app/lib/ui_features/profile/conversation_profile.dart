@@ -98,7 +98,7 @@ Future<void> openConversationProfile(
     case ChatMemberEffectKind.privateMessage:
       final bool hasDraft;
       try {
-        hasDraft = await owner.db.xmppDraft(peer) != null;
+        hasDraft = await owner.db.draftsDao.xmppDraft(peer) != null;
       } on FormatException {
         if (context.mounted) {
           AppNotice.of(context).error(context.l10n.privateRecipientUnavailable);

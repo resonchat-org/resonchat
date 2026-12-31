@@ -20,16 +20,15 @@ import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:omemo_pq/omemo_pq.dart' as pqo;
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/xmpp/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/device_store.dart';
-import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pin_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_omemo_manager.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
-import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
 
 final results = <String, bool>{};
@@ -48,7 +47,7 @@ void check(String name, bool ok, [String detail = '']) {
 }) {
   late XmppService service;
   List<int>? sealedBlob;
-  final db = AppDatabase(NativeDatabase.memory());
+  final db = AccountDatabase(NativeDatabase.memory());
   addTearDown(db.close);
   final sealed = Omemo2DeviceStore(
     accountId: accountId,
@@ -60,7 +59,7 @@ void check(String name, bool ok, [String detail = '']) {
     omemoPubSub: () => service.omemoPubSub,
     store: AppOmemo2Store(
       sealed: sealed,
-      pins: Omemo2PqPinDatabase(db),
+      pins: db.devicesDao,
       trust: FingerprintTrustStore(db),
     ),
   );

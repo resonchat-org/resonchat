@@ -6,7 +6,7 @@ import 'dart:async';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/security/lock_method.dart';
 import 'package:resonchat/security/vault.dart';
@@ -86,10 +86,10 @@ void main() {
   testWidgets(
     'background grace period can be cancelled and does not restart on duplicate lifecycle events',
     (tester) async {
-      final prefs = PrefsDatabase(NativeDatabase.memory());
+      final prefs = GlobalDatabase(NativeDatabase.memory());
       final lock = AppLock.instance;
       await tester.runAsync(() async {
-        await prefs.setString('lock_delay', '30');
+        await prefs.preferencesDao.setString('lock_delay', '30');
         await lock.load(prefs);
         await lock.change(next: 'abcd');
         await prefs.close();

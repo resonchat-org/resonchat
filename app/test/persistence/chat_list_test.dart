@@ -15,24 +15,25 @@ import 'package:test/test.dart';
 
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
 
 void main() {
-  late AppDatabase db;
+  late AccountDatabase db;
 
-  setUp(() => db = AppDatabase(NativeDatabase.memory()));
+  setUp(() => db = AccountDatabase(NativeDatabase.memory()));
   tearDown(() => db.close());
 
   DateTime clock(int seconds) => DateTime(2026).add(Duration(seconds: seconds));
 
-  Future<void> touch(String jid, int at) => db.upsertChat(jid, at: clock(at));
+  Future<void> touch(String jid, int at) =>
+      db.conversationsDao.upsertChat(jid, at: clock(at));
 
   test('read marker excludes a later arrival in the same second', () async {
     const chat = 'alice@example.org';
     await XmppMessageStore(db).syncChat(chat);
     for (final id in ['seen', 'later']) {
-      await db.insertMessageRow(
+      await db.messagesDao.insertMessageRow(
         MessagesCompanion(
           chatJid: const Value(chat),
           sender: const Value(chat),
@@ -44,22 +45,26 @@ void main() {
           mentionsMe: const Value(true),
         ),
       );
-      await db.markChatUnread(chat, arrivedAt: clock(2), mentionsMe: true);
+      await db.conversationsDao.markChatUnread(
+        chat,
+        arrivedAt: clock(2),
+        mentionsMe: true,
+      );
     }
     final first = (await db.select(db.messages).get()).first;
-    final candidate = await db.markChatRead(
+    final candidate = await db.conversationsDao.markChatRead(
       chat,
       at: first.timestamp,
       throughId: first.id,
       selectMarker: true,
     );
-    final row = await db.getChat(chat);
+    final row = await db.conversationsDao.getChat(chat);
     expect(row!.unreadCount, 1);
     expect(row.unreadMentions, 1);
     expect(row.lastReadId, first.id);
     expect(candidate?.stanzaId, 'seen');
     final second = (await db.select(db.messages).get()).last;
-    Future<Message?> read(Message m) => db.markChatRead(
+    Future<Message?> read(Message m) => db.conversationsDao.markChatRead(
       chat,
       at: m.timestamp,
       throughId: m.id,
@@ -73,10 +78,10 @@ void main() {
       'later',
     );
     expect(await read(first), isNull);
-    await db.markChatRead(chat, at: clock(1));
-    expect((await db.getChat(chat))!.lastReadId, second.id);
-    expect((await db.getChat(chat))!.unreadCount, 0);
-    expect((await db.getChat(chat))!.unreadMentions, 0);
+    await db.conversationsDao.markChatRead(chat, at: clock(1));
+    expect((await db.conversationsDao.getChat(chat))!.lastReadId, second.id);
+    expect((await db.conversationsDao.getChat(chat))!.unreadCount, 0);
+    expect((await db.conversationsDao.getChat(chat))!.unreadMentions, 0);
   });
 
   test(
@@ -85,7 +90,7 @@ void main() {
       const chat = 'legacy@example.org';
       await XmppMessageStore(db).syncChat(chat);
       for (final id in ['seen', 'later']) {
-        await db.insertMessageRow(
+        await db.messagesDao.insertMessageRow(
           MessagesCompanion(
             chatJid: const Value(chat),
             sender: const Value(chat),
@@ -96,13 +101,13 @@ void main() {
             markable: const Value(true),
           ),
         );
-        await db.markChatUnread(chat, arrivedAt: clock(2));
+        await db.conversationsDao.markChatUnread(chat, arrivedAt: clock(2));
       }
       final rows = await db.select(db.messages).get();
       final seenRow = rows.firstWhere((m) => m.stanzaId == 'seen');
       final laterRow = rows.firstWhere((m) => m.stanzaId == 'later');
       expect(
-        (await db.markChatRead(
+        (await db.conversationsDao.markChatRead(
           chat,
           at: seenRow.timestamp,
           throughId: seenRow.id,
@@ -110,7 +115,7 @@ void main() {
         ))?.stanzaId,
         'seen',
       );
-      expect((await db.getChat(chat))!.unreadCount, 1);
+      expect((await db.conversationsDao.getChat(chat))!.unreadCount, 1);
       // A database migrated from the second-precision schema has no
       // `last_read_id`, so the already-read prefix must come from the count.
       await db.customStatement(
@@ -118,7 +123,7 @@ void main() {
         [chat],
       );
       expect(
-        await db.markChatRead(
+        await db.conversationsDao.markChatRead(
           chat,
           at: seenRow.timestamp,
           throughId: seenRow.id,
@@ -126,11 +131,11 @@ void main() {
         ),
         isNull,
       );
-      final chatRow = (await db.getChat(chat))!;
+      final chatRow = (await db.conversationsDao.getChat(chat))!;
       expect(chatRow.unreadCount, 1);
       expect(chatRow.lastReadId, seenRow.id);
       expect(
-        (await db.markChatRead(
+        (await db.conversationsDao.markChatRead(
           chat,
           at: laterRow.timestamp,
           throughId: laterRow.id,
@@ -138,14 +143,14 @@ void main() {
         ))?.stanzaId,
         'later',
       );
-      expect((await db.getChat(chat))!.unreadCount, 0);
+      expect((await db.conversationsDao.getChat(chat))!.unreadCount, 0);
     },
   );
 
   test('chats stream is ordered by most recent activity', () async {
-    await db.upsertChat('a@example.org', at: clock(10));
-    await db.upsertChat('b@example.org', at: clock(20));
-    var rows = await db.watchChats().first;
+    await db.conversationsDao.upsertChat('a@example.org', at: clock(10));
+    await db.conversationsDao.upsertChat('b@example.org', at: clock(20));
+    var rows = await db.conversationsDao.watchChats().first;
     expect(rows.first.jid, 'b@example.org');
 
     // Activity in the older chat moves it to the top.
@@ -158,29 +163,37 @@ void main() {
         incoming: const Value(false),
       ),
     );
-    rows = await db.watchChats().first;
+    rows = await db.conversationsDao.watchChats().first;
     expect(rows.first.jid, 'a@example.org');
   });
 
   test('upsertChat is idempotent and keeps a single row per JID', () async {
-    await db.upsertChat('bob@example.org', title: 'Bob', at: clock(0));
-    await db.upsertChat('bob@example.org', title: 'Bob B', at: clock(0));
-    final chats = await db.watchChats().first;
+    await db.conversationsDao.upsertChat(
+      'bob@example.org',
+      title: 'Bob',
+      at: clock(0),
+    );
+    await db.conversationsDao.upsertChat(
+      'bob@example.org',
+      title: 'Bob B',
+      at: clock(0),
+    );
+    final chats = await db.conversationsDao.watchChats().first;
     expect(chats.length, 1);
     expect(chats.single.title, 'Bob B');
-    expect(await db.allRosterEntries(), isEmpty);
+    expect(await db.contactsDao.allRosterEntries(), isEmpty);
   });
 
   test('new chats without messages start at the activity epoch', () async {
-    await db.upsertChat('bob@example.org', title: 'Bob');
-    final chat = (await db.watchChats().first).single;
+    await db.conversationsDao.upsertChat('bob@example.org', title: 'Bob');
+    final chat = (await db.conversationsDao.watchChats().first).single;
     expect(chat.lastActivity, chatActivityEpoch);
   });
 
   test('roster-style upsert does not overwrite lastActivity', () async {
-    await db.upsertChat('bob@example.org', at: clock(50));
-    await db.upsertChat('bob@example.org', title: 'Bob');
-    final chat = (await db.watchChats().first).single;
+    await db.conversationsDao.upsertChat('bob@example.org', at: clock(50));
+    await db.conversationsDao.upsertChat('bob@example.org', title: 'Bob');
+    final chat = (await db.conversationsDao.watchChats().first).single;
     expect(chat.title, 'Bob');
     expect(chat.lastActivity, clock(50));
   });
@@ -191,35 +204,35 @@ void main() {
       // The title column is rewritten from the roster and from bookmarks.
       // The display name is the name the user set, so that rewrite must not
       // take it with it.
-      await db.upsertChat('bob@example.org', title: 'Bob');
-      await db.setLocalNickname(
+      await db.conversationsDao.upsertChat('bob@example.org', title: 'Bob');
+      await db.conversationsDao.setLocalNickname(
         'bob@example.org',
         LocalNickname.tryParse('Bobby'),
       );
-      await db.upsertChat('bob@example.org', title: 'Robert');
-      final kept = await db.getChat('bob@example.org');
+      await db.conversationsDao.upsertChat('bob@example.org', title: 'Robert');
+      final kept = await db.conversationsDao.getChat('bob@example.org');
       expect(kept!.title, 'Robert');
       expect(kept.conversationName, 'Bobby');
       expect(LocalNickname.decode(kept.localNickname)?.value, 'Bobby');
 
-      await db.setLocalNickname(
+      await db.conversationsDao.setLocalNickname(
         'carol@example.org',
         LocalNickname.tryParse('C'),
       );
-      final created = await db.getChat('carol@example.org');
+      final created = await db.conversationsDao.getChat('carol@example.org');
       expect(created, isNotNull);
       expect(created!.conversationName, 'C');
 
-      await db.setLocalNickname('bob@example.org', null);
-      final cleared = await db.getChat('bob@example.org');
+      await db.conversationsDao.setLocalNickname('bob@example.org', null);
+      final cleared = await db.conversationsDao.getChat('bob@example.org');
       expect(cleared!.localNickname, isEmpty);
       expect(cleared.conversationName, 'Robert');
     },
   );
 
   test('clearChatMessages resets lastActivity to the epoch', () async {
-    await db.upsertChat('bob@example.org', at: clock(10));
-    await db.insertMessageRow(
+    await db.conversationsDao.upsertChat('bob@example.org', at: clock(10));
+    await db.messagesDao.insertMessageRow(
       MessagesCompanion(
         chatJid: const Value('bob@example.org'),
         sender: const Value('me'),
@@ -228,29 +241,37 @@ void main() {
         incoming: const Value(false),
       ),
     );
-    await db.clearChatMessages('bob@example.org');
+    await db.messagesDao.clearChatMessages('bob@example.org');
     expect(
-      (await db.watchChats().first).single.lastActivity,
+      (await db.conversationsDao.watchChats().first).single.lastActivity,
       chatActivityEpoch,
     );
   });
 
   test('Still notify list survives a mode change', () async {
-    await db.upsertChat('room@conference.example', isGroup: true);
-    await db.setChatNotifySettings(
+    await db.conversationsDao.upsertChat(
+      'room@conference.example',
+      isGroup: true,
+    );
+    await db.conversationsDao.setChatNotifySettings(
       'room@conference.example',
       mode: ChatNotifyMode.never,
       except: const ['alice@example.org', 'nick:bob'],
     );
-    final muted = await db.getChat('room@conference.example');
+    final muted = await db.conversationsDao.getChat('room@conference.example');
     expect(muted!.muted, isTrue);
     expect(decodeNotifyExcept(muted.notifyExcept), [
       'alice@example.org',
       'nick:bob',
     ]);
 
-    await db.setChatNotifyMode('room@conference.example', ChatNotifyMode.all);
-    final unmuted = await db.getChat('room@conference.example');
+    await db.conversationsDao.setChatNotifyMode(
+      'room@conference.example',
+      ChatNotifyMode.all,
+    );
+    final unmuted = await db.conversationsDao.getChat(
+      'room@conference.example',
+    );
     expect(unmuted!.muted, isFalse);
     expect(decodeNotifyExcept(unmuted.notifyExcept), [
       'alice@example.org',
@@ -265,15 +286,17 @@ void main() {
       await touch('a@example.org', 10);
       await touch('new@example.org', 20);
       Future<List<String>> order() async =>
-          (await db.watchChats().first).map((c) => c.jid).toList();
+          (await db.conversationsDao.watchChats().first)
+              .map((c) => c.jid)
+              .toList();
 
-      await db.setChatFlag('z@example.org', pinned: true);
+      await db.conversationsDao.setChatFlag('z@example.org', pinned: true);
       expect(await order(), [
         'z@example.org',
         'new@example.org',
         'a@example.org',
       ]);
-      await db.setChatFlag('z@example.org', pinned: false);
+      await db.conversationsDao.setChatFlag('z@example.org', pinned: false);
       expect(await order(), [
         'new@example.org',
         'a@example.org',
@@ -287,27 +310,33 @@ void main() {
     const hidden = 'hidden@example.org';
     await touch(kept, 20);
     await touch(hidden, 10);
-    await db.setChatFlag(hidden, pinned: true);
-    await db.setChatFlag(hidden, archived: true);
-    expect((await db.watchChats().first).single.jid, kept);
-    expect((await db.watchArchivedChats().first).single.jid, hidden);
+    await db.conversationsDao.setChatFlag(hidden, pinned: true);
+    await db.conversationsDao.setChatFlag(hidden, archived: true);
+    expect((await db.conversationsDao.watchChats().first).single.jid, kept);
     expect(
-      (await db.watchChats(includeArchived: true).first).map((c) => c.jid),
+      (await db.conversationsDao.watchArchivedChats().first).single.jid,
+      hidden,
+    );
+    expect(
+      (await db.conversationsDao.watchChats(includeArchived: true).first).map(
+        (c) => c.jid,
+      ),
       [hidden, kept],
     );
 
-    await db.setChatFlag(kept, archived: true);
-    expect(await db.watchChats().first, isEmpty);
-    expect(await db.watchArchivedChats().first, hasLength(2));
+    await db.conversationsDao.setChatFlag(kept, archived: true);
+    expect(await db.conversationsDao.watchChats().first, isEmpty);
+    expect(await db.conversationsDao.watchArchivedChats().first, hasLength(2));
   });
 
   group('mute', () {
     test('is stored per conversation', () async {
       await touch('a@example.org', 10);
       await touch('b@example.org', 10);
-      await db.setChatFlag('a@example.org', muted: true);
+      await db.conversationsDao.setChatFlag('a@example.org', muted: true);
       final rows = {
-        for (final c in await db.watchChats().first) c.jid: c.muted,
+        for (final c in await db.conversationsDao.watchChats().first)
+          c.jid: c.muted,
       };
       expect(rows['a@example.org'], isTrue);
       expect(rows['b@example.org'], isFalse);
@@ -318,16 +347,16 @@ void main() {
       // muted conversation silently unmuting it would be a bug the user can
       // only notice by being surprised by a notification.
       await touch('a@example.org', 10);
-      await db.setChatFlag('a@example.org', muted: true);
-      await db.setChatFlag('a@example.org', pinned: true);
-      final row = (await db.watchChats().first).single;
+      await db.conversationsDao.setChatFlag('a@example.org', muted: true);
+      await db.conversationsDao.setChatFlag('a@example.org', pinned: true);
+      final row = (await db.conversationsDao.watchChats().first).single;
       expect(row.muted, isTrue);
       expect(row.pinned, isTrue);
     });
 
     test('a flag can be set before the conversation exists', () async {
-      await db.setChatFlag('new@example.org', pinned: true);
-      final row = (await db.watchChats().first).single;
+      await db.conversationsDao.setChatFlag('new@example.org', pinned: true);
+      final row = (await db.conversationsDao.watchChats().first).single;
       expect(row.jid, 'new@example.org');
       expect(row.pinned, isTrue);
     });
@@ -337,9 +366,9 @@ void main() {
     test('the inbox observes live arrivals and read markers but ignores older replay', () async {
       const jid = 'a@example.org';
       await XmppMessageStore(db).syncChat(jid);
-      await db.markChatRead(jid, at: clock(10));
-      await db.markChatUnread(jid, arrivedAt: clock(9));
-      final inbox = StreamIterator(db.watchChats());
+      await db.conversationsDao.markChatRead(jid, at: clock(10));
+      await db.conversationsDao.markChatUnread(jid, arrivedAt: clock(9));
+      final inbox = StreamIterator(db.conversationsDao.watchChats());
       addTearDown(inbox.cancel);
       Future<Chat> next() async {
         expect(
@@ -351,12 +380,12 @@ void main() {
 
       expect((await next()).unreadCount, 0);
       // A new arrival may share the read marker's second in Drift.
-      await db.markChatUnread(
+      await db.conversationsDao.markChatUnread(
         jid,
         arrivedAt: clock(10).add(const Duration(milliseconds: 1)),
       );
       expect((await next()).unreadCount, 1);
-      await db.markChatRead(jid, at: clock(11));
+      await db.conversationsDao.markChatRead(jid, at: clock(11));
       final read = await next();
       expect(read.unreadCount, 0);
       expect(read.lastReadAt, clock(11));
@@ -365,12 +394,15 @@ void main() {
     test('concurrent arrivals increment independently', () async {
       const jid = 'a@example.org';
       await XmppMessageStore(db).syncChat(jid);
-      await db.markChatRead(jid, at: clock(10));
+      await db.conversationsDao.markChatRead(jid, at: clock(10));
       await Future.wait([
-        db.markChatUnread(jid, arrivedAt: clock(11)),
-        db.markChatUnread(jid, arrivedAt: clock(12)),
+        db.conversationsDao.markChatUnread(jid, arrivedAt: clock(11)),
+        db.conversationsDao.markChatUnread(jid, arrivedAt: clock(12)),
       ]);
-      expect((await db.watchChats().first).single.unreadCount, 2);
+      expect(
+        (await db.conversationsDao.watchChats().first).single.unreadCount,
+        2,
+      );
     });
 
     test(
@@ -379,8 +411,8 @@ void main() {
         // dispose → unawaited markRead: a message can land (and bump the
         // counter) before the SQL runs. Forcing unread to 0 would hide it.
         await XmppMessageStore(db).syncChat('a@example.org');
-        await db.markChatRead('a@example.org', at: clock(1));
-        await db.insertMessageRow(
+        await db.conversationsDao.markChatRead('a@example.org', at: clock(1));
+        await db.messagesDao.insertMessageRow(
           MessagesCompanion(
             chatJid: const Value('a@example.org'),
             sender: const Value('room@example.org/bob'),
@@ -390,22 +422,22 @@ void main() {
             mentionsMe: const Value(true),
           ),
         );
-        await db.markChatUnread(
+        await db.conversationsDao.markChatUnread(
           'a@example.org',
           arrivedAt: clock(2),
           mentionsMe: true,
         );
         // Late mark-read with the *leave* time, not "now".
-        await db.markChatRead('a@example.org', at: clock(1));
-        final row = (await db.watchChats().first).single;
+        await db.conversationsDao.markChatRead('a@example.org', at: clock(1));
+        final row = (await db.conversationsDao.watchChats().first).single;
         expect(row.unreadCount, 1);
         expect(row.unreadMentions, 1);
       },
     );
 
     test('marking an unknown conversation read is harmless', () async {
-      await db.markChatRead('never-seen@example.org');
-      expect(await db.watchChats().first, isEmpty);
+      await db.conversationsDao.markChatRead('never-seen@example.org');
+      expect(await db.conversationsDao.watchChats().first, isEmpty);
     });
   });
 }

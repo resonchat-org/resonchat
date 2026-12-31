@@ -15,23 +15,23 @@ import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
 import 'package:resonchat/domain/messaging/timeline.dart';
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/timeline.dart';
 import 'package:resonchat/ui_features/chats/unread.dart';
 
 void main() {
   group('the boundary is a position in the transcript, not a count', () {
-    late AppDatabase db;
+    late AccountDatabase db;
 
-    setUp(() => db = AppDatabase(NativeDatabase.memory()));
+    setUp(() => db = AccountDatabase(NativeDatabase.memory()));
     tearDown(() => db.close());
 
     DateTime at(int minute) =>
         DateTime(2026, 1, 1).add(Duration(minutes: minute));
 
     Future<void> seed(String id, int minute, {bool incoming = true}) async {
-      await db.upsertChat('peer@example.org');
-      await db.insertMessageRow(
+      await db.conversationsDao.upsertChat('peer@example.org');
+      await db.messagesDao.insertMessageRow(
         MessagesCompanion.insert(
           chatJid: 'peer@example.org',
           sender: incoming ? 'peer@example.org/x' : 'me',
@@ -43,7 +43,7 @@ void main() {
       );
     }
 
-    Future<List<ChatMessage>> messages() => db
+    Future<List<ChatMessage>> messages() => db.messagesDao
         .watchMessages('peer@example.org')
         .first
         .then((rows) => rows.map(mapXmppMessage).toList());
@@ -102,7 +102,7 @@ void main() {
       // while the position stayed put.
       await seed('m1', 5);
       await seed('m2', 6);
-      await db.markChatRead('peer@example.org', at: at(4));
+      await db.conversationsDao.markChatRead('peer@example.org', at: at(4));
       await seed('old', 1);
       final list = await messages();
       expect(list.first.eventId, 'old');
@@ -113,8 +113,8 @@ void main() {
       // It renders as a system row rather than a bubble, so "three rows above
       // the bottom" would not be it. Deriving from the timestamp does not care
       // how a row is drawn.
-      await db.upsertChat('peer@example.org');
-      await db.insertMessageRow(
+      await db.conversationsDao.upsertChat('peer@example.org');
+      await db.messagesDao.insertMessageRow(
         MessagesCompanion.insert(
           chatJid: 'peer@example.org',
           sender: 'peer@example.org/x',

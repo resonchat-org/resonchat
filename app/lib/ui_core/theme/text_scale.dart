@@ -8,9 +8,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:resonchat/state/providers.dart' show prefsDatabaseProvider;
-
-const String prefTextScaleKey = 'pref_text_scale';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/state/providers.dart' show globalDatabaseProvider;
 
 /// Text scale presets shared by all accounts and workspaces.
 enum AppTextSize {
@@ -52,8 +51,9 @@ class TextSizeNotifier extends Notifier<AppTextSize> {
   Future<void> _load() async {
     try {
       final raw = await ref
-          .read(prefsDatabaseProvider)
-          .getString(prefTextScaleKey);
+          .read(globalDatabaseProvider)
+          .preferencesDao
+          .textScale();
       // A drag before the initial read completes takes precedence.
       if (ref.mounted && !_edited) state = AppTextSize.fromStored(raw);
     } catch (_) {
@@ -67,8 +67,9 @@ class TextSizeNotifier extends Notifier<AppTextSize> {
     _edited = true;
     state = size;
     await ref
-        .read(prefsDatabaseProvider)
-        .setString(prefTextScaleKey, size.scale.toString());
+        .read(globalDatabaseProvider)
+        .preferencesDao
+        .setTextScale(size.scale.toString());
   }
 }
 

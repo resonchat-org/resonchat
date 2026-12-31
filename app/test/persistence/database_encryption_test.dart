@@ -12,17 +12,20 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' hide isNull;
 import 'package:drift/native.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
 
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/database_connection_io.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/connection/database_connection_io.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
+import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/security/vault.dart';
 
-/// Unlocks the database the way `openAppDatabase` does.
+/// Unlocks the database the way `openAccountDatabase` does.
 ///
 /// Delegates to the production probe rather than re-implementing it: that probe
 /// is what is under test, and a copy here could drift away from it.
@@ -57,42 +60,70 @@ void main() {
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(channel, (call) async => dir.path);
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-      final opened = await Future.wait([openAppPrefs(), openAppPrefs()]);
+      final opened = await Future.wait([
+        openGlobalDatabase(),
+        openGlobalDatabase(),
+      ]);
       final prefs = opened.first;
       expect(opened.last, same(prefs));
-      await prefs.setString('locale', 'test-locale');
-      final db = await openAppDatabase(accountId: 'account');
+      await prefs.preferencesDao.setString('locale', 'test-locale');
+      const user = StoredAccount(
+        id: 'account',
+        config: XmppConfig('alice@example.org', 'test-secret-passphrase', null),
+      );
+      await globalDatabase.accountsDao.upsert(user);
+      expect(
+        await const FlutterSecureStorage().read(key: 'resonchat.accounts'),
+        isNull,
+      );
+      final db = await openAccountDatabase(accountId: 'account');
       await expectLater(
-        openAppDatabase(accountId: 'account'),
+        openAccountDatabase(accountId: 'account'),
         throwsStateError,
       );
       await expectLater(
-        openAppDatabase(accountId: '../other'),
+        openAccountDatabase(accountId: '../other'),
         throwsArgumentError,
       );
-      await db.setMetaValue('token', 'test-session');
+      await db.metadataDao.setMetaValue('token', 'test-session');
       final vault = Vault.instance;
       await vault.change(next: 'abcd');
+      FlutterSecureStorage.setMockInitialValues({});
       await vault.lock();
-      await expectLater(db.metaValue('token'), throwsStateError);
-      await expectLater(prefs.getString('locale'), throwsStateError);
-      await closeAppPrefs();
-      await expectLater(openAppPrefs(), throwsStateError);
+      await expectLater(db.metadataDao.metaValue('token'), throwsStateError);
       await expectLater(
-        openAppDatabase(accountId: 'account'),
+        prefs.preferencesDao.getString('locale'),
+        throwsStateError,
+      );
+      await closeGlobalDatabase();
+      await expectLater(openGlobalDatabase(), throwsStateError);
+      await expectLater(
+        openAccountDatabase(accountId: 'account'),
         throwsStateError,
       );
       expect(await vault.unlock('abcd'), isTrue);
-      await expectLater(db.metaValue('token'), throwsStateError);
+      await expectLater(db.metadataDao.metaValue('token'), throwsStateError);
       await db.close();
       await vault.change(current: 'abcd', next: '1234');
       await vault.lock();
       expect(await vault.unlock('1234'), isTrue);
-      final reopened = await openAppDatabase(accountId: 'account');
-      expect(await reopened.metaValue('token'), 'test-session');
+      final reopened = await openAccountDatabase(accountId: 'account');
+      expect(await reopened.metadataDao.metaValue('token'), 'test-session');
       await reopened.close();
-      expect(await (await openAppPrefs()).getString('locale'), 'test-locale');
-      await closeAppPrefs();
+      expect(
+        await (await openGlobalDatabase()).preferencesDao.getString('locale'),
+        'test-locale',
+      );
+      expect(
+        (await globalDatabase.accountsDao.loadAll()).single.toJson(),
+        user.toJson(),
+      );
+      await closeGlobalDatabase();
+      final raw = latin1.decode(
+        await File('${dir.path}/resonchat.sqlite3').readAsBytes(),
+      );
+      expect(raw, isNot(contains('test-secret-passphrase')));
+      expect(raw, isNot(contains('alice@example.org')));
       await vault.change(current: '1234');
     },
   );
@@ -109,7 +140,7 @@ void main() {
     final file = File('${dir.path}/secret.sqlite3');
     final key = List<int>.generate(32, (i) => i + 1);
 
-    final db = AppDatabase(
+    final db = AccountDatabase(
       NativeDatabase.createInBackground(
         file,
         setup: (raw) {
@@ -117,8 +148,8 @@ void main() {
         },
       ),
     );
-    await db.upsertChat('bob@example.org', title: 'Bob');
-    await db.insertMessageRow(
+    await db.conversationsDao.upsertChat('bob@example.org', title: 'Bob');
+    await db.messagesDao.insertMessageRow(
       MessagesCompanion(
         chatJid: const Value('bob@example.org'),
         sender: const Value('bob@example.org'),
@@ -150,7 +181,7 @@ void main() {
     }, throwsA(anything));
 
     // With the key it works.
-    final reopened = AppDatabase(
+    final reopened = AccountDatabase(
       NativeDatabase.createInBackground(
         file,
         setup: (raw) {
@@ -158,7 +189,9 @@ void main() {
         },
       ),
     );
-    final rows = await reopened.watchMessages('bob@example.org').first;
+    final rows = await reopened.messagesDao
+        .watchMessages('bob@example.org')
+        .first;
     expect(rows.single.body, 'plaintext-canary-9f3a2b');
     await reopened.close();
   });
@@ -167,7 +200,7 @@ void main() {
     final file = File('${dir.path}/wrong.sqlite3');
     final key = List<int>.generate(32, (i) => i);
 
-    final db = AppDatabase(
+    final db = AccountDatabase(
       NativeDatabase.createInBackground(
         file,
         setup: (raw) {
@@ -175,7 +208,7 @@ void main() {
         },
       ),
     );
-    await db.upsertChat('carol@example.org');
+    await db.conversationsDao.upsertChat('carol@example.org');
     await db.close();
 
     expect(() {
@@ -193,9 +226,9 @@ void main() {
     // Guards against a false pass: if the canary check were vacuous, this
     // would still pass and the previous test would prove nothing.
     final file = File('${dir.path}/plain.sqlite3');
-    final db = AppDatabase(NativeDatabase.createInBackground(file));
-    await db.upsertChat('dave@example.org');
-    await db.insertMessageRow(
+    final db = AccountDatabase(NativeDatabase.createInBackground(file));
+    await db.conversationsDao.upsertChat('dave@example.org');
+    await db.messagesDao.insertMessageRow(
       MessagesCompanion(
         chatJid: const Value('dave@example.org'),
         sender: const Value('dave@example.org'),
@@ -220,8 +253,8 @@ void main() {
     // Refusing is the only honest outcome — the alternative is a database that
     // quietly is not the one we claim.
     final file = File('${dir.path}/downgrade.sqlite3');
-    final plain = AppDatabase(NativeDatabase.createInBackground(file));
-    await plain.upsertChat('erin@example.org');
+    final plain = AccountDatabase(NativeDatabase.createInBackground(file));
+    await plain.conversationsDao.upsertChat('erin@example.org');
     await plain.close();
 
     final raw = sqlite3.open(file.path);

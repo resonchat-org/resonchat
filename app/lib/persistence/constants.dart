@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /// Logical names shared by web and native storage. Native files add .sqlite3.
-const prefsDatabaseName = 'resonchat';
+const globalDatabaseName = 'resonchat';
 const accountDatabasePrefix = 'resonchat_';
 
-/// Preferences and account databases evolve independently.
-const int prefsSchemaVersion = 1;
+/// Global and account databases evolve independently.
+const int globalSchemaVersion = 1;
 
-const int accountSchemaVersion = 4;
+const int accountSchemaVersion = 1;
 
 /// Cache and sticker-library changes do not alter exported history rows.
 const int migrationSchemaVersion = 1;

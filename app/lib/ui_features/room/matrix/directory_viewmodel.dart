@@ -2,15 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:matrix/matrix.dart' as mx;
 
+import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 
-typedef DirectoryPage = ({
-  String query,
-  List<mx.PublishedRoomsChunk> rooms,
-  String? next,
-});
 typedef DirectoryState = ({DirectoryPage? page, bool loading, bool failed});
 
 final matrixDirectoryProvider = NotifierProvider.autoDispose
@@ -28,26 +23,6 @@ class MatrixDirectoryViewModel extends Notifier<DirectoryState> {
     return (page: null, loading: true, failed: false);
   }
 
-  Future<DirectoryPage> _fetch(String query, [DirectoryPage? previous]) async {
-    final page = await session.client.queryPublicRooms(
-      filter: query.isEmpty
-          ? null
-          : mx.PublicRoomQueryFilter(genericSearchTerm: query),
-      since: previous?.next,
-      limit: 30,
-    );
-    final byId = {
-      for (final room in previous?.rooms ?? const <mx.PublishedRoomsChunk>[])
-        room.roomId: room,
-      for (final room in page.chunk) room.roomId: room,
-    };
-    return (
-      query: query,
-      rooms: byId.values.toList(),
-      next: page.nextBatch == previous?.next ? null : page.nextBatch,
-    );
-  }
-
   String _query = '';
   Future<void> load({String? search}) async {
     if (state.loading) return;
@@ -60,7 +35,9 @@ class MatrixDirectoryViewModel extends Notifier<DirectoryState> {
   // Keep already loaded rooms on a pagination error, but never carry them
   // into a new search or use their cursor when retrying that search.
   Future<void> _request(DirectoryPage? previous) async {
-    final result = await AsyncValue.guard(() => _fetch(_query, previous));
+    final result = await AsyncValue.guard(
+      () => session.rooms.directoryPage(_query, previous),
+    );
     if (!ref.mounted) return;
     state = (
       page: result.value ?? previous,
@@ -69,7 +46,7 @@ class MatrixDirectoryViewModel extends Notifier<DirectoryState> {
     );
   }
 
-  List<String> get via => [session.client.userID!.domain!];
+  List<String> get via => [session.rooms.aliasServer];
   Future<String?> join(String id) async =>
       (await session.contacts.openAddress(id, via: via)).chatKey;
 }

@@ -17,7 +17,7 @@ final _discoveryProvider = Provider.autoDispose
     .family<ChannelDiscoveryService?, String>((ref, id) {
       final session = ref.watch(accountSessionProvider(id));
       if (session is! XmppSession) return null;
-      final service = ChannelDiscoveryService(xmpp: session.xmpp);
+      final service = session.rooms.openDirectory();
       ref.onDispose(service.dispose);
       return service;
     });

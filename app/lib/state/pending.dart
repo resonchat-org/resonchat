@@ -4,8 +4,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/domain/contacts.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/matrix/pending.dart';
 import 'package:resonchat/state/providers.dart';
@@ -15,7 +15,7 @@ final messageRequestsProvider = StreamProvider<List<MessageRequest>>((ref) {
   final accounts = ref.watch(activeSessionsProvider).whereType<XmppSession>();
   return mergeAccountRows<MessageRequest>(
     accounts.map(
-      (s) => s.db
+      (s) => s.db.conversationsDao
           .watchChats(includeArchived: true, requestsOnly: true)
           .map((rows) => [for (final chat in rows) (session: s, chat: chat)]),
     ),
@@ -24,7 +24,7 @@ final messageRequestsProvider = StreamProvider<List<MessageRequest>>((ref) {
 });
 
 final _policy = StreamProvider<Object?>(
-  (ref) => appPrefs.watchStrangerPolicy(),
+  (ref) => globalDatabase.preferencesDao.watchStrangerPolicy(),
 );
 
 final subscriptionRequestsProvider = StreamProvider<List<ContactRequest>>((

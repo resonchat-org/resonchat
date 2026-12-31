@@ -13,8 +13,8 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/migration/backup_restore.dart';
 import 'package:resonchat/migration/codec.dart';
 import 'package:resonchat/migration/migration.dart';
-import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/encrypted_stream.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/platform/migration_file_io.dart'
     if (dart.library.js_interop) 'package:resonchat/platform/migration_file_web.dart';
 import 'package:resonchat/protocols/matrix/session.dart';

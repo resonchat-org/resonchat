@@ -6,7 +6,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:resonchat/domain/messaging/auto_reply.dart';
-import 'package:resonchat/persistence/auto_reply.dart';
+import 'package:resonchat/persistence/global/auto_reply.dart';
 import 'package:resonchat/state/providers.dart';
 
 final autoReplyProvider =
@@ -17,11 +17,11 @@ final autoReplyProvider =
 class AutoReplyViewModel extends AsyncNotifier<AutoReplyConfig> {
   @override
   Future<AutoReplyConfig> build() {
-    return loadAutoReply(ref.watch(prefsDatabaseProvider));
+    return loadAutoReply(ref.watch(globalDatabaseProvider));
   }
 
   Future<void> _save(AutoReplyConfig config) async {
-    final prefs = ref.read(prefsDatabaseProvider);
+    final prefs = ref.read(globalDatabaseProvider);
     state = AsyncData(config);
     try {
       await saveAutoReply(config, prefs: prefs);

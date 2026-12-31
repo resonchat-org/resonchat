@@ -8,39 +8,94 @@ import 'dart:typed_data';
 import 'package:logging/logging.dart';
 import 'package:matrix/matrix.dart' as mx;
 
+import 'package:resonchat/account/delivery_adapter.dart';
 import 'package:resonchat/domain/messaging/batch_pacer.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
+import 'package:resonchat/domain/messaging/outgoing_message.dart';
 import 'package:resonchat/domain/messaging/reactions.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/sticker_link.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/matrix/matrix_database.dart';
 import 'package:resonchat/protocols/matrix/encryption/megolm.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/translate/outgoing_text.dart';
 import 'package:resonchat/translate/translation_service.dart';
 
+abstract interface class MatrixConversation implements MessagingService {
+  Future<int> forward(
+    List<ChatMessage> messages,
+    AppLocalizations l10n, {
+    String? transcript,
+  });
+}
+
 /// Sends room events and associates local transactions with their server
 /// echoes.
-class MatrixMessaging implements MessagingService {
+class MatrixMessaging implements MatrixConversation, OutgoingTransport {
   MatrixMessaging(
     this.session,
     this.id, {
     this.transactionId,
-    this.autoReply = false,
+    this.kind = DeliveryKind.message,
+    this.expected,
   });
-  final bool autoReply;
+  final DeliveryKind kind;
+  final OutgoingJob? expected;
   final String? transactionId;
 
+  @override
+  Future<bool> retry(
+    ChatMessage m,
+    AppLocalizations l, {
+    String? edited,
+  }) async {
+    if (m.conversationId != id || m.incoming) return false;
+    final event = await session.timeline(id).localEvent(m);
+    if (event == null ||
+        !event.status.isError ||
+        session.blocks.contains(room.directChatMatrixID)) {
+      return false;
+    }
+    try {
+      await prepareMatrixSend(room);
+    } on MatrixNoEligibleDevice {
+      return false;
+    } on StateError {
+      return false;
+    }
+    final token = event.transactionId ?? event.eventId;
+    if (edited == null) {
+      return await _database.submit(
+            id,
+            token,
+            () => event.sendAgain(txid: token),
+          ) !=
+          null;
+    }
+    return await room.sendEvent(
+          {...event.content, 'body': edited}
+            ..remove('formatted_body')
+            ..remove('format'),
+          txid: event.transactionId ?? event.eventId,
+        ) !=
+        null;
+  }
+
   /// Checks whether this account already owns an event for the queued [token].
-  Future<bool> hasLocalEcho(String token) async {
+  Future<bool> hasLocalEcho(String? token) async {
+    if (token == null) return false;
     final event = await session.client.database.getEventById(
       mx.EventId(token),
       room,
     );
     return event != null && event.senderId == session.client.userID;
   }
+
+  MatrixDatabase get _database => session.client.database as MatrixDatabase;
 
   final MatrixSession session;
   final String id;
@@ -107,7 +162,7 @@ class MatrixMessaging implements MessagingService {
       if (reply != null && target == null) {
         return ChatSendResult(failureReason: l10n.unknownReason);
       }
-      final prepared = autoReply
+      final prepared = kind != DeliveryKind.message
           ? OutgoingText(text)
           : await translationService.prepareOutgoingText(
               session.store.db,
@@ -122,24 +177,29 @@ class MatrixMessaging implements MessagingService {
         return ChatSendResult(failureReason: l10n.notConnectedTryAgain);
       }
       token = transactionId ?? session.client.generateUniqueTransactionId();
-      // The SDK publishes its own local echo during sendTextEvent.
-      if (submittedDraft != null) {
-        await session.store.db.clearSentDraft(id, submittedDraft);
-      }
-      final sent = await room.sendTextEvent(
-        prepared.text,
-        txid: token,
-        // Notices are excluded from inbound reply matching to prevent loops.
-        msgtype: autoReply ? mx.MessageTypes.Notice : mx.MessageTypes.Text,
-        inReplyTo: target,
-        threadRootEventId: threadId.isEmpty ? null : mx.EventId(threadId),
-        threadLastEventId: threadId.isEmpty
-            ? null
-            : autoReply
-            ? mx.EventId(threadParent)
-            : session.timeline(id).lastThreadEvent(threadId),
-        parseCommands: false,
-        parseMarkdown: false,
+      final sent = await _database.submit(
+        id,
+        token,
+        () => room.sendTextEvent(
+          prepared.text,
+          txid: token,
+          // Notices are excluded from inbound reply matching to prevent loops.
+          msgtype: kind == DeliveryKind.notice
+              ? mx.MessageTypes.Notice
+              : mx.MessageTypes.Text,
+          inReplyTo: target,
+          threadRootEventId: threadId.isEmpty ? null : mx.EventId(threadId),
+          threadLastEventId: threadId.isEmpty
+              ? null
+              : kind == DeliveryKind.notice
+              ? mx.EventId(threadParent)
+              : session.timeline(id).lastThreadEvent(threadId),
+          parseCommands: false,
+          parseMarkdown: false,
+        ),
+        draft: submittedDraft,
+        onCommitted: onQueued,
+        expected: expected,
       );
       if (sent == null) {
         return ChatSendResult(
@@ -155,16 +215,49 @@ class MatrixMessaging implements MessagingService {
         Logger('MatrixMessaging')
             .warning('Saving original text failed', error, stack);
       }
-      onQueued();
       return const ChatSendResult(sent: true, queued: true);
     } on MatrixNoEligibleDevice {
       return ChatSendResult(failureReason: l10n.matrixNoEligibleDevice);
     } catch (_) {
       return ChatSendResult(
-        queued: token != null && await hasLocalEcho(token),
+        queued: await hasLocalEcho(token),
         failureReason: l10n.notConnectedTryAgain,
       );
     }
+  }
+
+  Future<ChatAttachResult> _sendMedia(
+    AppLocalizations l10n,
+    Future<ChatAttachResult> Function(String Function() beginSend) send,
+  ) async {
+    String? token;
+    try {
+      await prepareMatrixSend(room);
+      // A failed upload has no SDK event to look up. Bind the transaction
+      // only once the payload is ready to enter the SDK send queue.
+      String beginSend() => token ??=
+          transactionId ?? session.client.generateUniqueTransactionId();
+      return await send(beginSend);
+    } on MatrixNoEligibleDevice {
+      return ChatAttachResult(failureReason: l10n.matrixNoEligibleDevice);
+    } catch (_) {
+      return ChatAttachResult(
+        queued: await hasLocalEcho(token),
+        error: l10n.notConnectedTryAgain,
+      );
+    }
+  }
+
+  Future<ChatAttachResult> _mediaResult(
+    mx.EventId? sent,
+    String token,
+    AppLocalizations l10n,
+  ) async {
+    if (sent != null) return const ChatAttachResult(sent: true, queued: true);
+    return ChatAttachResult(
+      queued: await hasLocalEcho(token),
+      failureReason: l10n.unknownReason,
+    );
   }
 
   @override
@@ -176,40 +269,30 @@ class MatrixMessaging implements MessagingService {
     required UploadProgress progress,
     required AppLocalizations l10n,
     String? mimeOverride,
-  }) async {
-    String? token;
-    try {
-      await prepareMatrixSend(room);
-      final file = mx.MatrixFile.fromMimeType(
-        bytes: Uint8List.fromList(bytes),
-        name: fileName,
-        mimeType: mimeOverride,
-      );
-      token = transactionId ?? session.client.generateUniqueTransactionId();
-      final sent = await room.sendFileEvent(
+    void Function()? onQueued,
+  }) => _sendMedia(l10n, (beginSend) async {
+    final file = mx.MatrixFile.fromMimeType(
+      bytes: Uint8List.fromList(bytes),
+      name: fileName,
+      mimeType: mimeOverride,
+    );
+    final token = beginSend();
+    final sent = await _database.submit(
+      id,
+      token,
+      () => room.sendFileEvent(
         file,
         txid: token,
         threadRootEventId: threadId.isEmpty ? null : mx.EventId(threadId),
         threadLastEventId: threadId.isEmpty
             ? null
             : session.timeline(id).lastThreadEvent(threadId),
-      );
-      if (sent == null) {
-        return ChatAttachResult(
-          queued: await hasLocalEcho(token),
-          failureReason: l10n.unknownReason,
-        );
-      }
-      return const ChatAttachResult(sent: true, queued: true);
-    } on MatrixNoEligibleDevice {
-      return ChatAttachResult(failureReason: l10n.matrixNoEligibleDevice);
-    } catch (_) {
-      return ChatAttachResult(
-        queued: token != null && await hasLocalEcho(token),
-        error: l10n.notConnectedTryAgain,
-      );
-    }
-  }
+      ),
+      onCommitted: onQueued,
+      expected: expected,
+    );
+    return _mediaResult(sent, token, l10n);
+  });
 
   @override
   Future<ChatAttachResult> sendSticker(
@@ -218,87 +301,87 @@ class MatrixMessaging implements MessagingService {
     String threadParent = '',
     required AppLocalizations l10n,
     void Function()? onQueued,
-  }) async {
+  }) => _sendMedia(l10n, (beginSend) async {
     final bytes = sticker.bytes;
-    String? token;
-    try {
-      await prepareMatrixSend(room);
-      final info = stickerImageHeader(bytes);
-      if (info == null && !sticker.asImage) {
-        return ChatAttachResult(failureReason: l10n.stickerNeedsImage);
+    final info = stickerImageHeader(bytes);
+    if (info == null && !sticker.asImage) {
+      return ChatAttachResult(failureReason: l10n.stickerNeedsImage);
+    }
+    final db = session.store.db;
+    final resource = await db.stickersDao.outgoingStickerResource(sticker);
+    final mime = resource.mime;
+    final name = 'sticker.${mime.split('/').last}';
+    final encryptedRoom = room.encrypted;
+    final kind = encryptedRoom
+        ? StickerSendKind.matrixEncrypted
+        : StickerSendKind.matrix;
+    final scope = encryptedRoom ? id : '';
+    final cached = await db.stickersDao.stickerLink(
+      id: resource.id,
+      kind: kind,
+      asImage: sticker.asImage,
+      scope: scope,
+    );
+    final String url;
+    Map<String, dynamic>? fileInfo;
+    if (cached != null) {
+      url = cached.url;
+      if (encryptedRoom) {
+        fileInfo = jsonDecode(cached.fileInfo!) as Map<String, dynamic>;
       }
-      final db = session.store.db;
-      final resource = await db.outgoingStickerResource(sticker);
-      final mime = resource.mime;
-      final name = 'sticker.${mime.split('/').last}';
-      final encryptedRoom = room.encrypted;
-      final kind = encryptedRoom
-          ? StickerSendKind.matrixEncrypted
-          : StickerSendKind.matrix;
-      final scope = encryptedRoom ? id : '';
-      final cached = await db.stickerLink(
+    } else {
+      final file = mx.MatrixFile(bytes: bytes, name: name, mimeType: mime);
+      final encrypted = encryptedRoom ? await file.encrypt() : null;
+      final uri = await session.client.uploadContent(
+        encrypted?.data ?? bytes,
+        filename: encrypted == null ? name : 'file',
+        contentType: encrypted == null ? mime : 'application/octet-stream',
+      );
+      url = uri.toString();
+      if (encrypted != null) {
+        fileInfo = {
+          'url': url,
+          'v': 'v2',
+          'mimetype': mime,
+          'iv': encrypted.iv,
+          'hashes': {'sha256': encrypted.sha256},
+          'key': {
+            'alg': 'A256CTR',
+            'ext': true,
+            'k': encrypted.k,
+            'key_ops': ['encrypt', 'decrypt'],
+            'kty': 'oct',
+          },
+        };
+      }
+      await db.stickersDao.rememberStickerLink(
         id: resource.id,
         kind: kind,
         asImage: sticker.asImage,
         scope: scope,
+        url: url,
+        uploadedAt: DateTime.now(),
+        fileInfo: fileInfo == null ? null : jsonEncode(fileInfo),
       );
-      final String url;
-      Map<String, dynamic>? fileInfo;
-      if (cached != null) {
-        url = cached.url;
-        if (encryptedRoom) {
-          fileInfo = jsonDecode(cached.fileInfo!) as Map<String, dynamic>;
-        }
-      } else {
-        final file = mx.MatrixFile(bytes: bytes, name: name, mimeType: mime);
-        final encrypted = encryptedRoom ? await file.encrypt() : null;
-        final uri = await session.client.uploadContent(
-          encrypted?.data ?? bytes,
-          filename: encrypted == null ? name : 'file',
-          contentType: encrypted == null ? mime : 'application/octet-stream',
-        );
-        url = uri.toString();
-        if (encrypted != null) {
-          fileInfo = {
-            'url': url,
-            'v': 'v2',
-            'mimetype': mime,
-            'iv': encrypted.iv,
-            'hashes': {'sha256': encrypted.sha256},
-            'key': {
-              'alg': 'A256CTR',
-              'ext': true,
-              'k': encrypted.k,
-              'key_ops': ['encrypt', 'decrypt'],
-              'kty': 'oct',
-            },
-          };
-        }
-        await db.rememberStickerLink(
-          id: resource.id,
-          kind: kind,
-          asImage: sticker.asImage,
-          scope: scope,
-          url: url,
-          uploadedAt: DateTime.now(),
-          fileInfo: fileInfo == null ? null : jsonEncode(fileInfo),
-        );
-      }
-      if (room.encrypted != encryptedRoom) {
-        return ChatAttachResult(failureReason: l10n.stickerCannotSend);
-      }
-      final content = <String, dynamic>{
-        if (sticker.asImage) 'msgtype': mx.MessageTypes.Image,
-        'body': sticker.asImage ? name : '🖼',
-        'info': {
-          if (info != null) ...{'w': info.width, 'h': info.height},
-          'mimetype': mime,
-          'size': bytes.length,
-        },
-        if (fileInfo == null) 'url': url else 'file': fileInfo,
-      };
-      token = transactionId ?? session.client.generateUniqueTransactionId();
-      final sent = await room.sendEvent(
+    }
+    if (room.encrypted != encryptedRoom) {
+      return ChatAttachResult(failureReason: l10n.stickerCannotSend);
+    }
+    final content = <String, dynamic>{
+      if (sticker.asImage) 'msgtype': mx.MessageTypes.Image,
+      'body': sticker.asImage ? name : '🖼',
+      'info': {
+        if (info != null) ...{'w': info.width, 'h': info.height},
+        'mimetype': mime,
+        'size': bytes.length,
+      },
+      if (fileInfo == null) 'url': url else 'file': fileInfo,
+    };
+    final token = beginSend();
+    final sent = await _database.submit(
+      id,
+      token,
+      () => room.sendEvent(
         content,
         type: sticker.asImage ? mx.EventTypes.Message : mx.EventTypes.Sticker,
         txid: token,
@@ -306,30 +389,18 @@ class MatrixMessaging implements MessagingService {
         threadLastEventId: threadId.isEmpty
             ? null
             : session.timeline(id).lastThreadEvent(threadId),
-      );
-      if (sent == null) {
-        return ChatAttachResult(
-          queued: await hasLocalEcho(token),
-          failureReason: l10n.unknownReason,
-        );
-      }
-      onQueued?.call();
-      return const ChatAttachResult(sent: true, queued: true);
-    } on MatrixNoEligibleDevice {
-      return ChatAttachResult(failureReason: l10n.matrixNoEligibleDevice);
-    } catch (_) {
-      return ChatAttachResult(
-        queued: token != null && await hasLocalEcho(token),
-        error: l10n.notConnectedTryAgain,
-      );
-    }
-  }
+      ),
+      onCommitted: onQueued,
+      expected: expected,
+    );
+    return _mediaResult(sent, token, l10n);
+  });
 
   // Local housekeeping must not turn an accepted edit or redaction into a
   // failed send in the composer.
   Future<void> _clearTranslations(String eventId) async {
     try {
-      await session.store.db.deleteTranslations(id, eventId);
+      await session.store.db.translationsDao.deleteTranslations(id, eventId);
     } catch (error, stack) {
       Logger('MatrixMessaging')
           .warning('Removing translations failed', error, stack);
@@ -371,6 +442,7 @@ class MatrixMessaging implements MessagingService {
 
   /// Re-upload attachments so the destination gets its own encryption and
   /// never receives the original event's file keys, mentions or relations.
+  @override
   Future<int> forward(
     List<ChatMessage> messages,
     AppLocalizations l10n, {
@@ -405,22 +477,27 @@ class MatrixMessaging implements MessagingService {
               .getEventById(mx.EventId(message.eventId));
           if (event == null || event.redacted) break;
           final file = await event.downloadAndDecryptAttachment();
-          final result = await sendAttachmentBytes(
-            file.bytes,
-            fileName: file.name,
-            mimeOverride: file.mimeType,
-            progress: (_, _, _) {},
-            l10n: l10n,
+          final result = await session.outbox.forward(
+            id,
+            ForwardContent.file(
+              AttachmentContent(
+                file.bytes,
+                fileName: file.name,
+                mimeType: file.mimeType,
+              ),
+            ),
+            l10n,
           );
-          if (!result.sent) break;
+          if (result == null) break;
         } else {
-          await prepareMatrixSend(room);
-          final sent = await room.sendTextEvent(
-            transcript ?? message.body,
-            parseMarkdown: false,
-            parseCommands: false,
-          );
-          if (sent == null) break;
+          if (await session.outbox.forward(
+                id,
+                ForwardContent.text(transcript ?? message.body),
+                l10n,
+              ) ==
+              null) {
+            break;
+          }
         }
         count++;
         if (transcript != null) break;

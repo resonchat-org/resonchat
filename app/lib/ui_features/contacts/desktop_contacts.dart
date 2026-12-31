@@ -107,11 +107,11 @@ class _DesktopContactsState extends ConsumerState<DesktopContacts> {
           ? null
           : ref.watch(contactPresenceProvider(key)).value;
       final summary = switch (session) {
-        MatrixSession() when group != null => session.room(id)?.topic,
-        XmppSession() when group != null =>
-          session.xmpp.membership
-              .localChat(id, nick: chat?.mucNick ?? '')
-              ?.subject,
+        MatrixSession() when group != null => session.rooms.topic(id),
+        XmppSession() when group != null => session.rooms.topic(
+          id,
+          nick: chat?.mucNick ?? '',
+        ),
         _ => presence?.status,
       }?.trim();
       final theme = Theme.of(context);

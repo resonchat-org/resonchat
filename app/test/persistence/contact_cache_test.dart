@@ -6,27 +6,30 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/persistence/local_cache.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/local_cache.dart';
 
 void main() {
   test('notes survive reopening, replacement removes stale peers and eviction respects other metadata', () async {
     final directory = await Directory.systemTemp.createTemp();
     addTearDown(() => directory.delete(recursive: true));
     final file = File('${directory.path}/account.sqlite');
-    final first = AppDatabase(NativeDatabase(file));
-    await first.cacheContactNotes({'alice@test': 'Hello', 'bob@test': 'keep'});
+    final first = AccountDatabase(NativeDatabase(file));
+    await first.cacheDao.cacheContactNotes({
+      'alice@test': 'Hello',
+      'bob@test': 'keep',
+    });
     await first.close();
-    final db = AppDatabase(NativeDatabase(file));
+    final db = AccountDatabase(NativeDatabase(file));
     addTearDown(db.close);
-    expect(await db.cachedContactNote('Alice@test'), 'Hello');
-    await db.cacheContactNotes({'bob@test': 'keep'});
-    expect(await db.cachedContactNote('alice@test'), isEmpty);
-    await db.setMetaValue('unrelated', 'ok');
+    expect(await db.cacheDao.cachedContactNote('Alice@test'), 'Hello');
+    await db.cacheDao.cacheContactNotes({'bob@test': 'keep'});
+    expect(await db.cacheDao.cachedContactNote('alice@test'), isEmpty);
+    await db.metadataDao.setMetaValue('unrelated', 'ok');
     expect(await CacheGroup.annotations.usage(db), greaterThan(0));
     await CacheGroup.annotations.evict(db, 1);
-    expect(await db.cachedContactNote('bob@test'), isNull);
-    expect(await db.metaValue('unrelated'), 'ok');
+    expect(await db.cacheDao.cachedContactNote('bob@test'), isNull);
+    expect(await db.metadataDao.metaValue('unrelated'), 'ok');
   });
 
   testWidgets('concurrent reads share work, expire and retry after failure', (

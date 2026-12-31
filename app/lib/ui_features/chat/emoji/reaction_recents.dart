@@ -5,13 +5,9 @@
 // picks something from the full palette, then that emoji takes the first slot.
 // Saved in the app-wide prefs DB so the row survives a restart.
 
-import 'dart:convert';
-
 import 'package:resonchat/domain/messaging/reactions.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/ui_features/chat/emoji/emoji_data.dart';
-
-const String _prefQuickReactionsKey = 'pref_quick_reactions';
 
 /// How many emoji the menu's front row holds.
 const int kQuickReactionSlots = 7;
@@ -31,17 +27,11 @@ bool _isMenuEmoji(String value) {
 ///
 /// [prefs] is optional so a widget test can call this without opening the DB;
 /// an unopened DB falls back to the defaults instead of failing the menu.
-Future<List<String>> loadQuickReactions([PrefsDatabase? prefs]) async {
+Future<List<String>> loadQuickReactions([GlobalDatabase? prefs]) async {
   try {
-    final db = prefs ?? appPrefs;
-    final raw = await db.getString(_prefQuickReactionsKey);
-    if (raw == null || raw.isEmpty) return kQuickReactions;
-    final decoded = jsonDecode(raw);
-    if (decoded is! List) return kQuickReactions;
-    return _normalise([
-      for (final value in decoded)
-        if (value is String) value,
-    ]);
+    final db = prefs ?? globalDatabase;
+    final saved = await db.recentActivityDao.quickReactions();
+    return saved == null ? kQuickReactions : _normalise(saved);
   } on Object {
     // Corrupt JSON, or prefs not opened yet (tests, very early start). The
     // defaults are always a valid row, so there is nothing else to do.
@@ -51,11 +41,11 @@ Future<List<String>> loadQuickReactions([PrefsDatabase? prefs]) async {
 
 Future<void> saveQuickReactions(
   List<String> emoji, [
-  PrefsDatabase? prefs,
+  GlobalDatabase? prefs,
 ]) async {
   try {
-    final db = prefs ?? appPrefs;
-    await db.setString(_prefQuickReactionsKey, jsonEncode(_normalise(emoji)));
+    final db = prefs ?? globalDatabase;
+    await db.recentActivityDao.saveQuickReactions(_normalise(emoji));
   } on Object {
     // Persistence is a convenience. The row has already been updated in
     // memory, and a failed write must not take the reaction down with it.

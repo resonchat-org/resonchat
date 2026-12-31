@@ -299,10 +299,12 @@ Future<void> openNoteToSelf(
   final l10n = context.l10n;
   final jid = account.userId.split('/').first;
   final db = hub.database(accountId);
-  await db.upsertChat(jid, isGroup: false);
-  if ((await db.getChat(jid))?.localNickname.isEmpty == true) {
+  await db.conversationsDao.upsertChat(jid, isGroup: false);
+  if ((await db.conversationsDao.getChat(jid))?.localNickname.isEmpty == true) {
     final nickname = LocalNickname.tryParse(l10n.noteToSelf);
-    if (nickname != null) await db.setLocalNickname(jid, nickname);
+    if (nickname != null) {
+      await db.conversationsDao.setLocalNickname(jid, nickname);
+    }
   }
   if (!context.mounted) return;
   openChat(context, ChatRef(accountId: accountId, conversationId: jid).key);

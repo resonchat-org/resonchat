@@ -17,6 +17,7 @@ import 'dart:async';
 import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
+import 'package:resonchat/protocols/xmpp/encryption/key_fetch.dart';
 import 'package:resonchat/protocols/xmpp/encryption/negotiation.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/device_list_snapshot.dart';
@@ -91,6 +92,7 @@ class CapabilityService {
   static Future<Set<int>> _noPqDevices() async => const <int>{};
 
   final Duration ttl;
+  KeyFailures? _failures;
 
   final _cache = <String, ChatCapabilities>{};
   final _inflight = <String, Future<ChatCapabilities>>{};
@@ -115,6 +117,7 @@ class CapabilityService {
   /// Drops any cached answer for [jid] (call on PEP change events).
   void invalidate(JID jid) {
     final key = jid.toBare().toString();
+    _failures?.clear(key);
     _cache.remove(key);
     _inflight.remove(key);
     _pqCache.remove(key);
@@ -126,6 +129,7 @@ class CapabilityService {
   }
 
   void invalidateAll() {
+    _failures?.clearAll();
     _cache.clear();
     _inflight.clear();
     _pqCache.clear();
@@ -152,6 +156,10 @@ class CapabilityService {
     final cached = _cache[key];
     if (cached != null &&
         cached.reliable &&
+        !(cached.classicList?.failures.keys.any(
+              (id) => omemoPubSub().failures.get(Track.omemo, key, id) == null,
+            ) ??
+            false) &&
         (requiredTrack != Track.omemo || cached.classicReliable) &&
         (requiredTrack != Track.pqOmemo || cached.pqReliable) &&
         DateTime.now().difference(cached.checkedAt) < ttl) {
@@ -178,8 +186,7 @@ class CapabilityService {
   /// The one read path for a peer's OMEMO2 device list.
   ///
   /// The snapshot is reused only while it is fresh *and* reliable. A failed
-  /// read is returned to the caller as `reliable == false` and never cached;
-  /// the next caller retries instead of inheriting a five-minute refusal.
+  /// read stays unreliable. KeyFailures controls retries independently.
   Future<PqDeviceListSnapshot> pqSnapshotFor(JID jid) {
     final bare = jid.toBare();
     final key = bare.toString();
@@ -210,7 +217,12 @@ class CapabilityService {
     final generation = _generation;
     final peerGeneration = _generationOf(key);
 
-    final result = await omemoPubSub().fetchPqDeviceIds(bare);
+    final publisher = omemoPubSub();
+    _failures = publisher.failures;
+    final cached = publisher.failures.get(Track.pqOmemo, key);
+    final result = cached == null
+        ? await publisher.fetchPqDeviceIds(bare)
+        : (devices: <int>{}, listReadable: cached == KeyIssue.missing);
     final now = DateTime.now();
     final snapshot = PqDeviceListSnapshot(
       devices: Set<int>.unmodifiable(result.devices),
@@ -239,8 +251,15 @@ class CapabilityService {
 
     // Two independent PEP reads — never gate one on the other. Both are
     // started together; the PQ half is the shared snapshot, not a second read.
+    final publisher = omemoPubSub();
+    _failures = publisher.failures;
+    final failure = publisher.failures.get(Track.omemo, key);
     final results = await Future.wait<Object?>([
-      omemoPubSub().resolveOmemoDevices(bare),
+      failure == null
+          ? publisher.resolveOmemoDevices(bare)
+          : Future.value(
+              ClassicDeviceList({}, listReadable: failure == KeyIssue.missing),
+            ),
       pqSnapshotFor(bare),
     ]);
     final classic = results[0]! as ClassicDeviceList;
@@ -282,10 +301,8 @@ class CapabilityService {
       classicReliable: classicReliable,
       pqReliable: pqReliable,
     );
-    _log.warning(
-      'caps($bare): ${caps.mode.name} '
-      'classic=${caps.peerDevices} '
-      'pq=${caps.pqDevices} '
+    _log.fine(
+      'caps: ${caps.mode.name} '
       'classicOk=$classicReliable pqOk=$pqReliable',
     );
     if (caps.reliable &&

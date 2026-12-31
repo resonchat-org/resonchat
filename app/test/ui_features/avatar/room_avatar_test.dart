@@ -18,6 +18,7 @@ import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/muc/room_membership.dart';
+import 'package:resonchat/protocols/xmpp/rooms.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
@@ -56,6 +57,8 @@ class _Service extends Fake implements XmppService, RoomMembership {
 }
 
 class _Xmpp extends Fake implements XmppSession {
+  @override
+  late final rooms = XmppRooms(this);
   @override
   final _Service xmpp = _Service();
 }

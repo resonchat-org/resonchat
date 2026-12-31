@@ -13,17 +13,17 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
 
 void main() {
-  late AppDatabase db;
+  late AccountDatabase db;
   const chat = 'peer@example.org';
   const id = 'origin-id-1';
 
   late XmppMessageStore service;
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = AccountDatabase(NativeDatabase.memory());
     service = XmppMessageStore(db);
   });
   tearDown(() => db.close());
@@ -33,7 +33,7 @@ void main() {
     String body = 'the original text',
     bool incoming = false,
   }) async {
-    await db.upsertChat(chat);
+    await db.conversationsDao.upsertChat(chat);
     await service.insertMessage(
       MessagesCompanion.insert(
         chatJid: chat,
@@ -43,7 +43,7 @@ void main() {
         incoming: incoming,
       ),
     );
-    return (await db.watchMessages(chat).first).firstWhere(
+    return (await db.messagesDao.watchMessages(chat).first).firstWhere(
       (m) => m.stanzaId == stanzaId,
     );
   }
@@ -54,7 +54,7 @@ void main() {
       expect(before.retracted, isFalse);
       expect(before.retractedAt, isNull);
       expect(await service.markRetracted(chat, id), isTrue);
-      final after = (await db.watchMessages(chat).first).single;
+      final after = (await db.messagesDao.watchMessages(chat).first).single;
       expect(after.retracted, isTrue);
       expect(after.retractedAt, isNotNull);
       expect(after.body, before.body);
@@ -63,10 +63,11 @@ void main() {
     test('is idempotent, and a replay does not un-retract', () async {
       await store(stanzaId: id);
       await service.markRetracted(chat, id);
-      final firstAt = (await db.watchMessages(chat).first).single.retractedAt;
+      final firstAt =
+          (await db.messagesDao.watchMessages(chat).first).single.retractedAt;
 
       expect(await service.markRetracted(chat, id), isFalse);
-      final row = (await db.watchMessages(chat).first).single;
+      final row = (await db.messagesDao.watchMessages(chat).first).single;
       expect(row.retracted, isTrue);
       expect(row.retractedAt, firstAt, reason: 'the time must not move');
     });
@@ -75,7 +76,10 @@ void main() {
       test('retracting "$target" leaves existing messages unchanged', () async {
         await store(stanzaId: id);
         expect(await service.markRetracted(chat, target), isFalse);
-        expect((await db.watchMessages(chat).first).single.retracted, isFalse);
+        expect(
+          (await db.messagesDao.watchMessages(chat).first).single.retracted,
+          isFalse,
+        );
       });
     }
 
@@ -83,14 +87,14 @@ void main() {
       await store(stanzaId: 'a');
       await store(stanzaId: 'b');
       await service.markRetracted(chat, 'a');
-      final rows = await db.watchMessages(chat).first;
+      final rows = await db.messagesDao.watchMessages(chat).first;
       expect(rows.firstWhere((m) => m.stanzaId == 'a').retracted, isTrue);
       expect(rows.firstWhere((m) => m.stanzaId == 'b').retracted, isFalse);
     });
 
     test('a group retraction is addressed by the room stanza-id', () async {
-      await db.upsertChat(chat);
-      await db.insertMessageRow(
+      await db.conversationsDao.upsertChat(chat);
+      await db.messagesDao.insertMessageRow(
         MessagesCompanion.insert(
           chatJid: chat,
           sender: 'me',
@@ -101,7 +105,7 @@ void main() {
         ),
       );
       expect(await service.markRetracted(chat, 'room-stanza-1'), isTrue);
-      final row = (await db.watchMessages(chat).first).single;
+      final row = (await db.messagesDao.watchMessages(chat).first).single;
       expect(row.retracted, isTrue);
       expect(row.stanzaId, 'origin-id-1');
       expect(row.retractedBy, isEmpty);
@@ -118,7 +122,7 @@ void main() {
           await service.markRetracted(chat, id, by: 'mod', reason: 'spam'),
           isTrue,
         );
-        final row = (await db.watchMessages(chat).first).single;
+        final row = (await db.messagesDao.watchMessages(chat).first).single;
         expect(row.retractedBy, 'mod');
         expect(row.retractedReason, 'spam');
         final at = row.retractedAt;
@@ -126,7 +130,7 @@ void main() {
           await service.markRetracted(chat, id, by: 'other', reason: 'nope'),
           isFalse,
         );
-        final again = (await db.watchMessages(chat).first).single;
+        final again = (await db.messagesDao.watchMessages(chat).first).single;
         expect(again.retractedBy, 'mod');
         expect(again.retractedReason, 'spam');
         expect(again.retractedAt, at);
@@ -139,14 +143,14 @@ void main() {
         await service.markRetracted(chat, id, by: 'mod', reason: '   '),
         isTrue,
       );
-      final row = (await db.watchMessages(chat).first).single;
+      final row = (await db.messagesDao.watchMessages(chat).first).single;
       expect(row.retractedBy, 'mod');
       expect(row.retractedReason, isEmpty);
     });
 
     test('a group moderation is addressed by the room stanza-id', () async {
-      await db.upsertChat(chat);
-      await db.insertMessageRow(
+      await db.conversationsDao.upsertChat(chat);
+      await db.messagesDao.insertMessageRow(
         MessagesCompanion.insert(
           chatJid: chat,
           sender: 'room@example.org/alice',
@@ -165,7 +169,7 @@ void main() {
         ),
         isTrue,
       );
-      final row = (await db.watchMessages(chat).first).single;
+      final row = (await db.messagesDao.watchMessages(chat).first).single;
       expect(row.stanzaId, 'origin-id-9');
       expect(row.retractedBy, 'mod');
       expect(row.retractedReason, 'spam');
@@ -183,18 +187,18 @@ void main() {
         body: 'the corrected text',
         encMode: 'OM',
       );
-      expect(await db.pendingCorrection(chat, id), isNotNull);
-      expect(await db.watchMessages(chat).first, isEmpty);
+      expect(await db.messagesDao.pendingCorrection(chat, id), isNotNull);
+      expect(await db.messagesDao.watchMessages(chat).first, isEmpty);
 
       await store(stanzaId: id, body: 'the original text');
 
-      final rows = await db.watchMessages(chat).first;
+      final rows = await db.messagesDao.watchMessages(chat).first;
       expect(rows, hasLength(1), reason: 'the correction is not a message');
       expect(rows.single.body, 'the corrected text');
       expect(rows.single.editedAt, isNotNull);
       // Consumed: a held correction that is never dropped would be applied
       // again to some later message with a recycled id.
-      expect(await db.pendingCorrection(chat, id), isNull);
+      expect(await db.messagesDao.pendingCorrection(chat, id), isNull);
     });
 
     test('a held correction keeps the sender\'s declared track', () async {
@@ -208,7 +212,10 @@ void main() {
         encMode: 'OM',
       );
       await store(stanzaId: id, body: 'the original text', incoming: true);
-      expect((await db.watchMessages(chat).first).single.encMode, 'OM');
+      expect(
+        (await db.messagesDao.watchMessages(chat).first).single.encMode,
+        'OM',
+      );
     });
 
     test('a correction of a known message adds no row', () async {
@@ -226,7 +233,7 @@ void main() {
         body: 'second fix',
         encMode: 'OM',
       );
-      final rows = await db.watchMessages(chat).first;
+      final rows = await db.messagesDao.watchMessages(chat).first;
       expect(rows, hasLength(1));
       expect(rows.single.body, 'second fix');
       expect(rows.single.editedAt, isNotNull);
@@ -241,7 +248,7 @@ void main() {
         body: 'meant to say this',
         encMode: 'OM',
       );
-      final row = (await db.watchMessages(chat).first).single;
+      final row = (await db.messagesDao.watchMessages(chat).first).single;
       expect(row.retracted, isTrue);
       expect(row.body, 'the original text');
     });
@@ -254,7 +261,7 @@ void main() {
         body: 'nowhere',
         encMode: 'OM',
       );
-      final rows = await db.watchMessages(chat).first;
+      final rows = await db.messagesDao.watchMessages(chat).first;
       expect(rows.single.body, 'the original text');
     });
   });

@@ -19,7 +19,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/l10n/l10n.dart';
-import 'package:resonchat/persistence/prefs_database.dart';
+import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/state/chat_preferences.dart';
 import 'package:resonchat/ui_core/theme/glass_surface.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
@@ -100,8 +100,8 @@ void main() {
   testWidgets(
     'Escape cancels a pending mic press before the composer handles it',
     (tester) async {
-      final prefs = PrefsDatabase(NativeDatabase.memory());
-      installAppPrefs(prefs);
+      final prefs = GlobalDatabase(NativeDatabase.memory());
+      installGlobalDatabase(prefs);
       addTearDown(prefs.close);
       final permission = Completer<bool>();
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -249,8 +249,8 @@ void main() {
   testWidgets(
     'desktop composer follows Enter / Ctrl+Enter preference and Shift+Enter newline',
     (tester) async {
-      final prefs = PrefsDatabase(NativeDatabase.memory());
-      installAppPrefs(prefs);
+      final prefs = GlobalDatabase(NativeDatabase.memory());
+      installGlobalDatabase(prefs);
       addTearDown(prefs.close);
       final controller = TextEditingController(text: 'hello');
       addTearDown(controller.dispose);
@@ -294,8 +294,8 @@ void main() {
   testWidgets(
     'desktop composer keys: Up edits last, Ctrl+Up/Down cycles reply, Esc dismisses, Ctrl+O attaches',
     (tester) async {
-      final prefs = PrefsDatabase(NativeDatabase.memory());
-      installAppPrefs(prefs);
+      final prefs = GlobalDatabase(NativeDatabase.memory());
+      installGlobalDatabase(prefs);
       addTearDown(prefs.close);
       final controller = TextEditingController();
       addTearDown(controller.dispose);

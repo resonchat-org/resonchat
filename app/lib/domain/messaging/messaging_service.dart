@@ -2,21 +2,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:resonchat/domain/messaging/reactions.dart';
-import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/generated/app_localizations.dart';
 
-/// The message being replied to: its id, its text, and who wrote it.
-typedef ChatReplyTarget = ({String id, String body, String author});
-
-/// The local queue and protocol outcomes of [MessagingService.sendText].
+/// The local queue and protocol outcomes of sending text.
 class ChatSendResult {
   const ChatSendResult({
     this.sent = false,
     this.failureReason,
     this.queued = false,
   });
+
+  /// A local echo, queued task or successful send owns the submitted content.
+  bool get retained => queued || sent;
 
   /// Whether the protocol accepted the message.
   final bool sent;
@@ -31,23 +30,15 @@ class ChatSendResult {
   final bool queued;
 }
 
-/// The upload and send outcomes of [MessagingService.sendAttachmentBytes].
-class ChatAttachResult {
+/// The upload and send outcomes of sending media.
+class ChatAttachResult extends ChatSendResult {
   const ChatAttachResult({
-    this.sent = false,
-    this.queued = false,
-    this.failureReason,
+    super.sent,
+    super.queued,
+    super.failureReason,
     this.error,
     this.uploadUnavailable = false,
   });
-
-  final bool sent;
-
-  /// True once the attachment row is in the local DB.
-  final bool queued;
-
-  /// Set when the message was refused after upload (page: "Not sent: …").
-  final String? failureReason;
 
   /// Set when upload or send threw.
   final String? error;
@@ -62,50 +53,13 @@ typedef UploadProgress = void Function(String id, int sent, int total);
 /// Adapter-specific options for a conversation, such as XMPP send confirmation.
 abstract interface class SendOptions {}
 
-/// Sends messages and updates reactions and receipts for one conversation.
-///
-/// Each adapter addresses replies, reconciles local sends and reports failures.
+/// Conversation actions on existing events. New messages go through Outbox.
 abstract interface class MessagingService {
-  /// Sends [text] with optional reply and thread context.
-  ///
-  /// Consume [submittedDraft] with the local echo and call [onQueued] to
-  /// release the composer. A queued message may still fail delivery.
-  Future<ChatSendResult> sendText(
-    String text, {
-    required AppLocalizations l10n,
-    required void Function() onQueued,
-    String? submittedDraft,
-    ChatReplyTarget? reply,
-    String threadId = '',
-    String threadParent = '',
-  });
+  /// Retry a failed local echo in its original conversation.
+  Future<bool> retry(ChatMessage message, AppLocalizations l, {String? edited});
 
   /// Checks whether this conversation currently has a route for file uploads.
   Future<bool> isUploadAvailable();
-
-  /// Uploads [bytes] as [fileName] and sends the attachment to this
-  /// conversation.
-  ///
-  /// The [progress] callback tracks the transfer. The final result also covers
-  /// failures while sending the uploaded reference.
-  Future<ChatAttachResult> sendAttachmentBytes(
-    List<int> bytes, {
-    String threadId = '',
-    String threadParent = '',
-    required String fileName,
-    required UploadProgress progress,
-    required AppLocalizations l10n,
-    String? mimeOverride,
-  });
-
-  /// Sends a saved sticker, uploading its content when required by the adapter.
-  Future<ChatAttachResult> sendSticker(
-    OutgoingSticker sticker, {
-    String threadId = '',
-    String threadParent = '',
-    required AppLocalizations l10n,
-    void Function()? onQueued,
-  });
 
   /// Interval for renewing a server-side typing lease, if it expires.
   Duration? get typingRefresh;

@@ -13,16 +13,16 @@ import 'package:drift/native.dart';
 import 'package:moxxmpp/moxxmpp.dart' show ReplyData;
 import 'package:test/test.dart';
 
-import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/replies.dart';
 import 'package:resonchat/protocols/xmpp/inbound/reply_info.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
 
 void main() {
-  late AppDatabase db;
+  late AccountDatabase db;
   const chat = 'peer@example.org';
 
-  setUp(() => db = AppDatabase(NativeDatabase.memory()));
+  setUp(() => db = AccountDatabase(NativeDatabase.memory()));
   tearDown(() => db.close());
 
   Future<void> insert({
@@ -32,8 +32,8 @@ void main() {
     String replyBody = '',
     String replyAuthor = '',
   }) async {
-    await db.upsertChat(chat);
-    await db.insertMessageRow(
+    await db.conversationsDao.upsertChat(chat);
+    await db.messagesDao.insertMessageRow(
       MessagesCompanion.insert(
         chatJid: chat,
         sender: 'peer@example.org/x',
@@ -125,7 +125,7 @@ void main() {
         ),
       ]).then((_) async {
         await XmppMessageStore(db).markRetracted(chat, 'target');
-        final rows = await db.watchMessages(chat).first;
+        final rows = await db.messagesDao.watchMessages(chat).first;
         final reply = rows.firstWhere((m) => m.stanzaId == 'reply');
         expect(reply.replyBody, 'the original');
         expect(reply.replyTo, 'target');
@@ -153,7 +153,7 @@ void main() {
           body: 'the corrected text',
           encMode: 'OM',
         );
-        final rows = await db.watchMessages(chat).first;
+        final rows = await db.messagesDao.watchMessages(chat).first;
         expect(
           rows.firstWhere((m) => m.stanzaId == 'reply').replyBody,
           'the original',
@@ -163,7 +163,7 @@ void main() {
 
     test('an ordinary message has no quote', () {
       return insert(stanzaId: 'plain', body: 'hi').then((_) async {
-        final row = (await db.watchMessages(chat).first).single;
+        final row = (await db.messagesDao.watchMessages(chat).first).single;
         expect(row.replyTo, '');
         expect(row.replyBody, '');
       });
@@ -179,7 +179,7 @@ void main() {
         replyBody: 'quoted',
         replyAuthor: 'peer@example.org',
       ).then((_) async {
-        final row = (await db.watchMessages(chat).first).single;
+        final row = (await db.messagesDao.watchMessages(chat).first).single;
         expect(row.replyAuthor, 'peer@example.org');
       });
     });

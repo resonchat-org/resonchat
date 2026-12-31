@@ -2,14 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'dart:async';
-import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:logging/logging.dart';
 import 'package:synchronized/synchronized.dart';
 
-import 'package:resonchat/account/outbox.dart';
-import 'package:resonchat/persistence/database.dart';
-import 'package:resonchat/protocols/xmpp/messaging.dart';
+import 'package:resonchat/account/delivery_adapter.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 
 enum ScheduleRepeat {
   once,
@@ -45,19 +44,20 @@ enum ScheduleRepeat {
 
 /// A snapshot. Editing or confirming a stale snapshot must never send new text.
 class ScheduledMessage {
-  ScheduledMessage._(this.chat, this._entry)
-    : at = DateTime.fromMillisecondsSinceEpoch(_entry['at'] as int),
-      repeat = ScheduleRepeat.values.byName(_entry['repeat'] ?? 'once');
+  ScheduledMessage._(this._entry)
+    : at = DateTime.fromMillisecondsSinceEpoch(_entry.scheduledAt!),
+      repeat = ScheduleRepeat.values.byName(_entry.repeatMode ?? 'once');
 
-  final String chat;
-  final Map<String, dynamic> _entry;
+  String get chat => _entry.conversation;
+  final OutgoingJob _entry;
   final DateTime at;
   final ScheduleRepeat repeat;
-  DateTime get _start =>
-      DateTime.fromMillisecondsSinceEpoch(_entry['start'] ?? _entry['at']);
-  String get id => _entry['id'];
-  String get text => _entry['text'];
-  bool get needsConfirmation => _entry['review'] == true;
+  DateTime get _start => DateTime.fromMillisecondsSinceEpoch(
+    _entry.startAt ?? _entry.scheduledAt!,
+  );
+  String get id => _entry.token;
+  String get text => _entry.body;
+  bool get needsConfirmation => _entry.review;
 }
 
 /// Schedules outgoing messages and flags missed sends for confirmation.
@@ -68,12 +68,10 @@ class MessageSchedule {
   MessageSchedule(this.db, this._send, this._newId, {DateTime Function()? now})
     : _now = now ?? DateTime.now;
 
-  final AppDatabase db;
-  final Future<bool> Function(String, Map<String, dynamic>, ChatTrackConfirm?)
-  _send;
+  final AccountDatabase db;
+  final Future<bool> Function(OutgoingJob, SendConfirmation?) _send;
   final DateTime Function() _now;
   final String Function() _newId;
-  static const _prefix = 'scheduled:';
   static final _log = Logger('MessageSchedule');
   final _lock = Lock();
   Timer? _timer;
@@ -84,88 +82,66 @@ class MessageSchedule {
     _timer?.cancel();
   }
 
-  List<ScheduledMessage> _read(List<MetaData> rows) {
+  List<ScheduledMessage> _read(List<OutgoingJob> rows) {
     final messages = <ScheduledMessage>[];
     for (final row in rows) {
       try {
-        final chat = row.key.substring(_prefix.length);
-        for (final entry in Outbox.decode(row.value)) {
-          messages.add(ScheduledMessage._(chat, entry));
-        }
+        messages.add(ScheduledMessage._(row));
       } catch (error, stack) {
-        _log.warning('Cannot read scheduled messages', error, stack);
+        _log.warning('Cannot read scheduled message', error, stack);
       }
     }
-    return messages..sort((a, b) => a.at.compareTo(b.at));
+    return messages;
   }
 
   Stream<List<ScheduledMessage>> watch() =>
-      db.watchScheduledMessages().map(_read);
+      db.outboxDao.watchScheduledMessages().map(_read);
 
   Future<void> _replace(
     String chat,
     ScheduledMessage? old,
-    List<Map<String, dynamic>> replacements, {
+    List<OutgoingJob> replacements, {
     bool allowCleared = false,
-  }) => db.transaction(() async {
-    final key = '$_prefix$chat';
-    final items = Outbox.decode(await db.metaValue(key));
-    if (old != null) {
-      final i = items.indexWhere((item) => item['id'] == old.id);
-      // History can be cleared while the transport is sending. Never
-      // resurrect a cleared recurrence or interrupt other chats in the batch.
-      if (allowCleared && i < 0) return;
-      if (chat != old.chat ||
-          i < 0 ||
-          jsonEncode(items[i]) != jsonEncode(old._entry)) {
-        throw StateError('Scheduled message changed');
-      }
-      items.removeAt(i);
+  }) async {
+    if (old != null && old.chat != chat) {
+      throw StateError('Scheduled message changed');
     }
-    final ids = items.map((item) => item['id']).toSet();
-    for (final next in replacements) {
-      if (!ids.add(next['id'])) {
-        throw StateError('Duplicate scheduled transaction');
-      }
-      items.add(next);
-    }
-    if (items.isEmpty) {
-      await db.deleteMetaValue(key);
-    } else {
-      await db.setMetaValue(key, jsonEncode(items));
-    }
-  });
+    await db.outboxDao.replaceScheduled(
+      chat,
+      old?._entry,
+      replacements,
+      allowCleared: allowCleared,
+    );
+  }
 
   Future<void> save(
-    String chat,
-    Map<String, dynamic> entry,
+    OutgoingJob entry,
     DateTime at, {
     ScheduledMessage? replacing,
     ScheduleRepeat repeat = ScheduleRepeat.once,
   }) => _lock.synchronized(() async {
+    final chat = entry.conversation;
     if (_closed ||
         chat.trim().isEmpty ||
         !at.isAfter(_now()) ||
-        (entry['text'] as String).trim().isEmpty) {
+        entry.body.trim().isEmpty) {
       throw StateError('Invalid scheduled send');
     }
     if (replacing != null && _confirming.contains((chat, replacing.id))) {
       throw StateError('Message is being sent');
     }
+    final start =
+        replacing != null &&
+            replacing.repeat == repeat &&
+            replacing.at.isAtSameMomentAs(at)
+        ? replacing._start
+        : at;
     await _replace(chat, replacing, [
-      {
-        ...entry,
-        'at': at.millisecondsSinceEpoch,
-        if (repeat != ScheduleRepeat.once) ...{
-          'repeat': repeat.name,
-          'start':
-              replacing != null &&
-                  replacing.repeat == repeat &&
-                  replacing.at.isAtSameMomentAs(at)
-              ? replacing._start.millisecondsSinceEpoch
-              : at.millisecondsSinceEpoch,
-        },
-      },
+      entry.copyWith(
+        scheduledAt: Value(at.millisecondsSinceEpoch),
+        repeatMode: Value(repeat.name),
+        startAt: Value(start.millisecondsSinceEpoch),
+      ),
     ]);
     await _scan();
   });
@@ -179,16 +155,14 @@ class MessageSchedule {
     await _scan();
   });
 
-  Future<bool> _current(ScheduledMessage message) async {
-    final items = Outbox.decode(await db.metaValue('$_prefix${message.chat}'));
-    return items.any((e) => jsonEncode(e) == jsonEncode(message._entry));
-  }
+  Future<bool> _current(ScheduledMessage message) =>
+      db.outboxDao.isCurrent(message._entry);
 
   final _confirming = <(String, String)>{};
 
   Future<bool> confirm(
     ScheduledMessage message, [
-    ChatTrackConfirm? confirm,
+    SendConfirmation? confirm,
   ]) async {
     if (_closed || !message.needsConfirmation) return false;
     final key = (message.chat, message.id);
@@ -198,7 +172,7 @@ class MessageSchedule {
         return false;
       }
       // Network and consent waits for one occurrence must not hold the timer.
-      if (!await _send(message.chat, message._entry, confirm)) return false;
+      if (!await _send(message._entry, confirm)) return false;
       if (!_closed) {
         await _replace(message.chat, message, const [], allowCleared: true);
       }
@@ -212,21 +186,27 @@ class MessageSchedule {
   // A pending copy has no recurrence, so reviewing it never changes the series.
   Future<DateTime?> _advance(ScheduledMessage message, bool sent) async {
     final now = _now();
-    final replacements = <Map<String, dynamic>>[];
+    final replacements = <OutgoingJob>[];
     var entry = message._entry;
     var at = message.at;
     while (true) {
       if (!sent) {
         replacements.add(
-          {...entry, 'review': true}
-            ..remove('repeat')
-            ..remove('start'),
+          entry.copyWith(
+            review: true,
+            repeatMode: const Value(null),
+            startAt: const Value(null),
+          ),
         );
       }
       final next = message.repeat.nextAfter(message._start, at);
       if (next == null) break;
       at = next;
-      entry = {...entry, 'id': _newId(), 'at': at.millisecondsSinceEpoch};
+      entry = entry.copyWith(
+        token: _newId(),
+        committed: false,
+        scheduledAt: Value(at.millisecondsSinceEpoch),
+      );
       if (at.isAfter(now)) {
         replacements.add(entry);
         break;
@@ -253,7 +233,7 @@ class MessageSchedule {
   Future<void> _scan([DateTime? armed]) async {
     if (_closed) return;
     _timer?.cancel();
-    final messages = _read(await db.metaEntriesWithPrefix(_prefix));
+    final messages = _read(await db.outboxDao.activeSchedules());
     DateTime? earliest;
     void consider(DateTime? at) {
       if (at != null && (earliest == null || at.isBefore(earliest!))) {
@@ -263,7 +243,6 @@ class MessageSchedule {
 
     for (final message in messages) {
       if (_closed) return;
-      if (message.needsConfirmation) continue;
       final now = _now();
       if (message.at.isAfter(now)) {
         consider(message.at);
@@ -273,17 +252,18 @@ class MessageSchedule {
       // message in this batch is awaiting the transport.
       if (!await _current(message)) continue;
       if (_closed) return;
-      var sent = false;
+      var sent = message._entry.committed;
       final dispatch = _now();
       // The picker selects a calendar minute. Never extend it by a grace
       // period after resume or while waiting on another delivery.
-      if (armed == message.at &&
+      if (!sent &&
+          armed == message.at &&
           !dispatch.isBefore(message.at) &&
           dispatch.millisecondsSinceEpoch ~/ Duration.millisecondsPerMinute ==
               message.at.millisecondsSinceEpoch ~/
                   Duration.millisecondsPerMinute) {
         try {
-          sent = await _send(message.chat, message._entry, null);
+          sent = await _send(message._entry, null);
         } catch (error, stack) {
           _log.warning('Scheduled send needs attention', error, stack);
         }
