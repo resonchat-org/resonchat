@@ -9,9 +9,11 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:moxxmpp/moxxmpp.dart' show PresenceShow;
 
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/persistence/account/local_cache.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
@@ -21,6 +23,7 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/avatar/matrix/avatar_provider.dart';
+import 'package:resonchat/ui_features/avatar/presence_status_dot.dart';
 import 'package:resonchat/ui_features/avatar/xmpp/avatar.dart';
 import 'package:resonchat/ui_features/avatar/xmpp/avatar_provider.dart';
 
@@ -46,6 +49,120 @@ class _Matrix extends Fake implements MatrixSession {}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets(
+    'direct member avatars announce one localized or explicit status',
+    (tester) async {
+      for (final locale in const [Locale('en'), Locale('zh')]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: locale,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Row(
+              children: [
+                avatarWithPresence(const SizedBox.expand(), 18, null),
+                avatarWithPresence(
+                  const SizedBox.expand(),
+                  18,
+                  PresenceShow.online,
+                ),
+                avatarWithPresence(
+                  const SizedBox.expand(),
+                  18,
+                  PresenceShow.away,
+                  statusLabel: 'Custom status',
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final l10n = tester.element(find.byType(PresenceStatusDot).first).l10n;
+        expect(find.bySemanticsLabel(l10n.presenceOffline), findsOneWidget);
+        expect(find.bySemanticsLabel(l10n.presenceOnline), findsOneWidget);
+        expect(find.bySemanticsLabel('Custom status'), findsOneWidget);
+        expect(find.bySemanticsLabel(l10n.presenceAway), findsNothing);
+      }
+    },
+  );
+
+  testWidgets(
+    'presence uses distinct shapes and localized semantics without resizing avatars',
+    (tester) async {
+      const states = [
+        (null, Icons.circle_outlined, 'Offline'),
+        (PresenceShow.online, Icons.circle, 'Online'),
+        (PresenceShow.chat, Icons.circle, 'Free for chat'),
+        (PresenceShow.away, Icons.schedule, 'Away'),
+        (PresenceShow.xa, Icons.schedule, 'Extended away'),
+        (PresenceShow.dnd, Icons.do_not_disturb_on, 'Do not disturb'),
+      ];
+      for (final brightness in Brightness.values) {
+        for (final highContrast in [false, true]) {
+          final theme = ThemeData(brightness: brightness);
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                accountSessionProvider.overrideWith((ref, id) => _Xmpp()),
+                xmppAvatarProvider.overrideWith(
+                  (ref, key) => Stream.value(null),
+                ),
+              ],
+              child: MaterialApp(
+                theme: theme,
+                themeAnimationDuration: Duration.zero,
+                locale: const Locale('en'),
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: MediaQuery(
+                  data: MediaQueryData(
+                    highContrast: highContrast,
+                    textScaler: const TextScaler.linear(2),
+                  ),
+                  child: Row(
+                    children: [
+                      for (final (show, _, _) in states)
+                        ContactAvatar(
+                          accountId: 'a',
+                          jid: 'pat@example.org',
+                          title: 'Pat',
+                          radius: 22,
+                          showPresence: true,
+                          presence: show,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          for (final (index, (_, icon, label)) in states.indexed) {
+            final avatar = find.byType(ContactAvatar).at(index);
+            expect(tester.getSize(avatar), const Size.square(44));
+            final dot = find.descendant(
+              of: avatar,
+              matching: find.byType(PresenceStatusDot),
+            );
+            final glyph = tester.widget<Icon>(
+              find.descendant(of: dot, matching: find.byIcon(icon)),
+            );
+            expect(glyph.semanticLabel, label);
+            expect(find.bySemanticsLabel(label), findsOneWidget);
+            if (highContrast) expect(glyph.color, theme.colorScheme.onSurface);
+            final ink = glyph.color!.computeLuminance() + .05;
+            final surface =
+                theme.scaffoldBackgroundColor.computeLuminance() + .05;
+            expect(
+              ink > surface ? ink / surface : surface / ink,
+              greaterThanOrEqualTo(3),
+            );
+          }
+        }
+      }
+    },
+  );
 
   test('initial prefers the display name and falls back to the address', () {
     expect(avatarInitial('  alex Chen', 'zoe@example.org'), 'A');

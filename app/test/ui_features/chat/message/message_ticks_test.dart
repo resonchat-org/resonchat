@@ -4,13 +4,21 @@
 // Receipt ticks. Outgoing only: a clock while queued or still in flight,
 // one tick once the stanza is on the socket, two on delivery. Read is the ring.
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/message_send_status.dart';
+import 'package:resonchat/domain/messaging/security.dart';
+import 'package:resonchat/domain/messaging/sticker.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_features/chat/media/media_attachment.dart';
+import 'package:resonchat/ui_features/chat/message/linkified_text.dart';
 import 'package:resonchat/ui_features/chat/message/message_bubble.dart';
+import 'package:resonchat/ui_features/chat/message/read_ring.dart';
+import 'package:resonchat/ui_features/chat/stickers/sticker_message_view.dart';
 
 /// The mapping as the bubble applies it.
 IconData? ticksForStatus(int status) => receiptTicks(
@@ -24,6 +32,224 @@ IconData? ticksForStatus(int status) => receiptTicks(
 );
 
 void main() {
+  testWidgets(
+    'narrow selected bubble fits the avatar, read ring and security label at 260%',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 860);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppThemeTokens.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(320, 860),
+              textScaler: TextScaler.linear(2.6),
+            ),
+            child: Scaffold(
+              body: MessageBubble(
+                text: 'Hello',
+                time: DateTime(2026, 1, 1, 12, 34),
+                side: BubbleSide.outgoing,
+                mine: true,
+                reserveAvatarGutter: true,
+                selectionMode: true,
+                selected: true,
+                readFraction: 0,
+                sendStatus: MessageSendStatus.sendReceived,
+                encMode: const MessageSecurity.encrypted(
+                  EncryptionScheme.megolm,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ReadRing), findsOneWidget);
+      expect(find.byIcon(Icons.check_circle), findsOneWidget);
+      expect(find.text('12:34'), findsOneWidget);
+      expect(find.text('OLM'), findsOneWidget);
+      expect(tester.getRect(find.text('OLM')).right, lessThanOrEqualTo(320));
+    },
+  );
+
+  testWidgets(
+    'only unframed metadata has an opaque surface over opposite wallpapers and selection',
+    (tester) async {
+      const url = 'https://example.org/file.pdf';
+      const security = MessageSecurity.encrypted(EncryptionScheme.megolm);
+      for (final theme in [AppThemeTokens.light(), AppThemeTokens.dark()]) {
+        final wallpaper = theme.brightness == Brightness.light
+            ? Colors.black
+            : Colors.white;
+        for (final sticker in [false, true]) {
+          for (final selected in [false, true]) {
+            final message = ChatMessage(
+              id: 'media',
+              conversationId: 'chat',
+              sender: 'sender',
+              body: url,
+              timestamp: DateTime(2026, 1, 1, 12, 34),
+              security: security,
+              incoming: false,
+              sendStatus: MessageSendStatus.sendFailed,
+              mediaName: sticker
+                  ? const StickerMessageMeta(description: 'Cat').encode()
+                  : '',
+              mediaUrl: url,
+            );
+            await tester.pumpWidget(
+              ProviderScope(
+                child: MaterialApp(
+                  theme: theme,
+                  themeAnimationDuration: Duration.zero,
+                  localizationsDelegates:
+                      AppLocalizations.localizationsDelegates,
+                  supportedLocales: AppLocalizations.supportedLocales,
+                  home: Scaffold(
+                    backgroundColor: wallpaper,
+                    body: MessageBubble(
+                      text: message.body,
+                      message: message,
+                      time: message.timestamp,
+                      side: BubbleSide.outgoing,
+                      mine: true,
+                      encMode: security,
+                      sendStatus: MessageSendStatus.sendFailed,
+                      selectionMode: selected,
+                      selected: selected,
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            final time = find.text('12:34');
+            final capsule = find
+                .ancestor(of: time, matching: find.byType(DecoratedBox))
+                .first;
+            final decoration =
+                tester.widget<DecoratedBox>(capsule).decoration
+                    as BoxDecoration;
+            final colors = BubbleColors.message(
+              theme.colorScheme,
+              mine: true,
+              mentionsMe: false,
+            ).unframed;
+            expect(decoration.color, colors.background);
+            expect(decoration.color!.a, 1);
+            expect(tester.widget<Text>(time).style?.color, colors.bubbleError);
+            expect(
+              tester.widget<Icon>(find.byIcon(Icons.error_outline)).color,
+              colors.bubbleError,
+            );
+            expect(
+              tester.widget<Icon>(find.byIcon(Icons.lock)).color,
+              colors.bubbleMeta,
+            );
+            expect(
+              find.descendant(of: capsule, matching: find.text('OLM')),
+              findsOneWidget,
+            );
+            final media = find.byType(
+              sticker ? StickerMessageView : MediaAttachment,
+            );
+            expect(media, findsOneWidget);
+            expect(find.descendant(of: capsule, matching: media), findsNothing);
+            expect(
+              tester.getRect(capsule).top,
+              greaterThanOrEqualTo(tester.getRect(media).bottom),
+            );
+          }
+        }
+      }
+    },
+  );
+
+  testWidgets(
+    'bubble link, mention, edited and error styles use the final surface',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      for (final theme in [AppThemeTokens.light(), AppThemeTokens.dark()]) {
+        for (final (width, scale) in [
+          (320.0, 2.0),
+          (320.0, 2.6),
+          (1024.0, 2.0),
+        ]) {
+          tester.view.physicalSize = Size(width, 860);
+          for (final mine in [false, true]) {
+            final colors = BubbleColors.message(
+              theme.colorScheme,
+              mine: mine,
+              mentionsMe: true,
+            );
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: theme,
+                themeAnimationDuration: Duration.zero,
+                locale: const Locale('en'),
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: Scaffold(
+                  body: Builder(
+                    builder: (context) => MediaQuery(
+                      data: MediaQuery.of(context)
+                          .copyWith(textScaler: TextScaler.linear(scale)),
+                      child: MessageBubble(
+                        text: 'Alice https://example.org',
+                        time: DateTime(2026, 1, 1, 12, 34),
+                        side: mine ? BubbleSide.outgoing : BubbleSide.incoming,
+                        mine: mine,
+                        edited: true,
+                        mentionsMe: true,
+                        highlightNicks: const ['Alice'],
+                        sendStatus: mine
+                            ? MessageSendStatus.sendFailed
+                            : MessageSendStatus.received,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            final message = tester.widget<LinkifiedText>(
+              find.byType(LinkifiedText),
+            );
+            expect(message.style.color, colors.bubbleBody);
+            expect(message.linkStyle?.color, colors.bubbleLink);
+            expect(message.linkStyle?.decoration, TextDecoration.underline);
+            expect(message.mentionStyle?.fontWeight, FontWeight.w700);
+            expect(message.mentionStyle?.color, colors.bubbleLink);
+            final edited = tester
+                .element(find.byType(MessageBubble))
+                .l10n
+                .edited;
+            expect(
+              tester.widget<Text>(find.text(edited)).style?.color,
+              colors.bubbleMeta,
+            );
+            expect(
+              tester.widget<Text>(find.text('12:34')).style?.color,
+              mine ? colors.bubbleError : colors.bubbleMeta,
+            );
+            if (mine) {
+              expect(
+                tester.widget<Icon>(find.byIcon(Icons.error_outline)).color,
+                colors.bubbleError,
+              );
+            }
+          }
+        }
+      }
+    },
+  );
+
   test('incoming messages carry no ticks at all', () {
     expect(
       receiptTicks(

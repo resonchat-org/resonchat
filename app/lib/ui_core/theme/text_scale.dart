@@ -73,6 +73,29 @@ class TextSizeNotifier extends Notifier<AppTextSize> {
   }
 }
 
+/// Keep the platform's per-font-size curve, including Android nonlinear scaling.
+class _AppTextScaler extends TextScaler {
+  const _AppTextScaler(this.system, this.factor);
+
+  final TextScaler system;
+  final double factor;
+
+  @override
+  double scale(double fontSize) => system.scale(fontSize) * factor;
+
+  @override
+  double get textScaleFactor => scale(14) / 14;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _AppTextScaler &&
+      system == other.system &&
+      factor == other.factor;
+
+  @override
+  int get hashCode => Object.hash(system, factor);
+}
+
 /// Applies the selected text size to the media query inherited by [child].
 class AppTextScale extends ConsumerWidget {
   const AppTextScale({super.key, required this.child});
@@ -81,10 +104,14 @@ class AppTextScale extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scale = ref.watch(textSizeProvider).scale;
+    final size = ref.watch(textSizeProvider);
+    final media = MediaQuery.of(context);
     return MediaQuery(
-      data: MediaQuery.of(context)
-          .copyWith(textScaler: TextScaler.linear(scale)),
+      data: size == AppTextSize.normal
+          ? media
+          : media.copyWith(
+              textScaler: _AppTextScaler(media.textScaler, size.scale),
+            ),
       child: child,
     );
   }

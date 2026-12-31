@@ -346,10 +346,14 @@ class MessageBubble extends StatelessWidget {
   /// consecutive messages still line up with the first bubble in the group).
   final bool reserveAvatarGutter;
 
-  _QuoteChrome? _quote({required bool selectable}) {
+  _QuoteChrome? _quote({
+    required bool selectable,
+    required BubbleColors colors,
+  }) {
     if (retracted) return null;
     if (forwardBody.isNotEmpty) {
       return _QuoteChrome(
+        colors: colors.quote,
         kind: _QuoteKind.forward,
         body: forwardBody,
         author: forwardAuthor,
@@ -359,6 +363,7 @@ class MessageBubble extends StatelessWidget {
     final linked = replyTo.isNotEmpty;
     if (!linked && replyBody.isEmpty) return null;
     return _QuoteChrome(
+      colors: colors.quote,
       kind: linked ? _QuoteKind.reply : _QuoteKind.unlinked,
       body: replyBody,
       author: replyAuthor,
@@ -387,16 +392,16 @@ class MessageBubble extends StatelessWidget {
         : text;
     final selectable =
         desktop && !selectionMode && !retracted && !encMode.decryptionFailed;
-    final quote = _quote(selectable: selectable);
+    final colors = BubbleColors.message(
+      scheme,
+      mine: mine,
+      mentionsMe: mentionsMe,
+    );
+    final quote = _quote(selectable: selectable, colors: colors);
     final unframed = isSticker || (file && body.isEmpty && quote == null);
-    final baseColor = mine
-        ? scheme.primaryContainer
-        : scheme.surfaceContainerHigh;
-    final color = mentionsMe && !mine
-        ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.14), baseColor)
-        : baseColor;
+    final metadata = unframed ? colors.unframed : colors;
     final bodyStyle = (theme.textTheme.bodyLarge ?? const TextStyle()).copyWith(
-      color: mine ? scheme.onPrimaryContainer : scheme.onSurface,
+      color: colors.bubbleBody,
       height: 1.32,
     );
     final geo = retracted ? null : GeoPoint.tryParse(body);
@@ -427,6 +432,28 @@ class MessageBubble extends StatelessWidget {
             horizontal: AppDimens.bubblePaddingH + 4,
             vertical: AppDimens.bubblePaddingV,
           );
+
+    Widget metadataSurface(Widget child) {
+      if (!unframed) {
+        return Padding(padding: const EdgeInsets.only(top: 1), child: child);
+      }
+      // The media stays flush with the gutter. Only its captionless metadata
+      // needs a predictable background over wallpaper and selection overlays.
+      return Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: metadata.background,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            child: child,
+          ),
+        ),
+      );
+    }
+
     Widget bubble(double availableWidth) => Builder(
       builder: (context) {
         bubbleContext = context;
@@ -434,7 +461,7 @@ class MessageBubble extends StatelessWidget {
           painter: unframed
               ? null
               : _BubblePainter(
-                  color: color,
+                  color: colors.background,
                   side: side,
                   tail: AppDimens.bubbleTailSize,
                   style: bubbleStyle,
@@ -498,21 +525,15 @@ class MessageBubble extends StatelessWidget {
                       highlightNicks: highlightNicks,
                       mentionStyle: bodyStyle.copyWith(
                         fontWeight: FontWeight.w700,
-                        color: tg.accent,
+                        color: colors.bubbleLink,
                       ),
-                      linkStyle: bodyStyle.copyWith(
-                        color: tg.accent,
-                        decoration: TextDecoration.underline,
-                        decorationColor: tg.accent,
-                      ),
-                      quoteColor: tg.textSecondary,
+                      linkStyle: colors.linkStyle(bodyStyle),
+                      quoteColor: colors.bubbleMeta,
                     ),
-                  Padding(
-                    padding: unframed
-                        ? EdgeInsets.zero
-                        : const EdgeInsets.only(top: 1),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
+                  metadataSurface(
+                    Wrap(
+                      alignment: WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         if (edited && !retracted)
                           Padding(
@@ -528,18 +549,13 @@ class MessageBubble extends StatelessWidget {
                               child: Text(
                                 context.l10n.edited,
                                 style: theme.textTheme.labelSmall?.copyWith(
-                                  color: mine
-                                      ? scheme.onPrimaryContainer.withValues(
-                                          alpha: 0.72,
-                                        )
-                                      : scheme.onSurfaceVariant.withValues(
-                                          alpha: 0.76,
-                                        ),
+                                  color: metadata.bubbleMeta,
                                 ),
                               ),
                             ),
                           ),
                         _MetaRow(
+                          colors: metadata,
                           time: time,
                           sendStatus: sendStatus,
                           mine: mine,
@@ -813,6 +829,7 @@ enum _QuoteKind { reply, forward, unlinked }
 /// Monocles `in_reply_to_box`: scrim, 5dp bar, label + author + body.
 class _QuoteChrome extends StatelessWidget {
   const _QuoteChrome({
+    required this.colors,
     required this.kind,
     required this.body,
     required this.author,
@@ -820,6 +837,7 @@ class _QuoteChrome extends StatelessWidget {
     this.onTap,
   });
 
+  final BubbleColors colors;
   final _QuoteKind kind;
   final String body;
   final String author;
@@ -831,17 +849,15 @@ class _QuoteChrome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final l10n = context.l10n;
-    final scrim = scheme.onSurface.withValues(alpha: 0.07);
     final label = kind == _QuoteKind.forward ? l10n.forwardedLabel : l10n.reply;
     final title = author.isEmpty ? label : '$label $author';
     final quoteStyle = theme.textTheme.bodySmall!.copyWith(
       height: 1.3,
-      color: scheme.onSurfaceVariant,
+      color: colors.bubbleMeta,
     );
     return Material(
-      color: scrim,
+      color: colors.background,
       elevation: 0,
       borderRadius: BorderRadius.circular(8),
       clipBehavior: Clip.antiAlias,
@@ -853,7 +869,7 @@ class _QuoteChrome extends StatelessWidget {
             children: [
               // monocles: 5dp accent bar.
               ColoredBox(
-                color: scheme.primary,
+                color: colors.bubbleLink,
                 child: const SizedBox(width: 5),
               ),
               Expanded(
@@ -871,7 +887,7 @@ class _QuoteChrome extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelMedium?.copyWith(
                             fontWeight: FontWeight.w600,
-                            color: scheme.primary,
+                            color: colors.bubbleLink,
                           ),
                         ),
                       ),
@@ -880,6 +896,8 @@ class _QuoteChrome extends StatelessWidget {
                           text: body,
                           style: quoteStyle,
                           selectable: selectable,
+                          linkStyle: colors.linkStyle(quoteStyle),
+                          quoteColor: colors.bubbleMeta,
                         )
                       else if (body.isNotEmpty)
                         ColoredEmojiText(
@@ -989,12 +1007,14 @@ IconData? receiptTicks({
 /// Timestamp, receipt ticks and the track (+ trust) this message used.
 class _MetaRow extends StatelessWidget {
   const _MetaRow({
+    required this.colors,
     required this.time,
     required this.sendStatus,
     required this.mine,
     required this.encMode,
   });
 
+  final BubbleColors colors;
   final DateTime time;
   final int sendStatus;
   final bool mine;
@@ -1009,7 +1029,6 @@ class _MetaRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final status = sendStatus;
     final isFailed = status == MessageSendStatus.sendFailed;
     final isDelivered = MessageSendStatus.isDelivered(status);
@@ -1021,28 +1040,34 @@ class _MetaRow extends StatelessWidget {
       delivered: isDelivered,
       sent: status == MessageSendStatus.send,
     );
-    final tickColor = isFailed ? scheme.error : scheme.onSurfaceVariant;
+    final tickColor = isFailed ? colors.bubbleError : colors.bubbleMeta;
     final warn = encMode.emphasizeWarning;
     // Shape carries OM/PQ × trust; colour only reinforces warning states.
-    final labelColor = warn ? scheme.error : scheme.onSurfaceVariant;
+    final labelColor = warn ? colors.bubbleError : colors.bubbleMeta;
     final l10n = context.l10n;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    return Wrap(
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 5,
       children: [
-        Text(
-          _timeText,
-          style: theme.textTheme.labelSmall?.copyWith(
-            height: 1.1,
-            color: isFailed ? scheme.error : scheme.onSurfaceVariant,
-          ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _timeText,
+              style: theme.textTheme.labelSmall?.copyWith(
+                height: 1.1,
+                color: tickColor,
+              ),
+            ),
+            if (ticks != null) ...[
+              const SizedBox(width: 3),
+              pending
+                  ? _SendingClock(color: tickColor)
+                  : Icon(ticks, size: 14, color: tickColor),
+            ],
+          ],
         ),
-        if (ticks != null) ...[
-          const SizedBox(width: 3),
-          pending
-              ? _SendingClock(color: tickColor)
-              : Icon(ticks, size: 14, color: tickColor),
-        ],
-        const SizedBox(width: 5),
         Tooltip(
           message: encMode.tooltip(l10n),
           child: Row(

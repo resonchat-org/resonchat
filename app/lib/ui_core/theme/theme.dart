@@ -442,6 +442,80 @@ extension AppThemeContext on BuildContext {
       AppTextStyles.fromColors(appColors);
 }
 
+/// Text roles for the actual painted message surface, after all tint layers.
+class BubbleColors {
+  BubbleColors._(this._scheme, this.background, this._mine);
+
+  // A timeline repeats the same few surfaces. Reuse the computed luminances
+  // only for the lifetime of the active scheme, not across theme changes.
+  static final _cache = Expando<Map<(Color, bool), BubbleColors>>();
+
+  static BubbleColors _on(ColorScheme scheme, Color background, bool mine) {
+    final palette = _cache[scheme] ??= {};
+    return palette[(background, mine)] ??= BubbleColors._(
+      scheme,
+      background,
+      mine,
+    );
+  }
+
+  factory BubbleColors.message(
+    ColorScheme scheme, {
+    required bool mine,
+    required bool mentionsMe,
+  }) {
+    final base = mine ? scheme.primaryContainer : scheme.surfaceContainerHigh;
+    final background = mentionsMe && !mine
+        ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.14), base)
+        : base;
+    return _on(scheme, background, mine);
+  }
+
+  final ColorScheme _scheme;
+  final bool _mine;
+  final Color background;
+  late final double _surface = background.computeLuminance() + 0.05;
+
+  late final Color bubbleBody = _readable(
+    _mine ? _scheme.onPrimaryContainer : _scheme.onSurface,
+  );
+  late final Color bubbleLink = _readable(_scheme.primary);
+  late final Color bubbleMeta = _readable(_scheme.onSurfaceVariant);
+  late final Color bubbleError = _readable(_scheme.error);
+
+  TextStyle linkStyle(TextStyle base) => base.copyWith(
+    color: bubbleLink,
+    decoration: TextDecoration.underline,
+    decorationColor: bubbleLink,
+  );
+
+  // The metadata paints this opaque surface over wallpaper and row highlights.
+  BubbleColors get unframed =>
+      _on(_scheme, _scheme.surface.withValues(alpha: 1), false);
+  late final BubbleColors quote = _on(
+    _scheme,
+    Color.alphaBlend(_scheme.onSurface.withValues(alpha: 0.07), background),
+    false,
+  );
+
+  Color _readable(Color role) {
+    final ink = role.a == 1 ? role : Color.alphaBlend(role, background);
+    bool passes(Color color) {
+      final value = color.computeLuminance() + 0.05;
+      return value >= _surface * 4.5 || _surface >= value * 4.5;
+    }
+
+    if (passes(ink)) return ink;
+    // Preserve hue where possible. At least one endpoint always meets 4.5:1.
+    final endpoint = _surface >= 4.5 * 0.05 ? Colors.black : Colors.white;
+    for (final amount in const [0.2, 0.4, 0.6, 0.8]) {
+      final adjusted = Color.lerp(ink, endpoint, amount)!;
+      if (passes(adjusted)) return adjusted;
+    }
+    return endpoint;
+  }
+}
+
 class AppThemeTokens {
   const AppThemeTokens._();
 
