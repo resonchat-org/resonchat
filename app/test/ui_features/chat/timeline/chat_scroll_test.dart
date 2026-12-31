@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/widgets.dart';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/ui_features/chat/timeline/chat_scroll.dart';
 
@@ -51,6 +51,87 @@ void main() {
         );
       },
     ),
+  );
+
+  for (final width in [360.0, 1024.0]) {
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        'real visibility, overlays and tall rows ($width, $brightness)',
+        (tester) async {
+          await tester.binding.setSurfaceSize(Size(width, 600));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+          const padding = EdgeInsets.only(top: 64, bottom: 120);
+          Widget page(double height) => MaterialApp(
+            theme: ThemeData(brightness: brightness),
+            home: MediaQuery(
+              data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+              child: transcript(padding: padding, extraHeight: height),
+            ),
+          );
+          expect(scroll.readViewport(), isNull);
+          await tester.pumpWidget(page(0));
+          expect(scroll.readViewport()!.atEnd, isTrue);
+          expect(scroll.readViewport()!.indices.first, 0);
+          expect(scroll.readViewport(composerHeight: 180), isNull);
+          expect(scroll.readViewport(keyboardTop: 440)!.indices.first, 1);
+          expect(scroll.readViewport(keyboardTop: 64), isNull);
+          scroll.jumpTo(40);
+          await tester.pump();
+          expect(scroll.nearLatest, isTrue);
+          expect(scroll.readViewport()!.atEnd, isFalse);
+          expect(scroll.readViewport()!.indices.first, 1);
+          expect(find.byKey(const ValueKey('message-0')), findsOneWidget);
+          scroll.jumpTo(39);
+          await tester.pump();
+          expect(scroll.readViewport()!.indices.first, 0);
+          scroll.jumpTo(0);
+          await tester.pumpWidget(page(900));
+          scroll.jumpTo(400);
+          await tester.pump();
+          expect(scroll.readViewport()!.indices, [0]);
+        },
+      );
+    }
+  }
+
+  testWidgets(
+    'background, covered route and inactive pane cannot acknowledge',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final key = GlobalKey();
+      Widget host(bool enabled) => MaterialApp(
+        home: TickerMode(
+          enabled: enabled,
+          child: KeyedSubtree(key: key, child: transcript()),
+        ),
+      );
+      await tester.pumpWidget(host(true));
+      bool visible() => canReadTranscript(key.currentContext!);
+      expect(visible(), isTrue);
+      final navigator = Navigator.of(key.currentContext!);
+      final route = navigator.push(
+        MaterialPageRoute<void>(builder: (_) => const SizedBox()),
+      );
+      await tester.pumpAndSettle();
+      expect(visible(), isFalse);
+      navigator.pop();
+      await tester.pumpAndSettle();
+      await route;
+      expect(visible(), isTrue);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+        expect(visible(), isFalse);
+      }
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpWidget(host(false));
+      expect(visible(), isFalse);
+      await tester.pumpWidget(host(true));
+      expect(visible(), isTrue);
+    },
   );
 
   testWidgets('resizing a newer row preserves the wheel delta', (tester) async {
@@ -127,7 +208,11 @@ void main() {
       locate: () => (index: 149, count: 300),
       animate: false,
     );
+    expect(scroll.readViewport(), isNull);
+    await tester.pump();
+    expect(scroll.readViewport(), isNull);
     await tester.pumpAndSettle();
+    expect(scroll.readViewport()!.indices, contains(150));
     final viewport = tester.getRect(find.byType(TranscriptList));
     expect(find.byKey(target), findsOneWidget);
     expect(viewport.contains(tester.getCenter(find.byKey(target))), isTrue);

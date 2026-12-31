@@ -48,6 +48,7 @@ class ChatMessageList extends StatefulWidget {
     required this.onToggleSelected,
     required this.onMentionNick,
     required this.onOccupantAvatarLongPress,
+    this.onPrivateAvatar,
     required this.selectionMode,
     required this.selectedIds,
     required this.translations,
@@ -119,6 +120,7 @@ class ChatMessageList extends StatefulWidget {
 
   /// Long-press occupant avatar → member action sheet (not message menu).
   final MemberSelection onOccupantAvatarLongPress;
+  final ValueChanged<RoomRecipient>? onPrivateAvatar;
 
   /// Whether the chat is in selection mode, so a tap selects rather than acts.
   final bool selectionMode;
@@ -445,6 +447,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
       onToggleSelected: () => widget.onToggleSelected(m),
       onMentionNick: widget.onMentionNick,
       onOccupantAvatarLongPress: widget.onOccupantAvatarLongPress,
+      onPrivateAvatar: widget.onPrivateAvatar,
     );
     return wrap(bubble);
   }
@@ -508,6 +511,7 @@ class _ChatReactionBubble extends ConsumerWidget {
     required this.onToggleSelected,
     required this.onMentionNick,
     required this.onOccupantAvatarLongPress,
+    required this.onPrivateAvatar,
   });
 
   final String chatKey;
@@ -631,13 +635,27 @@ class _ChatReactionBubble extends ConsumerWidget {
   final void Function() onToggleSelected;
   final void Function(String nick) onMentionNick;
   final MemberSelection onOccupantAvatarLongPress;
+  final ValueChanged<RoomRecipient>? onPrivateAvatar;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final showMember = showSenderChrome && isGroup && message.incoming;
-    final member = showMember ? room?.memberIdentity(message.sender) : null;
+    final recipient = message.privateRecipient;
+    // The live nickname roster can already describe a different person. Use
+    // the saved PM counterpart's initials rather than their successor's avatar.
+    final member = showMember && recipient == null
+        ? room?.memberIdentity(message.sender)
+        : null;
     final chromeNick =
-        member?.address ?? (showMember ? occupantNick(message.sender) : null);
+        member?.address ??
+        (showMember ? recipient?.nick ?? occupantNick(message.sender) : null);
+    final senderLabel = recipient == null
+        ? member?.name ?? chromeNick
+        : recipient.nick.isEmpty
+        ? context.l10n.privateMessageUnknown
+        : message.incoming
+        ? context.l10n.privateMessageFrom(recipient.nick)
+        : context.l10n.privateMessageTo(recipient.nick);
     final avatar = !showSenderChrome
         ? null
         : showMember
@@ -654,7 +672,7 @@ class _ChatReactionBubble extends ConsumerWidget {
         text: context.l10n.unableToDecrypt,
         time: message.timestamp,
         side: message.incoming ? BubbleSide.incoming : BubbleSide.outgoing,
-        senderName: member?.name ?? chromeNick,
+        senderName: senderLabel,
         senderColor: chromeNick == null ? null : nickColor(chromeNick),
         mine: !message.incoming,
         sendStatus: message.sendStatus,
@@ -668,7 +686,7 @@ class _ChatReactionBubble extends ConsumerWidget {
     // one. Empty means the message cannot be addressed, so it is drawn without
     // chips rather than with chips nobody could add to.
     final targetId = message.eventId;
-    final reactions = targetId.isEmpty
+    final reactions = targetId.isEmpty || recipient != null
         ? const <ReactionGroup>[]
         : ref
                   .watch(
@@ -691,16 +709,22 @@ class _ChatReactionBubble extends ConsumerWidget {
       readFraction = message.sendStatus == MessageSendStatus.sendDisplayed
           ? 1
           : 0;
-    } else if (onWire && groupReads) {
+    } else if (onWire && groupReads && recipient == null) {
       final summary = room?.readSummary(context, message.readBy);
-      readFraction = summary?.fraction ?? 0;
+      // Once a complete audience confirmed the message, a reconnect or a new
+      // member must not undo that confirmation. Matrix uses its own summary.
+      readFraction =
+          message.publicRoomMessage &&
+              message.sendStatus == MessageSendStatus.sendDisplayed
+          ? 1
+          : summary?.fraction ?? 0;
       onReadRing = summary?.showDetails;
     }
     return MessageBubble(
       text: message.isPoll ? '📊 $text' : text,
       time: message.timestamp,
       side: message.incoming ? BubbleSide.incoming : BubbleSide.outgoing,
-      senderName: member?.name ?? chromeNick,
+      senderName: senderLabel,
       senderColor: chromeNick == null ? null : nickColor(chromeNick),
       readFraction: readFraction,
       onReadRing: onReadRing,
@@ -728,7 +752,7 @@ class _ChatReactionBubble extends ConsumerWidget {
       forwardAuthor: forwardAuthor,
       forwardBody: forwardBody,
       onForwardTap: onForwardTap,
-      mentionsMe: message.mentionsMe,
+      mentionsMe: message.mentionsMe && recipient == null,
       highlightNicks: isGroup ? highlightNicks : const [],
       translation: translation,
       translating: translating,
@@ -736,12 +760,18 @@ class _ChatReactionBubble extends ConsumerWidget {
       leadingAvatar: avatar,
       onAvatarTap: chromeNick == null || selectionMode
           ? null
+          : recipient != null
+          ? () => onPrivateAvatar?.call(recipient)
           : () => onMentionNick(chromeNick),
       onAvatarLongPress: chromeNick == null || selectionMode
           ? null
+          : recipient != null
+          ? (_) => onPrivateAvatar?.call(recipient)
           : (anchor) => onOccupantAvatarLongPress(anchor, chromeNick),
-      onReact: onReact,
-      onReactionLongPress: (group) => _showReactors(context, group),
+      onReact: recipient == null ? onReact : null,
+      onReactionLongPress: recipient == null
+          ? (group) => _showReactors(context, group)
+          : null,
       onSwipeReply: onSwipeReply == null || message.retracted
           ? null
           : () => onSwipeReply!(message, _actionBody),

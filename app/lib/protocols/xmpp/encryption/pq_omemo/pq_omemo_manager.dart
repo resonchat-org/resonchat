@@ -14,6 +14,7 @@ import 'dart:typed_data';
 import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:omemo_pq/omemo_pq.dart';
+import 'package:synchronized/synchronized.dart';
 import 'package:xml/xml.dart';
 
 import 'package:resonchat/protocols/xmpp/encryption/bounded.dart';
@@ -87,6 +88,7 @@ class PqOmemoManager {
   Future<bool> Function(String bareJid)? trustedOrPreviouslyResponded;
 
   Omemo2Manager? _manager;
+  final _deviceLock = Lock();
   CapabilityService? _capabilities;
 
   /// Devices whose bundle fetch / session build failed (`FetchStatus.ERROR`);
@@ -131,6 +133,32 @@ class PqOmemoManager {
 
   // ------------------------------------------------------------ lifecycle
 
+  /// Offline delivery may precede bootstrap. Share one local manager (and its
+  /// session lock) without waiting for or starting a network publication.
+  Future<Omemo2Manager?> _openDevice(
+    String bareJid, {
+    int? classicDeviceId,
+    bool regenerate = false,
+    bool restoreOnly = false,
+  }) => _deviceLock.synchronized(() async {
+    final current = _manager;
+    if (!regenerate && current != null) {
+      if (omemo2SameBareJid(current.jid, bareJid)) return current;
+      if (restoreOnly) return null;
+    }
+    if (restoreOnly) {
+      // An incoming stanza cannot create or replace an account identity.
+      final saved = await store.load(Omemo2StoreKey.device);
+      if (saved == null || !omemo2SameBareJid(saved.jid, bareJid)) return null;
+    }
+    return _manager = await Omemo2Manager.open(
+      store,
+      jid: bareJid,
+      deviceId: classicDeviceId,
+      regenerate: regenerate,
+    );
+  });
+
   /// Opens (or creates) the local PQ OMEMO device and publishes it.
   ///
   /// [classicDeviceId] is reused as the OMEMO2 device id for a new device
@@ -152,10 +180,9 @@ class PqOmemoManager {
       return false;
     }
     try {
-      _manager = await Omemo2Manager.open(
-        store,
-        jid: bareJid,
-        deviceId: classicDeviceId,
+      await _openDevice(
+        bareJid,
+        classicDeviceId: classicDeviceId,
         regenerate: regenerate,
       );
     } on Omemo2DeviceOwnerMismatch {
@@ -447,13 +474,14 @@ class PqOmemoManager {
   /// trigger healing for a known sender or in a [privateNonAnonymousRoom].
   Future<Omemo2DecryptResult> decrypt(
     Omemo2EncryptedMessage message, {
+    required String ownBareJid,
     required String from,
     required String? expectedTo,
     DateTime? stanzaTimestamp,
     bool live = true,
     bool privateNonAnonymousRoom = false,
   }) async {
-    final manager = _manager;
+    final manager = await _openDevice(ownBareJid, restoreOnly: true);
     if (manager == null) {
       throw const Omemo2NotEncryptedForThisDeviceException();
     }
@@ -480,7 +508,9 @@ class PqOmemoManager {
       _log.severe('OMEMO2 PQ identity changed: $e');
       rethrow;
     }
-    unawaited(_afterDecrypt(result));
+    // Until this stream has a publisher, there is no route for key transports
+    // or bundle IQs. Bootstrap will reconcile any consumed prekeys.
+    if (_resolvePublisher() != null) unawaited(_afterDecrypt(result));
     return result;
   }
 

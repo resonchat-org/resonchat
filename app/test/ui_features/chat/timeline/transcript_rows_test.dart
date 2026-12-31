@@ -78,6 +78,33 @@ void main() {
     },
   );
 
+  test('only the unfiltered end covers trailing messages; same-second divider is exact', () async {
+    await seed('first', 1);
+    await seed('second', 1);
+    await seed('last', 2);
+    final list = await messages();
+    Transcript snapshot({String? thread}) => Transcript(
+      (
+        messages: list,
+        thread: thread,
+        history: const [],
+        activities: const [],
+        readAt: at(1),
+        unreadCount: 2,
+        loadingOlder: false,
+      ),
+      list.take(2).toList(),
+      readId: int.parse(list.first.id),
+    );
+    final thread = snapshot(thread: 'locked');
+    expect(thread.rows[thread.unreadIndex! + 1].message, list[1]);
+    expect(thread.readThrough((atEnd: true, indices: [0])), list[1]);
+    expect(snapshot().readThrough((atEnd: true, indices: [0])), list.last);
+    expect(snapshot().readThrough((atEnd: false, indices: [0])), list[1]);
+    expect(thread.readThrough((atEnd: false, indices: [1])), isNull);
+    expect(thread.readThrough((atEnd: false, indices: [1, 2])), list.first);
+  });
+
   test('quotes prefer IDs and require a unique text match', () async {
     await seed('', 1, incoming: false, body: ' First \nSecond');
     await seed('other', 2, body: 'Different');

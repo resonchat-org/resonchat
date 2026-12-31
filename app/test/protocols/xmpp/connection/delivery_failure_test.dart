@@ -116,6 +116,7 @@ void main() {
       String id, {
       bool incoming = false,
       int status = MessageSendStatus.waiting,
+      int second = 0,
     }) async {
       await db.upsertChat(chat);
       await db.insertMessageRow(
@@ -124,7 +125,7 @@ void main() {
           sender: incoming ? chat : 'me',
           body: id,
           stanzaId: Value(id),
-          timestamp: Value(DateTime.utc(2026)),
+          timestamp: Value(DateTime.utc(2026).add(Duration(seconds: second))),
           incoming: incoming,
           sendStatus: Value(status),
         ),
@@ -188,27 +189,62 @@ void main() {
       }
     });
 
-    test(
-      'a marker excludes messages sent later in the same stored second',
-      () async {
-        for (final id in ['one', 'two', 'three']) {
-          await seed(peer, id, status: MessageSendStatus.send);
-        }
-        await db.markDisplayed(peer, 'two');
-        expect(
-          (await db.messageWithStanzaId(peer, 'one'))!.sendStatus,
-          MessageSendStatus.sendDisplayed,
-        );
-        expect(
-          (await db.messageWithStanzaId(peer, 'two'))!.sendStatus,
-          MessageSendStatus.sendDisplayed,
-        );
-        expect(
-          (await db.messageWithStanzaId(peer, 'three'))!.sendStatus,
-          MessageSendStatus.send,
-        );
-      },
-    );
+    test('a marker does not infer ordering within a stored second', () async {
+      for (final id in ['one', 'two', 'three']) {
+        await seed(peer, id, status: MessageSendStatus.sendReceived);
+      }
+      await db.markDisplayed(peer, 'two');
+      expect(
+        (await db.messageWithStanzaId(peer, 'one'))!.sendStatus,
+        MessageSendStatus.sendReceived,
+      );
+      expect(
+        (await db.messageWithStanzaId(peer, 'two'))!.sendStatus,
+        MessageSendStatus.sendDisplayed,
+      );
+      expect(
+        (await db.messageWithStanzaId(peer, 'three'))!.sendStatus,
+        MessageSendStatus.sendReceived,
+      );
+    });
+
+    for (final barrier in [
+      MessageSendStatus.send,
+      MessageSendStatus.received,
+      MessageSendStatus.waiting,
+      MessageSendStatus.sendFailed,
+    ]) {
+      test(
+        'displayed stops at the first non-delivered row ($barrier)',
+        () async {
+          await seed(peer, 'old', status: MessageSendStatus.sendReceived);
+          await seed(
+            peer,
+            'gap',
+            second: 1,
+            status: barrier,
+            incoming: barrier == MessageSendStatus.received,
+          );
+          await seed(
+            peer,
+            'delivered',
+            second: 2,
+            status: MessageSendStatus.sendReceived,
+          );
+          await seed(peer, 'target', second: 3, status: MessageSendStatus.send);
+          expect(await db.markDisplayed(peer, 'target'), 2);
+          expect(
+            (await db.watchMessages(peer).first).map((m) => m.sendStatus),
+            [
+              MessageSendStatus.sendReceived,
+              barrier,
+              MessageSendStatus.sendDisplayed,
+              MessageSendStatus.sendDisplayed,
+            ],
+          );
+        },
+      );
+    }
   });
 
   group('only a content stanza can fail delivery', () {

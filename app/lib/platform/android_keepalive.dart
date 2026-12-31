@@ -51,6 +51,8 @@ class AndroidKeepAlive {
   static const _channel = MethodChannel(_channelName);
   static bool _handlerInstalled = false;
   static void Function(int requestCode)? onWake;
+  static bool _running = false;
+  static ({int enabled, int connected})? _lastStatus;
 
   static bool get _supported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -106,18 +108,59 @@ class AndroidKeepAlive {
     }
   }
 
-  static Future<void> start() async {
+  /// Starts or refreshes the foreground service. When [enabledAccounts] and
+  /// [connectedAccounts] are given they describe every enabled account the
+  /// service covers (both XMPP and Matrix). A start without counts keeps the
+  /// service's current notification state, or shows the neutral fallback if
+  /// no counts have been supplied since the process started.
+  static Future<void> start({
+    int? enabledAccounts,
+    int? connectedAccounts,
+  }) async {
     if (!_supported) return;
     ensureWakeHandler();
+    final status = enabledAccounts != null && connectedAccounts != null
+        ? (enabled: enabledAccounts, connected: connectedAccounts)
+        : null;
     try {
-      await _channel.invokeMethod<void>('start');
+      await _channel.invokeMethod<void>('start', {
+        if (status != null) 'enabledAccounts': status.enabled,
+        if (status != null) 'connectedAccounts': status.connected,
+      });
+      _running = true;
+      if (status != null) _lastStatus = status;
     } catch (e, st) {
       _log.warning('keepalive start failed: $e', e, st);
     }
   }
 
+  /// Refreshes connection counts on an already-running notification.
+  ///
+  /// This never starts the service: updates arriving after lock, logout or a
+  /// final account removal are ignored. Repeated identical counts are not
+  /// sent again.
+  static Future<void> updateStatus({
+    required int enabledAccounts,
+    required int connectedAccounts,
+  }) async {
+    if (!_supported || !_running) return;
+    final next = (enabled: enabledAccounts, connected: connectedAccounts);
+    if (next == _lastStatus) return;
+    _lastStatus = next;
+    try {
+      await _channel.invokeMethod<void>('updateStatus', {
+        'enabledAccounts': next.enabled,
+        'connectedAccounts': next.connected,
+      });
+    } catch (e, st) {
+      _log.warning('keepalive status update failed: $e', e, st);
+    }
+  }
+
   static Future<void> stop() async {
     if (!_supported) return;
+    _running = false;
+    _lastStatus = null;
     try {
       await _channel.invokeMethod<void>('stop');
     } catch (e, st) {

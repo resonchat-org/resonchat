@@ -78,6 +78,7 @@ class AccountHub extends ChangeNotifier {
   final _updates = StreamController<SessionUpdate>.broadcast();
   Stream<SessionUpdate> get updates => _updates.stream;
   final _chatsTick = StreamController<void>.broadcast();
+  ({int enabled, int connected})? _lastAndroidKeepAliveStatus;
   List<StoredAccount> _accounts = [];
   bool _disposed = false;
   int _sessionRevision = 0;
@@ -99,6 +100,27 @@ class AccountHub extends ChangeNotifier {
   AccountSession? get primarySession => sessions.firstOrNull;
   bool get hasAccounts => _accounts.isNotEmpty;
   bool get hasEnabledAccounts => _accounts.any((a) => a.enabled);
+
+  /// Accounts covered by the Android keepalive service.
+  ///
+  /// Enabled accounts include every protocol, matching the service's
+  /// `hasEnabledAccounts` start/stop condition. Connected counts only live
+  /// sessions whose own protocol reports `connected`.
+  ({int enabled, int connected}) get androidKeepAliveStatus {
+    final enabledIds = <String>{
+      for (final account in _accounts)
+        if (account.enabled) account.id,
+    };
+    final connected = _active.entries
+        .where(
+          (entry) =>
+              enabledIds.contains(entry.key) &&
+              entry.value.session.status == ConnectionStatus.connected,
+        )
+        .length;
+    return (enabled: enabledIds.length, connected: connected);
+  }
+
   Protocol protocol(ProtocolId id) =>
       _protocols[id] ?? (throw StateError('Unregistered protocol $id'));
 
@@ -248,6 +270,7 @@ class AccountHub extends ChangeNotifier {
       active.subscriptions.add(
         opened.changes.listen((_) {
           active.outbox.update();
+          _syncAndroidKeepAliveStatus();
           if (!_disposed) notifyListeners();
         }),
       );
@@ -485,12 +508,37 @@ class AccountHub extends ChangeNotifier {
         return true;
       });
   void _syncAndroidKeepAlive() {
-    if (!AndroidKeepAlive.isSupported) return;
-    if (hasEnabledAccounts) {
-      unawaited(AndroidKeepAlive.start());
-    } else {
+    if (!AndroidKeepAlive.isSupported || _disposed) return;
+    if (!hasEnabledAccounts) {
+      _lastAndroidKeepAliveStatus = null;
       unawaited(AndroidKeepAlive.stop());
+      return;
     }
+    final status = androidKeepAliveStatus;
+    _lastAndroidKeepAliveStatus = status;
+    unawaited(
+      AndroidKeepAlive.start(
+        enabledAccounts: status.enabled,
+        connectedAccounts: status.connected,
+      ),
+    );
+  }
+
+  /// Pushes only changed counts to an already-running service. Session
+  /// `changes` can fire for non-connection updates, so equal counts are
+  /// deliberately dropped here.
+  void _syncAndroidKeepAliveStatus() {
+    if (!AndroidKeepAlive.isSupported || _disposed) return;
+    if (!hasEnabledAccounts) return;
+    final status = androidKeepAliveStatus;
+    if (status == _lastAndroidKeepAliveStatus) return;
+    _lastAndroidKeepAliveStatus = status;
+    unawaited(
+      AndroidKeepAlive.updateStatus(
+        enabledAccounts: status.enabled,
+        connectedAccounts: status.connected,
+      ),
+    );
   }
 
   /// Merges enabled accounts after their first inbox snapshots arrive.

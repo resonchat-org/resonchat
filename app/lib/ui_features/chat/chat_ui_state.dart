@@ -1,10 +1,21 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_advice.dart';
+import 'package:resonchat/ui_core/navigation/shared_draft.dart';
 import 'package:resonchat/ui_features/chat/room_presentation.dart';
 
 const Object _keep = Object();
+
+/// Only the page which began consuming this exact hand-off may finish it.
+/// If navigation covered it during draft restoration, release the XMPP slot
+/// without taking over a later request for the same conversation.
+SharedDraft? takeComposerPrefill(SharedDraft pending, {required bool current}) {
+  if (!identical(sharedDraft.value, pending)) return null;
+  if (current || pending.source.requiresEmptyComposer) sharedDraft.value = null;
+  return current ? pending : null;
+}
 
 class ChatUiState {
   const ChatUiState({
@@ -14,7 +25,7 @@ class ChatUiState {
     this.mucEncryptable = false,
     this.canModerate = false,
     this.room,
-    this.mucPmNick,
+    this.privateRecipient,
     this.advice,
     this.sending = false,
     this.pickingFile = false,
@@ -36,7 +47,27 @@ class ChatUiState {
   final RoomPresentation? room;
 
   /// Conversations `nextCounterpart` nick for in-room private messages.
-  final String? mucPmNick;
+  final RoomRecipient? privateRecipient;
+  String? get mucPmNick => privateRecipient?.nick;
+
+  /// An external prefill must never reset a private destination. XMPP links
+  /// additionally require a fresh composer rather than combining two intents.
+  bool acceptsXmppPrefill({
+    required bool requiresEmptyComposer,
+    required bool hasText,
+    required bool replying,
+    required bool editing,
+    required bool threaded,
+    required bool selecting,
+  }) =>
+      privateRecipient == null &&
+      !sending &&
+      !pickingFile &&
+      !replying &&
+      !editing &&
+      !threaded &&
+      !selecting &&
+      (!requiresEmptyComposer || !hasText);
 
   /// Most recent advice about *this* conversation, or null.
   final TrackAdvice? advice;
@@ -56,7 +87,7 @@ class ChatUiState {
     bool? mucEncryptable,
     bool? canModerate,
     Object? room = _keep,
-    Object? mucPmNick = _keep,
+    Object? privateRecipient = _keep,
     Object? advice = _keep,
     bool? sending,
     bool? pickingFile,
@@ -68,9 +99,9 @@ class ChatUiState {
       mucEncryptable: mucEncryptable ?? this.mucEncryptable,
       canModerate: canModerate ?? this.canModerate,
       room: identical(room, _keep) ? this.room : room as RoomPresentation?,
-      mucPmNick: identical(mucPmNick, _keep)
-          ? this.mucPmNick
-          : mucPmNick as String?,
+      privateRecipient: identical(privateRecipient, _keep)
+          ? this.privateRecipient
+          : privateRecipient as RoomRecipient?,
       advice: identical(advice, _keep) ? this.advice : advice as TrackAdvice?,
       sending: sending ?? this.sending,
       pickingFile: pickingFile ?? this.pickingFile,

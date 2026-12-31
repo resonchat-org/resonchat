@@ -26,9 +26,10 @@ typedef TranscriptSource = ({
 
 /// A single snapshot for painting, reply previews and scroll targets.
 class Transcript {
-  Transcript(this.source, this.messages);
+  Transcript(this.source, this.messages, {this.readId});
 
   final TranscriptSource source;
+  final int? readId;
   final List<ChatMessage> messages;
 
   late final rows = buildTranscriptRows(
@@ -36,12 +37,29 @@ class Transcript {
     history: source.history,
     activities: source.activities,
     readAt: source.readAt,
+    readId: readId,
     unreadCount: source.unreadCount,
     loadingOlder: source.loadingOlder,
   );
 
   late final unreadIndex = unreadDividerIndexIn(rows);
   late final quotedById = _indexQuotes();
+
+  /// At the true end only, include messages with no row of their own. A
+  /// locked thread still advances the conversation cursor, never a separate
+  /// thread cursor, and cannot acknowledge a newer hidden thread.
+  ChatMessage? readThrough(({bool atEnd, List<int> indices}) viewport) {
+    if (viewport.indices.isEmpty) return null;
+    if (viewport.atEnd && source.thread == null) {
+      return source.messages.lastOrNull;
+    }
+    for (final index in viewport.indices) {
+      if (index < 0 || index >= rows.length) return null;
+      final message = rows[rows.length - 1 - index].message;
+      if (message != null) return message;
+    }
+    return null;
+  }
 
   Map<String, ChatMessage> _indexQuotes() {
     final quotes = <String, ChatMessage>{};
@@ -175,6 +193,7 @@ List<TranscriptRow> buildTranscriptRows(
   List<CallHistoryEntry> history = const [],
   List<RoomActivity> activities = const [],
   DateTime? readAt,
+  int? readId,
   int unreadCount = 0,
   bool loadingOlder = false,
 }) {
@@ -183,7 +202,12 @@ List<TranscriptRow> buildTranscriptRows(
   ];
   if (messages.isEmpty && history.isEmpty && activities.isEmpty) return rows;
 
-  final firstUnread = firstUnreadId(messages, readAt, unreadCount: unreadCount);
+  final firstUnread = firstUnreadId(
+    messages,
+    readAt,
+    readId: readId,
+    unreadCount: unreadCount,
+  );
   var unreadMarked = firstUnread == null;
   DateTime? lastDay;
 

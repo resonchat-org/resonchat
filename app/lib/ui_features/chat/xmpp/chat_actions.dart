@@ -128,9 +128,9 @@ class XmppChatActions {
         isGroup: true,
         targetThreadId: message.threadId,
         targetReplyId: message.eventId,
-        messages: messages.map(
-          (m) => (replyTo: m.replyTo, threadId: m.threadId),
-        ),
+        messages: messages
+            .where((m) => m.privateRecipient == message.privateRecipient)
+            .map((m) => (replyTo: m.replyTo, threadId: m.threadId)),
       ) ??
       newThreadId();
 
@@ -297,7 +297,7 @@ class XmppChatActions {
   SendOptions options(ChatTrackConfirm? confirm) => XmppSendOptions(
     isGroup: state.isGroup,
     mucEncryptable: state.mucEncryptable,
-    mucPmNick: state.mucPmNick,
+    privateRecipient: state.privateRecipient,
     isDisposed: () => _disposed,
     confirm: confirm,
   );

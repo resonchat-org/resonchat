@@ -24,6 +24,10 @@ class _Hub extends AccountHub {
   @override
   bool hasEnabledAccounts = false;
 
+  @override
+  ({int enabled, int connected}) get androidKeepAliveStatus =>
+      (enabled: hasEnabledAccounts ? 1 : 0, connected: 0);
+
   void enable(bool enabled) {
     hasEnabledAccounts = enabled;
     notifyListeners();

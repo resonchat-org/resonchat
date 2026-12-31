@@ -14,6 +14,7 @@ import 'package:resonchat/ui_features/chat/message/quoted_transcript.dart';
 /// Mirrors Conversations' checks that matter for our UI: same direction, same
 /// MUC counterpart (or both outgoing), and within [kMessageMergeWindow].
 bool messagesMergeForChrome(ChatMessage earlier, ChatMessage later) {
+  if (earlier.privateRecipient != later.privateRecipient) return false;
   if (earlier.incoming != later.incoming) return false;
   if (earlier.retracted || later.retracted) return false;
 

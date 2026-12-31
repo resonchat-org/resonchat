@@ -10,10 +10,13 @@ import 'package:xml/xml.dart' show XmlDocument, XmlElement;
 
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/security.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/replies.dart';
 import 'package:resonchat/protocols/xmpp/connection/message_confirmation.dart';
 import 'package:resonchat/protocols/xmpp/encryption/bounded.dart';
+import 'package:resonchat/protocols/xmpp/encryption/control_policy.dart';
 import 'package:resonchat/protocols/xmpp/encryption/eme.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_devices.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
@@ -24,6 +27,7 @@ import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
+import 'package:resonchat/protocols/xmpp/muc/private_message.dart';
 import 'package:resonchat/protocols/xmpp/muc/room_membership.dart';
 import 'package:resonchat/protocols/xmpp/stickers/sticker_inbound.dart';
 import 'package:resonchat/protocols/xmpp/stickers/sticker_pack_xml.dart';
@@ -118,6 +122,8 @@ mixin EncryptedSend on OmemoDevices {
     /// `chat` for 1:1; `groupchat` for XEP-0045 room messages (Conversations).
     String messageType = 'chat',
 
+    RoomRecipient? privateRecipient,
+
     /// XEP-0449 sticker shape: marker + file-sharing travel with the body on
     /// the chosen track instead of an ordinary attachment.
     StickerSendShape? sticker,
@@ -130,6 +136,22 @@ mixin EncryptedSend on OmemoDevices {
     /// Recheck devices and membership after any upload or confirmation.
     ReviewTrustFn? onTrustRequired,
   }) async {
+    if (privateRecipient != null) {
+      if (track != Track.none) throw RoomSendFailure.encryption;
+      final epoch = connectionEpoch;
+      if (messageType != 'chat' ||
+          !privateRecipient.verified ||
+          to != privateRecipient.address ||
+          await membership.privateRecipient(
+                privateRecipient.room,
+                privateRecipient.nick,
+              ) !=
+              privateRecipient ||
+          epoch != connectionEpoch ||
+          state != ConnectionStatus.connected) {
+        throw RoomSendFailure.recipient;
+      }
+    }
     // Groupchat: public/anonymous → plaintext; private+non-anonymous →
     // OMEMO (and PQ when every member is fully PQ-capable) to real JIDs.
     if (messageType == 'groupchat') {
@@ -228,6 +250,7 @@ mixin EncryptedSend on OmemoDevices {
         stanzaId = await _sendUnencryptedMessage(
           to,
           actualBody,
+          privateMessage: privateRecipient != null,
           requestReceipt: requestReceipt,
           replyTo: replyTo,
           replyFallback: fallback,
@@ -256,6 +279,115 @@ mixin EncryptedSend on OmemoDevices {
       );
     }
     return SendOutcome(stanzaId: stanzaId, track: track);
+  }
+
+  /// The effective control-event policy for [chatJid], when known.
+  Future<ControlEventPolicy?> controlPolicyFor(String chatJid) =>
+      resolveControlEventPolicy(
+        db: accountDb,
+        chatJid: chatJid,
+        globalTrack: appPrefs.globalTrack,
+      );
+
+  /// Recipients for a control-event send, using the same capability/trust
+  /// resolution as encrypted chat messages. Returns null when resolution
+  /// blocks the send.
+  Future<List<String>?> controlRecipientsFor(
+    String target,
+    Track track, {
+    required bool group,
+  }) async {
+    if (!group) {
+      if (fingerprintTrust == null) return [target];
+      return _wireTargets(target, track, false, null);
+    }
+    return fingerprintTrust == null
+        ? await encryptionMembers(target)
+        : await _wireTargets(target, track, true, null);
+  }
+
+  /// Sends metadata-only SCE content on the OMEMO2 track.
+  ///
+  /// Reuses the existing PQ device/trust resolution. A blocked device list,
+  /// untrusted session or transport failure returns false and the caller
+  /// must not retry in the clear: there is no plaintext fallback here.
+  Future<bool> sendPqControlStanza(
+    JID to, {
+    required bool groupchat,
+    required List<XmlElement> content,
+    required MessageProcessingHint hint,
+    String? body,
+  }) async {
+    final pq = pqOmemo;
+    final connection = this.connection;
+    final own = myJid;
+    if (pq == null ||
+        !pq.ready ||
+        connection == null ||
+        own == null ||
+        content.isEmpty) {
+      return false;
+    }
+    final target = to.toBare().toString();
+    final self = !groupchat && target.toLowerCase() == own.toLowerCase();
+    final List<String> recipients;
+    if (groupchat) {
+      final members = fingerprintTrust == null
+          ? await encryptionMembers(target)
+          : await _wireTargets(target, Track.pqOmemo, true, null);
+      if (members == null || members.isEmpty) return false;
+      recipients = members;
+    } else if (self || fingerprintTrust == null) {
+      recipients = [target];
+    } else {
+      final members = await _wireTargets(target, Track.pqOmemo, false, null);
+      if (members == null || members.isEmpty) return false;
+      recipients = members;
+    }
+
+    final PqSendResult result;
+    try {
+      result = await pq.encrypt(
+        recipients: recipients,
+        to: target,
+        body: body,
+        extraContent: content,
+        acceptEmpty: self,
+      );
+    } catch (e, st) {
+      _log.warning('PQ control encryption for $target failed', e, st);
+      return false;
+    }
+    final encrypted = result.message;
+    if (encrypted == null) {
+      _log.warning(
+        'PQ control for $target blocked: '
+        '${result.blockedReason?.name} ${result.blockedJid ?? ''}',
+      );
+      return false;
+    }
+    try {
+      await connection.sendStanza(
+        StanzaDetails(
+          Stanza.message(
+            to: to.toString(),
+            type: groupchat ? 'groupchat' : 'chat',
+            children: [
+              if (body != null) MessageBodyData(pqo.omemo2FallbackBody).toXML(),
+              PqEncryptedData(encrypted).toXml(),
+              hint.toXML(),
+              const EmeData(Track.pqOmemo, name: pqo.omemo2EmeName).toXML(),
+            ],
+          ),
+          awaitable: false,
+          shouldEncrypt: false,
+        ),
+      );
+      return true;
+    } catch (e, st) {
+      _log.warning('PQ control send to $target failed', e, st);
+      return false;
+    }
   }
 
   /// Capability hint for the track picker. Sending checks live recipients.
@@ -873,6 +1005,7 @@ mixin EncryptedSend on OmemoDevices {
   Future<String?> _sendUnencryptedMessage(
     JID to,
     String body, {
+    bool privateMessage = false,
     bool requestReceipt = true,
     String? replyTo,
     ReplyFallback? replyFallback,
@@ -909,12 +1042,14 @@ mixin EncryptedSend on OmemoDevices {
         threadNode(id: threadId, parent: threadParent ?? ''),
       if (oobUrl != null && oobUrl.isNotEmpty) OOBData(oobUrl, null).toXML(),
       ..._stickerNodesXml(stickerNodes),
+      if (privateMessage) MucPrivateMessageData.marker(),
       // XEP-0184 receipts are 1:1. A private non-anonymous room does take
       // XEP-0333 `<markable/>` so members can answer with `<displayed/>`
       // (Conversations `isPrivateAndNonAnonymous`).
       if (requestReceipt && sendDeliveryReceipts && !isGroup)
         MessageDeliveryReceiptData(true).toXML(),
-      if (sendReadReceipts &&
+      if (!privateMessage &&
+          sendReadReceipts &&
           (!isGroup ||
               membership.isPrivateNonAnonymous(to.toBare().toString())))
         const MarkableData(true).toXML(),

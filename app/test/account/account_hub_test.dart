@@ -26,6 +26,7 @@ import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/account_store.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/matrix/store.dart';
@@ -103,10 +104,20 @@ class _Session implements AccountSession {
     this.account = account;
   }
 
+  ConnectionStatus _status = ConnectionStatus.disconnected;
+  final _changes = StreamController<void>.broadcast();
   @override
-  ConnectionStatus get status => ConnectionStatus.disconnected;
+  ConnectionStatus get status => _status;
+
+  void setStatus(ConnectionStatus next) {
+    _status = next;
+    _changes.add(null);
+  }
+
+  void emitChanged() => _changes.add(null);
+
   @override
-  Stream<void> get changes => const Stream.empty();
+  Stream<void> get changes => _changes.stream;
   @override
   Stream<SessionUpdate> get updates => const Stream.empty();
   @override
@@ -117,6 +128,7 @@ class _Session implements AccountSession {
   @override
   Future<void> dispose() async {
     await onDispose?.call();
+    await _changes.close();
     closed = true;
   }
 
@@ -194,22 +206,111 @@ void main() {
       const channel = MethodChannel('org.resonchat.resonchat/keepalive');
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      final actions = <String>[];
+      final actions = <(String, int?, int?)>[];
       messenger.setMockMethodCallHandler(channel, (call) async {
-        actions.add(call.method);
+        final arguments = call.arguments is Map
+            ? call.arguments as Map
+            : const <Object?, Object?>{};
+        actions.add((
+          call.method,
+          (arguments['enabledAccounts'] as num?)?.toInt(),
+          (arguments['connectedAccounts'] as num?)?.toInt(),
+        ));
         return null;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      addTearDown(AndroidKeepAlive.stop);
       await hub.start();
-      expect(actions, ['start']);
+      expect(actions, [('start', 2, 0)]);
       await hub.setEnabled('a', false);
-      expect(actions, isNot(contains('stop')));
+      expect(actions.where((call) => call.$1 == 'stop'), isEmpty);
+      expect(actions.last.$1, 'start');
       await hub.removeAccount('b');
-      expect(actions.last, 'stop');
+      expect(actions.last.$1, 'stop');
       await hub.setEnabled('a', true);
-      expect(actions.last, 'start');
+      expect(actions.last, ('start', 1, 0));
       await hub.setEnabled('a', false);
-      expect(actions.last, 'stop');
+      expect(actions.last.$1, 'stop');
+    },
+  );
+
+  test('Android connection counts follow every enabled protocol', () async {
+    final matrix = StoredAccount(
+      id: 'm',
+      config: const MatrixConfig('@alice:example.org'),
+    );
+    await store.saveAll([alice, matrix]);
+    const channel = MethodChannel('org.resonchat.resonchat/keepalive');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <(String, int?, int?)>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      final arguments = call.arguments is Map
+          ? call.arguments as Map
+          : const <Object?, Object?>{};
+      calls.add((
+        call.method,
+        (arguments['enabledAccounts'] as num?)?.toInt(),
+        (arguments['connectedAccounts'] as num?)?.toInt(),
+      ));
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    addTearDown(AndroidKeepAlive.stop);
+
+    await hub.openSessions();
+    expect(calls, isEmpty);
+    await hub.setEnabled('a', false);
+    expect(calls.last, ('start', 1, 0));
+    (hub.session('m')! as MatrixSession).status = ConnectionStatus.connected;
+    await hub.setEnabled('a', true);
+    expect(calls.last, ('start', 2, 1));
+    await hub.setEnabled('m', false);
+    await hub.setEnabled('a', false);
+    expect(calls.last.$1, 'stop');
+  });
+
+  test(
+    'Android status updates are deduplicated and stop with the service',
+    () async {
+      const channel = MethodChannel('org.resonchat.resonchat/keepalive');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <(String, int?, int?)>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final arguments = call.arguments is Map
+            ? call.arguments as Map
+            : const <Object?, Object?>{};
+        calls.add((
+          call.method,
+          (arguments['enabledAccounts'] as num?)?.toInt(),
+          (arguments['connectedAccounts'] as num?)?.toInt(),
+        ));
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      addTearDown(AndroidKeepAlive.stop);
+
+      await hub.start();
+      final aliceSession = hub.session('a')! as _Session;
+      final bobSession = hub.session('b')! as _Session;
+      aliceSession.setStatus(ConnectionStatus.connected);
+      await pumpEventQueue();
+      expect(calls.last, ('updateStatus', 2, 1));
+      final beforeDuplicate = calls.length;
+      aliceSession.emitChanged();
+      await pumpEventQueue();
+      expect(calls, hasLength(beforeDuplicate));
+      bobSession.setStatus(ConnectionStatus.connected);
+      await pumpEventQueue();
+      expect(calls.last, ('updateStatus', 2, 2));
+      await hub.setEnabled('a', false);
+      await pumpEventQueue();
+      expect(calls.last, ('start', 1, 1));
+      await hub.setEnabled('b', false);
+      await pumpEventQueue();
+      expect(calls.last.$1, 'stop');
+      expect(calls.where((call) => call.$1 == 'start'), hasLength(2));
     },
   );
 

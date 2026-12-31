@@ -71,7 +71,7 @@ Future<void> openConversationProfile(
     leaving: result.leaving,
     destroyed: result.destroyed,
     jid: result.jid,
-    mucPmNick: result.mucPmNick,
+    mucPmNick: result.privateRecipient?.nick,
   );
   if (!context.mounted) return;
   switch (effect.kind) {
@@ -96,10 +96,32 @@ Future<void> openConversationProfile(
         ChatRef(accountId: chat.accountId, conversationId: effect.jid!).key,
       );
     case ChatMemberEffectKind.privateMessage:
+      final bool hasDraft;
+      try {
+        hasDraft = await owner.db.xmppDraft(peer) != null;
+      } on FormatException {
+        if (context.mounted) {
+          AppNotice.of(context).error(context.l10n.privateRecipientUnavailable);
+        }
+        return;
+      }
+      if (!context.mounted ||
+          !identical(accountHub.session(chat.accountId), owner)) {
+        return;
+      }
+      final current = container.read(chatViewModelProvider(chatJid));
+      if (hasDraft ||
+          current.sending ||
+          current.pickingFile ||
+          current.privateRecipient != null &&
+              current.privateRecipient != result.privateRecipient) {
+        AppNotice.of(context).error(context.l10n.composerAlreadyInUse);
+        return;
+      }
       if (focus == null) openChat(context, chatJid);
       container
           .read(chatViewModelProvider(chatJid).notifier)
-          .setMucPmNick(result.mucPmNick);
+          .setPrivateRecipient(result.privateRecipient);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (context.mounted) focus?.requestFocus();
       });

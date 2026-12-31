@@ -15,6 +15,7 @@ ChatMessage _msg({
   String replyTo = '',
   String replyBody = '',
   String replyAuthor = '',
+  RoomRecipient? recipient,
   bool retracted = false,
   String eventId = 's1',
 }) {
@@ -23,6 +24,7 @@ ChatMessage _msg({
     conversationId: 'fkumffku@anoxinon.me',
     sender: sender,
     eventId: eventId,
+    privateRecipient: recipient,
     serverId: '',
     body: body,
     timestamp: DateTime(2026, 10, 24, 11, 17),
@@ -78,6 +80,22 @@ void main() {
   });
 
   group('resolving a reply card', () {
+    test('a stanza id collision cannot pull an unrelated PM into a quote', () {
+      const alice = (room: 'room@example.org', nick: 'Alice', identity: 'id:a');
+      const other = (room: 'room@example.org', nick: 'Alice', identity: 'id:b');
+      final target = _msg(body: 'private', recipient: alice);
+      for (final route in [null, other, alice]) {
+        final reply = replyPresentation(
+          _msg(body: 'answer', replyTo: target.eventId, recipient: route),
+          quoted: target,
+          isGroup: true,
+          peerName: 'Room',
+          selfLabel: 'Me',
+        );
+        expect(reply.quote, route == alice ? 'private' : '');
+      }
+    });
+
     ReplyPresentation incoming(String body) => replyPresentation(
       _msg(body: body, replyAuthor: 'sender'),
       quoted: null,

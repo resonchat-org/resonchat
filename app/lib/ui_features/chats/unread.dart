@@ -68,6 +68,7 @@ bool messageMatchesReplyId(ChatMessage m, String replyId) {
 String? firstUnreadId(
   List<ChatMessage> messages,
   DateTime? readAt, {
+  int? readId,
   int unreadCount = 0,
 }) {
   if (readAt != null) {
@@ -75,8 +76,13 @@ String? firstUnreadId(
       // Only an incoming message can be unread. Our own message written after
       // the marker is not something the user has failed to read, and anchoring
       // the divider on it puts the line above a bubble we just sent.
-      if (!m.incoming) continue;
-      if (m.timestamp.isAfter(readAt)) return unreadAnchorOf(m);
+      if (!m.incoming || m.silentHistory) continue;
+      if (m.timestamp.isAfter(readAt) ||
+          (readId != null &&
+              m.timestamp.isAtSameMomentAs(readAt) &&
+              (int.tryParse(m.id) ?? 0) > readId)) {
+        return unreadAnchorOf(m);
+      }
     }
   }
   if (unreadCount <= 0) return null;
@@ -84,7 +90,7 @@ String? firstUnreadId(
   var remaining = unreadCount;
   ChatMessage? anchor;
   for (var i = messages.length - 1; i >= 0; i--) {
-    if (!messages[i].incoming) continue;
+    if (!messages[i].incoming || messages[i].silentHistory) continue;
     anchor = messages[i];
     remaining--;
     if (remaining <= 0) break;

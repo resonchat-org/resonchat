@@ -18,6 +18,11 @@ import 'package:flutter/widgets.dart';
 
 import 'package:resonchat/ui_core/theme/motion.dart';
 
+bool canReadTranscript(BuildContext context) =>
+    WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+    ModalRoute.isCurrentOf(context) != false &&
+    TickerMode.valuesOf(context).enabled;
+
 /// Keep the first visible row in place when newer rows change height or
 /// move. The delegate must identify rows with stable keys and an index lookup.
 class TranscriptList extends ListView {
@@ -71,6 +76,19 @@ class _RenderTranscript extends RenderSliverList {
     return (first: indexOf(firstChild!), last: indexOf(lastChild!));
   }
 
+  /// Reverse-list indices, newest first. Unlike [laidOutRange], cache rows
+  /// and rows entirely behind the glass chrome are not on screen. A tall
+  /// message need only intersect the unobscured viewport.
+  List<int> visibleRows(double top, double bottom) {
+    final result = <int>[];
+    for (var row = firstChild; row != null; row = childAfter(row)) {
+      final y = row.localToGlobal(Offset.zero).dy;
+      if (y + row.size.height <= top) break;
+      if (y < bottom && row.size.height > 0) result.add(indexOf(row));
+    }
+    return result;
+  }
+
   @override
   void performLayout() {
     super.performLayout();
@@ -119,14 +137,58 @@ class TranscriptScrollController extends ScrollController {
   final VoidCallback onManualScroll;
   final VoidCallback onOlder;
   int _generation = 0;
+  bool _positioning = false;
   final _sliverKey = GlobalKey();
 
   bool get _hasLayout => hasClients && position.hasContentDimensions;
 
-  /// The read marker and the jump button use the same distance threshold.
+  /// Jump button affordance and legacy Matrix read threshold, not visibility.
   bool get nearLatest => _hasLayout && _atLatest;
   bool get _atLatest => position.extentBefore < 80;
   double? get readingOffset => _hasLayout && !_atLatest ? offset : null;
+
+  /// Inspect only the completed layout. The Scaffold normally resizes for
+  /// the IME; the global keyboard edge also covers a pending metrics change.
+  ({bool atEnd, List<int> indices})? readViewport({
+    double? keyboardTop,
+    double? composerHeight,
+    double? headerHeight,
+  }) {
+    if (!_hasLayout || _positioning || position.viewportDimension <= 0) {
+      return null;
+    }
+    final context = _sliverKey.currentContext;
+    final sliver = context?.findRenderObject() as _RenderTranscript?;
+    if (context == null ||
+        sliver == null ||
+        !sliver.attached ||
+        sliver.firstChild == null ||
+        sliver.geometry?.visible != true) {
+      return null;
+    }
+    final RenderObject? viewport = RenderAbstractViewport.maybeOf(sliver);
+    if (viewport is! RenderBox || !viewport.hasSize) return null;
+    final list = context.findAncestorWidgetOfExactType<TranscriptList>();
+    final padding =
+        list?.padding?.resolve(Directionality.of(context)) ?? EdgeInsets.zero;
+    // Mobile chrome measures itself after layout and updates the list padding
+    // on the next frame. Never acknowledge rows under an expanding composer.
+    if ((composerHeight ?? 0) > padding.bottom ||
+        (headerHeight ?? 0) > padding.top) {
+      return null;
+    }
+    final origin = viewport.localToGlobal(Offset.zero).dy;
+    final top = origin + padding.top;
+    final end = origin + viewport.size.height - padding.bottom;
+    final bottom = math.min(end, keyboardTop ?? end);
+    if (bottom <= top) return null;
+    final indices = sliver.visibleRows(top, bottom);
+    if (indices.isEmpty) return null;
+    return (
+      atEnd: position.extentBefore <= precisionErrorTolerance && bottom == end,
+      indices: indices,
+    );
+  }
 
   /// Every explicit destination uses the same bounds, animation and
   /// cancellation rules. Long jumps should not build all intervening rows.
@@ -158,7 +220,10 @@ class TranscriptScrollController extends ScrollController {
     _afterLayout(() async {
       if (!isCurrent() || !_hasLayout) return;
       await _moveTo(savedOffset ?? position.minScrollExtent, animate: animate);
-      if (isCurrent()) onDone?.call();
+      if (isCurrent()) {
+        _positioning = false;
+        onDone?.call();
+      }
     });
   }
 
@@ -180,7 +245,10 @@ class TranscriptScrollController extends ScrollController {
       final target = _revealOffset(key, offset);
       if (target != null) {
         await _moveTo(target, animate: animate && attempt <= 1);
-        if (isCurrent()) onDone?.call();
+        if (isCurrent()) {
+          _positioning = false;
+          onDone?.call();
+        }
         return;
       }
       if (attempt >= maxAttempts) return;
@@ -199,6 +267,7 @@ class TranscriptScrollController extends ScrollController {
 
   /// A new target, user gesture or disposal invalidates all pending frames.
   bool Function() beginJump() {
+    _positioning = true;
     final generation = ++_generation;
     return () => generation == _generation;
   }
@@ -220,6 +289,7 @@ class TranscriptScrollController extends ScrollController {
 
   void _manualScroll() {
     _generation++;
+    _positioning = false;
     onManualScroll();
   }
 
@@ -251,6 +321,7 @@ class TranscriptScrollController extends ScrollController {
   void detach(ScrollPosition position) {
     // A replacement transcript must not inherit the old viewport's jumps.
     _generation++;
+    _positioning = false;
     super.detach(position);
   }
 

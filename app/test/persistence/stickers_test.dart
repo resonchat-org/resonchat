@@ -20,7 +20,8 @@ void main() {
  CREATE TABLE sticker_resources(id INTEGER PRIMARY KEY,image BLOB,mime TEXT,content_hash TEXT,position INTEGER);
  INSERT INTO sticker_resources VALUES(12,X'FF','image/png','saved',3),(13,X'AB','image/png','cache',NULL);
  CREATE TABLE matrix_state(bucket TEXT,key TEXT,value TEXT);
- CREATE TABLE messages(id INTEGER PRIMARY KEY, chat_jid TEXT, room_stanza_id TEXT);
+ CREATE TABLE chats(jid TEXT PRIMARY KEY);
+ CREATE TABLE messages(id INTEGER PRIMARY KEY, chat_jid TEXT, stanza_id TEXT, room_stanza_id TEXT);
  PRAGMA user_version=2;
  '''),
         ),
@@ -74,7 +75,8 @@ void main() {
         INSERT INTO stickers VALUES(27,X'AA','image/png','oldhash',5,
            'https://example/image',1600000000,'aesgcm://example/k',1700000000,'',NULL);
         CREATE TABLE matrix_state(bucket TEXT,key TEXT,value TEXT);
-        CREATE TABLE messages(id INTEGER PRIMARY KEY, chat_jid TEXT, room_stanza_id TEXT);
+        CREATE TABLE chats(jid TEXT PRIMARY KEY);
+        CREATE TABLE messages(id INTEGER PRIMARY KEY, chat_jid TEXT, stanza_id TEXT, room_stanza_id TEXT);
         PRAGMA user_version=1;
       ''');
           },

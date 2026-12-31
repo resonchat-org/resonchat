@@ -7,6 +7,7 @@ import 'package:collection/collection.dart' show ListEquality;
 import 'package:logging/logging.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc_iq.dart';
 
@@ -19,6 +20,7 @@ typedef _RoomPolicy = ({
   bool privateNonAnonymous,
   bool nonAnonymous,
   bool moderation,
+  bool occupantIds,
   bool changeSubject,
   bool allowInvites,
   String? allowPm,
@@ -63,6 +65,30 @@ class RoomMembership {
   bool isPrivateNonAnonymous(String? bare) =>
       _policies[bare]?.privateNonAnonymous ?? false;
 
+  /// The read ring may use a saved display roster, but a permanent displayed
+  /// status requires every current member, including offline affiliates.
+  Set<String>? readAudience(String bare, RoomState state, String own) {
+    final roster = _affiliations[bare];
+    if (state.roomJid.toBare().toString() != bare ||
+        !state.joined ||
+        !isPrivateNonAnonymous(bare) ||
+        roster == null ||
+        !roster.complete ||
+        _affiliationRequests.containsKey(bare)) {
+      return null;
+    }
+    final audience = <String>{};
+    for (final member in roster.members.followedBy(
+      state.members.values.map(Occupant.from),
+    )) {
+      if (!member.isMemberOrAbove) continue;
+      final jid = member.realJid?.toLowerCase();
+      if (jid == null || !jid.contains('@')) return null;
+      if (jid != own.toLowerCase()) audience.add(jid);
+    }
+    return audience.isEmpty ? null : audience;
+  }
+
   void updatePolicy(String bare, RoomInformation info) {
     final encryptable = isPrivateAndNonAnonymous(info.features);
     final previous = _policies[bare];
@@ -80,6 +106,7 @@ class RoomMembership {
       privateNonAnonymous: encryptable,
       nonAnonymous: isNonAnonymousRoom(info.features),
       moderation: info.features.contains(messageModerateXmlns),
+      occupantIds: info.features.contains(occupantIdXmlns),
       changeSubject: value('changesubject') == '1',
       allowInvites: const {'1', 'true'}.contains(value('allowinvites')),
       allowPm: form
@@ -92,6 +119,52 @@ class RoomMembership {
   void resetRoom(String bare) {
     _policies.remove(bare);
     _clearRoomAffiliations(bare);
+  }
+
+  /// Bind at the message's delivery time, not when the user later replies.
+  /// Only trust XEP-0421 from a room advertising support. MAM, delayed and
+  /// mirrored messages must never borrow today's occupant for yesterday's nick.
+  String privateIdentity(
+    String bare,
+    RoomMember? member, {
+    String? occupantId,
+  }) {
+    if (_policies[bare]?.occupantIds == true) {
+      if (member?.occupantId != null &&
+          occupantId != null &&
+          member!.occupantId != occupantId) {
+        return '';
+      }
+      final id = occupantId ?? member?.occupantId;
+      if (id != null && id.isNotEmpty) return 'id:$id';
+    }
+    final jid = member?.realJid?.toBare();
+    return jid == null || jid.domain.isEmpty ? '' : 'jid:$jid';
+  }
+
+  /// Never use the saved display roster to authorize a delivery.
+  Future<RoomRecipient?> privateRecipient(String bare, String nick) async {
+    if (nick.trim().isEmpty) return null;
+    final epoch = _epoch();
+    final state = await _stateFor(bare);
+    if (epoch != _epoch() ||
+        state == null ||
+        !state.joined ||
+        state.roomJid.toBare().toString() != bare ||
+        state.nick == nick ||
+        !_roomCapabilities(bare, state).allowPm) {
+      return null;
+    }
+    final member = state.members[nick];
+    if (member == null ||
+        member.nick != nick ||
+        member.role == Role.none ||
+        member.affiliation == Affiliation.outcast) {
+      return null;
+    }
+    final identity = privateIdentity(bare, member);
+    if (identity.isEmpty) return null;
+    return (room: bare, nick: nick, identity: identity);
   }
 
   void leave(String bare) {
@@ -356,8 +429,7 @@ class RoomMembership {
     );
   }
 
-  /// Loads rosters saved by [onRoster]. Called before connect so a marker
-  /// that arrives with the first presence can already map nick → real JID.
+  /// Loads display rosters saved by [onRoster], never reader identities.
   void restore(Map<String, String> jsonByBareJid) {
     _unsavedRosters.clear();
     _savedMembers

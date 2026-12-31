@@ -14,6 +14,7 @@ import 'package:resonchat/account/message_schedule.dart';
 import 'package:resonchat/account/outbox.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/auto_reply.dart';
+import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/messaging_service.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/l10n/l10n.dart';
@@ -41,6 +42,7 @@ class _Session extends Fake implements XmppSession {
   final threads = <(String, String)>[];
   final stickers = <OutgoingSticker>[];
   final sent = <(String, String?, Track?)>[];
+  ChatSendResult? sendResult;
   @override
   MessagingService messaging(String id, {SendOptions? options}) =>
       _Sender(this, options as XmppSendOptions);
@@ -76,6 +78,7 @@ class _Sender extends Fake implements MessagingService {
     String threadId = '',
     String threadParent = '',
   }) async {
+    if (session.sendResult case final result?) return result;
     session.sent.add((text, options.originId, options.pinnedTrack));
     return const ChatSendResult(sent: true, queued: true);
   }
@@ -649,6 +652,7 @@ void main() {
             body: 'sent',
             incoming: false,
             stanzaId: Value(item['id'] as String),
+            sendStatus: const Value(MessageSendStatus.send),
           ),
         );
       }
@@ -660,6 +664,308 @@ void main() {
       expect(await db.metaValue(Outbox.key(id)), isNull);
       expect(await db.queuedFile(id, 'id2'), isNull);
       restored.close();
+    },
+  );
+
+  test(
+    'startup recovery detaches terminal row results and replays unhanded tasks',
+    () async {
+      final session = _Session();
+      final outbox = Outbox(session, db);
+      addTearDown(outbox.close);
+      final l = lookupAppLocalizations(const Locale('en'));
+      await db.setTrackOverride(id, Track.omemo);
+      for (final status in [
+        MessageSendStatus.waiting,
+        MessageSendStatus.unsend,
+      ]) {
+        session.status = ConnectionStatus.disconnected;
+        session.outboxReady = false;
+        await outbox.enqueue(id, 'already handed', l);
+        await outbox.enqueue(id, 'never handed', l);
+        final entries = Outbox.decode(await db.metaValue(Outbox.key(id)));
+        expect(entries, hasLength(2));
+        // The first task reached its durable row before the process stopped.
+        // Recovery marks it failed; the Outbox must not replay or silently
+        // drop that row, and it detaches only because the row is now terminal.
+        await db.insertMessageRow(
+          MessagesCompanion.insert(
+            chatJid: id,
+            sender: 'me',
+            body: 'already handed',
+            incoming: false,
+            stanzaId: Value(entries[0]['id'] as String),
+            sendStatus: Value(status),
+          ),
+        );
+        expect(await db.failInterruptedSends(), 1);
+        session.status = ConnectionStatus.connected;
+        session.outboxReady = true;
+        await outbox.drain();
+        expect(await db.metaValue(Outbox.key(id)), isNull);
+        final row = await db.messageWithStanzaId(
+          id,
+          entries[0]['id'] as String,
+        );
+        expect(row?.sendStatus, MessageSendStatus.sendFailed);
+        expect(row?.body, 'already handed');
+      }
+      expect(session.sent.map((e) => e.$1), ['never handed', 'never handed']);
+    },
+  );
+
+  test(
+    'an ambiguous local row keeps its queue entry and attachment payload',
+    () async {
+      final session = _Session();
+      final outbox = Outbox(session, db);
+      addTearDown(outbox.close);
+      final l = lookupAppLocalizations(const Locale('en'));
+      await db.setTrackOverride(id, Track.omemo);
+      for (final status in [
+        MessageSendStatus.waiting,
+        MessageSendStatus.unsend,
+      ]) {
+        session.status = ConnectionStatus.disconnected;
+        session.outboxReady = false;
+        await outbox.enqueue(id, 'a.txt', l, bytes: [9, status]);
+        await outbox.enqueue(id, 'after', l);
+        final entries = Outbox.decode(await db.metaValue(Outbox.key(id)));
+        final token = entries.first['id'] as String;
+        await db.insertMessageRow(
+          MessagesCompanion.insert(
+            chatJid: id,
+            sender: 'me',
+            body: 'a.txt',
+            incoming: false,
+            stanzaId: Value(token),
+            sendStatus: Value(status),
+            localPath: const Value('local:a.txt'),
+          ),
+        );
+        session.status = ConnectionStatus.connected;
+        session.outboxReady = true;
+        await outbox.drain();
+        expect(session.sent, isEmpty);
+        expect(Outbox.decode(await db.metaValue(Outbox.key(id))), hasLength(2));
+        expect(await db.queuedFile(id, token), [9, status]);
+        expect((await db.messageWithStanzaId(id, token))?.sendStatus, status);
+        await db.deleteOutgoingByStanzaId(id, token);
+        await db.clearOutbox(id);
+      }
+    },
+  );
+
+  test(
+    'a failed row with retained bytes and route owns the queued payload',
+    () async {
+      final session = _Session();
+      final outbox = Outbox(session, db);
+      addTearDown(outbox.close);
+      final l = lookupAppLocalizations(const Locale('en'));
+      await db.upsertChat(id, isGroup: true, mucNick: 'me');
+      await outbox.enqueue(
+        id,
+        'secret.txt',
+        l,
+        bytes: [7, 8],
+        pm: (room: id, nick: 'alice', identity: 'jid:alice@example.org'),
+      );
+      final entry = Outbox.decode(await db.metaValue(Outbox.key(id))).single;
+      final token = entry['id'] as String;
+      final route = entry['mucRoute'] as String;
+      await db.insertMessageRow(
+        MessagesCompanion.insert(
+          chatJid: id,
+          sender: 'me',
+          body: 'secret.txt',
+          incoming: false,
+          stanzaId: Value(token),
+          sendStatus: const Value(MessageSendStatus.sendFailed),
+          mediaName: const Value('secret.txt'),
+          mediaMime: const Value('text/plain'),
+          localPath: const Value('local:secret.txt'),
+          mucRoute: Value(route),
+        ),
+      );
+      session.status = ConnectionStatus.connected;
+      session.outboxReady = true;
+      await outbox.drain();
+      expect(session.sent, isEmpty);
+      expect(await db.metaValue(Outbox.key(id)), isNull);
+      expect(await db.queuedFile(id, token), isNull);
+      final row = (await db.messageWithStanzaId(id, token))!;
+      expect(row.sendStatus, MessageSendStatus.sendFailed);
+      expect(row.localPath, 'local:secret.txt');
+      expect(row.mediaName, 'secret.txt');
+      expect(row.mucRoute, route);
+    },
+  );
+
+  test(
+    'a failed row missing bytes or with another route keeps the queued payload',
+    () async {
+      final session = _Session();
+      final outbox = Outbox(session, db);
+      addTearDown(outbox.close);
+      final l = lookupAppLocalizations(const Locale('en'));
+      await db.setTrackOverride(id, Track.omemo);
+      await outbox.enqueue(id, 'a.txt', l, bytes: [4, 5]);
+      final direct = Outbox.decode(await db.metaValue(Outbox.key(id))).single;
+      await db.insertMessageRow(
+        MessagesCompanion.insert(
+          chatJid: id,
+          sender: 'me',
+          body: 'a.txt',
+          incoming: false,
+          stanzaId: Value(direct['id'] as String),
+          sendStatus: const Value(MessageSendStatus.sendFailed),
+        ),
+      );
+      session.status = ConnectionStatus.connected;
+      session.outboxReady = true;
+      await outbox.drain();
+      expect(session.sent, isEmpty);
+      expect(await db.metaValue(Outbox.key(id)), isNotNull);
+      expect(await db.queuedFile(id, direct['id'] as String), [4, 5]);
+      await db.deleteOutgoingByStanzaId(id, direct['id'] as String);
+      await db.clearOutbox(id);
+
+      await db.upsertChat(id, isGroup: true, mucNick: 'me');
+      session.status = ConnectionStatus.disconnected;
+      session.outboxReady = false;
+      await outbox.enqueue(
+        id,
+        'secret.txt',
+        l,
+        bytes: [6, 7],
+        pm: (room: id, nick: 'alice', identity: 'jid:alice@example.org'),
+      );
+      final private = Outbox.decode(await db.metaValue(Outbox.key(id))).single;
+      expect(private['mucRoute'], isNot(publicRoomRoute));
+      await db.insertMessageRow(
+        MessagesCompanion.insert(
+          chatJid: id,
+          sender: 'me',
+          body: 'secret.txt',
+          incoming: false,
+          stanzaId: Value(private['id'] as String),
+          sendStatus: const Value(MessageSendStatus.sendFailed),
+          mediaName: const Value('secret.txt'),
+          localPath: const Value('local:secret.txt'),
+          mucRoute: const Value(publicRoomRoute),
+        ),
+      );
+      session.status = ConnectionStatus.connected;
+      session.outboxReady = true;
+      await outbox.drain();
+      expect(session.sent, isEmpty);
+      expect(await db.metaValue(Outbox.key(id)), isNotNull);
+      expect(await db.queuedFile(id, private['id'] as String), [6, 7]);
+    },
+  );
+
+  test(
+    'a failed sticker row without local bytes keeps the queued sticker',
+    () async {
+      final session = _Session();
+      final outbox = Outbox(session, db);
+      addTearDown(outbox.close);
+      final l = lookupAppLocalizations(const Locale('en'));
+      await db.upsertChat(id, isGroup: true, mucNick: 'me');
+      await outbox.enqueue(
+        id,
+        'favorite',
+        l,
+        sticker: OutgoingSticker(
+          Uint8List.fromList([1, 2, 3]),
+          asImage: false,
+          resourceId: 42,
+        ),
+      );
+      final entry = Outbox.decode(await db.metaValue(Outbox.key(id))).single;
+      final token = entry['id'] as String;
+      await db.insertMessageRow(
+        MessagesCompanion.insert(
+          chatJid: id,
+          sender: 'me',
+          body: 'favorite',
+          incoming: false,
+          stanzaId: Value(token),
+          sendStatus: const Value(MessageSendStatus.sendFailed),
+          mediaUrl: const Value('https://example.org/file'),
+          mucRoute: const Value(publicRoomRoute),
+        ),
+      );
+      session.status = ConnectionStatus.connected;
+      session.outboxReady = true;
+      await outbox.drain();
+      expect(session.sent, isEmpty);
+      expect(await db.metaValue(Outbox.key(id)), isNotNull);
+      expect(await db.queuedFile(id, token), [1, 2, 3]);
+    },
+  );
+
+  test(
+    'discarding a failed row also removes its queued copy and file',
+    () async {
+      final session = _Session();
+      final outbox = Outbox(session, db);
+      addTearDown(outbox.close);
+      final l = lookupAppLocalizations(const Locale('en'));
+      await db.setTrackOverride(id, Track.omemo);
+      await outbox.enqueue(id, 'a.txt', l, bytes: [1, 2]);
+      await outbox.enqueue(id, 'stays', l);
+      final entries = Outbox.decode(await db.metaValue(Outbox.key(id)));
+      final discarded = entries.first['id'] as String;
+      final row = await db.insertMessageRow(
+        MessagesCompanion.insert(
+          chatJid: id,
+          sender: 'me',
+          body: 'a.txt',
+          incoming: false,
+          stanzaId: Value(discarded),
+          sendStatus: const Value(MessageSendStatus.sendFailed),
+          localPath: const Value('local:a.txt'),
+        ),
+      );
+      expect((await db.discardFailed(row, id)).count, 1);
+      expect(await db.messageWithStanzaId(id, discarded), isNull);
+      expect(await db.queuedFile(id, discarded), isNull);
+      final remaining = Outbox.decode(await db.metaValue(Outbox.key(id)));
+      expect(remaining.map((e) => e['id']), [entries.last['id']]);
+      session.status = ConnectionStatus.connected;
+      session.outboxReady = true;
+      await outbox.drain();
+      expect(session.sent.map((e) => e.$1), ['stays']);
+    },
+  );
+
+  test(
+    'a queued failure without a durable row keeps the queue entry',
+    () async {
+      final session = _Session();
+      final outbox = Outbox(session, db);
+      addTearDown(outbox.close);
+      final l = lookupAppLocalizations(const Locale('en'));
+      await db.setTrackOverride(id, Track.omemo);
+      await outbox.enqueue(id, 'keep', l);
+      session.sendResult = const ChatSendResult(
+        queued: true,
+        failureReason: 'row gone',
+      );
+      session.status = ConnectionStatus.connected;
+      session.outboxReady = true;
+      await outbox.drain();
+      expect(session.sent, isEmpty);
+      expect(
+        Outbox.decode(await db.metaValue(Outbox.key(id))).map((e) => e['text']),
+        ['keep'],
+      );
+      session.sendResult = null;
+      await outbox.drain();
+      expect(session.sent.map((e) => e.$1), ['keep']);
+      expect(await db.metaValue(Outbox.key(id)), isNull);
     },
   );
 }

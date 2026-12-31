@@ -31,7 +31,9 @@ import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/platform/shared_files.dart';
 import 'package:resonchat/platform/voice_recorder.dart';
 import 'package:resonchat/protocols/matrix/address.dart';
+import 'package:resonchat/protocols/xmpp/messaging.dart';
 import 'package:resonchat/protocols/xmpp/muc/occupant_nick.dart';
+import 'package:resonchat/protocols/xmpp/muc/private_message.dart';
 import 'package:resonchat/state/chat_preferences.dart';
 import 'package:resonchat/state/chat_selection.dart';
 import 'package:resonchat/state/providers.dart';
@@ -130,6 +132,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     onManualScroll: () {
       _didInitialScroll = true;
       _followNewest = false;
+      if (!_vm.isMatrix) _scheduleReadCheck();
       if (_returnOffset != null) setState(() => _returnOffset = null);
     },
     onOlder: () => unawaited(_maybeLoadOlder()),
@@ -160,12 +163,16 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   /// Newest row already marked read while this page is open. A scroll tick or
   /// a rebuild must not write the same marker again; the id changes only when
   /// something new actually arrived (or we sent it).
-  (String, String)? _lastReadMessageId;
+  ChatMessage? _lastReadMessage;
   ChatMessage? _renderedLatest;
 
   /// A local read update is in flight. New messages that land during it are
   /// picked up by the completion callback instead of racing the marker.
   bool _markingRead = false;
+  bool _readScheduled = false;
+  bool _active = true;
+  final _mobileComposer = GlobalKey();
+  final _mobileBanners = GlobalKey();
 
   /// Older MAM page in flight. The list draws a spinner above the oldest row.
   bool _loadingOlder = false;
@@ -207,7 +214,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       key: focus == null ? _unreadDividerKey : _focusMessageKey,
       locate: () => _transcript?.locate(focus) ?? (index: null, count: 0),
       animate: animate && !MediaQuery.disableAnimationsOf(context),
-      onDone: _markReadIfVisible,
+      onDone: _positioned,
     );
   }
 
@@ -340,10 +347,9 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   /// Prevents [build] from stacking many [_ensureInitialScroll] post-frames.
   bool _initialScrollScheduled = false;
 
-  /// The message being corrected, or null. Held as an id rather than a row so
-  /// an edit survives the list rebuilding underneath it.
-  String? _editingId;
-  String _editingBody = '';
+  /// The editor replaces, but does not retarget, the underlying composer.
+  /// Keep its own destination even if the transcript is rebuilt mid-edit.
+  ({String id, String body, RoomRecipient? recipient})? _editing;
 
   /// In-memory translations for the open chat, keyed by stanza id.
   final Map<String, BubbleTranslation> _translations = {};
@@ -502,7 +508,14 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   }
 
   @override
+  void activate() {
+    super.activate();
+    _active = true;
+  }
+
+  @override
   void deactivate() {
+    _active = false;
     accountHub.visibility.hide(widget.chatJid);
     _visibleAtLatest = null;
     super.deactivate();
@@ -531,12 +544,11 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   void _onScroll() {
     final atBottom = _scroll.nearLatest;
     if (atBottom != _atBottom) setState(() => _atBottom = atBottom);
-    // Reaching the newest row is what "read" means while the chat is open.
-    // Without this the unread badge and divider survived until the page was
-    // left, so a reply the user was looking at still counted as unread.
-    if (atBottom) {
-      _returnOffset = null;
-      _markReadIfVisible();
+    if (atBottom) _returnOffset = null;
+    if (!_vm.isMatrix) {
+      _scheduleReadCheck();
+    } else if (atBottom) {
+      unawaited(_markReadIfVisible());
     }
   }
 
@@ -546,7 +558,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     _scroll.scrollToPosition(
       savedOffset: offset,
       animate: !MediaQuery.disableAnimationsOf(context),
-      onDone: _markReadIfVisible,
+      onDone: _positioned,
     );
   }
 
@@ -561,6 +573,10 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       _stopTyping();
     }
     if (state == AppLifecycleState.resumed) _scheduleReadCheck();
+    if (state != AppLifecycleState.resumed && !_vm.isMatrix) {
+      accountHub.visibility.hide(widget.chatJid);
+      _visibleAtLatest = null;
+    }
   }
 
   // null means covered. A visible page can still be reading history or
@@ -593,17 +609,31 @@ class _ChatPageState extends ConsumerState<_ChatContent>
         _vm.outbox.drain(
           only: _peerJid,
           confirm: sendConfirmation(context, chatJid: widget.chatJid),
+          onRoomFailure: (failure) {
+            if (mounted) _showNotSent(failure.label(context.l10n));
+          },
         ),
       );
     });
   }
 
   void _syncVisibility() {
+    if (!_vm.isMatrix) {
+      // Subscribe to changes even while this page is covered. Do not publish
+      // the jump-button threshold as evidence that a new arrival was read.
+      if (!_routeVisible) {
+        _visibleAtLatest = null;
+        accountHub.visibility.hide(widget.chatJid);
+      } else {
+        _scheduleReadCheck();
+      }
+      return;
+    }
     final latest = _routeVisible ? _atBottom && !_lockThread : null;
     if (latest == _visibleAtLatest) return;
     _visibleAtLatest = latest;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _visibleAtLatest != latest) return;
+      if (!mounted || !_active || _visibleAtLatest != latest) return;
       if (latest == null) {
         accountHub.visibility.hide(widget.chatJid);
       } else {
@@ -618,38 +648,100 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       TickerMode.valuesOf(context).enabled;
 
   void _scheduleReadCheck() {
-    WidgetsBinding.instance.addPostFrameCallback((_) => _markReadIfVisible());
+    if (_readScheduled) return;
+    _readScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _readScheduled = false;
+      unawaited(_markReadIfVisible());
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  // A filtered thread, covered route or background tab cannot acknowledge
-  // the rest of the conversation.
+  void _positioned() {
+    if (!_vm.isMatrix) {
+      _scheduleReadCheck();
+    } else {
+      unawaited(_markReadIfVisible());
+    }
+  }
+
+  ChatMessage? _visibleBoundary() {
+    if (_vm.isMatrix) {
+      if (_lockThread || !_scroll.nearLatest) return null;
+      if (!_atBottom) setState(() => _atBottom = true);
+      return _renderedLatest;
+    }
+    final transcript = _transcript;
+    final view = View.of(context);
+    final header =
+        _mobileBanners.currentContext?.findRenderObject() as RenderBox?;
+    final viewport =
+        !_didInitialScroll ||
+            _draggingFile ||
+            _ui.pickingFile ||
+            transcript == null ||
+            transcript.source.thread !=
+                (_lockThread ? _currentThreadId : null) ||
+            !identical(transcript.source.messages.lastOrNull, _renderedLatest)
+        ? null
+        : _scroll.readViewport(
+            keyboardTop:
+                (view.physicalSize.height - view.viewInsets.bottom) /
+                view.devicePixelRatio,
+            composerHeight: _mobileComposer.currentContext?.size?.height,
+            headerHeight: header?.size.height,
+          );
+    final atLatest = viewport != null && viewport.atEnd && !_lockThread;
+    if (_visibleAtLatest != atLatest) {
+      _visibleAtLatest = atLatest;
+      accountHub.visibility.show(widget.chatJid, atLatest: atLatest);
+      if (atLatest) _clearShadeForOpenChat();
+    }
+    return viewport == null ? null : transcript!.readThrough(viewport);
+  }
+
   Future<void> _markReadIfVisible() async {
     if (!mounted ||
+        !_active ||
         _markingRead ||
         !_didInitialScroll ||
-        _lockThread ||
-        !_scroll.nearLatest ||
-        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
-        !_routeVisible) {
+        !canReadTranscript(context)) {
       return;
     }
-    if (!_atBottom) setState(() => _atBottom = true);
-    final latest = _renderedLatest;
+    final latest = _visibleBoundary();
     if (latest == null) return;
-    final newest = (latest.id, latest.serverId);
-    if (_lastReadMessageId == newest) return;
+    final previous = _lastReadMessage;
+    if (previous != null) {
+      if (previous.id == latest.id && previous.serverId == latest.serverId) {
+        return;
+      }
+      if (!_vm.isMatrix &&
+          (latest.timestamp.isBefore(previous.timestamp) ||
+              (latest.timestamp == previous.timestamp &&
+                  int.parse(latest.id) <= int.parse(previous.id)))) {
+        return;
+      }
+    }
     _markingRead = true;
     try {
       await _vm.markRead(latest);
-      _lastReadMessageId = newest;
+      _lastReadMessage = latest;
     } catch (_) {
       // Leave this row eligible on the next visibility change. Retrying
       // immediately here would spin while the connection is down.
     } finally {
       _markingRead = false;
     }
+    if (!mounted || !_active) return;
+    if (!_vm.isMatrix) {
+      // The exact viewport can change even if the newest id did not. Coalesce
+      // concurrent arrivals and scrolls; never retry a failed write in a loop.
+      if (identical(_lastReadMessage, latest)) _scheduleReadCheck();
+      return;
+    }
     final next = _renderedLatest;
-    if (mounted && next != null && (next.id, next.serverId) != newest) {
+    if (next != null &&
+        (next.id, next.serverId) != (latest.id, latest.serverId)) {
       unawaited(_markReadIfVisible());
     }
   }
@@ -687,7 +779,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   void _followToBottom({bool animate = true}) {
     _scroll.scrollToPosition(
       animate: animate && !MediaQuery.disableAnimationsOf(context),
-      onDone: _markReadIfVisible,
+      onDone: _positioned,
     );
   }
 
@@ -722,21 +814,35 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   late Future<void> _draftReady;
   int _submissionRevision = 0;
   void _checkShare() {
-    if (sharedDraft.value?.key != widget.chatJid) return;
+    final pending = sharedDraft.value;
+    if (pending == null || pending.key != widget.chatJid) return;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // A covered copy of this chat may be listening when a new one opens.
+      // It must not take (or discard) the new page's hand-off.
+      bool current() =>
+          mounted &&
+          pending.key == widget.chatJid &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          TickerMode.valuesOf(context).enabled;
+      if (!current() || !identical(sharedDraft.value, pending)) return;
       await _draftReady;
-      final draft = sharedDraft.value;
-      if (!mounted ||
-          draft == null ||
-          draft.key != widget.chatJid ||
-          ModalRoute.of(context)?.isCurrent != true) {
+      final draft = takeComposerPrefill(pending, current: current());
+      if (draft == null || !mounted) return;
+      if (_vm.xmpp != null &&
+          !_ui.acceptsXmppPrefill(
+            requiresEmptyComposer: draft.source.requiresEmptyComposer,
+            hasText: _input.text.isNotEmpty,
+            replying: _replyingTo != null,
+            editing: _editing != null,
+            selecting: _selectionMode,
+            threaded: _lockThread || _currentThreadId.isNotEmpty,
+          )) {
+        AppNotice.of(context).error(context.l10n.composerAlreadyInUse);
         return;
       }
-      sharedDraft.value = null;
-      _vm.setMucPmNick(null);
       setState(() {
         _replyingTo = null;
-        _editingId = null;
+        _editing = null;
         _selection.clear();
         _lockThread = false;
         _userSelectedThread = false;
@@ -753,7 +859,21 @@ class _ChatPageState extends ConsumerState<_ChatContent>
 
   Future<void> _restoreDraft(ChatViewModel owner) async {
     final revision = _submissionRevision;
-    final draft = await owner.loadDraft();
+    final ({String text, RoomRecipient? recipient})? draft;
+    try {
+      draft = await owner.loadDraft();
+    } on FormatException {
+      if (mounted &&
+          owner == _vm &&
+          _vm.xmpp != null &&
+          revision == _submissionRevision &&
+          _input.text.isEmpty &&
+          _ui.privateRecipient == null) {
+        _vm.setPrivateRecipient((room: _peerJid, nick: '', identity: ''));
+        _showNotSent(context.l10n.privateRecipientUnavailable);
+      }
+      return;
+    }
     if (!mounted ||
         owner != _vm ||
         revision != _submissionRevision ||
@@ -761,7 +881,15 @@ class _ChatPageState extends ConsumerState<_ChatContent>
         draft == null) {
       return;
     }
-    _input.text = draft;
+    if (_vm.xmpp != null) {
+      if (_ui.privateRecipient != null &&
+          _ui.privateRecipient != draft.recipient) {
+        AppNotice.of(context).error(context.l10n.composerAlreadyInUse);
+        return;
+      }
+      _vm.setPrivateRecipient(draft.recipient);
+    }
+    _input.text = draft.text;
   }
 
   void _showNotSent(String reason) {
@@ -1095,6 +1223,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
 
   Future<void> _showAttachMenu(BuildContext anchor) async {
     final l10n = context.l10n;
+    final recipient = _ui.privateRecipient;
     final entries = {
       'image': (Icons.photo_library_outlined, l10n.images),
       'file': (Icons.attach_file, l10n.files),
@@ -1108,7 +1237,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       leading: (key) => Icon(entries[key]!.$1),
       label: (key) => entries[key]!.$2,
     );
-    if (!mounted) return;
+    if (!mounted || choice == null || !_sameRecipient(recipient)) return;
     if (choice == 'paste') {
       await _paste();
     } else if (choice == 'image') {
@@ -1125,16 +1254,19 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   Future<void> _attachFile() => _pickAndSendAttachments();
 
   Future<void> _shareLocation() async {
+    final recipient = _ui.privateRecipient;
     final point = await showAdaptiveForm<GeoPoint>(
       context: context,
       builder: (_) => const LocationInputDialog(),
     );
-    if (point == null || !mounted) return;
+    if (point == null || !mounted || !_sameRecipient(recipient)) return;
     await _send(location: point);
   }
 
   Future<bool> _canUpload() async {
     final owner = _vm;
+    final recipient = _ui.privateRecipient;
+    if (owner.xmpp != null && _editing != null) return false;
     if (_ui.needsRoomJoin || _ui.sending || _ui.pickingFile) return false;
     final available = await owner.isUploadAvailable();
     if (!mounted || owner != _vm || _ui.sending || _ui.pickingFile) {
@@ -1143,7 +1275,14 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     if (!available) {
       AppNotice.of(context).error(context.l10n.httpUploadUnavailable);
     }
-    return available;
+    return available && _sameRecipient(recipient);
+  }
+
+  bool _sameRecipient(RoomRecipient? expected) {
+    if (_vm.xmpp != null && _editing != null) return false;
+    if (_ui.privateRecipient == expected) return true;
+    _showNotSent(context.l10n.privateRecipientUnavailable);
+    return false;
   }
 
   Future<T?> _pickFiles<T>(Future<T?> Function() pick) async {
@@ -1168,9 +1307,15 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   }
 
   Future<void> _pickAndSendAttachments({FileType type = FileType.any}) async {
+    final recipient = _ui.privateRecipient;
     if (!await _canUpload() || !mounted) return;
     final picked = await _pickFiles(() => FilePicker.pickFiles(type: type));
-    if (!mounted || picked == null || picked.isEmpty) return;
+    if (!mounted ||
+        picked == null ||
+        picked.isEmpty ||
+        !_sameRecipient(recipient)) {
+      return;
+    }
     await _reviewAttachments([
       for (final file in picked) (name: file.name, read: file.readAsBytes),
     ], confirmFiles: false);
@@ -1183,6 +1328,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
 
   Future<void> _paste({bool textFallback = false}) async {
     final owner = _vm;
+    final recipient = _ui.privateRecipient;
     final List<XFile> files;
     try {
       files = await clipboardFiles();
@@ -1190,11 +1336,14 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       if (mounted) AppNotice.of(context).error(context.l10n.shareFailed);
       return;
     }
-    if (!mounted || owner != _vm) return;
+    if (!mounted || owner != _vm || !_sameRecipient(recipient)) return;
     if (files.isNotEmpty) return _confirmFiles(files);
     if (textFallback) {
       final data = await Clipboard.getData(Clipboard.kTextPlain);
-      if (mounted && owner == _vm && data?.text != null) {
+      if (mounted &&
+          owner == _vm &&
+          data?.text != null &&
+          _sameRecipient(recipient)) {
         _insertText(data!.text!);
       }
     } else {
@@ -1246,6 +1395,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     required bool confirmFiles,
   }) async {
     final owner = _vm;
+    final recipient = _ui.privateRecipient;
     Future<Uint8List?> read(PendingAttachment file) async {
       try {
         return await file.read();
@@ -1285,17 +1435,18 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       if (!mounted || owner != _vm) return;
       if (bytes == null || bytes.isEmpty) continue;
       final cleaned = await prepareMediaForSend(context, bytes);
-      if (!mounted || owner != _vm) return;
+      if (!mounted || owner != _vm || !_sameRecipient(recipient)) return;
       if (cleaned != null) await _uploadAndSend(cleaned, fileName: file.name);
     }
   }
 
   /// Upload a hold-to-talk clip (Telegram MediaController → sendMessage).
   Future<void> _sendVoice(VoiceClip clip) async {
+    final recipient = _ui.privateRecipient;
     if (!await _canUpload() || !mounted) return;
     await ref.read(voicePlaybackControllerProvider).close();
     if (!mounted || !await previewVoice(context, widget.chatJid, clip)) return;
-    if (!mounted) return;
+    if (!mounted || !_sameRecipient(recipient)) return;
     await _uploadAndSend(
       clip.bytes,
       fileName: clip.fileName,
@@ -1305,7 +1456,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
 
   /// Conversations `highlightInConference`: tap an occupant avatar to address them.
   void _mentionOccupant(String nick) {
-    if (nick.trim().isEmpty || _selectionMode || _editingId != null) return;
+    if (nick.trim().isEmpty || _selectionMode || _editing != null) return;
     final sel = _input.selection;
     // Avatar taps unfocus the field and invalidate selection — fall back to end.
     final start = sel.isValid ? sel.extentOffset : _input.text.length;
@@ -1340,13 +1491,28 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       openChat(context, ChatRef(accountId: accountId, conversationId: jid).key);
       return;
     }
-    final mucPm = nav.privateRecipient;
-    if (mucPm != null && mucPm.isNotEmpty) {
-      _vm.setMucPmNick(mucPm);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _focus.requestFocus();
-      });
+    if (nav.privateRecipient case final recipient?) {
+      _addressPrivately(recipient);
     }
+  }
+
+  void _addressPrivately(RoomRecipient recipient) {
+    if (!recipient.verified || recipient.room != _peerJid) {
+      _showNotSent(context.l10n.privateRecipientUnavailable);
+      return;
+    }
+    if (_ui.sending ||
+        _ui.pickingFile ||
+        _editing != null ||
+        (_ui.privateRecipient != recipient &&
+            (_input.text.isNotEmpty || _replyingTo != null))) {
+      AppNotice.of(context).error(context.l10n.composerAlreadyInUse);
+      return;
+    }
+    _vm.setPrivateRecipient(recipient);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
   }
 
   bool get _threadsEnabled =>
@@ -1432,6 +1598,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     }
     final last = list.last;
     if (_ui.isGroup) {
+      if (last.privateRecipient != _ui.privateRecipient) return;
       final follow = ref.read(followThreadInChannelProvider);
       // Incoming rows: only auto-follow when the pref is on.
       if (last.incoming && !follow) return;
@@ -1467,7 +1634,9 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   Future<void> _schedule() async {
     final raw = _input.text;
     final chat = _chatRef;
-    if (_ui.sending || raw.trim().isEmpty) return;
+    if (_ui.sending || raw.trim().isEmpty || _ui.privateRecipient != null) {
+      return;
+    }
     final session = accountHub.session(chat.accountId);
     if (session == null) return;
     final saved = await editScheduledMessage(
@@ -1494,6 +1663,8 @@ class _ChatPageState extends ConsumerState<_ChatContent>
 
   Future<void> _send({GeoPoint? location}) async {
     if (_ui.sending || _ui.needsRoomJoin) return;
+    final recipient = _ui.privateRecipient;
+    final owner = _vm;
     final submission = _input.takeMessage(location: location);
     if (submission == null) return;
     if (submission.draft != null) _submissionRevision++;
@@ -1503,7 +1674,15 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     final threadId = _outgoingThreadId;
     final threadParent = _outgoingThreadParent;
     final body = await prepareBodyForSend(context, submission.body);
-    if (!mounted) return;
+    if (!mounted || owner != _vm) return;
+    if (_ui.privateRecipient != recipient) {
+      if (_input.text.isEmpty) {
+        _vm.setPrivateRecipient(recipient);
+        _restoreUnsentDraft(submission.draft, reply);
+      }
+      _showNotSent(context.l10n.privateRecipientUnavailable);
+      return;
+    }
     if (body == null) {
       // Cancelled at the tracking prompt — put the draft back.
       _restoreUnsentDraft(submission.draft, reply);
@@ -1523,7 +1702,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       threadId: threadId,
       threadParent: threadParent,
     );
-    if (!mounted) return;
+    if (!mounted || owner != _vm) return;
     final failure = result.failureReason;
     if (!result.queued && failure != null) _showNotSent(failure);
 
@@ -1532,6 +1711,9 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     // no row behind, and that draft must come back.
     if (!result.queued && !result.sent) {
       _followNewest = false;
+      if (_input.text.isEmpty && _ui.privateRecipient != recipient) {
+        _vm.setPrivateRecipient(recipient);
+      }
       _restoreUnsentDraft(submission.draft, reply);
       if (failure == null) _showUnsentNotice();
     }
@@ -1578,6 +1760,26 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   }
 
   void _applyReply(ChatMessage message, String body) {
+    if (_vm.xmpp != null && (_ui.isGroup || message.privateRecipient != null)) {
+      final recipient = message.privateRecipient;
+      if (!message.publicRoomMessage &&
+          (recipient == null || !recipient.verified)) {
+        _showNotSent(context.l10n.privateRecipientUnavailable);
+        return;
+      }
+      if (recipient != null && !message.security.plaintext) {
+        _showNotSent(context.l10n.privateMessageEncryptionUnavailable);
+        return;
+      }
+      if (_ui.privateRecipient != null &&
+          _ui.privateRecipient != recipient &&
+          _input.text.isNotEmpty) {
+        AppNotice.of(context).error(context.l10n.composerAlreadyInUse);
+        return;
+      }
+      _vm.setPrivateRecipient(recipient);
+      if (_input.text.isNotEmpty) _vm.onInputChanged(_input.text);
+    }
     _adoptThreadForReply(message);
     setState(() {
       _replyingTo = (
@@ -1585,8 +1787,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
         body: body,
         author: _replyAuthorFor(message),
       );
-      _editingId = null;
-      _editingBody = '';
+      _editing = null;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
   }
@@ -1608,7 +1809,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
 
   /// Telegram Desktop: Up in an empty composer edits the last own message.
   void _editLastMessage() {
-    if (_selectionMode || _editingId != null || _replyingTo != null) return;
+    if (_selectionMode || _editing != null || _replyingTo != null) return;
     final list =
         ref.read(messagesProvider(widget.chatJid)).value ??
         const <ChatMessage>[];
@@ -1625,9 +1826,16 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       }
     }
     if (target == null) return;
+    _startEdit(target, target.body);
+  }
+
+  void _startEdit(ChatMessage message, String body) {
     setState(() {
-      _editingId = target!.eventId;
-      _editingBody = target.body;
+      _editing = (
+        id: message.eventId,
+        body: body,
+        recipient: message.privateRecipient,
+      );
       _replyingTo = null;
     });
   }
@@ -1635,7 +1843,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   /// Telegram Desktop Ctrl+Up / Ctrl+Down: cycle the reply target through
   /// the visible transcript (-1 older, +1 newer; past the newest clears).
   void _cycleReply(int direction) {
-    if (_selectionMode || _editingId != null) return;
+    if (_selectionMode || _editing != null) return;
     final list = _visibleMessages(
       ref.read(messagesProvider(widget.chatJid)).value ?? const <ChatMessage>[],
     );
@@ -1695,11 +1903,8 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     if (!mounted) return;
     if (_selectionMode) {
       _clearSelection();
-    } else if (_editingId != null) {
-      setState(() {
-        _editingId = null;
-        _editingBody = '';
-      });
+    } else if (_editing != null) {
+      setState(() => _editing = null);
     } else if (_replyingTo != null) {
       _clearReply();
     } else if (_stickersOpen) {
@@ -1759,6 +1964,9 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       return;
     }
     final pinned = await _vm.isPinned(message.eventId);
+    final pinTargetUnique = _vm.isMatrix
+        ? true
+        : await _vm.isPinTargetUnique(message);
     if (!mounted || request != _menuRequest) return;
 
     final isFileMessage =
@@ -1777,6 +1985,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       moderate:
           _ui.canModerate && message.incoming && message.serverId.isNotEmpty,
       groupchat: _ui.isGroup,
+      privateMessage: message.privateRecipient != null,
       hasRoomStanzaId: message.serverId.isNotEmpty,
       retracted: message.retracted,
       // An undecryptable message has no body to copy or correct; offering
@@ -1791,6 +2000,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
           !message.isPoll &&
           !isFileMessage &&
           (!_vm.isMatrix || message.eventId.startsWith(r'$')),
+      pinTargetUnique: pinTargetUnique,
       pinned: pinned,
       canSaveFile: isFileMessage && mediaStore.existsSync(message.localPath),
       canSaveSticker: canSaveChatImageToStickers(message),
@@ -1840,6 +2050,10 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       case MessageAction.reply:
         _startReply(message, body);
       case MessageAction.onlyThisThread:
+        if (message.privateRecipient case final recipient?) {
+          _addressPrivately(recipient);
+          if (_ui.privateRecipient != recipient) return;
+        }
         _lockToThread(
           message.threadId.isEmpty ? message.eventId : message.threadId,
           parent: message.threadParent,
@@ -1876,14 +2090,14 @@ class _ChatPageState extends ConsumerState<_ChatContent>
           await _importStickerPack(initialUri: stickerPackUri);
         }
       case MessageAction.pin:
-        await _vm.togglePinned(message.eventId);
+        if (_vm.isMatrix) {
+          await _vm.togglePinned(message.eventId);
+        } else {
+          await _vm.setPinnedMessage(message, !pinned);
+        }
         if (mounted) setState(() {});
       case MessageAction.edit:
-        setState(() {
-          _editingId = message.eventId;
-          _editingBody = body;
-          _replyingTo = null;
-        });
+        _startEdit(message, body);
       case MessageAction.retract:
         if (!await _confirmRetract()) return;
         await _doRetract(message);
@@ -1967,9 +2181,9 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     await _pickTargetAndForwardStanza(items, selectionCount: 1);
   }
 
-  /// Sends a correction for [_editingId] and stores it.
+  /// Sends a correction for [_editing] and stores it.
   Future<void> _submitCorrection(String body) async {
-    final targetId = _editingId;
+    final targetId = _editing?.id;
     if (targetId == null) return;
     final failure = await _vm.submitCorrection(
       targetId,
@@ -1977,15 +2191,12 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       confirm: sendConfirmation(context, chatJid: widget.chatJid),
       l10n: context.l10n,
     );
-    if (!mounted || _editingId != targetId) return;
+    if (!mounted || _editing?.id != targetId) return;
     if (failure != null) {
       AppNotice.of(context).error(context.l10n.notCorrected(failure));
       return;
     }
-    setState(() {
-      _editingId = null;
-      _editingBody = '';
-    });
+    setState(() => _editing = null);
   }
 
   /// Telegram caps multi-select at 100 (`ChatActivity` selection).
@@ -2015,8 +2226,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       // Entering selection dismisses the reply / edit chrome.
       if (_selection.isEmpty) {
         _replyingTo = null;
-        _editingId = null;
-        _editingBody = '';
+        _editing = null;
       }
       if (removing) {
         _selection.remove(message.eventId);
@@ -2052,8 +2262,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     setState(() {
       if (_selection.isEmpty) {
         _replyingTo = null;
-        _editingId = null;
-        _editingBody = '';
+        _editing = null;
       }
       for (final message in extra) {
         if (!_selection.contains(message.eventId)) {
@@ -2121,15 +2330,35 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     final canRetract = selected.any(
       (m) => !m.incoming && !m.retracted && m.eventId.isNotEmpty,
     );
-    final pinnedIds =
-        ref.read(pinnedIdsProvider(widget.chatJid)).value ?? const <String>[];
-    final canPin = ids.any((id) => !pinnedIds.contains(id));
-    final canUnpin = ids.any(pinnedIds.contains);
+    final values = ref.read(pinnedIdsProvider(widget.chatJid)).value;
+    final pinned =
+        values ??
+        [
+          if (!_vm.isMatrix)
+            for (final id in ids)
+              if (await _vm.isPinned(id)) id,
+        ];
+    final bool canPin;
+    final bool canUnpin;
+    final pinTargets = _vm.isMatrix
+        ? ids
+        : await pinnableSelectionIds(
+            _selectedMessages(ids),
+            isUniqueTarget: _vm.isPinTargetUnique,
+          );
+    final pinActions = selectionPinAvailability(
+      selectedIds: ids,
+      pinnableIds: pinTargets,
+      pinnedIds: pinned.toSet(),
+    );
+    canPin = pinActions.canPin;
+    canUnpin = pinActions.canUnpin;
     final canReply =
         target != null &&
         !target.retracted &&
         !target.security.decryptionFailed &&
         target.eventId.isNotEmpty;
+    if (!mounted) return;
     final picked = await showMessageMenu(
       context,
       actions: MessageActions.forSelection(
@@ -2151,9 +2380,9 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       case MessageAction.forwardSelected:
         await _forwardSelection(context, globalAnchor: anchor);
       case MessageAction.pinSelected:
-        await _setSelectionPinned(true);
+        await _setSelectionPinned(true, expected: selected);
       case MessageAction.unpinSelected:
-        await _setSelectionPinned(false);
+        await _setSelectionPinned(false, expected: selected);
       case MessageAction.retractSelected:
         await _deleteSelection();
       case MessageAction.clearSelection:
@@ -2163,16 +2392,28 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     }
   }
 
-  Future<void> _setSelectionPinned(bool pinned) async {
+  Future<void> _setSelectionPinned(
+    bool pinned, {
+    required List<ChatMessage> expected,
+  }) async {
     final ids = List<String>.from(_selection);
     if (ids.isEmpty) return;
-    final pinnedIds =
-        ref.read(pinnedIdsProvider(widget.chatJid)).value ?? const <String>[];
-    for (final id in ids) {
-      if (pinned && !pinnedIds.contains(id)) {
-        await _vm.togglePinned(id);
-      } else if (!pinned && pinnedIds.contains(id)) {
-        await _vm.unpin(id);
+    if (_vm.isMatrix) {
+      final pinnedIds =
+          ref.read(pinnedIdsProvider(widget.chatJid)).value ?? const <String>[];
+      for (final id in ids) {
+        if (pinned && !pinnedIds.contains(id)) {
+          await _vm.togglePinned(id);
+        } else if (!pinned && pinnedIds.contains(id)) {
+          await _vm.unpin(id);
+        }
+      }
+    } else {
+      // Revalidate the exact selected rows in the write transaction: the list
+      // can change while the menu is open.
+      for (final message in expected) {
+        if (message.retracted || message.eventId.isEmpty) continue;
+        await _vm.setPinnedMessage(message, pinned);
       }
     }
     if (!mounted) return;
@@ -2583,8 +2824,13 @@ class _ChatPageState extends ConsumerState<_ChatContent>
           unreadCount: chatRow?.unreadCount ?? 0,
           loadingOlder: _loadingOlder,
         );
-        if (_transcript?.source != source) {
-          _transcript = Transcript(source, _visibleMessages(list));
+        if (_transcript?.source != source ||
+            _transcript?.readId != chatRow?.lastReadId) {
+          _transcript = Transcript(
+            source,
+            _visibleMessages(list),
+            readId: chatRow?.lastReadId,
+          );
         }
         final transcript = _transcript!;
         if (transcript.rows.isEmpty) {
@@ -2599,7 +2845,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
         }
         if (!_didInitialScroll) {
           _ensureInitialScroll();
-        } else if (!_lockThread && _routeVisible) {
+        } else if ((!_lockThread || !_vm.isMatrix) && _routeVisible) {
           _scheduleReadCheck();
         }
         return transcript;
@@ -2618,6 +2864,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
         onToggleSelected: _toggleSelected,
         onMentionNick: _mentionOccupant,
         onOccupantAvatarLongPress: _openMemberActions,
+        onPrivateAvatar: _addressPrivately,
         selectionMode: _selectionMode,
         selectedIds: _selection,
         translations: _translations,
@@ -2651,10 +2898,26 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       topic: desktop ? null : topicBanner,
     );
     final reply = _replyingTo;
+    final editing = _editing;
     final composer = ChatComposerPanel(
-      ui: ui,
+      ui: editing == null
+          ? ui
+          : ui.copyWith(privateRecipient: editing.recipient),
       selectionMode: _selectionMode,
-      onClearRecipient: () => _vm.setMucPmNick(null),
+      onClearRecipient: () {
+        if (_editing != null) {
+          setState(() => _editing = null);
+          return;
+        }
+        if (_input.text.isNotEmpty || _ui.sending || _ui.pickingFile) {
+          AppNotice.of(context).error(context.l10n.composerAlreadyInUse);
+          return;
+        }
+        _clearReply();
+        _clearThread();
+        if (_ui.privateRecipient?.verified == false) _vm.onInputChanged('');
+        _vm.setPrivateRecipient(null);
+      },
       onJoin: _joinRoom,
       joinFailure: _vm.xmpp?.rejoinFailure,
       thread: threadsOn && (!_vm.isMatrix || _lockThread)
@@ -2673,17 +2936,14 @@ class _ChatPageState extends ConsumerState<_ChatContent>
               onCancel: _clearReply,
               onTap: () => _jumpToReply(reply.id),
             ),
-      editor: _editingId == null
+      editor: editing == null
           ? null
           : EditComposer(
-              key: const ValueKey('edit-composer'),
+              key: ValueKey(('edit-composer', editing.id)),
               desktop: desktop,
-              initialText: _editingBody,
+              initialText: editing.body,
               onSubmit: _submitCorrection,
-              onCancel: () => setState(() {
-                _editingId = null;
-                _editingBody = '';
-              }),
+              onCancel: () => setState(() => _editing = null),
             ),
       input: ChatInputBar(
         key: const ValueKey('message-composer'),
@@ -2812,8 +3072,12 @@ class _ChatPageState extends ConsumerState<_ChatContent>
                             topInset:
                                 toolbarHeight +
                                 MediaQuery.paddingOf(context).top,
-                            top: banners,
+                            top: KeyedSubtree(
+                              key: _mobileBanners,
+                              child: banners,
+                            ),
                             bottom: Padding(
+                              key: _mobileComposer,
                               padding: EdgeInsets.only(
                                 bottom: mobileBottomInset,
                               ),

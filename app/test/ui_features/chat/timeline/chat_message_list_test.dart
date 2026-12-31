@@ -1,6 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,8 @@ import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/media/file_preview.dart';
+import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
@@ -20,12 +23,25 @@ import 'package:resonchat/ui_features/chat/timeline/chat_scroll.dart';
 import 'package:resonchat/ui_features/chat/timeline/transcript_rows.dart';
 
 void main() {
-  for (final group in [false, true]) {
+  setUp(() async {
+    final prefs = PrefsDatabase(NativeDatabase.memory());
+    installAppPrefs(prefs);
+    addTearDown(prefs.close);
+    await savePreviewMaxFileSize(0);
+  });
+  for (final (group, private, dark, width) in [
+    (true, true, false, 340.0),
+    (true, true, true, 340.0),
+    (true, true, false, 1100.0),
+    (true, true, true, 1100.0),
+    (false, false, false, 1100.0),
+    (true, false, true, 390.0),
+  ]) {
     testWidgets(
-      'normal and undecryptable bubbles share sender details without actions (group: $group)',
+      'sender details, PM labels and undecryptable actions (group: $group, PM: $private, dark: $dark, width: $width)',
       (tester) async {
         tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = Size(group ? 390 : 1100, 900);
+        tester.view.physicalSize = Size(width, 900);
         addTearDown(tester.view.reset);
         tester.platformDispatcher.textScaleFactorTestValue = 1.3;
         tester.platformDispatcher.accessibilityFeaturesTestValue =
@@ -34,12 +50,26 @@ void main() {
         addTearDown(
           tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
         );
+        const recipient = (
+          room: 'room@example.org',
+          nick: 'Alice',
+          identity: 'id:stable',
+        );
+        RoomRecipient? tapped;
         final messages = [
           for (int i = 0; i < 4; i++)
             ChatMessage(
               id: 'message-$i',
               conversationId: 'peer@example.org',
-              sender: group ? 'room@example.org/Alice' : 'peer@example.org',
+              sender: private && i >= 2
+                  ? 'me'
+                  : group
+                  ? 'room@example.org/Alice'
+                  : 'peer@example.org',
+              privateRecipient: private ? recipient : null,
+              mediaUrl: private && i == 2 ? 'https://example.org/file.txt' : '',
+              mediaName: private && i == 2 ? 'file.txt' : '',
+              mediaMime: private && i == 2 ? 'text/plain' : '',
               body: i.isEven ? 'Text' : '',
               timestamp: DateTime(2026, 1, 1, 12, i),
               security: i.isEven
@@ -51,8 +81,10 @@ void main() {
                           ? EncryptionScheme.pqOmemo
                           : EncryptionScheme.omemo,
                     ),
-              incoming: true,
-              sendStatus: MessageSendStatus.received,
+              incoming: !private || i < 2,
+              sendStatus: private && i >= 2
+                  ? MessageSendStatus.send
+                  : MessageSendStatus.received,
             ),
         ];
         final TranscriptSource source = (
@@ -75,7 +107,7 @@ void main() {
           ProviderScope(
             overrides: [accountSessionProvider.overrideWith((ref, _) => null)],
             child: MaterialApp(
-              theme: group ? AppThemeTokens.dark() : AppThemeTokens.light(),
+              theme: dark ? AppThemeTokens.dark() : AppThemeTokens.light(),
               localizationsDelegates: AppLocalizations.localizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
               home: Scaffold(
@@ -91,6 +123,7 @@ void main() {
                   onToggleSelected: (_) {},
                   onMentionNick: (_) {},
                   onOccupantAvatarLongPress: (_, _) {},
+                  onPrivateAvatar: (value) => tapped = value,
                   selectionMode: false,
                   selectedIds: const [],
                   translations: const {},
@@ -102,7 +135,7 @@ void main() {
                   onForwardTap: (_, _) {},
                   bubbleStyle: BubbleStyle.rounded,
                   isGroup: group,
-                  groupReads: false,
+                  groupReads: private,
                   room: null,
                   highlightNicks: const [],
                   peerName: 'Peer',
@@ -115,7 +148,25 @@ void main() {
 
         final l10n = tester.element(find.byType(ChatMessageList)).l10n;
         expect(find.byType(MessageBubble), findsNWidgets(4));
-        if (group) {
+        if (private) {
+          expect(find.text(l10n.privateMessageFrom('Alice')), findsNWidgets(2));
+          expect(find.text(l10n.privateMessageTo('Alice')), findsNWidgets(2));
+          final bubbles = tester.widgetList<MessageBubble>(
+            find.byType(MessageBubble),
+          );
+          final incoming = bubbles.singleWhere((b) => b.onAvatarTap != null);
+          incoming.onAvatarTap!();
+          expect(tapped, recipient);
+          tapped = null;
+          incoming.onAvatarLongPress!(
+            tester.element(find.byType(ChatMessageList)),
+          );
+          expect(tapped, recipient);
+          for (final bubble in bubbles) {
+            expect(bubble.onReact, isNull);
+            expect(bubble.readFraction, isNull);
+          }
+        } else if (group) {
           expect(find.text('Alice'), findsOneWidget);
           expect(find.byType(InitialAvatar), findsOneWidget);
         } else {

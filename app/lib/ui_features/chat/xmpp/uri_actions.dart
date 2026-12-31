@@ -1,6 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:moxxmpp/moxxmpp.dart' show XmppUri, XmppUriQuerytype;
 
@@ -14,20 +16,26 @@ import 'package:resonchat/protocols/xmpp/encryption/fingerprint.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
+import 'package:resonchat/ui_core/navigation/shared_draft.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_features/accounts/account_action_picker.dart';
 import 'package:resonchat/ui_features/room/join_room_sheet.dart';
 
-Future<String?> _selectAccount(BuildContext context, String? accountId) async {
-  final accounts = accountsReadyForActions(protocol: ProtocolId.xmpp);
-  if (accounts.isEmpty ||
-      (accountId != null && !accounts.any((a) => a.id == accountId))) {
+Future<XmppSession?> _selectAccount(
+  BuildContext context,
+  String? accountId,
+) async {
+  final sessions = [
+    for (final account in accountsReadyForActions(protocol: ProtocolId.xmpp))
+      if (accountId == null || accountId == account.id)
+        ?accountHub.xmppSession(account.id),
+  ];
+  if (sessions.isEmpty) {
     AppNotice.of(context).error(context.l10n.noAccountReady);
     return null;
   }
-  if (accountId != null) return accountId;
-  if (accounts.length == 1) return accounts.single.id;
-  return showAdaptiveForm<String>(
+  if (sessions.length == 1) return sessions.single;
+  return showAdaptiveForm<XmppSession>(
     context: context,
     builder: (context) => AdaptiveDialog(
       title: Text(context.l10n.account),
@@ -35,15 +43,31 @@ Future<String?> _selectAccount(BuildContext context, String? accountId) async {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final account in accounts)
+          for (final session in sessions)
             SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, account.id),
-              child: Text(account.userId),
+              onPressed: () => Navigator.pop(context, session),
+              child: Text(session.account.userId),
             ),
         ],
       ),
     ),
   );
+}
+
+/// Limit the decoded message to 64 KiB in UTF-8, without trimming it.
+const _maxXmppUriBodyBytes = 64 * 1024;
+
+String? xmppUriBody(XmppUri uri) {
+  if (uri.knownQuerytype != XmppUriQuerytype.message) return null;
+  final body = uri.body;
+  // Bound the size before allocating the encoded form for non-ASCII text.
+  if (body == null ||
+      body.isEmpty ||
+      body.length > _maxXmppUriBodyBytes ||
+      utf8.encode(body).length > _maxXmppUriBodyBytes) {
+    return null;
+  }
+  return body;
 }
 
 /// Gajim `MainWindow.open_xmpp_iri`: `join` / `roster` / `message`|`""`.
@@ -59,13 +83,14 @@ Future<void> handleXmppUri(
   final kind = uri.knownQuerytype;
   if (kind == null) return;
 
-  final effectiveAccount = await _selectAccount(context, accountId);
-  if (effectiveAccount == null || !context.mounted) return;
+  final session = await _selectAccount(context, accountId);
+  if (session == null || !context.mounted) return;
+  final effectiveAccount = session.account.id;
+  if (!identical(accountHub.session(effectiveAccount), session)) return;
   final bare = uri.jid.toString();
-  final session = accountHub.xmppSession(effectiveAccount);
-  if (session == null) return;
   final fingerprints = parseOmemoSidFingerprints(uri.params);
   final pqFingerprints = parseOmemoPqFingerprints(uri.params);
+  final body = xmppUriBody(uri);
   if (fingerprints.isNotEmpty || pqFingerprints.isNotEmpty) {
     final markVerified = await _promptVerifyOmemoFingerprints(
       context,
@@ -73,7 +98,10 @@ Future<void> handleXmppUri(
       fingerprints,
       pqFingerprints: pqFingerprints,
     );
-    if (!context.mounted) return;
+    if (!context.mounted ||
+        !identical(accountHub.session(effectiveAccount), session)) {
+      return;
+    }
     if (markVerified == true) {
       await _applyVerifiedOmemoFingerprints(
         bare,
@@ -109,7 +137,7 @@ Future<void> handleXmppUri(
     case XmppUriQuerytype.message:
     case XmppUriQuerytype.none:
     case XmppUriQuerytype.roster:
-      await _startChatFromUri(context, session, bare);
+      await _startChatFromUri(context, session, bare, body: body);
   }
 }
 
@@ -205,16 +233,17 @@ Future<void> _applyVerifiedOmemoPqFingerprints(
 Future<void> _startChatFromUri(
   BuildContext context,
   XmppSession session,
-  String bare,
-) async {
+  String bare, {
+  String? body,
+}) async {
   final accountId = session.account.id;
+  final hub = accountHub;
   final result = await session.contacts.startChat(bare);
-  if (!context.mounted) return;
-  if (result.isRoom) {
-    if (result.chatKey != null) {
-      openChat(context, result.chatKey!);
-      return;
-    }
+  // Resolving a JID may involve discovery and roster requests. A new session
+  // under the same local account ID does not own the previous user's intent.
+  if (!context.mounted || !identical(hub.session(accountId), session)) return;
+  final chatKey = result.chatKey;
+  if (result.isRoom && chatKey == null) {
     final room = result.roomId ?? bare;
     await showJoinRoomSheet(
       context,
@@ -223,9 +252,23 @@ Future<void> _startChatFromUri(
     );
     return;
   }
-  if (result.invalidAddress || result.chatKey == null) {
+  final expected = ChatRef(accountId: accountId, conversationId: bare);
+  if (result.invalidAddress || chatKey == null || chatKey != expected.key) {
     AppNotice.of(context).error(context.l10n.invalidJid);
     return;
   }
-  openChat(context, result.chatKey!);
+  openChat(context, chatKey);
+  if (!result.isRoom && body != null) {
+    queueSharedDraft(
+      SharedDraft(
+        key: chatKey,
+        text: body,
+        files: const [],
+        source: SharedDraftSource.xmppUri,
+      ),
+      invalidateOn: hub.sessionChanges.where(
+        (_) => !identical(hub.session(accountId), session),
+      ),
+    );
+  }
 }

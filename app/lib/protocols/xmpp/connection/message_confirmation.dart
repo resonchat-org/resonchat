@@ -7,6 +7,12 @@ import 'package:moxxmpp/moxxmpp.dart';
 
 /// A non-awaitable moxxmpp send only enqueues the stanza. Complete the
 /// caller on server acknowledgement, or on socket write for streams without SM.
+///
+/// A recoverable connection loss is not a terminal send result: the row stays
+/// in the "handed to stream, unconfirmed" state until the connection is
+/// abandoned or a later stream attempt acknowledges it. Explicit cancellation,
+/// non-recoverable errors and [interrupt] (used when the owner connection is
+/// discarded) release pending callers.
 class MessageConfirmation extends XmppManagerBase {
   MessageConfirmation(this._hasStreamManagement) : super(managerId);
 
@@ -59,7 +65,11 @@ class MessageConfirmation extends XmppManagerBase {
     } else if (event is StanzaSendingCancelledEvent) {
       _finish(event.data.stanza, false);
     } else if (event is ConnectionStateChangedEvent &&
-        event.state != XmppConnectionState.connected) {
+        event.state == XmppConnectionState.error) {
+      // Terminal transport state; no later ACK can arrive for this attempt.
+      interrupt();
+    } else if (event is NonRecoverableErrorEvent) {
+      // No future stream will ACK these stanzas.
       interrupt();
     }
   }

@@ -4,7 +4,8 @@
 import 'dart:async';
 
 import 'package:logging/logging.dart';
-import 'package:moxxmpp/moxxmpp.dart' show JID;
+import 'package:moxxmpp/moxxmpp.dart'
+    show CarbonDirection, ChatMarker, ChatMarkerEvent, JID;
 
 import 'package:resonchat/account/session.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
@@ -13,10 +14,12 @@ import 'package:resonchat/domain/conversation/notify_policy.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/app_notifications.dart';
+import 'package:resonchat/protocols/xmpp/chat/archive_batch.dart';
 import 'package:resonchat/protocols/xmpp/chat/auto_reply.dart';
 import 'package:resonchat/protocols/xmpp/chat/read_marker_target.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/capabilities.dart';
+import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track_advice.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
@@ -24,52 +27,177 @@ import 'package:resonchat/protocols/xmpp/roster/blocking.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 
 /// All subscriptions belong to the session, including during cold start.
-class XmppInbound {
+class XmppInbound implements XmppInboundSink {
   XmppInbound(this.session);
   final XmppSession session;
   final _lastCapabilities = <String, ChatCapabilities>{};
   final _advice = StreamController<TrackAdvice>.broadcast();
   Stream<TrackAdvice> get advice => _advice.stream;
-  Future<void> dispose() => _advice.close();
+  Future<void> dispose() async {
+    final xmpp = session.xmpp;
+    if (identical(xmpp.inboundSink, this)) {
+      xmpp.inboundSink = null;
+      await xmpp.inboundIdle;
+    }
+    await _advice.close();
+  }
 
-  /// 1:1 markers name the peer's bare JID. A room marker's `from` is
-  /// `room/nick`; only a private non-anonymous room records that nick's real
-  /// JID, and only when the occupant list publishes one.
-  Future<void> _noteReadReceipt(
-    XmppSession session,
-    ReadReceipt receipt,
-  ) async {
-    final bare = receipt.from.toBare().toString();
-    final nick = receipt.from.resource;
-    final chat = await session.db.getChat(bare);
-    // 1:1 markers arrive from the peer's full JID as often as from its bare
-    // JID (Gajim, for one, always adds its resource). The resource is only a
-    // room nick inside an actual room, so a non-group chat takes the same
-    // path either way. A missing row cannot be a room we have joined.
-    if (readMarkerTarget(chatIsGroup: chat?.isGroup) ==
-        ReadMarkerTarget.direct) {
-      await session.db.markDisplayed(bare, receipt.stanzaId);
+  @override
+  Future<void> storeDelivery(DeliveryReceipt receipt) async {
+    await session.db.markDelivered(
+      receipt.from.toBare().toString(),
+      receipt.stanzaId,
+    );
+  }
+
+  @override
+  Future<void> storeRead(ReadReceipt receipt) =>
+      _storeRead(receipt, retry: true);
+
+  /// Whether a displayed marker came from our own account.
+  ///
+  /// Direct markers use the stanza sender. Room markers must carry our own
+  /// real JID in [ChatMarkerEvent.roomReader]; the current MUC nickname is
+  /// never evidence for a historical or cross-device event. Live room readers
+  /// come from validated room members and archived readers come from the
+  /// server's `muc#user` item.
+  bool _ownAccountMarker(ChatMarkerEvent event, String own) {
+    final ownLower = own.toLowerCase();
+    if (event.from.toBare().toString().toLowerCase() == ownLower) return true;
+    final reader = event.roomReader?.toBare().toString().toLowerCase();
+    return event.messageType == 'groupchat' &&
+        reader != null &&
+        reader == ownLower;
+  }
+
+  /// Whether a marker may update a PQ-protected target.
+  ///
+  /// Only a marker opened from an authenticated SCE envelope or produced by
+  /// our own account is evidence. MAM and Carbon only prove how the server
+  /// forwarded the marker, not that the peer's control element was
+  /// authenticated. A peer marker wrapped in either is checked against the
+  /// addressed message before it can affect a PQ-protected row.
+  bool _markerMayUpdateProtectedTarget(ChatMarkerEvent event, String own) =>
+      event.authenticated || _ownAccountMarker(event, own);
+
+  Future<void> _storeRead(ReadReceipt receipt, {required bool retry}) async {
+    final event = receipt.marker;
+    final batch = receipt.batch;
+    final db = session.db;
+    final xmpp = session.xmpp;
+    final own = session.account.userId;
+    final from = event.from.toBare().toString();
+    final to = event.to?.toBare().toString();
+    final archive = event.archive?.toString();
+    final group = event.messageType == 'groupchat';
+    final sent = from == own && to != null && to != own;
+    final carbon = event.carbonDirection;
+    if (event.type != ChatMarker.displayed ||
+        event.id.trim().isEmpty ||
+        (xmpp.myJid != null && xmpp.myJid != own) ||
+        !const {
+          null,
+          'chat',
+          'normal',
+          'groupchat',
+        }.contains(event.messageType) ||
+        (batch == null) != (archive == null) ||
+        (archive != null &&
+            (carbon != null || archive != (group ? from : own))) ||
+        (batch?.purpose == ArchivePurpose.roomCatchUp && !group) ||
+        (batch?.purpose == ArchivePurpose.accountCatchUp && group) ||
+        (carbon != null &&
+            (group ||
+                to == null ||
+                (carbon == CarbonDirection.sent ? from != own : to != own))) ||
+        (sent &&
+            (group || (carbon != CarbonDirection.sent && archive != own))) ||
+        (!sent && to != null && to != own)) {
       return;
     }
-    if (chat == null || nick.isEmpty || !chat.mucPrivateNonAnonymous) return;
-    if (nick == chat.mucNick) return;
-    final members = await session.xmpp.membership.displayMembers(bare);
-    String? real;
-    for (final occupant in members) {
-      final jid = occupant.realJid?.trim() ?? '';
-      if (occupant.nick == nick && jid.isNotEmpty) {
-        real = jid;
-        break;
+    final bare = sent ? to : from;
+    if (xmpp.blockedJids.contains(bare)) return;
+    void missing() {
+      if (retry && batch != null && batch.purpose != ArchivePurpose.history) {
+        batch.retryAfterPaging(() => _storeRead(receipt, retry: false));
       }
     }
-    if (real == null) return;
-    final mine = session.xmpp.myJid;
-    if (mine != null && real.toLowerCase() == mine.toLowerCase()) return;
-    await session.db.noteGroupRead(
-      chatJid: bare,
-      markerId: receipt.stanzaId,
-      readerJid: real,
-    );
+
+    final chat = await db.getChat(bare);
+    if (chat == null) return missing();
+    if (chat.isGroup != group) return; // Including PM markers in a room.
+    Message? target;
+    if (readMarkerTarget(chatIsGroup: chat.isGroup) ==
+        ReadMarkerTarget.direct) {
+      if (event.sender != null) return;
+      if (!sent) {
+        if (!_markerMayUpdateProtectedTarget(event, own)) {
+          final target = await db.outgoingMarkerTarget(bare, event.id);
+          if (target != null && isPqProtectedWire(target.encMode)) return;
+        }
+        if (await db.markDisplayed(bare, event.id) == 0) missing();
+        return;
+      }
+      target = await db.receivedMarkerTarget(bare, event.id);
+    } else {
+      final reader = event.roomReader?.toBare().toString();
+      final author = event.sender;
+      if (reader == null ||
+          !reader.contains('@') ||
+          !event.from.isFull() ||
+          !chat.mucPrivateNonAnonymous ||
+          !xmpp.membership.isPrivateNonAnonymous(bare) ||
+          (author != null &&
+              (!author.isFull() || !author.bareCompare(event.from)))) {
+        return;
+      }
+      final state = await xmpp.groupChatState(bare);
+      if (state == null ||
+          !state.joined ||
+          state.roomJid.toString() != bare ||
+          state.nick == null ||
+          state.nick != chat.mucNick) {
+        return;
+      }
+      if (archive == null &&
+          event.from.resource == state.nick &&
+          reader != own) {
+        return;
+      }
+      target = await db.groupMarkerTarget(
+        bare,
+        event.id,
+        author: author == null
+            ? null
+            : author.resource == state.nick && archive == null
+            ? 'me'
+            : author.toString(),
+      );
+      if (target == null) return missing();
+      if (!_markerMayUpdateProtectedTarget(event, own) &&
+          isPqProtectedWire(target.encMode)) {
+        return;
+      }
+      if (reader != own) {
+        await db.noteGroupRead(
+          target: target,
+          readerJid: reader,
+          audience: xmpp.membership.readAudience(bare, state, own),
+        );
+        return;
+      }
+    }
+    if (batch?.purpose == ArchivePurpose.history) return;
+    if (target == null) return missing();
+    if (!target.incoming || chat.covers(target.timestamp, target.id)) return;
+    await db.markChatRead(bare, at: target.timestamp, throughId: target.id);
+    if ((await db.getChat(bare))?.unreadCount == 0) {
+      batch?.readThrough(bare, target.timestamp);
+      await AppNotifications.instance.cancelChat(
+        accountId: session.account.id,
+        chatJid: bare,
+      );
+    }
   }
 
   Future<void> bind() async {
@@ -83,18 +211,6 @@ class XmppInbound {
     subscriptions.add(
       xmpp.capabilityChanges.listen((jid) {
         unawaited(_noticeCapabilityChange(session, jid));
-      }),
-    );
-    subscriptions.add(
-      xmpp.deliveryReceipts.listen((receipt) {
-        unawaited(
-          db.markDelivered(receipt.from.toBare().toString(), receipt.stanzaId),
-        );
-      }),
-    );
-    subscriptions.add(
-      xmpp.readReceipts.listen((receipt) {
-        unawaited(_noteReadReceipt(session, receipt));
       }),
     );
     subscriptions.add(
@@ -125,9 +241,7 @@ class XmppInbound {
         await session.refreshBlockedContacts();
       }),
     );
-    subscriptions.add(
-      xmpp.inbound.listen((msg) => unawaited(_acceptInbound(session, msg))),
-    );
+    xmpp.inboundSink = this;
   }
 
   /// Re-resolves one conversation after a PEP change and records any advice
@@ -163,16 +277,18 @@ class XmppInbound {
     }
   }
 
-  Future<void> _acceptInbound(XmppSession session, InboundMessage msg) async {
+  @override
+  Future<bool> storeMessage(InboundMessage msg, ArchiveBatch? batch) async {
     final db = session.db;
-    final ownBare = session.xmpp.myJid;
+    final ownBare = session.xmpp.myJid ?? session.account.userId;
+    if (!msg.validFor(ownBare)) return false;
     final chatJid = msg.chatJidFor(ownBare);
     final prior = await db.getChat(chatJid);
     // A sender-controlled stanza type alone cannot turn a request into a room.
     if (msg.type == 'groupchat' &&
         prior?.isGroup != true &&
         await session.xmpp.groupChatState(chatJid) == null) {
-      return;
+      return false;
     }
     final stranger =
         msg.type != 'groupchat' &&
@@ -181,7 +297,7 @@ class XmppInbound {
         !await db.knownPeer(chatJid);
     if (stranger) {
       final policy = await appPrefs.strangerMessages();
-      if (policy == StrangerMessages.ignore) return;
+      if (policy == StrangerMessages.ignore) return false;
       if (policy == StrangerMessages.review && msg.reactions == null) {
         await db.reviewPeer(chatJid);
       }
@@ -195,25 +311,117 @@ class XmppInbound {
       final room = await session.xmpp.groupChatState(chatJid);
       senderAffiliation = room?.members[msg.from.resource]?.affiliation.value;
     }
-    final result = await session.messages.storeInbound(
-      msg,
-      ownBare: ownBare,
-      senderAffiliation: senderAffiliation,
-    );
-    if (msg.reactions != null) session.invalidate(SessionUpdate.reactions);
-    if (result == InboundResult.silent) return;
-
-    final chat = await db.getChat(chatJid);
-    final isGroup = chat?.isGroup ?? msg.type == 'groupchat';
-    final privateMessage =
-        isGroup && msg.type == 'chat' && msg.from.resource.isNotEmpty;
     final chatKey = ChatRef(
       accountId: session.account.id,
       conversationId: chatJid,
     ).key;
-    final reading = session.visibility.isReading(chatKey);
-    final foreground = session.visibility.foreground;
+    final stamp = msg.archiveTimestamp ?? DateTime.now();
+    String? preview;
+    var cleared = false;
+    // Deduplication, the stored row and its badge must commit together. If a
+    // write fails the next pull must be able to retry the entire arrival.
+    final result = await db.transaction(() async {
+      final result = await session.messages.storeInbound(
+        msg,
+        ownBare: ownBare,
+        senderAffiliation: senderAffiliation,
+      );
+      if (result == InboundResult.silent) return result;
+      final chat = await db.getChat(chatJid);
+      if (chat == null) return InboundResult.silent;
+      if (result == InboundResult.read) {
+        cleared = chat.unreadCount == 0;
+        return result;
+      }
+      if (chat.lastReadAt.isAfter(stamp)) return result;
+      final policy = await _arrivalPolicy(msg, chat, chatKey, ownBare);
+      final decision = decide(policy);
+      // Even at the bottom the new row has not been laid out yet. Preserve
+      // its badge if a keyboard, route or lifecycle change hides it first.
+      if (decision.countsAsUnread ||
+          (decision.reason == NotifyReason.readingThisConversation &&
+              !chat.archived)) {
+        await db.markChatUnread(
+          chatJid,
+          arrivedAt: stamp,
+          mentionsMe:
+              result == InboundResult.highlighted || mentionsUser(policy),
+        );
+      }
+      if (!stranger || await appPrefs.strangerAlerts()) {
+        preview = decision.notificationBody;
+      }
+      return result;
+    });
+    if (msg.reactions != null) session.invalidate(SessionUpdate.reactions);
+    if (result == InboundResult.silent) return false;
+    if (result == InboundResult.read) {
+      batch?.readThrough(chatJid, stamp);
+      if (cleared) {
+        unawaited(
+          AppNotifications.instance.cancelChat(
+            accountId: session.account.id,
+            chatJid: chatJid,
+          ),
+        );
+      }
+      return false;
+    }
+    if (preview case final body?) {
+      if (batch == null) {
+        unawaited(post(chatJid, prior?.conversationName ?? chatJid, body));
+      } else {
+        batch.notify(chatJid, stamp, () async {
+          final chat = await db.getChat(chatJid);
+          if (chat == null ||
+              chat.unreadCount == 0 ||
+              (!chat.isGroup && chat.lastActivity.isAfter(stamp)) ||
+              chat.lastReadAt.isAfter(stamp)) {
+            return;
+          }
+          // The user may have opened or muted this chat during paging.
+          final decision = decide(
+            await _arrivalPolicy(msg, chat, chatKey, ownBare),
+          );
+          if (decision.notificationBody != null &&
+              identical(session.xmpp.inboundSink, this)) {
+            await post(chatJid, chat.conversationName, body);
+          }
+        });
+      }
+    }
+    final isGroup = prior?.isGroup == true || msg.type == 'groupchat';
+    if (!stranger && !msg.fromArchive && !msg.isCarbonCopy) {
+      unawaited(
+        handleXmppAutoReply(
+          session: session,
+          msg: msg,
+          chatJid: chatJid,
+          isGroup: isGroup,
+          ownBare: ownBare,
+        ),
+      );
+    }
+    // A room nick may have changed hands since a private message was sent.
+    return !isGroup;
+  }
 
+  Future<void> post(String chatJid, String title, String body) =>
+      AppNotifications.instance.post(
+        accountId: session.account.id,
+        chatJid: chatJid,
+        title: title,
+        body: body,
+      );
+
+  Future<NotifyPolicy> _arrivalPolicy(
+    InboundMessage msg,
+    Chat chat,
+    String chatKey,
+    String ownBare,
+  ) async {
+    final isGroup = chat.isGroup;
+    final chatJid = chat.jid;
     final exceptSender = await _senderStillNotifies(
       session: session,
       chat: chat,
@@ -221,7 +429,7 @@ class XmppInbound {
       roomJid: chatJid,
       nick: msg.from.resource,
     );
-    final policy = NotifyPolicy(
+    return NotifyPolicy(
       sender: NotifyIdentity(
         jid: msg.from.toString(),
         nickname: isGroup && msg.from.resource.isNotEmpty
@@ -229,54 +437,21 @@ class XmppInbound {
             : null,
       ),
       me: NotifyIdentity(
-        jid: ownBare ?? '',
-        nickname: isGroup
-            ? (chat?.mucNick.isNotEmpty == true ? chat!.mucNick : null)
-            : null,
+        jid: ownBare,
+        nickname: isGroup && chat.mucNick.isNotEmpty ? chat.mucNick : null,
       ),
       body: msg.encryptionError != null ? '' : msg.body,
-      muted: chat?.muted ?? false,
-      alwaysNotify: isGroup ? (chat?.alwaysNotify ?? true) : true,
+      muted: chat.muted,
+      alwaysNotify: !isGroup || chat.alwaysNotify,
       exceptSender: exceptSender,
-      archived: chat?.archived ?? false,
+      archived: chat.archived,
       isGroup: isGroup,
-      carbon: msg.isCarbonCopy,
       undecryptable: msg.encryptionError != null,
       blocked: session.xmpp.blockedJids.contains(chatJid),
-      appInForeground: foreground,
-      reading: reading,
-      privateMessage: privateMessage,
-    );
-
-    final decision = decide(policy);
-    if (decision.countsAsUnread) {
-      await db.markChatUnread(
-        chatJid,
-        arrivedAt: msg.archiveTimestamp ?? DateTime.now(),
-        mentionsMe: result == InboundResult.highlighted || mentionsUser(policy),
-      );
-    }
-    if (stranger && !await appPrefs.strangerAlerts()) return;
-    if (decision.notificationBody case final body?) {
-      final title = chat?.conversationName ?? chatJid;
-      unawaited(
-        AppNotifications.instance.post(
-          accountId: session.account.id,
-          chatJid: chatJid,
-          title: title,
-          body: body,
-        ),
-      );
-    }
-    if (stranger) return;
-    unawaited(
-      handleXmppAutoReply(
-        session: session,
-        msg: msg,
-        chatJid: chatJid,
-        isGroup: isGroup,
-        ownBare: ownBare,
-      ),
+      appInForeground: session.visibility.foreground,
+      reading: session.visibility.isReading(chatKey),
+      privateMessage:
+          isGroup && msg.type == 'chat' && msg.from.resource.isNotEmpty,
     );
   }
 

@@ -32,16 +32,18 @@ class AppNavigator {
   static bool isHomeRoute(Route<dynamic> route) =>
       route.settings.name == '/chats' || route.isFirst;
 
-  void openConversation(OpenChatArgs args) {
+  /// Mobile callers can wait for the pushed chat to close. A desktop
+  /// selection has no independent route lifetime.
+  Future<void>? openConversation(OpenChatArgs args) {
     if (!AppLayout.isDesktop) {
-      navigator.pushNamed('/chat', arguments: args);
-      return;
+      return navigator.pushNamed<void>('/chat', arguments: args);
     }
     final windows = _windows;
     final workspace = windows?.workspaceNavigator ?? navigator;
     _selectChat(args);
     windows?.revealWorkspace(navigator);
     if (workspace.canPop()) workspace.popUntil(isHomeRoute);
+    return null;
   }
 
   void _selectChat(OpenChatArgs args) {

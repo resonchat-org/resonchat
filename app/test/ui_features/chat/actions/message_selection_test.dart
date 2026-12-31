@@ -78,4 +78,57 @@ void main() {
       expect(selectRangeUpTo(list, selected: {'e1'}, targetId: 'e1'), isEmpty);
     },
   );
+
+  test('bulk pin eligibility matches the single-message XMPP rules', () async {
+    final list = [
+      message('1'),
+      message('2', retracted: true),
+      message(''),
+      message('collision'),
+      message('4', failed: true),
+    ];
+    final ids = await pinnableSelectionIds(
+      list,
+      isUniqueTarget: (m) async => m.eventId != 'ecollision',
+    );
+    // Addressable, non-retracted and unambiguous rows are eligible; a
+    // decryption failure does not by itself disqualify a local pin.
+    expect(ids, ['e1', 'e4']);
+  });
+
+  test('bulk pin availability handles existing pins and mixed selections', () {
+    expect(
+      selectionPinAvailability(
+        selectedIds: ['a', 'b', 'c'],
+        pinnableIds: ['a', 'c'],
+        pinnedIds: {'b'},
+      ),
+      (canPin: true, canUnpin: true),
+    );
+    expect(
+      selectionPinAvailability(
+        selectedIds: ['b'],
+        pinnableIds: ['b'],
+        pinnedIds: {'b'},
+      ),
+      (canPin: false, canUnpin: true),
+    );
+    expect(
+      selectionPinAvailability(
+        selectedIds: ['a'],
+        pinnableIds: const [],
+        pinnedIds: const {},
+      ),
+      (canPin: false, canUnpin: false),
+    );
+    // Matrix passes every selected id as pinnable, preserving old behaviour.
+    expect(
+      selectionPinAvailability(
+        selectedIds: ['a'],
+        pinnableIds: ['a'],
+        pinnedIds: const {},
+      ).canPin,
+      isTrue,
+    );
+  });
 }

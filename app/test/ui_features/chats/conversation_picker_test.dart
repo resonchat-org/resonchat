@@ -78,6 +78,7 @@ void main() {
       await tester.tap(find.text(l.retry));
       await tester.pumpAndSettle();
       expect(find.text('Bob'), findsNWidgets(2));
+      expect(find.text(l.shareMultipleXmpp), findsNothing);
       await tester.enterText(find.byType(TextField), ' work ');
       await tester.pumpAndSettle();
       expect(find.text('Bob'), findsOneWidget);
@@ -138,6 +139,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Bob'), findsNWidgets(2));
+      expect(find.text(context.l10n.shareMultipleXmpp), findsNothing);
       await tester.enterText(find.byType(TextField), 'work');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Bob'));

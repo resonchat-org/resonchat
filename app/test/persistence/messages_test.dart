@@ -222,7 +222,7 @@ void main() {
   });
 
   test(
-    'a group displayed marker covers that message and earlier ones',
+    'a group marker covers only its room ID; every member must read',
     () async {
       await db.upsertChat('room@conference.example', isGroup: true);
       Future<void> outgoing(String id, int seconds) {
@@ -232,6 +232,7 @@ void main() {
             sender: const Value('me'),
             stanzaId: Value(id),
             roomStanzaId: Value('room-$id'),
+            sendStatus: const Value(MessageSendStatus.sendReceived),
             body: Value(id),
             timestamp: Value(clock(seconds)),
             incoming: const Value(false),
@@ -242,19 +243,30 @@ void main() {
       await outgoing('room-marked', 10); // Collides with the next room ID.
       await outgoing('marked', 20);
       await outgoing('later', 20);
-      await Future.wait([
-        for (final reader in ['Ada@Example.org', 'bob@example.org'])
-          db.noteGroupRead(
-            chatJid: 'room@conference.example',
-            markerId: 'room-marked',
-            readerJid: reader,
-          ),
-      ]);
+      const chat = 'room@conference.example';
+      final target = (await db.groupMarkerTarget(chat, 'room-marked'))!;
+      expect(await db.groupMarkerTarget(chat, 'marked'), isNull);
+      Future<void> read(String reader, {Set<String>? members}) => db
+          .noteGroupRead(target: target, readerJid: reader, audience: members);
+      await Future.wait([read('Ada@Example.org'), read('bob@example.org')]);
+      expect(
+        (await db.messageById(target.id))!.sendStatus,
+        MessageSendStatus.sendReceived,
+      );
+      await read(
+        'bob@example.org',
+        members: {'ada@example.org', 'bob@example.org'},
+      );
+      await read('ada@example.org', members: {'someone-else@example.org'});
+      expect(
+        (await db.messageById(target.id))!.sendStatus,
+        MessageSendStatus.sendDisplayed,
+      );
       final rows = await (db.select(
         db.messages,
       )..orderBy([(m) => OrderingTerm.asc(m.id)])).get();
       expect(rows.map((m) => m.readBy).toList(), [
-        '["ada@example.org","bob@example.org"]',
+        '[]',
         '["ada@example.org","bob@example.org"]',
         '[]',
       ]);
@@ -270,6 +282,7 @@ void main() {
           chatJid: Value('room@conference.example'),
           sender: Value('me'),
           stanzaId: Value('origin-1'),
+          mucRoute: Value(publicRoomRoute),
           body: Value('hi'),
           incoming: Value(false),
         ),

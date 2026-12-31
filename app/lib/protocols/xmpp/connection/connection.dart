@@ -13,34 +13,41 @@ import 'package:uuid/uuid.dart';
 import 'package:resonchat/account/client_identity.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/messaging/batch_pacer.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/domain/profile/status_message.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/local_cache.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/platform/app_version.dart';
+import 'package:resonchat/protocols/xmpp/chat/archive_batch.dart';
 import 'package:resonchat/protocols/xmpp/chat/history_sync.dart';
 import 'package:resonchat/protocols/xmpp/chat/message_archive.dart';
 import 'package:resonchat/protocols/xmpp/chat/peertrans_manager.dart';
 import 'package:resonchat/protocols/xmpp/connection/connect_failure.dart';
+import 'package:resonchat/protocols/xmpp/connection/mam_discovery.dart';
 import 'package:resonchat/protocols/xmpp/connection/message_confirmation.dart';
 import 'package:resonchat/protocols/xmpp/connection/receipts.dart';
 import 'package:resonchat/protocols/xmpp/connection/reconnect_backoff.dart';
 import 'package:resonchat/protocols/xmpp/connection/reconnect_policy.dart';
 import 'package:resonchat/protocols/xmpp/connection/socket/xmpp_socket.dart';
 import 'package:resonchat/protocols/xmpp/connection/stream_management_store.dart';
+import 'package:resonchat/protocols/xmpp/encryption/control_policy.dart';
 import 'package:resonchat/protocols/xmpp/encryption/encrypted_send.dart';
+import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo/defacto.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo/device_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_devices.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_incoming.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_omemo_manager.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_stanza.dart';
+import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_mapper.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
 import 'package:resonchat/protocols/xmpp/media/http_files.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
+import 'package:resonchat/protocols/xmpp/muc/private_message.dart';
 import 'package:resonchat/protocols/xmpp/muc/room_activity.dart';
 import 'package:resonchat/protocols/xmpp/muc/room_bookmarks.dart';
 import 'package:resonchat/protocols/xmpp/muc/room_lifecycle.dart';
@@ -85,12 +92,22 @@ class DeliveryReceipt {
   final String stanzaId;
 }
 
-/// A chat marker for a message we sent (XEP-0333 displayed = read).
+/// A displayed marker, including the verified source of mirrored reads.
 class ReadReceipt {
-  const ReadReceipt({required this.from, required this.stanzaId});
+  const ReadReceipt(this.marker, this.batch);
+  final ChatMarkerEvent marker;
+  final ArchiveBatch? batch;
+  JID get from => marker.from;
+  String get stanzaId => marker.id;
+}
 
-  final JID from;
-  final String stanzaId;
+/// The account's durable consumer. Broadcast listeners are observers only;
+/// they must not race MAM cursor writes or authorize delivery receipts.
+abstract interface class XmppInboundSink {
+  /// True only for a newly accepted direct delivery eligible for a receipt.
+  Future<bool> storeMessage(InboundMessage message, ArchiveBatch? batch);
+  Future<void> storeDelivery(DeliveryReceipt receipt);
+  Future<void> storeRead(ReadReceipt receipt);
 }
 
 class XmppService
@@ -265,15 +282,15 @@ class XmppService
   /// Conversations `chat_states` — send XEP-0085 typing notifications.
   bool sendTypingNotifications = true;
 
-  /// Receipt requests deferred while a MAM catch-up is in flight
-  /// (Conversations MessageArchiveManager.processPostponed).
-  final _pendingReceiptRequests = CatchUpReceipts();
+  XmppInboundSink? inboundSink;
+  Future<void> _inboundWrites = Future.value();
+  Future<void> get inboundIdle => _inboundWrites;
 
   // XmppMessaging is short lived. Keep the last marker per conversation
   // here so sending a message or reopening a chat cannot repeat it.
-  final _displayed = <(JID, bool), String>{};
+  final _displayed = <(JID, bool), (String, JID?)>{};
 
-  /// Defer receipts while paging to reconcile them with archived replies.
+  /// Account pulls may not concurrently update the same resume cursor.
   bool _mamCatchingUp = false;
 
   /// Full JID (`room/nick`) whose XEP-0153 photo hash just changed.
@@ -313,26 +330,51 @@ class XmppService
 
   /// Sends a reaction broadcast (XEP-0444).
   ///
-  /// Built here rather than through MessageManager, for two reasons that both
-  /// come from reactions being metadata rather than content:
-  ///
-  ///   * `shouldEncrypt: false`. An OMEMO-wrapped reaction is invisible to
-  ///     every client that is not this one — including the sender's own other
-  ///     devices, and Conversations and Signal. A reaction nobody else can see
-  ///     is not a reaction.
-  ///   * The stanza id is minted locally rather than derived from a body. The
-  ///     server may echo it back, and echoing a message with a body would show
-  ///     an empty bubble in the recipient's history.
+  /// In a PQ OMEMO2 conversation the `<reactions/>` element is carried inside
+  /// the SCE envelope (monocles `sendOmemo2Packet`); a failure returns false
+  /// and never falls back to a plaintext reaction. Every other track keeps
+  /// the existing cleartext path for direct chats. Group reactions have not
+  /// yet aligned their target/occupant identity with PQ envelopes, so only an
+  /// explicit plaintext group reacting to a known plaintext target keeps that
+  /// path; protected or unknown group reactions are refused.
   ///
   /// [emojis] is the reactor's complete set. Passing an empty list is how a
   /// reaction is withdrawn, which is why this never merges with what is stored.
   Future<bool> setReactions(
     JID to, {
+    required bool isGroup,
     required String targetId,
+    required String targetEncMode,
     required List<String> emojis,
+    String threadId = '',
+    String threadParent = '',
   }) async {
-    final connection = _connection;
+    final connection = this.connection;
     if (connection == null) return false;
+    final policy = await controlPolicyFor(to.toBare().toString());
+    final group = isGroup || policy?.chat.isGroup == true;
+    if (group &&
+        groupReactionTransport(policy, targetEncMode: targetEncMode) !=
+            ControlEventTransport.plaintext) {
+      _log.warning('refusing protected or unknown group reaction to $to');
+      return false;
+    }
+    if (policy != null &&
+        !group &&
+        plaintextOrPqTransport(policy) == ControlEventTransport.pqOmemo) {
+      final sent = await sendPqControlStanza(
+        to,
+        groupchat: false,
+        content: [
+          pqContentElement(MessageReactionsData(targetId, emojis).toXML()),
+          if (threadId.isNotEmpty)
+            pqContentElement(threadNode(id: threadId, parent: threadParent)),
+        ],
+        hint: MessageProcessingHint.store,
+      );
+      if (!sent) _log.warning('could not send protected reaction to $to');
+      return sent;
+    }
     try {
       await connection.sendStanza(
         StanzaDetails(
@@ -355,8 +397,10 @@ class XmppService
 
   /// Retracts a message for everyone (XEP-0424).
   ///
-  /// Sent in the clear. The fallback body is for clients that do not
-  /// understand retraction; a supporting client must not show it.
+  /// A plaintext retraction keeps the existing outer stanza. PQ OMEMO2 carries
+  /// the retraction inside the SCE envelope; legacy OMEMO encrypts the
+  /// fallback body while keeping the XEP-0424 metadata outside. Protected
+  /// transports never fall back to plaintext.
   ///
   /// [groupchat] selects `type='groupchat'` and expects [targetId] to be the
   /// room's stanza-id. A 1:1 retraction uses the message `id`.
@@ -369,9 +413,100 @@ class XmppService
     JID to, {
     required String targetId,
     bool groupchat = false,
+    RoomRecipient? privateRecipient,
+    RetractionTransport transport = RetractionTransport.plaintext,
   }) async {
-    final connection = _connection;
-    if (connection == null || targetId.isEmpty) return false;
+    final connection = this.connection;
+    if (connection == null ||
+        targetId.isEmpty ||
+        transport == RetractionTransport.blocked) {
+      return false;
+    }
+    if (privateRecipient != null) {
+      if (transport != RetractionTransport.plaintext ||
+          groupchat ||
+          !privateRecipient.verified ||
+          to != privateRecipient.address ||
+          await membership.privateRecipient(
+                privateRecipient.room,
+                privateRecipient.nick,
+              ) !=
+              privateRecipient ||
+          connection != this.connection) {
+        return false;
+      }
+    }
+    if (transport == RetractionTransport.pqOmemo) {
+      if (privateRecipient != null) return false;
+      final sent = await sendPqControlStanza(
+        to,
+        groupchat: groupchat,
+        content: [
+          pqContentElement(
+            XMLNode.xmlns(
+              tag: 'retract',
+              xmlns: messageRetractionXmlns,
+              attributes: {'id': targetId},
+            ),
+          ),
+          pqContentElement(
+            XMLNode.xmlns(
+              tag: 'fallback',
+              xmlns: fallbackIndicationXmlns,
+              attributes: {'for': messageRetractionXmlns},
+            ),
+          ),
+        ],
+        hint: MessageProcessingHint.store,
+        body: messageRetractionFallback,
+      );
+      if (!sent) _log.warning('could not retract $targetId for $to');
+      return sent;
+    }
+    if (transport == RetractionTransport.omemo) {
+      if (privateRecipient != null) return false;
+      List<String>? recipients;
+      if (groupchat) {
+        final members = await controlRecipientsFor(
+          to.toBare().toString(),
+          Track.omemo,
+          group: true,
+        );
+        if (members == null || members.isEmpty) return false;
+        recipients = members;
+      }
+      try {
+        await connection.sendStanza(
+          StanzaDetails(
+            Stanza.message(
+              to: to.toString(),
+              id: allocateStanzaId(),
+              type: groupchat ? 'groupchat' : 'chat',
+              children: [
+                XMLNode.xmlns(
+                  tag: 'retract',
+                  xmlns: messageRetractionXmlns,
+                  attributes: {'id': targetId},
+                ),
+                XMLNode.xmlns(
+                  tag: 'fallback',
+                  xmlns: fallbackIndicationXmlns,
+                  attributes: {'for': messageRetractionXmlns},
+                ),
+                XMLNode(tag: 'body', text: messageRetractionFallback),
+              ],
+            ),
+            awaitable: false,
+            forceEncryption: true,
+            omemoRecipientJids: recipients,
+          ),
+        );
+        return true;
+      } catch (e) {
+        _log.warning('could not retract $targetId for $to: $e');
+        return false;
+      }
+    }
     try {
       await connection.sendStanza(
         StanzaDetails(
@@ -379,7 +514,10 @@ class XmppService
             to: to.toString(),
             id: allocateStanzaId(),
             type: groupchat ? 'groupchat' : 'chat',
-            children: messageRetractionNodes(targetId),
+            children: [
+              ...messageRetractionNodes(targetId),
+              if (privateRecipient != null) MucPrivateMessageData.marker(),
+            ],
           ),
           awaitable: false,
           shouldEncrypt: false,
@@ -876,6 +1014,11 @@ class XmppService
     final resource = db == null
         ? null
         : _identity.resource(await ClientIdentity.suffix(db));
+    // moxxmpp keeps Stream Management's unacked queue in memory only. A
+    // reconnect replaces both the connection and this manager, and the old
+    // connection's disconnect resets its SM state. Pending sends are released
+    // by _disconnect above instead of being replayed again by the app; the
+    // new stream must not inherit a second replay owner.
     final sm = db == null
         ? null
         : DriftStreamManagementManager(db, requestedResource: resource);
@@ -936,7 +1079,10 @@ class XmppService
   ) async {
     final roster = rosterState ?? TestingRosterStateManager(null, const []);
     _rosterState = roster;
-    final omemoManager = bindOmemo();
+    // A resumed stream can deliver queued stanzas before _login assigns
+    // _connection. Bind decryption to this stream, never to the stanza's `to`.
+    final bareJid = connection.connectionSettings.jid.toBare().toString();
+    final omemoManager = bindOmemo(bareJid);
     final blockedInbound = BlockedInboundManager(() => blockedJids, (from) {
       final jid = from.toBare().toString();
       _log.info('dropped a message from blocked $jid before opening it');
@@ -1008,6 +1154,7 @@ class XmppService
       VCardManager(),
       AnnotationsManager(),
       MUCManager(),
+      OccupantIdManager(),
       if (accountDb case final db?)
         RoomActivityManager(
           groupChatState,
@@ -1029,9 +1176,7 @@ class XmppService
       LastMessageCorrectionManager(),
       // Handler priority enforces blocking before either decryptor runs.
       blockedInbound,
-      PqIncomingManager(_decryptIncomingPq, (failure) {
-        _log.warning('inbound PQ message not opened: ${failure.reason}');
-      }),
+      bindPqIncoming(bareJid),
       // XEP-0449 sticker marker + XEP-0447 file-sharing metadata. Registered
       // by us rather than moxxmpp's StickersManager, which assumes every
       // sticker carries a `pack` attribute.
@@ -1252,18 +1397,17 @@ class XmppService
     }
   }
 
-  /// Asks the server whether it keeps a message archive.
+  /// Probes the account archive's explicit MAM feature on the account bare JID
+  /// and the server domain; see [discoverAccountMam].
   Future<bool> _isMamAvailable() async {
-    final dm = _connection?.getManagerById<DiscoManager>(discoManager);
-    if (dm == null) return false;
-    try {
-      return await dm.supportsFeature(
-        _connection!.connectionSettings.serverJid,
-        mamXmlns,
-      );
-    } catch (_) {
-      return false;
-    }
+    final connection = _connection;
+    final dm = connection?.getManagerById<DiscoManager>(discoManager);
+    if (connection == null || dm == null) return false;
+    return discoverAccountMam(
+      account: connection.connectionSettings.jid,
+      server: connection.connectionSettings.serverJid,
+      supportsFeature: dm.supportsFeature,
+    );
   }
 
   /// Meta key for the last MAM archive id we have caught up through.
@@ -1275,6 +1419,8 @@ class XmppService
   /// Resolve against the current stream at the start of each operation.
   MessageArchive? get archive {
     final connection = _connection;
+    final epoch = _connectionEpoch;
+    final sink = inboundSink;
     final manager = connection?.getManagerById<MessageArchiveManagementManager>(
       mamManager,
     );
@@ -1284,8 +1430,13 @@ class XmppService
       connection.connectionSettings.jid,
       accountAvailable: _mamAvailable,
       isCurrent: () =>
+          epoch == _connectionEpoch &&
+          identical(sink, inboundSink) &&
           identical(connection, _connection) &&
           _state == ConnectionStatus.connected,
+      onResult: receiveMessageEvent,
+      onReceipts: (batch) =>
+          unawaited(_flushPendingReceipts(epoch, batch.receipts)),
     );
   }
 
@@ -1333,30 +1484,30 @@ class XmppService
 
     final now = DateTime.now().toUtc();
     _mamCatchingUp = true;
-    _pendingReceiptRequests.clear();
-    final ({int count, String? lastId})? run;
     try {
-      run = await mam.pageHistory(
+      final run = await mam.pageHistory(
         setting,
         now: now,
         start: start,
         afterId: afterId,
       );
+      if (!mam.isCurrent() || run == null) return null;
+      await saveCursor?.call(run.lastId, run.throughNow ? now : null);
+      return run.count;
     } finally {
       if (epoch == _connectionEpoch) {
         _mamCatchingUp = false;
-        unawaited(_flushPendingReceipts(epoch));
       }
     }
-    if (epoch != _connectionEpoch || run == null) return null;
-    await saveCursor?.call(run.lastId, now);
-    return run.count;
   }
 
   /// Sends postponed XEP-0184 receipts after MAM catch-up
   /// (Conversations `MessageArchiveManager.processPostponed`).
-  Future<void> _flushPendingReceipts(int epoch) async {
-    final pending = _pendingReceiptRequests.takePending();
+  Future<void> _flushPendingReceipts(
+    int epoch,
+    CatchUpReceipts receipts,
+  ) async {
+    final pending = receipts.takePending();
     final pacing = BatchPacer();
     for (final rr in pending) {
       await pacing.beforeNext();
@@ -1365,32 +1516,104 @@ class XmppService
           state != ConnectionStatus.connected) {
         break;
       }
-      await sendDeliveryReceipt(rr.to, rr.id);
+      final context = await _receiptContext(rr.to);
+      if (context.transport == ControlEventTransport.pqOmemo &&
+          !context.trusted) {
+        continue;
+      }
+      await sendDeliveryReceipt(rr.to, rr.id, transport: context.transport);
     }
   }
 
-  /// Answers a peer's XEP-0184 `<request/>` with `<received id='…'/>`.
+  Future<({ControlEventTransport transport, bool trusted, bool privateMessage})>
+  _receiptContext(JID from) async {
+    final bare = from.toBare().toString();
+    final chat = await accountDb?.getChat(bare);
+    if (chat?.isGroup == true) {
+      // MUC private messages stay on the existing plaintext path: the app
+      // never encrypts PM content, and the baseline treats them as private.
+      return (
+        transport: ControlEventTransport.plaintext,
+        trusted: true,
+        privateMessage: true,
+      );
+    }
+    final own = myJid;
+    final trusted =
+        (own != null && bare.toLowerCase() == own.toLowerCase()) ||
+        (await accountDb?.trustedContact(bare) ?? false);
+    final policy = await controlPolicyFor(bare);
+    return (
+      transport: plaintextOrPqTransport(policy),
+      trusted: trusted,
+      privateMessage: false,
+    );
+  }
+
+  /// Answers XEP-0184 `<request/>` / XEP-0333 `<markable/>` with
+  /// `<received id='…'/>`.
   ///
-  /// Matches Conversations `DeliveryReceiptManager.received`: same chat type
-  /// and a `store` hint so the receipt is archived. Gated by
-  /// [sendDeliveryReceipts].
-  Future<void> sendDeliveryReceipt(JID to, String id) async {
+  /// Matches Conversations `DeliveryReceiptManager.received` and
+  /// `MessageGenerator.received`: a `store` hint so the receipt is archived,
+  /// and the requested namespaces in one stanza. PQ conversations carry the
+  /// elements inside the SCE envelope; the plaintext path is unchanged for
+  /// other tracks. Gated by [sendDeliveryReceipts].
+  Future<void> sendDeliveryReceipt(
+    JID to,
+    String id, {
+    List<String> namespaces = const [deliveryXmlns],
+    String type = 'chat',
+    ControlEventTransport transport = ControlEventTransport.plaintext,
+  }) async {
     if (!sendDeliveryReceipts ||
+        namespaces.isEmpty ||
         state != ConnectionStatus.connected ||
         id.isEmpty ||
-        blockedJids.contains(to.toBare().toString())) {
+        blockedJids.contains(to.toBare().toString()) ||
+        transport == ControlEventTransport.blocked) {
       return;
     }
-    final mm = connection?.getManagerById<MessageManager>(messageManager);
-    if (mm == null) return;
-    try {
-      await mm.sendMessage(
+    if (transport == ControlEventTransport.pqOmemo) {
+      final content = [
+        for (final namespace in namespaces)
+          pqContentElement(
+            XMLNode.xmlns(
+              tag: 'received',
+              xmlns: namespace,
+              attributes: {'id': id},
+            ),
+          ),
+      ];
+      final sent = await sendPqControlStanza(
         to,
-        TypedMap<StanzaHandlerExtension>.fromList([
-          MessageDeliveryReceivedData(id),
-          const MessageProcessingHintData([MessageProcessingHint.store]),
-        ]),
-        type: 'chat',
+        groupchat: type == 'groupchat',
+        content: content,
+        hint: MessageProcessingHint.store,
+      );
+      if (!sent) _log.fine('Could not send protected delivery receipt');
+      return;
+    }
+    final connection = this.connection;
+    if (connection == null) return;
+    try {
+      await connection.sendStanza(
+        StanzaDetails(
+          Stanza.message(
+            to: to.toString(),
+            type: type,
+            children: [
+              for (final namespace in namespaces)
+                XMLNode.xmlns(
+                  tag: 'received',
+                  xmlns: namespace,
+                  attributes: {'id': id},
+                ),
+              MessageProcessingHint.store.toXML(),
+            ],
+          ),
+          awaitable: false,
+          shouldEncrypt: false,
+        ),
       );
     } catch (error) {
       // Both live and archived receipts are best effort during a disconnect.
@@ -1417,8 +1640,16 @@ class XmppService
   /// The roster store in use, so [requestRoster] can read the full list.
   BaseRosterStateManager? _rosterState;
 
+  PqIncomingManager bindPqIncoming(String bareJid) => PqIncomingManager(
+    (stanza, timestamp, live) =>
+        _decryptIncomingPq(bareJid, stanza, timestamp, live),
+    (failure) =>
+        _log.warning('inbound PQ message not opened: ${failure.reason}'),
+  );
+
   /// Opens an inbound PQ OMEMO message (monocles `parseOmemo2Chat`).
   Future<PqIncomingResult> _decryptIncomingPq(
+    String bareJid,
     Stanza stanza,
     DateTime? stanzaTimestamp,
     bool live,
@@ -1430,7 +1661,7 @@ class XmppService
     // Key transport (no payload): not dispatched for chat messages.
     if (!payload.hasPayload) return const PqIncomingResult.ignore();
     final pq = pqOmemo;
-    if (pq == null || !pq.ready) {
+    if (pq == null) {
       throw StateError('the post-quantum track is not ready');
     }
     final senderBare = await _pqSenderBareJid(stanza);
@@ -1439,8 +1670,8 @@ class XmppService
     }
     // XEP-0420 §4.5 expected <to>: the room in a MUC, our bare JID for an
     // incoming 1:1 message, the counterpart for a carbon of our own message.
-    final own = myJid?.toLowerCase();
-    final String? expectedTo;
+    final own = bareJid.toLowerCase();
+    final String expectedTo;
     final isGroup = stanza.attributes['type'] == 'groupchat';
     if (isGroup) {
       expectedTo = JID.fromString(stanza.from!).toBare().toString();
@@ -1453,6 +1684,7 @@ class XmppService
     try {
       final result = await pq.decrypt(
         payload,
+        ownBareJid: own,
         from: senderBare,
         expectedTo: expectedTo,
         stanzaTimestamp: stanzaTimestamp,
@@ -1515,18 +1747,31 @@ class XmppService
   /// - `no-store` hint so the notification is not archived
   Future<void> sendChatState(JID to, TypingState state) async {
     if (!sendTypingNotifications ||
-        _state != ConnectionStatus.connected ||
+        this.state != ConnectionStatus.connected ||
         blockedJids.contains(to.toBare().toString())) {
       return;
     }
-    final mm = _connection?.getManagerById<MessageManager>(messageManager);
-    if (mm == null) return;
     final xmppState = switch (state) {
       TypingState.composing => ChatState.composing,
       TypingState.paused => ChatState.paused,
       // Conversations Config.DEFAULT_CHAT_STATE = Active.
       TypingState.inactive => ChatState.active,
     };
+    final policy = await controlPolicyFor(to.toBare().toString());
+    if (policy != null &&
+        !policy.chat.isGroup &&
+        plaintextOrPqTransport(policy) == ControlEventTransport.pqOmemo) {
+      final sent = await sendPqControlStanza(
+        to,
+        groupchat: false,
+        content: [pqContentElement(xmppState.toXML())],
+        hint: MessageProcessingHint.noStore,
+      );
+      if (!sent) _log.fine('Could not send protected chat state');
+      return;
+    }
+    final mm = connection?.getManagerById<MessageManager>(messageManager);
+    if (mm == null) return;
     await mm.sendMessage(
       to,
       TypedMap<StanzaHandlerExtension>.fromList([
@@ -1541,35 +1786,67 @@ class XmppService
   ///
   /// Conversations `DisplayedManager.displayed` — gated by [sendReadReceipts].
   /// A room marker is `type='groupchat'` and [messageId] is the room's
-  /// stanza-id, not the sender's origin-id.
+  /// stanza-id or, when absent, the id scoped by [sender].
+  ///
+  /// [transport] is the conversation's protection decision. A protected or
+  /// unknown group session without a usable encrypted path sends nothing
+  /// rather than a plaintext `ChatMarkerData`; the caller has already
+  /// committed the local read watermark.
   Future<void> sendDisplayedMarker(
     JID to,
     String messageId, {
     bool groupchat = false,
+    JID? sender,
+    required ControlEventTransport transport,
   }) async {
-    if (!sendReadReceipts ||
-        messageId.isEmpty ||
+    if (transport == ControlEventTransport.blocked ||
+        !sendReadReceipts ||
+        messageId.trim().isEmpty ||
+        (sender != null &&
+            (!groupchat || !sender.isFull() || !to.bareCompare(sender))) ||
         state != ConnectionStatus.connected ||
         blockedJids.contains(to.toBare().toString())) {
       return;
     }
     final key = (to, groupchat);
-    if (_displayed[key] == messageId) return;
+    final marker = (messageId, sender);
+    if (_displayed[key] == marker) return;
+    final epoch = connectionEpoch;
+    if (transport == ControlEventTransport.pqOmemo) {
+      _displayed[key] = marker;
+      final sent = await sendPqControlStanza(
+        to,
+        groupchat: groupchat,
+        content: [
+          pqContentElement(
+            ChatMarkerData(
+              ChatMarker.displayed,
+              messageId,
+              sender: sender,
+            ).toXML(),
+          ),
+        ],
+        hint: MessageProcessingHint.store,
+      );
+      if (!sent && epoch == connectionEpoch && _displayed[key] == marker) {
+        _displayed.remove(key);
+      }
+      return;
+    }
     final mm = connection?.getManagerById<MessageManager>(messageManager);
     if (mm == null) return;
-    final epoch = connectionEpoch;
-    _displayed[key] = messageId;
+    _displayed[key] = marker;
     try {
       await mm.sendMessage(
         to,
         TypedMap<StanzaHandlerExtension>.fromList([
-          ChatMarkerData(ChatMarker.displayed, messageId),
+          ChatMarkerData(ChatMarker.displayed, messageId, sender: sender),
           const MessageProcessingHintData([MessageProcessingHint.store]),
         ]),
         type: groupchat ? 'groupchat' : 'chat',
       );
     } catch (_) {
-      if (epoch == connectionEpoch && _displayed[key] == messageId) {
+      if (epoch == connectionEpoch && _displayed[key] == marker) {
         _displayed.remove(key);
       }
       rethrow;
@@ -1601,10 +1878,14 @@ class XmppService
   Future<void> disconnect() => _disconnect(++_connectionEpoch);
 
   Future<void> _disconnect(int epoch) async {
+    // A reconnect always builds a new moxxmpp connection and Stream Management
+    // manager; the old manager's in-memory unacked queue cannot move to the
+    // new stream. Release pending sends at this ownership boundary instead of
+    // replaying them in the app: the row stays visible for explicit retry, and
+    // the library is never allowed to resend a second copy.
     interruptPendingSends();
     _displayed.clear();
     _mamCatchingUp = false;
-    _pendingReceiptRequests.clear();
     _streamReadyHandled = false;
     // Invalidate in-flight post-login work before tearing down the managers it
     // reads.
@@ -1649,7 +1930,69 @@ class XmppService
     onStreamLost?.call(lastFailure);
   }
 
+  Future<void> _receiveDelivery(JID from, String id) async {
+    final receipt = DeliveryReceipt(from: from, stanzaId: id);
+    if (!_deliveryReceipts.isClosed) _deliveryReceipts.add(receipt);
+    await inboundSink?.storeDelivery(receipt);
+  }
+
+  /// Rejects a bare delivery signal aimed at a PQ-protected outgoing message.
+  ///
+  /// Only authenticated SCE content or our own account proves who produced the
+  /// signal. MAM and Carbon only prove how the server forwarded it, so their
+  /// wrapper alone is not enough. Plaintext and legacy rows keep their
+  /// existing behaviour; only clear PQ row ownership blocks the signal.
+  Future<bool> _acceptDeliverySignal(
+    JID from,
+    String id, {
+    required bool authenticated,
+  }) async {
+    if (authenticated) return true;
+    final own = myJid;
+    if (own != null &&
+        from.toBare().toString().toLowerCase() == own.toLowerCase()) {
+      return true;
+    }
+    final target = await accountDb?.outgoingMarkerTarget(
+      from.toBare().toString(),
+      id,
+    );
+    return target == null || !isPqProtectedWire(target.encMode);
+  }
+
+  /// Serialize storage and unread state, not stanza routing or outbound I/O.
+  /// A failed write fails its MAM page but cannot poison subsequent deliveries.
+  Future<void> receiveMessageEvent(XmppEvent event, [ArchiveBatch? batch]) {
+    final epoch = _connectionEpoch;
+    final write = _inboundWrites.then((_) async {
+      if (epoch != _connectionEpoch) return;
+      if (batch != null && inboundSink == null && accountDb != null) {
+        throw StateError('Archive consumer detached');
+      }
+      await _dispatchEvent(event, epoch, batch);
+    });
+    _inboundWrites = write.catchError((Object error) {
+      _log.warning('Failed to store incoming event: ${error.runtimeType}');
+    });
+    return write;
+  }
+
   void _onEvent(XmppEvent event, int epoch) {
+    if (epoch != _connectionEpoch) return;
+    if (event is MessageEvent ||
+        event is ChatMarkerEvent ||
+        event is DeliveryReceiptReceivedEvent) {
+      unawaited(receiveMessageEvent(event));
+    } else {
+      unawaited(_dispatchEvent(event, epoch, null));
+    }
+  }
+
+  Future<void> _dispatchEvent(
+    XmppEvent event,
+    int epoch,
+    ArchiveBatch? batch,
+  ) async {
     // An event queued by the previous socket must be inert after a reconnect.
     if (epoch != _connectionEpoch) return;
     if (event is ConnectionStateChangedEvent) {
@@ -1719,7 +2062,6 @@ class XmppService
           'error=${event.error} decryptionError=${event.encryptionError}',
         );
       }
-      final error = event.encryptionError;
       // Our own message coming back as an error: it was refused, not
       // delivered. Report it so the UI can correct the stored row instead of
       // leaving a bubble that looks sent.
@@ -1744,20 +2086,7 @@ class XmppService
         }
         return;
       }
-      // A carbon is our own message from another resource: it must not be
-      // stored as an inbound bubble.
       final isCarbon = event.get<CarbonsData>()?.isCarbon ?? false;
-      // An undecryptable carbon is not a lost message. It is one of our own
-      // outgoing messages mirrored to this resource, encrypted for the
-      // *peer's* devices — we were never a recipient, so nobody lost
-      // anything. Showing "Unable to decrypt" for it invents a problem.
-      if (isCarbon && error != null) {
-        _log.fine(
-          'dropping undecryptable carbon from ${event.from}: '
-          'we were not a recipient of our own message',
-        );
-        return;
-      }
       final mam = event.get<MAMData>();
       final chatState = event.get<ChatState>();
       if (chatState != null &&
@@ -1779,54 +2108,103 @@ class XmppService
       final inbound = inboundFromMessageEvent(
         event,
         roomStableIds: roomStableIds,
+        membership: membership,
+        archivePurpose: batch?.purpose ?? ArchivePurpose.history,
       );
-      if (inbound == null) return;
+      // On stream resumption queued stanzas can precede _login assigning the
+      // connected socket. Always bind to the stream, never to an inner `to`.
+      final account =
+          myJid ??
+          _pendingConnection?.connectionSettings.jid.toBare().toString();
+      if (inbound == null || !inbound.validFor(account)) return;
+      _inbound.add(inbound);
+      final accepted = await inboundSink?.storeMessage(inbound, batch);
+      if (accepted == false ||
+          (accepted == null && accountDb != null) ||
+          epoch != _connectionEpoch) {
+        return;
+      }
 
-      // XEP-0184: answer `<request/>` like Conversations DeliveryReceiptManager.
-      // Live → send immediately; catch-up → postpone until processPostponed.
+      // XEP-0184 / XEP-0333: answer `<request/>` and `<markable/>` like
+      // Conversations DeliveryReceiptManager. Live → send immediately;
+      // account catch-up → postpone XEP-0184 until processPostponed. The
+      // markable receipt is new and therefore only goes to a trusted peer;
+      // a protected receipt is never downgraded to plaintext.
       final receiptRequested =
           event.get<MessageDeliveryReceiptData>()?.receiptRequested ?? false;
+      final markable = event.get<MarkableData>()?.isMarkable ?? false;
       if (sendDeliveryReceipts &&
-          receiptRequested &&
+          (receiptRequested || markable) &&
           event.type != 'groupchat' &&
-          event.from.toBare().toString() != myJid &&
+          event.from.toBare().toString() != account &&
           event.id != null &&
           event.id!.isNotEmpty &&
           !isCarbon &&
           inbound.peerTrans == null) {
-        if (_mamCatchingUp) {
-          _pendingReceiptRequests.request(event.from, event.id!);
+        final context = await _receiptContext(event.from);
+        final deliveryAllowed =
+            receiptRequested &&
+            (context.transport != ControlEventTransport.pqOmemo ||
+                context.trusted);
+        final markableAllowed =
+            markable &&
+            context.trusted &&
+            !context.privateMessage &&
+            inbound.archivePurpose == null &&
+            mam == null;
+        if (inbound.archivePurpose == ArchivePurpose.accountCatchUp) {
+          if (deliveryAllowed) batch!.receipts.request(event.from, event.id!);
         } else if (mam == null) {
-          unawaited(sendDeliveryReceipt(event.from, event.id!));
+          final namespaces = <String>[
+            if (deliveryAllowed) deliveryXmlns,
+            if (markableAllowed) chatMarkersXmlns,
+          ];
+          if (namespaces.isNotEmpty) {
+            unawaited(
+              sendDeliveryReceipt(
+                event.from,
+                event.id!,
+                namespaces: namespaces,
+                transport: context.transport,
+              ),
+            );
+          }
         }
       }
-
-      _inbound.add(inbound);
     } else if (event is ChatMarkerEvent) {
       // XEP-0333: <received/> is delivery; <displayed/> is read
       // (Conversations DisplayedManager / delivery path).
       if (event.type == ChatMarker.displayed) {
+        final receipt = ReadReceipt(event, batch);
         if (!_readReceipts.isClosed) {
-          _readReceipts.add(ReadReceipt(from: event.from, stanzaId: event.id));
+          _readReceipts.add(receipt);
         }
-      } else if (event.type == ChatMarker.received) {
-        if (!_deliveryReceipts.isClosed) {
-          _deliveryReceipts.add(
-            DeliveryReceipt(from: event.from, stanzaId: event.id),
-          );
+        await inboundSink?.storeRead(receipt);
+      } else if (event.type == ChatMarker.received &&
+          event.from.toBare().toString() != myJid &&
+          event.messageType != 'groupchat') {
+        if (await _acceptDeliverySignal(
+          event.from,
+          event.id,
+          authenticated: event.authenticated,
+        )) {
+          await _receiveDelivery(event.from, event.id);
         }
       }
     } else if (event is DeliveryReceiptReceivedEvent) {
       if (event.from.toBare().toString() == myJid) {
-        if (_mamCatchingUp && event.to != null) {
-          _pendingReceiptRequests.confirm(event.to!, event.id);
+        if (batch?.purpose == ArchivePurpose.accountCatchUp &&
+            event.to != null) {
+          batch!.receipts.confirm(event.to!, event.id);
         }
         return;
       }
-      if (!_deliveryReceipts.isClosed) {
-        _deliveryReceipts.add(
-          DeliveryReceipt(from: event.from, stanzaId: event.id),
-        );
+      if (await _acceptDeliverySignal(
+        event.from,
+        event.id,
+        authenticated: event.authenticated,
+      )) {
+        await _receiveDelivery(event.from, event.id);
       }
     } else if (handleRoomEvent(event)) {
       return;

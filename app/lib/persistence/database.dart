@@ -31,6 +31,14 @@ part 'database.g.dart';
 
 typedef MessageDeletion = ({int count, List<String> paths});
 
+const publicRoomRoute = 'groupchat';
+
+extension PublicMessageRoute on Message {
+  bool get publicRoomMessage =>
+      mucRoute == publicRoomRoute ||
+      (mucRoute.isEmpty && roomStanzaId.isNotEmpty);
+}
+
 /// [Chats.lastActivity] when a conversation has no messages.
 ///
 /// Sorts empty chats to the bottom of the list. Must not be "now" — roster
@@ -109,6 +117,10 @@ class Chats extends Table {
   /// Where the reader had got to, so a jump lands in the right place.
   DateTimeColumn get lastReadAt => dateTime().withDefault(currentDateAndTime)();
 
+  /// Tie break for XMPP's second-precision timestamp. Null until an explicit
+  /// boundary has been recorded (including databases predating this column).
+  IntColumn get lastReadId => integer().nullable()();
+
   /// The track the user picked for this conversation, or empty for "use the
   /// global default".
   ///
@@ -160,6 +172,14 @@ extension ConversationNaming on Chat {
     jid: jid,
     isRoom: isGroup,
   );
+}
+
+extension ReadBoundary on Chat {
+  bool covers(DateTime timestamp, int id) {
+    final seconds = timestamp.millisecondsSinceEpoch ~/ 1000;
+    final read = lastReadAt.millisecondsSinceEpoch ~/ 1000;
+    return seconds < read || (seconds == read && id <= (lastReadId ?? 0));
+  }
 }
 
 /// Per-conversation auto-translate target. One language; a missing row is off.
@@ -255,10 +275,19 @@ class Messages extends Table {
   /// XEP-0424 retracts a group message by this id, not by the sender's
   /// origin-id.
   TextColumn get roomStanzaId => text().withDefault(const Constant(''))();
+
+  /// Empty for direct chats and unclassified legacy rows. A room message is
+  /// either explicitly public or bound to a private occupant at insertion.
+  TextColumn get mucRoute => text().withDefault(const Constant(''))();
   TextColumn get body => text()();
   DateTimeColumn get timestamp => dateTime().withDefault(currentDateAndTime)();
   TextColumn get encMode => text().withDefault(const Constant('NO'))();
   BoolColumn get incoming => boolean()();
+
+  /// A history pull is not a fresh delivery. A later live or catch-up copy
+  /// can promote this row exactly once, without creating another bubble.
+  BoolColumn get silentHistory =>
+      boolean().withDefault(const Constant(false))();
 
   /// Bare real JIDs that sent `<displayed/>` for this message, JSON array.
   ///
@@ -722,6 +751,9 @@ class AppDatabase extends _$AppDatabase {
         'CREATE INDEX IF NOT EXISTS message_room_id ON messages(chat_jid, room_stanza_id)',
       );
       await customStatement(
+        'CREATE INDEX IF NOT EXISTS message_stanza_id ON messages(chat_jid, stanza_id)',
+      );
+      await customStatement(
         'CREATE INDEX IF NOT EXISTS history_message ON message_history(message_id)',
       );
       await customStatement(
@@ -745,6 +777,21 @@ class AppDatabase extends _$AppDatabase {
     onUpgrade: (m, from, to) => installSchema(this, () async {
       if (from > to) {
         throw StateError('Database version is newer than this app');
+      }
+      await m.addColumn(messages, messages.mucRoute);
+      await m.addColumn(messages, messages.silentHistory);
+      await m.addColumn(chats, chats.lastReadId);
+      if (from >= 3) {
+        // The legacy key was shared by all rooms and held only a nickname.
+        // Preserve it for display, never as proof of who owns the nick now.
+        await customStatement(
+          '''UPDATE messages SET muc_route = (
+          SELECT json_object('room', chat_jid, 'nick', value, 'identity', '')
+          FROM meta WHERE key='pm:'||messages.stanza_id)
+          WHERE incoming=0 AND chat_jid IN (SELECT jid FROM chats WHERE is_group=1)
+          AND EXISTS (SELECT 1 FROM meta WHERE key='pm:'||messages.stanza_id)''',
+        );
+        return;
       }
       await m.createTable(stickerAlbums);
       await m.createTable(stickerAlbumMembers);
@@ -825,6 +872,43 @@ class AppDatabase extends _$AppDatabase {
     await customStatement('DELETE FROM queued_files WHERE conversation=?', [
       id,
     ]);
+  }
+
+  /// Removes one queued outbox item and its stored attachment atomically.
+  ///
+  /// Malformed queue JSON is left untouched for inspection. The outbox
+  /// transport and failed-message discard both use this so a discarded message
+  /// can never be resurrected by a later reconnect.
+  Future<void> removeOutboxEntry(String chatJid, String token) =>
+      transaction(() => _removeOutboxEntry(chatJid, token));
+
+  Future<void> _removeOutboxEntry(String chatJid, String token) async {
+    final key = 'outbox:$chatJid';
+    final raw = await metaValue(key);
+    if (raw == null) return;
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } on FormatException {
+      return;
+    }
+    if (decoded is! List) return;
+    var removed = false;
+    final kept = <Object?>[];
+    for (final item in decoded) {
+      if (!removed && item is Map && item['id'] == token) {
+        removed = true;
+        if (item['file'] == true) await removeQueuedFile(chatJid, token);
+      } else {
+        kept.add(item);
+      }
+    }
+    if (!removed) return;
+    if (kept.isEmpty) {
+      await deleteMetaValue(key);
+    } else {
+      await setMetaValue(key, jsonEncode(kept));
+    }
   }
 
   Future<List<({String kind, String value, DateTime at})>> messageHistory(
@@ -1345,10 +1429,11 @@ class AppDatabase extends _$AppDatabase {
     ..addColumns([meta.value])
     ..where(meta.key.like('request:%'));
 
+  Future<bool> trustedContact(String jid) async =>
+      await rosterEntry(jid) != null || await metaValue('trusted:$jid') == '1';
+
   Future<bool> knownPeer(String jid) async =>
-      await rosterEntry(jid) != null ||
-      await metaValue('trusted:$jid') == '1' ||
-      await hasSentMessagesTo(jid);
+      await trustedContact(jid) || await hasSentMessagesTo(jid);
 
   Future<void> reviewPeer(String jid) => into(meta).insert(
     MetaCompanion(key: Value('request:$jid'), value: Value(jid)),
@@ -1880,6 +1965,12 @@ class AppDatabase extends _$AppDatabase {
     };
   }
 
+  Future<void> _awaitDraftHandoff(String chatJid) async {
+    while (_draftHandoffs.containsKey(chatJid)) {
+      await _draftHandoffs[chatJid]!.first.future;
+    }
+  }
+
   /// The draft for [chatJid], or null when the box is empty.
   ///
   /// Kept in the database rather than in the text field's controller: the field
@@ -1887,12 +1978,46 @@ class AppDatabase extends _$AppDatabase {
   /// leaving and coming back.
   Future<String?> draft(String chatJid) async {
     if (chatJid.trim().isEmpty) return null;
-    while (_draftHandoffs.containsKey(chatJid)) {
-      await _draftHandoffs[chatJid]!.first.future;
-    }
+    await _awaitDraftHandoff(chatJid);
     final value = await metaValue('draft:$chatJid');
     return value == null || value.isEmpty ? null : value;
   }
+
+  // A private draft is one atomic value in a separate slot. Older readers
+  // must never restore its text alone into an ordinary room composer.
+  // A leading slash cannot start a JID; a suffix could alias a full JID.
+  String _privateDraftKey(String chat) => 'draft:/pm/$chat';
+
+  Future<({String text, String? route})?> xmppDraft(String chat) async {
+    if (chat.trim().isEmpty) return null;
+    await _awaitDraftHandoff(chat);
+    // Both slots must be read in the same snapshot, even if a submission or
+    // a change of recipient finishes while the page is being reopened.
+    final key = 'draft:$chat';
+    final privateKey = _privateDraftKey(chat);
+    final rows = await (select(
+      meta,
+    )..where((m) => m.key.isIn([key, privateKey]))).get();
+    final text = rows.where((row) => row.key == key).firstOrNull?.value;
+    final raw = rows.where((row) => row.key == privateKey).firstOrNull?.value;
+    if (raw == null) return text == null ? null : (text: text, route: null);
+    if (jsonDecode(raw) case [final String route, final String body]) {
+      return (text: body, route: route);
+    }
+    throw const FormatException('Invalid private draft');
+  }
+
+  Future<void> setXmppDraft(String chat, String? text, {String? route}) =>
+      transaction(() async {
+        if (chat.trim().isEmpty) return;
+        if (route != null && text != null && text.trim().isNotEmpty) {
+          await setMetaValue(_privateDraftKey(chat), jsonEncode([route, text]));
+          await setDraft(chat, null);
+        } else {
+          await deleteMetaValue(_privateDraftKey(chat));
+          await setDraft(chat, text);
+        }
+      });
 
   Future<void> setDraft(String chatJid, String? text) {
     if (chatJid.trim().isEmpty) return Future.value();
@@ -1903,19 +2028,39 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// A slow send must not erase text entered for the next message.
-  Future<void> clearSentDraft(String chatJid, String sent) async {
-    await (delete(meta)
-          ..where((m) => m.key.equals('draft:$chatJid') & m.value.equals(sent)))
-        .go();
+  Future<void> clearSentDraft(
+    String chatJid,
+    String sent, {
+    String? route,
+  }) async {
+    final key = route == null ? 'draft:$chatJid' : _privateDraftKey(chatJid);
+    final value = route == null ? sent : jsonEncode([route, sent]);
+    await (delete(
+      meta,
+    )..where((m) => m.key.equals(key) & m.value.equals(value))).go();
   }
 
   /// A cancelled submission must never replace a newer draft.
-  Future<void> restoreUnsentDraft(String chatJid, String text) async {
+  Future<void> restoreUnsentDraft(
+    String chatJid,
+    String text, {
+    String? route,
+  }) async {
     if (chatJid.trim().isEmpty || text.trim().isEmpty) return;
-    await into(meta).insert(
-      MetaCompanion(key: Value('draft:$chatJid'), value: Value(text)),
-      mode: InsertMode.insertOrIgnore,
-    );
+    final normal = 'draft:$chatJid';
+    final private = _privateDraftKey(chatJid);
+    await transaction(() async {
+      // Insert-or-ignore protects the same slot. A newer draft addressed to a
+      // different audience must also win over a late cancellation.
+      if (await metaValue(route == null ? private : normal) != null) return;
+      await into(meta).insert(
+        MetaCompanion(
+          key: Value(route == null ? normal : private),
+          value: Value(route == null ? text : jsonEncode([route, text])),
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
+    });
   }
 
   /// Last group topic dismissed by this account.
@@ -1959,6 +2104,52 @@ class AppDatabase extends _$AppDatabase {
         sequence: Value(next),
       ),
     );
+  });
+
+  /// Idempotently pins or unpins a message, revalidating its exact local row.
+  ///
+  /// The pin table is keyed by event id, so a menu-time check can go stale:
+  /// a peer can add a colliding id, or the row can be retracted, replaced or
+  /// deleted while the menu is open. The write transaction checks again that
+  /// [stanzaId] uniquely resolves to [rowId] in [chatJid] and that the row is
+  /// not retracted. Returns true only when the stored pin state changed.
+  /// Historical/ambiguous pins are removed explicitly through [unpin].
+  Future<bool> setMessagePinned({
+    required String chatJid,
+    required int rowId,
+    required String stanzaId,
+    required bool pinned,
+  }) => transaction(() async {
+    if (chatJid.trim().isEmpty || stanzaId.trim().isEmpty || rowId <= 0) {
+      return false;
+    }
+    final rows =
+        await (select(messages)
+              ..where(
+                (m) => m.chatJid.equals(chatJid) & m.stanzaId.equals(stanzaId),
+              )
+              ..limit(2))
+            .get();
+    if (rows.length != 1) return false;
+    final target = rows.single;
+    if (target.id != rowId || target.retracted) return false;
+    if (!pinned) return await unpin(chatJid, stanzaId) > 0;
+    if (await isPinned(chatJid, stanzaId)) return false;
+    final highestExpr = pinnedMessages.sequence.max();
+    final highest =
+        await (selectOnly(pinnedMessages)
+              ..addColumns([highestExpr])
+              ..where(pinnedMessages.chatJid.equals(chatJid)))
+            .getSingle();
+    final next = (highest.read(highestExpr) ?? 0) + 1;
+    await into(pinnedMessages).insert(
+      PinnedMessagesCompanion.insert(
+        chatJid: chatJid,
+        stanzaId: stanzaId,
+        sequence: Value(next),
+      ),
+    );
+    return true;
   });
 
   Future<bool> isPinned(String chatJid, String stanzaId) async =>
@@ -2015,45 +2206,99 @@ class AppDatabase extends _$AppDatabase {
     await (delete(blockedContacts)..where((b) => b.jid.equals(jid))).go();
   }
 
-  /// Drift timestamps have second precision. Break ties with the visible
-  /// row id so another arrival in that second keeps its unread badge.
-  Future<void> markChatRead(
+  /// Commit the exact rendered boundary, badge and optional marker candidate
+  /// together. A later arrival, even in the same second, is not part of this
+  /// read. Manual inbox actions and other devices do not request a marker.
+  Future<Message?> markChatRead(
     String chatJid, {
     DateTime? at,
     int? throughId,
-  }) async {
-    final readSec = (at ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
-    final readTime = throughId == null ? '?' : 'MAX(last_read_at, ?)';
-    final newer = throughId == null
-        ? 'timestamp > ?'
-        : '(timestamp, id) > (?, ?)';
-    final boundary = [
-      Variable(chatJid),
-      Variable(readSec),
-      if (throughId != null) Variable(throughId),
-    ];
+    bool selectMarker = false,
+  }) => transaction(() async {
+    final chat = await getChat(chatJid);
+    if (chat == null) return null;
+    final previous = chat.lastReadAt.millisecondsSinceEpoch ~/ 1000;
+    var seconds = (at ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
+    if (throughId != null) {
+      final row = await messageById(throughId);
+      if (row == null ||
+          row.chatJid != chatJid ||
+          row.timestamp.millisecondsSinceEpoch ~/ 1000 != seconds) {
+        return null;
+      }
+    } else if (at == null) {
+      // An explicit mark-all also covers a clock change or a future-dated import.
+      seconds = seconds < previous ? previous : seconds;
+      final latest = chat.lastActivity.millisecondsSinceEpoch ~/ 1000;
+      if (seconds < latest) seconds = latest;
+    }
+    if (seconds < previous) return null;
+    final id =
+        throughId ??
+        (await customSelect(
+          'SELECT MAX(id) AS id FROM messages WHERE chat_jid=? AND timestamp=?',
+          variables: [Variable(chatJid), Variable(seconds)],
+        ).getSingle()).readNullable<int>('id') ??
+        0;
+    // Older databases only persisted seconds. Preserve the already-read
+    // prefix of the tied arrivals, rather than resending its marker.
+    final oldId =
+        chat.lastReadId ??
+        (await customSelect(
+          'SELECT id FROM (SELECT id,timestamp FROM messages WHERE chat_jid=? '
+          'AND incoming=1 AND silent_history=0 AND timestamp>=? '
+          'ORDER BY timestamp DESC, id DESC LIMIT 1 OFFSET ?) WHERE timestamp=?',
+          variables: [
+            Variable(chatJid),
+            Variable(previous),
+            Variable(chat.unreadCount),
+            Variable(previous),
+          ],
+        ).getSingleOrNull())?.read<int>('id') ??
+        0;
+    if (seconds == previous && id < oldId && throughId != null) return null;
+    final end = seconds == previous && id < oldId ? oldId : id;
+    final advanced = seconds > previous || end > oldId;
+    if (!advanced && chat.unreadCount == 0) return null;
+    Message? candidate;
+    if (advanced && selectMarker && chat.unreadCount > 0) {
+      // Choose the last newly read non-PM first. If it is unmarkable or
+      // unaddressable the caller must not fall back to an older message.
+      final route = chat.isGroup
+          ? "(muc_route = ? OR (muc_route='' AND room_stanza_id!=''))"
+          : "muc_route = ''";
+      candidate = await customSelect(
+        'SELECT * FROM messages WHERE chat_jid=? AND incoming=1 AND silent_history=0 '
+        'AND (timestamp,id)>(?,?) AND (timestamp,id)<=(?,?) AND $route '
+        'ORDER BY timestamp DESC, id DESC LIMIT 1',
+        variables: [
+          Variable(chatJid),
+          Variable(previous),
+          Variable(oldId),
+          Variable(seconds),
+          Variable(end),
+          if (chat.isGroup) Variable(publicRoomRoute),
+        ],
+      ).map((row) => messages.map(row.data)).getSingleOrNull();
+    }
     await customUpdate(
-      'UPDATE chats SET '
-      'last_read_at = $readTime, '
-      'unread_count = ('
-      '  SELECT COUNT(*) FROM messages '
-      '  WHERE chat_jid = ? AND incoming = 1 AND $newer'
-      '), '
-      'unread_mentions = ('
-      '  SELECT COUNT(*) FROM messages '
-      '  WHERE chat_jid = ? AND incoming = 1 AND mentions_me = 1 '
-      '    AND $newer'
-      ') '
-      'WHERE jid = ?',
+      'UPDATE chats SET last_read_at=?, last_read_id=?, '
+      '(unread_count, unread_mentions) = ('
+      ' SELECT MIN(unread_count, COUNT(*)), MIN(unread_mentions, COALESCE(SUM(mentions_me),0)) '
+      ' FROM messages WHERE chat_jid=? AND incoming=1 AND silent_history=0 '
+      ' AND (timestamp,id)>(?,?)) WHERE jid=?',
       variables: [
-        Variable(readSec),
-        ...boundary,
-        ...boundary,
+        Variable(seconds),
+        Variable(end),
+        Variable(chatJid),
+        Variable(seconds),
+        Variable(end),
         Variable(chatJid),
       ],
       updates: {chats},
     );
-  }
+    return candidate;
+  });
 
   /// Marks a conversation unread from the chat list (user action, not an
   /// arrival). Keeps an existing larger count; a read chat gets a 1 badge.
@@ -2469,6 +2714,7 @@ class AppDatabase extends _$AppDatabase {
       )..where((s) => s.chatJid.equals(chatJid))).go();
       await (delete(chats)..where((c) => c.jid.equals(chatJid))).go();
       await deleteMetaValue('draft:$chatJid');
+      await deleteMetaValue(_privateDraftKey(chatJid));
       await deleteMetaValue('plaintext_ack:$chatJid');
       await deleteMetaValue(roomMembersKey(chatJid));
       await forgetAvatar(chatJid);
@@ -2551,6 +2797,11 @@ class AppDatabase extends _$AppDatabase {
       updateSendStatus(chatJid, stanzaId, MessageSendStatus.sendReceived);
 
   /// Updates [sendStatus] for one outgoing stanza id.
+  ///
+  /// The transition table is deliberately narrow: "handed to stream" is only
+  /// reachable from "waiting", and late socket/ack results cannot overwrite a
+  /// rejection or receipt. A receipt may still promote an unconfirmed or
+  /// failed row because it is positive evidence that the peer saw the message.
   Future<int> updateSendStatus(
     String chatJid,
     String stanzaId,
@@ -2558,23 +2809,30 @@ class AppDatabase extends _$AppDatabase {
     String deliveryError = '',
   }) {
     final failed = status == MessageSendStatus.sendFailed;
-    final delivered = status == MessageSendStatus.sendReceived;
     return (update(messages)..where((m) {
           final outgoing = _outgoingStanza(chatJid, stanzaId);
           // Socket completion, error stanzas and receipts may arrive in any order.
-          if (status == MessageSendStatus.send || failed || delivered) {
-            return outgoing &
-                m.sendStatus.isIn([
-                  MessageSendStatus.unsend,
-                  MessageSendStatus.waiting,
-                  MessageSendStatus.send,
-                  if (delivered) ...[
+          return switch (status) {
+            MessageSendStatus.waiting || MessageSendStatus.unsend =>
+              outgoing & m.sendStatus.equals(MessageSendStatus.waiting),
+            MessageSendStatus.send || MessageSendStatus.sendFailed =>
+              outgoing &
+                  m.sendStatus.isIn([
+                    MessageSendStatus.waiting,
+                    MessageSendStatus.unsend,
+                    MessageSendStatus.send,
+                  ]),
+            MessageSendStatus.sendReceived =>
+              outgoing &
+                  m.sendStatus.isIn([
+                    MessageSendStatus.waiting,
+                    MessageSendStatus.unsend,
+                    MessageSendStatus.send,
                     MessageSendStatus.sendReceived,
                     MessageSendStatus.sendFailed,
-                  ],
-                ]);
-          }
-          return outgoing;
+                  ]),
+            _ => outgoing,
+          };
         }))
         .write(
           MessagesCompanion(
@@ -2585,7 +2843,11 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// Called once before an XMPP account starts sending. Its previous
-  /// in-memory transport queue cannot survive a process restart.
+  /// in-memory transport queue cannot survive a process restart, so locally
+  /// queued (`waiting`) and handed-but-unconfirmed (`unsend`) rows both become
+  /// visible failures. Row-backed sends resume through explicit retry, which
+  /// can revalidate consent, route and payload; only Outbox entries with no
+  /// local row auto-replay.
   Future<int> failInterruptedSends() =>
       (update(messages)..where(
             (m) =>
@@ -2654,14 +2916,21 @@ class AppDatabase extends _$AppDatabase {
         ),
       );
 
-  Future<MessageDeletion> discardFailed(int id, String chat) => transaction(
-    () => _removeMessages(
-      messages.id.equals(id) &
-          messages.chatJid.equals(chat) &
-          messages.incoming.equals(false) &
-          messages.sendStatus.equals(MessageSendStatus.sendFailed),
-    ),
-  );
+  Future<MessageDeletion> discardFailed(int id, String chat) =>
+      transaction(() async {
+        final failed =
+            messages.id.equals(id) &
+            messages.chatJid.equals(chat) &
+            messages.incoming.equals(false) &
+            messages.sendStatus.equals(MessageSendStatus.sendFailed);
+        final row = await (select(
+          messages,
+        )..where((m) => failed)).getSingleOrNull();
+        if (row != null && row.stanzaId.isNotEmpty) {
+          await _removeOutboxEntry(chat, row.stanzaId);
+        }
+        return _removeMessages(failed);
+      });
 
   /// Removes a queued outgoing row that was never sent.
   ///
@@ -2671,108 +2940,121 @@ class AppDatabase extends _$AppDatabase {
   Future<int> deleteOutgoingByStanzaId(String chatJid, String stanzaId) =>
       (delete(messages)..where((m) => _outgoingStanza(chatJid, stanzaId))).go();
 
-  // SQLite stores these timestamps at second precision. Match the transcript's
-  // row-id tie break so a later message in the same second remains unread.
-  Expression<bool> _through(Message target) =>
-      messages.timestamp.isSmallerThanValue(target.timestamp) |
-      (messages.timestamp.equals(target.timestamp) &
-          messages.id.isSmallerOrEqualValue(target.id));
-
-  /// Marks an outgoing message (and older sent ones) as read (XEP-0333).
-  ///
-  /// The named stanza always becomes [MessageSendStatus.sendDisplayed] (read
-  /// implies delivered — even if no 0184 arrived). Older outgoing rows that
-  /// are already on the wire / delivered / read are upgraded too; waiting /
-  /// failed rows are left alone.
-  Future<int> markDisplayed(String chatJid, String stanzaId) async {
+  /// Only the contiguous run of delivered messages immediately before the
+  /// target can be upgraded. A tie is not evidence of a strictly earlier send.
+  Future<int> markDisplayed(
+    String chatJid,
+    String stanzaId,
+  ) => transaction(() async {
     final target = await _uniqueMessage(
       chatJid,
-      _outgoingStanza(chatJid, stanzaId),
+      _outgoingStanza(chatJid, stanzaId) & messages.mucRoute.equals(''),
     );
     if (target == null) return 0;
-    return (update(messages)..where(
-          (m) =>
-              m.chatJid.equals(chatJid) &
-              m.incoming.equals(false) &
-              _through(target) &
-              (m.stanzaId.equals(stanzaId) |
-                  m.sendStatus.isIn([
-                    MessageSendStatus.send,
-                    MessageSendStatus.sendReceived,
-                    MessageSendStatus.sendDisplayed,
-                  ])),
-        ))
-        .write(
-          const MessagesCompanion(
-            sendStatus: Value(MessageSendStatus.sendDisplayed),
-          ),
-        );
-  }
-
-  /// Records that [readerJid] has displayed the message addressed by [markerId]
-  /// and every earlier outgoing message in the chat.
-  ///
-  /// A displayed marker names the latest message the reader has seen, so the
-  /// ones before it are read as well. The chat transcript is otherwise left
-  /// as it was: group markers do not change the direct chat send status.
-  Future<void> noteGroupRead({
-    required String chatJid,
-    required String markerId,
-    required String readerJid,
-  }) => transaction(() async {
-    final reader = readerJid.trim().toLowerCase();
-    if (markerId.isEmpty || reader.isEmpty) return;
-    // The room-assigned ID takes precedence over sender-chosen IDs.
-    final target =
-        await messageWithRoomId(chatJid, markerId) ??
-        await messageWithStanzaId(chatJid, markerId);
-    if (target == null) return;
-    final rows =
-        await (select(messages)..where(
-              (m) =>
-                  m.chatJid.equals(chatJid) &
-                  m.incoming.equals(false) &
-                  _through(target),
-            ))
-            .get();
-    for (final row in rows) {
-      final readers = decodeReadBy(row.readBy);
-      if (!readers.add(reader)) continue;
-      await (update(messages)..where((m) => m.id.equals(row.id))).write(
-        MessagesCompanion(readBy: Value(encodeReadBy(readers))),
-      );
-    }
+    final sec = target.timestamp.millisecondsSinceEpoch ~/ 1000;
+    final barrier = await customSelect(
+      'SELECT timestamp,id FROM messages WHERE chat_jid=? AND (timestamp,id)<(?,?) '
+      "AND (timestamp=? OR incoming=1 OR muc_route!='' OR send_status!=?) "
+      'ORDER BY timestamp DESC, id DESC LIMIT 1',
+      variables: [
+        Variable(chatJid),
+        Variable(sec),
+        Variable(target.id),
+        Variable(sec),
+        const Variable(MessageSendStatus.sendReceived),
+      ],
+    ).getSingleOrNull();
+    return customUpdate(
+      "UPDATE messages SET send_status=?, delivery_error='' WHERE chat_jid=? "
+      'AND (timestamp,id)<=(?,?) ${barrier == null ? '' : 'AND (timestamp,id)>(?,?)'}',
+      variables: [
+        const Variable(MessageSendStatus.sendDisplayed),
+        Variable(chatJid),
+        Variable(sec),
+        Variable(target.id),
+        if (barrier != null) ...[
+          Variable(barrier.read<int>('timestamp')),
+          Variable(barrier.read<int>('id')),
+        ],
+      ],
+      updates: {messages},
+    );
   });
 
-  /// XEP-0333 uses the room stanza id in private groups and the origin
-  /// id of the newest markable inbound message in direct chats.
-  Future<String?> displayedMarker(
-    String chatJid, {
-    required bool group,
-    required DateTime at,
-    required int throughId,
-  }) async {
-    final row =
-        await (select(messages)
-              ..where(
-                (m) =>
-                    m.chatJid.equals(chatJid) &
-                    m.incoming.equals(true) &
-                    (m.timestamp.isSmallerThanValue(at) |
-                        (m.timestamp.equals(at) &
-                            m.id.isSmallerOrEqualValue(throughId))) &
-                    (group
-                        ? m.roomStanzaId.isNotValue('')
-                        : m.markable.equals(true) & m.stanzaId.isNotValue('')),
-              )
-              ..orderBy([
-                (m) => OrderingTerm.desc(m.timestamp),
-                (m) => OrderingTerm.desc(m.id),
-              ])
-              ..limit(1))
-            .getSingleOrNull();
-    return group ? row?.roomStanzaId : row?.stanzaId;
+  Future<Message?> receivedMarkerTarget(String chat, String id) async {
+    final row = await _uniqueMessage(
+      chat,
+      messages.stanzaId.equals(id) &
+          messages.incoming.equals(true) &
+          messages.mucRoute.equals(''),
+    );
+    return row?.sender.split('/').first == chat ? row : null;
   }
+
+  /// Unique outgoing row addressed by [id], for delivery/display ownership.
+  Future<Message?> outgoingMarkerTarget(String chat, String id) =>
+      _uniqueMessage(chat, _outgoingStanza(chat, id));
+
+  /// A sender-chosen id is meaningful only together with the original author.
+  /// In particular an unknown server id must never fall back to a PM or origin.
+  Future<Message?> groupMarkerTarget(
+    String chat,
+    String id, {
+    String? author,
+  }) async {
+    if (id.isEmpty) return null;
+    final row = author == null
+        ? await messageWithRoomId(chat, id)
+        : await _uniqueMessage(
+            chat,
+            messages.stanzaId.equals(id) &
+                messages.sender.equals(author) &
+                messages.incoming.equals(author != 'me') &
+                messages.mucRoute.equals(publicRoomRoute),
+          );
+    if (row == null || !row.publicRoomMessage) return null;
+    if (row.incoming
+        ? row.sender.split('/').first != chat
+        : row.sender != 'me') {
+      return null;
+    }
+    return row;
+  }
+
+  /// A group receipt records one member on the addressed message. Only a
+  /// complete live audience can advance the permanent delivery status.
+  Future<void> noteGroupRead({
+    required Message target,
+    required String readerJid,
+    required Set<String>? audience,
+  }) => transaction(() async {
+    final reader = readerJid.trim().toLowerCase();
+    if (reader.isEmpty) return;
+    final row = await messageById(target.id);
+    if (row == null ||
+        !row.publicRoomMessage ||
+        row.chatJid != target.chatJid) {
+      return;
+    }
+    final readers = decodeReadBy(row.readBy);
+    final changed = readers.add(reader);
+    final displayed =
+        !row.incoming &&
+        audience != null &&
+        audience.isNotEmpty &&
+        readers.containsAll(audience) &&
+        (row.sendStatus == MessageSendStatus.send ||
+            row.sendStatus == MessageSendStatus.sendReceived);
+    if (!changed && !displayed) return;
+    await (update(messages)..where((m) => m.id.equals(row.id))).write(
+      MessagesCompanion(
+        readBy: Value(encodeReadBy(readers)),
+        sendStatus: displayed
+            ? const Value(MessageSendStatus.sendDisplayed)
+            : const Value.absent(),
+      ),
+    );
+  });
 
   /// Own RFC 6121 `<show/>` preference (`online` / `chat` / `away` / `xa` / `dnd`).
   Future<String> ownPresenceShowWire() async =>
@@ -2865,6 +3147,7 @@ class AppDatabase extends _$AppDatabase {
           (m) =>
               m.chatJid.equals(chatJid) &
               m.stanzaId.equals(stanzaId) &
+              m.mucRoute.equals(publicRoomRoute) &
               (sender == null
                   ? const Constant(true)
                   : m.sender.equals(sender)) &

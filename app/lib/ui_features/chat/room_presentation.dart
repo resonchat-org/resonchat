@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_features/room/invite_member_sheet.dart';
 
@@ -14,7 +15,10 @@ typedef MemberIdentity = ({
   Widget Function() avatar,
 });
 typedef MemberSelection = void Function(BuildContext anchor, String id);
-typedef MemberAction = ({String? directChatId, String? privateRecipient});
+typedef MemberAction = ({
+  String? directChatId,
+  RoomRecipient? privateRecipient,
+});
 typedef ReadSummary = ({double fraction, VoidCallback? showDetails});
 
 /// What the transcript can display or request from a room. Membership,

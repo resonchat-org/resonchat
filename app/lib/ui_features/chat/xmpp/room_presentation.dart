@@ -104,7 +104,10 @@ class XmppRoomPresentation implements RoomPresentation {
 
     return nav == null
         ? null
-        : (directChatId: nav.privateChatJid, privateRecipient: nav.mucPmNick);
+        : (
+            directChatId: nav.privateChatJid,
+            privateRecipient: nav.privateRecipient,
+          );
   }
 }
 

@@ -146,6 +146,11 @@
   "clipboardEmpty": "No image or files on the clipboard.",
   "shareFailed": "Cannot read shared files. Share up to 16 readable files totalling 32 MiB.",
   "shareTarget": "Share to chat",
+  "shareMultipleXmpp": "Select multiple XMPP chats",
+  "shareReviewHint": "Open each chat to review and send. Return here for the next chat.",
+  "shareCaption": "Add a note",
+  "shareFilesHint": "Send your note separately from the files.",
+  "shareTargetUnavailable": "This chat or account is no longer available.",
   "voicePreview": "Review voice message",
   "photoQuality": "Image quality",
   "photoOriginal": "Original",
@@ -911,6 +916,16 @@
   "sendMessage": "Send message",
   "privateChat": "Start direct chat",
   "privateMessageInRoom": "Send private message",
+  "privateMessageFrom": "Private message from {nick}",
+  "@privateMessageFrom": {
+    "placeholders": {
+      "nick": { "type": "String" }
+    }
+  },
+  "privateMessageUnknown": "Private message (recipient unknown)",
+  "composerAlreadyInUse": "Finish or clear your current draft before changing the recipient or adding shared content.",
+  "privateRecipientUnavailable": "The original recipient can’t be verified. Nothing was sent to the room.",
+  "privateMessageEncryptionUnavailable": "Private messages in this room can’t use the selected encryption. Nothing was sent.",
   "privateMessageTo": "Private message to {nick}",
   "@privateMessageTo": {
     "placeholders": {

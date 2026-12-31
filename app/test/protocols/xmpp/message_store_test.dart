@@ -8,10 +8,11 @@ import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/protocols/xmpp/chat/archive_batch.dart';
 import 'package:resonchat/protocols/xmpp/chat/forwarding.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_incoming.dart'
-    show PqDecryptFailure;
+    show PqDecryptedData, PqDecryptFailure;
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_mapper.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
@@ -79,14 +80,12 @@ void main() {
     InboundMessage message({
       required String body,
       String? stanzaId = 's1',
-      bool carbon = false,
       String from = 'peer@example.org/phone',
       Track? track,
     }) => InboundMessage(
       from: JID.fromString(from),
       body: body,
       stanzaId: stanzaId,
-      isCarbonCopy: carbon,
       track: track,
     );
 
@@ -208,15 +207,23 @@ void main() {
       expect(rows.single.incoming, isTrue);
     });
 
-    test('a carbon is not stored at all', () async {
-      await service.storeInbound(
-        message(body: 'mine', stanzaId: 'c1', carbon: true),
+    test('received carbons belong to the sender, not to us', () async {
+      const own = 'me@example.org';
+      final result = await service.storeInbound(
+        InboundMessage(
+          from: JID.fromString('peer@example.org/phone'),
+          to: JID.fromString('$own/desktop'),
+          body: 'theirs',
+          stanzaId: 'c1',
+          carbonDirection: CarbonDirection.received,
+        ),
+        ownBare: own,
       );
       final rows = await db.watchMessages('peer@example.org').first;
-      expect(rows, isEmpty);
-      // The chat itself is still created, so the conversation appears.
-      final chats = await db.watchChats().first;
-      expect(chats.map((c) => c.jid), contains('peer@example.org'));
+      expect(result, InboundResult.incoming);
+      expect(rows.single.incoming, isTrue);
+      expect(rows.single.sender, 'peer@example.org/phone');
+      expect(await db.getChat(own), isNull);
     });
 
     test('own archived outbound lands in the peer chat as outgoing', () async {
@@ -226,7 +233,7 @@ void main() {
           to: JID.fromString('peer@example.org'),
           body: 'sent while offline',
           stanzaId: 'out1',
-          fromArchive: true,
+          archivePurpose: ArchivePurpose.history,
           archiveTimestamp: DateTime.utc(2024, 1, 2),
         ),
         ownBare: 'me@example.org',
@@ -238,6 +245,50 @@ void main() {
       final self = await db.watchMessages('me@example.org').first;
       expect(self, isEmpty);
     });
+
+    test(
+      'same id is scoped to direction, room author and PM recipient',
+      () async {
+        const room = 'room@conference.example.org';
+        const own = 'me@example.org';
+        await db.upsertChat(room, isGroup: true, mucNick: 'Me');
+        final copies = [
+          for (final nick in ['Alice', 'Bob', 'Me'])
+            InboundMessage(
+              from: JID.fromString('$room/$nick'),
+              type: 'groupchat',
+              stanzaId: 'shared',
+              body: nick,
+            ),
+          for (final nick in ['Alice', 'Bob'])
+            InboundMessage(
+              from: JID.fromString('$own/pc'),
+              to: JID.fromString('$room/$nick'),
+              type: 'chat',
+              stanzaId: 'shared',
+              body: 'to $nick',
+              carbonDirection: CarbonDirection.sent,
+            ),
+          for (final identity in ['id:alice', 'id:replacement'])
+            InboundMessage(
+              from: JID.fromString('$room/Alice'),
+              privateIdentity: identity,
+              type: 'chat',
+              stanzaId: 'shared',
+              body: identity,
+            ),
+        ];
+        for (final msg in [...copies.reversed, ...copies]) {
+          await service.storeInbound(msg, ownBare: own);
+        }
+        final stored = await db.watchMessages(room).first;
+        expect(
+          stored.map((m) => m.body),
+          unorderedEquals(copies.map((m) => m.body)),
+        );
+        expect(await db.messageWithStanzaId(room, 'shared'), isNull);
+      },
+    );
 
     test(
       'an undecryptable message stores a placeholder, never ciphertext',
@@ -278,6 +329,146 @@ void main() {
         expect(row.encMode, 'error');
       },
     );
+
+    InboundMessage archivedCopy({
+      bool encrypted = true,
+      bool pq = false,
+      String from = 'peer@example.org/phone',
+      String id = 'offline',
+      String? originId,
+      String type = 'chat',
+      String body = 'opened',
+    }) => inboundFromMessageEvent(
+      MessageEvent(
+        JID.fromString(from),
+        null,
+        encrypted,
+        TypedMap<StanzaHandlerExtension>.fromList([
+          MAMData(
+            'query',
+            DelayedDeliveryData(
+              JID.fromString(
+                type == 'groupchat' ? 'peer@example.org' : 'me@example.org',
+              ),
+              DateTime.utc(2026),
+            ),
+          ),
+          if (originId != null) StableIdData(originId, const []),
+          if (encrypted && !pq) OmemoData(const {}, const {}),
+          if (encrypted && pq) const PqDecryptedData(),
+          if (!encrypted) ExplicitEncryptionType.omemo,
+          MessageBodyData(body),
+        ]),
+        id: id,
+        type: type,
+      ),
+      roomStableIds: const {},
+    )!;
+
+    Future<Message> failedCopy({
+      Track track = Track.omemo,
+      String type = 'chat',
+    }) async {
+      await service.storeInbound(
+        InboundMessage(
+          from: JID.fromString('peer@example.org/phone'),
+          body: '',
+          stanzaId: 'offline',
+          type: type,
+          markable: true,
+          archiveTimestamp: DateTime.utc(2025),
+          track: track,
+          encryptionError: 'not ready',
+        ),
+      );
+      return (await db.watchMessages('peer@example.org').first).single;
+    }
+
+    test(
+      'a decrypted MAM copy silently repairs the failed row in place',
+      () async {
+        final before = await failedCopy();
+        expect(
+          await service.storeInbound(archivedCopy()),
+          InboundResult.silent,
+        );
+        await service.storeInbound(archivedCopy(body: 'duplicate'));
+        await failedCopy();
+        final row = (await db.watchMessages('peer@example.org').first).single;
+        expect(row.id, before.id);
+        expect(row.timestamp, before.timestamp);
+        expect(row.markable, isTrue);
+        expect(row.sendStatus, before.sendStatus);
+        expect(row.body, 'opened');
+        expect(EncModeToken.parse(row.encMode).track, Track.omemo);
+      },
+    );
+
+    test('an EME declaration alone cannot repair an encrypted row', () async {
+      final before = await failedCopy();
+      await service.storeInbound(archivedCopy(encrypted: false));
+      expect(await db.messageById(before.id), before);
+    });
+
+    test(
+      'a PQ replay uses the origin ID and local evidence even without EME',
+      () async {
+        final before = await failedCopy(track: Track.pqOmemo);
+        await service.storeInbound(
+          archivedCopy(pq: true, id: 'new-id', originId: 'offline'),
+        );
+        final row = (await db.watchMessages(before.chatJid).first).single;
+        expect(row.id, before.id);
+        expect(row.body, 'opened');
+        expect(EncModeToken.parse(row.encMode).track, Track.pqOmemo);
+      },
+    );
+
+    test('only SCE-opened content is marked authenticated', () {
+      final pq = archivedCopy(pq: true);
+      expect(pq.decrypted, isTrue);
+      expect(pq.authenticated, isTrue);
+      final legacy = archivedCopy();
+      expect(legacy.decrypted, isTrue);
+      expect(legacy.authenticated, isFalse);
+    });
+
+    test(
+      'a different sender or conflicting origin ID cannot repair a row',
+      () async {
+        final before = await failedCopy();
+        await service.storeInbound(
+          archivedCopy(from: 'peer@example.org/other'),
+        );
+        await service.storeInbound(archivedCopy(originId: 'another-origin'));
+        expect(await db.messageById(before.id), before);
+      },
+    );
+
+    test('another encryption track cannot replace a failed row', () async {
+      final before = await failedCopy(track: Track.pqOmemo);
+      await service.storeInbound(archivedCopy());
+      expect(await db.messageById(before.id), before);
+    });
+
+    for (final type in ['groupchat', 'chat']) {
+      test('a room nick cannot authorize $type placeholder repair', () async {
+        await db.upsertChat('peer@example.org', isGroup: true);
+        final before = await failedCopy(type: type);
+        await service.storeInbound(archivedCopy(type: type));
+        expect(await db.messageById(before.id), before);
+      });
+    }
+
+    test('successful replay cannot restore a retracted row', () async {
+      final before = await failedCopy();
+      await service.markRetracted(before.chatJid, before.stanzaId);
+      await service.storeInbound(archivedCopy());
+      final row = (await db.messageById(before.id))!;
+      expect(row.retracted, isTrue);
+      expect(row.body, isEmpty);
+      expect(row.encMode, before.encMode);
+    });
 
     for (final (error, track) in [
       (UnknownOmemoError(), Track.omemo),
@@ -346,7 +537,7 @@ void main() {
           from: JID.fromString('peer@example.org/phone'),
           body: 'old',
           stanzaId: 's3',
-          fromArchive: true,
+          archivePurpose: ArchivePurpose.history,
           archiveTimestamp: when,
         ),
       );
@@ -397,7 +588,7 @@ void main() {
             InboundMessage(
               from: JID.fromString('$own/desktop'),
               to: JID.fromString(peer),
-              isCarbonCopy: true,
+              carbonDirection: CarbonDirection.sent,
               body: edit ? 'edited' : '',
               stanzaId: 'action',
               corrects: edit ? 'mine' : null,
@@ -497,7 +688,7 @@ void main() {
             body: 'edit $day',
             stanzaId: 'edit-$day',
             corrects: 'shared',
-            fromArchive: true,
+            archivePurpose: ArchivePurpose.history,
             archiveTimestamp: DateTime.utc(2026, 1, day),
           ),
         );
@@ -581,11 +772,431 @@ void main() {
     );
 
     test(
+      'peer retraction cannot delete an encrypted original without evidence',
+      () async {
+        const own = 'me@example.org';
+        await service.storeInbound(
+          InboundMessage(
+            from: JID.fromString('$peer/phone'),
+            type: 'chat',
+            body: 'secret',
+            stanzaId: 'protected',
+            track: Track.omemo,
+          ),
+        );
+        expect(
+          EncModeToken.parse(
+            (await db.messageWithStanzaId(peer, 'protected'))!.encMode,
+          ).track,
+          Track.omemo,
+        );
+        await service.storeInbound(event(peer, retracts: 'protected'));
+        // MAM and Carbon only prove forwarding, not that the peer's retraction
+        // is bound to the device that wrote the original.
+        await service.storeInbound(
+          InboundMessage(
+            from: JID.fromString('$peer/phone'),
+            to: JID.fromString(own),
+            type: 'chat',
+            body: '',
+            stanzaId: 'retract-mam',
+            retracts: 'protected',
+            archivePurpose: ArchivePurpose.history,
+          ),
+          ownBare: own,
+        );
+        await service.storeInbound(
+          InboundMessage(
+            from: JID.fromString('$peer/phone'),
+            to: JID.fromString(own),
+            type: 'chat',
+            body: '',
+            stanzaId: 'retract-carbon',
+            retracts: 'protected',
+            carbonDirection: CarbonDirection.received,
+          ),
+          ownBare: own,
+        );
+        // Even an SCE-open retraction from a peer is refused while the device
+        // fingerprint needed to bind it to the original is not stored.
+        await service.storeInbound(
+          InboundMessage(
+            from: JID.fromString('$peer/phone'),
+            type: 'chat',
+            body: '',
+            stanzaId: 'retract-sce',
+            retracts: 'protected',
+            track: Track.pqOmemo,
+            decrypted: true,
+            authenticated: true,
+          ),
+        );
+        await service.storeInbound(
+          InboundMessage(
+            from: JID.fromString('$peer/phone'),
+            type: 'chat',
+            body: '',
+            stanzaId: 'tomb',
+            retracts: 'protected',
+            retractionTombstone: true,
+          ),
+        );
+        expect(
+          (await db.messageWithStanzaId(peer, 'protected'))!.retracted,
+          isFalse,
+        );
+        // Local operations keep working without network authorization.
+        expect(await service.markRetracted(peer, 'protected'), isTrue);
+        expect(
+          (await db.messageWithStanzaId(peer, 'protected'))!.retracted,
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'own-account wrappers and nicknames cannot retract protected messages',
+      () async {
+        const own = 'me@example.org';
+        for (final (id, archive, carbon) in [
+          (
+            'own-protected-mam',
+            ArchivePurpose.accountCatchUp,
+            null as CarbonDirection?,
+          ),
+          ('own-protected-carbon', null, CarbonDirection.sent),
+        ]) {
+          await service.insertMessage(
+            MessagesCompanion.insert(
+              chatJid: peer,
+              sender: 'me',
+              incoming: false,
+              body: 'secret',
+              stanzaId: Value(id),
+              encMode: Value(EncModeToken.forOutgoing(Track.pqOmemo).wire),
+            ),
+          );
+          await service.storeInbound(
+            InboundMessage(
+              from: JID.fromString('$own/pc'),
+              to: JID.fromString(peer),
+              type: 'chat',
+              body: '',
+              stanzaId: 'retract-$id',
+              retracts: id,
+              archivePurpose: archive,
+              carbonDirection: carbon,
+            ),
+            ownBare: own,
+          );
+          expect(
+            (await db.messageWithStanzaId(peer, id))!.retracted,
+            isFalse,
+            reason: '$id still needs a stored device fingerprint',
+          );
+        }
+        // The current room nickname alone is not proof of an old own event.
+        const room = 'own-nick-room@example.org';
+        await db.upsertChat(
+          room,
+          isGroup: true,
+          mucNick: 'me',
+          mucPrivateNonAnonymous: true,
+        );
+        await service.insertMessage(
+          MessagesCompanion.insert(
+            chatJid: room,
+            sender: 'me',
+            incoming: false,
+            body: 'room secret',
+            stanzaId: const Value('own-room-protected'),
+            roomStanzaId: const Value('server-own'),
+            encMode: Value(EncModeToken.forOutgoing(Track.pqOmemo).wire),
+          ),
+        );
+        await service.storeInbound(
+          InboundMessage(
+            from: JID.fromString('$room/me'),
+            type: 'groupchat',
+            body: '',
+            stanzaId: 'own-room-retract',
+            retracts: 'server-own',
+            archivePurpose: ArchivePurpose.roomCatchUp,
+          ),
+          ownBare: own,
+        );
+        expect(
+          (await db.messageWithStanzaId(room, 'own-room-protected'))!.retracted,
+          isFalse,
+        );
+      },
+    );
+
+    test(
+      'protected room retractions need authenticated XEP-0425 moderation',
+      () async {
+        const room = 'moderation-room@example.org';
+        await service.storeInbound(
+          InboundMessage(
+            from: JID.fromString('$room/Alice'),
+            type: 'groupchat',
+            body: 'spam',
+            stanzaId: 'room-orig',
+            roomStanzaId: 'server-1',
+            track: Track.pqOmemo,
+          ),
+        );
+        final original = (await db.messageWithStanzaId(room, 'room-orig'))!;
+        expect(EncModeToken.parse(original.encMode).track, Track.pqOmemo);
+        // A plain room retraction without the moderation element is refused.
+        await service.storeInbound(
+          InboundMessage(
+            from: JID.fromString(room),
+            type: 'groupchat',
+            body: '',
+            stanzaId: 'plain-retract',
+            retracts: 'server-1',
+          ),
+        );
+        expect(
+          (await db.messageWithStanzaId(room, 'room-orig'))!.retracted,
+          isFalse,
+        );
+        // The room-authenticated moderation still applies.
+        await service.storeInbound(
+          InboundMessage(
+            from: JID.fromString(room),
+            type: 'groupchat',
+            body: '',
+            stanzaId: 'mod-retract',
+            retracts: 'server-1',
+            archivePurpose: ArchivePurpose.roomCatchUp,
+            moderated: true,
+            moderatedBy: 'mod',
+            moderationReason: 'spam',
+          ),
+        );
+        final retracted = (await db.messageWithStanzaId(room, 'room-orig'))!;
+        expect(retracted.retracted, isTrue);
+        expect(retracted.retractedBy, 'mod');
+        expect(retracted.retractedReason, 'spam');
+      },
+    );
+
+    test(
       'an empty origin id still allows deduplication by stanza id',
       () async {
         await service.storeInbound(event(peer, originId: ''));
         await service.storeInbound(event(peer, originId: ''));
         expect((await db.watchMessages(peer).first).single.stanzaId, 'shared');
+      },
+    );
+
+    test(
+      'unauthenticated reactions cannot attach to a PQ-protected message',
+      () async {
+        const own = 'me@example.org';
+        await service.storeInbound(
+          InboundMessage(
+            from: JID.fromString('$peer/phone'),
+            type: 'chat',
+            body: 'secret',
+            stanzaId: 'protected-target',
+            track: Track.pqOmemo,
+          ),
+          ownBare: own,
+        );
+        Future<void> react({
+          required String id,
+          String from = '$peer/phone',
+          String? to,
+          String reactor = peer,
+          ArchivePurpose? archive,
+          CarbonDirection? carbon,
+          Track? track,
+          bool decrypted = false,
+          bool authenticated = false,
+        }) => service.storeInbound(
+          InboundMessage(
+            from: JID.fromString(from),
+            to: JID.fromString(to ?? '$own/phone'),
+            type: 'chat',
+            body: '',
+            stanzaId: id,
+            track: track,
+            decrypted: decrypted,
+            authenticated: authenticated,
+            archivePurpose: archive,
+            carbonDirection: carbon,
+            reactions: ReactionUpdate(
+              targetId: 'protected-target',
+              reactor: reactor,
+              emojis: const ['👍'],
+            ),
+          ),
+          ownBare: own,
+        );
+        Future<List<String>> emojis() async => [
+          for (final r in await db.allReactions(peer, 'protected-target'))
+            r.emoji,
+        ];
+
+        // Bare, MAM-forwarded and Carbon-forwarded peer reactions are all
+        // unauthenticated control events.
+        await react(id: 'react-bare');
+        expect(await emojis(), isEmpty);
+        await react(id: 'react-mam', archive: ArchivePurpose.history);
+        expect(await emojis(), isEmpty);
+        await react(id: 'react-carbon', carbon: CarbonDirection.received);
+        expect(await emojis(), isEmpty);
+        // Opening a legacy OMEMO body does not authenticate an outer metadata
+        // element.
+        await react(
+          id: 'react-legacy',
+          archive: ArchivePurpose.history,
+          track: Track.omemo,
+          decrypted: true,
+        );
+        expect(await emojis(), isEmpty);
+        // An SCE-open reaction is accepted even when MAM forwards it.
+        await react(
+          id: 'react-sce',
+          archive: ArchivePurpose.history,
+          track: Track.pqOmemo,
+          decrypted: true,
+          authenticated: true,
+        );
+        expect(await emojis(), ['👍']);
+        // Own-account state sync is accepted without the peer SCE envelope.
+        await react(
+          id: 'react-own',
+          from: '$own/pc',
+          to: peer,
+          reactor: own,
+          carbon: CarbonDirection.sent,
+        );
+        expect(await emojis(), contains('👍'));
+        expect(
+          (await db.allReactions(
+            peer,
+            'protected-target',
+          )).where((r) => r.reactor == own).map((r) => r.emoji),
+          ['👍'],
+        );
+      },
+    );
+
+    test('unauthenticated reactions still work on plaintext rows', () async {
+      await service.storeInbound(
+        InboundMessage(
+          from: JID.fromString('$peer/phone'),
+          type: 'chat',
+          body: 'plain',
+          stanzaId: 'plain-target',
+        ),
+      );
+      // A PQ chat preference alone does not turn a plaintext row into
+      // protection evidence.
+      await db.setTrackOverride(peer, Track.pqOmemo);
+      await service.storeInbound(
+        InboundMessage(
+          from: JID.fromString('$peer/phone'),
+          type: 'chat',
+          body: '',
+          stanzaId: 'react-plain',
+          reactions: const ReactionUpdate(
+            targetId: 'plain-target',
+            reactor: peer,
+            emojis: ['😂'],
+          ),
+        ),
+      );
+      expect(
+        (await db.allReactions(peer, 'plain-target')).map((r) => r.emoji),
+        ['😂'],
+      );
+      // MAM and Carbon forwarding remain accepted when the target itself is
+      // known plaintext.
+      await service.storeInbound(
+        InboundMessage(
+          from: JID.fromString('$peer/phone'),
+          to: JID.fromString('me@example.org/phone'),
+          type: 'chat',
+          body: '',
+          stanzaId: 'react-plain-mam',
+          archivePurpose: ArchivePurpose.history,
+          reactions: const ReactionUpdate(
+            targetId: 'plain-target',
+            reactor: peer,
+            emojis: ['😀'],
+          ),
+        ),
+        ownBare: 'me@example.org',
+      );
+      expect(
+        (await db.allReactions(peer, 'plain-target')).map((r) => r.emoji),
+        ['😀'],
+      );
+      await service.storeInbound(
+        InboundMessage(
+          from: JID.fromString('$peer/phone'),
+          to: JID.fromString('me@example.org/phone'),
+          type: 'chat',
+          body: '',
+          stanzaId: 'react-plain-carbon',
+          carbonDirection: CarbonDirection.received,
+          reactions: const ReactionUpdate(
+            targetId: 'plain-target',
+            reactor: peer,
+            emojis: ['🤔'],
+          ),
+        ),
+        ownBare: 'me@example.org',
+      );
+      expect(
+        (await db.allReactions(peer, 'plain-target')).map((r) => r.emoji),
+        ['🤔'],
+      );
+    });
+
+    test(
+      'a current room nickname does not make a reaction own-account state',
+      () async {
+        const room = 'reaction-room@example.org';
+        const own = 'me@example.org';
+        await db.upsertChat(
+          room,
+          isGroup: true,
+          mucNick: 'me',
+          mucPrivateNonAnonymous: true,
+        );
+        await service.storeInbound(
+          InboundMessage(
+            from: JID.fromString('$room/Alice'),
+            type: 'groupchat',
+            body: 'secret',
+            stanzaId: 'room-target',
+            roomStanzaId: 'server-room-target',
+            track: Track.pqOmemo,
+          ),
+          ownBare: own,
+        );
+        await service.storeInbound(
+          InboundMessage(
+            from: JID.fromString('$room/me'),
+            type: 'groupchat',
+            body: '',
+            stanzaId: 'react-own-nick',
+            archivePurpose: ArchivePurpose.history,
+            reactions: const ReactionUpdate(
+              targetId: 'server-room-target',
+              reactor: 'me',
+              emojis: ['👍'],
+            ),
+          ),
+          ownBare: own,
+        );
+        expect(await db.allReactions(room, 'server-room-target'), isEmpty);
       },
     );
 
@@ -622,7 +1233,7 @@ void main() {
               stanzaId: 'reaction-$day',
               from: JID.fromString(peer),
               body: '',
-              fromArchive: true,
+              archivePurpose: ArchivePurpose.history,
               archiveTimestamp: DateTime.utc(2024, 1, day),
               reactions: ReactionUpdate(
                 targetId: 'shared',
@@ -702,7 +1313,7 @@ void main() {
           to: JID.fromString('peer@example.org'),
           body: 'hello',
           stanzaId: 'tr3',
-          fromArchive: true,
+          archivePurpose: ArchivePurpose.history,
           translations: both,
         ),
         ownBare: 'me@example.org',
@@ -720,7 +1331,7 @@ void main() {
             to: JID.fromString('peer@example.org'),
             body: 'hello',
             stanzaId: 'tr4',
-            fromArchive: true,
+            archivePurpose: ArchivePurpose.history,
           ),
           ownBare: 'me@example.org',
         );
@@ -742,7 +1353,7 @@ void main() {
             to: JID.fromString('peer@example.org'),
             body: 'hello',
             stanzaId: 'tr4',
-            isCarbonCopy: true,
+            carbonDirection: CarbonDirection.sent,
             translations: both,
           ),
           ownBare: 'me@example.org',

@@ -8,7 +8,7 @@ const accountDatabasePrefix = 'resonchat_';
 /// Preferences and account databases evolve independently.
 const int prefsSchemaVersion = 1;
 
-const int accountSchemaVersion = 3;
+const int accountSchemaVersion = 4;
 
 /// Cache and sticker-library changes do not alter exported history rows.
 const int migrationSchemaVersion = 1;

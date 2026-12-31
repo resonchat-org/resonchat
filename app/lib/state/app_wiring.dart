@@ -112,7 +112,11 @@ class _AppWiringState extends ConsumerState<AppWiring>
       if (access == null || !_canPrompt) return;
       if (access.enabled) {
         if (!access.posted && access.connectionEnabled != false) {
-          await AndroidKeepAlive.start();
+          final status = accountHub.androidKeepAliveStatus;
+          await AndroidKeepAlive.start(
+            enabledAccounts: status.enabled,
+            connectedAccounts: status.connected,
+          );
         }
         return;
       }
@@ -128,7 +132,13 @@ class _AppWiringState extends ConsumerState<AppWiring>
       await prefs.markAndroidNotificationPromptShown();
       if (!mounted) return;
       ref.invalidate(androidNotificationAccessProvider);
-      if (granted && _canPrompt) await AndroidKeepAlive.start();
+      if (granted && _canPrompt) {
+        final status = accountHub.androidKeepAliveStatus;
+        await AndroidKeepAlive.start(
+          enabledAccounts: status.enabled,
+          connectedAccounts: status.connected,
+        );
+      }
     } catch (error, stack) {
       Logger('AppWiring')
           .warning('Could not check notification access', error, stack);

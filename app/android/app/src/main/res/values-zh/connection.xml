@@ -1,5 +1,9 @@
 <resources>
+    <string name="connection_title">ResonChat</string>
     <string name="connection_channel">后台连接</string>
     <string name="connection_channel_description">显示后台连接服务的运行状态。</string>
+    <string name="connection_channel_group">状态信息</string>
     <string name="connection_running">后台连接服务正在运行</string>
+    <string name="connection_connected_accounts">已连接 %1$d 个账号（共 %2$d 个）</string>
+    <string name="connection_hide_notification">隐藏通知</string>
 </resources>

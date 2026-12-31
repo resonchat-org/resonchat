@@ -465,11 +465,9 @@ class XmppProtocol implements Protocol {
       // A resumed stream keeps the roster and bookmarks. The new MUC
       // manager still needs to recover local room membership.
       //
-      // Crypto stacks are NOT skipped on resume. Classic OMEMO can lazy-load
-      // via the encrypt hook; PQ OMEMO cannot — `_session` stays null until
-      // [initialisePqOmemo], so a resume-only cold start never publishes
-      // `urn:monocles:omemo-pq:1:devices` and peers report pqOmemoUnavailable.
-      // Both ensures use publish-if-needed (no PEP write when already current).
+      // Both decryptors can already have restored local devices for queued
+      // deliveries. Even on resume, reconcile their bundles and device lists
+      // with PEP (no write when already current).
       final resumed = xmpp.lastStreamResumed;
       await xmpp.ensureOmemoDevice();
       if (epoch != xmpp.connectionEpoch) return;
@@ -497,7 +495,10 @@ class XmppProtocol implements Protocol {
             await xmpp.removeFromRosterIfPresent(item.jid);
             continue;
           }
-          await db.upsertChat(item.jid, title: item.name ?? item.jid);
+          await session.messages.syncChat(
+            item.jid,
+            title: item.name ?? item.jid,
+          );
         }
         if (epoch != xmpp.connectionEpoch) return;
         await session.rooms.syncBookmarks(onLogin: true);

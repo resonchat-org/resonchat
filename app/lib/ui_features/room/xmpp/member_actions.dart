@@ -11,6 +11,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/muc/muc.dart';
@@ -255,7 +256,8 @@ Future<bool> applyOccupantAction({
 }
 
 /// Full flow: menu + apply. Returns nav intent for private chat / muc PM.
-Future<({String? privateChatJid, String? mucPmNick})?> runOccupantActions({
+Future<({String? privateChatJid, RoomRecipient? privateRecipient})?>
+runOccupantActions({
   required BuildContext context,
   required WidgetRef ref,
   required String chatKey,
@@ -285,12 +287,29 @@ Future<({String? privateChatJid, String? mucPmNick})?> runOccupantActions({
 
   switch (action) {
     case OccupantAction.privateChat:
-      final jid = latest.realJid;
-      if (jid == null || jid.isEmpty) return null;
-      return (privateChatJid: jid, mucPmNick: null);
+      final jid = occupant.realJid;
+      if (jid == null ||
+          jid.isEmpty ||
+          jid != live.realJid ||
+          jid != latest.realJid) {
+        AppNotice.of(context).error(context.l10n.privateRecipientUnavailable);
+        return null;
+      }
+      return (privateChatJid: jid, privateRecipient: null);
     case OccupantAction.mucPm:
-      if (!latest.isOnline) return null;
-      return (privateChatJid: null, mucPmNick: latest.nick);
+      final recipient = await xmpp.membership.privateRecipient(
+        room.roomJid,
+        live.nick,
+      );
+      if (!context.mounted) return null;
+      if (recipient == null ||
+          !matchesOccupant(recipient, occupant) ||
+          !matchesOccupant(recipient, live) ||
+          !matchesOccupant(recipient, latest)) {
+        AppNotice.of(context).error(context.l10n.privateRecipientUnavailable);
+        return null;
+      }
+      return (privateChatJid: null, privateRecipient: recipient);
     default:
       final refreshed = await applyOccupantAction(
         context: context,
@@ -307,3 +326,11 @@ Future<({String? privateChatJid, String? mucPmNick})?> runOccupantActions({
       return null;
   }
 }
+
+bool matchesOccupant(RoomRecipient recipient, Occupant displayed) =>
+    displayed.isOnline &&
+    displayed.nick == recipient.nick &&
+    (displayed.occupantId != null &&
+            recipient.identity == 'id:${displayed.occupantId}' ||
+        displayed.realJid != null &&
+            recipient.identity == 'jid:${displayed.realJid}');

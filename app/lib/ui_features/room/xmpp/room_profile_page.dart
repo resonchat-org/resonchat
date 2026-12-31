@@ -18,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/account_share_uri.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
@@ -54,20 +55,20 @@ class RoomProfileResult {
     : leaving = true,
       destroyed = false,
       jid = null,
-      mucPmNick = null;
+      privateRecipient = null;
 
   const RoomProfileResult.destroy()
     : leaving = true,
       destroyed = true,
       jid = null,
-      mucPmNick = null;
+      privateRecipient = null;
 
   const RoomProfileResult.openJidChat(this.jid)
     : leaving = false,
       destroyed = false,
-      mucPmNick = null;
+      privateRecipient = null;
 
-  const RoomProfileResult.mucPm(this.mucPmNick)
+  const RoomProfileResult.mucPm(this.privateRecipient)
     : leaving = false,
       destroyed = false,
       jid = null;
@@ -81,7 +82,7 @@ class RoomProfileResult {
   final String? jid;
 
   /// Occupant nick for in-room private message (Conversations nextCounterpart).
-  final String? mucPmNick;
+  final RoomRecipient? privateRecipient;
 }
 
 class RoomProfilePage extends ConsumerStatefulWidget {
@@ -236,8 +237,8 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
       _popResult(RoomProfileResult.openJidChat(jid));
       return;
     }
-    final mucPm = nav.mucPmNick;
-    if (mucPm != null && mucPm.isNotEmpty) {
+    final mucPm = nav.privateRecipient;
+    if (mucPm != null) {
       _popResult(RoomProfileResult.mucPm(mucPm));
     }
   }

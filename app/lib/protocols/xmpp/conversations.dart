@@ -37,6 +37,7 @@ class XmppConversations implements ConversationService {
               pinned: row.pinned,
               archived: row.archived,
               lastReadAt: row.lastReadAt,
+              lastReadId: row.lastReadId,
               unreadCount: row.unreadCount,
               unreadMentions: row.unreadMentions,
               canEncrypt: !row.isGroup || row.mucPrivateNonAnonymous,
@@ -123,7 +124,7 @@ class XmppConversations implements ConversationService {
       accountId: accountId,
       chatJid: id,
     );
-    await db.setDraft(id, null);
+    await db.setXmppDraft(id, null);
     await db.markChatRead(id);
 
     await db.setChatFlag(id, archived: true);

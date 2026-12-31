@@ -71,7 +71,7 @@ void main() {
   );
 
   test(
-    'cancellation and disconnect release all pending callers for retry',
+    'recoverable disconnect and resume failure keep pending callers alive',
     () async {
       final tracker = MessageConfirmation(() => true);
       final cancelled = expectLater(
@@ -80,7 +80,65 @@ void main() {
       );
       await tracker.onXmppEvent(StanzaSendingCancelledEvent(data()));
       await cancelled;
-      final interrupted = expectLater(
+      final pending = tracker.send('out', () async {});
+      await tracker.onXmppEvent(
+        ConnectionStateChangedEvent(
+          XmppConnectionState.notConnected,
+          XmppConnectionState.connected,
+        ),
+      );
+      await tracker.onXmppEvent(StreamResumeFailedEvent());
+      // The stream attempt is over, but the send was handed off and has not
+      // been terminally rejected. It must not turn into a failure here.
+      await tracker.onXmppEvent(StanzaAckedEvent(stanza));
+      expect(await pending, 'out');
+    },
+  );
+
+  test(
+    'explicit abandonment and non-recoverable errors release pending callers',
+    () async {
+      final tracker = MessageConfirmation(() => true);
+      final abandoned = expectLater(
+        tracker.send('out', () async {}),
+        throwsStateError,
+      );
+      tracker.interrupt();
+      await abandoned;
+      final nonRecoverable = expectLater(
+        tracker.send('out', () async {}),
+        throwsStateError,
+      );
+      await tracker.onXmppEvent(NonRecoverableErrorEvent(TimeoutError()));
+      await nonRecoverable;
+      final transportError = expectLater(
+        tracker.send('out', () async {}),
+        throwsStateError,
+      );
+      await tracker.onXmppEvent(
+        ConnectionStateChangedEvent(
+          XmppConnectionState.error,
+          XmppConnectionState.connected,
+        ),
+      );
+      await transportError;
+      // A later ACK must not resurrect a terminated caller.
+      await tracker.onXmppEvent(StanzaAckedEvent(stanza));
+      expect(
+        await tracker.send(
+          'out',
+          () => tracker.onXmppEvent(StanzaAckedEvent(stanza)),
+        ),
+        'out',
+      );
+    },
+  );
+
+  test(
+    'ownership survives recoverable loss until explicit abandonment',
+    () async {
+      final tracker = MessageConfirmation(() => true);
+      final pending = expectLater(
         tracker.send('out', () async {}),
         throwsStateError,
       );
@@ -90,14 +148,10 @@ void main() {
           XmppConnectionState.connected,
         ),
       );
-      await interrupted;
-      expect(
-        await tracker.send(
-          'out',
-          () => tracker.onXmppEvent(StanzaAckedEvent(stanza)),
-        ),
-        'out',
-      );
+      await tracker.onXmppEvent(StreamResumeFailedEvent());
+      // Neither event is abandonment: the stream may still resume.
+      tracker.interrupt();
+      await pending;
     },
   );
 }

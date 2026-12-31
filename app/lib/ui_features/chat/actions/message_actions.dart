@@ -41,6 +41,7 @@ class MessageActions {
     required this.canTranslate,
     required this.canSelect,
     required this.canEdit,
+    this.canPin = false,
     required this.canRetract,
     this.canCopyLink = false,
     this.canReport = false,
@@ -87,6 +88,10 @@ class MessageActions {
   /// Only our own messages: an edit replaces content, and we cannot replace
   /// somebody else's.
   final bool canEdit;
+
+  /// Local pin/unpin is offered for an addressable, non-retracted message
+  /// regardless of who sent it. Matrix keeps its previous edit-based rule.
+  final bool canPin;
 
   /// Our own messages (XEP-0424), or someone else's in a group we moderate
   /// (XEP-0425). The message still has to be addressable.
@@ -185,11 +190,14 @@ class MessageActions {
     bool canTranslate = false,
     bool moderate = false,
     bool groupchat = false,
+    bool privateMessage = false,
     bool hasRoomStanzaId = true,
     bool canOnlyThisThread = false,
     bool startsThread = false,
     bool editable = true,
+    bool pinTargetUnique = true,
   }) {
+    final canEdit = editable && mine && !retracted && decrypted;
     return MessageActions(
       canReply: !retracted && addressable,
       canOnlyThisThread: canOnlyThisThread,
@@ -198,17 +206,20 @@ class MessageActions {
           !retracted && decrypted && (plaintext || matrix && addressable),
       canCopyLink: matrix && addressable && !retracted,
       canReport: matrix && !mine && !retracted && addressable,
-      canReact: !retracted && addressable,
+      canReact: !privateMessage && !retracted && addressable,
       canCopy: decrypted && !retracted,
       canTranslate: canTranslate,
       canSelect: !retracted && addressable,
-      canEdit: editable && mine && !retracted && decrypted,
+      canEdit: canEdit,
+      canPin: matrix ? canEdit : (!retracted && addressable && pinTargetUnique),
       // Group messages are addressed by the room stanza-id. Offering retract
       // without that id sends the origin-id, which other clients cannot match.
       canRetract:
           !retracted &&
           addressable &&
-          (moderate || (mine && (!groupchat || hasRoomStanzaId))),
+          (privateMessage
+              ? mine
+              : (moderate || (mine && (!groupchat || hasRoomStanzaId)))),
       canSaveFile: !retracted && canSaveFile,
       canSaveSticker: !retracted && canSaveSticker,
       canAddStickerPack: !retracted && canAddStickerPack,
@@ -224,6 +235,7 @@ class MessageActions {
       !canTranslate &&
       !canSelect &&
       !canEdit &&
+      !canPin &&
       !canForward &&
       !canCopyLink &&
       !canReport &&
@@ -633,7 +645,7 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
         ),
       );
     }
-    if (actions.canEdit) {
+    if (actions.canPin) {
       add(
         _MenuItem(
           icon: Icons.push_pin_outlined,
@@ -641,6 +653,8 @@ class _AnchoredMessageMenuState extends State<_AnchoredMessageMenu>
           action: MessageAction.pin,
         ),
       );
+    }
+    if (actions.canEdit) {
       add(
         _MenuItem(
           icon: Icons.edit_outlined,

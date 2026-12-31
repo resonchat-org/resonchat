@@ -33,19 +33,33 @@ import 'package:resonchat/protocols/xmpp/stickers/stickers.dart';
 /// track there is no envelope to carry it, so the marker and file-sharing
 /// elements travel beside the encrypted fallback body where the receiving
 /// client can still parse them. A plaintext DM sends them the same way.
+///
+/// Legacy retractions are the other exception: XEP-0424 metadata stays
+/// outside while the encrypted fallback body authenticates the retraction.
+bool omemoKeepsOutside(XMLNode element) {
+  if (element.tag == 'sticker' &&
+      element.attributes['xmlns'] == kStickersNamespace) {
+    return true;
+  }
+  if (element.tag == 'file-sharing' &&
+      element.attributes['xmlns'] == kSfsNamespace) {
+    return true;
+  }
+  if (element.tag == 'retract' &&
+      element.attributes['xmlns'] == messageRetractionXmlns) {
+    return true;
+  }
+  return element.tag == 'fallback' &&
+      element.attributes['xmlns'] == fallbackIndicationXmlns &&
+      element.attributes['for'] == messageRetractionXmlns;
+}
+
 class _ResonOmemoManager extends OmemoManager {
   _ResonOmemoManager(super.getOmemoManager, super.shouldEncryptStanza);
 
   @override
   bool shouldEncryptElement(XMLNode element) {
-    if (element.tag == 'sticker' &&
-        element.attributes['xmlns'] == kStickersNamespace) {
-      return false;
-    }
-    if (element.tag == 'file-sharing' &&
-        element.attributes['xmlns'] == kSfsNamespace) {
-      return false;
-    }
+    if (omemoKeepsOutside(element)) return false;
     return super.shouldEncryptElement(element);
   }
 }
@@ -92,6 +106,9 @@ mixin OmemoDevices {
   /// Both protocols share a fresh capability cache for each stream.
   CapabilityService attachOmemoPubSub(OmemoPubSub publisher) {
     _omemoPubSub = publisher;
+    pqOmemo
+      ?..sendKeyTransport = _sendPqKeyTransport
+      ..trustedOrPreviouslyResponded = trustedOrPreviouslyResponded;
     final service = CapabilityService(
       omemoPubSub: () => publisher,
       ourDeviceId: () async => omemo?.getDeviceId(),
@@ -115,10 +132,10 @@ mixin OmemoDevices {
 
   CapabilityService? _capabilities;
 
-  OmemoManager bindOmemo() {
+  OmemoManager bindOmemo(String bareJid) {
     return _moxxOmemo = _ResonOmemoManager(
       // Lazy: an OMEMO event can arrive before the device is created.
-      () => _omemoOrCreate(),
+      () => _omemoOrCreate(bareJid),
       // Skip IQs to avoid recursive capability queries. Encrypting bodyless
       // notifications creates empty messages in Conversations. PQ messages
       // already carry ciphertext and must keep their fallback body in clear.
@@ -130,7 +147,11 @@ mixin OmemoDevices {
     );
   }
 
-  void cancelDeviceLoads() => _deviceLoads.clear();
+  void cancelDeviceLoads() {
+    _deviceLoads.clear();
+    // An early delivery on the next stream must not use the old publisher.
+    _omemoPubSub = null;
+  }
 
   Object? deviceRevision(String bare) => _capabilities?.revision(bare);
 
@@ -271,23 +292,28 @@ mixin OmemoDevices {
   /// Restoring matters: a fresh device id on every start would keep
   /// appending to our own PEP device list and make peers encrypt to
   /// devices we no longer hold keys for.
-  Future<axolotl.AxolotlOmemoManager> _omemoOrCreate({
+  Future<axolotl.AxolotlOmemoManager> _omemoOrCreate(
+    String bareJid, {
     int opkAmount = 20,
   }) async {
-    final existing = _omemo;
-    if (existing != null) return existing;
     // Several events can race here; building twice would orphan the first
     // device's keys, so the in-flight initialisation is shared.
-    return _omemoInit ??= _buildOmemo(opkAmount: opkAmount).whenComplete(() {
-      _omemoInit = null;
-    });
+    final manager =
+        _omemo ??
+        await (_omemoInit ??= _buildOmemo(
+          bareJid,
+          opkAmount: opkAmount,
+        ).whenComplete(() => _omemoInit = null));
+    if ((await manager.getDevice()).jid != bareJid) {
+      throw StateError('OMEMO device account mismatch');
+    }
+    return manager;
   }
 
-  Future<axolotl.AxolotlOmemoManager> _buildOmemo({
+  Future<axolotl.AxolotlOmemoManager> _buildOmemo(
+    String bareJid, {
     required int opkAmount,
   }) async {
-    final bareJid = myJid!;
-
     axolotl.AxolotlDevice device;
     final restored = await deviceStore?.load();
     if (restored != null) {
@@ -379,7 +405,7 @@ mixin OmemoDevices {
   /// Conversations `publishBundlesIfNeeded`: top up local OPKs, then reconcile
   /// against PEP and skip the write when the classic bundle is current.
   Future<int> ensureOmemoDevice({int opkAmount = 20}) async {
-    final manager = await _omemoOrCreate(opkAmount: opkAmount);
+    final manager = await _omemoOrCreate(myJid!, opkAmount: opkAmount);
     final id = await manager.getDeviceId();
     final device = await manager.getDevice();
     final bare = connection!.connectionSettings.jid.toBare();
@@ -450,7 +476,7 @@ mixin OmemoDevices {
   ///
   /// Parallel to [PqOmemoManager.wipeOtherDevices] on PQ OMEMO.
   Future<bool> wipeOtherOmemoDevices() async {
-    final manager = await _omemoOrCreate();
+    final manager = await _omemoOrCreate(myJid!);
     final id = await manager.getDeviceId();
     final bare = connection!.connectionSettings.jid.toBare();
     final publisher = omemoPubSub;
@@ -502,9 +528,6 @@ mixin OmemoDevices {
     if (bare == null) return false;
     // Same registration id on both stacks (monocles); keys stay separate.
     final classicId = omemo == null ? null : await omemo!.getDeviceId();
-    pq
-      ..sendKeyTransport = _sendPqKeyTransport
-      ..trustedOrPreviouslyResponded = trustedOrPreviouslyResponded;
     return pq.initialise(bare, classicDeviceId: classicId);
   }
 

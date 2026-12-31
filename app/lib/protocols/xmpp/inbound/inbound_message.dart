@@ -3,8 +3,9 @@
 //
 // Decrypted inbound chat message DTO (wire/event mapping → domain).
 
-import 'package:moxxmpp/moxxmpp.dart' show JID, ThreadData;
+import 'package:moxxmpp/moxxmpp.dart' show CarbonDirection, JID, ThreadData;
 
+import 'package:resonchat/protocols/xmpp/chat/archive_batch.dart';
 import 'package:resonchat/protocols/xmpp/chat/peertrans.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/inbound/forward_info.dart';
@@ -34,9 +35,13 @@ class InboundMessage {
     required this.stanzaId,
     this.to,
     this.type,
+    this.privateIdentity = '',
     this.encryptionError,
-    this.isCarbonCopy = false,
-    this.fromArchive = false,
+    this.decrypted = false,
+    this.authenticated = false,
+    this.carbonDirection,
+    this.archivePurpose,
+    this.archiveQueryId,
     this.archiveTimestamp,
     this.archiveId,
     this.markable = false,
@@ -46,6 +51,7 @@ class InboundMessage {
     this.retracts,
     this.retractionTombstone = false,
     this.retractedStamp,
+    this.moderated = false,
     this.moderatedBy,
     this.moderationReason,
     this.roomStanzaId,
@@ -62,11 +68,37 @@ class InboundMessage {
 
   /// Sent carbons and archived outbound messages belong to the recipient.
   String chatJidFor(String? ownBare) {
-    final source = from.toBare().toString();
-    if ((isCarbonCopy || fromArchive) && source == ownBare && to != null) {
+    if (isOwnCopy(ownBare) && to != null) {
       return to!.toBare().toString();
     }
-    return source;
+    return from.toBare().toString();
+  }
+
+  /// Notes to self can arrive live, in either carbon direction, and in MAM.
+  /// They are reflections only if we have an outgoing row for the same id.
+  bool selfAddressed(String? ownBare) =>
+      type != 'groupchat' &&
+      from.toBare().toString() == ownBare &&
+      (to == null || to!.toBare().toString() == ownBare);
+
+  bool isOwnCopy(String? ownBare) =>
+      !selfAddressed(ownBare) &&
+      (carbonDirection == CarbonDirection.sent ||
+          (fromArchive && from.toBare().toString() == ownBare));
+
+  bool validFor(String? ownBare) {
+    if (isCarbonCopy) {
+      if (ownBare == null || fromArchive || to == null || type == 'groupchat') {
+        return false;
+      }
+      final mine = from.toBare().toString() == ownBare;
+      return carbonDirection == CarbonDirection.sent
+          ? mine && encryptionError == null
+          : to!.toBare().toString() == ownBare;
+    }
+    if (!fromArchive || ownBare == null || type == 'groupchat') return true;
+    if (from.toBare().toString() == ownBare) return to != null;
+    return to == null || to!.toBare().toString() == ownBare;
   }
 
   String get storageId =>
@@ -84,6 +116,9 @@ class InboundMessage {
   /// `groupchat` rather than from guessing the JID.
   final String? type;
 
+  /// Snapshot of the *sender* at delivery. Never apply this to outgoing copies.
+  final String privateIdentity;
+
   final String body;
 
   /// The stanza id, needed to acknowledge delivery (XEP-0184).
@@ -93,13 +128,23 @@ class InboundMessage {
   /// must render an "unable to decrypt" placeholder (never drop it).
   final Object? encryptionError;
 
-  /// True when this is our own message mirrored from another device
-  /// (XEP-0280). Must not be shown as an inbound chat bubble.
-  final bool isCarbonCopy;
+  /// The local decryptor actually opened this content. A sender's EME label
+  /// alone must never authorize replacing a failed delivery.
+  final bool decrypted;
 
-  /// True when the message came from the MAM archive (XEP-0313) rather
-  /// than live delivery.
-  final bool fromArchive;
+  /// The payload came out of an authenticated SCE envelope, so control
+  /// elements inside it are end-to-end authenticated. Legacy OMEMO opens the
+  /// body but leaves metadata outside; MAM and Carbon only prove forwarding.
+  final bool authenticated;
+
+  /// Direction authenticated by the XEP-0280 wrapper, not inferred from body.
+  final CarbonDirection? carbonDirection;
+  bool get isCarbonCopy => carbonDirection != null;
+
+  final ArchivePurpose? archivePurpose;
+  final String? archiveQueryId;
+  bool get fromArchive => archivePurpose != null;
+  bool get catchUp => fromArchive && archivePurpose != ArchivePurpose.history;
 
   /// Original time from MAM or XEP-0203 delayed delivery.
   final DateTime? archiveTimestamp;
@@ -145,6 +190,10 @@ class InboundMessage {
   /// When the retraction happened, from a tombstone's `stamp`.
   final DateTime? retractedStamp;
 
+  /// True when this retraction came through a verified XEP-0425 moderation
+  /// from the room itself, rather than a self-retraction.
+  final bool moderated;
+
   /// Moderator nick when this retraction is XEP-0425. Null for a self-retract.
   final String? moderatedBy;
 
@@ -185,7 +234,7 @@ class InboundMessage {
   /// Consumed by storage (merged under the parent); not shown as its own bubble.
   final PeerTransData? peerTrans;
 
-  /// Which track the sender used, read from its EME declaration.
+  /// Which track the decryptor handled, falling back to the EME declaration.
   ///
   /// Null when the sender declared an encryption scheme we do not
   /// implement, or none at all. It is deliberately independent of whether

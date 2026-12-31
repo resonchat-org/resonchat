@@ -118,3 +118,10 @@ class EncModeToken {
   @override
   int get hashCode => Object.hash(track, trust, _failedTrack);
 }
+
+/// Whether a stored `enc_mode` token records a PQ-protected message,
+/// including a failed PQ attempt. Unknown or legacy tokens are not PQ
+/// evidence.
+bool isPqProtectedWire(String wire) =>
+    wire == EncModeToken.failed(Track.pqOmemo).wire ||
+    EncModeToken.parse(wire).track == Track.pqOmemo;

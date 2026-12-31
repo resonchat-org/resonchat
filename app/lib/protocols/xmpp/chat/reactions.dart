@@ -42,8 +42,20 @@ Future<List<ReactionGroup>> reactionsFor(
 Future<bool> sendReaction(
   XmppService xmpp, {
   required JID to,
+  required bool isGroup,
   required String targetId,
+  required String targetEncMode,
   required List<String> emojis,
+  String threadId = '',
+  String threadParent = '',
 }) {
-  return xmpp.setReactions(to, targetId: targetId, emojis: emojis);
+  return xmpp.setReactions(
+    to,
+    isGroup: isGroup,
+    targetId: targetId,
+    targetEncMode: targetEncMode,
+    emojis: emojis,
+    threadId: threadId,
+    threadParent: threadParent,
+  );
 }

@@ -56,7 +56,7 @@ class XmppRooms {
 
   Future<void> _storeRoom(ConferenceBookmark bookmark, {String? nick}) {
     final name = bookmark.name?.trim() ?? '';
-    return session.db.upsertChat(
+    return session.messages.syncChat(
       bookmark.jid,
       isGroup: true,
       title: name.isEmpty ? null : name,

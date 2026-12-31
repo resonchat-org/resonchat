@@ -25,12 +25,14 @@ import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/reactions.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/encryption/control_policy.dart';
 import 'package:resonchat/protocols/xmpp/encryption/encrypted_send.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
 import 'package:resonchat/protocols/xmpp/encryption/send_review.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/inbound/reaction_update.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
+import 'package:resonchat/protocols/xmpp/muc/private_message.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/protocols/xmpp/stickers/sticker_image.dart';
 import 'package:resonchat/protocols/xmpp/stickers/sticker_pack_xml.dart';
@@ -66,7 +68,7 @@ class XmppSendOptions implements SendOptions {
     this.autoReply = false,
     this.isGroup = false,
     this.mucEncryptable = false,
-    this.mucPmNick,
+    this.privateRecipient,
     this.isDisposed = _neverDisposed,
     this.confirm,
   });
@@ -75,10 +77,24 @@ class XmppSendOptions implements SendOptions {
   final bool autoReply;
   final bool isGroup;
   final bool mucEncryptable;
-  final String? mucPmNick;
+  final RoomRecipient? privateRecipient;
   final bool Function() isDisposed;
   final ChatTrackConfirm? confirm;
 }
+
+extension RoomFailureLabel on RoomSendFailure {
+  String label(AppLocalizations l) => switch (this) {
+    RoomSendFailure.recipient => l.privateRecipientUnavailable,
+    RoomSendFailure.encryption => l.privateMessageEncryptionUnavailable,
+  };
+}
+
+typedef _Target = ({
+  JID to,
+  String type,
+  Track track,
+  RoomRecipient? recipient,
+});
 
 /// Sends XMPP stanzas and reconciles queued messages with local delivery state.
 class XmppMessaging implements MessagingService {
@@ -112,22 +128,76 @@ class XmppMessaging implements MessagingService {
 
   @override
   Future<void> markRead(ChatMessage through) async {
-    final rowId = int.parse(through.id);
-    await _db.markChatRead(peerJid, at: through.timestamp, throughId: rowId);
-    if (!_xmpp.sendReadReceipts || _xmpp.blockedJids.contains(peerJid)) return;
-    final chat = await _db.getChat(peerJid);
-    if (chat == null || (chat.isGroup && !chat.mucPrivateNonAnonymous)) return;
-    final marker = await _db.displayedMarker(
+    final rowId = int.tryParse(through.id);
+    if (rowId == null || through.conversationId != peerJid || _disposed) return;
+    final marker = await _db.markChatRead(
       peerJid,
-      group: chat.isGroup,
       at: through.timestamp,
       throughId: rowId,
+      selectMarker:
+          _xmpp.sendReadReceipts && !_xmpp.blockedJids.contains(peerJid),
     );
-    if (marker == null) return;
+    if (marker == null ||
+        marker.retracted ||
+        marker.stanzaId.trim().isEmpty ||
+        marker.sendStatus != MessageSendStatus.received ||
+        _disposed ||
+        !_xmpp.sendReadReceipts ||
+        _xmpp.blockedJids.contains(peerJid) ||
+        await _db.isBlocked(peerJid)) {
+      return;
+    }
+    final chat = await _db.getChat(peerJid);
+    if (chat == null ||
+        chat.archived ||
+        marker.sender.split('/').first != peerJid) {
+      return;
+    }
+    final group = chat.isGroup;
+    if (group) {
+      if (!chat.mucPrivateNonAnonymous ||
+          !marker.publicRoomMessage ||
+          !_xmpp.membership.isPrivateNonAnonymous(peerJid) ||
+          !marker.sender.startsWith('$peerJid/') ||
+          marker.sender.length <= peerJid.length + 1) {
+        return;
+      }
+    } else if (!marker.markable ||
+        marker.mucRoute.isNotEmpty ||
+        !(peerJid == _xmpp.myJid || await _db.trustedContact(peerJid))) {
+      return;
+    }
+    if (_disposed) return;
+    final roomId = group && marker.roomStanzaId.trim().isNotEmpty;
+    final transport = await _displayedMarkerTransport(chat, marker);
+    if (_disposed) return;
     await _xmpp.sendDisplayedMarker(
       JID.fromString(peerJid),
-      marker,
-      groupchat: chat.isGroup,
+      roomId ? marker.roomStanzaId : marker.stanzaId,
+      groupchat: group,
+      sender: group && !roomId ? JID.fromString(marker.sender) : null,
+      transport: transport,
+    );
+  }
+
+  /// The protection decision for a displayed marker.
+  ///
+  /// PQ gets the encrypted SCE path. A protected group on legacy OMEMO or
+  /// unknown policy stays suppressed (task-5's safety decision); an explicit
+  /// plaintext group may still acknowledge a plaintext row in the clear.
+  Future<ControlEventTransport> _displayedMarkerTransport(
+    Chat chat,
+    Message marker,
+  ) async {
+    final policy = await resolveControlEventPolicy(
+      db: _db,
+      chatJid: peerJid,
+      globalTrack: appPrefs.globalTrack,
+    );
+    return displayedMarkerTransport(
+      policy: policy,
+      group: chat.isGroup,
+      targetEncMode: marker.encMode,
     );
   }
 
@@ -168,6 +238,50 @@ class XmppMessaging implements MessagingService {
     return track;
   }
 
+  Future<void> _checkRecipient(RoomRecipient? recipient) async {
+    if (recipient == null) return;
+    if (_disposed ||
+        !recipient.verified ||
+        recipient.room != peerJid ||
+        _xmpp.blockedJids.contains(peerJid) ||
+        await _xmpp.membership.privateRecipient(peerJid, recipient.nick) !=
+            recipient ||
+        _disposed) {
+      throw RoomSendFailure.recipient;
+    }
+  }
+
+  Future<_Target> _target({ChatReplyTarget? reply}) async {
+    final chat = await _db.getChat(peerJid);
+    if (chat?.isGroup != isGroup) throw RoomSendFailure.recipient;
+    final recipient = await resolveRoomRecipient(
+      _db,
+      peerJid,
+      group: isGroup,
+      selected: options.privateRecipient,
+      replyId: reply?.id,
+    );
+    final plaintextRoom = isGroup && !mucEncryptable;
+    final track =
+        options.pinnedTrack ??
+        (plaintextRoom
+            ? Track.none
+            : await _db.trackOverride(peerJid) ?? await appPrefs.globalTrack());
+    // Encryption here addresses either a bare peer or all room members. Never
+    // use either path for an occupant and never silently change the track.
+    if ((recipient != null || plaintextRoom) && track != Track.none ||
+        recipient != null && chat!.mucPrivateNonAnonymous != mucEncryptable) {
+      throw RoomSendFailure.encryption;
+    }
+    await _checkRecipient(recipient);
+    return (
+      to: recipient?.address ?? JID.fromString(peerJid).toBare(),
+      type: isGroup && recipient == null ? 'groupchat' : 'chat',
+      track: track,
+      recipient: recipient,
+    );
+  }
+
   @override
   Future<ChatSendResult> sendText(
     String body, {
@@ -180,30 +294,25 @@ class XmppMessaging implements MessagingService {
   }) async {
     final text = body.trim();
     if (text.isEmpty || _disposed) return const ChatSendResult();
-    final track =
-        options.pinnedTrack ??
-        await _db.trackOverride(peerJid) ??
-        await appPrefs.globalTrack();
-    var chosen = track;
     final xmpp = _xmpp;
     final peerStr = peerJid;
-    final peer = JID.fromString(peerStr).toBare();
-    // Public / anonymous rooms: plaintext only (Conversations).
-    if (isGroup && !mucEncryptable) chosen = Track.none;
-
-    // Conversations nextCounterpart: MUC PM is type=chat to room/nick.
-    final pmNick = options.mucPmNick;
-    final mucPm = isGroup && pmNick != null && pmNick.isNotEmpty;
-    final sendTo = mucPm ? JID.fromString('$peerStr/$pmNick') : peer;
-    final messageType = mucPm ? 'chat' : (isGroup ? 'groupchat' : 'chat');
-    if (mucPm) chosen = Track.none;
+    final _Target target;
+    try {
+      target = await _target(reply: reply);
+    } on RoomSendFailure catch (failure) {
+      return ChatSendResult(failureReason: failure.label(l10n));
+    }
+    final chosen = target.track;
 
     // A cancelled review leaves the composer and any queued job untouched.
-    if (chosen != Track.none) {
+    if (chosen != Track.none || target.recipient != null) {
       try {
-        if (await resolveTrackForSend(chosen) == null) {
+        if (await resolveTrackForSend(chosen) != chosen) {
           return const ChatSendResult();
         }
+        await _checkRecipient(target.recipient);
+      } on RoomSendFailure catch (failure) {
+        return ChatSendResult(failureReason: failure.label(l10n));
       } on SendKeysUnavailable {
         return ChatSendResult(failureReason: l10n.trustKeysErrorBundle);
       }
@@ -225,7 +334,7 @@ class XmppMessaging implements MessagingService {
         threadId: Value(threadId),
         threadParent: Value(threadParent),
       ),
-      privateRecipient: mucPm ? pmNick : null,
+      privateRecipient: target.recipient,
       submittedDraft: submittedDraft,
     );
     // The row is local, so the composer may take the next message: holding the
@@ -236,7 +345,7 @@ class XmppMessaging implements MessagingService {
     // Plaintext keeps its existing acknowledgement and draft handoff.
     final Track? resolved;
     try {
-      resolved = chosen == Track.none
+      resolved = chosen == Track.none && target.recipient == null
           ? await resolveTrackForSend(chosen)
           : chosen;
     } catch (e, st) {
@@ -286,17 +395,35 @@ class XmppMessaging implements MessagingService {
           await prepared.saveOriginal(_db, peerStr, stanzaId);
         });
       }
+      await _checkRecipient(target.recipient);
+      if (await _db.updateSendStatus(
+            peerStr,
+            stanzaId,
+            MessageSendStatus.unsend,
+          ) ==
+          0) {
+        return ChatSendResult(queued: true, failureReason: l10n.unknownReason);
+      }
       outcome = await xmpp.sendOnTrack(
-        sendTo,
+        target.to,
         prepared.text,
         track: chosen,
+        privateRecipient: target.recipient,
         replyTo: reply == null || reply.id.isEmpty ? null : reply.id,
         quoteBody: reply?.body,
-        messageType: messageType,
+        messageType: target.type,
         originId: stanzaId,
         threadId: threadId.isEmpty ? null : threadId,
         threadParent: threadParent.isEmpty ? null : threadParent,
         onTrustRequired: _onTrustRequired,
+      );
+    } on RoomSendFailure catch (failure) {
+      return _failQueued(
+        peerStr,
+        stanzaId,
+        xmpp,
+        l10n,
+        reason: failure.label(l10n),
       );
     } catch (e, st) {
       // Sending while the socket is down can throw (or the connection can be
@@ -368,6 +495,24 @@ class XmppMessaging implements MessagingService {
     final xmpp = session.xmpp;
     final myJid = xmpp.myJid;
     if (myJid == null || targetId.isEmpty) return true;
+    final target = await db.messageWithStanzaId(peerJid, targetId);
+    final chat = await db.getChat(peerJid);
+    final isGroup = chat?.isGroup == true || target?.publicRoomMessage == true;
+    if (isGroup) {
+      if (target?.publicRoomMessage != true) return false;
+      final policy = await resolveControlEventPolicy(
+        db: db,
+        chatJid: peerJid,
+        globalTrack: appPrefs.globalTrack,
+      );
+      if (groupReactionTransport(
+            policy,
+            targetEncMode: target?.encMode ?? '',
+          ) !=
+          ControlEventTransport.plaintext) {
+        return false;
+      }
+    }
     // Captured now: the page (and with it this view model) may be gone before
     // the send returns, and the chips elsewhere should still refresh.
     void bump() => session.invalidate(SessionUpdate.reactions);
@@ -390,8 +535,12 @@ class XmppMessaging implements MessagingService {
     final sent = await sendReaction(
       xmpp,
       to: JID.fromString(peerJid).toBare(),
+      isGroup: isGroup,
       targetId: targetId,
+      targetEncMode: target?.encMode ?? '',
       emojis: next.toList(),
+      threadId: target?.threadId ?? '',
+      threadParent: target?.threadParent ?? '',
     );
     if (sent) return true;
 
@@ -423,8 +572,19 @@ class XmppMessaging implements MessagingService {
   Future<bool> retractMessage(String targetId) async {
     final chat = await session.db.getChat(peerJid);
     final row = await session.db.messageWithStanzaId(peerJid, targetId);
-    if (row == null) return false;
-    final group = chat?.isGroup ?? false;
+    if (row == null || chat == null || row.retracted) return false;
+    final recipient = row.privateRecipient;
+    if (recipient != null) {
+      if (!chat.isGroup || row.incoming) return false;
+      try {
+        await _checkRecipient(recipient);
+      } on RoomSendFailure {
+        return false;
+      }
+    } else if (chat.isGroup && !row.publicRoomMessage) {
+      return false;
+    }
+    final group = chat.isGroup && recipient == null;
     final xmpp = session.xmpp;
     if (row.incoming) {
       if (!group || row.roomStanzaId.isEmpty) return false;
@@ -434,7 +594,7 @@ class XmppMessaging implements MessagingService {
         stanzaId: row.roomStanzaId,
       );
       if (!sent) return false;
-      final nick = chat?.mucNick ?? '';
+      final nick = chat.mucNick;
       await session.messages.markRetracted(
         peerJid,
         targetId,
@@ -445,11 +605,29 @@ class XmppMessaging implements MessagingService {
     // A group retraction that names the origin-id does not match the message
     // other clients have. They show the notice and leave the message in place.
     if (group && row.roomStanzaId.isEmpty) return false;
+    final RetractionTransport transport;
+    if (recipient != null) {
+      transport = RetractionTransport.plaintext;
+    } else {
+      final policy = await resolveControlEventPolicy(
+        db: _db,
+        chatJid: peerJid,
+        globalTrack: appPrefs.globalTrack,
+      );
+      transport = retractionTransportFor(
+        policy: policy,
+        originalEncMode: row.encMode,
+        privateMessage: false,
+      );
+      if (transport == RetractionTransport.blocked || _disposed) return false;
+    }
     final wireId = group ? row.roomStanzaId : targetId;
     final sent = await xmpp.retractMessage(
-      JID.fromString(peerJid).toBare(),
+      recipient?.address ?? JID.fromString(peerJid).toBare(),
       targetId: wireId,
       groupchat: group,
+      privateRecipient: recipient,
+      transport: transport,
     );
     if (!sent) return false;
     await session.messages.markRetracted(peerJid, targetId);
@@ -458,9 +636,7 @@ class XmppMessaging implements MessagingService {
 
   /// Edits and retries must keep the original recipient and encryption track,
   /// even if the user has switched tracks or selected a different occupant.
-  Future<({Track track, JID to, String type})?> _originalTarget(
-    Message row,
-  ) async {
+  Future<_Target?> _originalTarget(Message row) async {
     final chat = await _db.getChat(peerJid);
     if (chat == null ||
         chat.isGroup != isGroup ||
@@ -472,17 +648,25 @@ class XmppMessaging implements MessagingService {
         isGroup && !mucEncryptable && requested != Track.none) {
       return null;
     }
-    final nick = await _db.metaValue('pm:${row.stanzaId}');
-    if (nick != null && (!isGroup || nick.isEmpty || requested != Track.none)) {
-      return null;
+    final recipient = row.privateRecipient;
+    if (isGroup && !row.publicRoomMessage && recipient == null) {
+      throw RoomSendFailure.recipient;
+    }
+    if (recipient != null) {
+      if (!isGroup ||
+          requested != Track.none ||
+          chat.mucPrivateNonAnonymous != mucEncryptable) {
+        throw RoomSendFailure.encryption;
+      }
+      await _checkRecipient(recipient);
     }
     final track = await resolveTrackForSend(requested);
     if (track == null || track != requested || _disposed) return null;
-    final to = JID.fromString(nick == null ? peerJid : '$peerJid/$nick');
     return (
-      to: to,
-      type: isGroup && nick == null ? 'groupchat' : 'chat',
+      to: recipient?.address ?? JID.fromString(peerJid),
+      type: isGroup && recipient == null ? 'groupchat' : 'chat',
       track: track,
+      recipient: recipient,
     );
   }
 
@@ -506,11 +690,13 @@ class XmppMessaging implements MessagingService {
       }
       final target = await _originalTarget(row);
       if (target == null) return l10n.unknownReason;
+      await _checkRecipient(target.recipient);
       final outcome = await _xmpp.sendOnTrack(
         target.to,
         body,
         track: target.track,
         messageType: target.type,
+        privateRecipient: target.recipient,
         correctionId: targetId,
         requestReceipt: false,
         threadId: row.threadId.isEmpty ? null : row.threadId,
@@ -525,8 +711,11 @@ class XmppMessaging implements MessagingService {
         targetId: targetId,
         body: body,
         encMode: EncModeToken.forOutgoing(outcome.track).wire,
+        privateSender: target.recipient,
       );
       return null;
+    } on RoomSendFailure catch (failure) {
+      return failure.label(l10n);
     } catch (_) {
       return l10n.notConnectedTryAgain;
     }
@@ -549,19 +738,14 @@ class XmppMessaging implements MessagingService {
     final xmpp = _xmpp;
     final peerStr = peerJid;
 
-    final pmNick = options.mucPmNick;
-    final mucPm = isGroup && pmNick != null && pmNick.isNotEmpty;
-    final plainRoom = isGroup && (!mucEncryptable || mucPm);
-
     String? placedId;
     try {
-      final track = plainRoom
-          ? Track.none
-          : options.pinnedTrack ??
-                await _db.trackOverride(peerJid) ??
-                await appPrefs.globalTrack();
-      final fileTrack = await resolveTrackForSend(track);
-      if (fileTrack == null) return const ChatAttachResult();
+      final target = await _target();
+      final fileTrack = await resolveTrackForSend(target.track);
+      if (fileTrack == null || fileTrack != target.track) {
+        return const ChatAttachResult();
+      }
+      await _checkRecipient(target.recipient);
 
       final data = Uint8List.fromList(bytes);
       final name = fileName.split(RegExp(r'[/\\]')).last;
@@ -574,11 +758,6 @@ class XmppMessaging implements MessagingService {
         data,
         preferredName: fileLabel,
       );
-      final sendTo = mucPm
-          ? JID.fromString('$peerStr/$pmNick')
-          : JID.fromString(peerStr);
-      final messageType = mucPm ? 'chat' : (isGroup ? 'groupchat' : 'chat');
-
       // The bubble exists before the PUT so progress can be drawn on it.
       final stanzaId = options.originId ?? xmpp.allocateStanzaId();
       await XmppMessageStore(_db).insertMessage(
@@ -597,7 +776,7 @@ class XmppMessaging implements MessagingService {
           threadId: Value(threadId),
           threadParent: Value(threadParent),
         ),
-        privateRecipient: mucPm ? pmNick : null,
+        privateRecipient: target.recipient,
       );
       placedId = stanzaId;
       var lastPercent = -1;
@@ -623,14 +802,27 @@ class XmppMessaging implements MessagingService {
         mediaUrl: uploaded.shareUrl,
       );
 
+      await _checkRecipient(target.recipient);
+      if (await _db.updateSendStatus(
+            peerStr,
+            stanzaId,
+            MessageSendStatus.unsend,
+          ) ==
+          0) {
+        return ChatAttachResult(
+          queued: true,
+          failureReason: l10n.unknownReason,
+        );
+      }
       final outcome = await xmpp.sendOnTrack(
-        sendTo,
+        target.to,
         uploaded.shareUrl,
         track: fileTrack,
+        privateRecipient: target.recipient,
         oobUrl: uploaded.shareUrl,
         threadId: threadId.isEmpty ? null : threadId,
         threadParent: threadParent.isEmpty ? null : threadParent,
-        messageType: messageType,
+        messageType: target.type,
         originId: stanzaId,
         fileSharingNodes: fileTrack == Track.pqOmemo
             ? [
@@ -658,6 +850,8 @@ class XmppMessaging implements MessagingService {
 
       await _db.updateSendStatus(peerStr, stanzaId, MessageSendStatus.send);
       return const ChatAttachResult(sent: true, queued: true);
+    } on RoomSendFailure catch (failure) {
+      return _attachmentFailure(placedId, failure, l10n);
     } on SendKeysUnavailable {
       return ChatAttachResult(failureReason: l10n.trustKeysErrorBundle);
     } catch (e) {
@@ -679,6 +873,23 @@ class XmppMessaging implements MessagingService {
     }
   }
 
+  Future<ChatAttachResult> _attachmentFailure(
+    String? id,
+    RoomSendFailure failure,
+    AppLocalizations l,
+  ) async {
+    final reason = failure.label(l);
+    if (id != null) {
+      await _db.updateSendStatus(
+        peerJid,
+        id,
+        MessageSendStatus.sendFailed,
+        deliveryError: reason,
+      );
+    }
+    return ChatAttachResult(queued: id != null, failureReason: reason);
+  }
+
   /// Reuse the original address and origin-id. Never redirect a failed room
   /// private message to the room or to the currently selected occupant.
   Future<bool> retry(
@@ -696,14 +907,22 @@ class XmppMessaging implements MessagingService {
         _xmpp.blockedJids.contains(peerJid)) {
       return false;
     }
-    final ({Track track, JID to, String type})? target;
+    final _Target? target;
     try {
       target = await _originalTarget(row);
+    } on RoomSendFailure catch (failure) {
+      await _db.updateSendStatus(
+        peerJid,
+        token,
+        MessageSendStatus.sendFailed,
+        deliveryError: failure.label(l),
+      );
+      return false;
     } on SendKeysUnavailable {
       return false;
     }
     if (target == null) return false;
-    final (:to, :type, :track) = target;
+    final (:to, :type, :track, :recipient) = target;
     final claimed = await _db.customUpdate(
       "UPDATE messages SET send_status=?, delivery_error='' WHERE id=? AND send_status=? AND retracted=0",
       variables: [
@@ -780,10 +999,20 @@ class XmppMessaging implements MessagingService {
             ]
           : const <StickerStanzaNode>[];
       final replying = row.replyTo.isNotEmpty;
+      await _checkRecipient(recipient);
+      if (await _db.updateSendStatus(
+            peerJid,
+            token,
+            MessageSendStatus.unsend,
+          ) ==
+          0) {
+        return false;
+      }
       final outcome = await _xmpp.sendOnTrack(
         to,
         text,
         track: track,
+        privateRecipient: recipient,
         replyTo: replying ? row.replyTo : null,
         quoteBody: replying ? row.replyBody : null,
         messageType: type,
@@ -809,7 +1038,7 @@ class XmppMessaging implements MessagingService {
         peerJid,
         token,
         MessageSendStatus.sendFailed,
-        deliveryError: e.toString(),
+        deliveryError: e is RoomSendFailure ? e.label(l) : e.toString(),
       );
       return false;
     }
@@ -825,19 +1054,14 @@ class XmppMessaging implements MessagingService {
   }) async {
     final xmpp = _xmpp;
     final peerStr = peerJid;
-    final pmNick = options.mucPmNick;
-    final mucPm = isGroup && pmNick != null && pmNick.isNotEmpty;
-    final plainRoom = isGroup && (!mucEncryptable || mucPm);
     String? placedId;
     String? cachedPath;
     try {
-      final selected = plainRoom
-          ? Track.none
-          : options.pinnedTrack ??
-                await _db.trackOverride(peerJid) ??
-                await appPrefs.globalTrack();
+      final target = await _target();
+      final selected = target.track;
       final track = await resolveTrackForSend(selected);
-      if (track == null) return const ChatAttachResult();
+      if (track == null || track != selected) return const ChatAttachResult();
+      await _checkRecipient(target.recipient);
       final pack = sticker.pack?.pack;
       final resource = await _db.outgoingStickerResource(sticker);
       final bytes = resource.image;
@@ -851,10 +1075,6 @@ class XmppMessaging implements MessagingService {
         preferredName: stickerUploadName(resource.id, provisional.mime),
       );
       cachedPath = cached.path;
-      final sendTo = mucPm
-          ? JID.fromString('$peerStr/$pmNick')
-          : JID.fromString(peerStr);
-      final messageType = mucPm ? 'chat' : (isGroup ? 'groupchat' : 'chat');
       final stanzaId = options.originId ?? xmpp.allocateStanzaId();
       await XmppMessageStore(_db).insertMessage(
         MessagesCompanion(
@@ -873,7 +1093,7 @@ class XmppMessaging implements MessagingService {
           threadId: Value(threadId),
           threadParent: Value(threadParent),
         ),
-        privateRecipient: mucPm ? pmNick : null,
+        privateRecipient: target.recipient,
       );
       placedId = stanzaId;
       onQueued?.call();
@@ -953,12 +1173,25 @@ class XmppMessaging implements MessagingService {
         mediaMime: mime,
         mediaName: name,
       );
+      await _checkRecipient(target.recipient);
+      if (await _db.updateSendStatus(
+            peerStr,
+            stanzaId,
+            MessageSendStatus.unsend,
+          ) ==
+          0) {
+        return ChatAttachResult(
+          queued: true,
+          failureReason: l10n.unknownReason,
+        );
+      }
       final outcome = await xmpp.sendOnTrack(
-        sendTo,
+        target.to,
         body,
         track: track,
+        privateRecipient: target.recipient,
         oobUrl: sourceUrl,
-        messageType: messageType,
+        messageType: target.type,
         originId: stanzaId,
         sticker: shape,
         fileSharingNodes: track == Track.pqOmemo ? fileSharingNodes : const [],
@@ -979,6 +1212,8 @@ class XmppMessaging implements MessagingService {
       }
       await _db.updateSendStatus(peerStr, stanzaId, MessageSendStatus.send);
       return const ChatAttachResult(sent: true, queued: true);
+    } on RoomSendFailure catch (failure) {
+      return _attachmentFailure(placedId, failure, l10n);
     } on SendKeysUnavailable {
       return ChatAttachResult(failureReason: l10n.trustKeysErrorBundle);
     } catch (e) {

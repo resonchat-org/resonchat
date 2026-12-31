@@ -3,10 +3,11 @@
 //
 // Message domain rules: inbound store, retraction, correction, pending merge.
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show BooleanExpressionOperators, Value;
 
 import 'package:resonchat/domain/conversation/notify_policy.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/database.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/persistence/prefs_database.dart';
@@ -18,10 +19,12 @@ import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/encryption/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
 import 'package:resonchat/protocols/xmpp/inbound/reaction_update.dart';
+import 'package:resonchat/protocols/xmpp/muc/private_message.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
 
-/// Only a newly stored live incoming message can increment unread counts.
-enum InboundResult { silent, incoming, highlighted }
+/// Only fresh incoming deliveries increment unread counts. An outgoing copy
+/// can instead move the local read boundary, without sending a read marker.
+enum InboundResult { silent, incoming, highlighted, read }
 
 /// Domain rules for chat messages. Persistence stays on [AppDatabase].
 class XmppMessageStore {
@@ -30,6 +33,27 @@ class XmppMessageStore {
   final AppDatabase _db;
 
   AppDatabase get db => _db;
+
+  /// Discovering a chat via roster, bookmarks or incoming messages does not
+  /// mean that the user read it at login. Only initialise a *new* row; an
+  /// existing read boundary, even in an empty chat, is authoritative.
+  Future<void> syncChat(
+    String jid, {
+    String? title,
+    bool? isGroup,
+    String? mucNick,
+  }) => _db.transaction(() async {
+    final fresh = await _db.getChat(jid) == null;
+    await _db.upsertChat(jid, title: title, isGroup: isGroup, mucNick: mucNick);
+    if (fresh) {
+      await (_db.update(_db.chats)..where((c) => c.jid.equals(jid))).write(
+        ChatsCompanion(
+          lastReadAt: Value(chatActivityEpoch),
+          lastReadId: const Value(0),
+        ),
+      );
+    }
+  });
 
   Future<String?> attachDownload(int id, String path) =>
       mediaStore.attachDownload(
@@ -58,11 +82,18 @@ class XmppMessageStore {
     String? reason,
     String? author,
     bool roomIdOnly = false,
+    RoomRecipient? privateSender,
+    bool Function(Message target)? authorize,
   }) => _db.transaction(() async {
     final row = roomIdOnly
         ? await _db.messageWithRoomId(chatJid, targetId)
         : await _db.messageAddressedInChat(chatJid, targetId);
     if (row == null || (author != null && !_owns(row, author))) return false;
+    if (roomIdOnly && !row.publicRoomMessage) return false;
+    if (author != null && !_matchesPrivateSender(row, privateSender)) {
+      return false;
+    }
+    if (authorize != null && !authorize(row)) return false;
     // A replay may supply missing moderation details, but cannot replace
     // existing attribution or change the original retraction timestamp.
     final nick = row.retractedBy.isEmpty ? by ?? '' : '';
@@ -91,6 +122,11 @@ class XmppMessageStore {
                 (author == row.chatJid &&
                     row.sender.split('/').first == author));
 
+  bool _matchesPrivateSender(Message row, RoomRecipient? sender) =>
+      sender == null
+      ? row.privateRecipient == null
+      : sender.verified && row.privateRecipient == sender;
+
   bool _canEdit(String original, String replacement) {
     final track = EncModeToken.parse(original).track;
     return track == Track.none ||
@@ -106,12 +142,14 @@ class XmppMessageStore {
     required String encMode,
     String author = 'me',
     DateTime? correctedAt,
+    RoomRecipient? privateSender,
   }) => _db.transaction(() async {
     if (targetId.isEmpty) return;
     final now = correctedAt ?? DateTime.now();
     final row = await _db.messageWithStanzaId(chatJid, targetId);
     if (row != null) {
       if (row.retracted ||
+          !_matchesPrivateSender(row, privateSender) ||
           !_owns(row, author) ||
           !_canEdit(row.encMode, encMode) ||
           (row.editedAt?.isAfter(now) ?? false)) {
@@ -128,6 +166,8 @@ class XmppMessageStore {
       await _db.invalidateMessageTranslations(row);
       return;
     }
+    // Pending edits are keyed by author, not a stable room occupant.
+    if (privateSender != null) return;
     final prior = await _db.pendingCorrection(
       chatJid,
       targetId,
@@ -181,25 +221,40 @@ class XmppMessageStore {
   /// Inserts [message], applying any held pending correction first.
   Future<void> insertMessage(
     MessagesCompanion message, {
-    String? privateRecipient,
+    RoomRecipient? privateRecipient,
     String? submittedDraft,
   }) => _db.transaction(() async {
-    await _insertMessage(message);
-    if (submittedDraft != null) {
-      await _db.clearSentDraft(message.chatJid.value, submittedDraft);
+    final chat = message.chatJid.value;
+    final group = (await _db.getChat(chat))?.isGroup == true;
+    if (privateRecipient != null && (!group || privateRecipient.room != chat)) {
+      throw RoomSendFailure.recipient;
     }
-    if (privateRecipient != null) {
-      await _db.setMetaValue('pm:${message.stanzaId.value}', privateRecipient);
+    await _insertMessage(
+      message.copyWith(
+        mucRoute: Value(
+          privateRecipient?.encode() ?? (group ? publicRoomRoute : ''),
+        ),
+      ),
+    );
+    if (submittedDraft != null) {
+      await _db.clearSentDraft(
+        message.chatJid.value,
+        submittedDraft,
+        route: privateRecipient?.encode(),
+      );
     }
   });
 
-  Future<void> _insertMessage(
+  Future<int> _insertMessage(
     MessagesCompanion message, {
     String? inboundAuthor,
   }) async {
     final targetId = message.stanzaId.present ? message.stanzaId.value : '';
     final id = await _db.insertMessageRow(message);
-    if (targetId.isNotEmpty) {
+    if (targetId.isNotEmpty &&
+        (!message.mucRoute.present ||
+            message.mucRoute.value.isEmpty ||
+            message.mucRoute.value == publicRoomRoute)) {
       final chat = message.chatJid.value;
       final author =
           inboundAuthor ??
@@ -235,6 +290,7 @@ class XmppMessageStore {
         ? message.timestamp.value
         : DateTime.now();
     await _db.bumpChatActivityIfNewer(message.chatJid.value, ts);
+    return id;
   }
 
   /// Writes one inbound message into the store.
@@ -245,19 +301,38 @@ class XmppMessageStore {
     String? ownBare,
     String? senderAffiliation,
   }) async {
-    final ownCopy =
-        (msg.fromArchive || msg.isCarbonCopy) &&
-        msg.from.toBare().toString() == ownBare;
-    if (ownCopy && msg.to == null) return InboundResult.silent;
+    if (!msg.validFor(ownBare)) return InboundResult.silent;
+    final ownCopy = msg.isOwnCopy(ownBare);
     final chatJid = msg.chatJidFor(ownBare);
+    final isGroupchat = msg.type == 'groupchat';
+    final chat = await _db.getChat(chatJid);
+    final isGroup = isGroupchat || chat?.isGroup == true;
+    final privateMessage = isGroup && msg.type == 'chat';
+    final RoomRecipient? counterpart = privateMessage
+        ? (
+            room: chatJid,
+            nick: (ownCopy ? msg.to! : msg.from).resource,
+            identity: ownCopy ? '' : msg.privateIdentity,
+          )
+        : null;
     final reaction = msg.reactions;
     if (reaction != null) {
+      if (privateMessage) return InboundResult.silent;
+      if (!msg.authenticated && !_isOwnAccountEvent(msg, ownBare)) {
+        final target = isGroupchat
+            ? await _db.messageWithRoomId(chatJid, reaction.targetId)
+            : await _db.messageWithStanzaId(chatJid, reaction.targetId);
+        if (target != null && isPqProtectedWire(target.encMode)) {
+          return InboundResult.silent;
+        }
+      }
       await storeReaction(chatJid, reaction, at: msg.archiveTimestamp);
       return InboundResult.silent;
     }
     final sender = msg.from.toString();
-    final isGroupchat = msg.type == 'groupchat';
-    await _db.upsertChat(chatJid, isGroup: isGroupchat ? true : null);
+    if (chat == null || (isGroupchat && !chat.isGroup)) {
+      await syncChat(chatJid, isGroup: isGroupchat ? true : null);
+    }
 
     // Peertrans before carbons/retracts: a carbon of a peertrans must merge
     // under the parent, not land as (or skip past) a normal translation row.
@@ -275,14 +350,8 @@ class XmppMessageStore {
 
     // A mirrored action changes an existing row without adding a second bubble.
     final action = msg.retracts != null || msg.corrects != null;
-    if (msg.isCarbonCopy && !action) {
-      await _keepTranslations(chatJid, msg);
-      return InboundResult.silent;
-    }
 
     final stamp = msg.archiveTimestamp ?? DateTime.now();
-    final chat = await _db.getChat(chatJid);
-    final isGroup = chat?.isGroup ?? isGroupchat;
     final ownMuc = _isOwnMucReflection(msg, chat?.mucNick);
     final fromMe = ownCopy || ownMuc;
     final author = fromMe
@@ -305,9 +374,12 @@ class XmppMessageStore {
         msg.retracts!,
         author: roomNotice ? null : author,
         roomIdOnly: isGroupchat,
+        privateSender: counterpart,
         at: stamp,
         by: msg.moderatedBy,
         reason: msg.moderationReason,
+        authorize: (target) =>
+            _networkRetractionAllowed(msg, target, roomNotice: roomNotice),
       );
       return InboundResult.silent;
     }
@@ -322,6 +394,7 @@ class XmppMessageStore {
           targetId: msg.corrects!,
           body: msg.body,
           author: author,
+          privateSender: counterpart,
           correctedAt: stamp,
           encMode: await _encWireForInbound(msg, fromMe: fromMe),
         );
@@ -330,6 +403,21 @@ class XmppMessageStore {
     }
 
     final storedId = msg.storageId;
+
+    // A reflected note acknowledges an existing local send, whether it came
+    // live, via either carbon wrapper or through history. Without that row,
+    // keep the note from another device as received (but never answer it).
+    if (msg.selfAddressed(ownBare) &&
+        !isGroup &&
+        storedId.isNotEmpty &&
+        !msg.retractionTombstone) {
+      final row = await _db.messageWithStanzaId(chatJid, storedId);
+      if (row != null && !row.incoming && row.mucRoute.isEmpty) {
+        await _db.markDelivered(chatJid, storedId);
+        await _keepTranslations(chatJid, msg);
+        return InboundResult.silent;
+      }
+    }
 
     final roomId = msg.roomStanzaId;
     if (isGroupchat &&
@@ -351,7 +439,14 @@ class XmppMessageStore {
     }
 
     if (ownMuc && !msg.retractionTombstone && storedId.isNotEmpty) {
-      if (await _db.markDelivered(chatJid, storedId) > 0) {
+      // The outgoing lookup also matches private messages in this room. A
+      // public reflection must never acknowledge a PM with a colliding id.
+      final row = await _db.messageWithStanzaId(chatJid, storedId);
+      if (row != null &&
+          !row.incoming &&
+          row.publicRoomMessage &&
+          (roomId == null || row.roomStanzaId == roomId) &&
+          await _db.markDelivered(chatJid, storedId) > 0) {
         await _keepTranslations(chatJid, msg);
         return InboundResult.silent;
       }
@@ -370,16 +465,17 @@ class XmppMessageStore {
             target,
             author: roomNotice ? null : author,
             roomIdOnly: isGroupchat,
+            privateSender: counterpart,
             at: msg.retractedStamp,
             by: msg.moderatedBy,
             reason: msg.moderationReason,
+            authorize: (row) =>
+                _networkRetractionAllowed(msg, row, roomNotice: roomNotice),
           );
           return InboundResult.silent;
         }
       }
     }
-    final privateMessage =
-        isGroup && msg.type == 'chat' && msg.from.resource.isNotEmpty;
     final mentionsMe =
         !fromMe &&
         isGroup &&
@@ -390,18 +486,17 @@ class XmppMessageStore {
               highlightNamesFor(nickname: chat?.mucNick, meJid: ownBare),
             ));
 
+    final historyOnly =
+        msg.retractionTombstone ||
+        (msg.fromArchive && !msg.catchUp) ||
+        (!msg.fromArchive && isGroupchat && msg.archiveTimestamp != null);
+
     final encMode = msg.encryptionError != null
         ? EncModeToken.failed(msg.track).wire
         : await _encWireForInbound(msg, fromMe: fromMe);
-    final message = MessagesCompanion(
-      chatJid: Value(chatJid),
-      sender: Value(fromMe ? 'me' : sender),
-      stanzaId: Value(storedId),
-      roomStanzaId: Value(msg.roomStanzaId ?? ''),
-      retracted: Value(msg.retractionTombstone),
-      retractedAt: Value(msg.retractedStamp),
-      retractedBy: Value(msg.moderatedBy ?? ''),
-      retractedReason: Value(msg.moderationReason ?? ''),
+    // A repaired row receives only the opened content, never the replay's
+    // timestamp, receipt flags, delivery state or other local bookkeeping.
+    final content = MessagesCompanion(
       replyTo: Value(msg.reply?.targetId ?? ''),
       replyBody: Value(msg.reply?.body ?? ''),
       replyAuthor: Value(
@@ -417,27 +512,75 @@ class XmppMessageStore {
       forwardOriginId: Value(msg.forward?.originId ?? ''),
       forwardStamp: Value(msg.forward?.stamp),
       body: Value(msg.encryptionError != null ? '' : msg.body),
-      timestamp: Value(stamp),
       encMode: Value(encMode),
+      mediaUrl: Value(msg.encryptionError != null ? '' : msg.mediaUrl),
+      mediaMime: Value(msg.mediaMime),
+      mediaName: Value(msg.mediaName),
+    );
+    final message = content.copyWith(
+      chatJid: Value(chatJid),
+      sender: Value(fromMe ? 'me' : sender),
+      stanzaId: Value(storedId),
+      roomStanzaId: Value(isGroupchat ? msg.roomStanzaId ?? '' : ''),
+      mucRoute: Value(
+        counterpart?.encode() ?? (isGroupchat ? publicRoomRoute : ''),
+      ),
+      retracted: Value(msg.retractionTombstone),
+      retractedAt: Value(msg.retractedStamp),
+      retractedBy: Value(msg.moderatedBy ?? ''),
+      retractedReason: Value(msg.moderationReason ?? ''),
+      timestamp: Value(stamp),
       incoming: Value(!fromMe),
+      silentHistory: Value(historyOnly),
       sendStatus: Value(
         fromMe
             ? (ownMuc ? MessageSendStatus.sendReceived : MessageSendStatus.send)
             : MessageSendStatus.received,
       ),
-      markable: Value(msg.markable),
-      mediaUrl: Value(msg.encryptionError != null ? '' : msg.mediaUrl),
-      mediaMime: Value(msg.mediaMime),
-      mediaName: Value(msg.mediaName),
+      markable: Value(msg.markable && !privateMessage),
       mentionsMe: Value(mentionsMe),
     );
-    // Two deliveries may interleave at any await. Check and insert in one
-    // transaction, without holding it during preference or trust lookups.
-    final inserted = await _db.transaction(() async {
-      for (final id in {storedId, stanzaId}) {
-        if (await _db.findByStanzaId(chatJid, id) != null) return false;
+    // Two deliveries may interleave at any await. Check and insert together.
+    final result = await _db.transaction(() async {
+      final duplicate = await _existingCopy(
+        chatJid,
+        {storedId, stanzaId}..remove(''),
+        incoming: !fromMe,
+        roomSender: isGroupchat ? message.sender.value : null,
+        roomId: isGroupchat ? roomId : null,
+        counterpart: counterpart,
+      );
+      if (duplicate != null) {
+        // MAM and offline delivery can race. Only repair direct chats:
+        // room/nick is reusable and cannot identify a prior occupant or PM.
+        if (duplicate.stanzaId == storedId &&
+            msg.decrypted &&
+            !fromMe &&
+            !isGroup &&
+            !isGroupchat &&
+            !msg.retractionTombstone) {
+          await _repairFailedDelivery(chatJid, msg, content);
+        }
+        if (duplicate.silentHistory &&
+            !historyOnly &&
+            !fromMe &&
+            !duplicate.retracted &&
+            duplicate.stanzaId == storedId) {
+          await _db.updateMessageRow(
+            duplicate.id,
+            const MessagesCompanion(silentHistory: Value(false)),
+          );
+          final current = await _db.getChat(chatJid);
+          if (current != null &&
+              !current.covers(duplicate.timestamp, duplicate.id)) {
+            return duplicate.mentionsMe
+                ? InboundResult.highlighted
+                : InboundResult.incoming;
+          }
+        }
+        return InboundResult.silent;
       }
-      await _insertMessage(message, inboundAuthor: author);
+      final rowId = await _insertMessage(message, inboundAuthor: author);
       for (final parentId in {storedId, roomId}) {
         if (parentId == null || parentId.isEmpty) continue;
         await flushPendingPeerTrans(
@@ -446,17 +589,92 @@ class XmppMessageStore {
           parentId: parentId,
         );
       }
-      return true;
+      if (historyOnly) {
+        return InboundResult.silent;
+      }
+      if (fromMe) {
+        if ((!ownCopy && !msg.catchUp) || msg.encryptionError != null) {
+          return InboundResult.silent;
+        }
+        final current = await _db.getChat(chatJid);
+        if (current == null || current.covers(stamp, rowId)) {
+          return InboundResult.silent;
+        }
+        await _db.markChatRead(chatJid, at: stamp, throughId: rowId);
+        return InboundResult.read;
+      }
+      return mentionsMe ? InboundResult.highlighted : InboundResult.incoming;
     });
     await _keepTranslations(chatJid, msg);
-    if (!inserted) return InboundResult.silent;
-    if (fromMe ||
-        msg.fromArchive ||
-        (isGroupchat && msg.archiveTimestamp != null) ||
-        msg.retractionTombstone) {
-      return InboundResult.silent;
+    return result;
+  }
+
+  /// IDs are not conversation-wide: a peer can reuse our id, as can two
+  /// different occupants. Never upgrade a stored private route from a replay.
+  Future<Message?> _existingCopy(
+    String chat,
+    Set<String> ids, {
+    required bool incoming,
+    required String? roomSender,
+    required String? roomId,
+    required RoomRecipient? counterpart,
+  }) async {
+    if (ids.isEmpty && (roomId == null || roomId.isEmpty)) return null;
+    final rows =
+        await (_db.select(_db.messages)..where((m) {
+              var match = m.stanzaId.isIn(ids);
+              if (roomId != null && roomId.isNotEmpty) {
+                match = match | m.roomStanzaId.equals(roomId);
+              }
+              return m.chatJid.equals(chat) &
+                  m.incoming.equals(incoming) &
+                  match;
+            }))
+            .get();
+    for (final row in rows) {
+      if (roomSender != null) {
+        if (!row.publicRoomMessage || row.sender != roomSender) continue;
+        if (roomId != null &&
+            row.roomStanzaId.isNotEmpty &&
+            row.roomStanzaId != roomId) {
+          continue;
+        }
+      } else if (counterpart != null) {
+        final other = row.privateRecipient;
+        if (other == null ||
+            other.nick != counterpart.nick ||
+            (other.verified && counterpart.verified && other != counterpart)) {
+          continue;
+        }
+      } else if (row.mucRoute.isNotEmpty) {
+        continue;
+      }
+      return row;
     }
-    return mentionsMe ? InboundResult.highlighted : InboundResult.incoming;
+    return null;
+  }
+
+  Future<void> _repairFailedDelivery(
+    String chatJid,
+    InboundMessage msg,
+    MessagesCompanion content,
+  ) async {
+    final track = msg.track;
+    if (msg.encryptionError != null || track == null || track == Track.none) {
+      return;
+    }
+    // The unique lookup also rejects ambiguous IDs in imported histories.
+    final row = await _db.messageWithStanzaId(chatJid, msg.storageId);
+    if (row == null ||
+        !row.incoming ||
+        row.sender != msg.from.toString() ||
+        row.roomStanzaId.isNotEmpty ||
+        row.retracted ||
+        row.editedAt != null ||
+        row.encMode != EncModeToken.failed(track).wire) {
+      return;
+    }
+    await _db.updateMessageRow(row.id, content);
   }
 
   /// Stores every translation carried on [msg], including ones on our own
@@ -466,7 +684,7 @@ class XmppMessageStore {
     if (storedId.isEmpty || msg.translations.isEmpty) return;
     await _db.transaction(() async {
       final row = await _db.messageWithStanzaId(chatJid, storedId);
-      if (row != null && (row.editedAt != null || row.retracted)) return;
+      if (row == null || row.editedAt != null || row.retracted) return;
       await _db.upsertInboundTranslations(
         chatJid: chatJid,
         stanzaId: storedId,
@@ -499,7 +717,32 @@ class XmppMessageStore {
     );
     return EncModeToken.of(track, trust: trust).wire;
   }
+
+  /// Whether a network retraction may rewrite [target].
+  ///
+  /// An encrypted original needs evidence binding the retraction to the
+  /// original sender's device/fingerprint. The stored row keeps only the
+  /// track and trust summary, not that fingerprint, so a protected network
+  /// retraction is refused conservatively until that data exists, including a
+  /// retraction forwarded as our own carbon/archive or identified only by our
+  /// current room nickname. Local operations call [markRetracted] directly;
+  /// an authenticated XEP-0425 moderation from the room remains allowed.
+  bool _networkRetractionAllowed(
+    InboundMessage message,
+    Message target, {
+    required bool roomNotice,
+  }) {
+    if (roomNotice && message.moderated) return true;
+    return target.encMode == Track.none.stored;
+  }
 }
+
+/// Direct own-account state sync. Group reactions need an authenticated SCE
+/// envelope: the sender's current room nickname is not proof that a historical
+/// or cross-device reaction came from this account.
+bool _isOwnAccountEvent(InboundMessage msg, String? ownBare) =>
+    ownBare != null &&
+    msg.from.toBare().toString().toLowerCase() == ownBare.toLowerCase();
 
 bool _isOwnMucReflection(InboundMessage msg, String? mucNick) {
   if (msg.type != 'groupchat') return false;

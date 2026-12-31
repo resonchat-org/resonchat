@@ -1,0 +1,31 @@
+{
+  "runId": "fixture-two",
+  "markers": {
+    "warmOm": "xmpp-live:fixture-two:warm-om:1",
+    "warmPq": "xmpp-live:fixture-two:warm-pq:1",
+    "offlineOm": "xmpp-live:fixture-two:offline-om:1",
+    "offlinePq": "xmpp-live:fixture-two:offline-pq:1"
+  },
+  "rowsByAccount": {
+    "test11": [
+      {"chat": "test12@resonchat.test", "body": "xmpp-live:fixture-two:warm-om:1", "sender": "me", "encMode": "OM:verified", "incoming": false},
+      {"chat": "test12@resonchat.test", "body": "xmpp-live:fixture-two:warm-pq:1", "sender": "me", "encMode": "PQ:verified", "incoming": false},
+      {"chat": "test12@resonchat.test", "body": "xmpp-live:fixture-two:offline-om:1", "sender": "me", "encMode": "OM:verified", "incoming": false},
+      {"chat": "test12@resonchat.test", "body": "xmpp-live:fixture-two:offline-pq:1", "sender": "me", "encMode": "PQ:verified", "incoming": false}
+    ],
+    "test12": [
+      {"chat": "test11@resonchat.test", "body": "xmpp-live:fixture-two:warm-om:1", "sender": "test11@resonchat.test", "encMode": "OM:blind", "incoming": true},
+      {"chat": "test11@resonchat.test", "body": "xmpp-live:fixture-two:warm-pq:1", "sender": "test11@resonchat.test", "encMode": "PQ:blind", "incoming": true},
+      {"chat": "test11@resonchat.test", "body": "xmpp-live:fixture-two:offline-om:1", "sender": "test11@resonchat.test", "encMode": "OM:blind", "incoming": true},
+      {"chat": "test11@resonchat.test", "body": "xmpp-live:fixture-two:offline-pq:1", "sender": "test11@resonchat.test", "encMode": "PQ:blind", "incoming": true}
+    ]
+  },
+  "inbound": [
+    {"account": "test12", "from": "test11@resonchat.test", "body": "xmpp-live:fixture-two:warm-om:1", "type": "chat", "fromArchive": false, "catchUp": false, "archivePurpose": null, "track": "OM", "decryptionFailed": false, "carbon": false},
+    {"account": "test12", "from": "test11@resonchat.test", "body": "xmpp-live:fixture-two:warm-pq:1", "type": "chat", "fromArchive": false, "catchUp": false, "archivePurpose": null, "track": "PQ", "decryptionFailed": false, "carbon": false},
+    {"account": "test12", "from": "test11@resonchat.test", "body": "xmpp-live:fixture-two:warm-om:1", "type": "chat", "fromArchive": true, "catchUp": true, "archivePurpose": "accountCatchUp", "track": "OM", "decryptionFailed": false, "carbon": false},
+    {"account": "test12", "from": "test11@resonchat.test", "body": "xmpp-live:fixture-two:warm-pq:1", "type": "chat", "fromArchive": true, "catchUp": true, "archivePurpose": "accountCatchUp", "track": "PQ", "decryptionFailed": false, "carbon": false},
+    {"account": "test12", "from": "test11@resonchat.test", "body": "xmpp-live:fixture-two:offline-om:1", "type": "chat", "fromArchive": true, "catchUp": true, "archivePurpose": "accountCatchUp", "track": "OM", "decryptionFailed": false, "carbon": false},
+    {"account": "test12", "from": "test11@resonchat.test", "body": "xmpp-live:fixture-two:offline-pq:1", "type": "chat", "fromArchive": true, "catchUp": true, "archivePurpose": "accountCatchUp", "track": "PQ", "decryptionFailed": false, "carbon": false}
+  ]
+}

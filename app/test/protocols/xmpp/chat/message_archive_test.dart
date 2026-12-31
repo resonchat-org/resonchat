@@ -34,6 +34,7 @@ class _Manager extends MessageArchiveManagementManager {
     String? afterId,
     List<String>? ids,
     int? pageSize,
+    void Function(XmppEvent)? onResult,
   }) async {
     queries.add((
       archive: archive,
@@ -165,6 +166,7 @@ void main() {
       expect(await archive.pageHistory(count, now: now), (
         count: 75,
         lastId: 'b',
+        throughNow: true,
       ));
       expect(manager.queries.map((q) => (q.before, q.after, q.size)), [
         ('', null, 50),
@@ -178,6 +180,7 @@ void main() {
     expect(await archive.pageHistory(count, now: now, afterId: 'old'), (
       count: 50,
       lastId: 'b',
+      throughNow: false,
     ));
     expect(manager.queries.map((q) => (q.before, q.after, q.size)), [
       (null, 'old', 50),
@@ -186,6 +189,15 @@ void main() {
     manager.replies.add(UnknownMAMError());
     expect(await archive.pageHistory(count, now: now), isNull);
   });
+
+  test(
+    'a failed backwards page cannot commit the newest id across a gap',
+    () async {
+      manager.replies.addAll([first, UnknownMAMError()]);
+      expect(await archive.pageHistory(count, now: now), isNull);
+      expect(manager.queries.map((q) => q.before), ['', 'a']);
+    },
+  );
 
   test(
     'expired cursor starts at day boundary and repeated id stops paging',
@@ -226,6 +238,7 @@ void main() {
       expect(await archive.pageHistory(days, now: now), (
         count: 75,
         lastId: 'd',
+        throughNow: false,
       ));
       expect(manager.queries, hasLength(3));
     },
@@ -237,7 +250,7 @@ void main() {
     );
     expect(
       await archive.pageHistory(days, now: now, start: now, afterId: 'old'),
-      (count: 1, lastId: 'new'),
+      (count: 1, lastId: 'new', throughNow: true),
     );
     expect(manager.queries.single.start, isNull);
     expect(manager.queries.single.after, 'old');

@@ -1,5 +1,9 @@
 <resources>
+    <string name="connection_title">ResonChat</string>
     <string name="connection_channel">Background connection</string>
     <string name="connection_channel_description">Shows when the background connection service is running.</string>
+    <string name="connection_channel_group">Status information</string>
     <string name="connection_running">Background connection service is running</string>
+    <string name="connection_connected_accounts">%1$d of %2$d accounts connected</string>
+    <string name="connection_hide_notification">Hide notification</string>
 </resources>

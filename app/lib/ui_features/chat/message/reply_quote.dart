@@ -64,6 +64,9 @@ ReplyPresentation replyPresentation(
   required String peerName,
   required String selfLabel,
 }) {
+  // A public reply must not synthesize a quote from an unrelated room PM
+  // just because an occupant supplied a matching sender-chosen stanza ID.
+  if (quoted?.privateRecipient != message.privateRecipient) quoted = null;
   if (message.replyTo.isEmpty) {
     // Some clients send only the quoted text and an answer. The sender of
     // that message doesn't tell us who wrote the quoted text.

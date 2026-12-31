@@ -57,4 +57,77 @@ void main() {
     await db.markDelivered('a@example.org', 'pending');
     expect(await statusOf('pending'), MessageSendStatus.sendReceived);
   });
+
+  test(
+    'handed state only comes from waiting and late results cannot regress',
+    () async {
+      final now = DateTime.now();
+      await seed('fresh', at: now, status: MessageSendStatus.waiting);
+      expect(
+        await db.updateSendStatus(
+          'a@example.org',
+          'fresh',
+          MessageSendStatus.unsend,
+        ),
+        1,
+      );
+      expect(await statusOf('fresh'), MessageSendStatus.unsend);
+      expect(
+        await db.updateSendStatus(
+          'a@example.org',
+          'fresh',
+          MessageSendStatus.send,
+        ),
+        1,
+      );
+      expect(await statusOf('fresh'), MessageSendStatus.send);
+      // A delayed socket completion or ACK cannot move a confirmed row back to
+      // "handed to stream"; a late explicit rejection is covered separately.
+      expect(
+        await db.updateSendStatus(
+          'a@example.org',
+          'fresh',
+          MessageSendStatus.unsend,
+        ),
+        0,
+      );
+      expect(await statusOf('fresh'), MessageSendStatus.send);
+    },
+  );
+
+  test(
+    'explicit failure cannot be revived by a late send completion',
+    () async {
+      final now = DateTime.now();
+      await seed('failed', at: now, status: MessageSendStatus.waiting);
+      expect(
+        await db.updateSendStatus(
+          'a@example.org',
+          'failed',
+          MessageSendStatus.sendFailed,
+          deliveryError: 'refused',
+        ),
+        1,
+      );
+      expect(
+        await db.updateSendStatus(
+          'a@example.org',
+          'failed',
+          MessageSendStatus.send,
+        ),
+        0,
+      );
+      expect(await statusOf('failed'), MessageSendStatus.sendFailed);
+      // A receipt is positive evidence and may still promote it.
+      expect(
+        await db.updateSendStatus(
+          'a@example.org',
+          'failed',
+          MessageSendStatus.sendReceived,
+        ),
+        1,
+      );
+      expect(await statusOf('failed'), MessageSendStatus.sendReceived);
+    },
+  );
 }

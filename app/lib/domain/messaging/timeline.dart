@@ -5,6 +5,10 @@ import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 
+/// A room-scoped private counterpart, never a conversation address. An empty
+/// identity means the message is private but the recipient is unverified.
+typedef RoomRecipient = ({String room, String nick, String identity});
+
 /// A timeline entry whose local [id] survives the server echo.
 ///
 /// Remote IDs are scoped to the conversation. An unsent message may have no
@@ -16,10 +20,13 @@ class ChatMessage {
     required this.sender,
     this.eventId = '',
     this.serverId = '',
+    this.privateRecipient,
+    this.publicRoomMessage = false,
     required this.body,
     required this.timestamp,
     required this.security,
     required this.incoming,
+    this.silentHistory = false,
     this.readBy = const {},
     required this.sendStatus,
     this.deliveryError = '',
@@ -50,10 +57,13 @@ class ChatMessage {
   final String sender;
   final String eventId;
   final String serverId;
+  final RoomRecipient? privateRecipient;
+  final bool publicRoomMessage;
   final String body;
   final DateTime timestamp;
   final MessageSecurity security;
   final bool incoming;
+  final bool silentHistory;
   final Set<String> readBy;
   final int sendStatus;
   final String deliveryError;

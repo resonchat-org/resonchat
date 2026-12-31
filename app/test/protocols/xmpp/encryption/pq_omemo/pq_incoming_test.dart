@@ -158,8 +158,65 @@ void main() {
         final m = _manager((_, _, _) async => _content('hi')).manager;
         final state = await _run(m, _pqMessage());
         expect(state.encrypted, isTrue);
+        expect(state.authenticated, isTrue);
       },
     );
+
+    test('inner control events replace unauthenticated outer copies', () async {
+      final m = _manager(
+        (_, _, _) async => _content('', [
+          "<displayed xmlns='urn:xmpp:chat-markers:0' id='inner'/>",
+          "<received xmlns='urn:xmpp:receipts' id='inner'/>",
+          "<composing xmlns='http://jabber.org/protocol/chatstates'/>",
+          "<reactions xmlns='urn:xmpp:reactions:0' id='inner'><reaction>👍</reaction></reactions>",
+          "<retract xmlns='urn:xmpp:message-retract:1' id='inner'/>",
+        ]),
+      ).manager;
+      final state = await _run(
+        m,
+        _pqMessage(
+          extra: [
+            XMLNode.xmlns(
+              tag: 'displayed',
+              xmlns: chatMarkersXmlns,
+              attributes: {'id': 'outer'},
+            ),
+            XMLNode.xmlns(
+              tag: 'received',
+              xmlns: deliveryXmlns,
+              attributes: {'id': 'outer'},
+            ),
+            XMLNode.xmlns(tag: 'composing', xmlns: chatStateXmlns),
+            XMLNode.xmlns(
+              tag: 'reactions',
+              xmlns: messageReactionsXmlns,
+              attributes: {'id': 'outer'},
+            ),
+            XMLNode.xmlns(
+              tag: 'retract',
+              xmlns: messageRetractionXmlns,
+              attributes: {'id': 'outer'},
+            ),
+          ],
+        ),
+      );
+      expect(state.authenticated, isTrue);
+      expect(
+        state.stanza.findTags('displayed').map((e) => e.attributes['id']),
+        ['inner'],
+      );
+      expect(state.stanza.findTags('received').map((e) => e.attributes['id']), [
+        'inner',
+      ]);
+      expect(state.stanza.findTags('composing'), hasLength(1));
+      expect(
+        state.stanza.findTags('reactions').map((e) => e.attributes['id']),
+        ['inner'],
+      );
+      expect(state.stanza.findTags('retract').map((e) => e.attributes['id']), [
+        'inner',
+      ]);
+    });
 
     test('the stanza id is carried through', () async {
       // Without the id a delivery receipt or a carbon cannot be matched back
@@ -178,6 +235,31 @@ void main() {
       await _run(m, _pqMessage());
       expect(seen, isTrue);
     });
+
+    test('offline delay is visible before the normal delay handler', () async {
+      final sent = DateTime.utc(2026, 2, 3);
+      DateTime? stamp;
+      bool? live;
+      final m = _manager((_, timestamp, isLive) async {
+        stamp = timestamp;
+        live = isLive;
+        return _content('offline');
+      }).manager;
+      await _run(
+        m,
+        _pqMessage(
+          extra: [
+            XMLNode.xmlns(
+              tag: 'delay',
+              xmlns: delayedDeliveryXmlns,
+              attributes: {'stamp': sent.toIso8601String()},
+            ),
+          ],
+        ),
+      );
+      expect(stamp, sent);
+      expect(live, isFalse);
+    });
   });
 
   group('nothing to show', () {
@@ -186,6 +268,7 @@ void main() {
       final state = await _run(m.manager, _pqMessage());
       expect(state.stanza.firstTag('body'), isNull);
       expect(state.encryptionError, isNull);
+      expect(state.authenticated, isFalse);
       expect(m.failures, isEmpty);
     });
 

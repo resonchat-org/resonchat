@@ -49,6 +49,11 @@ class PqDecryptFailure {
   String toString() => reason;
 }
 
+/// Local evidence of opened SCE content, not an outer EME declaration.
+class PqDecryptedData implements StanzaHandlerExtension {
+  const PqDecryptedData();
+}
+
 /// Manager id, so the handler can be found again for diagnostics.
 const pqIncomingManagerId = 'resonchat-pq-incoming';
 
@@ -152,10 +157,12 @@ class PqIncomingManager extends XmppManagerBase {
 
     final PqIncomingResult result;
     try {
+      // XEP-0203's regular handler has not yet parsed offline deliveries.
+      final timestamp = _stanzaTimestamp(state, stanza);
       result = await _decrypt(
         stanza,
-        _stanzaTimestamp(state, stanza),
-        _isLive(state, stanza),
+        timestamp,
+        timestamp == null && stanza.type != 'groupchat',
       );
     } catch (e) {
       // One corrupt or truncated message must not cost the user the whole
@@ -172,6 +179,10 @@ class PqIncomingManager extends XmppManagerBase {
     // An empty <body/> never becomes a bubble; metadata-only envelopes still
     // deliver their chat state / markers / receipts / reactions downstream.
     final content = result.content;
+    if (content != null) {
+      state.extensions.set(const PqDecryptedData());
+      state.authenticated = true;
+    }
     final hasBody = content?.body?.isNotEmpty ?? false;
     final injected = <XMLNode>[
       for (final el in content?.elements ?? const [])
@@ -185,13 +196,6 @@ class PqIncomingManager extends XmppManagerBase {
     return state;
   }
 }
-
-/// Live 1:1 stanza (monocles `liveMessage`): not from an archive, not
-/// delayed, not a groupchat.
-bool _isLive(StanzaHandlerData state, Stanza stanza) =>
-    stanza.attributes['type'] != 'groupchat' &&
-    state.extensions.get<MAMData>() == null &&
-    state.extensions.get<DelayedDeliveryData>() == null;
 
 /// Prefer MAM / parsed delay extensions; fall back to a raw `<delay/>` child.
 DateTime? _stanzaTimestamp(StanzaHandlerData state, Stanza stanza) {

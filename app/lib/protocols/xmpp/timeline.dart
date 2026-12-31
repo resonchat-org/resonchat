@@ -12,6 +12,7 @@ import 'package:resonchat/protocols/xmpp/chat/group_read.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
+import 'package:resonchat/protocols/xmpp/muc/private_message.dart';
 import 'package:resonchat/protocols/xmpp/muc/room_activity.dart';
 import 'package:resonchat/protocols/xmpp/stickers/sticker_pack_service.dart';
 
@@ -21,10 +22,13 @@ ChatMessage mapXmppMessage(Message row) => ChatMessage(
   sender: row.sender,
   eventId: row.stanzaId,
   serverId: row.roomStanzaId,
+  privateRecipient: row.privateRecipient,
+  publicRoomMessage: row.publicRoomMessage,
   body: row.body,
   timestamp: row.timestamp,
   security: EncModeToken.parse(row.encMode).security,
   incoming: row.incoming,
+  silentHistory: row.silentHistory,
   readBy: Set.unmodifiable(decodeReadBy(row.readBy)),
   sendStatus: row.sendStatus,
   deliveryError: row.deliveryError,

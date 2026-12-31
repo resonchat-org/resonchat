@@ -6,16 +6,18 @@
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:omemo_dart/omemo_dart.dart' as axolotl;
 
+import 'package:resonchat/protocols/xmpp/chat/archive_batch.dart';
 import 'package:resonchat/protocols/xmpp/chat/peertrans.dart';
 import 'package:resonchat/protocols/xmpp/chat/stanza_id.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/pq_incoming.dart'
-    show PqDecryptFailure;
+    show PqDecryptedData, PqDecryptFailure;
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/protocols/xmpp/inbound/forward_info.dart';
 import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
 import 'package:resonchat/protocols/xmpp/inbound/reaction_update.dart';
 import 'package:resonchat/protocols/xmpp/inbound/reply_info.dart';
 import 'package:resonchat/protocols/xmpp/media/aesgcm_url.dart';
+import 'package:resonchat/protocols/xmpp/muc/room_membership.dart';
 import 'package:resonchat/protocols/xmpp/stickers/sticker_inbound.dart';
 import 'package:resonchat/protocols/xmpp/stickers/sticker_pack_xml.dart';
 
@@ -55,19 +57,32 @@ import 'package:resonchat/protocols/xmpp/stickers/sticker_pack_xml.dart';
 InboundMessage? inboundFromMessageEvent(
   MessageEvent event, {
   required Map<String, bool> roomStableIds,
+  RoomMembership? membership,
+  ArchivePurpose archivePurpose = ArchivePurpose.history,
 }) {
   final eme = event.get<ExplicitEncryptionType>();
   // The decryptor knows the envelope even if the sender omitted EME.
+  final opened = switch ((event.encrypted, event.encryptionError)) {
+    (true, null) when event.get<OmemoData>() != null => Track.omemo,
+    (true, null) when event.get<PqDecryptedData>() != null => Track.pqOmemo,
+    _ => null,
+  };
   final track = switch (event.encryptionError) {
     PqDecryptFailure() => Track.pqOmemo,
     OmemoError() || axolotl.OmemoError() => Track.omemo,
-    _ => Track.fromEme(eme),
+    _ => opened ?? Track.fromEme(eme),
   };
   final error = event.encryptionError ?? (track == null ? eme : null);
-  final isCarbon = event.get<CarbonsData>()?.isCarbon ?? false;
-  if (isCarbon && error != null) return null;
+  final carbon = event.get<CarbonsData>();
+  final isCarbon = carbon?.isCarbon ?? false;
+  final direction = isCarbon ? carbon?.direction : null;
+  if (isCarbon && direction == null) return null;
+  // A sent copy may have been encrypted only for the peer. A received copy
+  // instead represents real incoming content and can be repaired later.
+  if (direction == CarbonDirection.sent && error != null) return null;
 
   final mam = event.get<MAMData>();
+  if (mam != null && isCarbon) return null;
   final stable = event.get<StableIdData>();
   // Keep envelope IDs for deduplication. A failed payload cannot edit,
   // retract or supply fallback content for another message.
@@ -179,11 +194,24 @@ InboundMessage? inboundFromMessageEvent(
     from: event.from,
     to: event.to,
     type: event.type,
+    privateIdentity: event.type == 'chat' && event.from.isFull()
+        ? membership?.privateIdentity(
+                roomBare,
+                stamp == null && !isCarbon
+                    ? event.get<MucPrivateMessageData>()?.sender
+                    : null,
+                occupantId: event.get<OccupantIdData>()?.id,
+              ) ??
+              ''
+        : '',
     body: displayBody,
     stanzaId: event.id,
     encryptionError: error,
-    isCarbonCopy: isCarbon,
-    fromArchive: mam != null,
+    decrypted: opened != null,
+    authenticated: event.get<PqDecryptedData>() != null,
+    carbonDirection: direction,
+    archivePurpose: mam == null ? null : archivePurpose,
+    archiveQueryId: mam?.queryId,
     archiveTimestamp: stamp != null && stamp.isAfter(now) ? now : stamp,
     archiveId: mam?.archiveId,
     markable: event.get<MarkableData>()?.isMarkable ?? false,
@@ -192,6 +220,7 @@ InboundMessage? inboundFromMessageEvent(
     retracts: retractId,
     retractionTombstone: tombstone,
     retractedStamp: retraction?.stamp,
+    moderated: moderation != null && !moderation.spoofed,
     moderatedBy: (moderation?.nick?.isNotEmpty ?? false)
         ? moderation!.nick
         : null,

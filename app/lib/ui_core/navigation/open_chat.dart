@@ -19,8 +19,9 @@ import 'package:resonchat/ui_features/spaces/matrix/spaces_page.dart';
 /// All layouts use the same API. Optional [focusMessageAnchor]
 /// scrolls to that message after open (search hit, group forward origin, …).
 ///
-/// The mobile split list can select a different conversation within its route.
-void openChat(
+/// Returns the lifetime of a newly pushed mobile chat route, or null if no
+/// route was pushed. A split list can select another chat within that route.
+Future<void>? openChat(
   BuildContext context,
   String chatKey, {
   String? focusMessageAnchor,
@@ -29,14 +30,14 @@ void openChat(
   ValueChanged<OpenChatArgs>? onSelect,
 }) {
   final ref = ChatRef.tryParse(chatKey);
-  if (ref == null) return;
+  if (ref == null) return null;
   // A notification or search result can outlive the account it came from.
   final session = accountHub.session(ref.accountId);
-  if (session == null) return;
+  if (session == null) return null;
   if (session is MatrixSession &&
       session.room(ref.conversationId)?.isSpace == true) {
     showMatrixSpaces(context, session, ref.conversationId);
-    return;
+    return null;
   }
   final trimmed = focusMessageAnchor?.trim();
   final focus = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
@@ -50,9 +51,9 @@ void openChat(
 
   if (onSelect != null) {
     onSelect(args);
-    return;
+    return null;
   }
-  AppNavigator(Navigator.of(context, rootNavigator: true))
+  return AppNavigator(Navigator.of(context, rootNavigator: true))
       .openConversation(args);
 }
 

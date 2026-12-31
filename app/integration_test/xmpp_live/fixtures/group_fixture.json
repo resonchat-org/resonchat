@@ -1,0 +1,483 @@
+{
+  "runId": "fixture-group",
+  "room": "fixture-room@conference.resonchat.test",
+  "members": [
+    "test11",
+    "test12",
+    "test13",
+    "test14",
+    "test15",
+    "test16",
+    "test17",
+    "test18",
+    "test19",
+    "test20"
+  ],
+  "offline": [
+    "test13",
+    "test14",
+    "test15"
+  ],
+  "markers": {
+    "groupOnline": "xmpp-live:fixture-group:group-online:1",
+    "groupOffline": "xmpp-live:fixture-group:group-offline:1",
+    "pm": "xmpp-live:fixture-group:pm:1",
+    "pmReply": "xmpp-live:fixture-group:reply:1"
+  },
+  "rowsByAccount": {
+    "test11": [
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-online:1",
+        "sender": "me",
+        "encMode": "NO",
+        "incoming": false,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-1"
+      },
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-offline:1",
+        "sender": "me",
+        "encMode": "NO",
+        "incoming": false,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-2"
+      },
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:pm:1",
+        "sender": "me",
+        "encMode": "NO",
+        "incoming": false,
+        "mucRoute": "{\"room\":\"fixture-room@conference.resonchat.test\",\"nick\":\"test12\",\"identity\":\"jid:test12@resonchat.test\"}",
+        "privateNick": "test12"
+      },
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:reply:1",
+        "sender": "fixture-room@conference.resonchat.test/test12",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "{\"room\":\"fixture-room@conference.resonchat.test\",\"nick\":\"test12\",\"identity\":\"jid:test12@resonchat.test\"}",
+        "privateNick": "test12"
+      }
+    ],
+    "test12": [
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-online:1",
+        "sender": "fixture-room@conference.resonchat.test/test11",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-1"
+      },
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-offline:1",
+        "sender": "fixture-room@conference.resonchat.test/test11",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-2"
+      },
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:pm:1",
+        "sender": "fixture-room@conference.resonchat.test/test11",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "{\"room\":\"fixture-room@conference.resonchat.test\",\"nick\":\"test11\",\"identity\":\"jid:test11@resonchat.test\"}",
+        "privateNick": "test11"
+      },
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:reply:1",
+        "sender": "me",
+        "encMode": "NO",
+        "incoming": false,
+        "mucRoute": "{\"room\":\"fixture-room@conference.resonchat.test\",\"nick\":\"test11\",\"identity\":\"jid:test11@resonchat.test\"}",
+        "privateNick": "test11"
+      }
+    ],
+    "test13": [
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-online:1",
+        "sender": "fixture-room@conference.resonchat.test/test11",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-1"
+      },
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-offline:1",
+        "sender": "fixture-room@conference.resonchat.test/test11",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-2"
+      }
+    ],
+    "test14": [
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-online:1",
+        "sender": "fixture-room@conference.resonchat.test/test11",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-1"
+      },
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-offline:1",
+        "sender": "fixture-room@conference.resonchat.test/test11",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-2"
+      }
+    ],
+    "test15": [
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-online:1",
+        "sender": "fixture-room@conference.resonchat.test/test11",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-1"
+      },
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-offline:1",
+        "sender": "fixture-room@conference.resonchat.test/test11",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-2"
+      }
+    ],
+    "test16": [
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-online:1",
+        "sender": "fixture-room@conference.resonchat.test/test11",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-1"
+      },
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-offline:1",
+        "sender": "fixture-room@conference.resonchat.test/test11",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-2"
+      }
+    ],
+    "test17": [
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-online:1",
+        "sender": "fixture-room@conference.resonchat.test/test11",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-1"
+      },
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-offline:1",
+        "sender": "fixture-room@conference.resonchat.test/test11",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-2"
+      }
+    ],
+    "test18": [
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-online:1",
+        "sender": "fixture-room@conference.resonchat.test/test11",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-1"
+      },
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-offline:1",
+        "sender": "fixture-room@conference.resonchat.test/test11",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-2"
+      }
+    ],
+    "test19": [
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-online:1",
+        "sender": "fixture-room@conference.resonchat.test/test11",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-1"
+      },
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-offline:1",
+        "sender": "fixture-room@conference.resonchat.test/test11",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-2"
+      }
+    ],
+    "test20": [
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-online:1",
+        "sender": "fixture-room@conference.resonchat.test/test11",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-1"
+      },
+      {
+        "chat": "fixture-room@conference.resonchat.test",
+        "body": "xmpp-live:fixture-group:group-offline:1",
+        "sender": "fixture-room@conference.resonchat.test/test11",
+        "encMode": "NO",
+        "incoming": true,
+        "mucRoute": "groupchat",
+        "roomStanzaId": "room-2"
+      }
+    ]
+  },
+  "inbound": [
+    {
+      "account": "test12",
+      "from": "fixture-room@conference.resonchat.test/test11",
+      "body": "xmpp-live:fixture-group:group-online:1",
+      "type": "groupchat",
+      "fromArchive": false,
+      "catchUp": false,
+      "archivePurpose": null,
+      "track": "NO",
+      "decryptionFailed": false,
+      "carbon": false
+    },
+    {
+      "account": "test12",
+      "from": "fixture-room@conference.resonchat.test/test11",
+      "body": "xmpp-live:fixture-group:group-offline:1",
+      "type": "groupchat",
+      "fromArchive": false,
+      "catchUp": false,
+      "archivePurpose": null,
+      "track": "NO",
+      "decryptionFailed": false,
+      "carbon": false
+    },
+    {
+      "account": "test13",
+      "from": "fixture-room@conference.resonchat.test/test11",
+      "body": "xmpp-live:fixture-group:group-online:1",
+      "type": "groupchat",
+      "fromArchive": true,
+      "catchUp": true,
+      "archivePurpose": "roomCatchUp",
+      "track": "NO",
+      "decryptionFailed": false,
+      "carbon": false
+    },
+    {
+      "account": "test13",
+      "from": "fixture-room@conference.resonchat.test/test11",
+      "body": "xmpp-live:fixture-group:group-offline:1",
+      "type": "groupchat",
+      "fromArchive": true,
+      "catchUp": true,
+      "archivePurpose": "roomCatchUp",
+      "track": "NO",
+      "decryptionFailed": false,
+      "carbon": false
+    },
+    {
+      "account": "test14",
+      "from": "fixture-room@conference.resonchat.test/test11",
+      "body": "xmpp-live:fixture-group:group-online:1",
+      "type": "groupchat",
+      "fromArchive": true,
+      "catchUp": true,
+      "archivePurpose": "roomCatchUp",
+      "track": "NO",
+      "decryptionFailed": false,
+      "carbon": false
+    },
+    {
+      "account": "test14",
+      "from": "fixture-room@conference.resonchat.test/test11",
+      "body": "xmpp-live:fixture-group:group-offline:1",
+      "type": "groupchat",
+      "fromArchive": true,
+      "catchUp": true,
+      "archivePurpose": "roomCatchUp",
+      "track": "NO",
+      "decryptionFailed": false,
+      "carbon": false
+    },
+    {
+      "account": "test15",
+      "from": "fixture-room@conference.resonchat.test/test11",
+      "body": "xmpp-live:fixture-group:group-online:1",
+      "type": "groupchat",
+      "fromArchive": true,
+      "catchUp": true,
+      "archivePurpose": "roomCatchUp",
+      "track": "NO",
+      "decryptionFailed": false,
+      "carbon": false
+    },
+    {
+      "account": "test15",
+      "from": "fixture-room@conference.resonchat.test/test11",
+      "body": "xmpp-live:fixture-group:group-offline:1",
+      "type": "groupchat",
+      "fromArchive": true,
+      "catchUp": true,
+      "archivePurpose": "roomCatchUp",
+      "track": "NO",
+      "decryptionFailed": false,
+      "carbon": false
+    },
+    {
+      "account": "test16",
+      "from": "fixture-room@conference.resonchat.test/test11",
+      "body": "xmpp-live:fixture-group:group-online:1",
+      "type": "groupchat",
+      "fromArchive": false,
+      "catchUp": false,
+      "archivePurpose": null,
+      "track": "NO",
+      "decryptionFailed": false,
+      "carbon": false
+    },
+    {
+      "account": "test16",
+      "from": "fixture-room@conference.resonchat.test/test11",
+      "body": "xmpp-live:fixture-group:group-offline:1",
+      "type": "groupchat",
+      "fromArchive": false,
+      "catchUp": false,
+      "archivePurpose": null,
+      "track": "NO",
+      "decryptionFailed": false,
+      "carbon": false
+    },
+    {
+      "account": "test17",
+      "from": "fixture-room@conference.resonchat.test/test11",
+      "body": "xmpp-live:fixture-group:group-online:1",
+      "type": "groupchat",
+      "fromArchive": false,
+      "catchUp": false,
+      "archivePurpose": null,
+      "track": "NO",
+      "decryptionFailed": false,
+      "carbon": false
+    },
+    {
+      "account": "test17",
+      "from": "fixture-room@conference.resonchat.test/test11",
+      "body": "xmpp-live:fixture-group:group-offline:1",
+      "type": "groupchat",
+      "fromArchive": false,
+      "catchUp": false,
+      "archivePurpose": null,
+      "track": "NO",
+      "decryptionFailed": false,
+      "carbon": false
+    },
+    {
+      "account": "test18",
+      "from": "fixture-room@conference.resonchat.test/test11",
+      "body": "xmpp-live:fixture-group:group-online:1",
+      "type": "groupchat",
+      "fromArchive": false,
+      "catchUp": false,
+      "archivePurpose": null,
+      "track": "NO",
+      "decryptionFailed": false,
+      "carbon": false
+    },
+    {
+      "account": "test18",
+      "from": "fixture-room@conference.resonchat.test/test11",
+      "body": "xmpp-live:fixture-group:group-offline:1",
+      "type": "groupchat",
+      "fromArchive": false,
+      "catchUp": false,
+      "archivePurpose": null,
+      "track": "NO",
+      "decryptionFailed": false,
+      "carbon": false
+    },
+    {
+      "account": "test19",
+      "from": "fixture-room@conference.resonchat.test/test11",
+      "body": "xmpp-live:fixture-group:group-online:1",
+      "type": "groupchat",
+      "fromArchive": false,
+      "catchUp": false,
+      "archivePurpose": null,
+      "track": "NO",
+      "decryptionFailed": false,
+      "carbon": false
+    },
+    {
+      "account": "test19",
+      "from": "fixture-room@conference.resonchat.test/test11",
+      "body": "xmpp-live:fixture-group:group-offline:1",
+      "type": "groupchat",
+      "fromArchive": false,
+      "catchUp": false,
+      "archivePurpose": null,
+      "track": "NO",
+      "decryptionFailed": false,
+      "carbon": false
+    },
+    {
+      "account": "test20",
+      "from": "fixture-room@conference.resonchat.test/test11",
+      "body": "xmpp-live:fixture-group:group-online:1",
+      "type": "groupchat",
+      "fromArchive": false,
+      "catchUp": false,
+      "archivePurpose": null,
+      "track": "NO",
+      "decryptionFailed": false,
+      "carbon": false
+    },
+    {
+      "account": "test20",
+      "from": "fixture-room@conference.resonchat.test/test11",
+      "body": "xmpp-live:fixture-group:group-offline:1",
+      "type": "groupchat",
+      "fromArchive": false,
+      "catchUp": false,
+      "archivePurpose": null,
+      "track": "NO",
+      "decryptionFailed": false,
+      "carbon": false
+    }
+  ]
+}

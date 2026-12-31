@@ -12,6 +12,41 @@ bool isSelectableMessage(ChatMessage message) =>
     !message.retracted &&
     !message.security.decryptionFailed;
 
+/// Selected messages a bulk XMPP pin may target.
+///
+/// Uses the same eligibility as the single-message menu: a non-retracted,
+/// non-empty event id that resolves unambiguously to one stored row.
+Future<List<String>> pinnableSelectionIds(
+  List<ChatMessage> selected, {
+  required Future<bool> Function(ChatMessage message) isUniqueTarget,
+}) async {
+  final ids = <String>[];
+  for (final message in selected) {
+    if (message.retracted || message.eventId.isEmpty) continue;
+    if (await isUniqueTarget(message)) ids.add(message.eventId);
+  }
+  return ids;
+}
+
+/// Whether a bulk selection offers Pin and/or Unpin.
+///
+/// [pinnableIds] are selected ids that pass the same XMPP eligibility as the
+/// single-message menu; [pinnedIds] is the current persisted set. Matrix
+/// callers pass every selected id, preserving its previous bulk behaviour.
+({bool canPin, bool canUnpin}) selectionPinAvailability({
+  required Iterable<String> selectedIds,
+  required Iterable<String> pinnableIds,
+  required Set<String> pinnedIds,
+}) {
+  final selected = selectedIds.toSet();
+  return (
+    canPin: pinnableIds.any(
+      (id) => selected.contains(id) && !pinnedIds.contains(id),
+    ),
+    canUnpin: selected.any(pinnedIds.contains),
+  );
+}
+
 /// "Select up to this message": from the nearest selected row to the target
 /// row, return every selectable message that is not selected yet, in transcript
 /// order. Returns an empty list when the action is unavailable (target already

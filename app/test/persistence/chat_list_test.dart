@@ -30,7 +30,7 @@ void main() {
 
   test('read marker excludes a later arrival in the same second', () async {
     const chat = 'alice@example.org';
-    await touch(chat, 1);
+    await XmppMessageStore(db).syncChat(chat);
     for (final id in ['seen', 'later']) {
       await db.insertMessageRow(
         MessagesCompanion(
@@ -44,22 +44,103 @@ void main() {
           mentionsMe: const Value(true),
         ),
       );
+      await db.markChatUnread(chat, arrivedAt: clock(2), mentionsMe: true);
     }
     final first = (await db.select(db.messages).get()).first;
-    await db.markChatRead(chat, at: first.timestamp, throughId: first.id);
+    final candidate = await db.markChatRead(
+      chat,
+      at: first.timestamp,
+      throughId: first.id,
+      selectMarker: true,
+    );
     final row = await db.getChat(chat);
     expect(row!.unreadCount, 1);
     expect(row.unreadMentions, 1);
-    expect(
-      await db.displayedMarker(
-        chat,
-        group: false,
-        at: first.timestamp,
-        throughId: first.id,
-      ),
-      'seen',
+    expect(row.lastReadId, first.id);
+    expect(candidate?.stanzaId, 'seen');
+    final second = (await db.select(db.messages).get()).last;
+    Future<Message?> read(Message m) => db.markChatRead(
+      chat,
+      at: m.timestamp,
+      throughId: m.id,
+      selectMarker: true,
     );
+    expect(
+      (await Future.wait([read(second), read(second)]))
+          .nonNulls
+          .single
+          .stanzaId,
+      'later',
+    );
+    expect(await read(first), isNull);
+    await db.markChatRead(chat, at: clock(1));
+    expect((await db.getChat(chat))!.lastReadId, second.id);
+    expect((await db.getChat(chat))!.unreadCount, 0);
+    expect((await db.getChat(chat))!.unreadMentions, 0);
   });
+
+  test(
+    'a legacy second-only read watermark does not resend already-read markers',
+    () async {
+      const chat = 'legacy@example.org';
+      await XmppMessageStore(db).syncChat(chat);
+      for (final id in ['seen', 'later']) {
+        await db.insertMessageRow(
+          MessagesCompanion(
+            chatJid: const Value(chat),
+            sender: const Value(chat),
+            body: Value(id),
+            incoming: const Value(true),
+            timestamp: Value(clock(2)),
+            stanzaId: Value(id),
+            markable: const Value(true),
+          ),
+        );
+        await db.markChatUnread(chat, arrivedAt: clock(2));
+      }
+      final rows = await db.select(db.messages).get();
+      final seenRow = rows.firstWhere((m) => m.stanzaId == 'seen');
+      final laterRow = rows.firstWhere((m) => m.stanzaId == 'later');
+      expect(
+        (await db.markChatRead(
+          chat,
+          at: seenRow.timestamp,
+          throughId: seenRow.id,
+          selectMarker: true,
+        ))?.stanzaId,
+        'seen',
+      );
+      expect((await db.getChat(chat))!.unreadCount, 1);
+      // A database migrated from the second-precision schema has no
+      // `last_read_id`, so the already-read prefix must come from the count.
+      await db.customStatement(
+        'UPDATE chats SET last_read_id=NULL WHERE jid=?',
+        [chat],
+      );
+      expect(
+        await db.markChatRead(
+          chat,
+          at: seenRow.timestamp,
+          throughId: seenRow.id,
+          selectMarker: true,
+        ),
+        isNull,
+      );
+      final chatRow = (await db.getChat(chat))!;
+      expect(chatRow.unreadCount, 1);
+      expect(chatRow.lastReadId, seenRow.id);
+      expect(
+        (await db.markChatRead(
+          chat,
+          at: laterRow.timestamp,
+          throughId: laterRow.id,
+          selectMarker: true,
+        ))?.stanzaId,
+        'later',
+      );
+      expect((await db.getChat(chat))!.unreadCount, 0);
+    },
+  );
 
   test('chats stream is ordered by most recent activity', () async {
     await db.upsertChat('a@example.org', at: clock(10));
@@ -255,7 +336,7 @@ void main() {
   group('unread count', () {
     test('the inbox observes live arrivals and read markers but ignores older replay', () async {
       const jid = 'a@example.org';
-      await touch(jid, 10);
+      await XmppMessageStore(db).syncChat(jid);
       await db.markChatRead(jid, at: clock(10));
       await db.markChatUnread(jid, arrivedAt: clock(9));
       final inbox = StreamIterator(db.watchChats());
@@ -283,7 +364,7 @@ void main() {
 
     test('concurrent arrivals increment independently', () async {
       const jid = 'a@example.org';
-      await touch(jid, 10);
+      await XmppMessageStore(db).syncChat(jid);
       await db.markChatRead(jid, at: clock(10));
       await Future.wait([
         db.markChatUnread(jid, arrivedAt: clock(11)),
@@ -297,7 +378,7 @@ void main() {
       () async {
         // dispose → unawaited markRead: a message can land (and bump the
         // counter) before the SQL runs. Forcing unread to 0 would hide it.
-        await touch('a@example.org', 10);
+        await XmppMessageStore(db).syncChat('a@example.org');
         await db.markChatRead('a@example.org', at: clock(1));
         await db.insertMessageRow(
           MessagesCompanion(

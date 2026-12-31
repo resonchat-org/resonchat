@@ -103,7 +103,7 @@ class _Chat extends ChatViewModel {
   Timeline get timeline => _timeline;
   final _timeline = _Timeline();
   @override
-  Future<String?> loadDraft() async => null;
+  Future<({String text, RoomRecipient? recipient})?> loadDraft() async => null;
   @override
   Stream<List<StickerPackRecord>> watchStickerPacks() => const Stream.empty();
   @override

@@ -55,6 +55,7 @@ class Occupant {
     required this.affiliation,
     required this.role,
     this.realJid,
+    this.occupantId,
     this.show,
     this.reason,
   });
@@ -74,6 +75,9 @@ class Occupant {
 
   /// Real bare JID when the room is non-anonymous; null otherwise.
   final String? realJid;
+
+  /// Live presence only; saved display rosters never authorize private sends.
+  final String? occupantId;
 
   /// MUC presence `<show/>` (Gajim `GroupchatParticipant.show`).
   ///
@@ -113,6 +117,7 @@ class Occupant {
     affiliation: member.affiliation.value,
     role: member.role.value,
     realJid: member.realJid?.toBare().toString(),
+    occupantId: member.occupantId,
     show: member.show,
   );
 
@@ -123,12 +128,13 @@ class Occupant {
       other.affiliation == affiliation &&
       other.role == role &&
       other.realJid == realJid &&
+      other.occupantId == occupantId &&
       other.show == show &&
       other.reason == reason;
 
   @override
   int get hashCode =>
-      Object.hash(nick, affiliation, role, realJid, show, reason);
+      Object.hash(nick, affiliation, role, realJid, occupantId, show, reason);
 }
 
 /// JSON for the saved member list. Same fields the read ring and the roster

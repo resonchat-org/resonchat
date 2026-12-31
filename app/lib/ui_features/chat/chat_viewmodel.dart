@@ -28,6 +28,7 @@ import 'package:resonchat/persistence/sticker_library.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/protocols/matrix/timeline.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
+import 'package:resonchat/protocols/xmpp/muc/private_message.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/protocols/xmpp/stickers/sticker_image.dart';
 import 'package:resonchat/protocols/xmpp/stickers/sticker_pack_service.dart';
@@ -157,16 +158,35 @@ class ChatViewModel extends Notifier<ChatUiState> {
     await mediaStore.deletePaths(result.paths);
   }
 
-  Future<String?> loadDraft() => _db.draft(conversationId);
+  Future<({String text, RoomRecipient? recipient})?> loadDraft() async {
+    if (xmpp == null) {
+      final text = await _db.draft(conversationId);
+      return text == null ? null : (text: text, recipient: null);
+    }
+    final draft = await _db.xmppDraft(conversationId);
+    if (draft == null) return null;
+    final route = draft.route;
+    final recipient = route == null
+        ? null
+        : decodeRecipient(conversationId, route);
+    if (route != null && recipient == null) {
+      throw const FormatException('Invalid private recipient');
+    }
+    return (text: draft.text, recipient: recipient);
+  }
 
   /// Sets or clears the in-room private-message counterpart.
-  void setMucPmNick(String? nick) => _set((s) => s.copyWith(mucPmNick: nick));
+  void setPrivateRecipient(RoomRecipient? recipient) =>
+      _set((s) => s.copyWith(privateRecipient: recipient));
 
   // --- Read markers / chat states ------------------------------------------
 
   MessagingService _messaging([ChatTrackConfirm? confirm]) =>
       messagingFor(chatKey, options: xmpp?.options(confirm));
-  Future<void> markRead(ChatMessage through) => _messaging().markRead(through);
+  Future<void> markRead(ChatMessage through) async {
+    if (xmpp != null && !_sessionActive) return;
+    await _messaging().markRead(through);
+  }
 
   Future<void> publishComposerChatState({required bool composerEmpty}) =>
       _typing.stop(paused: !composerEmpty);
@@ -174,7 +194,15 @@ class ChatViewModel extends Notifier<ChatUiState> {
   /// Saves the draft and updates typing notifications as the composer changes.
   void onInputChanged(String value) {
     if (!_sessionActive) return;
-    unawaited(_db.setDraft(conversationId, value));
+    unawaited(
+      xmpp == null
+          ? _db.setDraft(conversationId, value)
+          : _db.setXmppDraft(
+              conversationId,
+              value,
+              route: state.privateRecipient?.encode(),
+            ),
+    );
     if (value.trim().isEmpty) {
       unawaited(publishComposerChatState(composerEmpty: true));
       return;
@@ -211,8 +239,8 @@ class ChatViewModel extends Notifier<ChatUiState> {
     }
 
     var retained = false;
+    final recipient = state.privateRecipient;
     try {
-      final recipient = state.mucPmNick;
       final messaging = _messaging(confirm);
       if (await _shouldQueue()) {
         await outbox.enqueue(
@@ -240,6 +268,8 @@ class ChatViewModel extends Notifier<ChatUiState> {
       );
       retained = result.queued || result.sent;
       return result;
+    } on RoomSendFailure catch (failure) {
+      return ChatSendResult(failureReason: failure.label(l10n));
     } catch (_) {
       retained = released;
       return ChatSendResult(
@@ -251,7 +281,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
         // After onQueued, only the adapter may remove its local echo and
         // restore the corresponding draft in the same transaction.
         if (!released && !retained && draft != null) {
-          await db.restoreUnsentDraft(id, draft);
+          await db.restoreUnsentDraft(id, draft, route: recipient?.encode());
         }
       } finally {
         releaseComposer();
@@ -286,7 +316,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
     _set((s) => s.copyWith(sending: true));
     final key = chatKey;
     try {
-      final recipient = state.mucPmNick;
+      final recipient = state.privateRecipient;
       final messaging = _messaging(confirm);
       if (await _shouldQueue()) {
         await outbox.enqueue(
@@ -315,6 +345,8 @@ class ChatViewModel extends Notifier<ChatUiState> {
               total == 0 ? null : FileUploadProgress(sent: sent, total: total);
         },
       );
+    } on RoomSendFailure catch (failure) {
+      return ChatAttachResult(failureReason: failure.label(l10n));
     } catch (_) {
       return ChatAttachResult(failureReason: l10n.notConnectedTryAgain);
     } finally {
@@ -343,7 +375,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
     }
 
     try {
-      final recipient = state.mucPmNick;
+      final recipient = state.privateRecipient;
       final messaging = _messaging(confirm);
       OutgoingSticker selection;
       switch (source) {
@@ -404,6 +436,8 @@ class ChatViewModel extends Notifier<ChatUiState> {
         l10n: l10n,
         onQueued: releaseComposer,
       );
+    } on RoomSendFailure catch (failure) {
+      return ChatAttachResult(failureReason: failure.label(l10n));
     } catch (_) {
       return ChatAttachResult(failureReason: l10n.notConnectedTryAgain);
     } finally {
@@ -523,6 +557,34 @@ class ChatViewModel extends Notifier<ChatUiState> {
   /// Pins or unpins a message.
   Future<void> togglePinned(String stanzaId) =>
       _db.togglePinned(conversationId, stanzaId);
+
+  /// Whether [message]'s pin key resolves unambiguously to its stored row.
+  ///
+  /// The pin table is keyed by the event id. Two rows can share one id (a
+  /// peer reusing an id, different room occupants, or an incoming/outgoing
+  /// collision), and the local pin model cannot tell them apart without a
+  /// message-identity change. Those rows are not offered as pin targets.
+  Future<bool> isPinTargetUnique(ChatMessage message) async {
+    if (message.eventId.isEmpty || message.retracted) return false;
+    final row = await _db.messageWithStanzaId(conversationId, message.eventId);
+    return row != null && row.id.toString() == message.id;
+  }
+
+  /// Idempotently pins ([pinned] true) or unpins [message], revalidating its
+  /// exact local row inside the database transaction. Returns true only when
+  /// the stored pin state changed.
+  Future<bool> setPinnedMessage(ChatMessage message, bool pinned) {
+    final rowId = int.tryParse(message.id);
+    if (rowId == null || message.eventId.isEmpty || message.retracted) {
+      return Future.value(false);
+    }
+    return _db.setMessagePinned(
+      chatJid: conversationId,
+      rowId: rowId,
+      stanzaId: message.eventId,
+      pinned: pinned,
+    );
+  }
 
   Future<void> unpin(String id) => _db.unpin(conversationId, id);
 

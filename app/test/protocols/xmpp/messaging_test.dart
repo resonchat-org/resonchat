@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'dart:async';
-import 'dart:typed_data';
+import 'dart:io';
 import 'dart:ui';
+
+import 'package:flutter/services.dart';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -11,8 +13,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
 import 'package:resonchat/domain/messaging/message_send_status.dart';
+import 'package:resonchat/domain/messaging/sticker.dart';
+import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/database.dart';
+import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/encryption/encrypted_send.dart';
 import 'package:resonchat/protocols/xmpp/encryption/send_review.dart';
@@ -21,11 +26,16 @@ import 'package:resonchat/protocols/xmpp/encryption/track_resolver.dart';
 import 'package:resonchat/protocols/xmpp/media/http_files.dart';
 import 'package:resonchat/protocols/xmpp/message_store.dart';
 import 'package:resonchat/protocols/xmpp/messaging.dart';
+import 'package:resonchat/protocols/xmpp/muc/private_message.dart';
+import 'package:resonchat/protocols/xmpp/muc/room_membership.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
+import 'package:resonchat/protocols/xmpp/stickers/sticker_pack_xml.dart';
 import 'package:resonchat/protocols/xmpp/stickers/stickers.dart';
 import 'package:resonchat/protocols/xmpp/timeline.dart';
 
 class _Files extends Fake implements HttpFileService {
+  final uploads = <(String, Uint8List)>[];
+
   @override
   Future<CachedMedia> cacheLocalBytes(
     Uint8List bytes, {
@@ -39,16 +49,27 @@ class _Files extends Fake implements HttpFileService {
     bool opaque = false,
     String? mimeOverride,
     void Function(int sent, int total)? onProgress,
-  }) async => UploadedFile(
-    shareUrl: 'https://example.org/file',
-    mime: 'text/plain',
-    fileName: fileName,
-    size: clear.length,
-    encrypted: encrypt,
-  );
+  }) async {
+    uploads.add((fileName, Uint8List.fromList(clear)));
+    return UploadedFile(
+      shareUrl: 'https://example.org/file',
+      mime: 'text/plain',
+      fileName: fileName,
+      size: clear.length,
+      encrypted: encrypt,
+    );
+  }
+}
+
+class _Membership extends Fake implements RoomMembership {
+  @override
+  Future<RoomRecipient?> privateRecipient(String bare, String nick) async =>
+      (room: bare, nick: nick, identity: 'jid:$nick@example.org');
 }
 
 class _Service extends Fake implements XmppService {
+  @override
+  final membership = _Membership();
   @override
   final httpFiles = _Files();
   final threads = <(String?, String?)>[];
@@ -57,6 +78,12 @@ class _Service extends Fake implements XmppService {
   Completer<void>? pending;
   final corrections = <(String, String, Track, String?)>[];
   final replies = <(String?, String?, String?)>[];
+  final bodies = <String>[];
+  final targets = <(String, String, Track)>[];
+  final recipients = <RoomRecipient?>[];
+  final oobs = <String?>[];
+  final stickers = <StickerSendShape?>[];
+  SendOutcome? result;
   ReviewTrustFn? trustCallback;
   bool needsReview = false;
   @override
@@ -99,16 +126,22 @@ class _Service extends Fake implements XmppService {
     String? correctionId,
     String? originId,
     String messageType = 'chat',
+    RoomRecipient? privateRecipient,
     StickerSendShape? sticker,
     List<StickerStanzaNode> fileSharingNodes = const <StickerStanzaNode>[],
     ReviewTrustFn? onTrustRequired,
   }) async {
     threads.add((threadId, threadParent));
+    bodies.add(body);
+    targets.add((to.toString(), messageType, track));
+    recipients.add(privateRecipient);
+    oobs.add(oobUrl);
+    stickers.add(sticker);
     corrections.add((to.toString(), messageType, track, correctionId));
     replies.add((replyTo, quoteBody, originId));
     trustCallback = onTrustRequired;
     await pending?.future;
-    return SendOutcome(stanzaId: 'new', track: track);
+    return result ?? SendOutcome(stanzaId: 'new', track: track);
   }
 }
 
@@ -121,7 +154,47 @@ class _Session extends Fake implements XmppSession {
   late final messages = XmppMessageStore(db);
 }
 
+Future<String> _cacheMedia(Uint8List bytes, String name) async {
+  final dir = await Directory.systemTemp.createTemp();
+  addTearDown(() => dir.delete(recursive: true));
+  const channel = MethodChannel('plugins.flutter.io/path_provider');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(channel, (call) async => dir.path);
+  addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  return mediaStore.writeBytes(bytes, name);
+}
+
+List<int> _stickerPng() {
+  List<int> chunk(String type, List<int> data) => <int>[
+    (data.length >> 24) & 0xFF,
+    (data.length >> 16) & 0xFF,
+    (data.length >> 8) & 0xFF,
+    data.length & 0xFF,
+    ...type.codeUnits,
+    ...data,
+    0,
+    0,
+    0,
+    0,
+  ];
+  return <int>[
+    0x89,
+    0x50,
+    0x4E,
+    0x47,
+    0x0D,
+    0x0A,
+    0x1A,
+    0x0A,
+    ...chunk('IHDR', List<int>.filled(13, 0)),
+    ...chunk('IDAT', <int>[0x78, 0x9C]),
+    ...chunk('IEND', const <int>[]),
+  ];
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   const id = 'alice@example.org';
   late AppDatabase db;
   setUp(() async {
@@ -193,6 +266,179 @@ void main() {
       expect(
         session.xmpp.replies,
         List.filled(2, ('original', 'question', 'reply-1')),
+      );
+    },
+  );
+
+  test(
+    'recovered waiting and failed attachments retry with retained local bytes',
+    () async {
+      final bytes = Uint8List.fromList([1, 2, 3]);
+      final path = await _cacheMedia(bytes, 'a.txt');
+      final session = _Session()..db = db;
+      final l = lookupAppLocalizations(const Locale('en'));
+      for (final (name, status) in [
+        ('waiting-file', MessageSendStatus.waiting),
+        ('failed-file', MessageSendStatus.sendFailed),
+      ]) {
+        await XmppMessageStore(db).insertMessage(
+          MessagesCompanion.insert(
+            chatJid: id,
+            sender: 'me',
+            body: 'a.txt',
+            incoming: false,
+            stanzaId: Value(name),
+            sendStatus: Value(status),
+            encMode: Value(Track.omemo.stored),
+            mediaName: const Value('a.txt'),
+            mediaMime: const Value('text/plain'),
+            localPath: Value(path),
+            threadId: const Value('topic'),
+            threadParent: const Value('parent'),
+          ),
+        );
+      }
+      expect(await db.failInterruptedSends(), 1);
+      for (final name in ['waiting-file', 'failed-file']) {
+        final row = (await db.messageWithStanzaId(id, name))!;
+        expect(row.sendStatus, MessageSendStatus.sendFailed);
+        final service = XmppMessaging(
+          session,
+          id,
+          XmppSendOptions(
+            confirm: ChatTrackConfirm(
+              confirmPlaintext: ({
+                required contact,
+                required alternative,
+              }) async => fail('downgrade'),
+            ),
+          ),
+        );
+        expect(await service.retry(mapXmppMessage(row), l), isTrue);
+      }
+      final files = session.xmpp.httpFiles as _Files;
+      expect(files.uploads, hasLength(2));
+      for (final (name, clear) in files.uploads) {
+        expect(name, 'a.txt');
+        expect(clear, bytes);
+      }
+      expect(session.xmpp.targets, List.filled(2, (id, 'chat', Track.omemo)));
+      expect(session.xmpp.oobs, List.filled(2, 'https://example.org/file'));
+      expect(session.xmpp.threads, List.filled(2, ('topic', 'parent')));
+      for (final name in ['waiting-file', 'failed-file']) {
+        final row = (await db.messageWithStanzaId(id, name))!;
+        expect(row.sendStatus, MessageSendStatus.send);
+        expect(row.body, 'https://example.org/file');
+        expect(row.mediaUrl, 'https://example.org/file');
+      }
+    },
+  );
+
+  test(
+    'a recovered sticker row retries with its original metadata and bytes',
+    () async {
+      final bytes = Uint8List.fromList(_stickerPng());
+      final hash = await stickerSha256Base64(bytes);
+      final meta = StickerMessageMeta(
+        algorithm: 'sha-256',
+        hashValue: hash,
+        mediaType: 'image/png',
+        description: '😘',
+        size: bytes.length,
+        width: 128,
+        height: 128,
+      );
+      final path = await _cacheMedia(bytes, 'sticker.png');
+      final session = _Session()..db = db;
+      final l = lookupAppLocalizations(const Locale('en'));
+      await XmppMessageStore(db).insertMessage(
+        MessagesCompanion.insert(
+          chatJid: id,
+          sender: 'me',
+          body: meta.description,
+          incoming: false,
+          stanzaId: const Value('waiting-sticker'),
+          sendStatus: const Value(MessageSendStatus.waiting),
+          encMode: Value(Track.omemo.stored),
+          mediaName: Value(meta.encode()),
+          mediaMime: const Value('image/png'),
+          localPath: Value(path),
+        ),
+      );
+      expect(await db.failInterruptedSends(), 1);
+      final row = (await db.messageWithStanzaId(id, 'waiting-sticker'))!;
+      final service = XmppMessaging(
+        session,
+        id,
+        XmppSendOptions(
+          confirm: ChatTrackConfirm(
+            confirmPlaintext: ({
+              required contact,
+              required alternative,
+            }) async => fail('downgrade'),
+          ),
+        ),
+      );
+      expect(await service.retry(mapXmppMessage(row), l), isTrue);
+      expect(session.xmpp.stickers.single, isNotNull);
+      expect(session.xmpp.stickers.single!.cleartextBody, '😘');
+      expect(session.xmpp.bodies.single, '😘');
+      expect(session.xmpp.oobs.single, 'https://example.org/file');
+      final files = session.xmpp.httpFiles as _Files;
+      expect(files.uploads.single.$1, meta.encode());
+      expect(files.uploads.single.$2, bytes);
+      final done = (await db.messageWithStanzaId(id, 'waiting-sticker'))!;
+      expect(done.sendStatus, MessageSendStatus.send);
+      expect(done.mediaUrl, 'https://example.org/file');
+      expect(StickerMessageMeta.parse(done.mediaName)?.hashValue, hash);
+    },
+  );
+
+  test(
+    'a failed group private message retry keeps its recipient and route',
+    () async {
+      const recipient = (
+        room: id,
+        nick: 'alice',
+        identity: 'jid:alice@example.org',
+      );
+      await db.upsertChat(id, isGroup: true, mucNick: 'me');
+      await XmppMessageStore(db).insertMessage(
+        MessagesCompanion.insert(
+          chatJid: id,
+          sender: 'me',
+          body: 'for alice',
+          incoming: false,
+          stanzaId: const Value('failed-pm'),
+          sendStatus: const Value(MessageSendStatus.sendFailed),
+          encMode: Value(Track.none.stored),
+        ),
+        privateRecipient: recipient,
+      );
+      final row = (await db.messageWithStanzaId(id, 'failed-pm'))!;
+      expect(row.privateRecipient, recipient);
+      final session = _Session()..db = db;
+      final l = lookupAppLocalizations(const Locale('en'));
+      final service = XmppMessaging(
+        session,
+        id,
+        XmppSendOptions(
+          isGroup: true,
+          confirm: ChatTrackConfirm(
+            confirmPlaintext: ({
+              required contact,
+              required alternative,
+            }) async => fail('downgrade'),
+          ),
+        ),
+      );
+      expect(await service.retry(mapXmppMessage(row), l), isTrue);
+      expect(session.xmpp.targets.single, ('$id/alice', 'chat', Track.none));
+      expect(session.xmpp.recipients.single, recipient);
+      expect(session.xmpp.bodies.single, 'for alice');
+      expect(
+        (await db.messageWithStanzaId(id, 'failed-pm'))?.sendStatus,
+        MessageSendStatus.send,
       );
     },
   );
@@ -269,9 +515,12 @@ void main() {
         submittedDraft: draft,
       );
       expect(await reopened, isNull);
-      final row = await db.messageWithStanzaId(id, 'pending');
-      expect(row?.body, 'cleaned');
-      expect(row?.sendStatus, MessageSendStatus.waiting);
+      final handed = await db
+          .watchMessages(id)
+          .firstWhere(
+            (rows) => rows.single.sendStatus == MessageSendStatus.unsend,
+          );
+      expect(handed.single.body, 'cleaned');
       await db.setDraft(id, draft);
       pending.complete();
       expect((await sending).sent, isTrue);
@@ -313,6 +562,115 @@ void main() {
       expect(result.queued, isFalse);
       expect(await db.draft(id), draft);
       expect(await db.messageWithStanzaId(id, 'cancelled'), isNull);
+    },
+  );
+
+  test(
+    'blocked send marks the handed row failed without confirmation',
+    () async {
+      final session = _Session()..db = db;
+      session.xmpp.result = SendOutcome(
+        stanzaId: null,
+        track: Track.omemo,
+        blocked: TrackBlocked.unknownPeers,
+      );
+      final result =
+          await XmppMessaging(
+            session,
+            id,
+            XmppSendOptions(
+              originId: 'blocked',
+              pinnedTrack: Track.omemo,
+              confirm: ChatTrackConfirm(
+                confirmPlaintext: ({
+                  required contact,
+                  required alternative,
+                }) async => false,
+              ),
+            ),
+          ).sendText(
+            'not sent',
+            l10n: lookupAppLocalizations(const Locale('en')),
+            onQueued: () {},
+          );
+      expect(result.sent, isFalse);
+      final row = await db.messageWithStanzaId(id, 'blocked');
+      expect(row?.sendStatus, MessageSendStatus.sendFailed);
+      expect(row?.deliveryError, isNotEmpty);
+    },
+  );
+
+  test(
+    'retry reuses the origin id while moving failed through unsend to sent',
+    () async {
+      final session = _Session()..db = db;
+      final l = lookupAppLocalizations(const Locale('en'));
+      final service = XmppMessaging(
+        session,
+        id,
+        XmppSendOptions(
+          originId: 'retry-status',
+          pinnedTrack: Track.omemo,
+          confirm: ChatTrackConfirm(
+            confirmPlaintext: ({
+              required contact,
+              required alternative,
+            }) async => false,
+          ),
+        ),
+      );
+      expect(
+        (await service.sendText('first', l10n: l, onQueued: () {})).sent,
+        isTrue,
+      );
+      await db.updateSendStatus(
+        id,
+        'retry-status',
+        MessageSendStatus.sendFailed,
+        deliveryError: 'refused',
+      );
+      final failed = await db.messageWithStanzaId(id, 'retry-status');
+      final pending = session.xmpp.pending = Completer<void>();
+      final watching = db
+          .watchMessages(id)
+          .firstWhere(
+            (rows) => rows.single.sendStatus == MessageSendStatus.unsend,
+          );
+      final retrying = service.retry(mapXmppMessage(failed!), l);
+      await watching;
+      pending.complete();
+      expect(await retrying, isTrue);
+      final row = await db.messageWithStanzaId(id, 'retry-status');
+      expect(row?.sendStatus, MessageSendStatus.send);
+      expect(row?.deliveryError, isEmpty);
+      expect(session.xmpp.replies.last, (null, null, 'retry-status'));
+    },
+  );
+
+  test(
+    'manual retry is refused while the row is still handed to stream',
+    () async {
+      final session = _Session()..db = db;
+      await XmppMessageStore(db).insertMessage(
+        MessagesCompanion.insert(
+          chatJid: id,
+          sender: 'me',
+          body: 'in flight',
+          incoming: false,
+          stanzaId: const Value('handed'),
+          sendStatus: const Value(MessageSendStatus.unsend),
+        ),
+      );
+      final row = await db.messageWithStanzaId(id, 'handed');
+      final service = XmppMessaging(session, id, const XmppSendOptions());
+      expect(
+        await service.retry(
+          mapXmppMessage(row!),
+          lookupAppLocalizations(const Locale('en')),
+        ),
+        isFalse,
+      );
+      expect(session.xmpp.replies, isEmpty);
     },
   );
 
@@ -411,7 +769,12 @@ void main() {
 
   test('edits retain the room, private recipient and original track', () async {
     final session = _Session()..db = db;
-    await db.upsertChat(id, isGroup: true, mucNick: 'me');
+    await db.upsertChat(
+      id,
+      isGroup: true,
+      mucNick: 'me',
+      mucPrivateNonAnonymous: true,
+    );
     await db.acknowledgePlaintext(id);
     final service = XmppMessaging(
       session,
@@ -419,7 +782,10 @@ void main() {
       XmppSendOptions(
         isGroup: true,
         mucEncryptable: true,
-        mucPmNick: 'different',
+        privateRecipient: await session.xmpp.membership.privateRecipient(
+          id,
+          'different',
+        ),
         confirm: ChatTrackConfirm(
           confirmPlaintext: ({required contact, required alternative}) async =>
               false,
@@ -437,7 +803,9 @@ void main() {
           stanzaId: Value(track.name),
           encMode: Value(track.stored),
         ),
-        privateRecipient: track == Track.none ? 'original' : null,
+        privateRecipient: track == Track.none
+            ? await session.xmpp.membership.privateRecipient(id, 'original')
+            : null,
       );
       expect(
         await service.submitCorrection(
@@ -460,6 +828,12 @@ void main() {
   test(
     'private recipient survives a failed send until the row is discarded',
     () async {
+      await db.upsertChat(id, isGroup: true, mucNick: 'me');
+      const target = (
+        room: id,
+        nick: 'alice',
+        identity: 'jid:alice@example.org',
+      );
       await XmppMessageStore(db).insertMessage(
         MessagesCompanion.insert(
           chatJid: id,
@@ -469,13 +843,13 @@ void main() {
           stanzaId: const Value('private'),
           sendStatus: const Value(MessageSendStatus.sendFailed),
         ),
-        privateRecipient: 'alice',
+        privateRecipient: target,
       );
       final row = (await db.messageWithStanzaId(id, 'private'))!;
-      expect(await db.metaValue('pm:private'), 'alice');
+      expect(row.privateRecipient, target);
       expect((await db.discardFailed(row.id, 'elsewhere')).count, 0);
       expect((await db.discardFailed(row.id, id)).count, 1);
-      expect(await db.metaValue('pm:private'), isNull);
+      expect(await db.messageWithStanzaId(id, 'private'), isNull);
     },
   );
 }

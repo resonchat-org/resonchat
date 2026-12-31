@@ -24,6 +24,7 @@ class Conversation {
     this.pinned = false,
     this.archived = false,
     this.lastReadAt,
+    this.lastReadId,
     this.unreadCount = 0,
     this.unreadMentions = 0,
     this.canEncrypt = true,
@@ -37,6 +38,7 @@ class Conversation {
   final bool pinned;
   final bool archived;
   final DateTime? lastReadAt;
+  final int? lastReadId;
   final int unreadCount;
   final int unreadMentions;
   bool get hasUnread => unreadCount > 0 || unreadMentions > 0;

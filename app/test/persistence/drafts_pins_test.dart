@@ -81,9 +81,34 @@ void main() {
 
     test('a missing chat cannot acquire a shared draft', () async {
       await db.setDraft('', 'wrong chat');
+      await db.setXmppDraft('', 'private', route: 'route');
       expect(await db.metaValue('draft:'), isNull);
       expect(await db.draft(''), isNull);
+      expect(await db.xmppDraft(''), isNull);
     });
+
+    test(
+      'XMPP draft handoff and late cancellation respect both audiences',
+      () async {
+        const chat = 'room@example.org';
+        const route = 'stable-occupant';
+        await db.setXmppDraft(chat, 'private', route: route);
+        expect(await db.draft('$chat/pm'), isNull);
+        final finish = db.beginDraftHandoff(chat);
+        final reopened = db.xmppDraft(chat);
+        await db.clearSentDraft(chat, 'private', route: route);
+        await db.setXmppDraft(chat, 'public');
+        await db.restoreUnsentDraft(chat, 'private', route: route);
+        finish();
+        expect(await reopened, (text: 'public', route: null));
+        await db.setXmppDraft(chat, 'private', route: route);
+        await db.restoreUnsentDraft(chat, 'public');
+        expect(await db.draft(chat), isNull);
+        expect(await db.xmppDraft(chat), (text: 'private', route: route));
+        await db.clearSentDraft(chat, 'private', route: route);
+        expect(await db.xmppDraft(chat), isNull);
+      },
+    );
   });
 
   group('pinned messages', () {
@@ -120,6 +145,122 @@ void main() {
       expect(await db.isPinned('a@example.org', 'm1'), isTrue);
       await db.togglePinned('a@example.org', 'm1');
       expect(await db.isPinned('a@example.org', 'm1'), isFalse);
+    });
+
+    Future<Message> seedRow(String stanzaId) async {
+      await seed(stanzaId);
+      return (await db.messageWithStanzaId('a@example.org', stanzaId))!;
+    }
+
+    Future<bool> pinRow(Message message, bool pinned) => db.setMessagePinned(
+      chatJid: 'a@example.org',
+      rowId: message.id,
+      stanzaId: message.stanzaId,
+      pinned: pinned,
+    );
+
+    test(
+      'setMessagePinned is idempotent and keeps existing pin order',
+      () async {
+        final m1 = await seedRow('m1');
+        final m2 = await seedRow('m2');
+        expect(await pinRow(m1, true), isTrue);
+        expect(await pinRow(m1, true), isFalse);
+        expect(await db.watchPinned('a@example.org').first, ['m1']);
+        expect(await pinRow(m2, true), isTrue);
+        expect(await db.watchPinned('a@example.org').first, ['m2', 'm1']);
+        // Re-pinning an existing row must not move it or add a duplicate.
+        expect(await pinRow(m1, true), isFalse);
+        expect(await db.watchPinned('a@example.org').first, ['m2', 'm1']);
+        expect(await pinRow(m1, false), isTrue);
+        expect(await pinRow(m1, false), isFalse);
+        expect(await db.watchPinned('a@example.org').first, ['m2']);
+        expect(await pinRow(m2, false), isTrue);
+        expect(await db.watchPinned('a@example.org').first, isEmpty);
+        expect(
+          await db.setMessagePinned(
+            chatJid: 'a@example.org',
+            rowId: 0,
+            stanzaId: 'm1',
+            pinned: true,
+          ),
+          isFalse,
+        );
+      },
+    );
+
+    test('concurrent setMessagePinned calls add exactly one pin', () async {
+      final m1 = await seedRow('m1');
+      final results = await Future.wait([pinRow(m1, true), pinRow(m1, true)]);
+      expect(results.where((changed) => changed), hasLength(1));
+      expect(await db.watchPinned('a@example.org').first, ['m1']);
+    });
+
+    test('a late colliding event id cannot be bound to either row', () async {
+      final first = await seedRow('m1');
+      await db.insertMessageRow(
+        MessagesCompanion.insert(
+          chatJid: 'a@example.org',
+          sender: 'a@example.org/y',
+          stanzaId: const Value('m1'),
+          body: 'other sender',
+          incoming: true,
+        ),
+      );
+      final rows = await (db.select(
+        db.messages,
+      )..where((m) => m.stanzaId.equals('m1'))).get();
+      expect(rows, hasLength(2));
+      final second = rows.firstWhere((m) => m.id != first.id);
+      expect(await pinRow(first, true), isFalse);
+      expect(await pinRow(second, true), isFalse);
+      expect(await db.watchPinned('a@example.org').first, isEmpty);
+
+      // A pin left over from an ambiguous history can still be cleaned up
+      // explicitly from the pinned list.
+      await db.togglePinned('a@example.org', 'm1');
+      expect(await pinRow(first, false), isFalse);
+      expect(await db.watchPinned('a@example.org').first, ['m1']);
+      expect(await db.unpin('a@example.org', 'm1'), 1);
+      expect(await db.watchPinned('a@example.org').first, isEmpty);
+    });
+
+    test('a stale menu cannot pin a retracted target', () async {
+      final row = await seedRow('m1');
+      await XmppMessageStore(db).markRetracted('a@example.org', 'm1');
+      expect(await pinRow(row, true), isFalse);
+      expect(await db.watchPinned('a@example.org').first, isEmpty);
+
+      final pinned = await seedRow('m2');
+      expect(await pinRow(pinned, true), isTrue);
+      await XmppMessageStore(db).markRetracted('a@example.org', 'm2');
+      // The stale unpin write is refused; the pinned list remains the
+      // explicit cleanup path.
+      expect(await pinRow(pinned, false), isFalse);
+      expect(await db.watchPinned('a@example.org').first, ['m2']);
+      expect(await db.unpin('a@example.org', 'm2'), 1);
+      expect(await db.watchPinned('a@example.org').first, isEmpty);
+    });
+
+    test('a replaced row id cannot pin the new message', () async {
+      final old = await seedRow('m1');
+      await db.customStatement('DELETE FROM messages WHERE id = ?', [old.id]);
+      await db.insertMessageRow(
+        MessagesCompanion.insert(
+          chatJid: 'a@example.org',
+          sender: 'a@example.org/y',
+          stanzaId: const Value('m1'),
+          body: 'replacement',
+          incoming: true,
+        ),
+      );
+      final replacement = (await db.messageWithStanzaId(
+        'a@example.org',
+        'm1',
+      ))!;
+      expect(replacement.id, isNot(old.id));
+      expect(await pinRow(old, true), isFalse);
+      expect(await db.watchPinned('a@example.org').first, isEmpty);
     });
 
     test('a message with no addressable id can never be pinned', () async {

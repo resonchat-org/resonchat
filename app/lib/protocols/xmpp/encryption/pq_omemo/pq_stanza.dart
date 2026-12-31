@@ -25,6 +25,13 @@ class PqEncryptedData implements StanzaHandlerExtension {
 /// XEP-0334 `<store/>`: monocles puts it on every OMEMO2 message.
 XMLNode pqStoreHint() => MessageProcessingHint.store.toXML();
 
+/// Converts a stanza extension into the XML element shape the SCE builder
+/// accepts. The returned element may still be attached to [node]'s document;
+/// callers only pass it to `PqOmemoManager.encrypt`, which copies it into the
+/// envelope.
+XmlElement pqContentElement(XMLNode node) =>
+    XmlDocument.parse(node.toXml()).rootElement;
+
 /// Serialises PQ OMEMO's ciphertext, its store hint and its EME
 /// declaration into the outgoing `<message />` (monocles
 /// `generateOmemo2Chat`).

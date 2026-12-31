@@ -231,7 +231,21 @@ class MainActivity : FlutterActivity() {
             channel.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "start" -> {
-                        ConnectionKeepAliveService.start(this)
+                        ConnectionKeepAliveService.start(
+                            this,
+                            call.argument<Number>("enabledAccounts")?.toInt(),
+                            call.argument<Number>("connectedAccounts")?.toInt(),
+                        )
+                        result.success(null)
+                    }
+                    "updateStatus" -> {
+                        val enabled =
+                            call.argument<Number>("enabledAccounts")?.toInt()
+                        val connected =
+                            call.argument<Number>("connectedAccounts")?.toInt()
+                        if (enabled != null && connected != null) {
+                            ConnectionKeepAliveService.updateStatus(enabled, connected)
+                        }
                         result.success(null)
                     }
                     "notificationAccess" -> result.success(notificationAccess())
@@ -428,6 +442,12 @@ class MainActivity : FlutterActivity() {
         shares?.close()
         if (Build.VERSION.SDK_INT >= 25) shortcuts?.close()
         callAudio.stop()
+        // Only drop counts when this host actually owns and destroys the
+        // FlutterEngine. A cached or host-provided engine can outlive the
+        // Activity, so its live connection counts must remain valid.
+        if (shouldDestroyEngineWithHost()) {
+            ConnectionKeepAliveService.clearStatus()
+        }
         if (instance === this) {
             stopService(Intent(this, CallForegroundService::class.java))
             instance = null

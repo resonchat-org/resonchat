@@ -88,6 +88,178 @@ Future<void> openPicker(WidgetTester tester) async {
 }
 
 void main() {
+  test('room private actions use direct retraction and never allow reactions or moderation', () {
+    for (final mine in [true, false]) {
+      final actions = MessageActions.for_(
+        mine: mine,
+        retracted: false,
+        decrypted: true,
+        addressable: true,
+        pinned: false,
+        groupchat: true,
+        privateMessage: true,
+        moderate: true,
+        hasRoomStanzaId: false,
+      );
+      expect(actions.canReply, isTrue);
+      expect(actions.canReact, isFalse);
+      expect(actions.canRetract, mine);
+    }
+  });
+
+  test(
+    'received XMPP messages can be pinned regardless of author or editability',
+    () {
+      for (final groupchat in [false, true]) {
+        final actions = MessageActions.for_(
+          mine: false,
+          retracted: false,
+          decrypted: true,
+          addressable: true,
+          pinned: false,
+          groupchat: groupchat,
+          privateMessage: false,
+        );
+        expect(actions.canPin, isTrue, reason: groupchat ? 'group' : 'direct');
+        expect(actions.canEdit, isFalse);
+      }
+      final ownFile = MessageActions.for_(
+        mine: true,
+        retracted: false,
+        decrypted: true,
+        addressable: true,
+        pinned: false,
+        editable: false,
+      );
+      expect(ownFile.canPin, isTrue);
+      expect(ownFile.canEdit, isFalse);
+    },
+  );
+
+  test('pin needs an unambiguous address and an unretracted message', () {
+    for (final (addressable, unique, retracted) in [
+      (false, true, false),
+      (true, false, false),
+      (true, true, true),
+    ]) {
+      final actions = MessageActions.for_(
+        mine: false,
+        retracted: retracted,
+        decrypted: true,
+        addressable: addressable,
+        pinned: false,
+        pinTargetUnique: unique,
+      );
+      expect(actions.canPin, isFalse);
+    }
+  });
+
+  test('Matrix received and non-editable messages keep their old pin rule', () {
+    final received = MessageActions.for_(
+      mine: false,
+      retracted: false,
+      decrypted: true,
+      addressable: true,
+      pinned: false,
+      matrix: true,
+    );
+    expect(received.canPin, isFalse);
+    expect(received.canEdit, isFalse);
+    final own = MessageActions.for_(
+      mine: true,
+      retracted: false,
+      decrypted: true,
+      addressable: true,
+      pinned: false,
+      matrix: true,
+    );
+    expect(own.canPin, isTrue);
+    expect(own.canEdit, isTrue);
+    final ownFile = MessageActions.for_(
+      mine: true,
+      retracted: false,
+      decrypted: true,
+      addressable: true,
+      pinned: false,
+      matrix: true,
+      editable: false,
+    );
+    expect(ownFile.canPin, isFalse);
+    expect(ownFile.canEdit, isFalse);
+  });
+
+  testWidgets('received XMPP menu offers pin without edit or retract', (
+    tester,
+  ) async {
+    MessageMenuResult? result;
+    await tester.pumpWidget(
+      host(
+        (picked) => result = picked,
+        actions: MessageActions.for_(
+          mine: false,
+          retracted: false,
+          decrypted: true,
+          addressable: true,
+          pinned: false,
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    final l = tester.element(find.text('Open')).l10n;
+    expect(find.text(l.pin), findsOneWidget);
+    expect(find.text(l.edit), findsNothing);
+    expect(find.text(l.retractMessage), findsNothing);
+    await tester.tap(find.text(l.pin));
+    await tester.pumpAndSettle();
+    expect(result, isA<MessageMenuAction>());
+    expect((result! as MessageMenuAction).action, MessageAction.pin);
+  });
+
+  testWidgets('a pinned received message offers unpin', (tester) async {
+    MessageMenuResult? result;
+    await tester.pumpWidget(
+      host(
+        (picked) => result = picked,
+        actions: MessageActions.for_(
+          mine: false,
+          retracted: false,
+          decrypted: true,
+          addressable: true,
+          pinned: true,
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    final l = tester.element(find.text('Open')).l10n;
+    expect(find.text(l.unpin), findsOneWidget);
+    expect(find.text(l.pin), findsNothing);
+    await tester.tap(find.text(l.unpin));
+    await tester.pumpAndSettle();
+    expect((result! as MessageMenuAction).action, MessageAction.pin);
+  });
+
+  testWidgets('Matrix received menu keeps pin hidden', (tester) async {
+    await tester.pumpWidget(
+      host(
+        (_) {},
+        actions: MessageActions.for_(
+          mine: false,
+          retracted: false,
+          decrypted: true,
+          addressable: true,
+          pinned: false,
+          matrix: true,
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    final l = tester.element(find.text('Open')).l10n;
+    expect(find.text(l.pin), findsNothing);
+    expect(find.text(l.unpin), findsNothing);
+  });
   testWidgets('a press outside a clipped bubble anchors to its visible edge', (
     tester,
   ) async {
