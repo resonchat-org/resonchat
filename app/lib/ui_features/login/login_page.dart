@@ -21,6 +21,7 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/widgets/loading_overlay.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/login/account_form.dart';
 import 'package:resonchat/ui_features/login/auth_layout.dart';
@@ -138,10 +139,14 @@ class _LoginPageState extends ConsumerState<LoginPage>
   Future<void> _connect({bool fromRegistration = false}) async {
     if (!_canConnect) return;
     final pending = _pendingRestore;
+    final restoringBeforeConnect = pending?.protocol == ProtocolId.xmpp
+        ? pending
+        : null;
     setState(() {
       _connecting = true;
       _error = null;
     });
+    var restoredCount = 0;
     final result = await ref
         .read(loginViewModelProvider.notifier)
         .connect(
@@ -149,6 +154,14 @@ class _LoginPageState extends ConsumerState<LoginPage>
           jid: _userId.text,
           password: _password.text,
           host: _host.text,
+          beforeConnect: restoringBeforeConnect == null
+              ? null
+              : (db, account) async {
+                  restoredCount = await restoringBeforeConnect.restoreInto(
+                    db,
+                    account,
+                  );
+                },
         );
     if (!mounted) return;
     if (!result.success) {
@@ -164,23 +177,34 @@ class _LoginPageState extends ConsumerState<LoginPage>
     if (pending != null) {
       _pendingRestore = null;
       final l10n = context.l10n;
-      final hub = ref.read(accountHubProvider);
-      final account = hub.accounts
-          .where((a) => a.enabled && pending.matches(a.protocol, a.userId))
-          .firstOrNull;
-      try {
-        if (account == null) throw StateError('Account unavailable');
-        final count = await pending.restore(hub, account);
-        if (mounted) {
-          AppNotice.of(context).success(l10n.migrationImportDone(count));
+      if (restoringBeforeConnect != null) {
+        try {
+          if (mounted) {
+            AppNotice.of(context)
+                .success(l10n.migrationImportDone(restoredCount));
+          }
+        } finally {
+          await pending.close();
         }
-      } catch (_) {
-        if (mounted) {
-          AppNotice.of(context)
-              .error(l10n.migrationImportFailed(l10n.migrationError));
+      } else {
+        final hub = ref.read(accountHubProvider);
+        final account = hub.accounts
+            .where((a) => a.enabled && pending.matches(a.protocol, a.userId))
+            .firstOrNull;
+        try {
+          if (account == null) throw StateError('Account unavailable');
+          final count = await pending.restore(hub, account);
+          if (mounted) {
+            AppNotice.of(context).success(l10n.migrationImportDone(count));
+          }
+        } catch (_) {
+          if (mounted) {
+            AppNotice.of(context)
+                .error(l10n.migrationImportFailed(l10n.migrationError));
+          }
+        } finally {
+          await pending.close();
         }
-      } finally {
-        await pending.close();
       }
       if (!mounted) return;
     }
@@ -261,105 +285,116 @@ class _LoginPageState extends ConsumerState<LoginPage>
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final inWindow = DesktopWindows.isTaskRoot(context);
-    return AuthPageScaffold(
-      title: widget.addAccountMode && !inWindow ? l10n.addAccount : null,
-      topAligned: inWindow || widget.addAccountMode,
-      child: AccountForm(
-        protocol: _protocol,
-        host: _host,
-        busy: _busy,
-        addAccountMode: widget.addAccountMode,
-        error: _error?.message(l10n),
-        label: _connecting ? l10n.connecting : l10n.connect,
-        submit: _canConnect ? _connect : null,
-        footer: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextButton(
-              onPressed: _busy ? null : _createAccount,
-              child: Text(l10n.createAccount),
-            ),
-            restoreBackupButton(
-              enabled: !_connecting,
-              onPending: _prepareRestore,
-              onImported: _finish,
-            ),
-          ],
-        ),
-        fields: [
-          if (!inWindow || widget.addAccountMode)
-            AuthHeader(title: l10n.loginWelcome, subtitle: l10n.loginSubtitle),
-          if (_pendingRestore case final pending?)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: ListTile(
-                key: const ValueKey('pending-backup-restore'),
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.restore),
-                title: Text(l10n.restoreBackupPending(pending.userId)),
-                subtitle: pending.replacesIdentity
-                    ? Text(l10n.migrationReplace)
-                    : null,
-                trailing: IconButton(
-                  tooltip: l10n.cancel,
-                  onPressed: _busy ? null : _clearPendingRestore,
-                  icon: const Icon(Icons.close),
+    return Stack(
+      children: [
+        AuthPageScaffold(
+          title: widget.addAccountMode && !inWindow ? l10n.addAccount : null,
+          topAligned: inWindow || widget.addAccountMode,
+          child: AccountForm(
+            protocol: _protocol,
+            host: _host,
+            busy: _busy,
+            addAccountMode: widget.addAccountMode,
+            error: _error?.message(l10n),
+            label: _connecting ? l10n.connecting : l10n.connect,
+            submit: _canConnect ? _connect : null,
+            footer: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextButton(
+                  onPressed: _busy ? null : _createAccount,
+                  child: Text(l10n.createAccount),
                 ),
-              ),
+                restoreBackupButton(
+                  enabled: !_connecting,
+                  onPending: _prepareRestore,
+                  onImported: _finish,
+                ),
+              ],
             ),
-          SegmentedButton<ProtocolId>(
-            segments: [
-              ButtonSegment(
-                value: ProtocolId.xmpp,
-                label: Text(l10n.protocolXmpp),
+            fields: [
+              if (!inWindow || widget.addAccountMode)
+                AuthHeader(
+                  title: l10n.loginWelcome,
+                  subtitle: l10n.loginSubtitle,
+                ),
+              if (_pendingRestore case final pending?)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: ListTile(
+                    key: const ValueKey('pending-backup-restore'),
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.restore),
+                    title: Text(l10n.restoreBackupPending(pending.userId)),
+                    subtitle: pending.replacesIdentity
+                        ? Text(l10n.migrationReplace)
+                        : null,
+                    trailing: IconButton(
+                      tooltip: l10n.cancel,
+                      onPressed: _busy ? null : _clearPendingRestore,
+                      icon: const Icon(Icons.close),
+                    ),
+                  ),
+                ),
+              SegmentedButton<ProtocolId>(
+                segments: [
+                  ButtonSegment(
+                    value: ProtocolId.xmpp,
+                    label: Text(l10n.protocolXmpp),
+                  ),
+                  ButtonSegment(
+                    value: ProtocolId.matrix,
+                    label: Text(l10n.protocolMatrix),
+                  ),
+                ],
+                selected: {_protocol},
+                onSelectionChanged: _busy
+                    ? null
+                    : (value) {
+                        if (value.single == _protocol) return;
+                        _clearPendingRestore();
+                        setState(() {
+                          _protocol = value.single;
+                          _userId.clear();
+                          _password.clear();
+                          _host.clear();
+                          _error = null;
+                        });
+                      },
               ),
-              ButtonSegment(
-                value: ProtocolId.matrix,
-                label: Text(l10n.protocolMatrix),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _userId,
+                enabled: !_busy,
+                decoration: authInputDecoration(
+                  icon: Icons.alternate_email,
+                  labelText: _matrix ? l10n.matrixUserId : l10n.jid,
+                  hintText: _matrix ? l10n.matrixIdHint : l10n.jidHint,
+                  errorText: _userId.text.trim().isNotEmpty && !_validId
+                      ? (_matrix ? l10n.matrixInvalidId : l10n.invalidJid)
+                      : _pendingRestore != null && _validId && !_matchesRestore
+                      ? l10n.restoreBackupMismatch(_pendingRestore!.userId)
+                      : null,
+                ),
+                textInputAction: TextInputAction.next,
+                keyboardType: TextInputType.emailAddress,
+                autocorrect: false,
+                enableSuggestions: false,
+              ),
+              const SizedBox(height: 12),
+              AccountPasswordField(
+                controller: _password,
+                label: l10n.password,
+                onSubmitted: (_) => _connect(),
               ),
             ],
-            selected: {_protocol},
-            onSelectionChanged: _busy
-                ? null
-                : (value) {
-                    if (value.single == _protocol) return;
-                    _clearPendingRestore();
-                    setState(() {
-                      _protocol = value.single;
-                      _userId.clear();
-                      _password.clear();
-                      _host.clear();
-                      _error = null;
-                    });
-                  },
           ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _userId,
-            enabled: !_busy,
-            decoration: authInputDecoration(
-              icon: Icons.alternate_email,
-              labelText: _matrix ? l10n.matrixUserId : l10n.jid,
-              hintText: _matrix ? l10n.matrixIdHint : l10n.jidHint,
-              errorText: _userId.text.trim().isNotEmpty && !_validId
-                  ? (_matrix ? l10n.matrixInvalidId : l10n.invalidJid)
-                  : _pendingRestore != null && _validId && !_matchesRestore
-                  ? l10n.restoreBackupMismatch(_pendingRestore!.userId)
-                  : null,
-            ),
-            textInputAction: TextInputAction.next,
-            keyboardType: TextInputType.emailAddress,
-            autocorrect: false,
-            enableSuggestions: false,
+        ),
+        if (backupImportWorking)
+          Positioned.fill(
+            child: LoadingOverlay(semanticsLabel: l10n.migrationImporting),
           ),
-          const SizedBox(height: 12),
-          AccountPasswordField(
-            controller: _password,
-            label: l10n.password,
-            onSubmitted: (_) => _connect(),
-          ),
-        ],
-      ),
+      ],
     );
   }
 }

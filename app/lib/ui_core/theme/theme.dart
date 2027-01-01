@@ -282,16 +282,6 @@ class AppColors extends ThemeExtension<AppColors> {
 }
 
 /// Notices stay dark over both pale windows and dark chat backgrounds.
-abstract final class NoticeColors {
-  static const background = Color(0xFF202124);
-  static const foreground = Colors.white;
-  static const secondary = Color(0xFFE1E3E8);
-  static const action = Color(0xFFACD4FF);
-  static const success = Color(0xFF82E4A7);
-  static const warning = Color(0xFFFFD278);
-  static const error = Color(0xFFFF9C97);
-}
-
 /// Shared layout and type sizes (bubbles, avatars, list rows, text roles).
 class AppDimens {
   const AppDimens._();

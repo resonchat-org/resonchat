@@ -437,7 +437,7 @@ class MigrationInput {
     try {
       return await db.transaction(() async {
         if (_format == MigrationFormat.ceb) {
-          return importCeb(db, header, _records, save, (path) async {
+          return importCeb(db, header, account, _records, save, (path) async {
             await cache.deletePath(path);
             written.remove(path);
           }, hasFile);

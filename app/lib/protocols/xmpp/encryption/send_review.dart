@@ -52,7 +52,6 @@ class SendReview {
     this.available = const {},
     this.identities = const {},
     this.refresh,
-    this.pending,
     this.choices,
   });
 
@@ -71,7 +70,6 @@ class SendReview {
   final Set<String> tokens;
   final Map<String, Set<int>> available;
   final Future<SendReview?> Function(String? only)? refresh;
-  final Future<SendReview?>? pending;
   final Track track;
   final List<String> members;
   final bool group;

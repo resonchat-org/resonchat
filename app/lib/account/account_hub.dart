@@ -344,38 +344,42 @@ class AccountHub extends ChangeNotifier {
   /// Reuses the local ID for the same protocol and user. A rejected login
   /// returns false and restores any previous session configuration. Throws
   /// [StateError] if the stored account list cannot be read.
-  Future<bool> addAndConnect(AccountConfig config) =>
-      _storeLock.synchronized(() async {
-        final stored = await _store.loadAll();
-        if (_store.lastLoadError != null) {
-          throw StateError('Account list unavailable');
-        }
-        final existing = stored
-            .where((a) => a.identity == (config.protocol, config.userId))
-            .firstOrNull;
-        final next = StoredAccount(
-          id: existing?.id ?? newAccountId(),
-          config: config,
-          displayName: existing?.displayName ?? '',
-        );
-        final previous = session(next.id);
-        final active = await _ensureSession(next);
-        var committed = false;
-        try {
-          if (!await active.connect()) return false;
-          await _persist(next);
-          committed = true;
-          return true;
-        } finally {
-          _syncAndroidKeepAlive();
-          if (!committed && previous == null) {
-            await _closeSession(next.id);
-          } else {
-            if (!committed && existing != null) active.updateAccount(existing);
-            _changed();
-          }
-        }
-      });
+  Future<bool> addAndConnect(
+    AccountConfig config, {
+    Future<void> Function(AccountDatabase db, StoredAccount account)?
+    beforeConnect,
+  }) => _storeLock.synchronized(() async {
+    final stored = await _store.loadAll();
+    if (_store.lastLoadError != null) {
+      throw StateError('Account list unavailable');
+    }
+    final existing = stored
+        .where((a) => a.identity == (config.protocol, config.userId))
+        .firstOrNull;
+    final next = StoredAccount(
+      id: existing?.id ?? newAccountId(),
+      config: config,
+      displayName: existing?.displayName ?? '',
+    );
+    final previous = session(next.id);
+    final active = await _ensureSession(next);
+    var committed = false;
+    try {
+      await beforeConnect?.call(database(next.id), next);
+      if (!await active.connect()) return false;
+      await _persist(next);
+      committed = true;
+      return true;
+    } finally {
+      _syncAndroidKeepAlive();
+      if (!committed && previous == null) {
+        await _closeSession(next.id);
+      } else {
+        if (!committed && existing != null) active.updateAccount(existing);
+        _changed();
+      }
+    }
+  });
 
   Future<void> _persist(StoredAccount account) async {
     await _store.upsert(account);

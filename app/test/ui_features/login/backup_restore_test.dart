@@ -43,13 +43,20 @@ class _RestoreHub extends AccountHub {
 }
 
 class _FakeLoginViewModel extends LoginViewModel {
+  static int prepared = 0;
+
   @override
   Future<LoginResult> connect({
     ProtocolId protocol = ProtocolId.xmpp,
     required String jid,
     required String password,
     String? host,
-  }) async => const LoginResult.ok();
+    Future<void> Function(AccountDatabase db, StoredAccount account)?
+    beforeConnect,
+  }) async {
+    if (beforeConnect != null) prepared++;
+    return const LoginResult.ok();
+  }
 }
 
 void main() {
@@ -87,12 +94,16 @@ void main() {
   }
 
   Future<void> signIn(WidgetTester tester, _RestoreHub hub) async {
+    final hubBefore = hub.restores,
+        preparedBefore = _FakeLoginViewModel.prepared;
     await tester.ensureVisible(find.byType(FilledButton));
     await tester.pumpAndSettle();
     await tester.runAsync(() async {
       await tester.tap(find.byType(FilledButton));
       final deadline = DateTime.now().add(const Duration(seconds: 5));
-      while (hub.restores == 0 && DateTime.now().isBefore(deadline)) {
+      while (hub.restores == hubBefore &&
+          _FakeLoginViewModel.prepared == preparedBefore &&
+          DateTime.now().isBefore(deadline)) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
       await Future<void>.delayed(const Duration(milliseconds: 200));
@@ -143,7 +154,7 @@ void main() {
       await tester.enterText(fields.first, pending.userId);
       await tester.pump();
       await signIn(tester, hub);
-      expect(hub.restores, 1);
+      expect(_FakeLoginViewModel.prepared, greaterThan(0));
       expect(find.text('chats'), findsOneWidget);
     },
   );

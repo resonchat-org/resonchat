@@ -13,7 +13,16 @@ import 'package:resonchat/ui_features/settings/migration_import.dart';
 mixin BackupRestoreAction<T extends ConsumerStatefulWidget>
     on ConsumerState<T> {
   bool _importing = false;
+  bool _working = false;
   bool get importingBackup => _importing;
+
+  /// True only while the file is actually being read, staged or restored.
+  bool get backupImportWorking => _working;
+
+  void _setBackupImportWorking(bool working) {
+    if (!mounted || _working == working) return;
+    setState(() => _working = working);
+  }
 
   Widget restoreBackupButton({
     required void Function(PendingBackupRestore) onPending,
@@ -33,6 +42,7 @@ mixin BackupRestoreAction<T extends ConsumerStatefulWidget>
                 context,
                 hub: ref.read(accountHubProvider),
                 allowPendingLogin: true,
+                onBusyChanged: _setBackupImportWorking,
               );
               if (!mounted) {
                 await result.pending?.close();
@@ -42,7 +52,12 @@ mixin BackupRestoreAction<T extends ConsumerStatefulWidget>
                 onImported();
               }
             } finally {
-              if (mounted) setState(() => _importing = false);
+              if (mounted) {
+                setState(() {
+                  _importing = false;
+                  _working = false;
+                });
+              }
             }
           },
   );

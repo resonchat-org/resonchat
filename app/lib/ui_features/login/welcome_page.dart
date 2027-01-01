@@ -13,6 +13,7 @@ import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/widgets/expressive.dart';
+import 'package:resonchat/ui_core/widgets/loading_overlay.dart';
 import 'package:resonchat/ui_features/login/account_type_page.dart';
 import 'package:resonchat/ui_features/login/auth_layout.dart';
 import 'package:resonchat/ui_features/login/backup_restore.dart';
@@ -115,6 +116,12 @@ class _WelcomePageState extends ConsumerState<WelcomePage>
                 child: Padding(
                   padding: const EdgeInsets.all(8),
                   child: BackButton(onPressed: () => _goToPage(_page - 1)),
+                ),
+              ),
+            if (backupImportWorking)
+              Positioned.fill(
+                child: LoadingOverlay(
+                  semanticsLabel: context.l10n.migrationImporting,
                 ),
               ),
           ],

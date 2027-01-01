@@ -77,8 +77,18 @@ Future<BackupImportResult> importBackup(
   BuildContext context, {
   required AccountHub hub,
   bool allowPendingLogin = false,
+  ValueChanged<bool>? onBusyChanged,
 }) async {
   final l = context.l10n;
+  Future<T> working<T>(Future<T> Function() action) async {
+    onBusyChanged?.call(true);
+    try {
+      return await action();
+    } finally {
+      onBusyChanged?.call(false);
+    }
+  }
+
   ByteReader? input;
   PendingBackupRestore? backup;
   StagedRows? keys;
@@ -90,7 +100,7 @@ Future<BackupImportResult> importBackup(
       return const BackupImportResult.cancelled();
     }
     final reader = input = ByteReader(picked.readAsByteStream());
-    final (:format, :bytes) = await readMigrationSource(reader);
+    final (:format, :bytes) = await working(() => readMigrationSource(reader));
     if (!context.mounted) return const BackupImportResult.cancelled();
     if (allowPendingLogin && !format.hasAccountIdentity) {
       AppNotice.of(context).info(l.restoreBackupNoAccount);
@@ -105,9 +115,11 @@ Future<BackupImportResult> importBackup(
       password = credentials.password;
     }
     if (format.hasAccountIdentity) {
-      backup = await stageBackupRestore(bytes, password, format: format);
+      backup = await working(
+        () => stageBackupRestore(bytes, password, format: format),
+      );
     } else {
-      keys = await StagedRows.megolm(bytes, password);
+      keys = await working(() => StagedRows.megolm(bytes, password));
     }
     if (!context.mounted) return const BackupImportResult.cancelled();
     final destination = backup;
@@ -139,11 +151,13 @@ Future<BackupImportResult> importBackup(
       return const BackupImportResult.cancelled();
     }
     final count = destination == null
-        ? await importMegolm(
-            (hub.session(target.id) as MatrixSession).client,
-            keys!.read,
+        ? await working(
+            () => importMegolm(
+              (hub.session(target.id) as MatrixSession).client,
+              keys!.read,
+            ),
           )
-        : await destination.restore(hub, target);
+        : await working(() => destination.restore(hub, target));
     if (context.mounted) {
       AppNotice.of(context).success(l.migrationImportDone(count));
     }

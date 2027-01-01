@@ -24,6 +24,7 @@ dependencies:
     path: ../vendor/omemo_dart
   omemo_pq:
     path: ../vendor/pq-omemo-2/dart
+  libsignal_protocol_dart: ^0.8.2
 
   cryptography: ^2.9.0
   pointycastle: ^4.0.0

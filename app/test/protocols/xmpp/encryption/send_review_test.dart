@@ -1,6 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
@@ -32,6 +34,7 @@ class _Lists extends Fake implements OmemoPubSub {
     bob: {},
   };
   final _requests = <(String, Track)>[];
+  Future<void>? gate;
   int get reads => _requests.length;
   int readsFor(String jid, Track track) =>
       _requests.where((request) => request == (jid, track)).length;
@@ -48,6 +51,7 @@ class _Lists extends Fake implements OmemoPubSub {
       ids[jid.toString()]?.contains(99) == true ? {99: KeyIssue.temporary} : {};
   @override
   Future<ClassicDeviceList> resolveOmemoDevices(JID jid) async {
+    await gate;
     return ClassicDeviceList(
       (ids[jid.toString()] ?? <int>{}).difference({99}),
       failures: bundleFailures(jid),
@@ -58,10 +62,13 @@ class _Lists extends Fake implements OmemoPubSub {
   @override
   Future<({Set<int> devices, bool listReadable})> fetchPqDeviceIds(
     JID jid,
-  ) async => (
-    devices: ids[jid.toString()] ?? <int>{},
-    listReadable: _readList(jid, Track.pqOmemo),
-  );
+  ) async {
+    await gate;
+    return (
+      devices: ids[jid.toString()] ?? <int>{},
+      listReadable: _readList(jid, Track.pqOmemo),
+    );
+  }
 }
 
 class _Pq extends Fake implements PqOmemoManager {
@@ -182,6 +189,28 @@ void main() {
           );
           expect(preparation.scope, isNotNull);
           expect(preparation.scope, withoutConflict.scope);
+        },
+      );
+
+      test(
+        'a slow unchanged key lookup sends without opening a review',
+        () async {
+          final pending = Completer<void>();
+          lists.gate = pending.future;
+          var reviewed = false;
+          final send = service.prepareEncryptedSend(
+            alice,
+            track,
+            group: false,
+            review: (_) async {
+              reviewed = true;
+              return false;
+            },
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+          pending.complete();
+          expect(await send, [alice]);
+          expect(reviewed, isFalse);
         },
       );
 

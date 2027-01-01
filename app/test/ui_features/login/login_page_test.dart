@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
@@ -441,7 +442,11 @@ class _LoginHub extends Fake implements AccountHub {
   bool fail = false;
 
   @override
-  Future<bool> addAndConnect(AccountConfig config) async {
+  Future<bool> addAndConnect(
+    AccountConfig config, {
+    Future<void> Function(AccountDatabase db, StoredAccount account)?
+    beforeConnect,
+  }) async {
     if (fail) throw StateError('Offline');
     accounts.add(StoredAccount(id: config.userId, config: config));
     return true;
@@ -461,6 +466,8 @@ class _FakeLoginViewModel extends LoginViewModel {
     required String jid,
     required String password,
     String? host,
+    Future<void> Function(AccountDatabase db, StoredAccount account)?
+    beforeConnect,
   }) async {
     calls++;
     this.protocol = protocol;

@@ -177,10 +177,17 @@ void main() {
       expect(bounds.bottom, lessThan(composer.top));
       expect(tester.getRect(header), initial);
       expect(tester.getRect(find.text('composer')), composer);
-      expect(
-        tester.widget<Material>(banner).color!.computeLuminance(),
-        lessThan(.08),
-      );
+      final background = tester.widget<Material>(banner).color!;
+      final foreground = tester.widget<Text>(find.text('copied')).style!.color!;
+      final lighter =
+          background.computeLuminance() > foreground.computeLuminance()
+          ? background.computeLuminance()
+          : foreground.computeLuminance();
+      final darker =
+          background.computeLuminance() > foreground.computeLuminance()
+          ? foreground.computeLuminance()
+          : background.computeLuminance();
+      expect((lighter + .05) / (darker + .05), greaterThan(7));
       await tester.tap(title);
       expect(opened, isTrue);
       await tester.drag(

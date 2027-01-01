@@ -1722,6 +1722,20 @@ class XmppService
     if (stanza.attributes['type'] != 'groupchat') {
       return from.toBare().toString();
     }
+    // A room may expose the sender only on the stanza's muc#user item even
+    // when the occupant roster cache has no (or an anonymous) real JID yet.
+    final itemJid = stanza
+        .firstTag('x', xmlns: mucUserXmlns)
+        ?.firstTag('item')
+        ?.attributes['jid']
+        ?.toString()
+        .trim();
+    if (itemJid != null && itemJid.isNotEmpty) {
+      try {
+        final bare = JID.fromString(itemJid).toBare().toString();
+        if (bare.contains('@') && !bare.startsWith('@')) return bare;
+      } catch (_) {}
+    }
     final state = await groupChatState(from.toBare().toString());
     final nick = from.resource;
     if (nick.isEmpty || state == null) return null;

@@ -338,11 +338,12 @@ class _NoticeBannerState extends State<_NoticeBanner> {
 
   Widget _banner(BuildContext context) {
     final desktop = AppLayout.isDesktop;
-    final (icon, tint) = switch (widget.kind) {
-      _Kind.info => (Icons.info_outline, NoticeColors.action),
-      _Kind.success => (Icons.check_circle_outline, NoticeColors.success),
-      _Kind.warning => (Icons.warning_amber_rounded, NoticeColors.warning),
-      _Kind.error => (Icons.error_outline, NoticeColors.error),
+    final scheme = Theme.of(context).colorScheme;
+    final icon = switch (widget.kind) {
+      _Kind.info => Icons.info_outline,
+      _Kind.success => Icons.check_circle_outline,
+      _Kind.warning => Icons.warning_amber_rounded,
+      _Kind.error => Icons.error_outline,
     };
     return Semantics(
       container: true,
@@ -363,45 +364,42 @@ class _NoticeBannerState extends State<_NoticeBanner> {
             _schedule();
           },
           child: Material(
-            color: NoticeColors.background,
+            color: scheme.inverseSurface,
             surfaceTintColor: Colors.transparent,
-            borderRadius: AppLayout.isDesktop
+            borderRadius: desktop
                 ? BorderRadius.circular(AppDimens.menuRadius)
                 : null,
-            elevation: AppLayout.isDesktop ? 5 : 0,
-            clipBehavior: AppLayout.isDesktop ? Clip.antiAlias : Clip.none,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                border: BorderDirectional(
-                  start: BorderSide(color: tint, width: 4),
-                ),
-              ),
-              child: SafeArea(
-                top: false,
-                bottom: false,
-                child: Row(
-                  children: [
-                    SizedBox(width: desktop ? 12 : 16),
-                    Icon(icon, size: desktop ? 18 : 22, color: tint),
-                    SizedBox(width: desktop ? 8 : 12),
-                    Expanded(child: _body(context)),
-                    IconButton(
-                      tooltip: MaterialLocalizations.of(context)
-                          .closeButtonTooltip,
-                      onPressed: widget.dismiss,
-                      color: NoticeColors.foreground,
-                      style: desktop
-                          ? IconButton.styleFrom(
-                              minimumSize: const Size.square(36),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              padding: EdgeInsets.zero,
-                            )
-                          : null,
-                      icon: Icon(Icons.close, size: desktop ? 16 : 20),
-                    ),
-                    const SizedBox(width: 4),
-                  ],
-                ),
+            elevation: desktop ? 6 : 0,
+            clipBehavior: desktop ? Clip.antiAlias : Clip.none,
+            child: SafeArea(
+              top: false,
+              bottom: false,
+              child: Row(
+                children: [
+                  SizedBox(width: desktop ? 12 : 16),
+                  Icon(
+                    icon,
+                    size: desktop ? 18 : 22,
+                    color: scheme.onInverseSurface,
+                  ),
+                  SizedBox(width: desktop ? 8 : 12),
+                  Expanded(child: _body(context, scheme)),
+                  IconButton(
+                    tooltip: MaterialLocalizations.of(context)
+                        .closeButtonTooltip,
+                    onPressed: widget.dismiss,
+                    color: scheme.onInverseSurface,
+                    style: desktop
+                        ? IconButton.styleFrom(
+                            minimumSize: const Size.square(36),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            padding: EdgeInsets.zero,
+                          )
+                        : null,
+                    icon: Icon(Icons.close, size: desktop ? 16 : 20),
+                  ),
+                  const SizedBox(width: 4),
+                ],
               ),
             ),
           ),
@@ -410,7 +408,7 @@ class _NoticeBannerState extends State<_NoticeBanner> {
     );
   }
 
-  Widget _body(BuildContext context) {
+  Widget _body(BuildContext context, ColorScheme scheme) {
     final desktop = AppLayout.isDesktop;
     final theme = Theme.of(context);
     final details = widget.details;
@@ -424,12 +422,9 @@ class _NoticeBannerState extends State<_NoticeBanner> {
       children: [
         Text(
           widget.message,
-          style:
-              (desktop ? theme.textTheme.bodySmall : theme.textTheme.bodyMedium)
-                  ?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: NoticeColors.foreground,
-                  ),
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: scheme.onInverseSurface,
+          ),
         ),
         if (_expanded && details != null)
           Padding(
@@ -437,17 +432,16 @@ class _NoticeBannerState extends State<_NoticeBanner> {
             child: Text(
               details,
               style: theme.textTheme.bodySmall?.copyWith(
-                color: NoticeColors.secondary,
+                color: scheme.onInverseSurface.withValues(alpha: 0.78),
               ),
             ),
           ),
       ],
     );
     final buttonStyle = TextButton.styleFrom(
-      foregroundColor: NoticeColors.action,
+      foregroundColor: scheme.inversePrimary,
       minimumSize: desktop ? const Size(40, 32) : null,
       tapTargetSize: desktop ? MaterialTapTargetSize.shrinkWrap : null,
-      textStyle: desktop ? theme.textTheme.labelMedium : null,
     );
     final actions = [
       if (!_expanded && details != null)

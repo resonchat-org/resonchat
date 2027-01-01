@@ -48,35 +48,23 @@ class SendReviewTask extends StatefulWidget {
 }
 
 class _SendReviewTaskState extends State<SendReviewTask> {
-  SendReview? _current;
+  late SendReview? _current;
   bool _failed = false;
   String? _refreshing;
+
   @override
   void initState() {
     super.initState();
-    final pending = widget.request.pending;
-    if (pending != null) {
-      unawaited(_load(pending));
-    } else {
-      _current = widget.request;
-    }
+    _current = widget.request;
   }
 
   Future<void> _load(Future<SendReview?> future) async {
     try {
       final review = await future;
       if (!mounted) return;
-      if (review == null && _refreshing != null) {
+      if (review == null) {
         // A retry cannot accept a message on the sender's behalf.
         setState(() => _failed = true);
-      } else if (review == null) {
-        // Do not pop an unrelated route if the user has already cancelled.
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && ModalRoute.of(context)?.isCurrent != false) {
-            DesktopWindows.finish(context, true);
-          }
-        });
-        WidgetsBinding.instance.scheduleFrame();
       } else {
         setState(() {
           _current = review;

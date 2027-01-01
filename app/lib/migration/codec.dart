@@ -295,6 +295,7 @@ Stream<Json> cebRows(Stream<Uint8List> source, String password) async* {
             'user': jid,
             'protocol': 'xmpp',
             'uuid': account['uuid'] as String,
+            'keys': account['keys'],
           };
         } else if (row['table'] == 'accounts') {
           throw const FormatException();
@@ -302,6 +303,16 @@ Stream<Json> cebRows(Stream<Uint8List> source, String password) async* {
           'conversations',
           'messages',
           'files',
+          'identities',
+          'omemo2_pq_identities',
+          'prekeys',
+          'signed_prekeys',
+          'sessions',
+          'omemo2_prekeys',
+          'omemo2_signed_prekeys',
+          'omemo2_sessions',
+          'kyber_prekeys',
+          'kyber_last_resort_sessions',
         ].contains(row['table'])) {
           yield row;
         }

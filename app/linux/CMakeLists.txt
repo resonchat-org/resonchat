@@ -82,6 +82,14 @@ if(TARGET flutter_secure_storage_linux_plugin AND HAS_DEPRECATED_LITERAL_OPERATO
     -Wno-error=deprecated-literal-operator)
 endif()
 
+# flutter_webrtc 1.8.0 keeps a Windows-only global messenger on all platforms,
+# which newer clang reports as -Wunused-but-set-global.
+check_cxx_compiler_flag("-Wunused-but-set-global" HAS_UNUSED_BUT_SET_GLOBAL)
+if(TARGET flutter_webrtc_plugin AND HAS_UNUSED_BUT_SET_GLOBAL)
+  target_compile_options(flutter_webrtc_plugin PRIVATE
+    -Wno-error=unused-but-set-global)
+endif()
+
 # === Installation ===
 # By default, "installing" just makes a relocatable bundle in the build
 # directory.

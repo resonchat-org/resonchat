@@ -765,27 +765,13 @@ mixin EncryptedSend on OmemoDevices {
       return null;
     }
 
-    final loading = inspect();
-    SendReview? request;
-    if (review == null || warmOnly) {
-      request = await loading;
-    } else {
-      // Fast cache hits avoid a route transition. A slow lookup opens the
-      // same task used for trust decisions and retries.
-      request = await loading.timeout(
-        const Duration(milliseconds: 300),
-        onTimeout: () => SendReview(
-          track: track,
-          members: const [],
-          group: group,
-          pending: loading,
-        ),
-      );
-    }
+    // Do not open a review before the lookup proves one is needed. Devices
+    // and trust state often need a short network round trip even when nothing
+    // changed, and a provisional route would only flash and disappear.
+    final request = await inspect();
     if (warmOnly) return recipients;
     if (request != null) {
       if (review == null || !await review(request)) return null;
-      if (request.pending != null) await loading;
       checkDevices();
       final approved = current;
       if (await inspect(approved: approved) != null) {

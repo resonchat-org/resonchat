@@ -7,6 +7,8 @@ import 'package:logging/logging.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/l10n/connect_failure_label.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/global/stored_account.dart';
 import 'package:resonchat/protocols/matrix/config.dart';
 import 'package:resonchat/protocols/matrix/login_failure.dart';
 import 'package:resonchat/protocols/xmpp/config.dart';
@@ -58,6 +60,8 @@ class LoginViewModel extends Notifier<void> {
     required String jid,
     required String password,
     String? host,
+    Future<void> Function(AccountDatabase db, StoredAccount account)?
+    beforeConnect,
   }) async {
     try {
       final hub = ref.read(accountHubProvider);
@@ -73,6 +77,7 @@ class LoginViewModel extends Notifier<void> {
                 password,
                 host == null || host.trim().isEmpty ? null : host.trim(),
               ),
+        beforeConnect: beforeConnect,
       );
       if (!ok) {
         return protocol == ProtocolId.matrix
