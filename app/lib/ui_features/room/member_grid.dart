@@ -31,6 +31,7 @@ class MemberGridCell extends StatelessWidget {
       child: InkWell(
         onTap: select,
         onLongPress: select,
+        onSecondaryTap: select,
         borderRadius: BorderRadius.circular(AppDimens.controlRadius),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),

@@ -21,6 +21,8 @@ import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/state/chat_preferences.dart';
+import 'package:resonchat/ui_core/layout/two_column_layout.dart';
+import 'package:resonchat/ui_core/overlays/context_menu.dart';
 import 'package:resonchat/ui_core/theme/glass_surface.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/composer/chat_composer.dart';
@@ -33,10 +35,10 @@ final _accent = AppThemeTokens.light().colorScheme.primary;
 /// The island's shared glass fill.
 final _glass = chatBarGlassFill(AppThemeTokens.light().colorScheme);
 
-Widget wrap(Widget child) => ProviderScope(
+Widget wrap(Widget child, {ThemeData? theme}) => ProviderScope(
   child: MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: AppThemeTokens.light(),
+    theme: theme ?? AppThemeTokens.light(),
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     home: Scaffold(body: Column(children: [const Spacer(), child])),
@@ -49,7 +51,7 @@ ChatInputBar bar({
   TextEditingController? controller,
   VoidCallback? onSend,
   VoidCallback? onSchedule,
-  VoidCallback? onAttach,
+  ValueChanged<AttachmentAction>? onAttach,
   VoidCallback? onStickers,
   VoidCallback? onEditLast,
   ValueChanged<int>? onReplyCycle,
@@ -64,7 +66,7 @@ ChatInputBar bar({
   onChanged: (_) {},
   onSend: onSend ?? () {},
   onSchedule: onSchedule,
-  onAttach: (_) => onAttach?.call(),
+  onAttach: onAttach ?? (_) {},
   onVoice: (_) async {},
   onStickers: onStickers ?? () {},
   stickersOpen: stickersOpen,
@@ -187,7 +189,7 @@ void main() {
     },
   );
 
-  testWidgets('desktop composer matches Telegram Desktop single-row layout', (
+  testWidgets('desktop composer uses one full-width bar for its controls', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -209,21 +211,27 @@ void main() {
     );
     final field = find.byType(TextField);
     expect(tester.widget<TextField>(field).minLines, 1);
-    final pill = find.byKey(const ValueKey('desktop-composer-field'));
-    expect(pill, findsOneWidget);
+    final surface = find.byKey(const ValueKey('desktop-composer-bar'));
+    expect(tester.getRect(surface).left, 0);
+    expect(tester.getRect(surface).right, 900);
+    expect(tester.getRect(surface).bottom, 600);
+    expect(tester.widget<Material>(surface).borderRadius, isNull);
     expect(find.byType(GlassPanel), findsNothing);
-    // Attach is left of the field pill; emoji toggle is inside the pill.
+    final attach = find.byIcon(Icons.attach_file);
+    final emoji = find.byIcon(Icons.emoji_emotions_outlined);
+    final mic = find.byIcon(Icons.mic);
+    for (final control in [attach, field, emoji, mic]) {
+      expect(find.descendant(of: surface, matching: control), findsOneWidget);
+    }
     expect(
-      tester.getRect(find.byIcon(Icons.attach_file)).right,
-      lessThanOrEqualTo(tester.getRect(pill).left),
+      tester.getRect(attach).right,
+      lessThanOrEqualTo(tester.getRect(field).left),
     );
     expect(
-      find.descendant(
-        of: pill,
-        matching: find.byIcon(Icons.emoji_emotions_outlined),
-      ),
-      findsOneWidget,
+      tester.getRect(field).right,
+      lessThanOrEqualTo(tester.getRect(emoji).left),
     );
+    expect(tester.getRect(emoji).right, lessThan(tester.getRect(mic).left));
     expect(find.byIcon(Icons.send), findsNothing);
     expect(find.byIcon(Icons.mic), findsOneWidget);
     expect(find.byIcon(Icons.schedule), findsNothing);
@@ -234,7 +242,7 @@ void main() {
     expect(find.byIcon(Icons.mic), findsNothing);
     expect(find.byIcon(Icons.schedule), findsOneWidget);
     final send = find.byIcon(Icons.send);
-    expect(tester.getRect(send).left, greaterThan(tester.getRect(pill).right));
+    expect(tester.getRect(send).right, lessThan(tester.getRect(surface).right));
     expect(
       tester.getRect(find.byIcon(Icons.schedule)).right,
       lessThanOrEqualTo(tester.getRect(send).left),
@@ -244,6 +252,52 @@ void main() {
     expect(sent, 0);
     await tester.tap(send);
     expect(sent, 1);
+  });
+
+  testWidgets('desktop bar follows the active palette at narrow width', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 480);
+    addTearDown(tester.view.reset);
+    final controller = TextEditingController(text: '一条较长的消息，用来检查窄窗口中的换行。');
+    addTearDown(controller.dispose);
+    for (final (brightness, seed) in [
+      (Brightness.light, Colors.green),
+      (Brightness.dark, Colors.deepPurple),
+    ]) {
+      final theme = AppThemeTokens.fromSeed(seed, brightness);
+      final scheme = theme.colorScheme;
+      await tester.pumpWidget(
+        wrap(
+          Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(1.3)),
+              child: bar(
+                desktop: true,
+                controller: controller,
+                onSchedule: () {},
+              ),
+            ),
+          ),
+          theme: theme,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final surface = find.byKey(const ValueKey('desktop-composer-bar'));
+      final field = tester.widget<TextField>(find.byType(TextField));
+      final background = tester.widget<Material>(surface).color;
+      expect(background, scheme.surfaceContainer);
+      expect(background, isNot(listTrayColorOf(tester.element(surface))));
+      expect(field.style?.color, scheme.onSurface);
+      expect(field.decoration?.hintStyle?.color, scheme.onSurfaceVariant);
+      expect(field.cursorColor, scheme.primary);
+      expect(tester.getSize(surface).width, 320);
+      expect(find.byIcon(Icons.schedule).hitTestable(), findsOneWidget);
+      expect(find.byIcon(Icons.send).hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets(
@@ -300,7 +354,7 @@ void main() {
       final controller = TextEditingController();
       addTearDown(controller.dispose);
       var edits = 0;
-      var attaches = 0;
+      final attachments = <AttachmentAction>[];
       var escapes = 0;
       final directions = <int>[];
       await tester.pumpWidget(
@@ -311,7 +365,7 @@ void main() {
             onEditLast: () => edits++,
             onReplyCycle: directions.add,
             onEscape: () => escapes++,
-            onAttach: () => attaches++,
+            onAttach: attachments.add,
           ),
         ),
       );
@@ -337,7 +391,12 @@ void main() {
         LogicalKeyboardKey.keyO,
         modifier: LogicalKeyboardKey.controlLeft,
       );
-      expect(attaches, 1);
+      expect(find.byType(PanelMenuReveal), findsOneWidget);
+      expect(attachments, isEmpty);
+      await pressWith(tester, LogicalKeyboardKey.arrowDown);
+      await pressWith(tester, LogicalKeyboardKey.enter);
+      expect(attachments, [AttachmentAction.image]);
+      expect(find.byType(PanelMenuReveal), findsNothing);
 
       // With text, Up moves the caret and must not enter edit mode.
       controller.text = 'line one\nline two';
@@ -598,34 +657,294 @@ void main() {
     expect(actions, ['schedule', 'send']);
   });
 
+  testWidgets(
+    'desktop attachment hover reveals one menu without stealing draft focus',
+    (tester) async {
+      final prefs = GlobalDatabase(NativeDatabase.memory());
+      installGlobalDatabase(prefs);
+      addTearDown(prefs.close);
+      final actions = <AttachmentAction>[];
+      final input = bar(desktop: true, onAttach: actions.add);
+      await tester.pumpWidget(wrap(input));
+      await tester.enterText(find.byType(TextField), 'draft');
+      final clip = find.byIcon(Icons.attach_file);
+      final l = tester.element(clip).l10n;
+      final anchor = tester.getRect(find.byTooltip(l.attachFile));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer();
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(anchor.center);
+      await tester.pump();
+      final reveal = find.byType(PanelMenuReveal);
+      final panel = tester.widget<PanelMenuReveal>(reveal);
+      expect(panel.desktop, isTrue);
+      expect(panel.shadow, isFalse);
+      expect(
+        tester.widget<AppMenuCard>(find.byType(AppMenuCard)).shadow,
+        isTrue,
+      );
+      expect(panel.animation.status, AnimationStatus.forward);
+      await tester.pumpAndSettle();
+      expect(input.focusNode.hasFocus, isTrue);
+      expect(actions, isEmpty);
+      expect(find.text(l.images), findsOneWidget);
+      expect(find.text(l.location), findsOneWidget);
+      expect(find.text(l.pasteAttachment), findsOneWidget);
+      final files = find.text(l.files);
+      final card = tester.getRect(reveal);
+      expect(card.bottom, lessThanOrEqualTo(anchor.top));
+      await mouse.moveTo(
+        Offset(anchor.center.dx, (card.bottom + anchor.top) / 2),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      final item = tester.getCenter(files);
+      await mouse.moveTo(item);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(reveal, findsOneWidget);
+      await mouse.down(item);
+      await mouse.up();
+      await tester.pump();
+      expect(panel.animation.status, AnimationStatus.reverse);
+      expect(actions, isEmpty);
+      await tester.pumpAndSettle();
+      expect(actions, [AttachmentAction.file]);
+      expect(reveal, findsNothing);
+      expect(input.controller.text, 'draft');
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
+  testWidgets(
+    'desktop attachment hover dismisses on exit or Escape, second click chooses Files',
+    (tester) async {
+      final prefs = GlobalDatabase(NativeDatabase.memory());
+      installGlobalDatabase(prefs);
+      addTearDown(prefs.close);
+      var escaped = 0;
+      final actions = <AttachmentAction>[];
+      await tester.pumpWidget(
+        wrap(
+          bar(desktop: true, onAttach: actions.add, onEscape: () => escaped++),
+        ),
+      );
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      final center = tester.getCenter(find.byIcon(Icons.attach_file));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer();
+      addTearDown(mouse.removePointer);
+      final menu = find.byType(PanelMenuReveal);
+      await mouse.moveTo(center);
+      await tester.pumpAndSettle();
+      await pressWith(tester, LogicalKeyboardKey.escape);
+      expect(menu, findsNothing);
+      expect(escaped, 0);
+      await mouse.moveTo(Offset.zero);
+      await mouse.moveTo(center);
+      await tester.pumpAndSettle();
+      expect(menu, findsOneWidget);
+      // Re-entering the card during dismissal keeps the same overlay alive.
+      final card = tester.getCenter(menu);
+      final original = tester.element(menu);
+      await mouse.moveTo(Offset.zero);
+      await tester.pump(const Duration(milliseconds: 180));
+      await mouse.moveTo(card);
+      await tester.pumpAndSettle();
+      expect(tester.element(menu), same(original));
+      await mouse.moveTo(Offset.zero);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(menu, findsNothing);
+      await mouse.moveTo(center);
+      await tester.pump();
+      await mouse.down(center);
+      await mouse.up();
+      await mouse.moveTo(Offset.zero);
+      await tester.pumpAndSettle();
+      expect(menu, findsNothing);
+      expect(actions, [AttachmentAction.file]);
+      await mouse.moveTo(center);
+      await tester.pumpAndSettle();
+      expect(menu, findsOneWidget);
+      await tester.tapAt(const Offset(300, 50));
+      await tester.pumpAndSettle();
+      expect(menu, findsNothing);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
+  testWidgets(
+    'narrow desktop attachment menu honors disabled uploads and reduced motion',
+    (tester) async {
+      final prefs = GlobalDatabase(NativeDatabase.memory());
+      installGlobalDatabase(prefs);
+      addTearDown(prefs.close);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 300);
+      addTearDown(tester.view.reset);
+      Future<void> mount(bool enabled) => tester.pumpWidget(
+        wrap(
+          Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: const TextScaler.linear(1.3),
+                disableAnimations: true,
+              ),
+              child: Theme(
+                data: AppThemeTokens.dark(),
+                child: bar(desktop: true, attachEnabled: enabled),
+              ),
+            ),
+          ),
+        ),
+      );
+      await mount(false);
+      final center = tester.getCenter(find.byIcon(Icons.attach_file));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer();
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(center);
+      await tester.tapAt(center);
+      await tester.pumpAndSettle();
+      final reveal = find.byType(PanelMenuReveal);
+      expect(reveal, findsNothing);
+      await mouse.moveTo(Offset.zero);
+      await mount(true);
+      await tester.tapAt(center);
+      await tester.pump();
+      expect(
+        tester.widget<PanelMenuReveal>(reveal).animation.isCompleted,
+        isTrue,
+      );
+      await mount(false);
+      await tester.pumpAndSettle();
+      expect(reveal, findsNothing);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
+  testWidgets(
+    'desktop attachment click opens the menu, then the trigger confirms Files',
+    (tester) async {
+      final prefs = GlobalDatabase(NativeDatabase.memory());
+      installGlobalDatabase(prefs);
+      addTearDown(prefs.close);
+      final actions = <AttachmentAction>[];
+      await tester.pumpWidget(wrap(bar(desktop: true, onAttach: actions.add)));
+      final clip = find.byIcon(Icons.attach_file);
+      await tester.tap(clip);
+      await tester.pumpAndSettle();
+      expect(find.byType(PanelMenuReveal), findsOneWidget);
+      expect(actions, isEmpty);
+      await tester.tap(
+        find.ancestor(
+          of: find.byIcon(Icons.attach_file),
+          matching: find.byType(IconButton),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(PanelMenuReveal), findsNothing);
+      expect(actions, [AttachmentAction.file]);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'desktop attachment menu is a roomy icon list using the dynamic scheme '
+      '(${brightness.name})',
+      (tester) async {
+        final prefs = GlobalDatabase(NativeDatabase.memory());
+        installGlobalDatabase(prefs);
+        addTearDown(prefs.close);
+        final theme = AppThemeTokens.fromMaterialYou(
+          ColorScheme.fromSeed(
+            seedColor: const Color(0xFF00A884),
+            brightness: brightness,
+          ),
+        );
+        final scheme = theme.colorScheme;
+        await tester.pumpWidget(wrap(bar(desktop: true), theme: theme));
+        final l = tester.element(find.byIcon(Icons.attach_file)).l10n;
+        await tester.tap(find.byIcon(Icons.attach_file));
+        await tester.pumpAndSettle();
+
+        final card = tester.widget<AppMenuCard>(find.byType(AppMenuCard));
+        expect(card.cornerRadius, AppDimens.menuRadius);
+        expect(card.padding, const EdgeInsets.symmetric(vertical: 6));
+        final shapes = tester
+            .widgetList<DecoratedBox>(
+              find.descendant(
+                of: find.byType(AppMenuCard),
+                matching: find.byType(DecoratedBox),
+              ),
+            )
+            .map((box) => box.decoration)
+            .whereType<ShapeDecoration>();
+        expect(shapes, isNotEmpty);
+        expect(shapes.first.color, scheme.surfaceContainerHigh);
+
+        final imageIcon = tester.widget<Icon>(
+          find.byIcon(Icons.photo_library_outlined),
+        );
+        expect(imageIcon.color, scheme.onSurfaceVariant);
+        expect(imageIcon.size, 22);
+        final label = tester.widget<Text>(find.text(l.images));
+        expect(label.style?.color, scheme.onSurface);
+        final row = find.ancestor(
+          of: find.text(l.images),
+          matching: find.byType(InkWell),
+        );
+        expect(row, findsOneWidget);
+        expect(tester.getSize(row).height, 40);
+        expect(find.text(l.files), findsOneWidget);
+        expect(find.text(l.location), findsOneWidget);
+        expect(find.text(l.pasteAttachment), findsOneWidget);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
+  }
+
   testWidgets('taps reach send, attach, and the sticker panel', (tester) async {
-    var sent = 0, attached = 0, stickers = 0;
+    var sent = 0, stickers = 0;
+    final attachments = <AttachmentAction>[];
     final controller = TextEditingController(text: 'hi');
     await tester.pumpWidget(
       wrap(
         bar(
           controller: controller,
           onSend: () => sent++,
-          onAttach: () => attached++,
+          onAttach: attachments.add,
           onStickers: () => stickers++,
         ),
       ),
     );
 
     await tester.tap(find.byIcon(Icons.send));
-    await tester.tap(find.byIcon(Icons.attach_file));
+    final clip = find.byIcon(Icons.attach_file);
+    final l = tester.element(clip).l10n;
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(clip));
+    await tester.pumpAndSettle();
+    expect(find.text(l.location), findsNothing);
+    await tester.tap(clip);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l.location));
+    await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.emoji_emotions_outlined));
     await tester.pump();
 
     expect(sent, 1);
-    expect(attached, 1);
+    expect(attachments, [AttachmentAction.location]);
     expect(stickers, 1);
   });
 
   testWidgets('attach is inert without an upload slot', (tester) async {
     var attached = 0;
     await tester.pumpWidget(
-      wrap(bar(attachEnabled: false, onAttach: () => attached++)),
+      wrap(bar(attachEnabled: false, onAttach: (_) => attached++)),
     );
 
     await tester.tap(find.byIcon(Icons.attach_file));

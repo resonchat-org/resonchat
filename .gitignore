@@ -138,19 +138,7 @@ app/web/vodozemac/
 
 # UI previews (generated, see app/tool/previews/)
 app/build/ui-previews/
-reference/
-others/
-# Local manual-test notes and launcher — never published.
-humantest/
 
 # Local debug build-and-run launcher — never published.
 debug.sh
-
-# Local-only skills (not uploaded)
-.opencode/skills/local-handover/
-
-# Local session handover (not uploaded)
-HANDOFF.md
-
-# Local agent workspace: local-only skills and scratch files (not uploaded)
-.agents/
+debug_mobile.sh

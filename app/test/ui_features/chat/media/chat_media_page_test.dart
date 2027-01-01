@@ -57,6 +57,13 @@ void main() {
       media(id: '2', mime: 'application/pdf', name: 'doc.pdf'),
       media(id: '5', mime: 'video/mp4', name: 'movie.jpg'),
       media(id: '3', mime: 'audio/mp4', name: 'voice.m4a'),
+      media(id: '6', mime: 'audio/mpeg', name: 'song.mp3'),
+      media(
+        id: '7',
+        mime: 'audio/ogg',
+        name: '',
+        url: 'mxc://example.org/opaque',
+      ),
       media(id: '4', mime: 'image/png', name: 'gone.png', retracted: true),
     ];
     await tester.pumpWidget(
@@ -79,6 +86,10 @@ void main() {
     expect(find.text('doc.pdf'), findsOneWidget);
     expect(find.text('movie.jpg'), findsOneWidget);
     expect(find.byIcon(Icons.videocam_outlined), findsOneWidget);
+    expect(find.text('song.mp3'), findsOneWidget);
+    expect(find.text('Audio'), findsOneWidget);
+    expect(find.byIcon(Icons.audio_file_outlined), findsNWidgets(2));
+    expect(find.byIcon(Icons.mic), findsOneWidget);
     expect(find.text('Voice message'), findsOneWidget);
     expect(find.text('photo.png'), findsNothing);
   });

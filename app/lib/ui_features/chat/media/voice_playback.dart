@@ -1,9 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Shared voice / audio message playback (monocles background playback +
-// mini player). One player is shared by every chat bubble, so starting a
-// clip pauses whatever was playing before.
+// Voice and audio messages share one player. Starting a clip stops the
+// previous one.
 
 import 'dart:async';
 
@@ -98,7 +97,6 @@ class VoicePlaybackState {
   const VoicePlaybackState({
     this.activeId,
     this.chatKey = '',
-    this.title = 'Voice message',
     this.playing = false,
     this.loading = false,
     this.position = Duration.zero,
@@ -110,7 +108,6 @@ class VoicePlaybackState {
   /// Message id currently loaded in the shared player; null when idle.
   final String? activeId;
   final String chatKey;
-  final String title;
   final bool playing;
   final bool loading;
   final Duration position;
@@ -140,7 +137,6 @@ class VoicePlaybackState {
     return VoicePlaybackState(
       activeId: activeId,
       chatKey: chatKey,
-      title: title,
       playing: playing ?? this.playing,
       loading: loading ?? this.loading,
       position: position ?? this.position,
@@ -151,9 +147,7 @@ class VoicePlaybackState {
   }
 }
 
-/// Owns the single shared [AudioPlayer] and exposes its state to bubbles and
-/// the mini player. Survives chat navigation, so playback continues while the
-/// user browses another conversation.
+/// Keeps voice playback active when the user switches chats.
 class VoicePlaybackController extends ChangeNotifier {
   VoicePlaybackController({VoiceAudioBackend? backend})
     : _backend = backend ?? AudioplayersVoiceBackend() {
@@ -198,7 +192,6 @@ class VoicePlaybackController extends ChangeNotifier {
   Future<void> toggle({
     required String id,
     required String chatKey,
-    required String title,
     required Future<VoiceSource> Function() loadSource,
   }) async {
     if (_disposed || calls.current != null) return;
@@ -235,7 +228,6 @@ class VoicePlaybackController extends ChangeNotifier {
     _state = VoicePlaybackState(
       activeId: id,
       chatKey: chatKey,
-      title: title,
       loading: true,
       speed: _state.speed,
     );
@@ -335,7 +327,7 @@ List<double> voiceWaveform(String seed, {int bars = 29}) {
   return out;
 }
 
-/// `m:ss`, used by the bubble and the mini player.
+/// `m:ss` duration shown in the voice bubble.
 String formatVoiceDuration(Duration d) {
   final total = d.inSeconds < 0 ? 0 : d.inSeconds;
   final m = total ~/ 60;

@@ -1,6 +1,9 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, kSecondaryMouseButton;
+
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,6 +49,7 @@ void main() {
           identity: 'id:stable',
         );
         RoomRecipient? tapped;
+        final menus = <String>[];
         final messages = [
           for (int i = 0; i < 4; i++)
             ChatMessage(
@@ -86,37 +90,49 @@ void main() {
           dark: dark,
           width: width,
           onPrivateAvatar: (value) => tapped = value,
+          onMemberMenu: menus.add,
+          onMessageMenu: () => menus.add('message'),
         );
 
         final l10n = tester.element(find.byType(ChatMessageList)).l10n;
-        expect(find.byType(MessageBubble), findsNWidgets(4));
-        if (private) {
-          expect(find.text(l10n.privateMessageFrom('Alice')), findsNWidgets(2));
-          expect(find.text(l10n.privateMessageTo('Alice')), findsNWidgets(2));
-          final bubbles = tester.widgetList<MessageBubble>(
-            find.byType(MessageBubble),
-          );
+        final bubbles = tester.widgetList<MessageBubble>(
+          find.byType(MessageBubble),
+        );
+        expect(bubbles, hasLength(4));
+        if (group) {
           final incoming = bubbles.singleWhere((b) => b.onAvatarTap != null);
-          incoming.onAvatarTap!();
-          expect(tapped, recipient);
-          tapped = null;
-          incoming.onAvatarLongPress!(
-            tester.element(find.byType(ChatMessageList)),
+          await tester.tap(
+            find.byWidget(incoming.leadingAvatar!),
+            kind: PointerDeviceKind.mouse,
+            buttons: kSecondaryMouseButton,
           );
-          expect(tapped, recipient);
-          for (final bubble in bubbles) {
-            expect(bubble.onReact, isNull);
-            expect(bubble.readFraction, isNull);
+          expect(menus, [private ? 'message' : 'Alice']);
+          expect(tapped, isNull);
+          if (private) {
+            expect(
+              find.text(l10n.privateMessageFrom('Alice')),
+              findsNWidgets(2),
+            );
+            expect(find.text(l10n.privateMessageTo('Alice')), findsNWidgets(2));
+            incoming.onAvatarTap!();
+            expect(tapped, recipient);
+            tapped = null;
+            incoming.onAvatarLongPress!(
+              tester.element(find.byType(ChatMessageList)),
+            );
+            expect(tapped, recipient);
+            for (final bubble in bubbles) {
+              expect(bubble.onReact, isNull);
+              expect(bubble.readFraction, isNull);
+            }
+          } else {
+            expect(find.text('Alice'), findsOneWidget);
+            expect(find.byType(InitialAvatar), findsOneWidget);
           }
-        } else if (group) {
-          expect(find.text('Alice'), findsOneWidget);
-          expect(find.byType(InitialAvatar), findsOneWidget);
         } else {
           expect(find.byType(ContactAvatar), findsOneWidget);
         }
-        for (final bubble in tester.widgetList<MessageBubble>(
-          find.byType(MessageBubble),
-        )) {
+        for (final bubble in bubbles) {
           if (!bubble.encMode.decryptionFailed) continue;
           expect(bubble.onMenu, isNull);
           expect(bubble.onSecondaryMenu, isNull);
@@ -457,6 +473,8 @@ Future<void> _pumpList(
   ValueChanged<String>? onReplyTap,
   bool groupReads = false,
   ValueChanged<RoomRecipient>? onPrivateAvatar,
+  ValueChanged<String>? onMemberMenu,
+  VoidCallback? onMessageMenu,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, 900);
@@ -500,9 +518,12 @@ Future<void> _pumpList(
             scroll: scroll,
             onReact: (_, _) {},
             onMenu: (_, _, _, {pointer}) {},
+            onSecondaryMenu: onMessageMenu == null
+                ? null
+                : (_, _, _, _) => onMessageMenu(),
             onToggleSelected: (_) {},
             onMentionNick: (_) {},
-            onOccupantAvatarLongPress: (_, _) {},
+            onOccupantAvatarLongPress: (_, nick) => onMemberMenu?.call(nick),
             onPrivateAvatar: onPrivateAvatar,
             selectionMode: false,
             selectedIds: const [],

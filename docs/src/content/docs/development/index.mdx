@@ -104,10 +104,10 @@ cd app
 flutter run -d chrome
 ```
 
-`tool/prepare_web_assets.sh` verifies `sqlite3mc.wasm` and vodozemac, then builds
-the database, password and LiveKit workers. The PQ bindings come from the Rust build hook.
-If browser startup fails, check the network log for missing workers or Wasm
-files and rerun preparation after changing the lockfile.
+`tool/prepare_web_assets.sh` verifies `sqlite3mc.wasm` and vodozemac, builds the
+database, password and LiveKit workers, and builds the PQ Wasm bindings with
+wasm-pack. If browser startup fails, check the network log for missing workers
+or Wasm files and rerun preparation after changing the lockfile.
 
 ## Choose a starting point
 

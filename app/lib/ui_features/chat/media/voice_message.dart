@@ -1,9 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// In-bubble voice message player and the global mini player. Layout and
-// gestures follow Telegram's voice bubbles: play disc, waveform scrubber,
-// elapsed/total duration, and a tap-to-cycle speed chip.
+// In-bubble voice controls follow Telegram's voice bubbles: play disc,
+// waveform scrubber, elapsed/total duration, and a tap-to-cycle speed chip.
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -15,7 +14,6 @@ import 'package:resonchat/domain/messaging/audio_duration.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/media_store.dart';
-import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/media/voice_playback.dart';
 
@@ -30,11 +28,13 @@ class VoiceMessageTile extends ConsumerStatefulWidget {
     super.key,
     required this.message,
     required this.chatKey,
+    this.colors,
     this.sourceLoader,
   });
 
   final ChatMessage message;
   final String chatKey;
+  final BubbleColors? colors;
 
   /// Tests inject raw bytes here; production reads [mediaStore].
   final Future<VoiceSource> Function()? sourceLoader;
@@ -94,7 +94,7 @@ class _VoiceMessageTileState extends ConsumerState<VoiceMessageTile> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
-    final tg = context.appColors;
+    final meta = widget.colors?.bubbleMeta ?? colors.onSurfaceVariant;
     final waveform = voiceWaveform('${message.id}:${message.eventId}');
     final controller = ref.read(voicePlaybackControllerProvider);
 
@@ -119,7 +119,6 @@ class _VoiceMessageTileState extends ConsumerState<VoiceMessageTile> {
           await controller.toggle(
             id: message.id,
             chatKey: chatKey,
-            title: l10n.voiceMessage,
             loadSource: () async {
               final source = await (loader?.call() ?? _defaultSource(clip));
               if (mounted &&
@@ -162,10 +161,9 @@ class _VoiceMessageTileState extends ConsumerState<VoiceMessageTile> {
                       _Waveform(
                         bars: waveform,
                         progress: progress,
-                        playedColor: colors.primary,
-                        idleColor: colors.onSurfaceVariant.withValues(
-                          alpha: 0.42,
-                        ),
+                        playedColor:
+                            widget.colors?.bubbleLink ?? colors.primary,
+                        idleColor: meta.withValues(alpha: 0.42),
                         onSeek: active && duration > Duration.zero
                             ? (fraction) => unawaited(
                                 controller.seek(
@@ -193,8 +191,9 @@ class _VoiceMessageTileState extends ConsumerState<VoiceMessageTile> {
                               style: Theme.of(context).textTheme.labelSmall
                                   ?.copyWith(
                                     color: error != null
-                                        ? colors.error
-                                        : tg.textSecondary,
+                                        ? widget.colors?.bubbleError ??
+                                              colors.error
+                                        : meta,
                                   ),
                             ),
                           ),
@@ -392,129 +391,4 @@ class _WaveformPainter extends CustomPainter {
       old.played != played ||
       old.idle != idle ||
       !identical(old.bars, bars);
-}
-
-/// Floating mini player above the composer. Shown while any voice clip is
-/// loaded, so playback stays controllable after scrolling away or switching
-/// chats.
-class VoiceMiniPlayer extends ConsumerWidget {
-  const VoiceMiniPlayer({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final controller = ref.read(voicePlaybackControllerProvider);
-    final scheme = Theme.of(context).colorScheme;
-
-    return Consumer(
-      builder: (context, ref, _) {
-        final state = ref.watch(voicePlaybackControllerProvider).state;
-        final active = state.active;
-        return MotionCollapse(
-          visible: active,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 2, 10, 4),
-            child: Material(
-              color: scheme.surfaceContainerHigh,
-              elevation: 1,
-              borderRadius: BorderRadius.circular(AppDimens.cardRadius),
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  LinearProgressIndicator(
-                    value: state.duration > Duration.zero
-                        ? state.progress
-                        : null,
-                    minHeight: 2,
-                    color: scheme.primary,
-                    backgroundColor: scheme.surfaceContainerHighest,
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.graphic_eq_rounded,
-                          color: scheme.primary,
-                          size: 22,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                state.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.labelLarge
-                                    ?.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                      color: scheme.onSurface,
-                                    ),
-                              ),
-                              Text(
-                                state.duration > Duration.zero
-                                    ? '${formatVoiceDuration(state.position)} / ${formatVoiceDuration(state.duration)}'
-                                    : formatVoiceSpeed(state.speed),
-                                style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(color: scheme.onSurfaceVariant),
-                              ),
-                            ],
-                          ),
-                        ),
-                        _SpeedChip(
-                          speed: state.speed,
-                          onTap: () => unawaited(controller.cycleSpeed()),
-                        ),
-                        IconButton(
-                          tooltip: state.playing
-                              ? context.l10n.voicePause
-                              : context.l10n.voicePlay,
-                          onPressed: state.loading
-                              ? null
-                              : () {
-                                  final id = state.activeId;
-                                  if (id == null) return;
-                                  unawaited(
-                                    controller.toggle(
-                                      id: id,
-                                      chatKey: state.chatKey,
-                                      title: state.title,
-                                      // Same-id toggle pauses/resumes without
-                                      // reloading the source.
-                                      loadSource: () =>
-                                          Future<VoiceSource>.error(
-                                            StateError('inactive'),
-                                          ),
-                                    ),
-                                  );
-                                },
-                          icon: Icon(
-                            state.playing
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            color: scheme.primary,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: context.l10n.voiceClose,
-                          onPressed: () => unawaited(controller.close()),
-                          icon: Icon(
-                            Icons.close_rounded,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
 }

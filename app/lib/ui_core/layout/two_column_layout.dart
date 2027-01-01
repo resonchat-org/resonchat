@@ -10,6 +10,15 @@ import 'package:resonchat/ui_core/layout/app_layout.dart';
 Color listTrayColorOf(BuildContext context) =>
     Theme.of(context).colorScheme.surfaceContainerLow;
 
+/// Keeps resizable list panes aligned while switching tabs in one window.
+class WorkspaceListWidth extends InheritedNotifier<ValueNotifier<double?>> {
+  const WorkspaceListWidth({
+    super.key,
+    required super.notifier,
+    required super.child,
+  });
+}
+
 /// Resizable master and detail panes for desktop workspaces.
 ///
 /// The list pane and content pane are separated by background tone, not by
@@ -39,6 +48,19 @@ class _TwoColumnLayoutState extends State<TwoColumnLayout> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final shared = widget.resizable
+        ? context
+              .dependOnInheritedWidgetOfExactType<WorkspaceListWidth>()
+              ?.notifier
+        : null;
+    void resize(double width) {
+      if (shared != null) {
+        shared.value = width;
+      } else {
+        setState(() => _width = width);
+      }
+    }
+
     Widget pane(Widget child) =>
         AppLayout.isDesktop ? NoticePane(child: child) : child;
     return ColoredBox(
@@ -47,7 +69,20 @@ class _TwoColumnLayoutState extends State<TwoColumnLayout> {
         builder: (context, constraints) {
           final maxWidth = (constraints.maxWidth * .44).clamp(0.0, 520.0);
           final minWidth = maxWidth.clamp(0.0, 268.0);
-          final width = _width.clamp(minWidth, maxWidth);
+          final width = (shared?.value ?? _width).clamp(minWidth, maxWidth);
+          final divider = widget.resizable
+              ? WorkspaceDivider(
+                  key: const ValueKey('workspace-divider'),
+                  onReset: () => resize(widget.listWidth),
+                  onDrag: (delta) {
+                    final current = (shared?.value ?? _width).clamp(
+                      minWidth,
+                      maxWidth,
+                    );
+                    resize((current + delta).clamp(minWidth, maxWidth));
+                  },
+                )
+              : null;
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -58,22 +93,37 @@ class _TwoColumnLayoutState extends State<TwoColumnLayout> {
                   child: HeroMode(enabled: false, child: pane(widget.list)),
                 ),
               ),
-              if (widget.resizable)
-                WorkspaceDivider(
-                  key: const ValueKey('workspace-divider'),
-                  onReset: () => setState(() => _width = widget.listWidth),
-                  onDrag: (delta) => setState(
-                    () => _width = (_width.clamp(minWidth, maxWidth) + delta)
-                        .clamp(minWidth, maxWidth),
-                  ),
+              Expanded(
+                child: WorkspacePane(
+                  divider: divider,
+                  child: DetailPane(child: pane(widget.detail)),
                 ),
-              Expanded(child: DetailPane(child: pane(widget.detail))),
+              ),
             ],
           );
         },
       ),
     );
   }
+}
+
+/// Overlay the resize target on the next pane's leading edge so the panes
+/// touch without covering the previous pane's scrollbar.
+class WorkspacePane extends StatelessWidget {
+  const WorkspacePane({super.key, required this.child, this.divider});
+
+  final Widget child;
+  final WorkspaceDivider? divider;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      child,
+      if (divider != null)
+        PositionedDirectional(start: 0, top: 0, bottom: 0, child: divider!),
+    ],
+  );
 }
 
 /// Deltas are positive toward the reading direction, including in RTL.

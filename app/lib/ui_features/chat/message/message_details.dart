@@ -12,7 +12,7 @@ import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_features/chat/message/message_security.dart';
 
-String _status(AppLocalizations l, int value) => switch (value) {
+String messageDeliveryLabel(AppLocalizations l, int value) => switch (value) {
   MessageSendStatus.send => l.deliverySent,
   MessageSendStatus.sendReceived => l.deliveryReceived,
   MessageSendStatus.sendDisplayed => l.deliveryRead,
@@ -66,7 +66,11 @@ class MessageDetails extends StatelessWidget {
         final status = int.tryParse(e.value);
         if (status == null) continue;
         latestStatus = status;
-        delivery.add((label: _status(l, status), reader: null, at: e.at));
+        delivery.add((
+          label: messageDeliveryLabel(l, status),
+          reader: null,
+          at: e.at,
+        ));
       }
     }
     final edits =
@@ -155,7 +159,10 @@ class MessageDetails extends StatelessWidget {
         ),
         SelectableText(date.format(sent), style: secondary),
         if (!m.incoming && latestStatus != m.sendStatus)
-          Text(_status(l, m.sendStatus), style: theme.textTheme.labelMedium),
+          Text(
+            messageDeliveryLabel(l, m.sendStatus),
+            style: theme.textTheme.labelMedium,
+          ),
         if (!m.incoming &&
             (m.deliveryError.isNotEmpty ||
                 m.sendStatus == MessageSendStatus.sendFailed))
@@ -226,7 +233,7 @@ Future<String?> failedMessageActions(
   };
   return pickOption(
     context,
-    title: _status(l, m.sendStatus),
+    title: messageDeliveryLabel(l, m.sendStatus),
     globalAnchor: anchor,
     description: m.deliveryError.isEmpty ? null : m.deliveryError,
     options: actions.keys,

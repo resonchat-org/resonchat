@@ -1,6 +1,9 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -17,8 +20,12 @@ import 'package:resonchat/protocols/xmpp/config.dart';
 import 'package:resonchat/protocols/xmpp/contacts.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/layout/two_column_layout.dart';
+import 'package:resonchat/ui_core/overlays/context_menu.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/avatar/xmpp/avatar_provider.dart';
 import 'package:resonchat/ui_features/blog/xmpp/blog_composer_page.dart';
+import 'package:resonchat/ui_features/blog/xmpp/blog_post_card.dart';
 import 'package:resonchat/ui_features/blog/xmpp/blogs_page.dart';
 
 final _account = StoredAccount(
@@ -31,6 +38,7 @@ class _FakeBlog extends Fake implements XmppBlog {
   final comments = <BlogComment>[];
   final published = <(String, String)>[];
   final follows = <(String, bool)>[];
+  final loads = <String>[];
   int refreshes = 0;
   List<BlogPost> posts = [];
   BlogDiscussion discussion = BlogDiscussion.empty;
@@ -57,7 +65,10 @@ class _FakeBlog extends Fake implements XmppBlog {
   }
 
   @override
-  Future<BlogDiscussion> loadDiscussion(BlogPost post) async => discussion;
+  Future<BlogDiscussion> loadDiscussion(BlogPost post) async {
+    loads.add(post.author);
+    return discussion;
+  }
 
   @override
   Future<bool> publishComment(BlogPost post, String text) async {
@@ -122,47 +133,21 @@ class _FakeHub extends Fake implements AccountHub {
 }
 
 void main() {
-  testWidgets('blogs feed shows suggestions, posts and expanded actions', (
-    tester,
-  ) async {
+  final desktop = TargetPlatformVariant.only(TargetPlatform.linux);
+
+  Future<void> mountDesktop(
+    WidgetTester tester,
+    _FakeBlog blog, {
+    _FakeSession? other,
+    bool largeText = false,
+  }) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1000, 820);
+    tester.view.physicalSize = const Size(1440, 820);
     addTearDown(tester.view.reset);
-
-    final post = BlogPost(
-      id: 'p1',
-      author: 'bob@example.org',
-      title: 'A blog post',
-      content: 'Hello #rust friends',
-      published: DateTime.utc(2026, 12, 25, 12),
-      commentsNodeUri: 'xmpp:bob@example.org?;node=urn%3Axmpp%3Amicroblog%3A0%3Acomments%2Fp1',
-      linkUrl: 'https://example.org/read',
-    );
-    final blog = _FakeBlog()
-      ..posts = [post]
-      ..discussion = const BlogDiscussion(
-        comments: [
-          BlogComment(
-            id: 'c1',
-            title: 'Nice!',
-            author: 'bob@example.org',
-            published: null,
-          ),
-        ],
-        likes: [],
-      );
-    final contacts = _FakeContacts([
-      AccountContact(
-        account: _account,
-        userId: 'bob@example.org',
-        name: 'Bob',
-        mutual: true,
-        ref: const ChatRef(accountId: 'a', conversationId: 'bob@example.org'),
-      ),
+    final hub = _FakeHub([
+      _FakeSession(_account, blog, _FakeContacts([])),
+      ?other,
     ]);
-    final session = _FakeSession(_account, blog, contacts);
-    final hub = _FakeHub([session]);
-
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -170,38 +155,285 @@ void main() {
           xmppAvatarProvider.overrideWith((ref, key) => Stream.value(null)),
         ],
         child: MaterialApp(
-          locale: const Locale('en'),
+          locale: Locale(largeText ? 'zh' : 'en'),
+          theme: largeText ? AppThemeTokens.dark() : AppThemeTokens.light(),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(largeText ? 1.3 : 1),
+              disableAnimations: largeText,
+            ),
+            child: child!,
+          ),
           home: const BlogsPage(),
         ),
       ),
     );
     await tester.pumpAndSettle();
+  }
 
-    expect(find.text('Blogs'), findsOneWidget);
-    expect(find.text('Suggestions'), findsOneWidget);
-    expect(find.text('Bob'), findsWidgets);
-    expect(find.text('Follow'), findsOneWidget);
-    expect(find.text('A blog post'), findsOneWidget);
-    expect(find.text('Hello #rust friends'), findsOneWidget);
+  final post = BlogPost(
+    id: 'shared',
+    author: 'bob@example.org',
+    title: 'First story',
+    content: 'A #topic to read',
+    published: DateTime.utc(2026, 12, 25, 12),
+    linkUrl: 'https://example.org/first',
+  );
+  testWidgets(
+    'desktop opens one reader, filters by tag and switches by keyboard',
+    (tester) async {
+      final blog = _FakeBlog()
+        ..posts = [
+          post,
+          post.copyWith(
+            author: 'carol@example.org',
+            title: 'Second story',
+            content: 'Another topic',
+            linkUrl: 'https://example.org/second',
+          ),
+        ];
+      await mountDesktop(tester, blog);
+      expect(find.byType(RefreshIndicator), findsNothing);
+      expect(find.byType(BlogPostPreview), findsNWidgets(2));
+      expect(blog.loads, isEmpty);
+      final row = find.byType(BlogPostPreview).first;
+      await tester.tap(row, buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      expect(find.byType(AppMenuCard), findsOneWidget);
+      expect(find.text('Copy post link'), findsOneWidget);
+      expect(blog.loads, isEmpty);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      final divider = find.byType(WorkspaceDivider);
+      await tester.tap(find.text(post.title));
+      await tester.pumpAndSettle();
+      expect(blog.loads, [post.author]);
+      expect(
+        tester.getCenter(find.byType(BlogPostPreview).first).dx,
+        lessThan(tester.getCenter(divider).dx),
+      );
+      expect(
+        tester.getTopLeft(find.text(post.linkUrl!)).dx,
+        greaterThan(tester.getCenter(divider).dx),
+      );
+      expect(
+        tester.getSize(find.byType(SelectionArea)).width,
+        lessThanOrEqualTo(720),
+      );
+      await tester.tap(find.text('#topic'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BlogPostPreview), findsOneWidget);
+      expect(blog.loads, [post.author]);
+      final search = find.byType(TextField);
+      expect(tester.widget<TextField>(search).controller!.text, '#topic');
+      await tester.enterText(search, 'second');
+      await tester.pumpAndSettle();
+      expect(find.text(post.linkUrl!), findsNothing);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(find.text('https://example.org/second'), findsOneWidget);
+      expect(blog.loads, [post.author, 'carol@example.org']);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(BlogPostCard), findsNothing);
+      expect(tester.widget<TextField>(search).controller!.text, 'second');
+    },
+    variant: desktop,
+  );
 
-    await tester.tap(find.text('Follow'));
+  testWidgets('desktop preserves an open post across narrow resizes at 130%', (
+    tester,
+  ) async {
+    final blog = _FakeBlog()
+      ..posts = [
+        post.copyWith(
+          author: _account.userId,
+          content: List.filled(100, '一行很长的博客正文。').join('\n'),
+          attachmentUrl: 'https://example.org/attachment.pdf',
+        ),
+      ];
+    await mountDesktop(tester, blog, largeText: true);
+    final divider = find.byType(WorkspaceDivider);
+    await tester.drag(divider, const Offset(110, 0));
     await tester.pumpAndSettle();
-    expect(blog.follows, contains(('bob@example.org', true)));
-
-    await tester.tap(find.text('Hello #rust friends'));
+    final width = tester.getTopLeft(divider).dx;
+    expect(width, greaterThan(320));
+    await tester.tap(find.text(post.title));
     await tester.pumpAndSettle();
-    expect(find.text('https://example.org/read'), findsOneWidget);
-    expect(find.text('Comment'), findsOneWidget);
-    expect(find.text('Forward'), findsOneWidget);
-    expect(find.text('#rust'), findsOneWidget);
-    expect(find.text('Nice!'), findsOneWidget);
-
-    await tester.tap(find.byIcon(Icons.favorite_border));
+    final reader = find.byType(BlogPostCard);
+    final scroll = find
+        .descendant(of: reader, matching: find.byType(Scrollable))
+        .first;
+    await tester.drag(scroll, const Offset(0, -350));
     await tester.pumpAndSettle();
-    expect(blog.published, contains(('p1', '♥')));
-  });
+    final offset = tester.state<ScrollableState>(scroll).position.pixels;
+    expect(offset, greaterThan(0));
+    for (final size in [720.0, 1440.0]) {
+      tester.view.physicalSize = Size(size, 580);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(reader, findsOneWidget);
+      expect(divider, findsOneWidget);
+      expect(tester.state<ScrollableState>(scroll).position.pixels, offset);
+    }
+    expect(blog.loads, [_account.userId]);
+    expect(tester.getTopLeft(divider).dx, width);
+    final l10n = tester.element(reader).l10n;
+    await tester.tap(find.byTooltip(l10n.moreOptions));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppMenuCard), findsOneWidget);
+    expect(find.text(l10n.editPost), findsOneWidget);
+    expect(find.text(l10n.retractPost), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip(l10n.close));
+    await tester.pumpAndSettle();
+    expect(reader, findsNothing);
+    expect(find.text(post.title), findsOneWidget);
+  }, variant: desktop);
+
+  testWidgets('desktop selection is scoped to the filtered account', (
+    tester,
+  ) async {
+    final blog = _FakeBlog()..posts = [post];
+    final other = _FakeBlog()..posts = [post.copyWith(title: 'Other copy')];
+    await mountDesktop(
+      tester,
+      blog,
+      other: _FakeSession(
+        const StoredAccount(
+          id: 'b',
+          config: XmppConfig('other@example.org', '', null),
+          displayName: 'Other',
+        ),
+        other,
+        _FakeContacts([]),
+      ),
+    );
+    await tester.tap(find.text(post.title));
+    await tester.pumpAndSettle();
+    expect(blog.loads, [post.author]);
+    expect(other.loads, isEmpty);
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(MenuItemButton, 'Other'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BlogPostCard), findsNothing);
+    expect(find.text(post.title), findsNothing);
+    await tester.tap(find.text('Other copy'));
+    await tester.pumpAndSettle();
+    expect(other.loads, [post.author]);
+  }, variant: desktop);
+
+  testWidgets(
+    'blogs feed shows suggestions, posts and expanded actions',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1000, 820);
+      addTearDown(tester.view.reset);
+
+      final post = BlogPost(
+        id: 'p1',
+        author: 'bob@example.org',
+        title: 'A blog post',
+        content: 'Hello #rust friends',
+        published: DateTime.utc(2026, 12, 25, 12),
+        commentsNodeUri: 'xmpp:bob@example.org?;node=urn%3Axmpp%3Amicroblog%3A0%3Acomments%2Fp1',
+        linkUrl: 'https://example.org/read',
+      );
+      final blog = _FakeBlog()
+        ..posts = [post]
+        ..discussion = const BlogDiscussion(
+          comments: [
+            BlogComment(
+              id: 'c1',
+              title: 'Nice!',
+              author: 'bob@example.org',
+              published: null,
+            ),
+          ],
+          likes: [],
+        );
+      final contacts = _FakeContacts([
+        AccountContact(
+          account: _account,
+          userId: 'bob@example.org',
+          name: 'Bob',
+          mutual: true,
+          ref: const ChatRef(accountId: 'a', conversationId: 'bob@example.org'),
+        ),
+      ]);
+      final session = _FakeSession(_account, blog, contacts);
+      final hub = _FakeHub([session]);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            accountHubProvider.overrideWithValue(hub),
+            xmppAvatarProvider.overrideWith((ref, key) => Stream.value(null)),
+          ],
+          child: MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const BlogsPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Blogs'), findsOneWidget);
+      expect(find.text('Suggestions'), findsOneWidget);
+      expect(find.text('Bob'), findsWidgets);
+      final split = find.byType(WorkspaceDivider).evaluate().isNotEmpty;
+      expect(find.text('A blog post'), findsOneWidget);
+      if (split) {
+        expect(
+          tester.getCenter(find.text('Posts')).dy,
+          tester.getCenter(find.text('Suggestions')).dy,
+        );
+        await tester.tap(find.text('A blog post'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Suggestions'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'nobody');
+        await tester.pumpAndSettle();
+        expect(find.text('No matches'), findsOneWidget);
+        expect(find.byType(BlogPostCard), findsOneWidget);
+        await tester.enterText(find.byType(TextField), '');
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Follow'), findsOneWidget);
+
+      await tester.tap(find.text('Follow'));
+      await tester.pumpAndSettle();
+      expect(blog.follows, contains(('bob@example.org', true)));
+
+      if (split) {
+        await tester.tap(find.text('Posts'));
+        await tester.pumpAndSettle();
+        expect(blog.loads, [post.author]);
+      } else {
+        await tester.tap(find.text('Hello #rust friends'));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('https://example.org/read'), findsOneWidget);
+      expect(find.text('Comment'), findsOneWidget);
+      expect(find.text('Forward'), findsOneWidget);
+      expect(find.text('#rust'), findsOneWidget);
+      expect(find.text('Nice!'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.favorite_border));
+      await tester.pumpAndSettle();
+      expect(blog.published, contains(('p1', '♥')));
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.linux,
+    }),
+  );
 
   testWidgets('blogs fit a narrow phone at 130% text without overflow', (
     tester,

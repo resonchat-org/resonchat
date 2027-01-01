@@ -7,6 +7,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 
@@ -31,14 +32,65 @@ class ChatsFilterBar extends StatelessWidget {
   final ValueChanged<ChatsListScope> onScopeChanged;
 
   @override
+  Widget build(BuildContext context) => WorkspaceFilterBar<ChatsListScope>(
+    scope: scope,
+    onScopeChanged: onScopeChanged,
+    first: (ChatsListScope.messages, context.l10n.messages),
+    second: (ChatsListScope.unread, context.l10n.unread),
+  );
+}
+
+/// Shared two-way switch below the workspace account and search row.
+class WorkspaceFilterBar<T> extends StatelessWidget {
+  const WorkspaceFilterBar({
+    super.key,
+    required this.scope,
+    required this.onScopeChanged,
+    required this.first,
+    required this.second,
+  });
+
+  final T scope;
+  final ValueChanged<T> onScopeChanged;
+  final (T, String) first, second;
+
+  static const _minWidth = 64.0;
+  static const _padding = 10.0;
+  static const _indicatorInset = 3.0;
+
+  @override
   Widget build(BuildContext context) {
-    final l = context.l10n;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final labelStyle = theme.textTheme.labelLarge ?? const TextStyle();
+    final desktop = AppLayout.isDesktop;
     final duration = motionDuration(context, kMotionBase);
     const shape = StadiumBorder();
 
-    Widget segment(ChatsListScope value, String label) {
+    Widget sizeBar(Widget bar) {
+      if (!desktop) return IntrinsicWidth(child: bar);
+
+      // Keep the chat width unless a blog label would exceed the indicator.
+      // Measure both lines at the selected weight so switching never resizes it.
+      final l = context.l10n;
+      final style = labelStyle.copyWith(fontWeight: FontWeight.w600);
+      double labelWidth(String a, String b) => TextPainter.computeWidth(
+        text: TextSpan(text: '$a\n$b', style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        locale: Localizations.localeOf(context),
+      );
+      final chat = labelWidth(l.messages, l.unread) + 2 * _padding;
+      final blog =
+          labelWidth(l.blogPosts, l.followSuggestions) + 2 * _indicatorInset;
+      final width = (chat > blog ? chat : blog).clamp(
+        _minWidth,
+        double.infinity,
+      );
+      return SizedBox(width: 2 * width.ceilToDouble(), child: bar);
+    }
+
+    Widget segment(T value, String label) {
       final selected = scope == value;
       return Expanded(
         child: Semantics(
@@ -49,18 +101,23 @@ class ChatsFilterBar extends StatelessWidget {
             onTap: () => onScopeChanged(value),
             child: Container(
               alignment: Alignment.center,
-              constraints: const BoxConstraints(minHeight: 36, minWidth: 64),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              constraints: const BoxConstraints(
+                minHeight: 36,
+                minWidth: _minWidth,
+              ),
+              padding: EdgeInsets.symmetric(
+                horizontal: desktop ? _indicatorInset : _padding,
+                vertical: 6,
+              ),
               child: AnimatedDefaultTextStyle(
                 duration: duration,
                 curve: kMotionBaseCurve,
-                style: (theme.textTheme.labelLarge ?? const TextStyle())
-                    .copyWith(
-                      color: selected
-                          ? colors.onSecondaryContainer
-                          : colors.onSurfaceVariant,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    ),
+                style: labelStyle.copyWith(
+                  color: selected
+                      ? colors.onSecondaryContainer
+                      : colors.onSurfaceVariant,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
                 child: Text(
                   label,
                   textAlign: TextAlign.center,
@@ -82,8 +139,8 @@ class ChatsFilterBar extends StatelessWidget {
       ).copyWith(bottom: 8),
       child: Align(
         alignment: AlignmentDirectional.centerStart,
-        child: IntrinsicWidth(
-          child: Material(
+        child: sizeBar(
+          Material(
             color: colors.surfaceContainerHigh,
             shape: shape,
             clipBehavior: Clip.antiAlias,
@@ -93,14 +150,14 @@ class ChatsFilterBar extends StatelessWidget {
                   child: AnimatedAlign(
                     duration: duration,
                     curve: kMotionBaseCurve,
-                    alignment: scope == ChatsListScope.messages
+                    alignment: scope == first.$1
                         ? AlignmentDirectional.centerStart
                         : AlignmentDirectional.centerEnd,
                     child: FractionallySizedBox(
                       widthFactor: 0.5,
                       heightFactor: 1,
                       child: Padding(
-                        padding: const EdgeInsets.all(3),
+                        padding: const EdgeInsets.all(_indicatorInset),
                         child: DecoratedBox(
                           decoration: ShapeDecoration(
                             shape: shape,
@@ -115,8 +172,8 @@ class ChatsFilterBar extends StatelessWidget {
                   type: MaterialType.transparency,
                   child: Row(
                     children: [
-                      segment(ChatsListScope.messages, l.messages),
-                      segment(ChatsListScope.unread, l.unread),
+                      segment(first.$1, first.$2),
+                      segment(second.$1, second.$2),
                     ],
                   ),
                 ),

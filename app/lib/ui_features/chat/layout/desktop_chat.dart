@@ -96,8 +96,7 @@ class DesktopChatColumns extends ConsumerWidget {
         const minConversation = 480.0;
         const minPanel = 228.0;
         final initial = (box.maxWidth * .28).clamp(minPanel, 292.0);
-        final availableWidth =
-            box.maxWidth - minConversation - WorkspaceDivider.width;
+        final availableWidth = box.maxWidth - minConversation;
         final maxPanel = availableWidth.clamp(minPanel, 420.0);
         final width = (layout?.width ?? initial).clamp(minPanel, maxPanel);
         final available = layout != null && availableWidth >= minPanel;
@@ -120,60 +119,63 @@ class DesktopChatColumns extends ConsumerWidget {
                     : null,
               ),
             ),
-            if (visible) ...[
-              WorkspaceDivider(
-                key: const ValueKey('members-divider'),
-                onReset: () => ref.read(panel.notifier).resize(null),
-                onDrag: (delta) {
-                  final controller = ref.read(panel.notifier);
-                  final current = (ref.read(panel).width ?? initial).clamp(
-                    minPanel,
-                    maxPanel,
-                  );
-                  controller.resize(
-                    (current - delta).clamp(minPanel, maxPanel),
-                  );
-                },
-              ),
+            if (visible)
               SizedBox(
                 width: width,
-                child: Material(
-                  color: colors.surfaceContainerLow,
-                  child: Column(
-                    children: [
-                      SizedBox(
-                        height: AppDimens.chatToolbarHeight(context),
-                        child: Padding(
-                          padding: const EdgeInsetsDirectional.only(
-                            start: 16,
-                            end: 8,
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  l.members,
-                                  style: Theme.of(context).textTheme.titleSmall,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                child: WorkspacePane(
+                  divider: WorkspaceDivider(
+                    key: const ValueKey('members-divider'),
+                    onReset: () => ref.read(panel.notifier).resize(null),
+                    onDrag: (delta) {
+                      final controller = ref.read(panel.notifier);
+                      final current = (ref.read(panel).width ?? initial).clamp(
+                        minPanel,
+                        maxPanel,
+                      );
+                      controller.resize(
+                        (current - delta).clamp(minPanel, maxPanel),
+                      );
+                    },
+                  ),
+                  child: Material(
+                    color: colors.surfaceContainerLow,
+                    child: Column(
+                      children: [
+                        SizedBox(
+                          height: AppDimens.chatToolbarHeight(context),
+                          child: Padding(
+                            padding: const EdgeInsetsDirectional.only(
+                              start: 16,
+                              end: 8,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    l.members,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
-                              ),
-                              if (invite case final open?)
-                                IconButton(
-                                  tooltip: l.inviteMember,
-                                  icon: const Icon(Icons.person_add_outlined),
-                                  onPressed: () => open(context),
-                                ),
-                            ],
+                                if (invite case final open?)
+                                  IconButton(
+                                    tooltip: l.inviteMember,
+                                    icon: const Icon(Icons.person_add_outlined),
+                                    onPressed: () => open(context),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                      Expanded(child: members!),
-                    ],
+                        Expanded(child: members!),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ],
           ],
         );
       },

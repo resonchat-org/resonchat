@@ -29,6 +29,8 @@ class HomeShell extends ConsumerStatefulWidget {
 
 class _HomeShellState extends ConsumerState<HomeShell> with ChatSessionBinding {
   late final ExternalInput externalInput;
+  final _listWidth = ValueNotifier<double?>(null);
+
   @override
   void initState() {
     super.initState();
@@ -38,6 +40,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with ChatSessionBinding {
   @override
   void dispose() {
     externalInput.dispose();
+    _listWidth.dispose();
     super.dispose();
   }
 
@@ -54,27 +57,30 @@ class _HomeShellState extends ConsumerState<HomeShell> with ChatSessionBinding {
       enabled: index == position,
       child: ExcludeFocus(excluding: index != position, child: content),
     );
-    return IndexedStack(
-      index: index,
-      sizing: StackFit.expand,
-      children: [
-        workspace(
-          0,
-          TwoColumnLayout(
-            resizable: true,
-            list: ChatsPage(activeChatKey: chat?.chatKey),
-            detail: chat == null
-                ? const WorkspacePlaceholder.chat()
-                : ChatPage(chat),
+    return WorkspaceListWidth(
+      notifier: _listWidth,
+      child: IndexedStack(
+        index: index,
+        sizing: StackFit.expand,
+        children: [
+          workspace(
+            0,
+            TwoColumnLayout(
+              resizable: true,
+              list: ChatsPage(activeChatKey: chat?.chatKey),
+              detail: chat == null
+                  ? const WorkspacePlaceholder.chat()
+                  : ChatPage(chat),
+            ),
           ),
-        ),
-        workspace(1, const ContactsPage()),
-        if (ref.watch(hasXmppProvider))
-          workspace(2, const BlogsPage())
-        else
-          const SizedBox.shrink(),
-        if (index == 3) const SpacesTab(),
-      ],
+          workspace(1, const ContactsPage()),
+          if (ref.watch(hasXmppProvider))
+            workspace(2, const BlogsPage())
+          else
+            const SizedBox.shrink(),
+          if (index == 3) const SpacesTab(),
+        ],
+      ),
     );
   }
 }

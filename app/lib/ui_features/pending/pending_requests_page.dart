@@ -29,6 +29,7 @@ import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/chats/message_preview.dart';
 import 'package:resonchat/ui_features/pending/pending_requests_viewmodel.dart';
 import 'package:resonchat/ui_features/room/matrix/member_actions.dart';
+import 'package:resonchat/ui_features/room/member_list.dart';
 import 'package:resonchat/ui_features/security/matrix/verification_page.dart';
 
 // Read only when a new request arrives. Overlapping routes during a
@@ -359,24 +360,29 @@ class _PendingRequestsPageState extends ConsumerState<PendingRequestsPage> {
             children: [
               for (final item in knocks)
                 Builder(
-                  builder: (anchor) => ListTile(
-                    leading: const Icon(Icons.group_add_outlined),
-                    title: Text(
-                      item.session.rooms.displayName(item.member.room),
+                  builder: (anchor) => memberMenuTile(
+                    ListTile(
+                      leading: const Icon(Icons.group_add_outlined),
+                      title: Text(
+                        item.session.rooms.displayName(item.member.room),
+                      ),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(item.member.id),
+                          if (item.member.content['reason']
+                              case final String reason
+                              when reason.trim().isNotEmpty)
+                            Text(reason),
+                          AccountInlineLabel.forAccount(item.session.account),
+                        ],
+                      ),
+                      onTap: () => matrixMemberActions(
+                        anchor,
+                        item.session,
+                        item.member,
+                      ),
                     ),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(item.member.id),
-                        if (item.member.content['reason']
-                            case final String reason
-                            when reason.trim().isNotEmpty)
-                          Text(reason),
-                        AccountInlineLabel.forAccount(item.session.account),
-                      ],
-                    ),
-                    onTap: () =>
-                        matrixMemberActions(anchor, item.session, item.member),
                   ),
                 ),
             ],

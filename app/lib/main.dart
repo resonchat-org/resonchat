@@ -346,7 +346,7 @@ class _StartupShell extends StatelessWidget {
       themeMode: ThemeMode.system,
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
-      builder: AppLayout.isDesktop
+      builder: AppLayout.isNativeDesktop
           ? (context, content) =>
                 DesktopTitleBar(child: content ?? const SizedBox.shrink())
           : null,
@@ -526,7 +526,7 @@ class _AppState extends ConsumerState<App> {
             );
             final glazed = GlassHost(child: wired);
             return AppTextScale(
-              child: !AppLayout.isDesktop
+              child: !AppLayout.isNativeDesktop
                   ? glazed
                   : DesktopTitleBar(
                       child: nativeWindowsEnabled

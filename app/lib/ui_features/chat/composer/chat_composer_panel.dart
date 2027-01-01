@@ -8,7 +8,6 @@ import 'package:resonchat/l10n/room_errors.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_features/chat/actions/message_actions.dart';
 import 'package:resonchat/ui_features/chat/chat_ui_state.dart';
-import 'package:resonchat/ui_features/chat/media/voice_message.dart';
 import 'package:resonchat/ui_features/chat/timeline/thread_identicon.dart';
 
 /// The page owns drafts and interaction state. This panel chooses the
@@ -16,6 +15,7 @@ import 'package:resonchat/ui_features/chat/timeline/thread_identicon.dart';
 class ChatComposerPanel extends StatelessWidget {
   const ChatComposerPanel({
     super.key,
+    required this.desktop,
     required this.ui,
     required this.selectionMode,
     required this.onClearRecipient,
@@ -29,6 +29,7 @@ class ChatComposerPanel extends StatelessWidget {
     required this.stickersOpen,
   });
 
+  final bool desktop;
   final ChatUiState ui;
   final bool selectionMode;
   final VoidCallback onClearRecipient;
@@ -63,6 +64,9 @@ class ChatComposerPanel extends StatelessWidget {
 
     return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: desktop
+          ? CrossAxisAlignment.stretch
+          : CrossAxisAlignment.center,
       children: [
         // Editing replaces the input bar rather than sitting above it: two
         // text fields in one chat is ambiguous about which one a keystroke
@@ -132,7 +136,6 @@ class ChatComposerPanel extends StatelessWidget {
             ),
           ),
         ),
-        const VoiceMiniPlayer(),
         MotionCollapse(
           visible: reply != null && editor == null,
           child: reply ?? const SizedBox.shrink(),

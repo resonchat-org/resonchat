@@ -148,16 +148,20 @@ class _StickerPanelState extends State<StickerPanel> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+            padding: EdgeInsets.fromLTRB(8, widget.desktop ? 0 : 8, 8, 0),
             child: Center(
               child: SizedBox(
-                width: widget.desktop ? 360 : double.infinity,
+                width: widget.desktop ? 288 : double.infinity,
+                height: widget.desktop ? kMinInteractiveDimension : null,
                 child: TabBar(
                   dividerHeight: 0,
                   labelPadding: EdgeInsets.zero,
                   labelColor: colors.onPrimary,
                   unselectedLabelColor: colors.onSurfaceVariant,
                   indicatorSize: TabBarIndicatorSize.tab,
+                  indicatorPadding: widget.desktop
+                      ? const EdgeInsets.symmetric(horizontal: 4, vertical: 8)
+                      : EdgeInsets.zero,
                   indicator: ShapeDecoration(
                     color: colors.primary,
                     shape: const StadiumBorder(),
@@ -176,7 +180,7 @@ class _StickerPanelState extends State<StickerPanel> {
                         child: Text(
                           label,
                           textAlign: TextAlign.center,
-                          maxLines: 2,
+                          maxLines: widget.desktop ? 1 : 2,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),

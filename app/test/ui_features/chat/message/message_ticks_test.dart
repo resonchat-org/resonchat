@@ -83,7 +83,7 @@ void main() {
   testWidgets(
     'only unframed metadata has an opaque surface over opposite wallpapers and selection',
     (tester) async {
-      const url = 'https://example.org/file.pdf';
+      const url = 'https://example.org/clip.mp4';
       const security = MessageSecurity.encrypted(EncryptionScheme.megolm);
       for (final theme in [AppThemeTokens.light(), AppThemeTokens.dark()]) {
         final wallpaper = theme.brightness == Brightness.light
@@ -299,40 +299,89 @@ void main() {
     expect(MessageSendStatus.isDelivered(MessageSendStatus.send), isFalse);
   });
 
-  testWidgets('pending messages rotate the clock icon', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppThemeTokens.light(),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(
-          body: MessageBubble(
-            text: 'sending',
-            time: DateTime(2026),
-            side: BubbleSide.outgoing,
-            mine: true,
-            sendStatus: MessageSendStatus.waiting,
-          ),
-        ),
-      ),
-    );
+  testWidgets(
+    'pending clock stays legible with reduced motion and aligns with the sent tick',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      for (final (theme, width) in [
+        (AppThemeTokens.light(), 320.0),
+        (AppThemeTokens.dark(), 1024.0),
+      ]) {
+        tester.view.physicalSize = Size(width, 860);
+        Future<void> show(int status, {bool reduceMotion = false}) =>
+            tester.pumpWidget(
+              MaterialApp(
+                theme: theme,
+                themeAnimationDuration: Duration.zero,
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: MediaQuery(
+                  data: MediaQueryData(
+                    size: Size(width, 860),
+                    textScaler: const TextScaler.linear(1.3),
+                    disableAnimations: reduceMotion,
+                  ),
+                  child: Scaffold(
+                    body: MessageBubble(
+                      text: 'Hello',
+                      time: DateTime(2026, 1, 1, 12, 34),
+                      side: BubbleSide.outgoing,
+                      mine: true,
+                      sendStatus: status,
+                    ),
+                  ),
+                ),
+              ),
+            );
 
-    expect(find.byIcon(Icons.circle_outlined), findsOneWidget);
-    final clock = tester.widget<AnimatedBuilder>(
-      find
-          .descendant(
-            of: find
-                .ancestor(
-                  of: find.byIcon(Icons.circle_outlined),
-                  matching: find.byType(Stack),
-                )
-                .first,
-            matching: find.byType(AnimatedBuilder),
-          )
-          .first,
-    );
-    final rotation = clock.listenable as AnimationController;
-    await tester.pump(const Duration(milliseconds: 3600));
-    expect(rotation.value * 12, closeTo(1, 0.001));
-  });
+        await show(MessageSendStatus.waiting);
+        final l10n = tester.element(find.byType(MessageBubble)).l10n;
+        final pending = find.bySemanticsLabel(RegExp(l10n.deliveryPending));
+        expect(pending, findsOneWidget);
+        final clock = find.byWidgetPredicate(
+          (w) => w is CustomPaint && w.size == const Size.square(14),
+        );
+        final slot = tester.getRect(clock);
+        final ink = tester.widget<Text>(find.text('12:34')).style!.color!;
+        Rect handBounds() {
+          late Rect bounds;
+          expect(
+            clock,
+            paints
+              ..circle(color: ink, style: PaintingStyle.stroke)
+              ..something((method, args) {
+                if (method != #drawPath) return false;
+                bounds = (args.first as Path).getBounds();
+                return true;
+              }),
+          );
+          return bounds;
+        }
+
+        final initial = handBounds();
+        expect(initial.left, lessThan(slot.width / 2));
+        expect(initial.right, greaterThan(slot.width / 2));
+        await tester.pump(const Duration(seconds: 1));
+        expect(handBounds(), isNot(initial));
+
+        await show(MessageSendStatus.unsend, reduceMotion: true);
+        await tester.pump();
+        expect(handBounds(), initial);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        expect(pending, findsOneWidget);
+
+        await show(MessageSendStatus.unsend);
+        await tester.pump(const Duration(seconds: 1));
+        expect(handBounds(), isNot(initial));
+        await show(MessageSendStatus.send);
+        expect(pending, findsNothing);
+        expect(
+          find.bySemanticsLabel(RegExp(l10n.deliverySent)),
+          findsOneWidget,
+        );
+        expect(tester.getRect(find.byIcon(Icons.done)), slot);
+      }
+    },
+  );
 }

@@ -9,7 +9,9 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/layout/section_layout.dart';
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
+import 'package:resonchat/ui_core/overlays/context_menu.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/widgets/list_search_field.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
@@ -376,7 +378,14 @@ class _SettingsDirectory extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final l = context.l10n;
-    return CustomScrollView(
+    final desktop = AppLayout.isDesktop;
+    const inset = EdgeInsets.symmetric(horizontal: 8, vertical: 2);
+    Widget row(ListTile tile) => Material(
+      type: MaterialType.transparency,
+      child: desktop ? Padding(padding: inset, child: tile) : tile,
+    );
+
+    final directory = CustomScrollView(
       key: const PageStorageKey('settings-directory'),
       primary: false,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -419,9 +428,8 @@ class _SettingsDirectory extends StatelessWidget {
                 itemCount: results.length,
                 itemBuilder: (_, index) {
                   final hit = results[index];
-                  return Material(
-                    type: MaterialType.transparency,
-                    child: ListTile(
+                  return row(
+                    ListTile(
                       leading: Icon(hit.page.icon),
                       title: Text(hit.title),
                       subtitle: Text(hit.subtitle),
@@ -436,20 +444,15 @@ class _SettingsDirectory extends StatelessWidget {
               itemBuilder: (_, index) {
                 final page = categories[index];
                 final selectedPage = selected == page.id;
-                return Material(
-                  type: MaterialType.transparency,
-                  child: ListTile(
+                return row(
+                  ListTile(
                     selected: selectedPage,
                     selectedTileColor: colors.secondaryContainer,
                     selectedColor: colors.onSecondaryContainer,
                     leading: Icon(page.icon),
                     title: Text(page.title),
                     subtitle: split ? null : Text(page.summary),
-                    trailing: !split
-                        ? const Icon(Icons.chevron_right)
-                        : selectedPage
-                        ? const Icon(Icons.check)
-                        : null,
+                    trailing: !split ? const Icon(Icons.chevron_right) : null,
                     onTap: () => onOpen(page),
                   ),
                 );
@@ -459,6 +462,23 @@ class _SettingsDirectory extends StatelessWidget {
         ),
         const SliverPadding(padding: EdgeInsets.only(bottom: 24)),
       ],
+    );
+    if (!desktop) return directory;
+
+    // Inset the selection like a picker without shifting the menu icon column.
+    const menu = AppMenuMetrics.desktopMetrics;
+    return ListTileTheme.merge(
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(AppDimens.menuRadius)),
+      ),
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: menu.rowPadding.left - inset.left,
+      ),
+      minLeadingWidth: menu.iconSize,
+      horizontalTitleGap: menu.iconGap,
+      visualDensity: VisualDensity.standard,
+      minTileHeight: kMinInteractiveDimension,
+      child: directory,
     );
   }
 }

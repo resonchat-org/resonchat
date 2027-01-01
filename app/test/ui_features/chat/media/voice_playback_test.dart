@@ -12,6 +12,8 @@ import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_features/chat/chat_ui_state.dart';
+import 'package:resonchat/ui_features/chat/composer/chat_composer_panel.dart';
 import 'package:resonchat/ui_features/chat/media/voice_message.dart';
 import 'package:resonchat/ui_features/chat/media/voice_playback.dart';
 
@@ -84,12 +86,16 @@ ChatMessage voiceMessage({String id = 'voice-1'}) => ChatMessage(
   localPath: 'mem://voice',
 );
 
-Widget wrap(Widget child, VoicePlaybackController controller) => ProviderScope(
+Widget wrap(
+  Widget child,
+  VoicePlaybackController controller, {
+  ThemeData? theme,
+}) => ProviderScope(
   overrides: [
     voicePlaybackControllerProvider.overrideWith((ref) => controller),
   ],
   child: MaterialApp(
-    theme: AppThemeTokens.light(),
+    theme: theme ?? AppThemeTokens.light(),
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     home: Scaffold(body: Center(child: child)),
@@ -107,7 +113,6 @@ void main() {
         await controller.toggle(
           id: '1',
           chatKey: key,
-          title: key,
           loadSource: () async =>
               VoiceSource.bytes(Uint8List.fromList(key.codeUnits)),
         );
@@ -152,36 +157,20 @@ void main() {
         );
       }
 
-      await controller.toggle(
-        id: 'm1',
-        chatKey: 'chat',
-        title: 'Voice message',
-        loadSource: load,
-      );
+      await controller.toggle(id: 'm1', chatKey: 'chat', loadSource: load);
       expect(loads, 1);
       expect(controller.state.activeId, 'm1');
       expect(controller.state.playing, isTrue);
       expect(controller.state.loading, isFalse);
-      expect(controller.state.title, 'Voice message');
       expect(backend.calls, contains('play'));
       expect(backend.lastSource?.bytes, isNotNull);
 
-      await controller.toggle(
-        id: 'm1',
-        chatKey: 'chat',
-        title: 'Voice message',
-        loadSource: load,
-      );
+      await controller.toggle(id: 'm1', chatKey: 'chat', loadSource: load);
       expect(controller.state.playing, isFalse);
       expect(backend.calls.last, 'pause');
       expect(loads, 1);
 
-      await controller.toggle(
-        id: 'm1',
-        chatKey: 'chat',
-        title: 'Voice message',
-        loadSource: load,
-      );
+      await controller.toggle(id: 'm1', chatKey: 'chat', loadSource: load);
       expect(controller.state.playing, isTrue);
       expect(backend.calls.last, 'resume');
       expect(loads, 1);
@@ -203,14 +192,12 @@ void main() {
       await controller.toggle(
         id: 'a',
         chatKey: 'chat',
-        title: 'A',
         loadSource: () async => source,
       );
       backend.calls.clear();
       await controller.toggle(
         id: 'b',
         chatKey: 'chat',
-        title: 'B',
         loadSource: () async => source,
       );
       expect(backend.calls.first, 'stop');
@@ -251,7 +238,6 @@ void main() {
     final pending = controller.toggle(
       id: '1',
       chatKey: 'chat',
-      title: 'test',
       loadSource: () {
         started.complete();
         return source.future;
@@ -271,7 +257,6 @@ void main() {
     await controller.toggle(
       id: 'bad',
       chatKey: 'chat',
-      title: 'Bad',
       loadSource: () async => throw StateError('missing file'),
     );
     expect(controller.state.active, isFalse);
@@ -324,52 +309,75 @@ void main() {
     },
   );
 
-  testWidgets('voice tile plays, cycles speed and mini player closes', (
-    tester,
-  ) async {
-    final backend = FakeVoiceBackend();
-    final controller = VoicePlaybackController(backend: backend);
-    await tester.pumpWidget(
-      wrap(
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            VoiceMessageTile(
-              message: voiceMessage(),
-              chatKey: 'chat',
-              sourceLoader: () async =>
-                  VoiceSource.bytes(Uint8List.fromList([1, 2, 3])),
+  for (final desktop in [false, true]) {
+    testWidgets('voice controls stay in the bubble (desktop: $desktop)', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(desktop ? 1024 : 320, 720);
+      addTearDown(tester.view.reset);
+      final backend = FakeVoiceBackend();
+      final controller = VoicePlaybackController(backend: backend);
+      await tester.pumpWidget(
+        wrap(
+          MediaQuery(
+            data: MediaQueryData(
+              size: tester.view.physicalSize,
+              textScaler: const TextScaler.linear(1.3),
+              disableAnimations: !desktop,
             ),
-            const VoiceMiniPlayer(),
-          ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                VoiceMessageTile(
+                  message: voiceMessage(),
+                  chatKey: 'chat',
+                  sourceLoader: () async => VoiceSource.bytes(Uint8List(3)),
+                ),
+                ChatComposerPanel(
+                  desktop: desktop,
+                  ui: const ChatUiState(),
+                  selectionMode: false,
+                  onClearRecipient: () {},
+                  onJoin: () {},
+                  thread: null,
+                  reply: null,
+                  editor: null,
+                  input: const SizedBox(width: double.infinity, height: 48),
+                  stickers: const SizedBox.shrink(),
+                  stickersOpen: false,
+                ),
+              ],
+            ),
+          ),
+          controller,
+          theme: desktop ? AppThemeTokens.dark() : AppThemeTokens.light(),
         ),
-        controller,
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
+      final composer = find.byType(ChatComposerPanel);
+      final before = tester.getSize(composer);
+      expect(find.text('Voice message'), findsOneWidget);
 
-    expect(find.text('Voice message'), findsOneWidget);
-    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
-    expect(find.text('1x'), findsOneWidget);
+      await tester.tap(find.byTooltip('Play voice message'));
+      await tester.pump();
+      backend.emitDuration(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(backend.calls, contains('play'));
+      expect(tester.getSize(composer), before);
+      expect(find.byTooltip('Pause voice message'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.play_arrow_rounded));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(backend.calls, contains('play'));
-    expect(find.byIcon(Icons.pause_rounded), findsNWidgets(2));
+      await tester.tap(find.text('1x'));
+      await tester.pump();
+      await tester.tap(find.text('1.5x'));
+      await tester.pump();
+      expect(controller.state.speed, 2.0);
 
-    await tester.tap(find.text('1x').first);
-    await tester.pump();
-    expect(find.text('1.5x'), findsWidgets);
-
-    await tester.tap(find.text('1.5x').first);
-    await tester.pump();
-    expect(controller.state.speed, 2.0);
-
-    // Close from the mini player stops and removes it.
-    await tester.tap(find.byIcon(Icons.close_rounded));
-    await tester.pumpAndSettle();
-    expect(controller.state.active, isFalse);
-    expect(find.byIcon(Icons.close_rounded), findsNothing);
-  });
+      await tester.tap(find.byTooltip('Pause voice message'));
+      await tester.pumpAndSettle();
+      expect(backend.calls.last, 'pause');
+      expect(find.byTooltip('Play voice message'), findsOneWidget);
+      expect(tester.getSize(composer), before);
+    });
+  }
 }

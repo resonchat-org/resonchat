@@ -138,15 +138,16 @@ void main() {
     },
   );
 
-  for (final desktop in [false, true]) {
+  for (final (desktop, dark) in [(false, false), (true, false), (true, true)]) {
     testWidgets(
-      'send mode stays visible at large text scale, desktop=$desktop',
+      'picker tabs and send mode at large text scale, desktop=$desktop dark=$dark',
       (tester) async {
         var image = false;
+        final theme = dark ? AppThemeTokens.dark() : AppThemeTokens.light();
         await tester.pumpWidget(
           MaterialApp(
-            theme: desktop ? AppThemeTokens.dark() : AppThemeTokens.light(),
-            locale: const Locale('en'),
+            theme: theme,
+            locale: dark ? const Locale('zh') : const Locale('en'),
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             home: MediaQuery(
@@ -161,6 +162,7 @@ void main() {
                   child: StatefulBuilder(
                     builder: (context, setState) => StickerPanel(
                       library: library,
+                      desktop: desktop,
                       asImage: image,
                       onModeChanged: (v) => setState(() => image = v),
                       onInsert: (_) {},
@@ -174,16 +176,40 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Stickers'));
+        final bar = find.byType(TabBar).first;
+        final l = tester.element(bar).l10n;
+        final tabs = tester.widget<TabBar>(bar);
+        final bounds = tester.getRect(bar);
+        expect(bounds.height, greaterThanOrEqualTo(kMinInteractiveDimension));
+        final indicator = tabs.indicator! as ShapeDecoration;
+        expect(indicator.shape, isA<StadiumBorder>());
+        expect(indicator.color, theme.colorScheme.primary);
+        expect(tabs.labelColor, theme.colorScheme.onPrimary);
+        if (desktop) {
+          expect(bounds.height, kMinInteractiveDimension);
+          final tab = Rect.fromLTWH(0, 0, bounds.width / 3, bounds.height);
+          final inset = tabs.indicatorPadding.resolve(TextDirection.ltr);
+          expect(inset.deflateRect(tab).size, const Size(88, 32));
+        } else {
+          expect(bounds.width, 320 - 16);
+          expect(tabs.indicatorPadding, EdgeInsets.zero);
+        }
+        // The area outside the compact indicator still activates the tab.
+        await tester.tapAt(
+          Offset(tester.getCenter(find.text(l.stickers)).dx, bounds.top + 2),
+        );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Sticker'));
+        await tester.tap(find.text(l.stickerModeSticker));
         await tester.pumpAndSettle();
-        expect(find.text('Image'), findsOneWidget);
-        expect(find.byTooltip('Add sticker pack'), findsOneWidget);
+        expect(find.text(l.stickerModeImage), findsOneWidget);
+        expect(find.byTooltip(l.stickerAddPack), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(Duration.zero);
       },
+      variant: TargetPlatformVariant.only(
+        desktop ? TargetPlatform.linux : TargetPlatform.android,
+      ),
     );
   }
 

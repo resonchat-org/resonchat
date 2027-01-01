@@ -46,8 +46,9 @@
 // The accent comes from the app theme and the glyphs are Material icons.
 
 import 'dart:async';
+import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show kPrimaryButton;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kPrimaryButton;
 import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -60,6 +61,10 @@ import 'package:resonchat/platform/voice_recorder.dart';
 import 'package:resonchat/state/chat_preferences.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
+import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
+import 'package:resonchat/ui_core/overlays/anchored_panel.dart';
+import 'package:resonchat/ui_core/overlays/context_menu.dart';
+import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/layout/glass_panel.dart';
 
@@ -111,6 +116,71 @@ class _EnterView {
   static const Duration dotBlink = Duration(milliseconds: 600);
 }
 
+enum AttachmentAction { image, file, location, paste }
+
+/// Desktop attachment card: a roomy icon list that still reads every colour
+/// from the active Material scheme, including Material You dynamic colour.
+class _AttachMenu {
+  const _AttachMenu._();
+
+  static const double radius = AppDimens.menuRadius;
+  static const EdgeInsets cardPadding = EdgeInsets.symmetric(vertical: 6);
+  static const EdgeInsets rowPadding = EdgeInsets.symmetric(
+    horizontal: 18,
+    vertical: 8,
+  );
+  static const double rowHeight = 40;
+  static const double iconSize = 22;
+  static const double iconGap = 14;
+  static const double minWidth = 176;
+  static const double maxWidth = 300;
+
+  static TextStyle labelStyle(BuildContext context) =>
+      Theme.of(context).textTheme.bodyMedium ?? const TextStyle();
+
+  static double widthFor(BuildContext context, Iterable<String> labels) {
+    final style = labelStyle(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    var widest = 0.0;
+    for (final label in labels) {
+      final painter = TextPainter(
+        text: TextSpan(text: label, style: style),
+        textScaler: scaler,
+        textDirection: direction,
+        maxLines: 1,
+      )..layout();
+      widest = math.max(widest, painter.width);
+      painter.dispose();
+    }
+    final required = rowPadding.horizontal + iconSize + iconGap + widest;
+    return required.clamp(minWidth, maxWidth);
+  }
+}
+
+List<AppMenuEntry<AttachmentAction>> _attachmentEntries(AppLocalizations l) => [
+  AppMenuEntry(
+    value: AttachmentAction.image,
+    icon: Icons.photo_library_outlined,
+    label: l.images,
+  ),
+  AppMenuEntry(
+    value: AttachmentAction.file,
+    icon: Icons.attach_file,
+    label: l.files,
+  ),
+  AppMenuEntry(
+    value: AttachmentAction.location,
+    icon: Icons.location_on_outlined,
+    label: l.location,
+  ),
+  AppMenuEntry(
+    value: AttachmentAction.paste,
+    icon: Icons.paste,
+    label: l.pasteAttachment,
+  ),
+];
+
 /// Bottom input bar: smiley, text, paperclip, and send-or-mic — or the
 /// recording row while the mic is held (Telegram `ChatActivityEnterView`).
 class ChatInputBar extends ConsumerStatefulWidget {
@@ -134,6 +204,10 @@ class ChatInputBar extends ConsumerStatefulWidget {
     this.onEscape,
   });
 
+  // One tonal step above the side panes, below the reply preview.
+  static Color desktopSurfaceColor(ColorScheme scheme) =>
+      scheme.surfaceContainer;
+
   final bool desktop;
 
   /// Window height excluding the keyboard and open sticker panel.
@@ -143,7 +217,7 @@ class ChatInputBar extends ConsumerStatefulWidget {
   final ValueChanged<String> onChanged;
   final VoidCallback onSend;
   final VoidCallback? onSchedule;
-  final ValueChanged<BuildContext> onAttach;
+  final ValueChanged<AttachmentAction> onAttach;
   final VoidCallback? onPaste;
   final Future<void> Function(VoiceClip clip) onVoice;
 
@@ -171,6 +245,21 @@ class ChatInputBar extends ConsumerStatefulWidget {
 
 class _ChatInputBarState extends ConsumerState<ChatInputBar>
     with SingleTickerProviderStateMixin {
+  late final _attachMenu = GlobalKey<_DesktopAttachMenuState>();
+
+  Future<void> _pickAttachment(BuildContext anchor) async {
+    final onAttach = widget.onAttach;
+    final l = context.l10n;
+    final entry = await pickOption(
+      anchor,
+      title: l.attachFile,
+      options: _attachmentEntries(l),
+      leading: (entry) => Icon(entry.icon),
+      label: (entry) => entry.label,
+    );
+    if (mounted && widget.attachEnabled && entry != null) onAttach(entry.value);
+  }
+
   /// Created on the first recording attempt: constructing [VoiceRecorder]
   /// opens a platform channel (the `record` plugin), which a chat screen that
   /// never records should not pay for.
@@ -430,7 +519,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
                               ? l10n.attachFile
                               : l10n.httpUploadUnavailable,
                           onTap: widget.attachEnabled
-                              ? () => widget.onAttach(anchor)
+                              ? () => _pickAttachment(anchor)
                               : null,
                         ),
                       ),
@@ -468,21 +557,28 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     );
   }
 
-  /// Telegram Desktop compose bar: attach on the left, one rounded field with
-  /// the emoji/sticker toggle inside it, then schedule (when applicable) and
-  /// the primary send / microphone button on the right.
+  /// A continuous desktop surface separates the controls from the wallpaper.
   Widget _desktopComposer(AppColors tg, AppLocalizations l, bool hasText) {
     final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          if (!_recording)
-            Builder(
-              builder: (anchor) => IconButton(
-                iconSize: 22,
+    return Material(
+      key: const ValueKey('desktop-composer-bar'),
+      color: ChatInputBar.desktopSurfaceColor(scheme),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(0, 1, 4, 1),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (!_recording)
+              _DesktopAttachMenu(
+                key: _attachMenu,
+                onAttach: widget.attachEnabled ? widget.onAttach : null,
+              ),
+            Expanded(child: _recording ? _recordStatus(tg, l) : _field(tg, l)),
+            if (!_recording)
+              IconButton(
+                tooltip: l.stickers,
                 padding: EdgeInsets.zero,
+                iconSize: 21,
                 style: IconButton.styleFrom(
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
@@ -490,77 +586,39 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
                   width: 44,
                   height: 44,
                 ),
-                tooltip: widget.attachEnabled
-                    ? l.attachFile
-                    : l.httpUploadUnavailable,
-                icon: const Icon(Icons.attach_file),
                 color: scheme.onSurfaceVariant,
-                onPressed: widget.attachEnabled
-                    ? () => widget.onAttach(anchor)
-                    : null,
+                icon: Icon(
+                  widget.stickersOpen
+                      ? Icons.keyboard_outlined
+                      : Icons.emoji_emotions_outlined,
+                ),
+                onPressed: widget.onStickers,
               ),
-            ),
-          Expanded(
-            child: Material(
-              key: const ValueKey('desktop-composer-field'),
-              color: scheme.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(AppDimens.cardRadius),
-              clipBehavior: Clip.antiAlias,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: _recording ? _recordStatus(tg, l) : _field(tg, l),
-                  ),
-                  if (!_recording)
-                    IconButton(
-                      tooltip: l.stickers,
-                      padding: EdgeInsets.zero,
-                      iconSize: 21,
-                      style: IconButton.styleFrom(
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      constraints: const BoxConstraints.tightFor(
-                        width: 40,
-                        height: 44,
-                      ),
-                      color: scheme.onSurfaceVariant,
-                      icon: Icon(
-                        widget.stickersOpen
-                            ? Icons.keyboard_outlined
-                            : Icons.emoji_emotions_outlined,
-                      ),
-                      onPressed: widget.onStickers,
-                    ),
-                ],
+            if (!_recording && hasText && widget.onSchedule != null)
+              IconButton(
+                iconSize: 22,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 44,
+                  height: 44,
+                ),
+                tooltip: l.scheduleMessage,
+                icon: const Icon(Icons.schedule),
+                color: scheme.onSurfaceVariant,
+                onPressed: widget.onSchedule,
               ),
-            ),
-          ),
-          if (!_recording && hasText && widget.onSchedule != null)
-            IconButton(
-              iconSize: 22,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
-              tooltip: l.scheduleMessage,
-              icon: const Icon(Icons.schedule),
-              color: scheme.onSurfaceVariant,
-              onPressed: widget.onSchedule,
-            ),
-          if (!_recording && hasText)
-            _circleButton(
-              tg,
-              fill: scheme.primary,
-              onTap: widget.onSend,
-              semanticLabel: l.sendMessage,
-              icon: Icon(Icons.send, size: 20, color: scheme.onPrimary),
-            )
-          else
-            _endSlot(
-              tg,
-              l,
-              fill: widget.desktop ? scheme.secondaryContainer : null,
-            ),
-        ],
+            if (!_recording && hasText)
+              _circleButton(
+                tg,
+                fill: scheme.primary,
+                onTap: widget.onSend,
+                semanticLabel: l.sendMessage,
+                icon: Icon(Icons.send, size: 20, color: scheme.onPrimary),
+              )
+            else
+              _endSlot(tg, l),
+          ],
+        ),
       ),
     );
   }
@@ -602,7 +660,12 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
   }
 
   Widget _field(AppColors tg, AppLocalizations l10n) {
-    final fontSize = widget.desktop ? 15.0 : _EnterView.fontSize;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final baseStyle = widget.desktop
+        ? theme.textTheme.bodyMedium ?? const TextStyle()
+        : const TextStyle(fontSize: _EnterView.fontSize, height: 1.35);
+    final fontSize = baseStyle.fontSize ?? _EnterView.fontSize;
     final height = widget.availableHeight ?? MediaQuery.sizeOf(context).height;
     // Reserve most of a short viewport for the transcript. Longer drafts scroll.
     final lineHeight = MediaQuery.textScalerOf(context).scale(fontSize) * 1.5;
@@ -620,26 +683,27 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
       textInputAction: TextInputAction.newline,
       textAlignVertical: TextAlignVertical.center,
       onChanged: widget.onChanged,
-      cursorColor: tg.accent,
+      cursorColor: widget.desktop ? scheme.primary : tg.accent,
       cursorWidth: 2,
       cursorRadius: const Radius.circular(1),
-      style: TextStyle(fontSize: fontSize, height: 1.35, color: tg.textPrimary),
+      style: baseStyle.copyWith(
+        color: widget.desktop ? scheme.onSurface : tg.textPrimary,
+      ),
       decoration: InputDecoration(
         isDense: true,
-        // The enclosing pill and mobile glass panel own the fill.
+        // The desktop bar and mobile glass panel own the fill.
         filled: false,
         border: InputBorder.none,
         enabledBorder: InputBorder.none,
         focusedBorder: InputBorder.none,
         hintText: l10n.messageComposerHint,
-        hintStyle: TextStyle(
-          fontSize: fontSize,
-          height: 1.35,
-          color: tg.textSecondary,
+        hintStyle: baseStyle.copyWith(
+          color: widget.desktop ? scheme.onSurfaceVariant : tg.textSecondary,
         ),
         constraints: const BoxConstraints(minHeight: _EnterView.height),
         contentPadding: widget.desktop
-            ? const EdgeInsets.fromLTRB(14, 12, 0, 12)
+            // Align the text baseline with the adjacent icon slots.
+            ? const EdgeInsetsDirectional.fromSTEB(0, 12, 4, 8)
             : const EdgeInsets.fromLTRB(
                 _EnterView.textPadLeft,
                 10,
@@ -669,7 +733,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
         const SingleActivator(LogicalKeyboardKey.escape): ?widget.onEscape,
         if (widget.attachEnabled)
           const SingleActivator(LogicalKeyboardKey.keyO, control: true): () =>
-              widget.onAttach(context),
+              _attachMenu.currentState?.open(),
         if (widget.controller.text.isEmpty)
           const SingleActivator(LogicalKeyboardKey.arrowUp): ?widget.onEditLast,
         if (widget.onReplyCycle case final cycle?) ...{
@@ -797,14 +861,15 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
   /// The rightmost slot while the field is empty: hold to record. Once cancel
   /// is armed it becomes the delete glyph. Without an upload slot it greys
   /// out, which is what happens when voice messages are unavailable.
-  Widget _endSlot(AppColors tg, AppLocalizations l10n, {Color? fill}) {
+  Widget _endSlot(AppColors tg, AppLocalizations l10n) {
     final enabled = widget.attachEnabled;
+    final color = widget.desktop
+        ? Theme.of(context).colorScheme.onSurfaceVariant
+        : _glyphColor(tg);
     final icon = Icon(
       _recording && _cancelArmed ? Icons.delete_outline : Icons.mic,
       size: _EnterView.glyph,
-      color: enabled
-          ? _glyphColor(tg)
-          : tg.textSecondary.withValues(alpha: 0.5),
+      color: enabled ? color : color.withValues(alpha: 0.5),
     );
     return SizedBox(
       width: _EnterView.height,
@@ -818,22 +883,261 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
         child: Semantics(
           button: true,
           label: l10n.holdToRecord,
-          child: Center(
-            child: fill == null
-                ? icon
-                : Container(
-                    width: _EnterView.buttonCircle,
-                    height: _EnterView.buttonCircle,
-                    decoration: BoxDecoration(
-                      color: fill,
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: icon,
-                  ),
+          child: Center(child: icon),
+        ),
+      ),
+    );
+  }
+}
+
+/// Hover previews the menu without taking focus from a draft. A click or
+/// Ctrl+O transfers focus to the menu for keyboard navigation.
+class _DesktopAttachMenu extends StatefulWidget {
+  const _DesktopAttachMenu({super.key, required this.onAttach});
+
+  final ValueChanged<AttachmentAction>? onAttach;
+
+  @override
+  State<_DesktopAttachMenu> createState() => _DesktopAttachMenuState();
+}
+
+class _DesktopAttachMenuState extends State<_DesktopAttachMenu>
+    with SingleTickerProviderStateMixin {
+  final _menu = MenuController();
+  final _focus = FocusScopeNode(
+    directionalTraversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
+  );
+  late final _animation = AnimationController(vsync: this);
+  Timer? _leave;
+  bool _hoverOnly = false;
+  ValueChanged<AttachmentAction>? _onAttach;
+  AttachmentAction? _choice;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _animation
+      ..duration = motionDuration(context, desktopMenuShowDuration)
+      ..reverseDuration = motionDuration(context, desktopMenuHideDuration);
+  }
+
+  @override
+  void didUpdateWidget(_DesktopAttachMenu oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onAttach == null && _menu.isOpen) _menu.close();
+  }
+
+  @override
+  void dispose() {
+    _leave?.cancel();
+    FocusManager.instance.removeEarlyKeyEventHandler(_escape);
+    _focus.dispose();
+    _animation.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult _escape(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        !(ModalRoute.isCurrentOf(context) ?? true)) {
+      return KeyEventResult.ignored;
+    }
+    _menu.close();
+    return KeyEventResult.handled;
+  }
+
+  void open({bool hover = false}) {
+    _leave?.cancel();
+    if (widget.onAttach == null || _choice != null) return;
+    if (!_menu.isOpen) {
+      // Keep the recipient from the moment the picker was opened.
+      _onAttach = widget.onAttach;
+      _hoverOnly = hover;
+      _menu.open();
+      FocusManager.instance.addEarlyKeyEventHandler(_escape);
+    }
+    if (!_animation.isForwardOrCompleted) _animation.forward();
+    if (!hover) {
+      _hoverOnly = false;
+      FocusScope.of(context, createDependency: false).requestFocus(_focus);
+    }
+  }
+
+  /// Clicking the paperclip while the menu is open confirms its Files entry,
+  /// so a second click opens the file picker directly instead of only moving
+  /// focus into the menu.
+  void _activate() {
+    if (_menu.isOpen && _animation.isForwardOrCompleted) {
+      _select(AttachmentAction.file);
+      return;
+    }
+    open();
+  }
+
+  void _select(AttachmentAction action) {
+    if (!_menu.isOpen || !_animation.isForwardOrCompleted || _choice != null) {
+      return;
+    }
+    _choice = action;
+    _menu.close();
+  }
+
+  void _onEnter(PointerEnterEvent event) {
+    if (event.kind == PointerDeviceKind.mouse && event.buttons == 0) {
+      open(hover: true);
+    }
+  }
+
+  void _onExit(PointerExitEvent event) {
+    if (!_hoverOnly || !_menu.isOpen) return;
+    // Allow travel across the gap between the paperclip and the card.
+    _leave?.cancel();
+    _leave = Timer(kMotionFast, _menu.close);
+  }
+
+  void _close(VoidCallback hide) {
+    if (!_animation.isForwardOrCompleted) return;
+    _leave?.cancel();
+    _animation.reverse().whenComplete(() {
+      hide();
+      FocusManager.instance.removeEarlyKeyEventHandler(_escape);
+      final choice = _choice;
+      _choice = null;
+      if (choice != null && widget.onAttach != null) _onAttach?.call(choice);
+      _onAttach = null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final enabled = widget.onAttach != null;
+    return RawMenuAnchor(
+      controller: _menu,
+      onCloseRequested: _close,
+      overlayBuilder: _overlay,
+      builder: (context, menu, _) => MouseRegion(
+        onEnter: _onEnter,
+        onExit: _onExit,
+        child: TooltipVisibility(
+          visible: !menu.isOpen,
+          child: IconButton(
+            iconSize: 22,
+            padding: EdgeInsets.zero,
+            style: IconButton.styleFrom(
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+            tooltip: enabled ? l.attachFile : l.httpUploadUnavailable,
+            icon: const Icon(Icons.attach_file),
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            onPressed: enabled ? _activate : null,
           ),
         ),
       ),
+    );
+  }
+
+  Widget _overlay(BuildContext context, RawMenuOverlayInfo info) {
+    final entries = _attachmentEntries(context.l10n);
+    final width = _AttachMenu.widthFor(
+      context,
+      entries.map((entry) => entry.label),
+    );
+    return AnchoredPanel(
+      anchor: info.anchorRect,
+      animation: _animation,
+      showTip: false,
+      card: false,
+      gap: 5,
+      width: width,
+      revealBuilder: (_, alignment, child) => MouseRegion(
+        onEnter: _onEnter,
+        onExit: _onExit,
+        child: PanelMenuReveal(
+          animation: _animation,
+          desktop: true,
+          alignment: alignment,
+          cornerRadius: _AttachMenu.radius,
+          shadow: false,
+          child: child,
+        ),
+      ),
+      child: TapRegion(
+        groupId: info.tapRegionGroupId,
+        onTapOutside: (_) => _menu.close(),
+        child: FocusScope(
+          node: _focus,
+          child: AppMenuCard(
+            cornerRadius: _AttachMenu.radius,
+            padding: _AttachMenu.cardPadding,
+            shadow: true,
+            child: SingleChildScrollView(
+              primary: false,
+              child: _AttachmentMenuList(entries: entries, onSelected: _select),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AttachmentMenuList extends StatelessWidget {
+  const _AttachmentMenuList({required this.entries, required this.onSelected});
+
+  final List<AppMenuEntry<AttachmentAction>> entries;
+  final ValueChanged<AttachmentAction> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final style = _AttachMenu.labelStyle(context);
+    final hover = scheme.onSurface.withValues(alpha: 0.06);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final entry in entries)
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => onSelected(entry.value),
+              hoverColor: hover,
+              highlightColor: hover,
+              splashColor: hover,
+              focusColor: scheme.primary.withValues(alpha: 0.10),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minHeight: _AttachMenu.rowHeight,
+                ),
+                child: Padding(
+                  padding: _AttachMenu.rowPadding,
+                  child: Row(
+                    children: [
+                      if (entry.icon case final icon?) ...[
+                        Icon(
+                          icon,
+                          size: _AttachMenu.iconSize,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: _AttachMenu.iconGap),
+                      ],
+                      Expanded(
+                        child: Text(
+                          entry.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: style.copyWith(color: scheme.onSurface),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

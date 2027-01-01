@@ -169,11 +169,10 @@ class ChatRow extends ConsumerWidget {
       ],
     ];
     final desktop = AppLayout.isDesktop;
+    final time = _timeOf(l10n, chat.lastActivity);
 
-    Widget flag(IconData icon, Color color) => Padding(
-      padding: const EdgeInsetsDirectional.only(end: 2),
-      child: Icon(icon, size: 12, color: color),
-    );
+    Widget flag(IconData icon, Color color) =>
+        Icon(icon, size: 12, color: color);
 
     final row = ListCell(
       onTap: selectionMode ? (onToggleSelected ?? onOpen) : onOpen,
@@ -205,24 +204,31 @@ class ChatRow extends ConsumerWidget {
       ),
       title: title,
       titleWeight: hasUnread && !silenced ? FontWeight.w700 : FontWeight.w500,
-      titleLeading: [
-        if (ongoing)
-          Tooltip(
-            message: l10n.callOngoing,
-            child: flag(Icons.phone_in_talk, scheme.primary),
-          ),
-        if (chat.pinned) flag(Icons.push_pin, scheme.onSurfaceVariant),
-        if (silenced) flag(notifyModeIcon(notifyMode), scheme.onSurfaceVariant),
-        if (locked) flag(Icons.lock, scheme.primary),
-      ],
-      titleTrailing: Text(
-        _timeOf(l10n, chat.lastActivity),
-        style: theme.textTheme.labelSmall?.copyWith(
-          color: hasUnread && !silenced
-              ? scheme.primary
-              : scheme.onSurfaceVariant,
-          fontWeight: hasUnread && !silenced ? FontWeight.w600 : null,
-        ),
+      // Keep the name aligned with the preview as chat status changes.
+      titleTrailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 2,
+        children: [
+          if (ongoing)
+            Tooltip(
+              message: l10n.callOngoing,
+              child: flag(Icons.phone_in_talk, scheme.primary),
+            ),
+          if (chat.pinned) flag(Icons.push_pin, scheme.onSurfaceVariant),
+          if (silenced)
+            flag(notifyModeIcon(notifyMode), scheme.onSurfaceVariant),
+          if (locked) flag(Icons.lock, scheme.primary),
+          if (time.isNotEmpty)
+            Text(
+              time,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: hasUnread && !silenced
+                    ? scheme.primary
+                    : scheme.onSurfaceVariant,
+                fontWeight: hasUnread && !silenced ? FontWeight.w600 : null,
+              ),
+            ),
+        ],
       ),
       subtitle: Row(
         children: [

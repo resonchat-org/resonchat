@@ -441,6 +441,7 @@ class PanelMenuReveal extends StatelessWidget {
     required this.alignment,
     required this.child,
     this.shadow = true,
+    this.cornerRadius,
   });
 
   final Animation<double> animation;
@@ -450,6 +451,11 @@ class PanelMenuReveal extends StatelessWidget {
 
   /// Whether to paint the desktop frame shadow around the animated panel.
   final bool shadow;
+
+  /// Desktop frame radius. Defaults to the shared desktop menu radius so a
+  /// caller using a different card radius keeps its shadow and fade mask in
+  /// the same shape.
+  final double? cornerRadius;
 
   @override
   Widget build(BuildContext context) {
@@ -467,6 +473,7 @@ class PanelMenuReveal extends StatelessWidget {
             origin: alignment,
             menuBackground: menuSurfaceColor(context),
             shadow: shadow,
+            radius: cornerRadius ?? AppMenuMetrics.desktopMetrics.radius,
             child: child!,
           );
         }
@@ -510,6 +517,7 @@ class _DesktopPanelReveal extends StatelessWidget {
     required this.origin,
     required this.menuBackground,
     required this.shadow,
+    required this.radius,
     required this.child,
   });
 
@@ -518,11 +526,11 @@ class _DesktopPanelReveal extends StatelessWidget {
   final Alignment origin;
   final Color menuBackground;
   final bool shadow;
+  final double radius;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final radius = AppMenuMetrics.desktopMetrics.radius;
     final t = reverse ? 1.0 : animation;
     final alpha = reverse
         ? animation

@@ -343,8 +343,7 @@ class MessageBubble extends StatelessWidget {
   /// Conversations `onContactPictureClicked` → insert a conference mention.
   final VoidCallback? onAvatarTap;
 
-  /// Occupant menu (same sheet as room profile). Must not fall through to the
-  /// message long-press handler.
+  /// Opens the occupant menu, or addresses a reply for a private message.
   final ValueChanged<BuildContext>? onAvatarLongPress;
 
   /// Keep the avatar column width even when [leadingAvatar] is null (merged
@@ -390,6 +389,8 @@ class MessageBubble extends StatelessWidget {
     final isSticker =
         item != null && StickerMessageMeta.parse(item.mediaName) != null;
     final file = !isSticker && item != null && item.hasAttachment;
+    final mime = item?.attachmentMime ?? '';
+    final visualMedia = mime.startsWith('image/') || mime.startsWith('video/');
     final body = isSticker
         ? ''
         : file
@@ -403,7 +404,10 @@ class MessageBubble extends StatelessWidget {
       mentionsMe: mentionsMe,
     );
     final quote = _quote(selectable: selectable, colors: colors);
-    final unframed = isSticker || (file && body.isEmpty && quote == null);
+    // Only pictures and video covers can stand on their own over wallpaper.
+    final standalone = file && body.isEmpty && quote == null;
+    final unframed = isSticker || (standalone && visualMedia);
+    final inlineMetadata = standalone && !visualMedia;
     final metadata = unframed ? colors.unframed : colors;
     final bodyStyle = (theme.textTheme.bodyLarge ?? const TextStyle()).copyWith(
       color: colors.bubbleBody,
@@ -517,6 +521,16 @@ class MessageBubble extends StatelessWidget {
                               availableWidth: availableWidth,
                               message: item,
                               chatKey: chatKey,
+                              metadata: inlineMetadata
+                                  ? _MetaRow(
+                                      colors: metadata,
+                                      time: time,
+                                      sendStatus: sendStatus,
+                                      mine: mine,
+                                      encMode: encMode,
+                                    )
+                                  : null,
+                              colors: colors,
                             ),
                     ),
                   if (file && body.isNotEmpty) const SizedBox(height: 4),
@@ -555,43 +569,44 @@ class MessageBubble extends StatelessWidget {
                         message: item,
                         url: preview.url,
                       ),
-                  metadataSurface(
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (edited && !retracted)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: GestureDetector(
-                                onTap: message == null || chatKey == null
-                                    ? null
-                                    : () => showMessageDetails(
-                                        context,
-                                        chatKey!,
-                                        message!,
-                                      ),
-                                child: Text(
-                                  context.l10n.edited,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: metadata.bubbleMeta,
+                  if (!inlineMetadata)
+                    metadataSurface(
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (edited && !retracted)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: GestureDetector(
+                                  onTap: message == null || chatKey == null
+                                      ? null
+                                      : () => showMessageDetails(
+                                          context,
+                                          chatKey!,
+                                          message!,
+                                        ),
+                                  child: Text(
+                                    context.l10n.edited,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: metadata.bubbleMeta,
+                                    ),
                                   ),
                                 ),
                               ),
+                            _MetaRow(
+                              colors: metadata,
+                              time: time,
+                              sendStatus: sendStatus,
+                              mine: mine,
+                              encMode: encMode,
                             ),
-                          _MetaRow(
-                            colors: metadata,
-                            time: time,
-                            sendStatus: sendStatus,
-                            mine: mine,
-                            encMode: encMode,
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -726,21 +741,27 @@ class MessageBubble extends StatelessWidget {
                       end: mine ? 0 : 6,
                     ),
                     child: Builder(
-                      builder: (anchor) => GestureDetector(
-                        onTap: onAvatarTap,
-                        onLongPress: onAvatarLongPress == null
+                      builder: (anchor) {
+                        final longPress = onAvatarLongPress == null
                             ? null
-                            : () => onAvatarLongPress!(anchor),
-                        behavior: HitTestBehavior.opaque,
-                        child: onAvatarTap == null && onAvatarLongPress == null
-                            ? leadingAvatar
-                            : Semantics(
-                                button: true,
-                                label: senderName,
-                                excludeSemantics: true,
-                                child: leadingAvatar,
-                              ),
-                      ),
+                            : () => onAvatarLongPress!(anchor);
+                        return GestureDetector(
+                          onTap: onAvatarTap,
+                          onLongPress: longPress,
+                          onSecondaryTap: message?.privateRecipient == null
+                              ? longPress
+                              : null,
+                          behavior: HitTestBehavior.opaque,
+                          child: onAvatarTap == null && longPress == null
+                              ? leadingAvatar
+                              : Semantics(
+                                  button: true,
+                                  label: senderName,
+                                  excludeSemantics: true,
+                                  child: leadingAvatar,
+                                ),
+                        );
+                      },
                     ),
                   ),
           )
@@ -1032,6 +1053,8 @@ IconData? receiptTicks({
   return null;
 }
 
+const double _receiptSize = 14;
+
 /// Timestamp, receipt ticks and the track (+ trust) this message used.
 class _MetaRow extends StatelessWidget {
   const _MetaRow({
@@ -1084,9 +1107,12 @@ class _MetaRow extends StatelessWidget {
         ),
         if (ticks != null) ...[
           const SizedBox(width: 3),
-          pending
-              ? _SendingClock(color: tickColor)
-              : Icon(ticks, size: 14, color: tickColor),
+          Semantics(
+            label: messageDeliveryLabel(l10n, status),
+            child: pending
+                ? _SendingClock(color: tickColor)
+                : Icon(ticks, size: _receiptSize, color: tickColor),
+          ),
         ],
         const SizedBox(width: 5),
         Tooltip(
@@ -1113,7 +1139,7 @@ class _MetaRow extends StatelessWidget {
   }
 }
 
-/// Rotates the hand of the clock shown while an outgoing message is pending.
+/// A single dial keeps the rim and hands concentric at small sizes.
 class _SendingClock extends StatefulWidget {
   const _SendingClock({required this.color});
 
@@ -1125,29 +1151,18 @@ class _SendingClock extends StatefulWidget {
 
 class _SendingClockState extends State<_SendingClock>
     with SingleTickerProviderStateMixin {
-  // One animation cycle represents twelve accelerated minutes: the minute
-  // hand makes twelve turns and the hour hand makes one, so the cycle closes
-  // without either hand jumping back to its starting position.
+  // A full 12-hour cycle loops seamlessly, with 3.6 seconds per minute turn.
   static const _rotationDuration = Duration(milliseconds: 43200);
-
-  late final AnimationController _rotation = AnimationController(
-    vsync: this,
-    duration: _rotationDuration,
-  );
+  late final _rotation = AnimationController(vsync: this);
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _syncAnimation();
-  }
-
-  void _syncAnimation() {
-    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (reduceMotion) {
-      _rotation.stop();
-      _rotation.value = 0;
+    final period = motionDuration(context, _rotationDuration);
+    if (period == Duration.zero) {
+      _rotation.reset();
     } else if (!_rotation.isAnimating) {
-      _rotation.repeat();
+      _rotation.repeat(period: period);
     }
   }
 
@@ -1158,71 +1173,49 @@ class _SendingClockState extends State<_SendingClock>
   }
 
   @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: 14,
-    child: Stack(
-      alignment: Alignment.center,
-      children: [
-        Icon(Icons.circle_outlined, size: 14, color: widget.color),
-        Positioned.fill(
-          child: AnimatedBuilder(
-            animation: _rotation,
-            builder: (context, child) => CustomPaint(
-              painter: _SendingClockPainter(
-                color: widget.color,
-                turns: _rotation.value * 12,
-              ),
-            ),
-          ),
-        ),
-      ],
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: CustomPaint(
+      size: const Size.square(_receiptSize),
+      painter: _SendingClockPainter(color: widget.color, rotation: _rotation),
     ),
   );
 }
 
 class _SendingClockPainter extends CustomPainter {
-  const _SendingClockPainter({required this.color, required this.turns});
+  _SendingClockPainter({required this.color, required this.rotation})
+    : super(repaint: rotation);
 
   final Color color;
-  final double turns;
+  final Animation<double> rotation;
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
-    final minuteHand = Paint()
+    final stroke = Paint()
       ..color = color
-      ..strokeWidth = 1.2
-      ..strokeCap = StrokeCap.round;
-    final hourHand = Paint()
-      ..color = color
-      ..strokeWidth = 1.7
-      ..strokeCap = StrokeCap.round;
-    Offset handEnd(double handTurns, double length) {
-      final angle = handTurns * math.pi * 2;
-      return Offset(
-        center.dx + math.sin(angle) * length,
-        center.dy - math.cos(angle) * length,
-      );
-    }
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.25
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final radius = (size.shortestSide - stroke.strokeWidth) / 2 - 1;
+    canvas.drawCircle(center, radius, stroke);
 
-    // The minute hand advances twelve times faster than the hour hand, as it
-    // does on a real clock.
-    canvas.drawLine(
-      center,
-      handEnd(turns, size.shortestSide * 0.32),
-      minuteHand,
-    );
-    canvas.drawLine(
-      center,
-      handEnd(turns / 12, size.shortestSide * 0.22),
-      hourHand,
-    );
-    canvas.drawCircle(center, size.shortestSide * 0.08, Paint()..color = color);
+    // Start at 10:10 so even a brief send or reduced motion shows both hands.
+    final hours = 10 + 10 / 60 + rotation.value * 12;
+    Offset tip(double turns, double length) =>
+        center + Offset.fromDirection((turns - 0.25) * 2 * math.pi, length);
+    final hour = tip(hours / 12, radius * 0.46);
+    final minute = tip(hours, radius * 0.6);
+    final hands = Path()
+      ..moveTo(hour.dx, hour.dy)
+      ..lineTo(center.dx, center.dy)
+      ..lineTo(minute.dx, minute.dy);
+    canvas.drawPath(hands, stroke);
   }
 
   @override
   bool shouldRepaint(_SendingClockPainter old) =>
-      old.color != color || old.turns != turns;
+      old.color != color || old.rotation != rotation;
 }
 
 /// Centred pill used to separate days in the message list.

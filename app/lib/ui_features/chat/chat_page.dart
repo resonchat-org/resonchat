@@ -1175,37 +1175,22 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     AppNotice.of(context).info(context.l10n.stickerPackLinkCopied);
   }
 
-  Future<void> _showAttachMenu(BuildContext anchor) async {
-    final l10n = context.l10n;
-    final recipient = _ui.privateRecipient;
-    final entries = {
-      'image': (Icons.photo_library_outlined, l10n.images),
-      'file': (Icons.attach_file, l10n.files),
-      'location': (Icons.location_on_outlined, l10n.location),
-      'paste': (Icons.paste, l10n.pasteAttachment),
-    };
-    final choice = await pickOption(
-      anchor,
-      title: l10n.attachFile,
-      options: entries.keys,
-      leading: (key) => Icon(entries[key]!.$1),
-      label: (key) => entries[key]!.$2,
-    );
-    if (!mounted || choice == null || !_sameRecipient(recipient)) return;
-    if (choice == 'paste') {
-      await _paste();
-    } else if (choice == 'image') {
-      await _attachImages();
-    } else if (choice == 'file') {
-      await _attachFile();
-    } else if (choice == 'location') {
-      await _shareLocation();
+  Future<void> _attach(
+    AttachmentAction action,
+    RoomRecipient? recipient,
+  ) async {
+    if (!mounted || !_sameRecipient(recipient)) return;
+    switch (action) {
+      case AttachmentAction.image:
+        await _pickAndSendAttachments(type: FileType.image);
+      case AttachmentAction.file:
+        await _pickAndSendAttachments();
+      case AttachmentAction.location:
+        await _shareLocation();
+      case AttachmentAction.paste:
+        await _paste();
     }
   }
-
-  Future<void> _attachImages() => _pickAndSendAttachments(type: FileType.image);
-
-  Future<void> _attachFile() => _pickAndSendAttachments();
 
   Future<void> _shareLocation() async {
     final recipient = _ui.privateRecipient;
@@ -2838,6 +2823,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     final reply = _replyingTo;
     final editing = _editing;
     final composer = ChatComposerPanel(
+      desktop: desktop,
       ui: editing == null
           ? ui
           : ui.copyWith(privateRecipient: editing.recipient),
@@ -2897,7 +2883,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
                 !(_threadsEnabled && _currentThreadId.isNotEmpty)
             ? _schedule
             : null,
-        onAttach: (anchor) => unawaited(_showAttachMenu(anchor)),
+        onAttach: (action) => unawaited(_attach(action, ui.privateRecipient)),
         onVoice: _sendVoice,
         onPaste: () => _paste(textFallback: true),
         onStickers: _toggleStickers,
@@ -2933,6 +2919,34 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       ),
     );
 
+    Widget withWallpaper(Widget content) => Stack(
+      fit: StackFit.expand,
+      children: [
+        ChatWallpaper(
+          chatJid: _peerJid,
+          appearance: appearance,
+          base: scheme.surface,
+          accent: scheme.primary,
+          imageEpoch: backgroundEpoch,
+          child: const SizedBox.expand(),
+        ),
+        content,
+      ],
+    );
+
+    Widget dropTarget(Widget child) => DropTarget(
+      onDragEntered: (_) {
+        if (ui.needsRoomJoin || _draggingFile) return;
+        setState(() => _draggingFile = true);
+      },
+      onDragExited: (_) {
+        if (!_draggingFile) return;
+        setState(() => _draggingFile = false);
+      },
+      onDragDone: (details) => unawaited(_onFilesDropped(details)),
+      child: child,
+    );
+
     // Telegram ChatAction mode: back clears selection. Monocles: back also
     // leaves "only this thread" before leaving the chat.
     Widget conversation(Widget? membersToggle) => PopScope(
@@ -2949,6 +2963,14 @@ class _ChatPageState extends ConsumerState<_ChatContent>
         children: [
           Scaffold(
             extendBodyBehindAppBar: !desktop,
+            // The scaffold lays this slot out against both conversation edges,
+            // independently of the transcript and its wallpaper.
+            bottomNavigationBar: desktop
+                ? ColoredBox(
+                    color: ChatInputBar.desktopSurfaceColor(scheme),
+                    child: dropTarget(composer),
+                  )
+                : null,
             appBar: PreferredSize(
               preferredSize: Size.fromHeight(toolbarHeight),
               child: LayoutBuilder(
@@ -2973,56 +2995,43 @@ class _ChatPageState extends ConsumerState<_ChatContent>
                 ),
               ),
             ),
-            body: DropTarget(
-              onDragEntered: (_) {
-                if (ui.needsRoomJoin || _draggingFile) return;
-                setState(() => _draggingFile = true);
-              },
-              onDragExited: (_) {
-                if (!_draggingFile) return;
-                setState(() => _draggingFile = false);
-              },
-              onDragDone: (details) => unawaited(_onFilesDropped(details)),
-              child: Stack(
+            body: dropTarget(
+              Stack(
                 children: [
-                  ChatWallpaper(
-                    chatJid: _peerJid,
-                    appearance: appearance,
-                    base: scheme.surface,
-                    accent: scheme.primary,
-                    imageEpoch: backgroundEpoch,
-                    child: const SizedBox.expand(),
-                  ),
                   Positioned.fill(
                     child: desktop
-                        ? Column(
-                            children: [
-                              banners,
-                              Expanded(
-                                child: transcriptContent(
-                                  const EdgeInsets.symmetric(vertical: 8),
+                        ? withWallpaper(
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                banners,
+                                Expanded(
+                                  child: transcriptContent(
+                                    const EdgeInsets.symmetric(vertical: 8),
+                                  ),
                                 ),
-                              ),
-                              composer,
-                            ],
+                              ],
+                            ),
                           )
-                        : MobileChatLayout(
-                            topInset:
-                                toolbarHeight +
-                                MediaQuery.paddingOf(context).top,
-                            top: KeyedSubtree(
-                              key: _mobileBanners,
-                              child: banners,
-                            ),
-                            bottom: Padding(
-                              key: _mobileComposer,
-                              padding: EdgeInsets.only(
-                                bottom: mobileBottomInset,
+                        : withWallpaper(
+                            MobileChatLayout(
+                              topInset:
+                                  toolbarHeight +
+                                  MediaQuery.paddingOf(context).top,
+                              top: KeyedSubtree(
+                                key: _mobileBanners,
+                                child: banners,
                               ),
-                              child: composer,
+                              bottom: Padding(
+                                key: _mobileComposer,
+                                padding: EdgeInsets.only(
+                                  bottom: mobileBottomInset,
+                                ),
+                                child: composer,
+                              ),
+                              scrollButton: scrollButton,
+                              transcriptBuilder: transcriptContent,
                             ),
-                            scrollButton: scrollButton,
-                            transcriptBuilder: transcriptContent,
                           ),
                   ),
                   if (_draggingFile)

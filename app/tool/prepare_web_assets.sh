@@ -4,6 +4,9 @@
 #
 # Prepare the web runtime after flutter pub get.
 #
+# The omemo_pq wasm module is built from vendor/pq-omemo-2 with wasm-pack.
+# Set that up with `./scripts/setup_rust.sh --web` from the repository root.
+#
 # Usage (from app/):
 #   ./tool/prepare_web_assets.sh
 #   ./tool/prepare_web_assets.sh --force
@@ -23,6 +26,8 @@ case "${1:-}" in
 esac
 
 cd "$(dirname "$0")/.."
+REPO_ROOT="$(cd .. && pwd)"
+
 locked_version() {
   local version
   version=$(awk -v package="$1:" '
@@ -93,12 +98,45 @@ prepare_vodozemac() {
   mv "$tmp"/vodozemac_bindings_dart{.js,_bg.wasm} web/vodozemac/
 }
 
+prepare_omemo_pq() {
+  local vendor="$REPO_ROOT/vendor/pq-omemo-2"
+  local crate="$vendor/dart/rust"
+  local pkg=web/pkg
+  local js="$pkg/omemo_pq_frb.js"
+  local wasm="$pkg/omemo_pq_frb_bg.wasm"
+  if (( !force )) && [[ -s "$js" && -s "$wasm" ]] &&
+    [[ -z "$(find "$vendor" \( -path "$crate/target" -o -path "$vendor/.git" \) -prune \
+      -o -type f \( -newer "$js" -o -newer "$wasm" \) -print -quit)" ]]; then
+    return
+  fi
+
+  local wasm_pack
+  wasm_pack="$(command -v wasm-pack || true)"
+  if [[ -z "$wasm_pack" && -x "$HOME/.cargo/bin/wasm-pack" ]]; then
+    wasm_pack="$HOME/.cargo/bin/wasm-pack"
+  fi
+  if [[ -z "$wasm_pack" ]]; then
+    echo "wasm-pack not found. Run ./scripts/setup_rust.sh --web from the repository root." >&2
+    exit 1
+  fi
+  echo "Building omemo_pq wasm module"
+  (
+    cd "$crate"
+    PATH="$HOME/.cargo/bin:$PATH" "$wasm_pack" build --target no-modules --release \
+      --out-dir target/wasm32/ --out-name omemo_pq_frb --no-typescript -- --locked
+  )
+  mkdir -p "$pkg"
+  cp "$crate/target/wasm32/omemo_pq_frb.js" "$js"
+  cp "$crate/target/wasm32/omemo_pq_frb_bg.wasm" "$wasm"
+}
+
 mkdir -p web
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/resonchat-web.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 prepare_drift
 prepare_vodozemac
+prepare_omemo_pq
 livekit="${PUB_CACHE:-$HOME/.pub-cache}/hosted/pub.dev/livekit_client-$(locked_version livekit_client)"
 dart compile js --packages=.dart_tool/package_config.json -m --no-source-maps "$livekit/web/e2ee.worker.dart" -o "$tmp/e2ee.worker.dart.js"
 cp "$tmp/e2ee.worker.dart.js" web/e2ee.worker.dart.js
-echo "Drift, vodozemac and LiveKit web assets ready"
+echo "Drift, vodozemac, LiveKit and omemo_pq web assets ready"

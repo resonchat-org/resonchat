@@ -31,6 +31,7 @@ void main() {
     WidgetTester tester,
     Widget child, {
     ChatSwipeAction? swipeAction,
+    ThemeData? theme,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = Size(
@@ -53,7 +54,7 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
-          theme: AppThemeTokens.light(),
+          theme: theme ?? AppThemeTokens.light(),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(body: child),
@@ -65,6 +66,9 @@ void main() {
 
   ChatRow row({
     VoidCallback? onOpen,
+    String name = 'Bob',
+    bool pinned = false,
+    ChatNotifyMode notifyMode = ChatNotifyMode.all,
     bool unread = false,
     bool selectionMode = false,
     bool selected = false,
@@ -75,10 +79,11 @@ void main() {
     entry: AccountChat(
       account: account,
       chat: Conversation(
-        id: 'bob@example.org',
-        conversationName: 'Bob',
+        id: '${name.toLowerCase()}@example.org',
+        conversationName: name,
         lastActivity: DateTime(2026, 1, 2),
-        notifyMode: ChatNotifyMode.all,
+        pinned: pinned,
+        notifyMode: notifyMode,
         unreadCount: unread ? 2 : 0,
         unreadMentions: 0,
       ),
@@ -100,6 +105,92 @@ void main() {
     await prefs.preferencesDao.setString(prefChatSwipeActionKey, 'corrupt');
     expect(await loadChatSwipeAction(prefs), ChatSwipeAction.archive);
   });
+
+  for (final selecting in [false, true]) {
+    testWidgets(
+      'chat status keeps title and trailing columns aligned, selecting=$selecting',
+      (tester) async {
+        final desktop = defaultTargetPlatform == TargetPlatform.linux;
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        const cases = [
+          (name: 'Bob', pinned: false, muted: false),
+          (name: 'Carol', pinned: false, muted: true),
+          (name: 'Dana', pinned: true, muted: false),
+          (
+            name: 'PinnedAndMutedConversationWithAVeryLongName',
+            pinned: true,
+            muted: true,
+          ),
+        ];
+        await mount(
+          tester,
+          SizedBox(
+            width: desktop ? 320 : 390,
+            child: ListView(
+              children: [
+                for (final item in cases)
+                  row(
+                    name: item.name,
+                    pinned: item.pinned,
+                    notifyMode: item.muted
+                        ? ChatNotifyMode.never
+                        : ChatNotifyMode.all,
+                    selectionMode: selecting,
+                    selected: selecting,
+                    unread: true,
+                  ),
+              ],
+            ),
+          ),
+          theme: desktop ? AppThemeTokens.dark() : AppThemeTokens.light(),
+        );
+
+        final l = tester.element(find.byType(ChatRow).first).l10n;
+        final date = find.text(l.chatListDate(DateTime(2026, 1, 2)));
+        final counts = find.text('2');
+        final checks = find.byIcon(Icons.check_circle);
+        final pins = find.byIcon(Icons.push_pin);
+        final muted = find.byIcon(Icons.notifications_off);
+        expect(pins, findsNWidgets(2));
+        expect(muted, findsNWidgets(2));
+        for (final column in [date, counts, if (selecting) checks]) {
+          expect(column, findsNWidgets(cases.length));
+          final edge = tester.getTopRight(column.first).dx;
+          for (var i = 1; i < cases.length; i++) {
+            expect(tester.getTopRight(column.at(i)).dx, edge);
+          }
+        }
+        final start = tester.getTopLeft(find.text(cases.first.name)).dx;
+        for (final item in cases.skip(1)) {
+          expect(tester.getTopLeft(find.text(item.name)).dx, start);
+        }
+        expect(
+          tester.getTopRight(find.text(cases.last.name)).dx,
+          lessThanOrEqualTo(tester.getTopLeft(pins.last).dx),
+        );
+        expect(
+          tester.getTopRight(pins.last).dx,
+          lessThan(tester.getTopLeft(muted.last).dx),
+        );
+        expect(
+          tester.getTopRight(muted.last).dx,
+          lessThan(tester.getTopLeft(date.last).dx),
+        );
+        if (selecting) {
+          expect(
+            tester.getTopRight(date.last).dx,
+            lessThan(tester.getTopLeft(checks.last).dx),
+          );
+        }
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.linux,
+      }),
+    );
+  }
 
   testWidgets(
     'long-press opens the mobile action sheet without opening the chat',

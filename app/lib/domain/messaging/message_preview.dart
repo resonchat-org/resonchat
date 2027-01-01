@@ -71,8 +71,17 @@ String attachmentMimeType(
 }) {
   final mime = declared.split(';').first.trim().toLowerCase();
   if (mime.isNotEmpty && mime != 'application/octet-stream') return mime;
+  // Extension lookup defaults WebM to video, even for browser recordings.
+  if (name.endsWith('.webm') && isVoiceRecordingName(name)) return 'audio/webm';
   return lookupMimeType(name) ?? lookupMimeType(fallback) ?? '';
 }
+
+// VoiceRecorder names clips with the capture time in milliseconds. Keep the
+// short voice.m4a form, but not arbitrary tracks with a voice_ prefix.
+final _recordedClip = RegExp(r'^voice_\d{13}\.(?:m4a|webm|wav)$');
+
+bool isVoiceRecordingName(String name) =>
+    name == 'voice.m4a' || _recordedClip.hasMatch(name);
 
 /// XMPP can populate mediaUrl for an ordinary link without a file transfer.
 bool isPlainMediaLink({

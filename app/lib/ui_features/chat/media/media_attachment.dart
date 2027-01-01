@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:open_filex/open_filex.dart';
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/media/file_preview.dart';
@@ -40,6 +41,8 @@ class MediaAttachment extends ConsumerStatefulWidget {
     this.chatKey,
     this.availableWidth,
     this.autoDownload = true,
+    this.metadata,
+    this.colors,
   });
 
   final ChatMessage message;
@@ -53,6 +56,12 @@ class MediaAttachment extends ConsumerStatefulWidget {
   /// False in the media browser, where opening the page must not download
   /// every remote file in the conversation.
   final bool autoDownload;
+
+  /// Timestamp and receipt inside a standalone file or voice bubble.
+  final Widget? metadata;
+
+  /// Bubble colours for a framed file row; null outside a bubble.
+  final BubbleColors? colors;
 
   @override
   ConsumerState<MediaAttachment> createState() => _MediaAttachmentState();
@@ -193,23 +202,21 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final progress = ref.watch(
-      fileUploadProgressProvider((
-        widget.chatKey ?? m.conversationId,
-        m.eventId,
-      )),
-    );
+    final transferKey = (widget.chatKey ?? m.conversationId, m.eventId);
+    final transfer = fileUploadProgressProvider(transferKey);
     final hasLocal = _hasLocal;
     final mime = m.attachmentMime;
     final image = mime.startsWith('image/');
     final video = mime.startsWith('video/');
     final audio = mime.startsWith('audio/');
-    final name = audio ? l10n.voiceMessage : m.attachmentName;
+    final visual = image || video;
+    final name = m.attachmentName;
+    final voice = audio && isVoiceRecordingName(name);
 
-    if (hasLocal && (video || image)) {
+    if (hasLocal && visual) {
       final bytes = _imageBytes;
-      return _withUploadProgress(
-        progress,
+      return _withPreviewProgress(
+        ref.watch(transfer),
         DecodeSizeBuilder(
           key: ValueKey((m.localPath, mime)),
           size: _previewBounds(context, widget.availableWidth).biggest,
@@ -230,49 +237,85 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
       );
     }
 
-    if (hasLocal && audio) {
-      return _withUploadProgress(
-        progress,
-        VoiceMessageTile(
-          message: m,
-          chatKey: widget.chatKey ?? m.conversationId,
-        ),
+    final metadata = widget.metadata == null
+        ? null
+        : ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 120),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.bottomEnd,
+              child: widget.metadata!,
+            ),
+          );
+    // Rebuild the player or file tile only when a transfer starts or ends.
+    // Byte updates belong to the progress line, not to the waveform.
+    final uploading =
+        !visual &&
+        _error == null &&
+        ref.watch(transfer.select((value) => value != null));
+    final upload = uploading
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: _UploadLine(
+                  transferKey: transferKey,
+                  color:
+                      widget.colors?.bubbleLink ??
+                      Theme.of(context).colorScheme.primary,
+                ),
+              ),
+              if (metadata != null) const SizedBox(width: 10),
+              ?metadata,
+            ],
+          )
+        : null;
+
+    if (hasLocal && voice) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          VoiceMessageTile(
+            message: m,
+            chatKey: widget.chatKey ?? m.conversationId,
+            colors: widget.colors,
+          ),
+          ?(upload ?? metadata),
+        ],
       );
     }
 
-    if (hasLocal) {
-      return _withUploadProgress(
-        progress,
-        _FileRow(
-          name: name,
-          busy: false,
-          error: _error,
-          subtitle: kIsWeb ? l10n.saveFile : l10n.tapToOpen,
-          onTap: _openLocal,
-        ),
-      );
-    }
-
-    return _withUploadProgress(
-      progress,
-      _FileRow(
-        name: name.isEmpty ? l10n.file : name,
-        busy: _busy,
-        error: _error,
-        subtitle: _tooBig ? l10n.autoDownloadSizeExceeded : l10n.tapToDownload,
-        onTap: _busy ? null : () => _download(),
-        icon: video
-            ? Icons.videocam_outlined
-            : audio
-            ? Icons.mic
-            : Icons.insert_drive_file_outlined,
-      ),
+    final (label, icon) = voice
+        ? (l10n.voiceMessage, Icons.mic)
+        : audio
+        ? (name.isEmpty ? l10n.audio : name, Icons.audio_file_outlined)
+        : (
+            name.isEmpty ? l10n.file : name,
+            video ? Icons.videocam_outlined : Icons.insert_drive_file_outlined,
+          );
+    final row = _FileRow(
+      name: label,
+      icon: icon,
+      busy: !hasLocal && _busy,
+      error: _error,
+      subtitle: hasLocal
+          ? (kIsWeb ? l10n.saveFile : l10n.tapToOpen)
+          : (_tooBig ? l10n.autoDownloadSizeExceeded : l10n.tapToDownload),
+      onTap: hasLocal
+          ? _openLocal
+          : _busy
+          ? null
+          : () => _download(),
+      upload: upload,
+      metadata: uploading ? null : metadata,
+      colors: widget.colors,
     );
+    return visual ? _withPreviewProgress(ref.watch(transfer), row) : row;
   }
 
-  /// Determinate bar and percent across the bottom of the file, the same
-  /// idea as Gajim's preview progress (`progress / total` and "42 %").
-  Widget _withUploadProgress(FileUploadProgress? progress, Widget child) {
+  /// Image and video previews have no text row for inline upload progress.
+  Widget _withPreviewProgress(FileUploadProgress? progress, Widget child) {
     if (progress == null) return child;
     final percent = (progress.fraction * 100).round();
     return ClipRRect(
@@ -546,14 +589,81 @@ class _PreviewSurfaceState extends State<_PreviewSurface> {
   }
 }
 
+/// A short, fixed-width track keeps the filename and receipt still as the
+/// percentage gains digits. The parent can shrink it for narrow bubbles.
+class _UploadLine extends ConsumerWidget {
+  const _UploadLine({required this.transferKey, required this.color});
+
+  final (String, String) transferKey;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final progress = ref.watch(fileUploadProgressProvider(transferKey));
+    if (progress == null) return const SizedBox.shrink();
+    final fraction = progress.fraction;
+    final percent = progress.total > 0 ? '${(fraction * 100).round()}%' : null;
+    return SizedBox(
+      width: 120,
+      child: Row(
+        children: [
+          Expanded(
+            flex: 3,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(end: fraction),
+              duration: motionDuration(context, kMotionFast),
+              curve: motionCurve(context, kMotionFastCurve),
+              builder: (context, value, _) => LinearProgressIndicator(
+                value: percent == null ? null : value,
+                semanticsLabel: context.l10n.uploadingAttachment,
+                semanticsValue: percent,
+                minHeight: 4,
+                borderRadius: BorderRadius.circular(2),
+                trackGap: 0,
+                stopIndicatorRadius: 0,
+                color: color,
+                backgroundColor: color.withValues(alpha: 0.16),
+              ),
+            ),
+          ),
+          if (percent != null) ...[
+            const SizedBox(width: 6),
+            Flexible(
+              flex: 2,
+              child: ExcludeSemantics(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    // Figure spaces reserve the width of all three digits.
+                    percent.padRight(4, '\u2007'),
+                    maxLines: 1,
+                    softWrap: false,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: color,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _FileRow extends StatelessWidget {
   const _FileRow({
     required this.name,
     required this.busy,
     required this.error,
+    this.upload,
     this.subtitle,
     this.onTap,
     this.icon = Icons.insert_drive_file_outlined,
+    this.metadata,
+    this.colors,
   });
 
   final String name;
@@ -562,12 +672,20 @@ class _FileRow extends StatelessWidget {
   final String? subtitle;
   final VoidCallback? onTap;
   final IconData icon;
+  final Widget? upload;
+  final Widget? metadata;
+  final BubbleColors? colors;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final tg = context.appColors;
+    final titleColor = colors?.bubbleBody ?? tg.textPrimary;
+    final metaColor = colors?.bubbleMeta ?? tg.textSecondary;
+    final errorColor = colors?.bubbleError ?? scheme.error;
     final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(10),
     );
     return Material(
       color: Colors.transparent,
@@ -575,52 +693,99 @@ class _FileRow extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        hoverColor: Colors.transparent,
         customBorder: shape,
         child: ConstrainedBox(
           constraints: const BoxConstraints(
-            maxWidth: 240,
+            maxWidth: 280,
             minHeight: kMinInteractiveDimension,
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (busy)
-                const SizedBox(
-                  width: 28,
-                  height: 28,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              else
-                Icon(icon, color: tg.textSecondary),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodyLarge
-                          ?.copyWith(color: tg.textPrimary),
-                    ),
-                    if (error != null)
-                      Text(
-                        error!,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      )
-                    else if (subtitle != null)
-                      Text(
-                        subtitle!,
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: tg.textSecondary),
+          child: IntrinsicHeight(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: Alignment.center,
+                  child: SizedBox.square(
+                    dimension: 38,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: scheme.primary,
+                        shape: BoxShape.circle,
                       ),
-                  ],
+                      child: Center(
+                        child: busy
+                            ? SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: scheme.onPrimary,
+                                ),
+                              )
+                            : Icon(icon, size: 20, color: scheme.onPrimary),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: titleColor,
+                          fontWeight: FontWeight.w600,
+                          height: 1.2,
+                        ),
+                      ),
+                      if (error != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            error!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: errorColor,
+                            ),
+                          ),
+                        )
+                      else if (upload != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: upload,
+                        )
+                      else if (subtitle != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            subtitle!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: metaColor,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (metadata != null) ...[
+                  const SizedBox(width: 10),
+                  Align(
+                    alignment: AlignmentDirectional.bottomEnd,
+                    child: metadata,
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),

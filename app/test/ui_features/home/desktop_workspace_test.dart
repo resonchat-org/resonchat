@@ -36,7 +36,11 @@ import 'package:resonchat/state/chat_selection.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/pending.dart';
 import 'package:resonchat/state/providers.dart'
-    show bookmarksProvider, archivedChatsProvider, chatsProvider;
+    show
+        archivedChatsProvider,
+        bookmarksProvider,
+        chatsProvider,
+        homeTabIndexProvider;
 import 'package:resonchat/ui_core/layout/two_column_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
@@ -1015,6 +1019,54 @@ void main() {
     expect(opened, 1);
     expect(container.read(selectedChatArgsProvider)?.chatKey, group.ref.key);
   }, variant: desktop);
+
+  for (final (language, large, resize) in [
+    ('en', false, 100.0),
+    ('zh', false, 0.0),
+    ('zh', true, -80.0),
+  ]) {
+    testWidgets(
+      'desktop blog filters line up with chat filters ($language, large: $large)',
+      (tester) async {
+        tester.platformDispatcher.localesTestValue = [Locale(language)];
+        addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+        final container = await mount(
+          tester,
+          large ? largeTextDark(const HomeShell()) : const HomeShell(),
+          openAccount: true,
+        );
+        if (resize != 0) {
+          await tester.drag(find.byType(WorkspaceDivider), Offset(resize, 0));
+          await tester.pumpAndSettle();
+        }
+        final l = tester.element(find.byType(HomeShell)).l10n;
+        expect(l.localeName, language);
+        Rect button(String label) => tester.getRect(
+          find
+              .ancestor(of: find.text(label), matching: find.byType(InkWell))
+              .first,
+        );
+        final messages = button(l.messages);
+        final unread = button(l.unread);
+        if (language == 'zh' && !large) expect(messages.width, 64);
+        container.read(homeTabIndexProvider.notifier).state = 2;
+        await tester.pumpAndSettle();
+        expect(button(l.blogPosts), messages);
+        expect(button(l.followSuggestions), unread);
+        await tester.tap(find.text(l.followSuggestions));
+        await tester.pumpAndSettle();
+        expect(button(l.followSuggestions), unread);
+        final text = tester.renderObject<RenderBox>(
+          find.text(l.followSuggestions),
+        );
+        expect(
+          text.size.width,
+          greaterThanOrEqualTo(text.getMaxIntrinsicWidth(double.infinity)),
+        );
+      },
+      variant: desktop,
+    );
+  }
 
   testWidgets(
     'filter follows text size and pane width without stale measurements',

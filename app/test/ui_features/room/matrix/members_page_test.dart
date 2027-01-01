@@ -348,9 +348,13 @@ void main() {
           await tester.pumpAndSettle();
         }
         expect(tester.widget<PresenceStatusDot>(dot).show, isNotNull);
-        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        final mouse = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryMouseButton,
+        );
         await mouse.addPointer();
-        await mouse.moveTo(tester.getCenter(find.text('knock')));
+        final knock = tester.getCenter(find.text('knock'));
+        await mouse.moveTo(knock);
         await tester.pump(const Duration(milliseconds: 500));
         await tester.pumpAndSettle();
         final label = find.text('knock\n@knock:test', findRichText: true);
@@ -388,14 +392,15 @@ void main() {
           DefaultTextStyle.of(tester.element(label)).style.color,
           tooltip.textStyle!.color,
         );
-        await mouse.removePointer();
+        await mouse.down(knock);
+        await mouse.up();
         await tester.pumpAndSettle();
-        await tester.longPress(find.text('knock'));
-        await tester.pumpAndSettle();
+        expect(label, findsNothing);
         expect(find.text(l.roomModeration), findsNothing);
         expect(find.text(l.roomAdministration), findsOneWidget);
         expect(find.text(l.accept), findsOneWidget);
         expect(find.text(l.decline), findsOneWidget);
+        await mouse.removePointer();
         await tester.tapAt(const Offset(1, 1));
         await tester.pumpAndSettle();
         await tester.longPress(find.text('join'));

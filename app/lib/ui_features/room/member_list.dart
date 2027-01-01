@@ -121,6 +121,12 @@ class _MemberListState<T> extends State<MemberList<T>> {
   }
 }
 
+/// ListTile handles primary taps but has no secondary-tap callback.
+Widget memberMenuTile(ListTile tile) {
+  if (!tile.enabled || tile.onTap == null) return tile;
+  return GestureDetector(onSecondaryTap: tile.onTap, child: tile);
+}
+
 /// Hover exposes identity without opening the interactive action menu.
 class MemberRow extends StatelessWidget {
   const MemberRow({
@@ -202,14 +208,16 @@ class MemberRow extends StatelessWidget {
               self: onSelected == null,
               onSelected: onSelected,
             )
-          : ListTile(
-              dense: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-              leading: avatarBuilder(16),
-              title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
-              trailing: onSelected == null ? Text(context.l10n.you) : null,
-              onTap: onSelected,
-              onLongPress: onSelected,
+          : memberMenuTile(
+              ListTile(
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                leading: avatarBuilder(16),
+                title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: onSelected == null ? Text(context.l10n.you) : null,
+                onTap: onSelected,
+                onLongPress: onSelected,
+              ),
             ),
     );
   }

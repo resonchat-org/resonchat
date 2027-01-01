@@ -10,6 +10,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/overlays/anchored_panel.dart';
+import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/accounts/account_tile.dart';
 import 'package:resonchat/ui_features/accounts/desktop_account_menu.dart';
@@ -41,9 +42,7 @@ class DesktopShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final colors = Theme.of(context).colorScheme;
-    final blogs = ref.watch(hasXmppProvider);
     final spaces = ref.watch(spaceSessionsProvider).isNotEmpty;
-    final selected = ref.watch(desktopTabProvider);
     AppNavigator? actions() {
       final nav = navigatorKey.currentState;
       return nav == null ? null : AppNavigator(nav);
@@ -57,27 +56,6 @@ class DesktopShell extends ConsumerWidget {
     final meta = Theme.of(context).platform == TargetPlatform.macOS;
     SingleActivator shortcut(LogicalKeyboardKey key) =>
         SingleActivator(key, meta: meta, control: !meta);
-    Widget destination(
-      int index,
-      IconData icon,
-      String label, {
-      int count = 0,
-    }) => RailTooltip(
-      message: label,
-      child: IconButton(
-        isSelected: selected == index,
-        style: IconButton.styleFrom(
-          backgroundColor: selected == index ? colors.surface : null,
-          foregroundColor: selected == index
-              ? colors.primary
-              : colors.onSurfaceVariant,
-          shape: const StadiumBorder(),
-        ),
-        icon: CountBadge(count: count, child: Icon(icon, size: 21)),
-        onPressed: () => select(index),
-      ),
-    );
-    final unread = ref.watch(totalUnreadProvider);
     final rail = SizedBox(
       width: 64,
       child: LayoutBuilder(
@@ -92,23 +70,8 @@ class DesktopShell extends ConsumerWidget {
                   children: [
                     const SizedBox(height: 8),
                     _AccountMenu(actions),
-                    const SizedBox(height: 12),
-                    destination(
-                      0,
-                      Icons.chat_bubble_outline,
-                      l.tabChats,
-                      count: unread,
-                    ),
                     const SizedBox(height: 8),
-                    destination(1, Icons.people_outline, l.contacts),
-                    if (blogs) ...[
-                      const SizedBox(height: 8),
-                      destination(2, Icons.rss_feed_outlined, l.blogs),
-                    ],
-                    if (spaces) ...[
-                      const SizedBox(height: 8),
-                      destination(3, Icons.hub_outlined, l.matrixSpaces),
-                    ],
+                    _WorkspaceTabs(spaces: spaces, onSelect: select),
                   ],
                 ),
                 Column(
@@ -158,10 +121,14 @@ class DesktopShell extends ConsumerWidget {
             ),
             Expanded(
               child: Padding(
-                padding: AppDimens.workspaceInsets,
+                // Keep the top rail cutout without a gutter around the
+                // window edges that the workspace content meets.
+                padding: EdgeInsets.only(top: AppDimens.workspaceInsets.top),
                 child: Material(
                   color: colors.surface,
-                  borderRadius: BorderRadius.circular(AppDimens.cardRadius),
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(AppDimens.cardRadius),
+                  ),
                   clipBehavior: Clip.antiAlias,
                   child: LayoutBuilder(
                     builder: (context, constraints) => SingleChildScrollView(
@@ -183,6 +150,76 @@ class DesktopShell extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _WorkspaceTabs extends ConsumerWidget {
+  const _WorkspaceTabs({required this.spaces, required this.onSelect});
+
+  final bool spaces;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final colors = Theme.of(context).colorScheme;
+    final selected = ref.watch(desktopTabProvider);
+    final unread = ref.watch(totalUnreadProvider);
+    final tabs = [
+      (id: 0, icon: Icons.chat_bubble_outline, label: l.tabChats),
+      (id: 1, icon: Icons.people_outline, label: l.contacts),
+      if (ref.watch(hasXmppProvider))
+        (id: 2, icon: Icons.rss_feed_outlined, label: l.blogs),
+      if (spaces) (id: 3, icon: Icons.hub_outlined, label: l.matrixSpaces),
+    ];
+    // Spaces keeps its tab ID even when Blogs is absent.
+    final slot = tabs.indexWhere((tab) => tab.id == selected);
+    const shape = StadiumBorder();
+    return Stack(
+      alignment: Alignment.topCenter,
+      children: [
+        AnimatedSlide(
+          offset: Offset(0, slot.toDouble()),
+          duration: motionDuration(context, kMotionBase),
+          curve: motionCurve(context, kMotionBaseCurve),
+          child: SizedBox.square(
+            dimension: kMinInteractiveDimension,
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  shape: shape,
+                  color: colors.surface,
+                ),
+              ),
+            ),
+          ),
+        ),
+        Column(
+          children: [
+            for (final tab in tabs)
+              RailTooltip(
+                message: tab.label,
+                child: IconButton(
+                  isSelected: selected == tab.id,
+                  style: IconButton.styleFrom(
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    foregroundColor: selected == tab.id
+                        ? colors.primary
+                        : colors.onSurfaceVariant,
+                    shape: shape,
+                  ),
+                  icon: CountBadge(
+                    count: tab.id == 0 ? unread : 0,
+                    child: Icon(tab.icon, size: 21),
+                  ),
+                  onPressed: () => onSelect(tab.id),
+                ),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

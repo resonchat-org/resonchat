@@ -6,6 +6,12 @@ import 'package:flutter/widgets.dart';
 
 const mobileExpandedWidth = 840.0;
 
+/// Debug-only switch used by `debug_mobile.sh` to preview the mobile shell
+/// in a native desktop build.
+const _forceMobileLayout = bool.fromEnvironment(
+  'RESONCHAT_FORCE_MOBILE_LAYOUT',
+);
+
 /// Navigation and workspace layout for the current platform and viewport.
 enum AppLayout {
   desktop,
@@ -23,15 +29,19 @@ enum AppLayout {
         _ => false,
       };
 
-  static bool get isDesktop =>
+  /// Native desktop platform, regardless of the debug layout override.
+  static bool get isNativeDesktop =>
       nativeDesktop(defaultTargetPlatform, web: kIsWeb);
+
+  /// Whether the app should use the desktop workspace.
+  static bool get isDesktop => !_forceMobileLayout && isNativeDesktop;
 
   static AppLayout resolve(
     TargetPlatform platform, {
     required bool web,
     required double width,
   }) {
-    if (nativeDesktop(platform, web: web)) {
+    if (!_forceMobileLayout && nativeDesktop(platform, web: web)) {
       return desktop;
     }
     return _mobile(width);

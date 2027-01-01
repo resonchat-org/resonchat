@@ -121,6 +121,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1160, 640);
       addTearDown(tester.view.reset);
+      const chats = ValueKey('chats');
       const draft = ValueKey('composer');
       const panel = ValueKey('members');
       var invites = 0;
@@ -136,7 +137,7 @@ void main() {
           home: Scaffold(
             body: TwoColumnLayout(
               resizable: true,
-              list: const Text('chats'),
+              list: const SizedBox.expand(key: chats),
               detail: DesktopChatColumns(
                 key: ValueKey((account, chat)),
                 chat: ChatRef(accountId: account, conversationId: chat),
@@ -157,9 +158,19 @@ void main() {
           ),
         ),
       );
+      void checkComposerEdges() {
+        final composer = tester.getRect(find.byKey(draft));
+        final end = find.byKey(panel).evaluate().isEmpty
+            ? tester.getRect(find.byType(TwoColumnLayout)).right
+            : tester.getRect(find.byKey(panel)).left;
+        expect(composer.left, tester.getRect(find.byKey(chats)).right);
+        expect(composer.right, closeTo(end, .01));
+      }
+
       await tester.pumpWidget(app());
       await tester.pumpAndSettle();
       expect(find.byKey(panel), findsOneWidget);
+      checkComposerEdges();
       final button = find.byIcon(Icons.person_add_outlined);
       expect(button, findsNothing);
       await tester.pumpWidget(app(canInvite: true));
@@ -182,6 +193,7 @@ void main() {
       await tester.pumpAndSettle();
       final resized = tester.getSize(find.byKey(panel)).width;
       expect(resized, greaterThan(originalWidth));
+      checkComposerEdges();
       expect(
         tester.getSize(find.byKey(draft)).width,
         greaterThanOrEqualTo(480),
@@ -190,6 +202,7 @@ void main() {
       await tester.drag(divider, const Offset(180, 0));
       await tester.pumpAndSettle();
       expect(find.byKey(panel), findsNothing);
+      checkComposerEdges();
       expect(button, findsNothing);
       await tester.drag(divider, const Offset(-180, 0));
       await tester.pumpAndSettle();
@@ -210,6 +223,7 @@ void main() {
       await tester.pumpWidget(app(group: false));
       await tester.pumpAndSettle();
       expect(find.byKey(panel), findsNothing);
+      checkComposerEdges();
       expect(find.byIcon(Icons.chevron_left), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(app());

@@ -28,7 +28,6 @@ Future<bool> previewVoice(
                 onPressed: () => player.toggle(
                   id: 'preview',
                   chatKey: chatKey,
-                  title: ctx.l10n.voicePreview,
                   loadSource: () async =>
                       VoiceSource.bytes(clip.bytes, mime: clip.mime),
                 ),

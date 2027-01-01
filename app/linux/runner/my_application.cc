@@ -100,7 +100,14 @@ static void my_application_activate(GApplication* application) {
   gtk_window_set_title(window, "ResonChat");
   gtk_window_set_decorated(window, FALSE);
 
-  gtk_window_set_default_size(window, 1280, 720);
+  // debug_mobile.sh starts at phone dimensions to preview the mobile layout.
+  gint window_width = 1280;
+  gint window_height = 720;
+  if (g_getenv("RESONCHAT_FORCE_MOBILE_LAYOUT") != nullptr) {
+    window_width = 390;
+    window_height = 844;
+  }
+  gtk_window_set_default_size(window, window_width, window_height);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
 

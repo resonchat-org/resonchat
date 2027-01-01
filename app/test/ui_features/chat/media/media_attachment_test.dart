@@ -13,6 +13,7 @@ import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/message_preview.dart';
+import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
@@ -20,9 +21,13 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/media/video_cover.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/media/media_attachment.dart';
+import 'package:resonchat/ui_features/chat/media/upload_progress.dart';
+import 'package:resonchat/ui_features/chat/media/voice_playback.dart';
 import 'package:resonchat/ui_features/chat/message/linkified_text.dart';
 import 'package:resonchat/ui_features/chat/message/message_bubble.dart';
 import 'package:resonchat/ui_features/chat/stickers/sticker_message_view.dart';
+
+import 'voice_playback_test.dart' show FakeVoiceBackend;
 
 void main() {
   test('video inference respects explicit audio and opaque cache names', () {
@@ -40,6 +45,13 @@ void main() {
       'video/webm',
     );
     expect(attachmentMimeType('audio/mp4', 'recording.mp4'), 'audio/mp4');
+  });
+
+  test('only infer audio for recorder WebM files without a declared type', () {
+    const clip = 'voice_1767225600000.webm';
+    expect(attachmentMimeType('application/octet-stream', clip), 'audio/webm');
+    expect(attachmentMimeType('video/webm', clip), 'video/webm');
+    expect(attachmentMimeType('', 'voice_mix.webm'), 'video/webm');
   });
 
   testWidgets('only remote media show a download row with a filename', (
@@ -96,9 +108,133 @@ void main() {
     expect(find.text('photo.jpg'), findsNothing);
   });
 
+  for (final (name, voice) in [
+    ('report.pdf', false),
+    ('voice_mix.m4a', false),
+    ('voice_1767225600000.m4a', true),
+  ]) {
+    testWidgets(
+      'upload stays inside the bubble clear of content and receipts: $name',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final dir = Directory.systemTemp.createTempSync();
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final message = ChatMessage(
+          id: 'file',
+          eventId: 'upload',
+          conversationId: 'chat',
+          sender: 'me',
+          body: name,
+          timestamp: DateTime(2026, 1, 1, 12, 34),
+          security: const MessageSecurity.encrypted(EncryptionScheme.omemo),
+          incoming: false,
+          sendStatus: MessageSendStatus.waiting,
+          mediaName: name,
+          localPath: (File('${dir.path}/$name')..createSync()).path,
+        );
+        for (final (theme, width) in [
+          (AppThemeTokens.light(), 320.0),
+          (AppThemeTokens.dark(), 1024.0),
+        ]) {
+          tester.view.physicalSize = Size(width, 720);
+          final compact = width == 320;
+          await tester.pumpWidget(
+            ProviderScope(
+              key: ValueKey(width),
+              overrides: [
+                voicePlaybackControllerProvider.overrideWith(
+                  (_) => VoicePlaybackController(backend: FakeVoiceBackend()),
+                ),
+              ],
+              child: MaterialApp(
+                theme: theme,
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: MediaQuery(
+                  data: MediaQueryData(
+                    size: tester.view.physicalSize,
+                    textScaler: const TextScaler.linear(1.3),
+                    disableAnimations: compact,
+                  ),
+                  child: Scaffold(
+                    body: MessageBubble(
+                      message: message,
+                      text: message.body,
+                      time: message.timestamp,
+                      sendStatus: message.sendStatus,
+                      side: BubbleSide.outgoing,
+                      reserveAvatarGutter: true,
+                      encMode: message.security,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          final attachment = find.byType(MediaAttachment);
+          final context = tester.element(attachment);
+          final progress = ProviderScope.containerOf(context)
+              .read(fileUploadProgressProvider(('chat', 'upload')).notifier);
+          final colors = BubbleColors.message(
+            theme.colorScheme,
+            mine: true,
+            mentionsMe: false,
+          );
+          final bubble = find
+              .ancestor(of: attachment, matching: find.byType(CustomPaint))
+              .first;
+          final bar = find.byType(LinearProgressIndicator);
+          final time = find.text('12:34');
+          progress.state = FileUploadProgress(sent: 7, total: 100);
+          await tester.pump();
+          expect(bubble, paints..path(color: colors.background));
+          final track = tester.getRect(bar);
+          final stamp = tester.getRect(time);
+          expect(track.width, greaterThan(0));
+          expect(track.center.dy, closeTo(stamp.center.dy, 0.5));
+          expect(
+            tester.widget<LinearProgressIndicator>(bar).semanticsLabel,
+            context.l10n.uploadingAttachment,
+          );
+          expect(
+            tester.widget<LinearProgressIndicator>(bar).color,
+            colors.bubbleLink,
+          );
+          expect(
+            tester.getRect(find.textContaining('7%')).right,
+            lessThan(stamp.left),
+          );
+          if (voice) {
+            expect(tester.getRect(find.text('1x')).bottom, lessThan(track.top));
+            await tester.tap(find.text('1x'));
+            await tester.pump();
+            expect(find.text('1.5x'), findsOneWidget);
+          } else {
+            expect(tester.getRect(find.text(name)).bottom, lessThan(track.top));
+            expect(find.text(context.l10n.tapToOpen), findsNothing);
+          }
+          progress.state = FileUploadProgress(sent: 100, total: 100);
+          await tester.pump();
+          if (!compact) await tester.pump(const Duration(milliseconds: 300));
+          expect(tester.widget<LinearProgressIndicator>(bar).value, 1);
+          expect(find.text('100%'), findsOneWidget);
+          expect(tester.getRect(bar), track);
+          expect(tester.getRect(time), stamp);
+          progress.state = null;
+          await tester.pump();
+          expect(bar, findsNothing);
+          expect(bubble, paints..path(color: colors.background));
+          if (!voice) expect(find.text(context.l10n.tapToOpen), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+  }
+
   for (final outgoing in [false, true]) {
     testWidgets(
-      'single files and stickers sit flush against the avatar gutter, outgoing=$outgoing',
+      'stickers stay flush while file documents use framed bubbles, outgoing=$outgoing',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = Size(outgoing ? 1000 : 320, 700);
@@ -170,15 +306,54 @@ void main() {
           );
           final rect = tester.getRect(content);
           final photo = tester.getRect(find.byKey(avatar));
-          expect(rect.top, photo.top);
-          expect(
-            outgoing ? photo.left - rect.right : rect.left - photo.right,
-            6,
-          );
           final paint = find
               .ancestor(of: content, matching: find.byType(CustomPaint))
               .first;
-          expect(tester.widget<CustomPaint>(paint).painter, isNull);
+          if (sticker) {
+            expect(rect.top, photo.top);
+            expect(
+              outgoing ? photo.left - rect.right : rect.left - photo.right,
+              6,
+            );
+            expect(tester.widget<CustomPaint>(paint).painter, isNull);
+          } else {
+            expect(tester.widget<CustomPaint>(paint).painter, isNotNull);
+            final scheme = Theme.of(tester.element(content)).colorScheme;
+            final fileIcon = find.descendant(
+              of: content,
+              matching: find.byIcon(Icons.insert_drive_file_outlined),
+            );
+            expect(fileIcon, findsOneWidget);
+            expect(tester.widget<Icon>(fileIcon).color, scheme.onPrimary);
+            final badges = tester.widgetList<DecoratedBox>(
+              find.descendant(of: content, matching: find.byType(DecoratedBox)),
+            );
+            expect(
+              badges.any((badge) {
+                final decoration = badge.decoration;
+                return decoration is BoxDecoration &&
+                    decoration.shape == BoxShape.circle &&
+                    decoration.color == scheme.primary;
+              }),
+              isTrue,
+            );
+            expect(
+              find.descendant(of: content, matching: find.text('00:00')),
+              findsOneWidget,
+            );
+            final time = tester.getRect(
+              find.descendant(of: content, matching: find.text('00:00')),
+            );
+            expect(time.center.dy, greaterThan(rect.center.dy));
+            expect(time.right, greaterThan(rect.center.dx));
+            expect(time.bottom, greaterThan(rect.bottom - 8));
+            final ink = tester.widget<InkWell>(
+              find
+                  .descendant(of: content, matching: find.byType(InkWell))
+                  .first,
+            );
+            expect(ink.hoverColor, Colors.transparent);
+          }
         }
         await show(text: '$url\nCaption');
         expect(find.text('Caption', findRichText: true), findsOneWidget);

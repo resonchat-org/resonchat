@@ -58,6 +58,48 @@ void main() {
     expect(width(), 320);
   });
 
+  testWidgets(
+    'desktop tabs share their preferred divider, not the temporary clamp',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 800);
+      addTearDown(tester.view.reset);
+      final width = ValueNotifier<double?>(null);
+      addTearDown(width.dispose);
+      Widget tabs(int index) => wrap(
+        WorkspaceListWidth(
+          notifier: width,
+          child: IndexedStack(
+            index: index,
+            sizing: StackFit.expand,
+            children: [
+              for (var i = 0; i < 2; i++)
+                const TwoColumnLayout(
+                  resizable: true,
+                  list: SizedBox(),
+                  detail: SizedBox(),
+                ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpWidget(tabs(0));
+      final divider = find.byType(WorkspaceDivider).hitTestable();
+      await tester.drag(divider, const Offset(100, 0));
+      await tester.pumpAndSettle();
+      final preferred = tester.getTopLeft(divider).dx;
+      expect(preferred, greaterThan(320));
+      await tester.pumpWidget(tabs(1));
+      expect(tester.getTopLeft(divider).dx, preferred);
+      tester.view.physicalSize = const Size(720, 800);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(divider).dx, closeTo(720 * .44, .1));
+      tester.view.physicalSize = const Size(1200, 800);
+      await tester.pumpWidget(tabs(0));
+      expect(tester.getTopLeft(divider).dx, preferred);
+    },
+  );
+
   testWidgets('list and detail panes are flat tonal bands', (tester) async {
     tester.view.physicalSize = const Size(1200, 800);
     tester.view.devicePixelRatio = 1;

@@ -78,6 +78,7 @@ void main() {
     Size size = const Size(520, 840),
     bool blogs = false,
     bool spaces = false,
+    ThemeData? theme,
     Widget workspace = const Scaffold(body: Text('workspace')),
   }) async {
     tester.view.devicePixelRatio = 1;
@@ -101,6 +102,7 @@ void main() {
         container: providers,
         child: MaterialApp(
           navigatorKey: key,
+          theme: theme,
           navigatorObservers: [chrome],
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
@@ -135,11 +137,14 @@ void main() {
     WidgetTester tester, {
     AccountHub? accounts,
     Size size = const Size(1100, 840),
+    bool blogs = false,
+    bool spaces = false,
+    ThemeData? theme,
   }) async {
     final hub = accounts ?? AccountHub(protocols: []);
     installAccountHub(hub);
     addTearDown(hub.dispose);
-    await mount(tester, size: size);
+    await mount(tester, size: size, blogs: blogs, spaces: spaces, theme: theme);
   }
 
   testWidgets(
@@ -451,6 +456,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(providers.read(selectedChatArgsProvider), same(chat));
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  final railIndicator = find.descendant(
+    of: find.byType(AnimatedSlide),
+    matching: find.byType(DecoratedBox),
+  );
+
+  testWidgets(
+    'desktop rail slides to the latest selection without delaying tabs',
+    (tester) async {
+      await mountDesktop(tester, blogs: true);
+      final chats = find.byIcon(Icons.chat_bubble_outline);
+      final contacts = find.byIcon(Icons.people_outline);
+      final blogs = find.byIcon(Icons.rss_feed_outlined);
+      expect(tester.getCenter(railIndicator), tester.getCenter(chats));
+
+      await tester.tap(blogs);
+      await tester.pump();
+      expect(providers.read(desktopTabProvider), 2);
+      expect(tester.getSemantics(blogs), isSemantics(isSelected: true));
+      expect(tester.getCenter(railIndicator), isNot(tester.getCenter(blogs)));
+
+      await tester.pump(kMotionBase ~/ 4);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(providers.read(desktopTabProvider), 1);
+      expect(tester.getCenter(railIndicator), tester.getCenter(contacts));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
+  testWidgets(
+    'desktop rail jumps to the visible Spaces slot with reduced motion',
+    (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await mountDesktop(
+        tester,
+        size: const Size(520, 480),
+        spaces: true,
+        theme: AppThemeTokens.dark(),
+      );
+      final spaces = find.byIcon(Icons.hub_outlined);
+      await tester.tap(spaces);
+      await tester.pump();
+      expect(providers.read(desktopTabProvider), 3);
+      expect(tester.getCenter(railIndicator), tester.getCenter(spaces));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
 
   testWidgets('desktop hides blogs and falls back to chats without XMPP', (
     tester,

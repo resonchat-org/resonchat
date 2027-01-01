@@ -8,8 +8,9 @@
 #   - rustup with the toolchain pinned in vendor/pq-omemo-2/rust-toolchain
 #   - the Rust targets of the platforms being built
 #   - protoc (libsignal-protocol generates its protobuf code at build time)
-#   - for web: the wasm32-unknown-unknown target and wasm-pack, which the hook
-#     runs to produce app/web/pkg/omemo_pq_frb{.js,_bg.wasm}
+#   - for web: the wasm32-unknown-unknown target and wasm-pack, which
+#     app/tool/prepare_web_assets.sh runs to produce
+#     app/web/pkg/omemo_pq_frb{.js,_bg.wasm}
 #
 # Usage (from repo root):
 #   ./scripts/setup_rust.sh                       # host target only

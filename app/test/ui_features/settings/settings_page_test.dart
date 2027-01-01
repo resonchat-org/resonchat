@@ -26,6 +26,7 @@ import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
+import 'package:resonchat/ui_core/overlays/context_menu.dart';
 import 'package:resonchat/ui_core/overlays/shell_overlay.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/text_scale.dart';
@@ -477,6 +478,70 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
+
+  for (final (platform, width, dark) in [
+    (TargetPlatform.linux, 760.0, false),
+    (TargetPlatform.linux, 960.0, true),
+    (TargetPlatform.android, 840.0, false),
+  ]) {
+    testWidgets(
+      'settings selection uses inset menu rows only on desktop at $width',
+      (tester) async {
+        final l = await openSettings(
+          tester,
+          xmpp: true,
+          size: Size(width, 680),
+          locale: const Locale('zh'),
+          dark: dark,
+        );
+        final directory = find.byKey(
+          const PageStorageKey('settings-directory'),
+        );
+        final bounds = tester.getRect(directory);
+        final appearance = find.widgetWithText(ListTile, l.settingsAppearance);
+        final messages = find.widgetWithText(ListTile, l.settingsMessages);
+        final first = tester.getRect(appearance);
+        final next = tester.getRect(messages);
+        if (platform == TargetPlatform.android) {
+          expect(first.width, bounds.width);
+          expect(next.top, first.bottom);
+          return;
+        }
+        const menu = AppMenuMetrics.desktopMetrics;
+        expect(first.left - bounds.left, 8);
+        expect(bounds.right - first.right, 8);
+        expect(first.height, kMinInteractiveDimension);
+        expect(next.top - first.bottom, 4);
+        void checkSelection(Finder row) {
+          final tile = tester.widget<ListTile>(row);
+          expect(tile.selected, isTrue);
+          final ink = tester.widget<Ink>(
+            find.descendant(of: row, matching: find.byType(Ink)),
+          );
+          final decoration = ink.decoration! as ShapeDecoration;
+          final colors = Theme.of(tester.element(row)).colorScheme;
+          expect(decoration.color, colors.secondaryContainer);
+          expect(
+            (decoration.shape as RoundedRectangleBorder).borderRadius,
+            BorderRadius.circular(AppDimens.menuRadius),
+          );
+          final icon = tester.getRect(find.byWidget(tile.leading!));
+          final title = tester.getRect(find.byWidget(tile.title!));
+          expect(icon.left - bounds.left, menu.rowPadding.left);
+          expect(icon.width, menu.iconSize);
+          expect(title.left - icon.right, menu.iconGap);
+        }
+
+        checkSelection(appearance);
+        await tester.tap(messages);
+        await tester.pumpAndSettle();
+        checkSelection(messages);
+        expect(tester.widget<ListTile>(appearance).selected, isFalse);
+        expect(tester.getRect(messages), next);
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+  }
 
   testWidgets(
     'desktop search observes account capabilities and preserves the category on resize',
