@@ -1,6 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
@@ -45,7 +47,8 @@ class _Manager extends MessageArchiveManagementManager {
       after: rsmAfter,
       size: pageSize,
     ));
-    return Result(replies.removeAt(0));
+    final reply = replies.removeAt(0);
+    return Result(reply is Future<MamQueryResult> ? await reply : reply);
   }
 }
 
@@ -96,6 +99,141 @@ void main() {
     expect(await pending, isNull);
     expect(await archive.fetchHistory(chat), isNull);
     expect(manager.queries, hasLength(1));
+  });
+
+  group('reconnection', () {
+    late ArchiveRecovery recovery;
+    late _Manager fresh;
+    late MessageArchive next;
+    setUp(() {
+      recovery = ArchiveRecovery();
+      fresh = _Manager();
+      archive = MessageArchive(
+        manager,
+        own,
+        accountAvailable: true,
+        isCurrent: () => connected,
+        recovery: recovery,
+      );
+      next = MessageArchive(
+        fresh,
+        own,
+        accountAvailable: true,
+        isCurrent: () => true,
+        recovery: recovery,
+      );
+    });
+
+    test(
+      'resume the unfinished forward page, ignoring a late old fin',
+      () async {
+        final late = Completer<MamQueryResult>();
+        manager.replies.addAll([first, late.future]);
+        final interrupted = archive.pageHistory(
+          days,
+          start: now,
+          afterId: 'prior',
+          now: now,
+        );
+        await pumpEventQueue();
+        expect(manager.queries.last.after, 'b');
+        connected = false;
+        final retried = Completer<MamQueryResult>();
+        fresh.replies.add(retried.future);
+        final pending = next.pageHistory(
+          days,
+          start: now,
+          afterId: 'prior',
+          now: now,
+        );
+        expect(fresh.queries.single, manager.queries.last);
+        late.complete(
+          const MamQueryResult(count: 1, last: 'stale', complete: true),
+        );
+        expect(await interrupted, isNull);
+        retried.complete(
+          const MamQueryResult(count: 2, last: 'fresh', complete: true),
+        );
+        expect(await pending, (count: 52, lastId: 'fresh', throughNow: true));
+      },
+    );
+
+    test(
+      'expired interrupted window does not override a new sync boundary',
+      () async {
+        manager.replies.add(first);
+        final pending = archive.pageHistory(
+          days,
+          start: now,
+          afterId: 'stale',
+          now: now,
+        );
+        connected = false;
+        expect(await pending, isNull);
+        fresh.replies.add(const MamQueryResult(count: 0, complete: true));
+        final later = now.add(const Duration(days: 8));
+        await next.pageHistory(days, now: later);
+        expect(fresh.queries.single.after, isNull);
+        expect(
+          fresh.queries.single.start,
+          later.subtract(const Duration(days: 7)),
+        );
+      },
+    );
+
+    test(
+      'room rejoin closes a backwards gap before fetching newer history',
+      () async {
+        final lost = Completer<MamQueryResult>();
+        manager.replies.addAll([first, lost.future]);
+        final interrupted = archive.pageHistory(count, room: chat, now: now);
+        await pumpEventQueue();
+        connected = false;
+        lost.complete(second);
+        expect(await interrupted, isNull);
+        fresh.replies.addAll([
+          second,
+          const MamQueryResult(count: 1, complete: true, last: 'latest'),
+        ]);
+        final result = await next.pageHistory(count, room: chat, now: now);
+        expect(fresh.queries.first, manager.queries.last);
+        expect(fresh.queries.last.after, 'b');
+        expect(result?.lastId, 'latest');
+      },
+    );
+
+    test(
+      'manual history retries the exact page on the new stream only',
+      () async {
+        manager.replies.add(first);
+        final result = archive.fetchOlderHistory(
+          chat,
+          group: false,
+          beforeId: 'cursor',
+        );
+        connected = false;
+        fresh.replies.add(second);
+        recovery.streamReady(next);
+        expect((await result)?.first, 'c');
+        expect(fresh.queries.single, manager.queries.single);
+      },
+    );
+
+    test(
+      'logout releases manual waiters and discards interrupted catch-up',
+      () async {
+        manager.replies.addAll([first, first]);
+        final manual = archive.fetchHistory(chat);
+        final pending = archive.pageHistory(days, now: now);
+        connected = false;
+        recovery.clear();
+        expect(await manual, isNull);
+        expect(await pending, isNull);
+        fresh.replies.add(const MamQueryResult(count: 0, complete: true));
+        await next.pageHistory(days, start: now, afterId: 'new', now: now);
+        expect(fresh.queries.single.after, 'new');
+      },
+    );
   });
 
   test('missing or future sync times start at the full window', () async {

@@ -11,6 +11,7 @@ import 'package:resonchat/persistence/account/sticker_library.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/widgets/adaptive_image.dart';
+import 'package:resonchat/ui_features/chat/media/photo_editor.dart';
 
 Future<void> showStickerSaveFeedback(
   BuildContext context,
@@ -127,9 +128,13 @@ Future<String?> saveStickerToAlbums(
   int initialAlbumId = defaultStickerAlbumId,
 }) async {
   final l = context.l10n;
-  final ids = await _chooseAlbums(context, library, bytes, {initialAlbumId});
-  if (ids == null) return null;
-  final saved = await library.save(bytes, mime, ids);
+  final result = await _chooseAlbums(context, library, bytes, {initialAlbumId});
+  if (result == null) return null;
+  final saved = await library.save(
+    result.crop ?? bytes,
+    result.crop == null ? mime : 'image/png',
+    result.ids,
+  );
   return saved.alreadySaved ? l.stickerAlreadySaved : l.stickerSaved;
 }
 
@@ -140,14 +145,15 @@ Future<void> editStickerAlbums(
 ) => showStickerSaveFeedback(context, () async {
   final before = await library.albumIds(sticker.resourceId);
   if (!context.mounted || before.isEmpty) return null;
-  final after = await _chooseAlbums(
+  final result = await _chooseAlbums(
     context,
     library,
     sticker.image,
     before,
     editing: true,
   );
-  if (after == null || !context.mounted) return null;
+  if (result == null || !context.mounted) return null;
+  final after = result.ids;
   final l = context.l10n;
   if (after.isEmpty &&
       !await confirmStickerRemoval(
@@ -161,7 +167,9 @@ Future<void> editStickerAlbums(
   return null;
 });
 
-Future<Set<int>?> _chooseAlbums(
+typedef _AlbumSelection = ({Set<int> ids, Uint8List? crop});
+
+Future<_AlbumSelection?> _chooseAlbums(
   BuildContext context,
   StickerLibrary library,
   Uint8List image,
@@ -171,8 +179,10 @@ Future<Set<int>?> _chooseAlbums(
   final albums = await library.listAlbums();
   if (!context.mounted) return null;
   final selected = initial.intersection(albums.map((p) => p.id).toSet());
+  final canCrop = !editing && stickerImageHeader(image)?.numFrames == 1;
+  StickerCrop? crop;
   final l = context.l10n;
-  return showAdaptiveForm<Set<int>>(
+  return showAdaptiveForm<_AlbumSelection>(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, rebuild) => AdaptiveDialog(
@@ -181,12 +191,38 @@ Future<Set<int>?> _chooseAlbums(
           mainAxisSize: MainAxisSize.min,
           children: [
             AdaptiveImage(
-              image,
+              crop?.bytes ?? image,
               height: 88,
               fit: BoxFit.contain,
               errorBuilder: (_, _, _) =>
                   const Icon(Icons.broken_image_outlined),
             ),
+            if (canCrop)
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TextButton.icon(
+                    icon: const Icon(Icons.crop),
+                    label: Text(l.photoCrop),
+                    onPressed: () async {
+                      final next = await showStickerCropEditor(
+                        context,
+                        image,
+                        initialSelection: crop?.selection,
+                      );
+                      if (context.mounted && next != null) {
+                        rebuild(() => crop = next);
+                      }
+                    },
+                  ),
+                  if (crop != null)
+                    IconButton(
+                      tooltip: l.photoReset,
+                      icon: const Icon(Icons.restore),
+                      onPressed: () => rebuild(() => crop = null),
+                    ),
+                ],
+              ),
             for (final album in albums)
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
@@ -210,7 +246,10 @@ Future<Set<int>?> _chooseAlbums(
           FilledButton(
             onPressed: !editing && selected.isEmpty
                 ? null
-                : () => Navigator.pop(context, selected),
+                : () => Navigator.pop(context, (
+                    ids: selected,
+                    crop: crop?.bytes,
+                  )),
             child: Text(editing && selected.isEmpty ? l.deleteSticker : l.save),
           ),
         ],

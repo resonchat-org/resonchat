@@ -479,15 +479,40 @@ PreparedPhoto renderStickerCrop((Uint8List, Rect) job) => _render(
   sticker: true,
 );
 
+typedef StickerCrop = ({Uint8List bytes, Rect selection});
+
+Future<StickerCrop?> showStickerCropEditor(
+  BuildContext context,
+  Uint8List bytes, {
+  Rect? initialSelection,
+  bool showSaveHint = false,
+}) => showAdaptiveForm<StickerCrop>(
+  context: context,
+  size: FormSize.large,
+  builder: (_) => StickerCropEditor(
+    bytes,
+    initialSelection: initialSelection,
+    showSaveHint: showSaveHint,
+  ),
+);
+
 class StickerCropEditor extends StatefulWidget {
-  const StickerCropEditor(this.bytes, {super.key});
+  const StickerCropEditor(
+    this.bytes, {
+    super.key,
+    this.initialSelection,
+    this.showSaveHint = false,
+  });
   final Uint8List bytes;
+  final Rect? initialSelection;
+  final bool showSaveHint;
+
   @override
   State<StickerCropEditor> createState() => _StickerCropEditorState();
 }
 
 class _StickerCropEditorState extends State<StickerCropEditor> {
-  Rect selection = CropSelection.full;
+  late Rect selection = widget.initialSelection ?? CropSelection.full;
   bool busy = false, failed = false;
 
   Future<void> _save() async {
@@ -498,7 +523,7 @@ class _StickerCropEditorState extends State<StickerCropEditor> {
     try {
       final photo = await compute(renderStickerCrop, (widget.bytes, selection));
       if (mounted && ModalRoute.isCurrentOf(context) == true) {
-        Navigator.pop(context, photo.bytes);
+        Navigator.pop(context, (bytes: photo.bytes, selection: selection));
       }
     } catch (_) {
       if (mounted) {
@@ -528,10 +553,12 @@ class _StickerCropEditorState extends State<StickerCropEditor> {
               onChanged: (rect) => setState(() => selection = rect),
             ),
           ),
-          const SizedBox(height: 12),
-          Text(l.stickerCropHint),
+          if (widget.showSaveHint) ...[
+            const SizedBox(height: 12),
+            Text(l.stickerCropHint),
+          ],
           if (busy) const LinearProgressIndicator(),
-          if (failed) Text(l.photoError),
+          if (failed) Text(l.stickerCannotCrop),
         ],
       ),
       actions: [

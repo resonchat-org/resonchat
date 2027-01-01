@@ -206,6 +206,60 @@ void main() {
   tearDown(() => db.close());
 
   test(
+    'a legacy translation target does not block sending or change retry text',
+    () async {
+      await db
+          .into(db.chatTranslateSettings)
+          .insert(
+            ChatTranslateSettingsCompanion.insert(chatJid: id, lang: 'en'),
+          );
+      const draft = '  你好  ';
+      await db.draftsDao.setDraft(id, draft);
+      final session = _Session()..db = db;
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      final service = XmppMessaging(
+        session,
+        id,
+        XmppSendOptions(
+          originId: 'original-text',
+          pinnedTrack: Track.pqOmemo,
+          confirm: ChatTrackConfirm(
+            confirmPlaintext: ({required contact, required alternative}) =>
+                fail('downgrade'),
+          ),
+        ),
+      );
+      var queues = 0;
+      session.xmpp.result = const SendOutcome(
+        stanzaId: null,
+        track: Track.pqOmemo,
+      );
+      final failed = await service.sendText(
+        draft,
+        l10n: l10n,
+        submittedDraft: draft,
+        onQueued: () => queues++,
+      );
+      expect(failed.queued, isTrue);
+      expect(failed.sent, isFalse);
+      expect(queues, 1);
+      expect(await db.draftsDao.draft(id), isNull);
+      final row = (await db.messagesDao.messageWithStanzaId(
+        id,
+        'original-text',
+      ))!;
+      expect(row.body, '你好');
+      expect(
+        await db.translationsDao.watchMessageTranslations(id).first,
+        isEmpty,
+      );
+      session.xmpp.result = null;
+      expect(await service.retry(mapXmppMessage(row), l10n), isTrue);
+      expect(session.xmpp.bodies, ['你好', '你好']);
+    },
+  );
+
+  test(
     'attachment keeps its thread and parent on first send and retry',
     () async {
       final session = _Session()..db = db;

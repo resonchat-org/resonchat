@@ -54,6 +54,58 @@ void main() {
       '> one\n'
       '> two',
     );
+    expect(parseMergedTranscript(text)!.single.body, 'one\ntwo');
+  });
+
+  test(
+    'merged transcript preserves sender runs, blank lines and inner quotes',
+    () {
+      final text = formatQuotedTranscript([
+        _item(id: '1', body: 'hello\n\n> original', sender: 'alice', time: t0),
+        _item(id: '2', body: 'again', sender: 'alice', time: t0),
+        _item(id: '3', body: 'yes', sender: 'B - C:', time: t0),
+      ]);
+      for (final input in [text, text.replaceAll('\n', '\r\n')]) {
+        final groups = parseMergedTranscript(input)!;
+        expect(groups.map((g) => g.sender), ['alice', 'B - C:']);
+        expect(groups.first.timestamp, '2024-01-01 12:00');
+        expect(groups.first.body, 'hello\n\n> original\nagain');
+        expect(groups.first.nested, isNull);
+        expect(groups.last.body, 'yes');
+      }
+    },
+  );
+
+  test(
+    'nested forwards keep boundaries between messages by the same sender',
+    () {
+      String merge(List<String> bodies) => formatQuotedTranscript([
+        for (final (i, body) in bodies.indexed)
+          _item(id: '$i', body: body, sender: 'alice', time: t0),
+      ]);
+      final inner = merge(['first', 'second']);
+      final middle = merge(['before', inner, inner, 'after']);
+      final outer = parseMergedTranscript(merge([middle, 'last']))!;
+      expect(outer.last.body, 'last');
+      final entries = outer.first.nested!;
+      expect(entries.map((g) => g.body), ['before', inner, inner, 'after']);
+      expect(entries[1].nested!.single.body, 'first\nsecond');
+      expect(entries[2].nested!.single.body, 'first\nsecond');
+    },
+  );
+
+  test('partial transcripts and standalone quotes stay ordinary text', () {
+    const header = '2024-01-01 12:00 - alice:';
+    for (final body in [
+      '> one\n> two',
+      '2024-02-30 12:00 - alice:\n> one\n> two',
+      '$header\n> one',
+      '$header\n> one\n> two\ncomment',
+      '$header\n> one\n> two\n\n$header\n> ',
+      '$header\n> one\n\nno timestamp:\n> two',
+    ]) {
+      expect(parseMergedTranscript(body), isNull, reason: body);
+    }
   });
 
   test('gap over Conversations 90s window repeats header', () {

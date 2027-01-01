@@ -59,6 +59,9 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 add_subdirectory("runner")
 
 
+# Use Marian’s portable MSVC baseline instead of its default /arch:AVX2.
+set(BUILD_ARCH "x86-64-v2" CACHE STRING "Marian CPU baseline" FORCE)
+
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)

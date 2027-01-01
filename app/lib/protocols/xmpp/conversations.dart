@@ -1,6 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:typed_data';
+
 import 'package:mime/mime.dart';
 import 'package:moxxmpp/moxxmpp.dart' show JID;
 
@@ -23,6 +25,13 @@ class XmppConversations implements ConversationService {
   final String _owner;
   final AccountDatabase db;
   final XmppService xmpp;
+
+  @override
+  Future<Uint8List?> cachedAvatar(String id) async {
+    // A resource identifies a device or an occupant, not the conversation.
+    final key = JID.fromString(id).toBare().toString();
+    return (await db.cacheDao.cachedAvatar(key))?.bytes;
+  }
 
   Future<void> answerMessage(String id, {required bool accept}) async {
     final paths = await db.conversationsDao.resolveMessageRequest(

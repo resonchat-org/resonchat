@@ -22,6 +22,57 @@ class _Matrix extends Fake implements MatrixSession {
 }
 
 void main() {
+  testWidgets('quote blocks carry no extra blank lines', (tester) async {
+    Future<double> height(String text) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 300,
+                child: LinkifiedText(
+                  text: text,
+                  style: const TextStyle(fontSize: 14),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      return tester.getSize(find.byType(LinkifiedText)).height;
+    }
+
+    final quoteOnly = await height('> quoted');
+    expect(await height('> quoted\n\nanswer'), greaterThan(quoteOnly));
+    expect(
+      await height('> quoted\n\nanswer'),
+      await height('> quoted\nanswer'),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 300,
+              child: LinkifiedText(
+                text: '> quoted\n\nanswer',
+                style: const TextStyle(fontSize: 14),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final answer = tester.getRect(find.text('answer', findRichText: true));
+    final quote = tester.getRect(find.byType(QuoteRail));
+    expect(answer.top - quote.bottom, lessThan(20));
+  });
+
   for (final url in [
     'matrix:r/news:example.org',
     'https://matrix.to/#/%23news:example.org',

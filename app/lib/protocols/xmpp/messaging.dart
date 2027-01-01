@@ -40,8 +40,6 @@ import 'package:resonchat/protocols/xmpp/stickers/sticker_image.dart';
 import 'package:resonchat/protocols/xmpp/stickers/sticker_pack_xml.dart';
 import 'package:resonchat/protocols/xmpp/stickers/sticker_upload_name.dart';
 import 'package:resonchat/protocols/xmpp/stickers/stickers.dart';
-import 'package:resonchat/translate/outgoing_text.dart';
-import 'package:resonchat/translate/translation_service.dart';
 
 typedef ConfirmPlaintextFn = Future<bool> Function({
   required String contact,
@@ -321,61 +319,33 @@ class XmppMessaging implements MessagingService, OutgoingTransport {
     }
     if (_disposed) return const ChatSendResult();
     final stanzaId = options.originId ?? xmpp.allocateStanzaId();
-    await XmppMessageStore(_db).insertMessage(
-      MessagesCompanion(
-        chatJid: Value(peerStr),
-        sender: const Value('me'),
-        stanzaId: Value(stanzaId),
-        body: Value(text),
-        timestamp: Value(DateTime.now()),
-        encMode: Value(EncModeToken.forOutgoing(chosen).wire),
-        incoming: const Value(false),
-        sendStatus: const Value(MessageSendStatus.waiting),
-        replyTo: Value(reply?.id ?? ''),
-        replyBody: Value(reply?.body ?? ''),
-        replyAuthor: Value(reply?.author ?? ''),
-        threadId: Value(threadId),
-        threadParent: Value(threadParent),
-      ),
-      privateRecipient: target.recipient,
-      expected: options.expected,
-      submittedDraft: submittedDraft,
-    );
-    // The row is local, so the composer may take the next message: holding the
-    // re-entrancy guard across the whole resolution is what made a second send
-    // wait on the first one's round-trips.
+    await _db.transaction(() async {
+      await XmppMessageStore(_db).insertMessage(
+        MessagesCompanion(
+          chatJid: Value(peerStr),
+          sender: const Value('me'),
+          stanzaId: Value(stanzaId),
+          body: Value(text),
+          timestamp: Value(DateTime.now()),
+          encMode: Value(EncModeToken.forOutgoing(chosen).wire),
+          incoming: const Value(false),
+          sendStatus: const Value(MessageSendStatus.waiting),
+          replyTo: Value(reply?.id ?? ''),
+          replyBody: Value(reply?.body ?? ''),
+          replyAuthor: Value(reply?.author ?? ''),
+          threadId: Value(threadId),
+          threadParent: Value(threadParent),
+        ),
+        privateRecipient: target.recipient,
+        expected: options.expected,
+        submittedDraft: submittedDraft,
+      );
+    });
+    // A durable echo lets the composer accept the next message immediately.
     onQueued();
 
     final SendOutcome outcome;
     try {
-      final prepared = options.kind != DeliveryKind.message
-          ? OutgoingText(text)
-          : await translationService.prepareOutgoingText(
-              _db,
-              peerStr,
-              text,
-              l10n,
-            );
-      if (prepared.failure != null) {
-        return await _failQueued(
-          peerStr,
-          stanzaId,
-          xmpp,
-          l10n,
-          reason: prepared.failure,
-        );
-      }
-
-      if (prepared.original != null) {
-        await _db.transaction(() async {
-          await _db.messagesDao.updateOutgoingBody(
-            peerStr,
-            stanzaId,
-            prepared.text,
-          );
-          await prepared.saveOriginal(_db, peerStr, stanzaId);
-        });
-      }
       await _checkRecipient(target.recipient);
       if (await _db.messagesDao.updateSendStatus(
             peerStr,
@@ -387,7 +357,7 @@ class XmppMessaging implements MessagingService, OutgoingTransport {
       }
       outcome = await xmpp.sendOnTrack(
         target.to,
-        prepared.text,
+        text,
         preparation: preparation,
         track: chosen,
         privateRecipient: target.recipient,

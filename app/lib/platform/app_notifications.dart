@@ -6,9 +6,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:logging/logging.dart';
 
+import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/persistence/global/quiet_hours.dart';
+import 'package:resonchat/platform/notification_avatar.dart';
 import 'package:resonchat/security/app_lock.dart';
 
 /// Posts the notification text approved by the conversation policy.
@@ -168,7 +170,7 @@ final class AppNotifications {
     }
   }
 
-  // Invalidate outstanding permission and preference reads on cancel or replacement.
+  // Cancel or replace outstanding permission, preference and avatar reads.
   final _pending = <int, Object>{};
   static const _callId = -3110;
   Future<void> cancelCall() async {
@@ -180,7 +182,6 @@ final class AppNotifications {
     }
   }
 
-  /// Show (or replace) the shade entry for one conversation.
   Future<void> suspend() async {
     onOpenChat = null;
     _pending.clear();
@@ -193,6 +194,7 @@ final class AppNotifications {
     }
   }
 
+  /// Show (or replace) the shade entry for one conversation.
   Future<void> post({
     required String accountId,
     required String chatJid,
@@ -205,64 +207,103 @@ final class AppNotifications {
     final id = call ? _callId : _idFor(chatKey);
     final request = Object();
     _pending[id] = request;
+    bool current() => _pending[id] == request && !AppLock.instance.locked;
     try {
-      if (await isQuietHoursActive() || _pending[id] != request) return;
+      if (await isQuietHoursActive() || !current()) return;
       await ensureReady();
-      if (!_ready || _pending[id] != request) return;
+      if (!_ready || !current()) return;
       // A remote caller must never trigger a runtime permission dialog.
       if (!call &&
           (defaultTargetPlatform == TargetPlatform.iOS ||
               defaultTargetPlatform == TargetPlatform.macOS)) {
         await (_darwinPermission ??= _requestDarwinPermission());
       }
-      var shownBody = '';
+      var preview = false;
       try {
-        if (await globalDatabase.preferencesDao.notificationPreviewEnabled()) {
-          shownBody = body;
-        }
+        preview = await globalDatabase.preferencesDao
+            .notificationPreviewEnabled();
       } catch (_) {}
-      if (_pending[id] != request) return;
-      const darwin = DarwinNotificationDetails(
-        presentAlert: true,
-        presentBanner: true,
-        presentList: true,
-        presentSound: true,
-        presentBadge: false,
-      );
-      final details = NotificationDetails(
-        android: AndroidNotificationDetails(
-          call ? 'incoming_calls' : _channelId,
-          call ? title : _channelName,
-          playSound: !call,
-          channelDescription: call ? null : _channelDescription,
-          importance: Importance.high,
-          priority: Priority.high,
-          category: call
-              ? AndroidNotificationCategory.call
-              : AndroidNotificationCategory.message,
-          styleInformation: BigTextStyleInformation(shownBody),
-        ),
-        linux: const LinuxNotificationDetails(suppressSound: false),
-        iOS: darwin,
-        macOS: darwin,
-        windows: const WindowsNotificationDetails(
-          duration: WindowsNotificationDuration.long,
-        ),
-      );
+      if (!current()) return;
+      NotificationAvatar? avatar;
+      if (preview) {
+        try {
+          final session = accountHub.session(accountId);
+          final png = await session?.conversations
+              .cachedAvatar(chatJid)
+              .timeout(const Duration(milliseconds: 300));
+          if (!current()) return;
+          if (png != null) {
+            avatar = await NotificationAvatar.prepare(png, title);
+          }
+          if (!identical(session, accountHub.session(accountId))) return;
+        } catch (_) {
+          // A missing or unreadable thumbnail must not suppress the alert.
+        }
+      }
 
-      if (_pending[id] != request) return;
-      await _plugin.show(
+      final shownBody = preview ? body : '';
+      Future<void> show(NotificationAvatar? image) => _plugin.show(
         id: id,
         title: title,
         body: shownBody,
-        notificationDetails: details,
+        notificationDetails: _details(title, shownBody, call, image),
         payload: chatKey,
       );
+      if (!current()) return;
+      try {
+        await show(avatar);
+      } catch (_) {
+        // A native attachment can be rejected even after a successful write.
+        if (avatar == null) rethrow;
+        if (current()) await show(null);
+      }
     } catch (e, st) {
       _log.fine('show failed: $e', e, st);
     } finally {
       if (_pending[id] == request) _pending.remove(id);
     }
+  }
+
+  static NotificationDetails _details(
+    String title,
+    String body,
+    bool call,
+    NotificationAvatar? avatar,
+  ) {
+    final darwin = DarwinNotificationDetails(
+      presentAlert: true,
+      presentBanner: true,
+      presentList: true,
+      presentSound: true,
+      presentBadge: false,
+      attachments: [?avatar?.darwin],
+    );
+    return NotificationDetails(
+      android: AndroidNotificationDetails(
+        call ? 'incoming_calls' : _channelId,
+        call ? title : _channelName,
+        largeIcon: avatar?.android,
+        playSound: !call,
+        channelDescription: call ? null : _channelDescription,
+        importance: Importance.high,
+        priority: Priority.high,
+        category: call
+            ? AndroidNotificationCategory.call
+            : AndroidNotificationCategory.message,
+        styleInformation: BigTextStyleInformation(body),
+      ),
+      linux: LinuxNotificationDetails(
+        icon: avatar?.linux,
+        suppressSound: false,
+      ),
+      iOS: darwin,
+      macOS: darwin,
+      windows: WindowsNotificationDetails(
+        duration: WindowsNotificationDuration.long,
+        images: [?avatar?.windows],
+      ),
+      web: WebNotificationDetails(iconUrl: avatar?.web),
+    );
   }
 
   /// Clear the shade entry when the user opens the conversation.

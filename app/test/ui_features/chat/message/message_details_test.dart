@@ -64,7 +64,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.byIcon(Icons.lock), findsOneWidget);
+        expect(find.byIcon(Icons.lock_outline), findsOneWidget);
         expect(find.text('A very long participant name'), findsOneWidget);
         expect(
           find.text(

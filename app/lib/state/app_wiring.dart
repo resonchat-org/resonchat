@@ -24,6 +24,7 @@ import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/state/chat_selection.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/contacts.dart';
+import 'package:resonchat/translate/local_translation.dart';
 
 /// Connects account events and app lifecycle changes to shared UI state.
 class AppWiring extends ConsumerStatefulWidget {
@@ -158,6 +159,11 @@ class _AppWiringState extends ConsumerState<AppWiring>
     for (final session in accountHub.sessions.whereType<MatrixSession>()) {
       session.rooms.setLocalizations(l10n);
     }
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    unawaited(localModelEngine?.release());
   }
 
   @override

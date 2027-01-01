@@ -1158,7 +1158,7 @@ void main() {
           conversationEncryptionProvider.overrideWith((_, _) => scheme),
         ],
       );
-      expect(find.byIcon(Icons.lock), findsOneWidget);
+      expect(find.byIcon(Icons.lock_outline), findsOneWidget);
       expect(find.text(scheme.label), findsNothing);
       expect(tester.getSize(find.text('Bob')).width, greaterThan(48));
       expect(

@@ -70,9 +70,22 @@ set_target_properties(${BINARY_NAME}
 )
 
 
+# Marian otherwise enables the build machine’s AVX extensions in every binary.
+if(FLUTTER_TARGET_PLATFORM STREQUAL "linux-x64")
+  set(BUILD_ARCH "x86-64" CACHE STRING "Marian CPU baseline" FORCE)
+endif()
+
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)
+
+# Model paths come from Dart as UTF-8, including in a non-ASCII home.
+# Pathie otherwise tries to transcode them using the process C locale.
+foreach(target IN ITEMS marian-data pathie-cpp)
+  if(TARGET ${target})
+    target_compile_definitions(${target} PRIVATE PATHIE_ASSUME_UTF8_ON_UNIX)
+  endif()
+endforeach()
 
 # Only newer compilers warn about literal operators in the plugin's json.hpp.
 include(CheckCXXCompilerFlag)

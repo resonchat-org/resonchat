@@ -38,6 +38,7 @@ enum DesktopTask {
   contactProfile(Icons.person_outline, _profileSize),
   roomProfile(Icons.groups_outlined, _profileSize),
   search(Icons.search, _searchSize),
+  forwardedTranscript(Icons.forum_outlined, Size(560, 640)),
   settings(Icons.settings_outlined, Size(820, 600)),
   automation(Icons.schedule, Size(660, 510)),
   pending(Icons.person_add_alt, Size(600, 510));
@@ -68,6 +69,7 @@ enum DesktopTask {
     contactProfile => l.contactDetails,
     roomProfile => l.roomSettingsInfo,
     search => l.searchMessages,
+    forwardedTranscript => l.forwardedTranscript,
     settings => l.settings,
     automation => l.automatedSending,
     pending => l.pendingRequests,
@@ -135,9 +137,18 @@ class DesktopWindowsState extends State<DesktopWindows> {
   NavigatorState? get workspaceNavigator => widget.workspaceKey?.currentState;
 
   /// Reopening a task shares its state and its completion on either backend.
-  Future<void> showTask(DesktopTask task, WidgetBuilder content) {
-    final existing = _windows.where((w) => w.task == task).firstOrNull;
-    if (existing != null) return existing.closed.future;
+  ///
+  /// Pass [reuseExisting] false when each opening carries different content,
+  /// such as a nested forwarded transcript.
+  Future<void> showTask(
+    DesktopTask task,
+    WidgetBuilder content, {
+    bool reuseExisting = true,
+  }) {
+    if (reuseExisting) {
+      final existing = _windows.where((w) => w.task == task).firstOrNull;
+      if (existing != null) return existing.closed.future;
+    }
     if (task == DesktopTask.settings) {
       final native = SettingsWindowHost.open(
         context,

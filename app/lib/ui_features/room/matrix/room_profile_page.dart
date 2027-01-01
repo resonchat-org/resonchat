@@ -25,7 +25,6 @@ import 'package:resonchat/ui_features/avatar/matrix/avatar.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/chats/notify_mode.dart';
 import 'package:resonchat/ui_features/contacts/matrix/block_dialog.dart';
-import 'package:resonchat/ui_features/profile/auto_translate_sheet.dart';
 import 'package:resonchat/ui_features/profile/chat_profile_sections.dart';
 import 'package:resonchat/ui_features/profile/matrix/profile_actions.dart';
 import 'package:resonchat/ui_features/profile/profile_scaffold.dart';
@@ -261,7 +260,6 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
         }
       },
     );
-    yield ChatAutoTranslateSection(chatKey: key);
     yield ChatAppearanceSection(chatJid: key);
   }
 

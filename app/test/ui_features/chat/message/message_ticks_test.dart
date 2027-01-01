@@ -71,7 +71,7 @@ void main() {
       expect(find.byType(ReadRing), findsOneWidget);
       expect(find.byIcon(Icons.check_circle), findsOneWidget);
       expect(find.text('12:34'), findsOneWidget);
-      expect(find.byIcon(Icons.lock), findsOneWidget);
+      expect(find.byIcon(Icons.lock_outline), findsOneWidget);
       expect(tester.getRect(find.text('OM')).right, lessThanOrEqualTo(320));
       expect(
         tester.getCenter(find.text('OM')).dy,
@@ -151,7 +151,7 @@ void main() {
               colors.bubbleError,
             );
             expect(
-              tester.widget<Icon>(find.byIcon(Icons.lock)).color,
+              tester.widget<Icon>(find.byIcon(Icons.lock_outline)).color,
               colors.bubbleMeta,
             );
             expect(

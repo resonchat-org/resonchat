@@ -17,3 +17,6 @@
 [submodule "vendor/prism_ui"]
 	path = vendor/prism_ui
 	url = https://github.com/resonchat-org/prism_ui
+[submodule "vendor/mariannmt_wrapper"]
+	path = vendor/mariannmt_wrapper
+	url = https://github.com/resonchat-org/mariannmt_wrapper

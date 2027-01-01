@@ -948,6 +948,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.3.0"
+  mariannmt_wrapper:
+    dependency: "direct main"
+    description:
+      path: "../vendor/mariannmt_wrapper"
+      relative: true
+    source: path
+    version: "1.0.4"
   markdown:
     dependency: transitive
     description:

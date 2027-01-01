@@ -171,18 +171,28 @@ WebRTC calls can bypass your proxy and expose your IP address.
 Keep calls disabled if you need all traffic to go through the proxy.
 :::
 
-## Translate outgoing messages
+## Translate a message
 
-1. Open **Settings → Message translation**. Choose an engine and supply its
-   connection details. Android can also use the installed Offline Translator app.
-2. Select **Test connection**, then save the settings.
-3. In the conversation, open **Auto-translate**, choose **Target language** and
-   enable **Translate outgoing messages**.
+1. Open **Settings → Message translation**. Choose **On-device translation** on
+   Android 9 or later, iOS or desktop. For an online service, enter its connection
+   details instead. Android can also use the separate Offline Translator app.
+2. For on-device translation, choose the source and target to see which models
+   you need. Download each missing model, select **Test offline translation**,
+   then save. For other engines, use **Test connection** before saving.
+3. In a chat, open the menu for a message and choose **Translate**. The
+   translation appears below the message in your interface language.
 
-Outgoing translation starts off disabled for each conversation. Online engines
-receive your original text **before encryption**. Only the translation goes to
-the chat. Your device keeps the original under the message bubble.
-If translation fails, the message stays unsent.
+The model picker controls downloads, not the interface language. For example,
+to read English messages in a Chinese interface, download English → Chinese.
+Translation between two non-English languages uses two models via English.
+
+Downloads use [Mozilla Firefox Translations](https://github.com/mozilla/translations)
+models (MPL 2.0) and are shared by all accounts on this device. Installed
+models work offline and can be deleted in the same panel. Missing models do
+not trigger automatic downloads or a fallback to an online service.
+
+When you use an online service, it receives the text of the message you
+choose to translate. Translating a message does not change what you send.
 
 ## Set up automatic replies
 

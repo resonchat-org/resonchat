@@ -852,6 +852,38 @@ void main() {
     expect(material.borderRadius, BorderRadius.circular(AppDimens.inputRadius));
   });
 
+  testWidgets('reply preview keeps jump and cancel separate at large text', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 720);
+    addTearDown(tester.view.reset);
+    var jumps = 0;
+    var cancels = 0;
+    await tester.pumpWidget(
+      wrap(
+        Scaffold(
+          body: ReplyPreview(
+            author: 'A long name with emoji 🌊',
+            body: '> Earlier quote\n\nLatest response',
+            onTap: () => jumps++,
+            onCancel: () => cancels++,
+          ),
+        ),
+        accessible: true,
+      ),
+    );
+    expect(find.textContaining('Earlier quote'), findsNothing);
+    await tester.tap(find.text('Latest response'));
+    expect(jumps, 1);
+    expect(cancels, 0);
+    final l10n = tester.element(find.byType(ReplyPreview)).l10n;
+    await tester.tap(find.byTooltip(l10n.cancelReply));
+    expect(jumps, 1);
+    expect(cancels, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('escape and any outside press close the message menu', (
     tester,
   ) async {

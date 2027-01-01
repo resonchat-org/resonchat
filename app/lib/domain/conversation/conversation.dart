@@ -1,6 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:typed_data';
+
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
@@ -57,6 +59,10 @@ abstract interface class ConversationService {
 
   /// Watches either archived or active conversations for this account.
   Stream<List<Conversation>> watch({required bool archived});
+
+  /// The local PNG thumbnail for this chat, without a network request.
+  Future<Uint8List?> cachedAvatar(String id);
+
   Future<void> pin(String id, bool pinned);
   Future<void> setNotifyMode(String id, ChatNotifyMode mode);
 

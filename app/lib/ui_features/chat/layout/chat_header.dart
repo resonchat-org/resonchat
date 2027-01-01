@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
+import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/domain/messaging/typing.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/conversation.dart';
@@ -19,6 +20,7 @@ import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/chat/chat_viewmodel.dart';
 import 'package:resonchat/ui_features/chat/layout/glass_panel.dart';
 import 'package:resonchat/ui_features/chat/matrix/polls_page.dart';
+import 'package:resonchat/ui_features/chat/message/message_security.dart';
 import 'package:resonchat/ui_features/contacts/last_seen.dart';
 import 'package:resonchat/ui_features/security/xmpp/track_dialogs.dart';
 
@@ -92,6 +94,7 @@ class ChatHeader extends ConsumerWidget {
         !ui.isGroup || ui.mucEncryptable,
       )),
     );
+    final encryption = track ?? EncryptionScheme.plaintext;
     final tools = [
       if (!desktop) (Icons.search, l10n.searchInChat, onSearch),
       if (vm.isMatrix)
@@ -168,9 +171,7 @@ class ChatHeader extends ConsumerWidget {
           ),
         if (vm.xmpp == null || !ui.isGroup || ui.mucEncryptable)
           (
-            icon: (track?.enabled ?? false)
-                ? Icons.lock_outline
-                : Icons.lock_open_outlined,
+            icon: encryption.icon,
             label: track?.label ?? l10n.encryption,
             run: () {
               if (vm.xmpp == null) {
@@ -388,7 +389,8 @@ class ChatHeader extends ConsumerWidget {
                 EncBadge(
                   compact: compact,
                   label: track?.label ?? '',
-                  locked: track?.enabled ?? false,
+                  icon: encryption.icon,
+                  locked: encryption.enabled,
                   onTap: vm.xmpp == null
                       ? null
                       : () => showTrackPicker(

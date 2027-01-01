@@ -2,23 +2,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /// Which translation backend to use (no in-app MT).
-enum TranslationEngineId { libreTranslate, deepL, offlineTranslator }
+enum TranslationEngineId { deepL, offlineTranslator, localModel }
 
 extension TranslationEngineIdX on TranslationEngineId {
   String get stored => switch (this) {
-    TranslationEngineId.libreTranslate => 'libretranslate',
     TranslationEngineId.deepL => 'deepl',
     TranslationEngineId.offlineTranslator => 'offline_translator',
+    TranslationEngineId.localModel => 'local_model',
   };
 
   static TranslationEngineId? tryParse(String? raw) {
     switch (raw) {
-      case 'libretranslate':
-        return TranslationEngineId.libreTranslate;
       case 'deepl':
         return TranslationEngineId.deepL;
       case 'offline_translator':
         return TranslationEngineId.offlineTranslator;
+      case 'local_model':
+        return TranslationEngineId.localModel;
       default:
         return null;
     }
@@ -32,7 +32,7 @@ class TranslationResult {
   final String? detectedSource;
 }
 
-/// One external translation backend.
+/// A local or remote translation backend.
 abstract class TranslationEngine {
   TranslationEngineId get id;
 

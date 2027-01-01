@@ -39,8 +39,10 @@ import 'package:resonchat/state/chat_preferences.dart';
 import 'package:resonchat/state/chat_selection.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
+import 'package:resonchat/translate/local_models.dart';
 import 'package:resonchat/translate/translatable_text.dart';
 import 'package:resonchat/translate/translation_engine.dart';
+import 'package:resonchat/translate/translation_labels.dart';
 import 'package:resonchat/translate/translation_service.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
@@ -962,13 +964,13 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     );
     if (!mounted || choice == null || owner != _vm) return null;
     if (choice != StickerChoice.crop) return (choice: choice, crop: null);
-    final crop = await showAdaptiveForm<Uint8List>(
-      context: context,
-      size: FormSize.large,
-      builder: (_) => StickerCropEditor(bytes),
+    final crop = await showStickerCropEditor(
+      context,
+      bytes,
+      showSaveHint: true,
     );
     if (!mounted || crop == null || owner != _vm) return null;
-    return (choice: choice, crop: crop);
+    return (choice: choice, crop: crop.bytes);
   }
 
   Future<void> _sendSticker(StickerSource source) async {
@@ -2057,39 +2059,52 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       if (mounted) setState(() {});
       return;
     }
-    final prefs = await globalDatabase.preferencesDao.loadTranslation();
-    if (!mounted) return;
-    if (!translationService.isConfigured(prefs)) {
-      AppNotice.of(context).error(l10n.translationNotConfigured);
-      return;
-    }
+    if (_translating.contains(cacheKey)) return;
     setState(() => _translating.add(cacheKey));
     try {
+      final prefs = await globalDatabase.preferencesDao.loadTranslation();
+      if (!mounted) return;
+      if (!translationService.isConfigured(prefs)) {
+        AppNotice.of(context).error(l10n.translationNotConfigured);
+        return;
+      }
       final lang = Localizations.localeOf(context).languageCode;
-      final result = await translationService.translateOnce(
-        body,
-        prefs: prefs,
-        uiLanguageCode: lang,
-      );
-      if (!mounted) return;
-      final engineLabel = switch (prefs.engine) {
-        TranslationEngineId.libreTranslate => l10n.translationLibreTranslate,
-        TranslationEngineId.deepL => l10n.translationDeepL,
-        TranslationEngineId.offlineTranslator =>
-          l10n.translationOfflineTranslator,
-      };
-      setState(() {
-        _translations[cacheKey] = BubbleTranslation(
-          text: result.text,
-          engine: engineLabel,
-          source: l10n.translationSourceLocal,
+      TranslationResult result;
+      try {
+        result = await translationService.translateOnce(
+          body,
+          prefs: prefs,
+          uiLanguageCode: lang,
         );
-        _translating.remove(cacheKey);
-      });
-    } catch (e) {
+      } on LocalModelException catch (e) {
+        if (!mounted || e.error != LocalModelError.unknownLanguage) rethrow;
+        final source = await pickOption<String>(
+          context,
+          title: l10n.translationSourceLanguage,
+          description: l10n.translationChooseSource,
+          options: kTranslateLanguages
+              .map((l) => l.code)
+              .where((code) => code != lang),
+          label: translateLanguageLabel,
+        );
+        if (source == null || !mounted) return;
+        result = await translationService.translateTo(
+          body,
+          prefs: prefs,
+          sourceLang: source,
+          targetLang: lang,
+        );
+      }
       if (!mounted) return;
-      setState(() => _translating.remove(cacheKey));
-      AppNotice.of(context).error(l10n.translationFailed('$e'));
+      _translations[cacheKey] = BubbleTranslation(
+        text: result.text,
+        engine: translationEngineLabel(l10n, prefs.engine),
+        source: l10n.translationSourceLocal,
+      );
+    } catch (e) {
+      if (mounted) AppNotice.of(context).error(translationFailure(l10n, e));
+    } finally {
+      if (mounted) setState(() => _translating.remove(cacheKey));
     }
   }
 

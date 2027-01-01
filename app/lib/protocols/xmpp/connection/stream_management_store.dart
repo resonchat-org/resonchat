@@ -24,7 +24,15 @@ class DriftStreamManagementManager extends StreamManagementManager {
   // The server may assign a different resource. Resume only if our own
   // requested name (including its disclosure policy) has not changed.
   final String? requestedResource;
-  final _log = Logger('DriftStreamManagementManager');
+  static final _log = Logger('DriftStreamManagementManager');
+
+  static Future<void> clearStoredState(AccountDatabase db) async {
+    try {
+      await db.metadataDao.deleteMetaValue(smStateMetaKey);
+    } catch (e, st) {
+      _log.warning('failed to clear SM state: $e', e, st);
+    }
+  }
 
   @override
   bool shouldTriggerAckedEvent(Stanza stanza) =>
@@ -35,11 +43,7 @@ class DriftStreamManagementManager extends StreamManagementManager {
     final s = state;
     if (s.streamResumptionId == null || (s.resource ?? '').isEmpty) {
       if (s.c2s == 0 && s.s2c == 0) {
-        try {
-          await _db.metadataDao.deleteMetaValue(smStateMetaKey);
-        } catch (e, st) {
-          _log.warning('failed to clear SM state: $e', e, st);
-        }
+        await clearStoredState(_db);
       }
       return;
     }

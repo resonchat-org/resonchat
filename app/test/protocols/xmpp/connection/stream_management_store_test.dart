@@ -6,6 +6,7 @@ import 'package:moxxmpp/moxxmpp.dart';
 import 'package:test/test.dart';
 
 import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 import 'package:resonchat/protocols/xmpp/connection/stream_management_store.dart';
 
 class _Attributes implements XmppManagerAttributes {
@@ -68,6 +69,25 @@ void main() {
       expect(await db.metadataDao.metaValue(smStateMetaKey), isNull);
     },
   );
+
+  test('retry backoff retains SM state until explicit logout', () async {
+    final service = XmppService(accountDb: db);
+    await DriftStreamManagementManager(db).setState(
+      const StreamManagementState(
+        3,
+        7,
+        resource: 'phone',
+        streamResumptionId: 'abc',
+      ),
+    );
+    await service.suspendForReconnect();
+    final restored = DriftStreamManagementManager(db);
+    await restored.loadState();
+    expect(restored.state.streamResumptionId, 'abc');
+    expect(restored.state.s2c, 7);
+    await service.disconnect();
+    expect(await db.metadataDao.metaValue(smStateMetaKey), isNull);
+  });
 
   test(
     'a corrupt counter cannot partially restore the resumption id',

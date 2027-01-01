@@ -75,6 +75,14 @@ if [[ "$PREPARE_ONLY" -eq 1 ]]; then
   exit 0
 fi
 
+# The on-device translation FFI plugin uses CocoaPods and a CMake build phase.
+for tool in pod cmake python3; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "missing $tool (required to build the native translation runtime)" >&2
+    exit 1
+  fi
+done
+
 python3 tool/generate_emoji.py
 echo "==> flutter build macos --${MODE}"
 # ${arr[@]+...} keeps an empty array from tripping `set -u` on macOS bash 3.2.

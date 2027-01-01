@@ -1,11 +1,14 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:typed_data';
+
 import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/persistence/account/matrix/matrix_store.dart';
+import 'package:resonchat/protocols/matrix/avatar.dart';
 import 'package:resonchat/protocols/matrix/notify_settings.dart';
 import 'package:resonchat/protocols/matrix/polls.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
@@ -18,6 +21,13 @@ class MatrixConversations implements ConversationService {
   final MatrixSession session;
   MatrixRooms get rooms => session.rooms;
   mx.Client get client => session.client;
+
+  @override
+  Future<Uint8List?> cachedAvatar(String id) => matrixThumbnail(
+    session,
+    matrixConversationAvatar(session.room(id)),
+    cacheOnly: true,
+  );
 
   final _archived = <String, DateTime>{};
   Future<void> restorePreferences() async {

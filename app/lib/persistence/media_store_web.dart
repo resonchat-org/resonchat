@@ -245,6 +245,9 @@ class MediaStore {
 
   Future<String> forViewer(String path, String preferredName) async => path;
 
+  Future<Uri> previewPng(Uint8List png) async =>
+      Uri.dataFromBytes(png, mimeType: 'image/png');
+
   /// The browser controls the destination and does not report completion.
   Future<String> copyToPublic(
     String sourcePath, {

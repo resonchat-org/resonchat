@@ -8,7 +8,6 @@
 
 import 'dart:math' as math;
 
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -28,6 +27,8 @@ import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
 import 'package:resonchat/ui_features/chat/location/location_preview.dart';
 import 'package:resonchat/ui_features/chat/media/media_attachment.dart';
@@ -35,7 +36,9 @@ import 'package:resonchat/ui_features/chat/message/link_preview_card.dart';
 import 'package:resonchat/ui_features/chat/message/linkified_text.dart';
 import 'package:resonchat/ui_features/chat/message/message_details.dart';
 import 'package:resonchat/ui_features/chat/message/message_security.dart';
+import 'package:resonchat/ui_features/chat/message/quoted_transcript.dart';
 import 'package:resonchat/ui_features/chat/message/read_ring.dart';
+import 'package:resonchat/ui_features/chat/message/reply_quote.dart';
 import 'package:resonchat/ui_features/chat/stickers/sticker_message_view.dart';
 import 'package:resonchat/ui_features/chat/timeline/transcript_notice.dart';
 
@@ -350,15 +353,15 @@ class MessageBubble extends StatelessWidget {
   /// consecutive messages still line up with the first bubble in the group).
   final bool reserveAvatarGutter;
 
-  _QuoteChrome? _quote({
+  QuoteContent? _quote({
     required bool selectable,
     required BubbleColors colors,
   }) {
     if (retracted) return null;
     if (forwardBody.isNotEmpty) {
-      return _QuoteChrome(
+      return QuoteContent(
         colors: colors.quote,
-        kind: _QuoteKind.forward,
+        kind: QuoteKind.forward,
         body: forwardBody,
         author: forwardAuthor,
         onTap: onForwardTap,
@@ -366,9 +369,9 @@ class MessageBubble extends StatelessWidget {
     }
     final linked = replyTo.isNotEmpty;
     if (!linked && replyBody.isEmpty) return null;
-    return _QuoteChrome(
+    return QuoteContent(
       colors: colors.quote,
-      kind: linked ? _QuoteKind.reply : _QuoteKind.unlinked,
+      kind: linked ? QuoteKind.reply : QuoteKind.unlinked,
       body: replyBody,
       author: replyAuthor,
       onTap: onReplyTap,
@@ -404,6 +407,11 @@ class MessageBubble extends StatelessWidget {
       mentionsMe: mentionsMe,
     );
     final quote = _quote(selectable: selectable, colors: colors);
+    final transcript =
+        quote != null || file || retracted || encMode.decryptionFailed
+        ? null
+        : parseMergedTranscript(body);
+    final failed = mine && sendStatus == MessageSendStatus.sendFailed;
     // Only pictures and video covers can stand on their own over wallpaper.
     final standalone = file && body.isEmpty && quote == null;
     final unframed = isSticker || (standalone && visualMedia);
@@ -415,6 +423,7 @@ class MessageBubble extends StatelessWidget {
     );
     final previewChat =
         item == null ||
+            transcript != null ||
             item.security.decryptionFailed ||
             item.queueToken != null ||
             item.sendStatus == MessageSendStatus.sendFailed ||
@@ -503,12 +512,22 @@ class MessageBubble extends StatelessWidget {
                     ),
                   if (quote != null)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      // Previews follow the answer's width. An unlinked quote
-                      // is part of the message and needs room for its full text.
-                      child: quote.preview
-                          ? _ExcludeFromIntrinsicWidth(child: quote)
-                          : quote,
+                      padding: const EdgeInsets.only(bottom: 6),
+                      // A preview may widen a short reply, but should not force
+                      // a desktop bubble to span the pane. Full quotes wrap normally.
+                      child: ConstrainedBox(
+                        constraints: quote.preview
+                            ? const BoxConstraints(minWidth: 132, maxWidth: 292)
+                            : const BoxConstraints(),
+                        child: Material(
+                          color: quote.colors.background,
+                          borderRadius: BorderRadius.circular(
+                            AppDimens.menuRadius,
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: quote,
+                        ),
+                      ),
                     ),
                   if (isSticker || file)
                     Align(
@@ -534,7 +553,13 @@ class MessageBubble extends StatelessWidget {
                             ),
                     ),
                   if (file && body.isNotEmpty) const SizedBox(height: 4),
-                  if (geo != null)
+                  if (transcript != null)
+                    _MergedForward(
+                      groups: transcript,
+                      bubbleColors: colors,
+                      enabled: !selectionMode && !failed,
+                    )
+                  else if (geo != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 4),
                       child: LocationPreview(
@@ -819,7 +844,6 @@ class MessageBubble extends StatelessWidget {
             }
           }
 
-          final failed = mine && sendStatus == MessageSendStatus.sendFailed;
           final tapOpensMenu =
               !selectionMode &&
               onMenu != null &&
@@ -855,113 +879,186 @@ class MessageBubble extends StatelessWidget {
   }
 }
 
-/// Does not contribute to [IntrinsicWidth]; layouts to the width siblings chose.
-class _ExcludeFromIntrinsicWidth extends SingleChildRenderObjectWidget {
-  const _ExcludeFromIntrinsicWidth({required Widget child})
-    : super(child: child);
-
-  @override
-  RenderObject createRenderObject(BuildContext context) =>
-      _RenderExcludeFromIntrinsicWidth();
-}
-
-class _RenderExcludeFromIntrinsicWidth extends RenderProxyBox {
-  @override
-  double computeMinIntrinsicWidth(double height) => 0;
-
-  @override
-  double computeMaxIntrinsicWidth(double height) => 0;
-}
-
-enum _QuoteKind { reply, forward, unlinked }
-
-/// Monocles `in_reply_to_box`: scrim, 5dp bar, label + author + body.
-class _QuoteChrome extends StatelessWidget {
-  const _QuoteChrome({
-    required this.colors,
-    required this.kind,
-    required this.body,
-    required this.author,
-    this.selectable = false,
-    this.onTap,
+/// A merged forward stays one bubble. The preview is deliberately plain text:
+/// links in the quoted conversation only become interactive in the full view.
+class _MergedForward extends StatelessWidget {
+  const _MergedForward({
+    required this.groups,
+    this.bubbleColors,
+    this.enabled = true,
   });
 
-  final BubbleColors colors;
-  final _QuoteKind kind;
-  final String body;
-  final String author;
-  final bool selectable;
-  final VoidCallback? onTap;
+  final List<QuotedTranscriptGroup> groups;
+  final BubbleColors? bubbleColors;
+  final bool enabled;
 
-  bool get preview => kind != _QuoteKind.unlinked;
+  void _open(BuildContext context) {
+    if (AppLayout.isDesktop) {
+      final windows = DesktopWindows.maybeOf(context);
+      if (windows != null) {
+        windows.showTask(
+          DesktopTask.forwardedTranscript,
+          (context) => Scaffold(body: _fullTranscript(context)),
+          reuseExisting: false,
+        );
+        return;
+      }
+      showAdaptivePanel<void>(
+        context: context,
+        title: context.l10n.forwardedTranscript,
+        size: FormSize.large,
+        scrollable: false,
+        builder: _fullTranscript,
+      );
+      return;
+    }
+    Navigator.of(context).push<void>(
+      AppPageRoute<void>(
+        builder: (context) => ExpressiveScaffold(
+          title: context.l10n.forwardedTranscript,
+          body: SafeArea(top: false, child: _fullTranscript(context)),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final l10n = context.l10n;
-    final label = kind == _QuoteKind.forward ? l10n.forwardedLabel : l10n.reply;
-    final title = author.isEmpty ? label : '$label $author';
-    final quoteStyle = theme.textTheme.bodySmall!.copyWith(
-      height: 1.3,
-      color: colors.bubbleMeta,
+    final type = theme.textTheme;
+    final inset = bubbleColors == null;
+    final colors =
+        bubbleColors ??
+        BubbleColors.message(theme.colorScheme, mine: false, mentionsMe: false);
+    final title = context.l10n.forwardedTranscript;
+    final accent = colors.bubbleLink;
+    final header = Row(
+      children: [
+        Icon(Icons.forum_outlined, size: 18, color: accent),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: type.titleSmall?.copyWith(color: accent),
+          ),
+        ),
+        if (enabled) Icon(Icons.chevron_right, size: 20, color: accent),
+      ],
     );
-    return Material(
-      color: colors.background,
-      elevation: 0,
-      borderRadius: BorderRadius.circular(8),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    final preview = Table(
+      columnWidths: const {
+        0: MinColumnWidth(IntrinsicColumnWidth(), FractionColumnWidth(.4)),
+      },
+      children: [
+        for (final group in groups.take(3))
+          TableRow(
             children: [
-              // monocles: 5dp accent bar.
-              ColoredBox(
-                color: colors.bubbleLink,
-                child: const SizedBox(width: 5),
-              ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 2),
-                        child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: colors.bubbleLink,
-                          ),
-                        ),
-                      ),
-                      if (!preview)
-                        LinkifiedText(
-                          text: body,
-                          style: quoteStyle,
-                          selectable: selectable,
-                          linkStyle: colors.linkStyle(quoteStyle),
-                          quoteColor: colors.bubbleMeta,
-                        )
-                      else if (body.isNotEmpty)
-                        ColoredEmojiText(
-                          body,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: quoteStyle,
-                        ),
-                    ],
-                  ),
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8, bottom: 2),
+                child: ColoredEmojiText(
+                  group.sender,
+                  style: type.labelLarge?.copyWith(color: colors.bubbleBody),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
+              ),
+              ColoredEmojiText(
+                group.nested == null
+                    ? _excerpt(group.body)
+                    : context.l10n.previewTranscript,
+                style: type.bodyMedium?.copyWith(color: colors.bubbleMeta),
+                maxLines: groups.length == 1 ? 3 : 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ],
           ),
+      ],
+    );
+    final radius = BorderRadius.circular(AppDimens.controlRadius);
+    return Material(
+      color: inset ? colors.background : Colors.transparent,
+      borderRadius: radius,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: enabled ? () => _open(context) : null,
+        child: Semantics(
+          button: enabled,
+          child: Container(
+            width: 292,
+            padding: inset
+                ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
+                : null,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 3),
+                header,
+                const SizedBox(height: 6),
+                preview,
+              ],
+            ),
+          ),
         ),
+      ),
+    );
+  }
+
+  String _excerpt(String body) {
+    // Bound emoji shaping even when the whole conversation shares one header.
+    final excerpt = body.trim().characters.take(120).toString();
+    return groups.length == 1 ? excerpt : excerpt.replaceAll('\n', ' ');
+  }
+
+  Widget _fullTranscript(BuildContext context) {
+    final theme = Theme.of(context);
+    return SelectionArea(
+      child: ListView.separated(
+        shrinkWrap: AppLayout.isDesktop,
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+        itemCount: groups.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 16),
+        itemBuilder: (context, index) {
+          final group = groups[index];
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  ColoredEmojiText(
+                    group.sender,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                  Text(
+                    group.timestamp,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              if (group.nested case final nested?)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: _MergedForward(groups: nested),
+                )
+              else
+                LinkifiedText(
+                  text: group.body,
+                  style: theme.textTheme.bodyLarge!.copyWith(
+                    color: theme.colorScheme.onSurface,
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }

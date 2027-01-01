@@ -154,19 +154,26 @@ class MediaStore {
   }
 
   // External viewers need a short-lived, clear copy, never the cache path.
-  Future<String> forViewer(String path, String preferredName) async {
+  Future<String> forViewer(String path, String preferredName) => _viewerFile(
+    preferredName.isEmpty ? p.basename(path) : preferredName,
+    () => readBytes(path),
+  );
+
+  /// System notification APIs may read the image after show() returns.
+  Future<Uri> previewPng(Uint8List png) async =>
+      Uri.file(await _viewerFile('preview.png', () async => png));
+
+  Future<String> _viewerFile(
+    String name,
+    Future<Uint8List?> Function() load,
+  ) async {
     final session = Vault.instance.session;
     final generation = _viewerGeneration;
-    final data = await readBytes(path);
+    final data = await load();
     if (data == null) throw StateError('Unavailable media');
     final temp = await getApplicationCacheDirectory();
     final dir = await temp.createTemp('resonchat-view-');
-    final file = File(
-      p.join(
-        dir.path,
-        _safeName(preferredName.isEmpty ? p.basename(path) : preferredName),
-      ),
-    );
+    final file = File(p.join(dir.path, _safeName(name)));
     try {
       Vault.instance.checkSession(session);
       await file.writeAsBytes(data, flush: true);

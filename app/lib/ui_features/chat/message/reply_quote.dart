@@ -9,9 +9,123 @@
 // build — or by a client whose fallback offsets we never stored — still shows
 // the right quote, and the bubble text never starts with the quote markers.
 
+import 'package:material_ui/material_ui.dart';
+
 import 'package:resonchat/domain/messaging/timeline.dart';
+import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/muc/occupant_nick.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_features/chat/message/linkified_text.dart';
 import 'package:resonchat/ui_features/chat/message/message_styling.dart';
+import 'package:resonchat/ui_features/chat/message/quoted_transcript.dart';
+
+enum QuoteKind { reply, forward, unlinked }
+
+/// The shared, tappable part of a quote in the timeline and the composer.
+class QuoteContent extends StatelessWidget {
+  const QuoteContent({
+    super.key,
+    required this.colors,
+    required this.author,
+    required this.body,
+    this.kind = QuoteKind.reply,
+    this.onTap,
+    this.selectable = false,
+  });
+
+  final BubbleColors colors;
+  final String author;
+  final String body;
+  final QuoteKind kind;
+  final VoidCallback? onTap;
+  final bool selectable;
+
+  bool get preview => kind != QuoteKind.unlinked;
+
+  // A reply to a reply should preview the answer, not the earlier quotation.
+  String _previewText(AppLocalizations l10n) {
+    // A standalone forward may be the only copy of the text in this chat.
+    if (kind == QuoteKind.forward) return body;
+    final text = body.trim();
+    final answer = splitLeadingQuote(text)?.body.trim();
+    final snippet = answer == null || answer.isEmpty ? text : answer;
+    return parseMergedTranscript(snippet) == null
+        ? snippet
+        : l10n.previewTranscript;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final type = Theme.of(context).textTheme;
+    final l10n = context.l10n;
+    final forwarded = kind == QuoteKind.forward;
+    final label = forwarded ? l10n.forwardedLabel : l10n.reply;
+    final title = author.isEmpty ? label : '$label $author';
+    final style = type.bodyMedium!.copyWith(color: colors.bubbleMeta);
+    return InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: kMinInteractiveDimension),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(8, 6, 10, 6),
+          child: QuoteRail(
+            color: colors.bubbleLink,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: ColoredEmojiText(
+                        forwarded || author.isEmpty ? title : author,
+                        semanticsLabel: title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: type.labelLarge?.copyWith(
+                          color: colors.bubbleLink,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      switch (kind) {
+                        QuoteKind.reply => Icons.reply_rounded,
+                        QuoteKind.forward => Icons.forward_rounded,
+                        QuoteKind.unlinked => Icons.format_quote_rounded,
+                      },
+                      size: 16,
+                      color: colors.bubbleLink,
+                    ),
+                  ],
+                ),
+                if (body.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  if (preview)
+                    ColoredEmojiText(
+                      _previewText(l10n),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: style,
+                    )
+                  else
+                    LinkifiedText(
+                      text: body,
+                      style: style,
+                      selectable: selectable,
+                      linkStyle: colors.linkStyle(style),
+                      quoteColor: colors.bubbleMeta,
+                    ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// The body split into the reply's own text and its leading quote.
 class ReplyBodySplit {

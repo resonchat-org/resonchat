@@ -12,33 +12,6 @@ import 'package:resonchat/protocols/xmpp/chat/peertrans.dart'
 class TranslationsDao extends DatabaseAccessor<AccountDatabase> {
   TranslationsDao(super.db);
 
-  /// Auto-translate target for [chatJid], or null when the feature is off.
-  Future<String?> chatAutoTranslate(String chatJid) async {
-    final setting = await (select(
-      attachedDatabase.chatTranslateSettings,
-    )..where((s) => s.chatJid.equals(chatJid))).getSingleOrNull();
-    final lang = setting?.lang.trim() ?? '';
-    return lang.isEmpty ? null : lang;
-  }
-
-  /// Stores one target language. A null or empty [lang] turns the feature off.
-  Future<void> setChatAutoTranslate({
-    required String chatJid,
-    required String? lang,
-  }) async {
-    final stored = lang?.trim().toLowerCase() ?? '';
-    await transaction(() async {
-      await attachedDatabase.conversationsDao.upsertChat(chatJid);
-      await (delete(
-        attachedDatabase.chatTranslateSettings,
-      )..where((s) => s.chatJid.equals(chatJid))).go();
-      if (stored.isEmpty) return;
-      await into(attachedDatabase.chatTranslateSettings).insert(
-        ChatTranslateSettingsCompanion.insert(chatJid: chatJid, lang: stored),
-      );
-    });
-  }
-
   Stream<List<MessageTranslation>> watchMessageTranslations(String chatJid) {
     return (select(
       attachedDatabase.messageTranslations,

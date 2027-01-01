@@ -297,6 +297,9 @@ class MainActivity : FlutterActivity() {
             "org.resonchat.resonchat/offline_translator",
         ).setMethodCallHandler { call, result ->
             when (call.method) {
+                "supportsLocalModels" -> result.success(
+                    Build.VERSION.SDK_INT >= 28 && android.os.Process.is64Bit(),
+                )
                 "translate" -> {
                     val text = call.argument<String>("text")
                     if (text.isNullOrEmpty()) {

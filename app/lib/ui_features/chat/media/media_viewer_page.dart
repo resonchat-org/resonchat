@@ -222,6 +222,10 @@ class _MediaViewerPageState extends State<MediaViewerPage>
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         foregroundColor: Colors.white,
+        // The app bar theme supplies dark icon themes; block it so both the
+        // leading back button and actions stay white on the photo viewer.
+        iconTheme: const IconThemeData(color: Colors.white),
+        actionsIconTheme: const IconThemeData(color: Colors.white),
         elevation: 0,
         title: widget.title.isEmpty
             ? null
@@ -268,25 +272,62 @@ class _MediaViewerPageState extends State<MediaViewerPage>
             ),
         ],
       ),
-      body: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onDoubleTapDown: _toggleZoom,
-        onDoubleTap: () {},
-        onVerticalDragStart: desktop ? null : _onDragStart,
-        onVerticalDragUpdate: desktop ? null : _onDragUpdate,
-        onVerticalDragEnd: desktop ? null : _onDragEnd,
-        child: Transform.translate(
-          offset: Offset(0, _drag),
-          child: Transform.scale(
-            scale: scale,
-            child: ZoomableImage(
-              onDismiss: _dismiss,
-              transformationController: _transform,
-              panEnabled: _zoomed,
-              clipBehavior: Clip.none,
-              bytes: widget.bytes,
-              heroTag: widget.heroTag,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onDoubleTapDown: _toggleZoom,
+            onDoubleTap: () {},
+            onVerticalDragStart: desktop ? null : _onDragStart,
+            onVerticalDragUpdate: desktop ? null : _onDragUpdate,
+            onVerticalDragEnd: desktop ? null : _onDragEnd,
+            child: Transform.translate(
+              offset: Offset(0, _drag),
+              child: Transform.scale(
+                scale: scale,
+                child: ZoomableImage(
+                  onDismiss: _dismiss,
+                  transformationController: _transform,
+                  panEnabled: _zoomed,
+                  clipBehavior: Clip.none,
+                  bytes: widget.bytes,
+                  heroTag: widget.heroTag,
+                ),
+              ),
             ),
+          ),
+          const Positioned(top: 0, left: 0, right: 0, child: _ViewerTopScrim()),
+        ],
+      ),
+    );
+  }
+}
+
+/// Darkens the toolbar area so the white title and action icons stay legible
+/// over bright or busy parts of the photo. The scrim ends where the toolbar
+/// does and then fades out, keeping the photo itself unobstructed.
+class _ViewerTopScrim extends StatelessWidget {
+  const _ViewerTopScrim();
+
+  static const _fadeHeight = 72.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final barHeight =
+        MediaQuery.paddingOf(context).top +
+        (Theme.of(context).appBarTheme.toolbarHeight ?? kToolbarHeight);
+    final height = barHeight + _fadeHeight;
+    final scrim = Colors.black.withValues(alpha: 0.66);
+    return SizedBox(
+      height: height,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [scrim, scrim, scrim.withValues(alpha: 0)],
+            stops: [0, barHeight / height, 1],
           ),
         ),
       ),

@@ -40,7 +40,6 @@ import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/contacts/last_seen.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/contact_note_tile.dart';
 import 'package:resonchat/ui_features/contacts/xmpp/subscription.dart';
-import 'package:resonchat/ui_features/profile/auto_translate_sheet.dart';
 import 'package:resonchat/ui_features/profile/chat_profile_sections.dart';
 import 'package:resonchat/ui_features/profile/profile_scaffold.dart';
 import 'package:resonchat/ui_features/profile/xmpp/chat_profile_sections.dart';
@@ -293,7 +292,6 @@ class XmppContactProfilePage extends ConsumerWidget {
           ChatEncryptionSection(chatJid: chatJid),
           XmppNotifySection(chatJid: chatJid),
           ChatRecentThreadsSection(chatJid: chatJid),
-          ChatAutoTranslateSection(chatKey: chatJid),
           ChatAppearanceSection(chatJid: chatJid),
         ]),
         PageSection.list(l10n.actions, Icons.more_horiz, [

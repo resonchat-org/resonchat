@@ -105,14 +105,13 @@ void main() {
   );
 
   testWidgets(
-    'translation keys stay with their service and cancel discards edits',
+    'translation settings omit LibreTranslate and discard unsaved edits',
     (tester) async {
       final prefs = GlobalDatabase(NativeDatabase.memory());
       installGlobalDatabase(prefs);
       addTearDown(prefs.close);
       const saved = TranslationPrefs(
         engine: TranslationEngineId.deepL,
-        baseUrl: 'https://example.org',
         apiKey: 'test-key',
         deepLPro: false,
       );
@@ -134,29 +133,16 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
       final l = tester.element(find.text('open')).l10n;
-      Future<void> choose(String name) async {
-        await tester.tap(find.text(l.translationEngine));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(name).last);
-        await tester.pumpAndSettle();
-      }
-
       String key() => tester
           .widget<TextField>(find.byType(TextField).last)
           .controller!
           .text;
       expect(key(), saved.apiKey);
-      await choose(l.translationLibreTranslate);
-      expect(key(), isEmpty);
-      await tester.enterText(find.byType(TextField).last, 'local-key');
-      await tester.enterText(
-        find.byType(TextField).first,
-        'https://example.net',
-      );
-      expect(key(), isEmpty);
-      await tester.enterText(find.byType(TextField).first, saved.baseUrl);
-      expect(key(), 'local-key');
-      await choose(l.translationDeepL);
+      await tester.tap(find.text(l.translationEngine));
+      await tester.pumpAndSettle();
+      expect(find.text('LibreTranslate'), findsNothing);
+      await tester.tap(find.text(l.translationDeepL).last);
+      await tester.pumpAndSettle();
       expect(key(), saved.apiKey);
       await tester.enterText(find.byType(TextField).last, 'new-key');
       Navigator.of(tester.element(find.text(l.translationEngine))).pop();
@@ -164,6 +150,15 @@ void main() {
       expect(
         (await globalDatabase.preferencesDao.loadTranslation()).apiKey,
         saved.apiKey,
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, 'saved-key');
+      await tester.tap(find.text(l.save));
+      await tester.pumpAndSettle();
+      expect(
+        (await globalDatabase.preferencesDao.loadTranslation()).apiKey,
+        'saved-key',
       );
     },
   );

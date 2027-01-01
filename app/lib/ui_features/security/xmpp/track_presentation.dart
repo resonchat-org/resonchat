@@ -8,11 +8,7 @@ import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 import 'package:resonchat/ui_features/chat/message/message_security.dart';
 
 extension TrackPresentation on Track {
-  IconData get icon => switch (this) {
-    Track.none => Icons.close,
-    Track.omemo => Icons.shield_outlined,
-    Track.pqOmemo => Icons.shield,
-  };
+  IconData get icon => scheme.icon;
   String localizedDescription(AppLocalizations l10n) =>
       scheme.localizedDescription(l10n);
   String localizedShortLabel(AppLocalizations l10n) =>

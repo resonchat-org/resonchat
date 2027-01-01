@@ -1,15 +1,14 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Per-conversation auto-translate. Outgoing text is replaced with one
-// translation. The local database keeps the typed original.
+// Translation display helpers and legacy storage markers. Older versions
+// stored outgoing originals as message translations.
 
 final _languageSeparator = RegExp('[-_]');
 String _primaryLanguage(String tag) =>
     tag.trim().toLowerCase().split(_languageSeparator).first;
 
-/// A language the auto-translate picker offers. The label is the language's
-/// own name, so it stays readable when the UI language is the other one.
+/// A language offered by the translation and model pickers, in its own script.
 class TranslateLanguage {
   const TranslateLanguage(this.code, this.label);
 
@@ -31,9 +30,7 @@ const kTranslateLanguages = <TranslateLanguage>[
   TranslateLanguage('it', 'Italiano'),
 ];
 
-/// `message_translations.lang` for the typed text kept under a replaced send.
-///
-/// Not a language tag, so it is not shown as somebody else's translation.
+/// Marker for originals saved by older versions, not a language tag.
 const kLocalOriginalLang = 'original';
 
 /// A detected source language worth storing, or null.
@@ -49,18 +46,6 @@ String translateLanguageLabel(String code) {
     if (lang.code == code) return lang.label;
   }
   return code;
-}
-
-/// What one conversation does with outgoing text. Null [lang] is off.
-class ChatAutoTranslate {
-  const ChatAutoTranslate({this.lang});
-
-  static const off = ChatAutoTranslate();
-
-  /// Target language, a primary tag, or null when off.
-  final String? lang;
-
-  bool get isOff => lang == null || lang!.isEmpty;
 }
 
 /// One stored translation considered for UI display.

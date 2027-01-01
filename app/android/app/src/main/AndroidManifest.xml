@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <!-- FFI only: MainActivity gates the optional library before Dart can
+         load it. Keep the rest of the app available on API 24–27. -->
+    <uses-sdk tools:overrideLibrary="com.github.mariannmt_wrapper" />
     <!-- XMPP / HTTP upload / translation need sockets; must be in main (release)
          merges debug/profile only for flutter run — not for shipped APKs. -->
     <uses-permission android:name="android.permission.INTERNET" />

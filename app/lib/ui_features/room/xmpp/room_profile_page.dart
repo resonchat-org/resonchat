@@ -38,7 +38,6 @@ import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/account_qr_code.dart';
 import 'package:resonchat/ui_features/avatar/avatar_editor.dart';
 import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
-import 'package:resonchat/ui_features/profile/auto_translate_sheet.dart';
 import 'package:resonchat/ui_features/profile/chat_profile_sections.dart';
 import 'package:resonchat/ui_features/profile/profile_scaffold.dart';
 import 'package:resonchat/ui_features/profile/xmpp/chat_profile_sections.dart';
@@ -449,7 +448,6 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
           ChatEncryptionSection(chatJid: widget.chatJid),
           XmppNotifySection(chatJid: widget.chatJid),
           ChatRecentThreadsSection(chatJid: widget.chatJid),
-          ChatAutoTranslateSection(chatKey: widget.chatJid),
           ChatAppearanceSection(chatJid: widget.chatJid),
         ]),
         PageSection.list(l10n.members, Icons.people_outline, [

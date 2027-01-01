@@ -354,7 +354,7 @@ class XmppProtocol implements Protocol {
     final session = _sessions[accountId];
     if (session == null) return;
     try {
-      await session.xmpp.disconnect();
+      await session.xmpp.suspendForReconnect();
     } catch (e) {
       _log.fine('controller disconnect $accountId: $e');
     }

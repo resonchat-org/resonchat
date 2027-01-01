@@ -141,6 +141,10 @@ final _uriOrJidRx = RegExp(
   caseSensitive: false,
 );
 
+// Blank lines immediately after a quote separate it from the answer; the
+// browser adds its own spacing between blocks, so the text must not repeat it.
+final _leadingBlankLines = RegExp(r'^(?:[ \t]*\r?\n)+');
+
 const _spanDirs = {'*', '_', '~', '`'};
 
 bool _isWs(String ch) => ch.trim().isEmpty;
@@ -149,27 +153,43 @@ bool _isWs(String ch) => ch.trim().isEmpty;
 ParsingResult processMessageStyling(String text, {int level = 0}) {
   final rawBlocks = _parseBlocks(text, level);
   final blocks = <StyleBlock>[];
+  var afterQuote = false;
   for (final block in rawBlocks) {
     if (block is PlainBlock) {
+      var display = block.text;
+      var leading = 0;
+      if (afterQuote) {
+        final withoutBlank = display.replaceFirst(_leadingBlankLines, '');
+        leading = display.length - withoutBlank.length;
+        display = withoutBlank;
+      }
+      // The line break that separates two blocks is layout, not a blank line
+      // inside the message. Keeping it would add one empty line per block.
+      display = _withoutTrailingLineBreak(display);
+      if (display.isEmpty) continue;
       var offset = 0;
       final spans = <StyleSpan>[];
       final uris = <StyleLink>[];
-      for (final line in _splitKeepEnds(block.text)) {
+      for (final line in _splitKeepEnds(display)) {
         spans.addAll(_parseLine(line, offset));
         uris.addAll(_parseUris(line, offset));
         offset += line.length;
       }
       blocks.add(
         PlainBlock(
-          start: block.start,
-          end: block.end,
-          text: block.text,
+          start: block.start + leading,
+          end: block.start + leading + display.length,
+          text: display,
           spans: spans,
           uris: uris,
         ),
       );
+      afterQuote = false;
     } else if (block is QuoteBlock) {
-      final nested = processMessageStyling(block.unquote(), level: level + 1);
+      final nested = processMessageStyling(
+        _withoutTrailingLineBreak(block.unquote()),
+        level: level + 1,
+      );
       blocks.add(
         QuoteBlock(
           start: block.start,
@@ -178,11 +198,19 @@ ParsingResult processMessageStyling(String text, {int level = 0}) {
           blocks: nested.blocks,
         ),
       );
+      afterQuote = true;
     } else {
       blocks.add(block);
+      afterQuote = false;
     }
   }
   return ParsingResult(text: text, blocks: blocks);
+}
+
+String _withoutTrailingLineBreak(String text) {
+  if (text.endsWith('\r\n')) return text.substring(0, text.length - 2);
+  if (text.endsWith('\n')) return text.substring(0, text.length - 1);
+  return text;
 }
 
 /// URI/JID scan only (Gajim `process_uris`).

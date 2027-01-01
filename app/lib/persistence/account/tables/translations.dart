@@ -3,10 +3,8 @@
 
 part of '../account_database.dart';
 
-/// Per-conversation auto-translate target. One language; a missing row is off.
-///
-/// The send replaces the body with a translation into [lang]. The typed
-/// original is stored separately and is not put on the stanza.
+/// Legacy targets retained for compatibility with existing databases and
+/// history backups. Sending no longer reads or writes these rows.
 class ChatTranslateSettings extends Table {
   TextColumn get chatJid => text()();
 
