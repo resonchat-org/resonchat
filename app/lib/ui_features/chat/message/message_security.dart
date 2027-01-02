@@ -7,6 +7,13 @@ import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/l10n/generated/app_localizations.dart';
 
 extension SchemePresentation on EncryptionScheme {
+  IconData get icon => switch (this) {
+    EncryptionScheme.plaintext => Icons.lock_open_outlined,
+    EncryptionScheme.omemo || EncryptionScheme.megolm => Icons.lock_outline,
+    EncryptionScheme.pqOmemo => Icons.lock,
+    EncryptionScheme.unknown => Icons.error_outline,
+  };
+
   String localizedDescription(AppLocalizations l10n) => switch (this) {
     EncryptionScheme.plaintext => l10n.trackDescriptionNone,
     EncryptionScheme.omemo => l10n.trackDescriptionStandard,
@@ -26,22 +33,19 @@ extension SchemePresentation on EncryptionScheme {
 
 extension MessageSecurityPresentation on MessageSecurity {
   bool get emphasizeWarning =>
-      plaintext ||
-      decryptionFailed ||
-      trust == FingerprintTrust.undecided ||
-      trust == FingerprintTrust.untrusted;
+      plaintext || decryptionFailed || trust == FingerprintTrust.untrusted;
 
   IconData get icon {
     if (decryptionFailed) return Icons.error_outline;
-    if (plaintext) return Icons.lock_open;
-    final om = scheme == EncryptionScheme.omemo;
+    final pq = scheme == EncryptionScheme.pqOmemo;
     return switch (trust) {
-      null => Icons.lock,
+      null || FingerprintTrust.blind => scheme.icon,
       FingerprintTrust.verified =>
-        om ? Icons.verified_user_outlined : Icons.verified_user,
-      FingerprintTrust.blind => om ? Icons.shield_outlined : Icons.shield,
-      FingerprintTrust.undecided || FingerprintTrust.untrusted =>
-        om ? Icons.remove_moderator_outlined : Icons.remove_moderator,
+        pq ? Icons.enhanced_encryption : Icons.enhanced_encryption_outlined,
+      FingerprintTrust.undecided =>
+        pq ? Icons.lock_clock : Icons.lock_clock_outlined,
+      FingerprintTrust.untrusted =>
+        pq ? Icons.no_encryption : Icons.no_encryption_outlined,
     };
   }
 

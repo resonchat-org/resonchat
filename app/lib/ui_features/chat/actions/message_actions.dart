@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/reactions.dart';
+import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/chat_preferences.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
@@ -28,6 +29,7 @@ import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/emoji/emoji_picker_panel.dart';
 import 'package:resonchat/ui_features/chat/emoji/reaction_recents.dart';
+import 'package:resonchat/ui_features/chat/message/message_security.dart';
 
 /// The actions available on one message.
 class MessageActions {
@@ -1815,7 +1817,7 @@ class PlaintextNotice extends StatelessWidget {
         child: Row(
           children: [
             Icon(
-              Icons.lock_open,
+              EncryptionScheme.plaintext.icon,
               size: 14,
               color: theme.colorScheme.onErrorContainer,
             ),

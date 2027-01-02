@@ -60,7 +60,7 @@ class TrackAdviceBanner extends StatelessWidget {
         child: Row(
           children: [
             Icon(
-              urgent ? Icons.warning_amber_rounded : Icons.shield,
+              urgent ? Icons.warning_amber_rounded : advice.suggestion.icon,
               size: 18,
               color: urgent
                   ? theme.colorScheme.onErrorContainer

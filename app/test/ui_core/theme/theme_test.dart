@@ -127,17 +127,23 @@ void main() {
   });
 
   group('EncBadge', () {
-    testWidgets('shows the track and a closed lock when encrypted', (
-      tester,
-    ) async {
-      await tester.pumpWidget(wrap(const EncBadge(label: 'PQ', locked: true)));
+    testWidgets('shows the selected encryption icon and label', (tester) async {
+      await tester.pumpWidget(
+        wrap(const EncBadge(label: 'PQ', icon: Icons.lock, locked: true)),
+      );
       expect(find.text('PQ'), findsOneWidget);
-      expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+      expect(find.byIcon(Icons.lock), findsOneWidget);
     });
 
     testWidgets('shows an open lock when unencrypted', (tester) async {
       await tester.pumpWidget(
-        wrap(const EncBadge(label: 'Unencrypted', locked: false)),
+        wrap(
+          const EncBadge(
+            label: 'Unencrypted',
+            icon: Icons.lock_open_outlined,
+            locked: false,
+          ),
+        ),
       );
       expect(find.byIcon(Icons.lock_open_outlined), findsOneWidget);
     });

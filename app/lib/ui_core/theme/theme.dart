@@ -993,7 +993,7 @@ class AppThemeTokens {
   }
 }
 
-/// Lock badge for the encryption state: `OMEMO`, `PQ`, or plaintext.
+/// Shows the selected encryption mode, or an open lock for plaintext.
 ///
 /// Colours follow the ambient [IconTheme] (AppBar `onBar`) so the chip stays
 /// readable on the tinted action bar — using [AppColors.accent] here used to
@@ -1002,12 +1002,14 @@ class EncBadge extends StatelessWidget {
   const EncBadge({
     super.key,
     required this.label,
+    required this.icon,
     required this.locked,
     this.compact = false,
     this.onTap,
   });
 
   final String label;
+  final IconData icon;
   final bool locked;
   final bool compact;
   final VoidCallback? onTap;
@@ -1019,16 +1021,10 @@ class EncBadge extends StatelessWidget {
         IconTheme.of(context).color ??
         theme.appBarTheme.foregroundColor ??
         theme.colorScheme.onSurface;
-    // Locked: full contrast with other AppBar actions. Open lock: slightly
-    // softer so plaintext reads as a weaker state without leaving the bar palette.
     final color = locked ? onBar : onBar.withValues(alpha: 0.72);
-    final icon = Icon(
-      locked ? Icons.lock_outline : Icons.lock_open_outlined,
-      size: 24,
-      color: color,
-    );
+    final modeIcon = Icon(icon, size: 24, color: color);
     if (compact) {
-      return IconButton(icon: icon, tooltip: label, onPressed: onTap);
+      return IconButton(icon: modeIcon, tooltip: label, onPressed: onTap);
     }
     return InkWell(
       onTap: onTap,
@@ -1038,7 +1034,7 @@ class EncBadge extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            icon,
+            modeIcon,
             const SizedBox(width: 4),
             Text(
               label,

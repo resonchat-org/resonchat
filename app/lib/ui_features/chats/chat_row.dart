@@ -31,6 +31,7 @@ import 'package:resonchat/ui_core/widgets/list_cell.dart';
 import 'package:resonchat/ui_features/accounts/account_list_chrome.dart';
 import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
+import 'package:resonchat/ui_features/chat/message/message_security.dart';
 import 'package:resonchat/ui_features/chats/message_preview.dart';
 import 'package:resonchat/ui_features/chats/notify_mode.dart';
 import 'package:resonchat/ui_features/chats/swipe_action.dart';
@@ -79,9 +80,8 @@ class ChatRow extends ConsumerWidget {
     final chat = entry.chat;
     final chatKey = entry.ref.key;
     final title = chat.conversationName;
-    final locked = ref.watch(
-      conversationEncryptionProvider((chatKey, chat.canEncrypt))
-          .select((scheme) => scheme?.enabled ?? false),
+    final encryption = ref.watch(
+      conversationEncryptionProvider((chatKey, chat.canEncrypt)),
     );
     final preview = ref.watch(lastMessageProvider(chatKey)).value;
     final ongoing = ref.watch(
@@ -217,7 +217,11 @@ class ChatRow extends ConsumerWidget {
           if (chat.pinned) flag(Icons.push_pin, scheme.onSurfaceVariant),
           if (silenced)
             flag(notifyModeIcon(notifyMode), scheme.onSurfaceVariant),
-          if (locked) flag(Icons.lock, scheme.primary),
+          if (encryption != null && encryption.enabled)
+            Tooltip(
+              message: encryption.localizedShortLabel(l10n),
+              child: flag(encryption.icon, scheme.primary),
+            ),
           if (time.isNotEmpty)
             Text(
               time,

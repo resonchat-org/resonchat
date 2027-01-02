@@ -570,7 +570,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               final current =
                   ref.watch(globalTrackProvider).value ?? Track.omemo;
               return OptionField<Track>(
-                tileIcon: Icons.lock_outline,
+                tileIcon: current.icon,
                 tileIconColor: current == Track.none ? scheme.error : null,
                 title: l10n.defaultEncryption,
                 description: l10n.defaultEncryptionSummary,
