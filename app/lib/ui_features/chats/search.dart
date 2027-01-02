@@ -47,7 +47,7 @@ final _historyDays = Provider.autoDispose
 
 /// The full search page and the compact inbox share the same query and result
 /// states. With no query each host displays its own initial content.
-Widget? historyResults(
+Widget? historyResultsSliver(
   WidgetRef ref, {
   required String needle,
   required String? account,
@@ -66,26 +66,24 @@ Widget? historyResults(
   );
   void open(MessageMatch m) =>
       onOpen((chatKey: m.ref.key, messageAnchor: m.anchor));
-  Widget status(String text) => Center(
-    child: Text(
-      text,
-      style: theme.textTheme.bodyLarge?.copyWith(
-        color: scheme.onSurfaceVariant,
+  Widget status(String text, {bool error = false}) => SliverFillRemaining(
+    hasScrollBody: false,
+    child: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyLarge?.copyWith(
+            color: error ? scheme.error : scheme.onSurfaceVariant,
+          ),
+        ),
       ),
     ),
   );
   return results.when(
     loading: () => status(l.searching),
-    error: (e, _) => Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Text(
-          l.searchFailed('$e'),
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodyLarge?.copyWith(color: scheme.error),
-        ),
-      ),
-    ),
+    error: (e, _) => status(l.searchFailed('$e'), error: true),
     data: (index) {
       final days = index.days;
       if (days.isEmpty && selected.isEmpty) return status(l.noMessagesFound);
@@ -96,76 +94,74 @@ Widget? historyResults(
               for (final entry in days.entries)
                 if (selected.contains(entry.key)) ...entry.value,
             ];
-      return hits.isEmpty
-          ? status(l.noMessagesFound)
-          : ListView.builder(
-              key: ValueKey(selected),
-              primary: false,
-              itemCount: hits.length,
-              itemBuilder: (context, i) {
-                final hit = hits[i];
-                final chat = chats[hit.ref.key]?.chat;
-                final title = chat?.conversationName ?? hit.ref.conversationId;
-                final tile = ListTile(
-                  leading: ChatAvatar(
-                    hit.ref,
-                    isGroup: chat?.isGroup ?? false,
-                    title: title,
-                    radius: 20,
-                  ),
-                  title: Text(
-                    hit.body,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: scheme.onSurface,
-                    ),
-                  ),
-                  subtitle: TimedLabel(
-                    title,
-                    TimeOfDay.fromDateTime(hit.timestamp.toLocal())
-                        .format(context),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  onTap: () => open(hit),
-                );
-                final day = DateUtils.dateOnly(hit.timestamp.toLocal());
-                final group = days[day]!;
-                if (!identical(hit, group.first)) return tile;
-                return Column(
-                  children: [
-                    Semantics(
-                      header: true,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                MaterialLocalizations.of(context)
-                                    .formatFullDate(day),
-                                style: theme.textTheme.labelLarge?.copyWith(
-                                  color: scheme.primary,
-                                ),
-                              ),
-                            ),
-                            // The inbox preview is capped and can end mid-day.
-                            if (filter.allMatches)
-                              Text(
-                                l.messageCount(group.length),
-                                style: theme.textTheme.labelMedium,
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    tile,
-                  ],
-                );
-              },
+      if (hits.isEmpty) return status(l.noMessagesFound);
+      return SliverSafeArea(
+        sliver: SliverList.builder(
+          itemCount: hits.length,
+          itemBuilder: (context, i) {
+            final hit = hits[i];
+            final chat = chats[hit.ref.key]?.chat;
+            final title = chat?.conversationName ?? hit.ref.conversationId;
+            final tile = ListTile(
+              leading: ChatAvatar(
+                hit.ref,
+                isGroup: chat?.isGroup ?? false,
+                title: title,
+                radius: 20,
+              ),
+              title: Text(
+                hit.body,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSurface,
+                ),
+              ),
+              subtitle: TimedLabel(
+                title,
+                TimeOfDay.fromDateTime(hit.timestamp.toLocal()).format(context),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              onTap: () => open(hit),
             );
+            final day = DateUtils.dateOnly(hit.timestamp.toLocal());
+            final group = days[day]!;
+            if (!identical(hit, group.first)) return tile;
+            return Column(
+              children: [
+                Semantics(
+                  header: true,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            MaterialLocalizations.of(context)
+                                .formatFullDate(day),
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: scheme.primary,
+                            ),
+                          ),
+                        ),
+                        // The inbox preview is capped and can end mid-day.
+                        if (filter.allMatches)
+                          Text(
+                            l.messageCount(group.length),
+                            style: theme.textTheme.labelMedium,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                tile,
+              ],
+            );
+          },
+        ),
+      );
     },
   );
 }
@@ -280,7 +276,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         criteria +
         (editableScope && chatKey != null ? 1 : 0) +
         (editableScope && _accountId != null ? 1 : 0);
-    final results = historyResults(
+    final results = historyResultsSliver(
       ref,
       needle: _needle,
       key: chatKey,
@@ -395,37 +391,41 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           onChanged: (t) => setState(() => type = t),
         ),
       ],
-      child:
-          results ??
-          ListView(
-            children: [
-              SwitchListTile(
-                title: Text(l10n.rememberQueries),
-                value: remember,
-                onChanged: (v) async {
-                  await globalDatabase.recentActivityDao.enableSearches(v);
-                  await _history();
-                },
-              ),
-              if (recent.isNotEmpty)
-                ListTile(
-                  title: Text(l10n.recentQueries),
-                  trailing: TextButton(
-                    onPressed: () async {
-                      await globalDatabase.recentActivityDao.clearSearches();
-                      await _history();
-                    },
-                    child: Text(l10n.clear),
+      child: results != null
+          ? CustomScrollView(
+              key: ValueKey(dates),
+              primary: false,
+              slivers: [results],
+            )
+          : ListView(
+              children: [
+                SwitchListTile(
+                  title: Text(l10n.rememberQueries),
+                  value: remember,
+                  onChanged: (v) async {
+                    await globalDatabase.recentActivityDao.enableSearches(v);
+                    await _history();
+                  },
+                ),
+                if (recent.isNotEmpty)
+                  ListTile(
+                    title: Text(l10n.recentQueries),
+                    trailing: TextButton(
+                      onPressed: () async {
+                        await globalDatabase.recentActivityDao.clearSearches();
+                        await _history();
+                      },
+                      child: Text(l10n.clear),
+                    ),
                   ),
-                ),
-              for (final text in recent)
-                ListTile(
-                  leading: const Icon(Icons.history),
-                  title: Text(text),
-                  onTap: () => _setQuery(text),
-                ),
-            ],
-          ),
+                for (final text in recent)
+                  ListTile(
+                    leading: const Icon(Icons.history),
+                    title: Text(text),
+                    onTap: () => _setQuery(text),
+                  ),
+              ],
+            ),
     );
   }
 }

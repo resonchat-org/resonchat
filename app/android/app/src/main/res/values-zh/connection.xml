@@ -6,4 +6,5 @@
     <string name="connection_running">后台连接服务正在运行</string>
     <string name="connection_connected_accounts">已连接 %1$d 个账号（共 %2$d 个）</string>
     <string name="connection_hide_notification">隐藏通知</string>
+    <string name="connection_exit">退出登录</string>
 </resources>

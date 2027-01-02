@@ -117,7 +117,7 @@ A failed import rolls back database changes and removes newly written files.
 
 | Import | What to check |
 | --- | --- |
-| `.resonbackup` | Matching versions and account, file password and optional identity or attachments |
+| `.resonbackup` | Matching versions and account, sign-in password at export (or the original file password for older exports) and optional identity or attachments |
 | Conversations or monocles `.ceb` | Versions 2–5, matching embedded attachments and the v5 recovery key when applicable; welcome and sign-in use the same import flow as Settings |
 | FluffyChat `.fluffybackup` | Same account and homeserver with a valid session token; welcome and sign-in can restore it |
 | Megolm key export | Correct Matrix account and original file password; import from Settings after that account is signed in |

@@ -34,12 +34,22 @@ class ConnectionKeepAliveService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        stopRequested = false
+        stopRequested = exiting
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_EXIT || exiting) {
+            stopRequested = true
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            if (!exiting) {
+                exiting = true
+                MainActivity.exitFromNotification(applicationContext)
+            }
+            return START_NOT_STICKY
+        }
         if (intent == null) {
             // START_STICKY does not replay the original extras. Never present
             // an earlier process's connected total as if it were still live.
@@ -162,6 +172,19 @@ class ConnectionKeepAliveService : Service() {
                 channelSettingsIntent(),
             )
         }
+        val exit = PendingIntent.getService(
+            this,
+            REQUEST_CODE_EXIT,
+            Intent(this, ConnectionKeepAliveService::class.java).setAction(ACTION_EXIT),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        builder.addAction(
+            NotificationCompat.Action.Builder(
+                android.R.drawable.ic_lock_power_off,
+                getString(R.string.connection_exit),
+                exit,
+            ).setAuthenticationRequired(true).build(),
+        )
         return builder.build()
     }
 
@@ -185,6 +208,8 @@ class ConnectionKeepAliveService : Service() {
         const val NOTIFICATION_ID = 42
         private const val REQUEST_CODE_OPEN = 0
         private const val REQUEST_CODE_HIDE = 1
+        private const val REQUEST_CODE_EXIT = 2
+        private const val ACTION_EXIT = "org.resonchat.resonchat.EXIT"
         private const val EXTRA_ENABLED_ACCOUNTS = "enabled_accounts"
         private const val EXTRA_CONNECTED_ACCOUNTS = "connected_accounts"
 
@@ -197,11 +222,16 @@ class ConnectionKeepAliveService : Service() {
         @Volatile
         private var statusSuppressed = false
 
+        // Terminal for this process. Normal lock/unlock continues to use stop().
+        var exiting = false
+            private set
+
         fun start(
             context: Context,
             enabledAccounts: Int? = null,
             connectedAccounts: Int? = null,
         ) {
+            if (exiting) return
             stopRequested = false
             statusSuppressed = false
             val intent = Intent(context, ConnectionKeepAliveService::class.java)

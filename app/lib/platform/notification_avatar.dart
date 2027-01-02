@@ -6,7 +6,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:material_ui/material_ui.dart'
+    show Colors, TextPainter, TextSpan, TextStyle;
 
+import 'package:resonchat/media/avatar_initial.dart';
+import 'package:resonchat/persistence/constants.dart';
 import 'package:resonchat/persistence/media_store.dart';
 
 /// Prepare only the image representation the current notification host reads.
@@ -26,10 +30,16 @@ final class NotificationAvatar {
   final Uri? web;
 
   static Future<NotificationAvatar?> prepare(
-    Uint8List png,
-    String title,
-  ) async {
-    if (png.isEmpty) return null;
+    Uint8List? thumbnail,
+    String title, {
+    String? address,
+  }) async {
+    final png = thumbnail != null && thumbnail.isNotEmpty
+        ? thumbnail
+        : address == null
+        ? null
+        : await _initial(title, address);
+    if (png == null) return null;
     if (kIsWeb) {
       return NotificationAvatar._(web: await mediaStore.previewPng(png));
     }
@@ -58,6 +68,48 @@ final class NotificationAvatar {
         );
       case TargetPlatform.fuchsia:
         return null;
+    }
+  }
+
+  // A notification can arrive before the inbox has loaded the photo. Never
+  // start a network request or cache a placeholder as the real thumbnail.
+  static Future<Uint8List?> _initial(String title, String address) async {
+    const side = avatarThumbnailSide;
+    const radius = side / 2;
+    final colour = tintFor(address, Colors.blue);
+    final letter = TextPainter(
+      text: TextSpan(
+        text: avatarInitial(title, address),
+        style: TextStyle(
+          color: colour,
+          fontSize: radius * .8,
+          fontWeight: ui.FontWeight.w500,
+        ),
+      ),
+      textDirection: ui.TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    canvas.drawCircle(
+      const ui.Offset(radius, radius),
+      radius,
+      ui.Paint()..color = avatarFill(colour),
+    );
+    letter.paint(
+      canvas,
+      ui.Offset(radius - letter.width / 2, radius - letter.height / 2),
+    );
+    letter.dispose();
+    final picture = recorder.endRecording();
+    ui.Image? image;
+    try {
+      image = await picture.toImage(side, side);
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      return bytes == null ? null : Uint8List.sublistView(bytes);
+    } finally {
+      image?.dispose();
+      picture.dispose();
     }
   }
 

@@ -377,7 +377,7 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
             .openSearch(accountId: _accountId, initial: _query.text);
     final results = desktop
         ? null
-        : historyResults(
+        : historyResultsSliver(
             ref,
             needle: _needle,
             account: _accountId,
@@ -467,91 +467,84 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
               _query.clear();
               setState(() => _needle = '');
             },
-            child: results != null
-                ? _filteredScroll(body: results)
-                : chats.when(
+            slivers: [
+              if (!selecting) SliverToBoxAdapter(child: _filterBar()),
+              results ??
+                  chats.when(
                     data: (list) {
                       final filtered = _applyFilters(list);
                       final enteringRows = _rowEntrances(filtered);
-                      final emptyLabel = list.isEmpty
-                          ? l10n.noConversationsYet
-                          : (_scope == ChatsListScope.unread
-                                ? l10n.noUnreadConversations
-                                : l10n.noConversationsYet);
+                      if (filtered.isEmpty) {
+                        final label =
+                            list.isNotEmpty && _scope == ChatsListScope.unread
+                            ? l10n.noUnreadConversations
+                            : l10n.noConversationsYet;
+                        return SliverToBoxAdapter(
+                          child: EmptyWorkspaceList(label),
+                        );
+                      }
                       return SlidableAutoCloseBehavior(
-                        child: CustomScrollView(
-                          slivers: [
-                            if (!selecting)
-                              SliverToBoxAdapter(child: _filterBar()),
-                            if (filtered.isEmpty)
-                              SliverToBoxAdapter(
-                                child: EmptyWorkspaceList(emptyLabel),
-                              )
-                            else
-                              SliverPadding(
-                                padding: const EdgeInsets.only(
-                                  top: 6,
-                                  bottom: 96,
+                        child: SliverPadding(
+                          padding: const EdgeInsets.only(top: 6, bottom: 96),
+                          sliver: SliverList.builder(
+                            itemCount: filtered.length,
+                            itemBuilder: (context, i) {
+                              final entry = filtered[i];
+                              final key = entry.ref.key;
+                              return _ChatRowEntrance(
+                                key: ValueKey('row-entrance-$key'),
+                                animate: enteringRows.contains(key),
+                                child: ChatRow(
+                                  key: ValueKey(key),
+                                  entry: entry,
+                                  showAccountChrome: _accountId == null,
+                                  selectionMode: selecting,
+                                  selected: selecting
+                                      ? _selection.containsKey(key)
+                                      : widget.activeChatKey == key,
+                                  onLongPress: () => _startSelection(entry),
+                                  onToggleSelected: () =>
+                                      _toggleSelection(entry),
+                                  onSelect: () => _startSelection(entry),
+                                  onSelectionMenu: (position) => unawaited(
+                                    _showSelectionContextMenu(position),
+                                  ),
+                                  onOpen: () => openChat(
+                                    context,
+                                    key,
+                                    onSelect: widget.onSelect,
+                                  ),
                                 ),
-                                sliver: SliverList.builder(
-                                  itemCount: filtered.length,
-                                  itemBuilder: (context, i) {
-                                    final entry = filtered[i];
-                                    final key = entry.ref.key;
-                                    return _ChatRowEntrance(
-                                      key: ValueKey('row-entrance-$key'),
-                                      animate: enteringRows.contains(key),
-                                      child: ChatRow(
-                                        key: ValueKey(key),
-                                        entry: entry,
-                                        showAccountChrome: _accountId == null,
-                                        selectionMode: selecting,
-                                        selected: selecting
-                                            ? _selection.containsKey(key)
-                                            : widget.activeChatKey == key,
-                                        onLongPress: () =>
-                                            _startSelection(entry),
-                                        onToggleSelected: () =>
-                                            _toggleSelection(entry),
-                                        onSelect: () => _startSelection(entry),
-                                        onSelectionMenu: (position) =>
-                                            unawaited(
-                                              _showSelectionContextMenu(
-                                                position,
-                                              ),
-                                            ),
-                                        onOpen: () => openChat(
-                                          context,
-                                          key,
-                                          onSelect: widget.onSelect,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                          ],
+                              );
+                            },
+                          ),
                         ),
                       );
                     },
-                    loading: () =>
-                        const Center(child: CircularProgressIndicator()),
-                    error: (e, _) => Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text(
-                          '$e',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodyLarge
-                              ?.copyWith(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                              ),
+                    loading: () => const SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                    error: (e, _) => SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            '$e',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodyLarge
+                                ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                ),
+                          ),
                         ),
                       ),
                     ),
                   ),
+            ],
           );
         },
       ),
@@ -562,16 +555,6 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
     scope: _scope,
     onScopeChanged: (s) => setState(() => _scope = s),
   );
-
-  /// Filter header + nested scrollable body (search results).
-  Widget _filteredScroll({required Widget body}) {
-    return CustomScrollView(
-      slivers: [
-        SliverToBoxAdapter(child: _filterBar()),
-        SliverFillRemaining(hasScrollBody: true, child: body),
-      ],
-    );
-  }
 
   List<AccountChat> _applyFilters(List<AccountChat> list) {
     Iterable<AccountChat> rows = list;

@@ -6,4 +6,5 @@
     <string name="connection_running">Background connection service is running</string>
     <string name="connection_connected_accounts">%1$d of %2$d accounts connected</string>
     <string name="connection_hide_notification">Hide notification</string>
+    <string name="connection_exit">Sign out</string>
 </resources>

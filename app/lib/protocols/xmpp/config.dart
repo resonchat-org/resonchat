@@ -7,6 +7,7 @@ class XmppConfig implements AccountConfig {
   const XmppConfig(this.jid, this.password, this.host);
 
   final String jid;
+  @override
   final String password;
   final String? host;
 

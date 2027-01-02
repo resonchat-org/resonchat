@@ -51,6 +51,7 @@ class AndroidKeepAlive {
   static const _channel = MethodChannel(_channelName);
   static bool _handlerInstalled = false;
   static void Function(int requestCode)? onWake;
+  static Future<void> Function()? onExit;
   static bool _running = false;
   static ({int enabled, int connected})? _lastStatus;
 
@@ -60,12 +61,17 @@ class AndroidKeepAlive {
   /// True when this platform should run a process keepalive / AlarmManager.
   static bool get isSupported => _supported;
 
-  /// Installs the native → Dart wake callback once.
+  /// Installs native wake and notification exit callbacks once.
   static void ensureWakeHandler() {
     if (!_supported || _handlerInstalled) return;
     _handlerInstalled = true;
     _channel.setMethodCallHandler((call) async {
-      if (call.method == 'onWake') {
+      if (call.method == 'onExit') {
+        onWake = null;
+        _running = false;
+        _lastStatus = null;
+        await onExit?.call();
+      } else if (call.method == 'onWake') {
         final code = call.arguments is Map
             ? (call.arguments as Map)['requestCode'] as int? ?? 0
             : 0;

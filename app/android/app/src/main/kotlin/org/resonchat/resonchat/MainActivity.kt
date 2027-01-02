@@ -1,9 +1,9 @@
 package org.resonchat.resonchat
 
-import android.app.AlarmManager
+import android.app.ActivityManager
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.media.AudioManager
@@ -11,8 +11,9 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
-import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
@@ -20,6 +21,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlin.system.exitProcess
 
 class MainActivity : FlutterActivity() {
     private val callAudio by lazy { CallAudio(this) { method, value ->
@@ -172,6 +174,10 @@ class MainActivity : FlutterActivity() {
             }
         calls = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.resonchat.resonchat/calls")
         calls?.setMethodCallHandler { call, result ->
+            if (ConnectionKeepAliveService.exiting && call.method in listOf("ring", "start")) {
+                result.error("exiting", "App is closing", null)
+                return@setMethodCallHandler
+            }
             val intent = Intent(this, CallForegroundService::class.java)
             val audio = getSystemService(AudioManager::class.java)
             when (call.method) {
@@ -279,12 +285,12 @@ class MainActivity : FlutterActivity() {
                     "scheduleWake" -> {
                         val millis = (call.argument<Number>("millis") ?: 1000).toLong()
                         val requestCode = call.argument<Int>("requestCode") ?: 0
-                        scheduleWake(millis, requestCode)
+                        ConnectionWakeReceiver.schedule(this, millis, requestCode)
                         result.success(null)
                     }
                     "cancelWake" -> {
                         val requestCode = call.argument<Int>("requestCode") ?: 0
-                        cancelWake(requestCode)
+                        ConnectionWakeReceiver.cancel(this, requestCode)
                         result.success(null)
                     }
                     else -> result.notImplemented()
@@ -398,45 +404,38 @@ class MainActivity : FlutterActivity() {
         return false
     }
 
-    /**
-     * Conversations [XmppConnectionService.scheduleWakeUpCall]: wake the process
-     * so Dart can run processAccountState (ping due / reconnect backoff).
-     */
-    private fun scheduleWake(millis: Long, requestCode: Int) {
-        val am = getSystemService(ALARM_SERVICE) as AlarmManager
-        val triggerAt = SystemClock.elapsedRealtime() + millis.coerceAtLeast(1L)
-        val pending = wakePendingIntent(requestCode)
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
-            } else {
-                @Suppress("DEPRECATION")
-                am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
-            }
-        } catch (e: RuntimeException) {
-            // Some OEMs deny alarms; Dart Timer remains as fallback.
-        }
-    }
-
-    private fun cancelWake(requestCode: Int) {
-        val am = getSystemService(ALARM_SERVICE) as AlarmManager
-        am.cancel(wakePendingIntent(requestCode))
-    }
-
-    private fun wakePendingIntent(requestCode: Int): PendingIntent {
-        val intent = Intent(this, ConnectionWakeReceiver::class.java).apply {
-            action = ConnectionWakeReceiver.ACTION_PING
-            putExtra(ConnectionWakeReceiver.EXTRA_REQUEST_CODE, requestCode)
-        }
-        return PendingIntent.getBroadcast(
-            this,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-    }
-
     companion object {
+        // The keepalive can outlive its Activity. Never launch a new one to exit.
+        fun exitFromNotification(context: Context) {
+            val host = instance
+            val handler = Handler(Looper.getMainLooper())
+            val finish = Runnable {
+                runCatching { context.getSystemService(NotificationManager::class.java).cancelAll() }
+                runCatching {
+                    context.getSystemService(ActivityManager::class.java).appTasks.forEach {
+                        it.finishAndRemoveTask()
+                    }
+                }
+                // Explicit user exit only, after stopping both services and draining Dart.
+                exitProcess(0)
+            }
+            // A detached or unresponsive engine must not strand the process.
+            handler.postDelayed(finish, 5_000L)
+            fun complete() {
+                handler.removeCallbacks(finish)
+                handler.post(finish)
+            }
+            runCatching { ConnectionWakeReceiver.cancelAll(context) }
+            runCatching { host?.callAudio?.stop() }
+            context.stopService(Intent(context, CallForegroundService::class.java))
+            val channel = host?.keepaliveChannel ?: return complete()
+            channel.invokeMethod("onExit", null, object : MethodChannel.Result {
+                override fun success(result: Any?) = complete()
+                override fun error(code: String, message: String?, details: Any?) = complete()
+                override fun notImplemented() = complete()
+            })
+        }
+
         fun callAction(action: String) {
             instance?.calls?.invokeMethod(action, null)
         }

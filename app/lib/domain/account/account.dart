@@ -14,6 +14,10 @@ typedef AccountIdentity = (ProtocolId, String);
 abstract interface class AccountConfig {
   ProtocolId get protocol;
   String get userId;
+
+  /// The sign-in password, if available. Session-based logins may omit it.
+  String? get password;
+
   String get defaultLabel;
   Map<String, dynamic> toJson();
 }

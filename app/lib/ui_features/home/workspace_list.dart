@@ -30,8 +30,9 @@ class WorkspaceList extends StatelessWidget {
     this.selectionCount = 0,
     this.onClearSelection,
     this.selectionActions = const [],
-    required this.child,
-  });
+    this.child,
+    this.slivers,
+  }) : assert((child == null) != (slivers == null));
 
   final String title;
   final List<Widget> actions;
@@ -51,13 +52,41 @@ class WorkspaceList extends StatelessWidget {
   final int selectionCount;
   final VoidCallback? onClearSelection;
   final List<Widget> selectionActions;
-  final Widget child;
+
+  /// Use [child] for a fixed search row, or [slivers] to scroll it with the list.
+  final Widget? child;
+  final List<Widget>? slivers;
 
   @override
   Widget build(BuildContext context) {
     final desktop = AppLayout.isDesktop;
     final selecting = selectionCount > 0;
-    final body = MobileTabBody(child: child);
+    // A covered mobile search field must not regain focus and reopen the IME
+    // when Flutter restores the previous route. Keep the query intact.
+    final suspendSearch = !desktop && ModalRoute.isCurrentOf(context) == false;
+
+    Widget body(Widget? search) {
+      final slivers = this.slivers;
+      if (slivers != null) {
+        return MobileTabBody(
+          child: CustomScrollView(
+            slivers: [
+              if (search != null) SliverToBoxAdapter(child: search),
+              ...slivers,
+            ],
+          ),
+        );
+      }
+      final content = MobileTabBody(child: child!);
+      if (search == null) return content;
+      return Column(
+        children: [
+          search,
+          Expanded(child: content),
+        ],
+      );
+    }
+
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(
@@ -79,23 +108,24 @@ class WorkspaceList extends StatelessWidget {
       body: Material(
         color: Colors.transparent,
         child: selecting
-            ? body
+            ? body(null)
             : AccountFilterOverlay(
                 accounts: accounts,
                 selectedAccountId: accountId,
                 onSelected: onAccountChanged,
-                builder: (menuButton) => Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppDimens.chatsHorizontalPadding,
-                        vertical: 8,
-                      ),
-                      child: Row(
-                        children: [
-                          menuButton,
-                          const SizedBox(width: 8),
-                          Expanded(
+                builder: (menuButton) => body(
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppDimens.chatsHorizontalPadding,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        menuButton,
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ExcludeFocus(
+                            excluding: suspendSearch,
                             child: ListSearchField(
                               controller: query,
                               hint: hint,
@@ -106,11 +136,10 @@ class WorkspaceList extends StatelessWidget {
                               onOpenFilters: desktop ? null : onOpenSearch,
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                    Expanded(child: body),
-                  ],
+                  ),
                 ),
               ),
       ),

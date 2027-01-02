@@ -389,8 +389,9 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
       );
     }
 
-    final mergeChrome =
-        previousBubble != null && messagesMergeAcrossList(previousBubble, m);
+    final showSenderChrome =
+        m.incoming &&
+        (previousBubble == null || !messagesMergeAcrossList(previousBubble, m));
     final hasForward = m.forwardBody.trim().isNotEmpty;
     final ReplyPresentation reply;
     if (hasForward) {
@@ -437,7 +438,7 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
       groupReads: widget.groupReads,
       room: widget.room,
       highlightNicks: widget.highlightNicks,
-      showSenderChrome: !mergeChrome,
+      showSenderChrome: showSenderChrome,
       showThreadFeature: widget.showThreadFeature,
       translation: m.incoming || m.editedAt != null
           ? widget.incomingTranslations[m.eventId]
@@ -557,8 +558,7 @@ class _ChatReactionBubble extends ConsumerWidget {
   final RoomPresentation? room;
   final List<String> highlightNicks;
 
-  /// False when this row continues a Conversations merge group — hide nick
-  /// and avatar, but keep the avatar gutter so bubbles stay aligned.
+  /// Only the first incoming bubble in a run shows the sender’s avatar and nick.
   final bool showSenderChrome;
   final String peerName;
   final BubbleTranslation? translation;
@@ -573,25 +573,6 @@ class _ChatReactionBubble extends ConsumerWidget {
   String get _actionBody {
     final body = message.replyTo.isEmpty ? message.body : text;
     return forwardBody.isNotEmpty && body.trim().isEmpty ? forwardBody : body;
-  }
-
-  Widget _contactAvatar(WidgetRef ref) {
-    final chat = ChatRef.tryParse(chatKey)!;
-    if (message.incoming) {
-      return ContactAvatar(
-        chatKey: chatKey,
-        jid: chat.conversationId,
-        title: peerName,
-        radius: 18,
-      );
-    }
-    final account = ref.watch(accountSessionProvider(chat.accountId))?.account;
-    return ContactAvatar(
-      accountId: chat.accountId,
-      jid: account?.userId ?? chat.accountId,
-      title: account?.label ?? '',
-      radius: 18,
-    );
   }
 
   void _showReactors(BuildContext context, ReactionGroup reaction) {
@@ -652,7 +633,7 @@ class _ChatReactionBubble extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final showMember = showSenderChrome && isGroup && message.incoming;
+    final showMember = showSenderChrome && isGroup;
     final recipient = message.privateRecipient;
     // The live nickname roster can already describe a different person. Use
     // the saved PM counterpart's initials rather than their successor's avatar.
@@ -678,7 +659,12 @@ class _ChatReactionBubble extends ConsumerWidget {
                 address: message.sender,
                 radius: 18,
               )
-        : _contactAvatar(ref);
+        : ContactAvatar(
+            chatKey: chatKey,
+            jid: ChatRef.tryParse(chatKey)!.conversationId,
+            title: peerName,
+            radius: 18,
+          );
     // Share sender grouping, but expose no actions or reactions for unreadable content.
     if (message.security.decryptionFailed) {
       return MessageBubble(
@@ -692,7 +678,7 @@ class _ChatReactionBubble extends ConsumerWidget {
         encMode: message.security,
         bubbleStyle: bubbleStyle,
         leadingAvatar: avatar,
-        reserveAvatarGutter: true,
+        reserveAvatarGutter: message.incoming,
       );
     }
     // Keyed on the stored id, which is the origin-id when the sender published
@@ -784,7 +770,7 @@ class _ChatReactionBubble extends ConsumerWidget {
       highlightNicks: isGroup ? highlightNicks : const [],
       translation: caption,
       translating: local.loading && (local.manual || translation == null),
-      reserveAvatarGutter: true,
+      reserveAvatarGutter: message.incoming,
       leadingAvatar: avatar,
       onAvatarTap: chromeNick == null || selectionMode
           ? null

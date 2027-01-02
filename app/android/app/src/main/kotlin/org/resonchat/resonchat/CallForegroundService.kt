@@ -16,6 +16,10 @@ class CallForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (ConnectionKeepAliveService.exiting) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val action = intent?.action
         if (action != null) {
             MainActivity.callAction(action)

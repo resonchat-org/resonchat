@@ -130,13 +130,17 @@ that still has your keys available while you try to recover them.
 
 ## Move an account
 
-1. Open **Account migration → Export migration files** on the source device.
-   Choose the accounts and set a file password of at least 12 characters.
-   Each account gets a separate encrypted file with the same options and password.
+1. Open **Settings → Backup and migration → Export migration files** on the
+   source device. Select the accounts. Each file uses its own account’s
+   sign-in password. If it isn’t stored on this device, as with Matrix,
+   enter it when prompted. Check it carefully: the app uses what you enter
+   without verifying it with the server or saving it.
 2. History is included by default. Select attachments if you need the files
    still on this device. On the web, confirm the download has finished.
 3. On the target device, use the same app version and enable the matching
-   account. Choose **Import migration file**, select the file and enter its password.
+   account. Choose **Import migration file** and select the file. Use the
+   account password from the time of export, even if you’ve changed it since.
+   Older files still require the separate password set when you exported them.
    On a fresh install, **Restore from backup** on welcome or sign-in accepts
    ResonChat, Conversations, monocles and FluffyChat files, then asks you to
    sign in to the account in the file. Megolm key exports stay in Settings.

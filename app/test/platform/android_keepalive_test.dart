@@ -1,6 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -34,6 +36,30 @@ void main() {
   tearDown(() async {
     await AndroidKeepAlive.stop();
     messenger.setMockMethodCallHandler(channel, null);
+  });
+
+  test('notification exit acknowledges only after runtime cleanup', () async {
+    final cleanup = Completer<void>();
+    AndroidKeepAlive.onExit = () => cleanup.future;
+    addTearDown(() => AndroidKeepAlive.onExit = null);
+    await AndroidKeepAlive.start(enabledAccounts: 1, connectedAccounts: 1);
+    calls.clear();
+    var replied = false;
+    final exit = messenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(const MethodCall('onExit')),
+      (_) => replied = true,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(replied, isFalse);
+    await AndroidKeepAlive.updateStatus(
+      enabledAccounts: 1,
+      connectedAccounts: 0,
+    );
+    expect(calls, isEmpty);
+    cleanup.complete();
+    await exit;
+    expect(replied, isTrue);
   });
 
   test('start carries counts and live updates are deduplicated', () async {

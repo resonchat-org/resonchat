@@ -32,6 +32,7 @@ import 'package:resonchat/platform/wayland_ime.dart';
 import 'package:resonchat/platform/web_instance_stub.dart'
     if (dart.library.js_interop) 'package:resonchat/platform/web_instance.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
+import 'package:resonchat/protocols/xmpp/chat/message_expiry.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
 import 'package:resonchat/security/app_lock.dart';
 import 'package:resonchat/security/envelope_store_io.dart'
@@ -205,6 +206,7 @@ class _StartupGateState extends State<StartupGate> with WidgetsBindingObserver {
   StartupResult? _booted;
   Object? _error;
   bool _running = true;
+  bool _exiting = false;
   final _runtime = Lock();
   final _waylandIme = WaylandIme();
   bool get _productionBoot => widget.boot == bootApp;
@@ -216,6 +218,10 @@ class _StartupGateState extends State<StartupGate> with WidgetsBindingObserver {
     unawaited(_waylandIme.start());
     if (_productionBoot) {
       AppLock.instance.onClose = () => _runtime.synchronized(_closeRuntime);
+      if (AndroidKeepAlive.isSupported) {
+        AndroidKeepAlive.onExit = _exitFromNotification;
+        AndroidKeepAlive.ensureWakeHandler();
+      }
     }
     AppLock.instance.addListener(_onLockChanged);
     unawaited(_run());
@@ -235,9 +241,27 @@ class _StartupGateState extends State<StartupGate> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _waylandIme.dispose();
-    if (_productionBoot) AppLock.instance.onClose = null;
+    if (_productionBoot) {
+      AppLock.instance.onClose = null;
+      AndroidKeepAlive.onExit = null;
+    }
     AppLock.instance.removeListener(_onLockChanged);
     super.dispose();
+  }
+
+  Future<void> _exitFromNotification() async {
+    // Remove account-dependent views before closing their databases. Do not
+    // wait for a frame: the engine can be paused behind the notification shade.
+    setState(() => _exiting = true);
+    await _runtime.synchronized(() async {
+      try {
+        if (!AppLock.instance.locked) {
+          await expireOldMessagesAcrossAccounts(atShutdown: true);
+        }
+      } finally {
+        await _closeRuntime();
+      }
+    });
   }
 
   void _onLockChanged() {
@@ -289,6 +313,7 @@ class _StartupGateState extends State<StartupGate> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    if (_exiting) return const SizedBox.shrink();
     if (AppLock.instance.locked && !AppLock.instance.pendingLock) {
       return _StartupShell(
         child: AppLock.instance.method == LockMethod.pin

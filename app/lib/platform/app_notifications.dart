@@ -225,20 +225,29 @@ final class AppNotifications {
       } catch (_) {}
       if (!current()) return;
       NotificationAvatar? avatar;
-      if (preview) {
+      final session = preview ? accountHub.session(accountId) : null;
+      if (session != null) {
+        Uint8List? png;
         try {
-          final session = accountHub.session(accountId);
-          final png = await session?.conversations
+          png = await session.conversations
               .cachedAvatar(chatJid)
               .timeout(const Duration(milliseconds: 300));
-          if (!current()) return;
-          if (png != null) {
-            avatar = await NotificationAvatar.prepare(png, title);
-          }
-          if (!identical(session, accountHub.session(accountId))) return;
         } catch (_) {
-          // A missing or unreadable thumbnail must not suppress the alert.
+          // Treat a busy or unavailable thumbnail cache like a cache miss.
         }
+        if (!current() || !identical(session, accountHub.session(accountId))) {
+          return;
+        }
+        try {
+          avatar = await NotificationAvatar.prepare(
+            png,
+            call ? body : title,
+            address: chatJid,
+          );
+        } catch (_) {
+          // An image failure must not suppress the alert.
+        }
+        if (!identical(session, accountHub.session(accountId))) return;
       }
 
       final shownBody = preview ? body : '';
@@ -270,6 +279,21 @@ final class AppNotifications {
     bool call,
     NotificationAvatar? avatar,
   ) {
+    // Messaging notifications use the incoming person’s icon on Android.
+    // Keep the large icon for hosts that use the legacy notification layout.
+    final icon = avatar?.android;
+    final style = !call && icon != null && title.isNotEmpty
+        ? MessagingStyleInformation(
+            const Person(name: 'ResonChat'),
+            messages: [
+              Message(
+                body,
+                DateTime.now(),
+                Person(name: title, icon: ByteArrayAndroidIcon(icon.data)),
+              ),
+            ],
+          )
+        : BigTextStyleInformation(body);
     final darwin = DarwinNotificationDetails(
       presentAlert: true,
       presentBanner: true,
@@ -282,7 +306,7 @@ final class AppNotifications {
       android: AndroidNotificationDetails(
         call ? 'incoming_calls' : _channelId,
         call ? title : _channelName,
-        largeIcon: avatar?.android,
+        largeIcon: icon,
         playSound: !call,
         channelDescription: call ? null : _channelDescription,
         importance: Importance.high,
@@ -290,7 +314,7 @@ final class AppNotifications {
         category: call
             ? AndroidNotificationCategory.call
             : AndroidNotificationCategory.message,
-        styleInformation: BigTextStyleInformation(body),
+        styleInformation: style,
       ),
       linux: LinuxNotificationDetails(
         icon: avatar?.linux,

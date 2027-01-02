@@ -33,7 +33,7 @@ void main() {
         ),
       );
       final context = tester.element(find.byType(Scaffold));
-      final result = migrationDialog(context, accounts, exporting: true);
+      final result = migrationExportDialog(context, accounts);
       await tester.pumpAndSettle();
       final tiles = tester.widgetList<CheckboxListTile>(
         find.byType(CheckboxListTile),
@@ -48,12 +48,7 @@ void main() {
       expect(find.text(l.migrationIdentityNote), findsOneWidget);
       expect(find.text(l.migrationAttachmentsSummary), findsOneWidget);
       final submit = find.byType(FilledButton);
-      for (final i in [0, 1]) {
-        final field = find.byType(TextField).at(i);
-        await tester.ensureVisible(field);
-        await tester.enterText(field, 'password for migration');
-      }
-      await tester.pump();
+      expect(find.byType(TextField), findsNothing);
       expect(tester.widget<FilledButton>(submit).onPressed, isNotNull);
       for (final id in ['a', 'b', 'c', 'c', 'a']) {
         final tile = find.byKey(ValueKey(id));

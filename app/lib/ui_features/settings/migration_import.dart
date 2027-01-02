@@ -20,7 +20,7 @@ import 'package:resonchat/platform/migration_file_io.dart'
 import 'package:resonchat/protocols/matrix/session.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
-import 'package:resonchat/ui_features/settings/migration_dialog.dart';
+import 'package:resonchat/ui_core/overlays/text_input_dialog.dart';
 
 /// Result of [importBackup]. [pending] is set when sign-in must finish first.
 class BackupImportResult {
@@ -108,11 +108,22 @@ Future<BackupImportResult> importBackup(
     }
     var password = '';
     if (format.requiresPassword) {
-      final credentials = await migrationDialog(context, const []);
-      if (credentials == null || !context.mounted) {
+      final entered = await showTextInputDialog(
+        context,
+        l.migrationImport,
+        hint: l.migrationPassword,
+        description: format == MigrationFormat.native
+            ? l.migrationNativePasswordHint
+            : null,
+        submit: l.migrationImport,
+        secret: true,
+        validator: (value) =>
+            value == null || value.isEmpty ? l.passwordRequired : null,
+      );
+      if (entered == null || !context.mounted) {
         return const BackupImportResult.cancelled();
       }
-      password = credentials.password;
+      password = entered;
     }
     if (format.hasAccountIdentity) {
       backup = await working(

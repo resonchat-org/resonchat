@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/account/session.dart';
@@ -92,8 +93,32 @@ void main() {
         expect(details(entry)['largeIcon'], png);
       }
       expect(details(shown.first)['channelId'], 'messages');
+      final style = details(shown.first)['styleInformation'] as Map;
+      final incoming = (style['messages'] as List).single as Map;
+      expect(incoming['text'], 'Hello');
+      expect(incoming['person']['name'], 'Room');
+      expect(incoming['person']['icon'], png);
+      expect(style['person']['icon'], isNull);
       expect(details(shown.last)['channelId'], 'incoming_calls');
+      expect(details(shown.last)['styleInformation']['messages'], isNull);
       expect(details(shown.last)['playSound'], isFalse);
+    },
+  );
+
+  test(
+    'missing thumbnails use a local initial until the photo is cached',
+    () async {
+      hub.owner.load = (_) async => null;
+      await post();
+      final fallback = details(shown.single)['largeIcon'] as Uint8List;
+      final image = img.decodePng(fallback)!;
+      expect(image.width, image.height);
+      expect(image.getPixel(0, 0).a, 0);
+      expect(image.getPixel(image.width ~/ 2, image.height ~/ 2).a, 255);
+      hub.owner.load = (_) async => png;
+      await post();
+      expect(details(shown.last)['largeIcon'], png);
+      expect(shown.first['id'], shown.last['id']);
     },
   );
 
@@ -108,6 +133,7 @@ void main() {
     expect(read, isFalse);
     expect(shown.single['body'], isEmpty);
     expect(details(shown.single)['largeIcon'], isNull);
+    expect(details(shown.single)['styleInformation']['messages'], isNull);
   });
 
   test(

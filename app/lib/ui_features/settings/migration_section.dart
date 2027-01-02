@@ -13,6 +13,7 @@ import 'package:resonchat/platform/migration_file_io.dart'
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
+import 'package:resonchat/ui_core/overlays/text_input_dialog.dart';
 import 'package:resonchat/ui_features/settings/migration_dialog.dart';
 import 'package:resonchat/ui_features/settings/migration_import.dart';
 
@@ -55,11 +56,7 @@ class _MigrationSectionState extends ConsumerState<MigrationSection>
       AppNotice.of(context).info(l.migrationEmpty);
       return;
     }
-    final options = await migrationDialog(
-      context,
-      hub.accounts,
-      exporting: true,
-    );
+    final options = await migrationExportDialog(context, hub.accounts);
     if (options == null || !mounted) return;
     final total = options.accounts.length;
     final stamp = DateTime.now().millisecondsSinceEpoch;
@@ -68,6 +65,21 @@ class _MigrationSectionState extends ConsumerState<MigrationSection>
     // Keep only one account offline and write one file at a time.
     for (final (index, account) in options.accounts.indexed) {
       if (!mounted) return;
+      // Ask only for this account, before taking it offline. Matrix sessions
+      // normally persist a device rather than a password.
+      final savedPassword = account.config.password;
+      final password = savedPassword != null && savedPassword.isNotEmpty
+          ? savedPassword
+          : await showTextInputDialog(
+              context,
+              l.currentPassword,
+              description: l.migrationAccountPasswordPrompt(account.userId),
+              secret: true,
+              validator: (value) =>
+                  value == null || value.isEmpty ? l.passwordRequired : null,
+            );
+      if (!mounted) return;
+      if (password == null) break;
       final progress = (count: '${index + 1}/$total', userId: account.userId);
       setState(() => _progress = progress);
       try {
@@ -75,7 +87,7 @@ class _MigrationSectionState extends ConsumerState<MigrationSection>
           final bytes = exportMigration(
             db,
             account,
-            options.password,
+            password,
             identity: options.identity,
             attachments: options.attachments,
           );

@@ -5,13 +5,14 @@ import 'package:matrix/matrix.dart' as mx;
 
 import 'package:resonchat/domain/account/account.dart';
 
-/// The password is only used for login. The SDK persists the device.
+/// The SDK persists the device, not the sign-in password.
 class MatrixConfig implements AccountConfig {
   const MatrixConfig(this.userId, {this.serverOverride, this.password});
 
   @override
   final String userId;
   final Uri? serverOverride;
+  @override
   final String? password;
 
   Uri get server => serverOverride ?? Uri.https(mx.UserId(userId).domain!);
