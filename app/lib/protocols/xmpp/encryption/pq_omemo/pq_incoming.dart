@@ -157,13 +157,8 @@ class PqIncomingManager extends XmppManagerBase {
 
     final PqIncomingResult result;
     try {
-      // XEP-0203's regular handler has not yet parsed offline deliveries.
-      final timestamp = _stanzaTimestamp(state, stanza);
-      result = await _decrypt(
-        stanza,
-        timestamp,
-        timestamp == null && stanza.type != 'groupchat',
-      );
+      final delivery = messageDeliveryTime(state);
+      result = await _decrypt(stanza, delivery.timestamp, delivery.live);
     } catch (e) {
       // One corrupt or truncated message must not cost the user the whole
       // session: moxxmpp has nowhere to put an exception thrown here.
@@ -195,16 +190,4 @@ class PqIncomingManager extends XmppManagerBase {
     state.encrypted = true;
     return state;
   }
-}
-
-/// Prefer MAM / parsed delay extensions; fall back to a raw `<delay/>` child.
-DateTime? _stanzaTimestamp(StanzaHandlerData state, Stanza stanza) {
-  final mam = state.extensions.get<MAMData>();
-  if (mam != null) return mam.delay.timestamp;
-  final delayed = state.extensions.get<DelayedDeliveryData>();
-  if (delayed != null) return delayed.timestamp;
-  final delay = stanza.firstTag('delay', xmlns: delayedDeliveryXmlns);
-  final stamp = delay?.attributes['stamp'] as String?;
-  if (stamp == null || stamp.isEmpty) return null;
-  return DateTime.tryParse(stamp);
 }

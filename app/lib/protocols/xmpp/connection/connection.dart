@@ -1658,17 +1658,24 @@ class XmppService
     if (pq == null) {
       throw StateError('the post-quantum track is not ready');
     }
-    final senderBare = await _pqSenderBareJid(stanza);
-    if (senderBare == null) {
-      throw StateError('OMEMO2 message in anonymous conference, no origin');
+    final isGroup = stanza.type == 'groupchat';
+    final from = stanza.from;
+    if (from == null || from.isEmpty) {
+      throw StateError('OMEMO2 message missing sender');
     }
+    final sender = isGroup
+        ? await resolveMucMessageSender(stanza, muc, live: live)
+        : JID.fromString(from).toBare();
+    if (sender == null) {
+      throw StateError('OMEMO2 message sender unresolved');
+    }
+    final senderBare = sender.toString();
     // XEP-0420 §4.5 expected <to>: the room in a MUC, our bare JID for an
     // incoming 1:1 message, the counterpart for a carbon of our own message.
     final own = bareJid.toLowerCase();
     final String expectedTo;
-    final isGroup = stanza.attributes['type'] == 'groupchat';
     if (isGroup) {
-      expectedTo = JID.fromString(stanza.from!).toBare().toString();
+      expectedTo = JID.fromString(from).toBare().toString();
     } else if (senderBare.toLowerCase() == own) {
       final to = stanza.to;
       expectedTo = to == null ? own : JID.fromString(to).toBare().toString();
@@ -1708,41 +1715,6 @@ class XmppService
       return true;
     }
     return await accountDb?.messagesDao.hasSentMessagesTo(bare) ?? false;
-  }
-
-  /// Bare JID whose PQ bundle binds the inbound session.
-  ///
-  /// 1:1: stanza `from` bare. Groupchat: occupant's real JID when the room
-  /// publishes it (non-anonymous); otherwise null — we cannot open a KEX
-  /// without knowing who sent it.
-  Future<String?> _pqSenderBareJid(Stanza stanza) async {
-    final fromRaw = stanza.from;
-    if (fromRaw == null || fromRaw.isEmpty) return null;
-    final from = JID.fromString(fromRaw);
-    if (stanza.attributes['type'] != 'groupchat') {
-      return from.toBare().toString();
-    }
-    // A room may expose the sender only on the stanza's muc#user item even
-    // when the occupant roster cache has no (or an anonymous) real JID yet.
-    final itemJid = stanza
-        .firstTag('x', xmlns: mucUserXmlns)
-        ?.firstTag('item')
-        ?.attributes['jid']
-        ?.toString()
-        .trim();
-    if (itemJid != null && itemJid.isNotEmpty) {
-      try {
-        final bare = JID.fromString(itemJid).toBare().toString();
-        if (bare.contains('@') && !bare.startsWith('@')) return bare;
-      } catch (_) {}
-    }
-    final state = await groupChatState(from.toBare().toString());
-    final nick = from.resource;
-    if (nick.isEmpty || state == null) return null;
-    final member = state.members[nick];
-    final real = member?.realJid;
-    if (real == null) return null;
-    return real.toBare().toString();
   }
 
   /// Publishes our typing state to [to] (XEP-0085).

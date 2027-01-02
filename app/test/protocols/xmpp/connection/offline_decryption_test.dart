@@ -3,6 +3,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:drift/native.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -14,6 +15,7 @@ import 'package:omemo_pq/omemo_pq.dart';
 import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/persistence/account/xmpp/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
+import 'package:resonchat/protocols/xmpp/encryption/key_fetch.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo/device_store.dart';
 import 'package:resonchat/protocols/xmpp/encryption/omemo_pubsub.dart';
 import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/device_store.dart';
@@ -25,6 +27,16 @@ import 'package:resonchat/protocols/xmpp/encryption/pq_omemo/store.dart';
 class _PendingPep extends Fake implements OmemoPubSub {
   final started = Completer<void>();
   final finish = Completer<void>();
+  final lookups = <(String, int)>[];
+
+  @override
+  final failures = KeyFailures();
+
+  @override
+  Future<Omemo2Bundle?> getPqBundle(JID jid, int deviceId) async {
+    lookups.add((jid.toString(), deviceId));
+    return null;
+  }
 
   @override
   Future<({Omemo2Bundle? bundle, bool reachable})> fetchPqBundle(
@@ -135,6 +147,78 @@ void main() {
       expect(duplicate.stanza.firstTag('body'), isNull);
     },
   );
+
+  test('only eligible live group messages trigger PQ session repair', () async {
+    const room = 'room@conference.example.org';
+    final bob = await Omemo2Manager.open(openStore(), jid: me);
+    final pep = _PendingPep();
+    final pq = PqOmemoManager(omemoPubSub: () => pep, store: openStore());
+    final service = XmppService(pqOmemo: pq);
+    final handler = service
+        .bindPqIncoming(me)
+        .getIncomingPreStanzaHandlers()
+        .single;
+    // An ordinary message addressed to this device with no saved peer session.
+    final encrypted = PqEncryptedData(
+      Omemo2EncryptedMessage(
+        sid: 17,
+        keysByJid: {
+          me: [Omemo2Key(rid: bob.deviceId, data: Uint8List(1), kex: false)],
+        },
+        payload: Uint8List(16),
+        commit: Uint8List(64),
+      ),
+    ).toXml();
+
+    Future<void> receive({bool archive = false, XMLNode? delay}) async {
+      final stanza = Stanza.message(
+        from: '$room/alice',
+        type: 'groupchat',
+        children: [
+          const MessageBodyData('fallback').toXML(),
+          encrypted,
+          XMLNode.fromString(
+            "<x xmlns='$mucUserXmlns'><item jid='$sender/phone'/></x>",
+          ),
+          ?delay,
+        ],
+      );
+      final extensions = TypedMap<StanzaHandlerExtension>();
+      if (archive) {
+        extensions.set(
+          MAMData(
+            null,
+            DelayedDeliveryData(JID.fromString(room), DateTime.utc(2026)),
+          ),
+        );
+      }
+      final state = await handler.callback(
+        stanza,
+        StanzaHandlerData(false, false, stanza, extensions),
+      );
+      expect(state.encryptionError, isA<PqDecryptFailure>());
+      expect(state.encryptionError.toString(), contains('no session'));
+    }
+
+    await receive(); // No room policy or prior conversation authorizes a response.
+    expect(pep.lookups, isEmpty);
+    service.membership.updatePolicy(
+      room,
+      RoomInformation(
+        jid: JID.fromString(room),
+        name: 'room',
+        features: ['muc_membersonly', 'muc_nonanonymous'],
+      ),
+    );
+    await receive(archive: true);
+    await receive(
+      delay: XMLNode.xmlns(tag: 'delay', xmlns: delayedDeliveryXmlns),
+    );
+    expect(pep.lookups, isEmpty);
+    await receive();
+    await receive(); // One repair per sender device, not one per message.
+    expect(pep.lookups, [(sender, 17)]);
+  });
 
   test('a PQ delivery cannot create an identity for a new account', () async {
     final store = openStore();
