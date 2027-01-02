@@ -38,6 +38,7 @@ import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
 import 'package:resonchat/ui_core/overlays/text_input_dialog.dart';
 import 'package:resonchat/ui_core/theme/accent_theme.dart';
+import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/text_scale.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
@@ -46,6 +47,7 @@ import 'package:resonchat/ui_features/calls/call_settings.dart';
 import 'package:resonchat/ui_features/chat/location/map_prefs.dart';
 import 'package:resonchat/ui_features/chats/swipe_action.dart';
 import 'package:resonchat/ui_features/security/xmpp/track_presentation.dart';
+import 'package:resonchat/ui_features/settings/desktop_licenses_page.dart';
 import 'package:resonchat/ui_features/settings/developer_section.dart';
 import 'package:resonchat/ui_features/settings/migration_section.dart';
 import 'package:resonchat/ui_features/settings/privacy_controls.dart';
@@ -499,10 +501,20 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   ListTile(
                     leading: const Icon(Icons.description_outlined),
                     title: Text(viewLicenses),
-                    onTap: () => showLicensePage(
-                      context: context,
-                      applicationName: l.appName,
-                    ),
+                    onTap: () {
+                      if (!AppLayout.isDesktop) {
+                        showLicensePage(
+                          context: context,
+                          applicationName: l.appName,
+                        );
+                        return;
+                      }
+                      Navigator.of(context).push(
+                        AppPageRoute<void>(
+                          builder: (_) => const DesktopLicensesPage(),
+                        ),
+                      );
+                    },
                   ),
                 ],
               ),

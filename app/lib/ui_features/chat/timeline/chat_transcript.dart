@@ -53,6 +53,7 @@ class ChatTranscript extends ConsumerWidget {
               return ExpressiveEmptyState(
                 icon: Icons.chat_bubble_outline,
                 title: context.l10n.noMessagesYet,
+                showCard: true,
               );
             }
             final rows =

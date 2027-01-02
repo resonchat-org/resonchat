@@ -266,54 +266,75 @@ class ExpressiveEmptyState extends StatelessWidget {
     required this.icon,
     required this.title,
     this.subtitle,
+    this.showCard = false,
   });
 
   final IconData icon;
   final String title;
   final String? subtitle;
 
+  /// Keep the icon and text readable over a wallpaper.
+  final bool showCard;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    Widget content = Column(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Container(
+          width: 88,
+          height: 88,
+          decoration: BoxDecoration(
+            color: scheme.primaryContainer,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, size: 40, color: scheme.onPrimaryContainer),
+        ),
+        const SizedBox(height: 18),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.titleLarge?.copyWith(
+            color: scheme.onSurface,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        if (subtitle != null && subtitle!.trim().isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            subtitle!,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              height: 1.4,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ],
+    );
+    if (showCard) {
+      // Keep the card square unless wrapped text needs more height.
+      const side = 184.0;
+      content = ExpressiveCard(
+        color: scheme.surfaceContainer,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minWidth: side,
+            maxWidth: side,
+            minHeight: side,
+          ),
+          child: content,
+        ),
+      );
+    }
     return Center(
       child: SingleChildScrollView(
         primary: false,
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 88,
-              height: 88,
-              decoration: BoxDecoration(
-                color: scheme.primaryContainer,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, size: 40, color: scheme.onPrimaryContainer),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.titleLarge?.copyWith(
-                color: scheme.onSurface,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            if (subtitle != null && subtitle!.trim().isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                subtitle!,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  height: 1.4,
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ],
-        ),
+        padding: EdgeInsets.all(showCard ? 16 : 32),
+        child: content,
       ),
     );
   }
