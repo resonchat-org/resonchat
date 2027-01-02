@@ -168,7 +168,7 @@ class _Inbox {
         final mine = item['me'] == true;
         final (name, mime) = switch (item) {
           {'image': final String image} => (image, 'image/png'),
-          {'voice': true} => ('voice.ogg', 'audio/ogg'),
+          {'voice': true} => ('voice.m4a', 'audio/mp4'),
           _ => ('', ''),
         };
         var path = '';

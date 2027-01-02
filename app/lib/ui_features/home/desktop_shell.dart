@@ -120,28 +120,20 @@ class DesktopShell extends ConsumerWidget {
               child: ExcludeFocus(excluding: blocked, child: rail),
             ),
             Expanded(
-              child: Padding(
-                // Keep the top rail cutout without a gutter around the
-                // window edges that the workspace content meets.
-                padding: EdgeInsets.only(top: AppDimens.workspaceInsets.top),
-                child: Material(
-                  color: colors.surface,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(AppDimens.cardRadius),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: LayoutBuilder(
-                    builder: (context, constraints) => SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      primary: false,
-                      child: SizedBox(
-                        width: constraints.maxWidth.clamp(
-                          720.0,
-                          double.infinity,
-                        ),
-                        height: constraints.maxHeight,
-                        child: child,
-                      ),
+              child: Material(
+                color: colors.surface,
+                borderRadius: const BorderRadius.horizontal(
+                  left: Radius.circular(AppDimens.cardRadius),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: LayoutBuilder(
+                  builder: (context, constraints) => SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    primary: false,
+                    child: SizedBox(
+                      width: constraints.maxWidth.clamp(720.0, double.infinity),
+                      height: constraints.maxHeight,
+                      child: child,
                     ),
                   ),
                 ),

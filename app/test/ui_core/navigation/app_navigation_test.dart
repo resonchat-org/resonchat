@@ -462,6 +462,30 @@ void main() {
     matching: find.byType(DecoratedBox),
   );
 
+  testWidgets('desktop cutouts stay on the rail edge without gutters', (
+    tester,
+  ) async {
+    await mountDesktop(tester);
+    final panel = find
+        .ancestor(
+          of: find.text('workspace'),
+          matching: find.byWidgetPredicate(
+            (w) => w is Material && w.borderRadius != null,
+          ),
+        )
+        .first;
+    final material = tester.widget<Material>(panel);
+    const radius = Radius.circular(AppDimens.cardRadius);
+    expect(material.clipBehavior, Clip.antiAlias);
+    expect(material.borderRadius, const BorderRadius.horizontal(left: radius));
+    final shell = tester.getRect(find.byType(DesktopShell));
+    final bounds = tester.getRect(panel);
+    expect(bounds.top, shell.top);
+    expect(bounds.bottom, shell.bottom);
+    expect(bounds.right, shell.right);
+    expect(bounds.left, shell.left + 64);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
   testWidgets(
     'desktop rail slides to the latest selection without delaying tabs',
     (tester) async {
