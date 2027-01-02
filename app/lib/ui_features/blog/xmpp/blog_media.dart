@@ -13,6 +13,7 @@ import 'package:mime/mime.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/media/file_extension.dart';
 import 'package:resonchat/media/file_preview.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/xmpp/session.dart';
@@ -142,16 +143,8 @@ String blogAttachmentName(String url, String? mime) {
     final name = Uri.decodeComponent(raw);
     if (name.isNotEmpty) return name;
   }
-  final extension = switch ((mime ?? '').toLowerCase()) {
-    'image/png' => '.png',
-    'image/jpeg' => '.jpg',
-    'image/gif' => '.gif',
-    'image/webp' => '.webp',
-    'video/mp4' => '.mp4',
-    'application/pdf' => '.pdf',
-    _ => '',
-  };
-  return 'attachment$extension';
+  final extension = fileExtensionForMime(mime);
+  return extension == null ? 'attachment' : 'attachment.$extension';
 }
 
 Future<void> downloadBlogAttachment(

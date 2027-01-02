@@ -9,12 +9,11 @@ import 'package:cross_file/cross_file.dart';
 
 /// Origin of content waiting for the composer.
 ///
-/// Ordinary single-target Android shares can append to a draft. A link or a
-/// multi-target XMPP share must not combine two different user intents.
+/// Ordinary single-target Android shares can append to a draft. A link must
+/// not combine two different user intents.
 enum SharedDraftSource {
   share,
-  xmppUri,
-  xmppShare;
+  xmppUri;
 
   bool get requiresEmptyComposer => this != share;
 }

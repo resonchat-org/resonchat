@@ -121,10 +121,15 @@ Future<int> restoreHistoryInto(
             timestamp: (row['timestamp'] as HistoryStamp).value,
             body: (row['body'] as HistoryText).value,
           );
-          final local = await attachment?.call(index, existing?.localPath);
+          final local = await attachment?.call(
+            index,
+            existing == null
+                ? null
+                : await db.downloadsDao.path(existing.downloadKey),
+          );
           if (existing != null) {
             if (local != null) {
-              await db.messagesDao.setMessageLocalPath(existing.id, local);
+              await db.downloadsDao.put(existing.downloadKey, local);
             }
             continue;
           }

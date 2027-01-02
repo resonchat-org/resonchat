@@ -477,7 +477,10 @@ void main() {
         'juliet@shakespeare.lit',
         'm1',
       );
-      expect(row!.localPath, startsWith('cache://'));
+      expect(
+        (await db.downloadsDao.path(row!.downloadKey))!,
+        startsWith('cache://'),
+      );
       expect(http.stored, hasLength(1));
       expect(base64.encode(http.stored.single.$1), base64.encode(bytes));
 

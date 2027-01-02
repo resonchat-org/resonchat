@@ -19,9 +19,11 @@ import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/media/file_preview.dart';
 import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/persistence/account/local_cache.dart';
+import 'package:resonchat/persistence/account/storage_usage.dart';
 import 'package:resonchat/persistence/constants.dart';
 import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/persistence/global/stored_account.dart';
+import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/protocols/protocol.dart';
 
@@ -171,20 +173,68 @@ class AccountHub extends ChangeNotifier {
     await _sweepCaches();
   });
 
+  Future<T> _withDatabase<T>(
+    String id,
+    Future<T> Function(AccountDatabase) use,
+  ) async {
+    final active = _active[id];
+    final db = active?.db ?? await _openDatabase(id);
+    try {
+      return await use(db);
+    } finally {
+      if (active == null) await db.close();
+    }
+  }
+
+  Future<Map<Account, AccountStorage>> storageUsage() =>
+      _storeLock.synchronized(
+        () async => {
+          for (final account in _accounts)
+            account: await _withDatabase(account.id, (db) async {
+              final usage = _usage[account.id] = await cacheUsage(db);
+              return inspectStorage(db, account.protocol, mediaStore, usage);
+            }),
+        },
+      );
+
+  Future<bool> clearSelectedStorage(Map<Account, AccountStorage> selection) =>
+      _storeLock.synchronized(() async {
+        var complete = true;
+        for (final entry in selection.entries) {
+          final account = entry.key;
+          if (!_accounts.any(
+            (a) =>
+                a.id == account.id &&
+                a.identity == (account.protocol, account.userId),
+          )) {
+            complete = false;
+            continue;
+          }
+          _usage.remove(account.id);
+          final cleared = await _withDatabase(
+            account.id,
+            (db) => clearStorage(
+              db,
+              account.protocol,
+              mediaStore,
+              entry.value.files,
+              clearCache: entry.value.cache.keys,
+            ),
+          );
+          if (!cleared) complete = false;
+        }
+        return complete;
+      });
+
   Future<void> _sweepCaches() async {
     if (_disposed) return;
     final ids = {for (final a in _accounts) a.id};
     _usage.removeWhere((id, _) => !ids.contains(id));
-    Future<void> visit(String id, {CacheGroup? group, int bytes = 0}) async {
-      final active = _active[id];
-      final db = active?.db ?? await _openDatabase(id);
-      try {
-        if (group != null) await group.evict(db, bytes);
-        _usage[id] = await cacheUsage(db);
-      } finally {
-        if (active == null) await db.close();
-      }
-    }
+    Future<void> visit(String id, {CacheGroup? group, int bytes = 0}) =>
+        _withDatabase(id, (db) async {
+          if (group != null) await group.evict(db, bytes);
+          _usage[id] = await cacheUsage(db);
+        });
 
     // Disabled accounts consume space too. Reading their DB never starts a
     // session. Their usage stays valid until the account is opened again.
@@ -679,6 +729,13 @@ AccountSession sessionForChat(String key) {
   final owner = accountHub.session(ref.accountId);
   if (owner == null) throw StateError('No active session for ${ref.accountId}');
   return owner;
+}
+
+MediaCacheDao? mediaCacheFor(String? key) {
+  final ref = ChatRef.tryParse(key);
+  return ref == null
+      ? null
+      : _hubSingleton?._active[ref.accountId]?.db.mediaCache;
 }
 
 Timeline timelineFor(String key) =>

@@ -30,6 +30,16 @@ extension _AccountSchema on AccountDatabase {
         'CREATE INDEX timeline_order ON messages '
         '(chat_jid, timestamp, id)',
       );
+      await customStatement('''CREATE TABLE media_thumbnails (
+        path TEXT PRIMARY KEY, bytes BLOB NOT NULL, animated INTEGER NOT NULL
+      )''');
+      for (final operation in ['DELETE', 'UPDATE OF path']) {
+        final suffix = operation.split(' ').first;
+        await customStatement('''CREATE TRIGGER forget_thumbnail_$suffix
+          AFTER $operation ON message_downloads
+          WHEN NOT EXISTS (SELECT 1 FROM message_downloads WHERE path=OLD.path)
+          BEGIN DELETE FROM media_thumbnails WHERE path=OLD.path; END''');
+      }
       await customStatement('''CREATE TABLE avatar_cache (
         key TEXT PRIMARY KEY, revision TEXT NOT NULL, bytes BLOB NOT NULL
       )''');
@@ -99,9 +109,12 @@ extension _AccountSchema on AccountDatabase {
         BEGIN INSERT INTO message_history(message_id,kind,value,stamp)
         VALUES(OLD.id,'status',NEW.send_status,CAST(strftime('%s','now') AS INTEGER)); END""",
       );
-      await customStatement('''CREATE TRIGGER forget_history
+      await customStatement(
+        '''CREATE TRIGGER forget_history
         AFTER DELETE ON messages BEGIN
-        DELETE FROM message_history WHERE message_id=OLD.id; END''');
+        DELETE FROM message_history WHERE message_id=OLD.id;
+        DELETE FROM message_downloads WHERE chat=OLD.chat_jid AND event=CAST(OLD.id AS TEXT); END''',
+      );
     }),
   );
 }

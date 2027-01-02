@@ -17,6 +17,7 @@ const _profileSize = Size(760, 620);
 const _authSize = Size(520, 620);
 
 enum DesktopTask {
+  storage(Icons.storage_outlined, _profileSize),
   archive(Icons.inventory_2_outlined, _profileSize),
   blocked(Icons.block, _profileSize),
   verification(Icons.verified_user_outlined, _profileSize),
@@ -48,6 +49,7 @@ enum DesktopTask {
   final Size size;
 
   String title(AppLocalizations l) => switch (this) {
+    storage => l.storageSpace,
     archive => l.archivedConversations,
     blocked => l.blockedContacts,
     verification => l.matrixVerifications,

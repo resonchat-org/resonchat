@@ -167,6 +167,7 @@ class Outbox {
     String? privateRecipient,
     SendConfirmation? confirm,
     UploadProgress? progress,
+    bool? expectedEncryption,
   }) {
     final result = Completer<SubmissionResult>();
     void Function()? finishHandoff;
@@ -195,11 +196,18 @@ class Outbox {
           result.complete(const Cancelled());
           return;
         }
+        if (expectedEncryption != null &&
+            prepared.encrypted != expectedEncryption) {
+          result.complete(Rejected(l.shareTargetUnavailable));
+          return;
+        }
         if (content.draft != null) {
           finishHandoff = _db.draftsDao.beginDraftHandoff(id);
         }
-        void accept() {
-          if (!result.isCompleted) result.complete(Accepted(message.id));
+        void accept({bool queued = false}) {
+          if (!result.isCompleted) {
+            result.complete(Accepted(message.id, queued: queued));
+          }
         }
 
         final outcome = await _queue.runIfIdle<ChatSendResult>(
@@ -223,7 +231,7 @@ class Outbox {
               bytes: content.bytesToSend,
               submittedDraft: content.draft,
             );
-            accept();
+            accept(queued: true);
           },
         );
         if (outcome?.retained == true) accept();

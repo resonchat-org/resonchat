@@ -53,6 +53,7 @@ import 'package:resonchat/ui_features/settings/setting_picker.dart';
 import 'package:resonchat/ui_features/settings/settings_layout.dart';
 import 'package:resonchat/ui_features/settings/settings_viewmodel.dart';
 import 'package:resonchat/ui_features/settings/socks5_proxy_sheet.dart';
+import 'package:resonchat/ui_features/settings/storage_page.dart';
 import 'package:resonchat/ui_features/settings/translation_settings_sheet.dart';
 import 'package:resonchat/untracker/prefs.dart';
 
@@ -403,9 +404,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           id: SettingsId.storage,
           title: l.storageAndMedia,
           icon: Icons.storage_outlined,
-          summary: l.joinLabels([l.cacheLimit, l.previewMaxFileSize]),
+          summary: l.joinLabels([
+            l.storageSpace,
+            l.cacheLimit,
+            l.previewMaxFileSize,
+          ]),
           sections: [
             SettingsSection(l.settingsFiles, [
+              l.storageSpace,
+              l.storageCache,
               l.cacheLimit,
               l.previewMaxFileSize,
               l.automaticLinkPreviews,
@@ -771,6 +778,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       children: [
         ListTile(
           leading: const Icon(Icons.storage_outlined),
+          title: Text(l10n.storageSpace),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => AppNavigator.of(context).openTaskForResult<void>(
+            DesktopTask.storage,
+            (_) => const StoragePage(),
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.tune_outlined),
           title: Text(l10n.cacheLimit),
           subtitle: Text(l10n.cacheLimitHint),
           trailing: Text(

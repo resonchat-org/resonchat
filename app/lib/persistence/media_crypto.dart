@@ -27,15 +27,24 @@ Stream<Uint8List> mediaBlocks(
   }
 }
 
-Future<Uint8List?> collectMedia(Stream<Uint8List> input) async {
-  final session = Vault.instance.session;
+Future<Uint8List?> collectMedia(Stream<Uint8List> input) {
   final result = BytesBuilder(copy: false);
+  return consumeMedia(input, result.add, result.takeBytes);
+}
+
+/// Only return a result after the complete attachment was authenticated.
+Future<T?> consumeMedia<T>(
+  Stream<Uint8List> input,
+  void Function(Uint8List) add,
+  T? Function() finish,
+) async {
+  final session = Vault.instance.session;
   try {
     await for (final block in input) {
-      result.add(block);
+      add(block);
     }
     Vault.instance.checkSession(session);
-    return result.takeBytes();
+    return finish();
   } on SecretBoxAuthenticationError {
     return null;
   } on FormatException {

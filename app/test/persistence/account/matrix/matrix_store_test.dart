@@ -43,7 +43,7 @@ void main() {
       media: MediaStore(supportDirectory: () async => root),
     );
     final api = mx.MatrixSdkDatabase('test', store);
-    await store.openBox<String>('media:!room:test').put('event', file.path);
+    await db.downloadsDao.put((chat: '!room:test', event: 'event'), file.path);
     final revision = store.historyRevision;
     await api.clearCache();
     await mx.Client('test', database: api).dispose();

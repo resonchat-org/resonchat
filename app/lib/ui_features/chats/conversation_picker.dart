@@ -4,7 +4,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:resonchat/account/session.dart';
+import 'package:resonchat/account/batch_submission.dart';
 import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
@@ -16,47 +16,62 @@ import 'package:resonchat/ui_core/widgets/list_search_field.dart';
 import 'package:resonchat/ui_features/accounts/account_color.dart';
 import 'package:resonchat/ui_features/avatar/chat_avatar.dart';
 
-/// Bind each selection to the session that owned it at the time of the tap.
-typedef XmppShareTarget = ({AccountChat row, AccountSession session});
-typedef XmppShareReviewBuilder = Widget Function(List<XmppShareTarget> targets);
+/// Multi-select pins the session at selection, including across account filters.
+typedef ConversationSelection = ({
+  AccountChat? single,
+  List<SendTarget> multiple,
+});
 
-/// Only the Android share entry supplies [reviewXmppShare]. The review stays
-/// on this sheet and closes without returning a second, single-chat result.
+SendTarget? bindTarget(WidgetRef ref, AccountChat row) {
+  final session = ref.read(accountHubProvider).session(row.account.id);
+  if (session == null ||
+      session.account.id != row.account.id ||
+      !session.account.enabled ||
+      session.account.protocol != row.account.protocol ||
+      session.account.userId != row.account.userId) {
+    return null;
+  }
+  return (row: row, session: session);
+}
+
 Future<AccountChat?> pickConversation(
   BuildContext context, {
   String? accountId,
-  String? sharePreview,
-  XmppShareReviewBuilder? reviewXmppShare,
-}) => showAdaptiveForm<AccountChat>(
+}) async => (await pickTargets(context, accountId: accountId))?.single;
+
+Future<ConversationSelection?> pickTargets(
+  BuildContext context, {
+  String? accountId,
+  String? preview,
+  String? forwardTitle,
+  ProtocolId? protocol,
+}) => showAdaptiveForm<ConversationSelection>(
   size: FormSize.large,
   context: context,
   builder: (_) => _ConversationPicker(
     accountId,
-    sharePreview,
-    reviewXmppShare: reviewXmppShare,
+    preview,
+    protocol: protocol,
+    forwardTitle: forwardTitle,
   ),
 );
 
-Future<String?> pickForwardTarget(
+Future<ConversationSelection?> pickForwardTargets(
   BuildContext context, {
   required int selectionCount,
   required String subtitle,
   String? matrixAccountId,
-}) async {
+}) {
   final l = context.l10n;
-  final row = await showAdaptiveForm<AccountChat>(
-    size: FormSize.large,
-    context: context,
-    builder: (_) => _ConversationPicker(
-      matrixAccountId,
-      subtitle,
-      protocol: matrixAccountId == null ? ProtocolId.xmpp : ProtocolId.matrix,
-      forwardTitle: selectionCount <= 1
-          ? l.forward
-          : l.selectedCount(selectionCount),
-    ),
+  return pickTargets(
+    context,
+    accountId: matrixAccountId,
+    preview: subtitle,
+    protocol: matrixAccountId == null ? ProtocolId.xmpp : ProtocolId.matrix,
+    forwardTitle: selectionCount <= 1
+        ? l.forward
+        : l.selectedCount(selectionCount),
   );
-  return row?.ref.key;
 }
 
 class _ConversationPicker extends ConsumerStatefulWidget {
@@ -65,9 +80,7 @@ class _ConversationPicker extends ConsumerStatefulWidget {
     this.preview, {
     this.forwardTitle,
     this.protocol,
-    this.reviewXmppShare,
   });
-  final XmppShareReviewBuilder? reviewXmppShare;
   final ProtocolId? protocol;
   final String? preview;
   final String? forwardTitle;
@@ -81,12 +94,14 @@ class _ConversationPicker extends ConsumerStatefulWidget {
 class _ConversationPickerState extends ConsumerState<_ConversationPicker> {
   String query = '';
   bool multiple = false;
-  bool reviewing = false;
-  final selected = <ChatRef, XmppShareTarget>{};
+  final selected = <ChatRef, SendTarget>{};
 
   void _pick(AccountChat row) {
     if (!multiple) {
-      Navigator.pop(context, row);
+      Navigator.pop<ConversationSelection>(context, (
+        single: row,
+        multiple: const [],
+      ));
       return;
     }
     final chat = row.ref;
@@ -94,28 +109,23 @@ class _ConversationPickerState extends ConsumerState<_ConversationPicker> {
       setState(() => selected.remove(chat));
       return;
     }
-    final session = ref.read(accountHubProvider).session(chat.accountId);
-    if (session == null ||
-        session.account.protocol != ProtocolId.xmpp ||
-        session.account.userId != row.account.userId) {
+    final target = bindTarget(ref, row);
+    if (target == null) {
       AppNotice.of(context).error(context.l10n.shareTargetUnavailable);
       return;
     }
-    setState(() => selected[chat] = (row: row, session: session));
+    setState(() => selected[chat] = target);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (reviewing) {
-      return widget.reviewXmppShare!(selected.values.toList(growable: false));
-    }
     final l = context.l10n;
     final preview = widget.preview;
     // Sharing and forwarding target the active inbox. History search also includes archives.
     final rows = preview == null
         ? ref.watch(searchableChatsProvider).values
         : ref.watch(chatsProvider).value ?? const <AccountChat>[];
-    final protocol = multiple ? ProtocolId.xmpp : widget.protocol;
+    final protocol = widget.protocol;
     final chats = rows.where((row) {
       if (protocol != null && protocol != row.account.protocol) {
         return false;
@@ -146,7 +156,10 @@ class _ConversationPickerState extends ConsumerState<_ConversationPicker> {
           FilledButton(
             onPressed: selected.isEmpty
                 ? null
-                : () => setState(() => reviewing = true),
+                : () => Navigator.pop<ConversationSelection>(context, (
+                    single: null,
+                    multiple: selected.values.toList(growable: false),
+                  )),
             child: Text(l.nextAction),
           ),
       ],
@@ -177,14 +190,10 @@ class _ConversationPickerState extends ConsumerState<_ConversationPicker> {
                         ),
                       ),
                     ),
-                  if (widget.reviewXmppShare != null &&
-                      (multiple ||
-                          rows.any(
-                            (row) => row.account.protocol == ProtocolId.xmpp,
-                          )))
+                  if (preview != null)
                     SliverToBoxAdapter(
                       child: SwitchListTile(
-                        title: Text(l.shareMultipleXmpp),
+                        title: Text(l.shareMultiple),
                         value: multiple,
                         onChanged: (value) => setState(() {
                           multiple = value;
@@ -252,19 +261,21 @@ class ConversationChoice extends StatelessWidget {
     required this.row,
     required this.onTap,
     this.selected,
+    this.trailing,
   });
   final AccountChat row;
   final VoidCallback? onTap;
   final bool? selected;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     final chat = row.chat;
     final tile = ListTile(
-      enabled: onTap != null,
+      enabled: selected == null || onTap != null,
       selected: selected ?? false,
       trailing: selected == null
-          ? null
+          ? trailing
           : Icon(selected! ? Icons.check_box : Icons.check_box_outline_blank),
       leading: ChatAvatar(
         row.ref,

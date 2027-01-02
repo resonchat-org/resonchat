@@ -28,6 +28,33 @@ class _FailingPrefs extends PreferencesDao {
 
 void main() {
   test(
+    'a strict default can be overridden without changing the mode',
+    () async {
+      final db = GlobalDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final prefs = db.preferencesDao;
+      await prefs.setStrictSecurity(true);
+      final toggle = ChatToggle(prefs, 'example', strictDefaultValue: true);
+      addTearDown(toggle.dispose);
+      final loaded = Completer<void>();
+      toggle.addListener((value) {
+        if (value && !loaded.isCompleted) loaded.complete();
+      });
+      await loaded.future;
+      await toggle.setEnabled(false);
+      expect(
+        await prefs.readBool(
+          'example',
+          defaultValue: true,
+          strictDefaultValue: true,
+        ),
+        isFalse,
+      );
+      expect(await prefs.strictSecurity(), isTrue);
+    },
+  );
+
+  test(
     'automatic previews wait for preferences and respect a saved opt-out',
     () async {
       for (final stored in [null, '0']) {

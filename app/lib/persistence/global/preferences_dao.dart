@@ -10,10 +10,11 @@ import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/protocols/xmpp/encryption/track.dart';
 
 extension StatusPreference on StatusSharing {
-  Future<bool> read(GlobalDatabase prefs) async {
-    final value = await prefs.preferencesDao.getString(key);
-    return value == null ? defaultValue : value == '1';
-  }
+  Future<bool> read(GlobalDatabase prefs) => prefs.preferencesDao.readBool(
+    key,
+    defaultValue: defaultValue,
+    strictDefaultValue: strictDefaultValue,
+  );
 
   Future<void> write(GlobalDatabase prefs, bool enabled) =>
       prefs.preferencesDao.setString(key, enabled ? '1' : '0');
@@ -25,6 +26,38 @@ enum StrangerSetting { invites, calls, alerts }
 
 class PreferencesDao extends DatabaseAccessor<GlobalDatabase> {
   PreferencesDao(super.db);
+
+  static const _strictKey = 'strict_security';
+  Future<bool> strictSecurity() async => await getString(_strictKey) == '1';
+  Future<void> setStrictSecurity(bool enabled) =>
+      setString(_strictKey, enabled ? '1' : '0');
+
+  /// Explicit choices survive mode changes. Unaffected settings cost one read.
+  Future<T> readSetting<T extends Object>(
+    String key, {
+    required T? Function(String) decode,
+    required T defaultValue,
+    T? strictDefaultValue,
+  }) async {
+    final raw = await getString(key);
+    final stored = raw == null ? null : decode(raw);
+    if (stored != null) return stored;
+    if (strictDefaultValue != null && await strictSecurity()) {
+      return strictDefaultValue;
+    }
+    return defaultValue;
+  }
+
+  Future<bool> readBool(
+    String key, {
+    required bool defaultValue,
+    bool? strictDefaultValue,
+  }) => readSetting(
+    key,
+    decode: (value) => value == '1',
+    defaultValue: defaultValue,
+    strictDefaultValue: strictDefaultValue,
+  );
 
   Future<StrangerMessages> strangerMessages() async {
     final value = await getString('stranger_messages');
@@ -95,7 +128,7 @@ class PreferencesDao extends DatabaseAccessor<GlobalDatabase> {
 
   Future<(bool, bool)> callPolicy() => transaction(
     () async => (
-      await getString('calls') == '1',
+      await readBool('calls', defaultValue: true, strictDefaultValue: false),
       await getString('calls_relay') == '1',
     ),
   );

@@ -14,8 +14,11 @@ class HistoryDao extends DatabaseAccessor<AccountDatabase> {
   HistoryDao(super.db);
 
   Future<List<QueryRow>> page(HistoryTable table, int? cursor) {
+    final attachment = table == HistoryTable.messages
+        ? ", COALESCE((SELECT path FROM message_downloads WHERE chat=messages.chat_jid AND event=CAST(messages.id AS TEXT)),'') AS local_path"
+        : '';
     return customSelect(
-      'SELECT rowid AS migration_id,* FROM ${table.tableName} '
+      'SELECT rowid AS migration_id,*$attachment FROM ${table.tableName} '
       "${cursor == null ? '' : 'WHERE rowid > ?'} ORDER BY rowid LIMIT 128",
       variables: [if (cursor != null) Variable(cursor)],
     ).get();
@@ -31,8 +34,16 @@ class HistoryDao extends DatabaseAccessor<AccountDatabase> {
     if (localPath != null) {
       if (table != HistoryTable.messages) throw ArgumentError.value(table);
       await customStatement(
-        'INSERT INTO messages (${columns.join(', ')},local_path) VALUES ($placeholders,?)',
-        [...values, localPath],
+        'INSERT INTO messages (${columns.join(', ')}) VALUES ($placeholders)',
+        values,
+      );
+      final id = (await customSelect(
+        'SELECT last_insert_rowid() AS id',
+      ).getSingle()).read<int>('id');
+      final chat = values[columns.toList().indexOf('chat_jid')] as String;
+      await attachedDatabase.downloadsDao.put(
+        xmppDownloadKey(chat, id),
+        localPath,
       );
       return 1;
     }
@@ -108,8 +119,8 @@ class HistoryDao extends DatabaseAccessor<AccountDatabase> {
     required String url,
   }) async {
     final rowId = await customInsert(
-      'INSERT INTO messages (chat_jid,stanza_id,sender,timestamp,room_stanza_id,body,incoming,send_status,enc_mode,local_path,media_name,media_url) '
-      'VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+      'INSERT INTO messages (chat_jid,stanza_id,sender,timestamp,room_stanza_id,body,incoming,send_status,enc_mode,media_name,media_url) '
+      'VALUES (?,?,?,?,?,?,?,?,?,?,?)',
       variables: [
         Variable(jid),
         Variable(id),
@@ -120,11 +131,16 @@ class HistoryDao extends DatabaseAccessor<AccountDatabase> {
         Variable(incoming ? 1 : 0),
         Variable(status),
         Variable(encryption),
-        Variable(path),
         Variable(name),
         Variable(url),
       ],
     );
+    if (path.isNotEmpty) {
+      await attachedDatabase.downloadsDao.put(
+        xmppDownloadKey(jid, rowId),
+        path,
+      );
+    }
     await customStatement(
       'UPDATE chats SET last_activity=max(last_activity,?) WHERE jid=?',
       [stamp, jid],

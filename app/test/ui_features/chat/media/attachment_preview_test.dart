@@ -3,6 +3,7 @@
 
 import 'dart:async';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/adaptive_image.dart';
 import 'package:resonchat/ui_features/chat/media/attachment_preview.dart';
 import 'package:resonchat/ui_features/chat/media/crop_selection.dart';
 import 'package:resonchat/ui_features/chat/media/photo_editor.dart';
@@ -53,6 +55,54 @@ void main() {
       ),
     ),
   );
+
+  for (final animated in [false, true]) {
+    testWidgets('preview and preserve original GIF, animated=$animated', (
+      tester,
+    ) async {
+      final image = img.Image(width: 8, height: 8);
+      if (animated) {
+        image.addFrame().clear(img.ColorRgb8(255, 0, 0));
+      }
+      final bytes = img.encodeGif(image);
+      final name = animated ? 'animation.GIF' : 'still.gif';
+      expect(photoPreview(name), PhotoPreview.originalOnly);
+      expect(photoPreview('file', bytes), PhotoPreview.originalOnly);
+      List<PendingAttachment>? sent;
+      await tester.pumpWidget(
+        host(
+          AttachmentPreview(
+            [(name: name, read: () async => bytes)],
+            single: (name: name, bytes: bytes),
+          ),
+          (result) => sent = result,
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        tester.widget<AdaptiveImage>(find.byType(AdaptiveImage)).bytes,
+        same(bytes),
+      );
+      expect(find.text('Image quality'), findsNothing);
+      expect(find.text('Edit'), findsNothing);
+      await tester.tap(find.text('Send'));
+      await tester.pumpAndSettle();
+      expect(sent!.single.name, name);
+      final sentBytes = await sent!.single.read();
+      expect(sentBytes, same(bytes));
+      final frames = await tester.runAsync(() async {
+        final codec = await ui.instantiateImageCodec(sentBytes);
+        try {
+          return codec.frameCount;
+        } finally {
+          codec.dispose();
+        }
+      });
+      expect(frames, animated ? 2 : 1);
+    });
+  }
 
   testWidgets('closing the preview while reading a file cancels editing', (
     tester,
@@ -107,6 +157,58 @@ void main() {
       expect(sent, orderedEquals(files));
       expect(reads, 0);
       expect(find.byType(PhotoEditor), findsNothing);
+    },
+  );
+
+  testWidgets('editing the first photo leaves other attachments visible', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      host(
+        AttachmentPreview([
+          (name: photo.name, read: () async => photo.bytes),
+          (name: 'doc.pdf', read: () async => Uint8List(1)),
+        ]),
+        (_) {},
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Edit'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    Navigator.of(tester.element(find.byType(PhotoEditor))).pop(photo);
+    await tester.pumpAndSettle();
+    expect(find.text('doc.pdf'), findsOneWidget);
+    expect(find.byType(AdaptiveImage), findsOneWidget);
+  });
+
+  testWidgets(
+    'a GIF named as JPEG in a batch cannot be edited or recompressed',
+    (tester) async {
+      final gif = img.encodeGif(img.Image(width: 8, height: 8)..addFrame());
+      await globalDatabase.preferencesDao.setPhotoQuality('small');
+      List<PendingAttachment>? sent;
+      await tester.pumpWidget(
+        host(
+          AttachmentPreview([
+            (name: 'a.jpg', read: () async => gif),
+            (name: 'b.jpg', read: () async => gif),
+          ]),
+          (files) => sent = files,
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Edit').first);
+      await tester.pumpAndSettle();
+      expect(find.byType(PhotoEditor), findsNothing);
+      expect(find.byTooltip('Edit'), findsOneWidget);
+      await tester.tap(find.text('Send'));
+      await tester.pumpAndSettle();
+      for (final file in sent!) {
+        expect(await file.read(), same(gif));
+      }
     },
   );
 

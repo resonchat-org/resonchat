@@ -17,6 +17,7 @@ abstract interface class SendConfirmation {
 class PreparedDelivery {
   const PreparedDelivery(this.job);
   final OutgoingJob job;
+  bool get encrypted => job.encrypted == true;
 }
 
 abstract interface class SubmissionFailure implements Exception {

@@ -165,6 +165,10 @@ class MediaStore {
   Future<String> copyLocal(String sourcePath, {String? preferredName}) =>
       writeStream(openRead(sourcePath), preferredName ?? 'file');
 
+  bool _missing(Object error) =>
+      (error as JSAny).isA<web.DOMException>() &&
+      (error as web.DOMException).name == 'NotFoundError';
+
   Future<web.File> _readFile(String path) async {
     final directory = _directory;
     if (directory == null) throw StateError('OPFS unavailable');
@@ -172,13 +176,43 @@ class MediaStore {
       final file = await directory.getFileHandle(path).toDart;
       return await file.getFile().toDart;
     } catch (e) {
-      if ((e as JSAny).isA<web.DOMException>() &&
-          (e as web.DOMException).name == 'NotFoundError') {
+      if (_missing(e)) {
         await _forget(path);
         throw const FormatException('Missing attachment');
       }
       rethrow;
     }
+  }
+
+  Future<int?> storedSize(String path) async {
+    await initialize();
+    if (!existsSync(path)) return null;
+    final session = _session;
+    final entry = session == null
+        ? await _run((s) => s.get(path.toJS)) as _Entry?
+        : session[path];
+    if (entry == null) return null;
+    try {
+      return (entry.blob ?? await _readFile(path)).size;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<void> removeStoredFile(String path) async {
+    await initialize();
+    if (!_paths.contains(path)) return;
+    if (path.startsWith('opfs_')) {
+      final directory = _directory;
+      if (directory == null) throw StateError('OPFS unavailable');
+      try {
+        await directory.removeEntry(path).toDart;
+      } catch (error) {
+        // Browser eviction can happen between the usage scan and cleanup.
+        if (!_missing(error)) rethrow;
+      }
+    }
+    await _forget(path);
   }
 
   Stream<Uint8List> openRead(String path) async* {

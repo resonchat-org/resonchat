@@ -11,6 +11,22 @@ import 'package:resonchat/domain/messaging/sticker.dart';
 const id = (accountId: 'a', conversationId: 'room', token: 'one');
 
 void main() {
+  test(
+    'extensionless GIFs retain their type across attachment submissions',
+    () {
+      final gif = 'GIF89a'.codeUnits;
+      expect(AttachmentContent(gif, fileName: 'file').mimeType, 'image/gif');
+      expect(
+        AttachmentContent(
+          gif,
+          fileName: 'file',
+          mimeType: 'application/octet-stream',
+        ).mimeType,
+        'application/octet-stream',
+      );
+    },
+  );
+
   test('an incomplete target never becomes a public or unthreaded send', () {
     const text = TextContent('hello');
     expect(

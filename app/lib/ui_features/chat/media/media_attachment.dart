@@ -5,7 +5,6 @@
 
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/rendering.dart';
@@ -18,6 +17,7 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/media/attachment_image.dart';
 import 'package:resonchat/media/file_preview.dart';
 import 'package:resonchat/media/image.dart';
 import 'package:resonchat/media/video_cover.dart';
@@ -72,7 +72,7 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
   int _generation = 0;
   bool _tooBig = false;
   String? _error;
-  Uint8List? _imageBytes;
+  AttachmentImage? _preview;
 
   ChatMessage get m => widget.message;
 
@@ -96,26 +96,29 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
       _generation++;
       _busy = _tooBig = false;
       _error = null;
-      _imageBytes = null;
+      _preview = null;
       unawaited(_loadImageBytes());
       unawaited(_maybeAutoDownload());
     } else if (oldWidget.message.localPath != m.localPath ||
         oldWidget.message.attachmentMime != m.attachmentMime) {
-      _imageBytes = null;
+      _preview = null;
       unawaited(_loadImageBytes());
     }
   }
 
   Future<void> _loadImageBytes() async {
     if (!_hasLocal) {
-      if (_imageBytes != null) setState(() => _imageBytes = null);
+      if (_preview != null) setState(() => _preview = null);
       return;
     }
     if (!m.attachmentMime.startsWith('image/')) return;
     final path = m.localPath;
-    final bytes = await mediaStore.readBytes(path);
+    final preview = await AttachmentImage.load(
+      path,
+      mediaCacheFor(widget.chatKey),
+    );
     if (!mounted || path != m.localPath) return;
-    setState(() => _imageBytes = bytes);
+    setState(() => _preview = preview);
   }
 
   Future<void> _maybeAutoDownload() async {
@@ -159,11 +162,11 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
       'media-image:${widget.chatKey ?? m.conversationId}:${m.id}';
 
   void _openInApp(BuildContext context) {
-    final bytes = _imageBytes;
-    if (bytes == null) return;
+    final preview = _preview;
+    if (preview == null) return;
     final chatKey = widget.chatKey ?? m.conversationId;
     unawaited(
-      openChatImage(context, m, bytes, heroTag: _heroTag, chatKey: chatKey),
+      openChatImage(context, m, preview, heroTag: _heroTag, chatKey: chatKey),
     );
   }
 
@@ -214,7 +217,7 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
     final voice = audio && isVoiceRecordingName(name);
 
     if (hasLocal && visual) {
-      final bytes = _imageBytes;
+      final preview = _preview;
       return _withPreviewProgress(
         ref.watch(transfer),
         DecodeSizeBuilder(
@@ -223,10 +226,10 @@ class _MediaAttachmentState extends ConsumerState<MediaAttachment> {
           builder: (pixels) => MediaPreview(
             availableWidth: widget.availableWidth,
             cover: video
-                ? VideoCover(m.localPath, mime, pixels)
-                : bytes == null
+                ? VideoCover(m.localPath, mime, pixels, chatKey: widget.chatKey)
+                : preview == null
                 ? null
-                : DisplayImage(bytes, pixels),
+                : DisplayImage(preview.bytes, pixels),
             name: name,
             video: video,
             heroTag: video ? null : _heroTag,

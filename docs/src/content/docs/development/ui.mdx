@@ -32,10 +32,15 @@ bubble reads its own security state even after the user changes sending mode.
 
 ## Fresh-install onboarding
 
-When no account is stored, start at `/welcome` instead of the login form. Follow
-monocles chat's swipeable welcome slides and Telegram Desktop's centered intro:
-three pages with dots, Next/back navigation, and a final choice between **Create
-account** and **Sign in**. On phones the dots and primary action sit in a
+When no account is stored, start at `/welcome`. The four swipeable slides cover
+the introduction, supported networks, security settings and the choice between
+**Create account** and **Sign in**. Save the security mode separately from
+individual preferences. Explicit values take priority over strict defaults,
+which fall back to the standard value when omitted. Strict mode enables pre-send tracking checks
+and disables calls, OS and time zone sharing, and automatic link and map
+previews by default. App sharing starts enabled in both modes.
+
+On phones the dots and primary action sit in a
 `primaryContainer` band; on desktop the same column stays centered on `surface`
 with Telegram Desktop's narrow width. Creating an account opens the XMPP/Matrix
 network chooser before registration and hands the new credentials to the
@@ -89,7 +94,12 @@ message** (range from the nearest selected row). Escape clears message or
 chat-list selection, Ctrl+C copies selected messages and Delete retracts them.
 In the chat list, a normal right-click menu offers **Select**, Shift-click
 extends a range from the anchor, and right-click in action mode opens the bulk
-menu (pin, mute, mark read/unread, archive/restore, clear selection).
+menu (broadcast, pin, mute, mark read/unread, archive/restore, clear selection).
+
+Start **Broadcast message** from chat-list selection. Multi-chat forwarding and
+Android sharing use the same recipient review and results. Each chat receives
+its own submission. Matrix forwards stay within the source account and XMPP
+forwards stay within XMPP. Retry skips accepted items and partial forwards.
 
 ## Mobile chrome
 
@@ -103,7 +113,7 @@ tabs have no back arrow or shared overflow menu. Keep
 the existing FlClash-style floating `NavigationDock` (pill, spring selection
 lens and soft shadow) for mobile bottom navigation; reuse it rather than
 flattening it into a plain bar. On a chat row,
-long-press opens the full action sheet while a swipe reveals one configured
+long-press starts selection while a swipe reveals one configured
 action (Archive by default; change it under Settings → Messages). Keep the same
 actions and labels available on desktop through the context menu.
 
@@ -121,7 +131,7 @@ primary-tinted date pill, rounded Monet bubbles and a glass pill composer.
 Transcript content scrolls behind the header, pinned strip and composer so the
 shared LiquidGlass backdrop shows real content. Tap a message to open the
 action menu; long-press a message to enter multi-select. Long-pressing a chat
-row starts the chat-list multi-select action mode (pin, mute, read, archive);
+row starts the chat-list multi-select action mode (broadcast, pin, mute, read, archive);
 long-press an action row for the sheet, or swipe to reveal the configured
 single action. Tapping the
 composer's page-down button after a pinned/search/reply jump returns to the

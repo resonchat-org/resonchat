@@ -167,6 +167,46 @@ void main() {
     },
   );
 
+  test('DeepL settings preserve Pro mode and trim the API key', () async {
+    final db = GlobalDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final prefs = db.preferencesDao;
+    await prefs.saveTranslation(
+      const TranslationPrefs(
+        engine: TranslationEngineId.deepL,
+        apiKey: ' test-key ',
+        deepLPro: true,
+      ),
+    );
+    final saved = await prefs.loadTranslation();
+    expect(saved.engine, TranslationEngineId.deepL);
+    expect(saved.apiKey, 'test-key');
+    expect(saved.deepLPro, isTrue);
+  });
+
+  test(
+    'strict defaults apply only to unset settings with an override',
+    () async {
+      final db = GlobalDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final prefs = db.preferencesDao;
+      Future<int> limit() => prefs.readSetting(
+        'limit',
+        decode: int.tryParse,
+        defaultValue: 10,
+        strictDefaultValue: 0,
+      );
+      expect(await limit(), 10);
+      await prefs.setStrictSecurity(true);
+      expect(await limit(), 0);
+      expect(await prefs.readBool('unchanged', defaultValue: true), isTrue);
+      await prefs.setString('limit', '5');
+      expect(await limit(), 5);
+      await prefs.setStrictSecurity(false);
+      expect(await limit(), 5);
+    },
+  );
+
   test('history sync preferences commit as one setting', () async {
     final db = GlobalDatabase(NativeDatabase.memory());
     addTearDown(db.close);

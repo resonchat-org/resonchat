@@ -42,10 +42,10 @@ void main() {
 
     final original = await cache.writeStream(source(), 'large.bin');
     await db.customStatement("INSERT INTO chats(jid) VALUES ('peer')");
-    await db.customStatement(
-      "INSERT INTO messages(chat_jid,sender,body,incoming,local_path) VALUES ('peer','peer','large',1,?)",
-      [original],
+    final id = await db.customInsert(
+      "INSERT INTO messages(chat_jid,sender,body,incoming) VALUES ('peer','peer','large',1)",
     );
+    await db.downloadsDao.put((chat: 'peer', event: id.toString()), original);
     final file = File('${dir.path}/large.resonbackup');
     await exportMigration(
       db,
@@ -64,7 +64,9 @@ void main() {
     await input.restore(db, account, media: cache);
     final row = await db.select(db.messages).getSingle();
     var offset = 0;
-    await for (final block in cache.openRead(row.localPath)) {
+    await for (final block in cache.openRead(
+      (await db.downloadsDao.path(row.downloadKey))!,
+    )) {
       expect(ByteData.sublistView(block).getUint32(0), offset);
       offset += block.length;
     }

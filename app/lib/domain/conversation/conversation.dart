@@ -50,6 +50,9 @@ class Conversation {
 
 /// Lists and searches conversations and manages pinning, archiving and notifications.
 abstract interface class ConversationService {
+  /// Current sending mode for review. Null means the destination is unavailable.
+  Future<bool?> sendsEncrypted(String id);
+
   /// Searches message history across this account or just [conversationId].
   Stream<List<MessageMatch>> search(
     String needle, {

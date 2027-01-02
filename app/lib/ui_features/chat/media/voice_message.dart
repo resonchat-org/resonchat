@@ -10,6 +10,7 @@ import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/messaging/audio_duration.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
@@ -73,11 +74,19 @@ class _VoiceMessageTileState extends ConsumerState<VoiceMessageTile> {
   Future<void> _loadLocalDuration() async {
     final generation = _generation;
     final path = message.localPath;
-    if (!mediaStore.existsSync(path)) return;
-    final bytes = await mediaStore.readBytes(path);
-    if (bytes == null || !mounted || generation != _generation) return;
-    final duration = parseAudioDuration(bytes, mime: message.mediaMime);
-    if (duration != null && mounted) {
+    final Duration? duration;
+    try {
+      duration =
+          await (mediaCacheFor(chatKey)?.duration(path) ??
+              mediaStore.audioDuration(path));
+    } catch (_) {
+      // A lock or cache eviction may interrupt this optional preview.
+      return;
+    }
+    if (duration != null &&
+        mounted &&
+        generation == _generation &&
+        _localDuration == null) {
       setState(() => _localDuration = duration);
     }
   }
@@ -97,6 +106,22 @@ class _VoiceMessageTileState extends ConsumerState<VoiceMessageTile> {
     final meta = widget.colors?.bubbleMeta ?? colors.onSurfaceVariant;
     final waveform = voiceWaveform('${message.id}:${message.eventId}');
     final controller = ref.read(voicePlaybackControllerProvider);
+
+    ref.listen(
+      voicePlaybackControllerProvider.select((player) {
+        final state = player.state;
+        return state.matches(chatKey, message.id)
+            ? state.duration
+            : Duration.zero;
+      }),
+      (_, duration) {
+        if (duration.inMilliseconds <= 0 || _localDuration == duration) return;
+        _localDuration = duration;
+        unawaited(
+          mediaCacheFor(chatKey)?.rememberDuration(message.localPath, duration),
+        );
+      },
+    );
 
     return Consumer(
       builder: (context, ref, _) {

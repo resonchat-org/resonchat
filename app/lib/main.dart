@@ -13,7 +13,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:synchronized/synchronized.dart';
 
 import 'package:resonchat/account/account_hub.dart';
-import 'package:resonchat/domain/calls/calls.dart';
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/locale_controller.dart';
@@ -39,6 +38,7 @@ import 'package:resonchat/security/envelope_store_io.dart'
 import 'package:resonchat/security/lock_method.dart';
 import 'package:resonchat/state/app_wiring.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/state/security_defaults.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/navigation/routes.dart';
@@ -51,7 +51,6 @@ import 'package:resonchat/ui_core/windows/settings_window.dart';
 import 'package:resonchat/ui_features/app_lock/password_form.dart';
 import 'package:resonchat/ui_features/calls/call_ui.dart';
 import 'package:resonchat/ui_features/chat/emoji/emoji_data.dart';
-import 'package:resonchat/ui_features/chat/location/map_prefs.dart';
 import 'package:resonchat/ui_features/disguise/disguise_2048_page.dart';
 import 'package:resonchat/ui_features/home/shell_chrome.dart';
 import 'package:resonchat/ui_features/settings/automation_page.dart';
@@ -123,7 +122,6 @@ Future<StartupResult> bootApp() async {
   // Global database first (SOCKS / locale), before any account session.
   final prefs = await openGlobalDatabase();
   await mediaStore.initialize();
-  await refreshMapPreviewSettings(prefs);
   await AppLock.instance.load(prefs);
   _checkUnlocked();
   await ChatShortcuts.clearIfLocked();
@@ -138,10 +136,7 @@ Future<StartupResult> bootApp() async {
   appNetwork.resume();
   // Load the outbound route before constructing either protocol's clients.
   appNetwork.config = await prefs.preferencesDao.socks5Proxy();
-  final policy = await prefs.preferencesDao.callPolicy().catchError(
-    (Object _) => (false, false),
-  );
-  calls.configure(policy.$1, policy.$2);
+  await refreshSecurityDefaults(prefs);
   final hub = AccountHub(
     protocols: [XmppProtocol(), MatrixProtocol()],
     cacheLimitMb: await prefs.preferencesDao.cacheLimitMb(),

@@ -8,8 +8,35 @@ import 'package:resonchat/domain/account/account.dart';
 import 'package:resonchat/domain/notifications/quiet_hours.dart';
 import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/persistence/global/quiet_hours.dart';
+import 'package:resonchat/untracker/prefs.dart';
 
 void main() {
+  test(
+    'security defaults respect explicit preferences across mode changes',
+    () async {
+      final db = GlobalDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final prefs = db.preferencesDao;
+      expect(await loadRemoveTrackingEnabled(db), isFalse);
+      expect((await prefs.mapPreview()).enabled, '1');
+      await prefs.setStrictSecurity(true);
+      expect(await loadRemoveTrackingEnabled(db), isTrue);
+      expect((await prefs.mapPreview()).enabled, '0');
+      expect(await prefs.callPolicy(), (false, false));
+      expect(await StatusSharing.osInfo.read(db), isFalse);
+      expect(await StatusSharing.timeZone.read(db), isFalse);
+      expect(await StatusSharing.appInfo.read(db), isTrue);
+      expect(await StatusSharing.presence.read(db), isTrue);
+      expect(await StatusSharing.readReceipts.read(db), isTrue);
+      await StatusSharing.appInfo.write(db, false);
+      await prefs.setCallPolicy(true, false);
+      expect(await prefs.callPolicy(), (true, false));
+      await prefs.setStrictSecurity(false);
+      expect(await StatusSharing.appInfo.read(db), isFalse);
+      expect(await StatusSharing.timeZone.read(db), isTrue);
+      expect(await loadRemoveTrackingEnabled(db), isFalse);
+    },
+  );
   test('app and OS sharing defaults apply to both protocols', () async {
     final prefs = GlobalDatabase(NativeDatabase.memory());
     addTearDown(prefs.close);
@@ -17,21 +44,21 @@ void main() {
     expect(option.appliesTo(ProtocolId.matrix), isTrue);
     expect(option.appliesTo(ProtocolId.xmpp), isTrue);
     expect(await option.read(prefs), isTrue);
-    expect(await StatusSharing.osInfo.read(prefs), isFalse);
+    expect(await StatusSharing.osInfo.read(prefs), isTrue);
     await option.write(prefs, false);
     expect(await option.read(prefs), isFalse);
-    expect(await StatusSharing.timeZone.read(prefs), isFalse);
+    expect(await StatusSharing.timeZone.read(prefs), isTrue);
   });
 
   test(
-    'sharing time is opt-in and independent of other status controls',
+    'sharing time is on by default and independent of other status controls',
     () async {
       final db = GlobalDatabase(NativeDatabase.memory());
       addTearDown(db.close);
-      expect(await StatusSharing.timeZone.read(db), isFalse);
-      await StatusSharing.timeZone.write(db, true);
-      await StatusSharing.presence.write(db, false);
       expect(await StatusSharing.timeZone.read(db), isTrue);
+      await StatusSharing.timeZone.write(db, false);
+      await StatusSharing.presence.write(db, false);
+      expect(await StatusSharing.timeZone.read(db), isFalse);
       expect(await StatusSharing.readReceipts.read(db), isTrue);
       expect(await StatusSharing.presence.read(db), isFalse);
     },
@@ -51,10 +78,10 @@ void main() {
     },
   );
 
-  test('no preferences or corrupt values never opt in', () async {
+  test('calls default on while corrupt values stay off', () async {
     final db = GlobalDatabase(NativeDatabase.memory());
     addTearDown(db.close);
-    expect(await db.preferencesDao.callPolicy(), (false, false));
+    expect(await db.preferencesDao.callPolicy(), (true, false));
     await db.preferencesDao.setString('calls', 'true');
     expect(await db.preferencesDao.callPolicy(), (false, false));
     await db.preferencesDao.setCallPolicy(true, true);

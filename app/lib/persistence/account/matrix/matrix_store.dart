@@ -84,18 +84,16 @@ class DriftMatrixStore implements mx.MatrixStore {
   }
 
   Stream<List<({String bucket, String key, Object? value})>> exportPages(
-    Set<String> boxesToExport, {
-    required bool attachments,
-  }) async* {
+    Set<String> boxesToExport,
+  ) async* {
     final placeholders = List.filled(boxesToExport.length, '?').join(',');
-    final mediaFilter = attachments ? " OR bucket GLOB 'media:!*'" : '';
     for (final table in ['matrix_state', 'matrix_events']) {
       String? bucket, key;
       while (true) {
         final rows = await db
             .customSelect(
               'SELECT bucket,key,value FROM $table '
-              'WHERE (bucket IN ($placeholders)$mediaFilter) '
+              'WHERE bucket IN ($placeholders) '
               "${bucket == null ? '' : 'AND (bucket,key) > (?,?)'} ORDER BY bucket,key LIMIT 128",
               variables: [
                 for (final box in boxesToExport) Variable(box),
@@ -122,17 +120,13 @@ class DriftMatrixStore implements mx.MatrixStore {
     String room,
     String event,
     String path,
-    int revision,
-  ) => _media.attachDownload(
+    int revision, {
+    MediaFacts? facts,
+  }) => db.downloadsDao.attach(
+    _media,
     path,
-    () => db.transaction(() async {
-      if (revision != _historyRevision) return null;
-      final box = _mediaPaths(room);
-      final existing = await box.get(event);
-      if (existing != null && _media.existsSync(existing)) return existing;
-      await box.put(event, path);
-      return path;
-    }),
+    () => revision == _historyRevision ? (chat: room, event: event) : null,
+    facts: facts,
   );
 
   @override
@@ -145,12 +139,7 @@ class DriftMatrixStore implements mx.MatrixStore {
     // Only a full history wipe owns the attachments. Closing a session or
     // clearing the SDK's disposable caches must keep them.
     final paths = await db.transaction(() async {
-      final files = await db
-          .customSelect(
-            "SELECT DISTINCT value FROM matrix_state WHERE bucket GLOB 'media:!*'",
-          )
-          .map((row) => jsonDecode(row.read<String>('value')) as String)
-          .get();
+      final files = await db.downloadsDao.clear();
       await db.customStatement('DELETE FROM matrix_state');
       await db.customStatement('DELETE FROM matrix_events');
       await db.customStatement('DELETE FROM matrix_uploads');
@@ -236,9 +225,4 @@ extension MatrixRoomStorage on DriftMatrixStore {
   Future<void> setArchived(String room, DateTime? at) => at == null
       ? _archive.delete(room)
       : _archive.put(room, at.millisecondsSinceEpoch);
-  mx.Box<String> _mediaPaths(String room) => openBox<String>('media:$room');
-  Future<Map<String, String>> mediaPaths(String room) =>
-      _mediaPaths(room).getAllValues();
-  Future<String?> mediaPath(String room, String event) =>
-      _mediaPaths(room).get(event);
 }

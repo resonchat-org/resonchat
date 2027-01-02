@@ -72,19 +72,19 @@ void main() {
       );
       final context = tester.element(find.text('inbox'));
       final l = context.l10n;
-      final result = pickConversation(context, sharePreview: 'shared text');
+      final result = pickTargets(context, preview: 'shared text');
       await tester.pumpAndSettle();
       expect(find.text('shared text'), findsOneWidget);
       await tester.tap(find.text(l.retry));
       await tester.pumpAndSettle();
       expect(find.text('Bob'), findsNWidgets(2));
-      expect(find.text(l.shareMultipleXmpp), findsNothing);
+      expect(find.text(l.shareMultiple), findsOneWidget);
       await tester.enterText(find.byType(TextField), ' work ');
       await tester.pumpAndSettle();
       expect(find.text('Bob'), findsOneWidget);
       await tester.tap(find.text('Bob'));
       await tester.pumpAndSettle();
-      expect((await result)?.ref, rows.last.ref);
+      expect((await result)?.single?.ref, rows.last.ref);
       expect(archiveReads, 0);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
@@ -132,20 +132,20 @@ void main() {
         ),
       );
       final context = tester.element(find.text('inbox'));
-      final xmpp = pickForwardTarget(
+      final xmpp = pickForwardTargets(
         context,
         selectionCount: 2,
         subtitle: 'resend',
       );
       await tester.pumpAndSettle();
       expect(find.text('Bob'), findsNWidgets(2));
-      expect(find.text(context.l10n.shareMultipleXmpp), findsNothing);
+      expect(find.text(context.l10n.shareMultiple), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'work');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Bob'));
       await tester.pumpAndSettle();
-      expect(await xmpp, rows[1].ref.key);
-      final matrix = pickForwardTarget(
+      expect((await xmpp)?.single?.ref, rows[1].ref);
+      final matrix = pickForwardTargets(
         context,
         selectionCount: 1,
         subtitle: 'forward',
@@ -155,7 +155,7 @@ void main() {
       expect(find.text('Bob'), findsOneWidget);
       await tester.tap(find.text('Bob'));
       await tester.pumpAndSettle();
-      expect(await matrix, rows.last.ref.key);
+      expect((await matrix)?.single?.ref, rows.last.ref);
     },
   );
 

@@ -5,7 +5,6 @@
 // a gallery of photos + a list of files / voice messages.
 
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,6 +13,7 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/messaging/message_links.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/media/attachment_image.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
@@ -184,7 +184,7 @@ class _ImageThumb extends StatefulWidget {
 }
 
 class _ImageThumbState extends State<_ImageThumb> {
-  Uint8List? _bytes;
+  AttachmentImage? _preview;
   bool _busy = false;
   String? _error;
 
@@ -200,7 +200,7 @@ class _ImageThumbState extends State<_ImageThumb> {
     if (oldWidget.chatKey != widget.chatKey ||
         oldWidget.message.id != widget.message.id ||
         oldWidget.message.localPath != widget.message.localPath) {
-      _bytes = null;
+      _preview = null;
       _error = null;
       _busy = false;
       unawaited(_loadLocal());
@@ -210,21 +210,25 @@ class _ImageThumbState extends State<_ImageThumb> {
   Future<void> _loadLocal() async {
     final path = widget.message.localPath;
     if (!mediaStore.existsSync(path)) {
-      if (_bytes != null && mounted) setState(() => _bytes = null);
+      if (_preview != null && mounted) setState(() => _preview = null);
       return;
     }
-    final bytes = await mediaStore.readBytes(path);
+    final preview = await AttachmentImage.load(
+      path,
+      mediaCacheFor(widget.chatKey),
+      animate: false,
+    );
     if (!mounted || path != widget.message.localPath) return;
-    setState(() => _bytes = bytes);
+    setState(() => _preview = preview);
   }
 
   Future<void> _open() async {
-    final bytes = _bytes;
-    if (bytes != null) {
+    final preview = _preview;
+    if (preview != null) {
       await openChatImage(
         context,
         widget.message,
-        bytes,
+        preview,
         chatKey: widget.chatKey,
       );
       return;
@@ -247,7 +251,7 @@ class _ImageThumbState extends State<_ImageThumb> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final bytes = _bytes;
+    final preview = _preview;
     return Material(
       color: scheme.surfaceContainerHighest,
       child: InkWell(
@@ -255,9 +259,9 @@ class _ImageThumbState extends State<_ImageThumb> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (bytes != null)
+            if (preview != null)
               AdaptiveImage(
-                bytes,
+                preview.bytes,
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) => Icon(
                   Icons.broken_image_outlined,

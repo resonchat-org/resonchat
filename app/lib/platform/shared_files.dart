@@ -8,6 +8,8 @@ import 'package:cross_file/cross_file.dart';
 import 'package:mime/mime.dart';
 import 'package:pasteboard/pasteboard.dart';
 
+import 'package:resonchat/media/file_extension.dart';
+
 const shareChannel = MethodChannel('org.resonchat.resonchat/share');
 List<XFile> sharedFiles(Map<dynamic, dynamic> data) {
   final files = <XFile>[];
@@ -42,16 +44,25 @@ Future<List<XFile>> clipboardFiles() async {
     try {
       final bytes = await Pasteboard.image;
       if (bytes != null && bytes.isNotEmpty) {
-        final mime = lookupMimeType('', headerBytes: bytes);
-        final name =
-            'clipboard.${mime == 'image/jpeg'
-                ? 'jpg'
-                : mime == 'image/webp'
-                ? 'webp'
-                : 'png'}';
+        final name = clipboardImageName(bytes);
         files.add(XFile.fromData(bytes, name: name, path: name));
       }
     } catch (_) {}
   }
   return files;
+}
+
+final _clipboardTypes = MimeTypeResolver()
+  ..addMagicNumber([0x42, 0x4d], 'image/bmp')
+  ..addMagicNumber([0, 0, 1, 0], 'image/x-icon')
+  ..addMagicNumber(
+    [0, 0, 0, 0, ...'ftypavif'.codeUnits],
+    'image/avif',
+    mask: [0, 0, 0, 0, ...List.filled(8, 0xff)],
+  );
+
+String clipboardImageName(Uint8List bytes) {
+  final mime = _clipboardTypes.lookup('', headerBytes: bytes);
+  final extension = fileExtensionForMime(mime, family: 'image') ?? 'png';
+  return 'clipboard.$extension';
 }

@@ -44,7 +44,8 @@ same room. A room ID alone cannot select the right local history.
 
 **Settings → Privacy** applies to all accounts. **Share app information** defaults
 to on. An explicit opt-out survives upgrades. **Share operating system
-information** defaults to off and only takes effect while app sharing is on.
+information** defaults to on in standard mode and off in strict mode.
+It only takes effect while app sharing is on.
 Turning off the parent suspends the saved OS choice. The OS value is a platform
 family such as Linux or Android. It excludes versions, hostnames and models.
 
@@ -94,6 +95,19 @@ The [code reference](../../reference/code/) maps contracts to classes.
 
 The Matrix adapter reads SDK events from the account store. Copying them into
 a second message table would introduce two competing histories.
+
+Both protocols use the account's `message_downloads` table. The key combines
+the conversation ID with the local message ID for XMPP or event ID for Matrix.
+The index keeps the original byte count, available media duration and image
+dimensions for the lifetime of the download. The encrypted account database
+stores disposable image previews and video covers in `media_thumbnails`, keyed
+by the immutable file handle. Removing the last reference drops its preview.
+The SDK can clear its own caches without affecting downloaded files.
+**Settings → Storage and media → Manage storage** counts each private copy once.
+A chat can release a file only when all references belong to that chat.
+Clearing downloads preserves messages, pending and failed sends, and exported
+copies. Cache cleanup uses the same eviction rules as the cache limit.
+
 `persistence/connection/database_connection.dart` selects the platform backend.
 Native builds use SQLCipher files. Browser builds run SQLite3MultipleCiphers
 in a dedicated worker per database. The first open selects OPFS or IndexedDB.

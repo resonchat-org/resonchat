@@ -14,6 +14,7 @@ import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/media/attachment_image.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/xmpp/stickers/sticker_pack_xml.dart';
 import 'package:resonchat/protocols/xmpp/stickers/stickers.dart';
@@ -25,15 +26,21 @@ bool canDisplaySticker(
   ChatMessage message,
   StickerMessageMeta meta,
   Uint8List bytes,
+) => _stickerAccess(message, meta, bytes).display;
+
+({bool display, bool cache}) _stickerAccess(
+  ChatMessage message,
+  StickerMessageMeta meta,
+  Uint8List bytes,
 ) {
-  if (bytes.isEmpty) return false;
-  if (message.mediaUrl.startsWith('mxc://')) {
-    return stickerImageHeader(bytes) != null;
-  }
+  if (bytes.isEmpty) return (display: false, cache: false);
+
   // An outgoing sticker is cached locally before its HTTP upload finishes.
   // That local copy does not need a remote source to be displayable.
-  if (message.localPath.isNotEmpty && message.mediaUrl.isEmpty) {
-    return stickerImageHeader(bytes) != null;
+  if (message.mediaUrl.startsWith('mxc://') ||
+      (message.localPath.isNotEmpty && message.mediaUrl.isEmpty)) {
+    final safe = stickerImageHeader(bytes) != null;
+    return (display: safe, cache: safe);
   }
   final item = stickerItemForMessageMeta(
     meta,
@@ -44,7 +51,10 @@ bool canDisplaySticker(
         'https://local.invalid/sticker',
     ],
   );
-  return isSafeToDisplay(StickerCandidate(item: item, bytes: bytes));
+  final verdict = StickerSafety.check(
+    StickerCandidate(item: item, bytes: bytes),
+  );
+  return (display: verdict.canDisplay, cache: verdict.canCache);
 }
 
 class StickerMessageView extends StatefulWidget {
@@ -111,8 +121,18 @@ class _StickerMessageViewState extends State<StickerMessageView> {
         final bytes = await mediaStore.readBytes(message.localPath);
         if (!current()) return;
         if (bytes != null && bytes.isNotEmpty) {
-          _bytes = bytes;
-          _decodable = canDisplaySticker(message, _meta, bytes);
+          // Validate the original against this message before reusing any preview.
+          final access = _stickerAccess(message, _meta, bytes);
+          final preview = access.display && access.cache
+              ? await AttachmentImage.load(
+                  message.localPath,
+                  mediaCacheFor(key),
+                  verified: bytes,
+                )
+              : null;
+          if (!current()) return;
+          _bytes = preview?.bytes ?? bytes;
+          _decodable = access.display;
           return;
         }
       }

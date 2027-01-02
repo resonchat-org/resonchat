@@ -55,6 +55,71 @@ Uint8List _box(String type, Uint8List payload) {
 }
 
 void main() {
+  test('wide movie headers work without native 64-bit ByteData', () {
+    final payload = ByteData(32)
+      ..setUint8(0, 1)
+      ..setUint32(20, 1000)
+      ..setUint32(28, 3500);
+    final bytes = Uint8List.fromList([
+      0,
+      0,
+      0,
+      1,
+      ...'moov'.codeUnits,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      56,
+      ..._box('mvhd', payload.buffer.asUint8List()),
+    ]);
+    expect(parseAudioDuration(bytes), const Duration(milliseconds: 3500));
+    bytes[8] = 255;
+    expect(parseAudioDuration(bytes), isNull);
+  });
+
+  test('split headers and a large media box before moov do not require collecting audio', () {
+    final movie = mp4(timescale: 1000, duration: 3500);
+    final reader = AudioDurationReader();
+    void fragmented(Uint8List bytes) {
+      for (var i = 0; i < bytes.length; i++) {
+        reader.add(Uint8List.sublistView(bytes, i, i + 1));
+      }
+    }
+
+    fragmented(Uint8List.sublistView(movie, 0, 12));
+    const length = 1024 * 1024;
+    fragmented(
+      Uint8List.fromList([
+        ...(ByteData(4)..setUint32(0, length + 8)).buffer.asUint8List(),
+        ...'mdat'.codeUnits,
+      ]),
+    );
+    final block = Uint8List(4096);
+    for (var i = 0; i < length; i += block.length) {
+      reader.add(block);
+    }
+    fragmented(Uint8List.sublistView(movie, 12));
+    expect(reader.finish(), const Duration(milliseconds: 3500));
+    expect(
+      parseAudioDuration(Uint8List.sublistView(movie, 0, movie.length - 1)),
+      isNull,
+    );
+  });
+
+  test('WAV headers can cross blocks and duration excludes missing data', () {
+    final bytes = wav(byteRate: 8000, dataBytes: 16000);
+    final reader = AudioDurationReader();
+    for (var i = 0; i < 44; i++) {
+      reader.add(Uint8List.sublistView(bytes, i, i + 1));
+    }
+    reader.add(Uint8List.sublistView(bytes, 44, 8044));
+    expect(reader.finish(), const Duration(seconds: 1));
+  });
+
   test('parses WAV duration from byte rate and data size', () {
     final bytes = wav(byteRate: 8000, dataBytes: 16000);
     expect(parseAudioDuration(bytes), const Duration(seconds: 2));

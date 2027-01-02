@@ -645,7 +645,7 @@ class XmppMessaging implements MessagingService, OutgoingTransport {
           row.incoming ||
           row.retracted ||
           row.mediaUrl.isNotEmpty ||
-          row.localPath.isNotEmpty ||
+          await _db.downloadsDao.path(row.downloadKey) != null ||
           body.trim().isEmpty ||
           row.sendStatus == MessageSendStatus.sendFailed ||
           row.sendStatus == MessageSendStatus.waiting) {
@@ -744,10 +744,11 @@ class XmppMessaging implements MessagingService, OutgoingTransport {
           sendStatus: const Value(MessageSendStatus.waiting),
           mediaMime: Value(mime),
           mediaName: Value(fileLabel),
-          localPath: Value(cached.path),
           threadId: Value(threadId),
           threadParent: Value(threadParent),
         ),
+        localPath: cached.path,
+        facts: cached.facts,
         privateRecipient: target.recipient,
         expected: options.expected,
       );
@@ -906,12 +907,13 @@ class XmppMessaging implements MessagingService, OutgoingTransport {
     if (!await _db.messagesDao.claimRetry(row.id)) return false;
     try {
       var text = edited ?? row.body;
-      final file = row.localPath.isNotEmpty || row.mediaUrl.isNotEmpty;
+      final localPath = await _db.downloadsDao.path(row.downloadKey) ?? '';
+      final file = localPath.isNotEmpty || row.mediaUrl.isNotEmpty;
       var fileUrl = row.mediaUrl;
       Uint8List? localBytes;
       if (file) {
         if (fileUrl.isEmpty) {
-          localBytes = await mediaStore.readBytes(row.localPath);
+          localBytes = await mediaStore.readBytes(localPath);
           if (localBytes == null) throw StateError('Missing attachment');
           final upload = await _xmpp.httpFiles.uploadBytes(
             localBytes,
@@ -929,18 +931,17 @@ class XmppMessaging implements MessagingService, OutgoingTransport {
           );
         }
         text = fileUrl;
-        if (track == Track.pqOmemo && row.localPath.isNotEmpty) {
-          localBytes = await mediaStore.readBytes(row.localPath);
-        }
       } else if (edited != null) {
         await _db.messagesDao.updateOutgoingBody(peerJid, token, text);
       }
       StickerSendShape? retrySticker;
       final stickerMeta = StickerMessageMeta.parse(row.mediaName);
       if (stickerMeta != null && row.replyTo.isEmpty) {
-        final bytes = row.localPath.isNotEmpty
-            ? await mediaStore.readBytes(row.localPath)
-            : null;
+        final bytes =
+            localBytes ??
+            (localPath.isNotEmpty
+                ? await mediaStore.readBytes(localPath)
+                : null);
         if (bytes == null || fileUrl.isEmpty) {
           throw StateError('Missing sticker');
         }
@@ -965,7 +966,8 @@ class XmppMessaging implements MessagingService, OutgoingTransport {
                 source: fileUrl,
                 name: row.mediaName,
                 mediaType: row.mediaMime,
-                size: localBytes?.length,
+                size:
+                    localBytes?.length ?? await _db.mediaCache.size(localPath),
               ),
             ]
           : const <StickerStanzaNode>[];
@@ -1065,10 +1067,11 @@ class XmppMessaging implements MessagingService, OutgoingTransport {
           mediaUrl: Value(provisional.sourceUrl),
           mediaMime: Value(provisional.mime),
           mediaName: Value(provisional.name),
-          localPath: Value(cached.path),
           threadId: Value(threadId),
           threadParent: Value(threadParent),
         ),
+        localPath: cached.path,
+        facts: cached.facts,
         privateRecipient: target.recipient,
         expected: options.expected,
       );

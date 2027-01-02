@@ -154,26 +154,24 @@ Stream<Object> _records(
   final boxesToExport = {..._history, ..._extra, if (identity) ..._device}
     ..removeAll({'box_client', ...matrixCacheBoxes});
   final store = DriftMatrixStore(db);
-  await for (final rows in store.exportPages(
-    boxesToExport,
-    attachments: attachments,
-  )) {
+  await for (final rows in store.exportPages(boxesToExport)) {
     final boxes = <String, Json>{};
     for (final row in rows) {
-      final (:bucket, :key, :value) = row;
-      if (boxesToExport.contains(bucket)) {
-        (boxes[bucket] ??= {})[key] = value;
-      } else if (attachments && bucket.startsWith('media:!')) {
-        final path = value as String;
-        if (!cache.existsSync(path)) continue;
-        yield <String, dynamic>{
-          'file': [bucket, key],
-        };
-        yield* attachmentBlocks(cache.openRead(path));
-        yield <String, dynamic>{'endFile': true};
-      }
+      (boxes[row.bucket] ??= {})[row.key] = row.value;
     }
-    if (boxes.isNotEmpty) yield <String, dynamic>{'matrix': boxes};
+    yield <String, dynamic>{'matrix': boxes};
+  }
+  if (!attachments) return;
+  // The media prefix belongs to the archive format, not SDK storage.
+  await for (final page in db.downloadsDao.pages()) {
+    for (final download in page) {
+      if (!cache.existsSync(download.path)) continue;
+      yield <String, dynamic>{
+        'file': ['media:${download.chat}', download.event],
+      };
+      yield* attachmentBlocks(cache.openRead(download.path));
+      yield <String, dynamic>{'endFile': true};
+    }
   }
 }
 
@@ -412,13 +410,14 @@ class MigrationInput {
       throw const FormatException();
     }
     final cache = media ?? mediaStore;
-    final written = <String>{};
+    final written = <String, MediaFacts>{};
     Future<String> save([Stream<Uint8List>? chunks]) async {
+      final probe = MediaProbe();
       final path = await cache.writeStream(
-        chunks ?? _attachment(),
+        (chunks ?? _attachment()).map(probe.add),
         'attachment',
       );
-      written.add(path);
+      written[path] = probe.finish();
       return path;
     }
 
@@ -435,7 +434,7 @@ class MigrationInput {
     final matrix = account.protocol == ProtocolId.matrix;
     final identity = header['identity'] == true;
     try {
-      return await db.transaction(() async {
+      Future<int> restoreRows() async {
         if (_format == MigrationFormat.ceb) {
           return importCeb(db, header, account, _records, save, (path) async {
             await cache.deletePath(path);
@@ -480,9 +479,12 @@ class MigrationInput {
             final pair = record['file'] as List;
             final bucket = pair.first as String;
             if (!bucket.startsWith('media:!')) throw const FormatException();
-            final box = store.openBox<String>(bucket);
-            final restored = await restoreFile(await box.get(pair.last));
-            if (restored != null) await box.put(pair.last, restored);
+            final key = (
+              chat: bucket.substring('media:'.length),
+              event: pair.last as String,
+            );
+            final restored = await restoreFile(await db.downloadsDao.path(key));
+            if (restored != null) await db.downloadsDao.put(key, restored);
           } else if (!matrix &&
               identity &&
               !devices &&
@@ -503,9 +505,21 @@ class MigrationInput {
         }
         if (identity && !matrix && !devices) throw const FormatException();
         return count;
+      }
+
+      return await db.transaction(() async {
+        final count = await restoreRows();
+        for (final entry in written.entries) {
+          await db.mediaCache.record(
+            entry.key,
+            size: entry.value.size,
+            durationMs: entry.value.durationMs,
+          );
+        }
+        return count;
       });
     } catch (_) {
-      await cache.deletePaths(written);
+      await cache.deletePaths(written.keys);
       rethrow;
     } finally {
       await close();

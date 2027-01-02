@@ -9,8 +9,11 @@ const prefRemoveTrackingEnabledKey = 'pref_remove_tracking_enabled';
 
 Future<bool> loadRemoveTrackingEnabled([GlobalDatabase? prefs]) async {
   final db = prefs ?? globalDatabase;
-  final raw = await db.preferencesDao.getString(prefRemoveTrackingEnabledKey);
-  return raw == '1';
+  return db.preferencesDao.readBool(
+    prefRemoveTrackingEnabledKey,
+    defaultValue: false,
+    strictDefaultValue: true,
+  );
 }
 
 Future<void> saveRemoveTrackingEnabled(

@@ -14,7 +14,6 @@ import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/media/file_preview.dart';
-import 'package:resonchat/persistence/account/matrix/matrix_store.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/matrix/encryption/megolm.dart';
 import 'package:resonchat/protocols/matrix/polls.dart';
@@ -196,7 +195,7 @@ class MatrixTimeline implements Timeline {
     final timeline = await room.getTimeline(onUpdate: refresh);
     try {
       if (_ticks.isClosed) throw StateError('Timeline closed');
-      final paths = await session.store.mediaPaths(id);
+      final paths = await session.store.db.downloadsDao.paths(id);
       if (_ticks.isClosed) throw StateError('Timeline closed');
       _paths.addAll(paths);
       return _timeline = timeline;
@@ -290,6 +289,12 @@ class MatrixTimeline implements Timeline {
     _ticks.close();
     _release();
     _paths.clear();
+  }
+
+  void forgetMedia(Set<String> paths) {
+    final count = _paths.length;
+    _paths.removeWhere((_, path) => paths.contains(path));
+    if (_paths.length != count) refresh();
   }
 
   void refresh() {
@@ -491,6 +496,7 @@ class MatrixTimeline implements Timeline {
       event.eventId,
       path,
       revision,
+      facts: MediaProbe.inspect(file.bytes),
     );
     if (retained == null) return;
     _paths[event.eventId] = retained;
@@ -507,7 +513,12 @@ class MatrixTimeline implements Timeline {
       path = _paths[message.eventId] ?? '';
       if (path.isEmpty) {
         try {
-          path = await session.store.mediaPath(id, message.eventId) ?? '';
+          path =
+              await session.store.db.downloadsDao.path((
+                chat: id,
+                event: message.eventId,
+              )) ??
+              '';
         } catch (_) {
           path = '';
         }

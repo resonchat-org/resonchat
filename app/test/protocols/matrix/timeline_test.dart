@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart' as mx;
 
+import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/persistence/account/matrix/matrix_store.dart';
 import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
@@ -37,20 +38,24 @@ class _Room extends Fake implements mx.Room {
   }
 }
 
-class _Paths extends Fake implements mx.Box<String> {
+class _Paths extends Fake implements DownloadsDao {
   final started = Completer<void>();
   final result = Completer<Map<String, String>>();
   @override
-  Future<Map<String, String>> getAllValues() {
+  Future<Map<String, String>> paths(String chat) {
     started.complete();
     return result.future;
   }
 }
 
 class _Store extends Fake implements DriftMatrixStore {
-  var paths = _Paths();
   @override
-  mx.Box<T> openBox<T>(String name) => paths as mx.Box<T>;
+  final _Database db = _Database();
+}
+
+class _Database extends Fake implements AccountDatabase {
+  @override
+  _Paths downloadsDao = _Paths();
 }
 
 class _Session extends Fake implements MatrixSession {
@@ -78,7 +83,7 @@ void main() {
       final first = timeline.olderHistoryExhausted();
       final second = timeline.olderHistoryExhausted();
       final thread = timeline.loadThread(r'$root');
-      final paths = session.store.paths;
+      final paths = session.store.db.downloadsDao;
       await paths.started.future;
       final checks = [
         for (final call in [first, second]) expectLater(call, throwsStateError),
@@ -88,7 +93,7 @@ void main() {
       await thread;
       expect(session.source.opened.single.cancellations, 1);
 
-      session.store.paths = _Paths()..result.complete({});
+      session.store.db.downloadsDao = _Paths()..result.complete({});
       expect(await timeline.olderHistoryExhausted(), isFalse);
       expect(await timeline.olderHistoryExhausted(), isFalse);
       expect(session.source.opened, hasLength(2));
@@ -101,7 +106,7 @@ void main() {
     'close during loading never publishes or reopens a cancelled timeline',
     () async {
       final pending = timeline.olderHistoryExhausted();
-      final paths = session.store.paths;
+      final paths = session.store.db.downloadsDao;
       await paths.started.future;
       timeline.close();
       paths.result.complete({});

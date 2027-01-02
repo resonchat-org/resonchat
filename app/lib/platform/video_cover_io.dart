@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import 'package:path_provider/path_provider.dart';
 
+import 'package:resonchat/media/file_extension.dart';
 import 'package:resonchat/platform/linux_cli_io.dart';
 
 const _channel = MethodChannel('org.resonchat.resonchat/video_cover');
@@ -26,13 +27,7 @@ Future<Uint8List?> extractVideoCover(
   final cache = await getApplicationCacheDirectory();
   final dir = await cache.createTemp('resonchat-view-');
   try {
-    final suffix = switch (mime) {
-      'video/quicktime' => 'mov',
-      'video/webm' => 'webm',
-      'video/x-matroska' => 'mkv',
-      'video/x-msvideo' => 'avi',
-      _ => 'mp4',
-    };
+    final suffix = fileExtensionForMime(mime, family: 'video') ?? 'mp4';
     final file = File('${dir.path}/video.$suffix');
     final sink = file.openWrite();
     try {

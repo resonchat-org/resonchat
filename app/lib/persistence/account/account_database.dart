@@ -17,8 +17,10 @@ import 'package:resonchat/domain/messaging/room_activity.dart';
 import 'package:resonchat/domain/messaging/sticker.dart';
 import 'package:resonchat/persistence/account/cache_dao.dart';
 import 'package:resonchat/persistence/account/calls_dao.dart';
+import 'package:resonchat/persistence/account/downloads_dao.dart';
 import 'package:resonchat/persistence/account/drafts_dao.dart';
 import 'package:resonchat/persistence/account/history_dao.dart';
+import 'package:resonchat/persistence/account/media_cache_dao.dart';
 import 'package:resonchat/persistence/account/metadata_dao.dart';
 import 'package:resonchat/persistence/account/outbox_dao.dart';
 import 'package:resonchat/persistence/account/pins_dao.dart';
@@ -34,8 +36,10 @@ import 'package:resonchat/persistence/constants.dart';
 
 export 'package:resonchat/persistence/account/cache_dao.dart';
 export 'package:resonchat/persistence/account/calls_dao.dart';
+export 'package:resonchat/persistence/account/downloads_dao.dart';
 export 'package:resonchat/persistence/account/drafts_dao.dart';
 export 'package:resonchat/persistence/account/history_dao.dart';
+export 'package:resonchat/persistence/account/media_cache_dao.dart';
 export 'package:resonchat/persistence/account/metadata_dao.dart';
 export 'package:resonchat/persistence/account/outbox_dao.dart';
 export 'package:resonchat/persistence/account/pins_dao.dart';
@@ -66,6 +70,7 @@ part 'tables/translations.dart';
   tables: [
     Chats,
     Messages,
+    MessageDownloads,
     RosterEntries,
     BlockedContacts,
     PinnedMessages,
@@ -93,6 +98,7 @@ part 'tables/translations.dart';
 class AccountDatabase extends _$AccountDatabase {
   AccountDatabase(super.e);
 
+  void Function(Set<String> paths)? onMediaRemoved;
   // The account hub coalesces writes across sessions into a single sweep.
   void Function()? onCacheWrite;
 
@@ -101,6 +107,7 @@ class AccountDatabase extends _$AccountDatabase {
 
   @override
   MigrationStrategy get migration => _schema;
+  late final downloadsDao = DownloadsDao(this);
   late final cacheDao = CacheDao(this);
   late final callsDao = CallsDao(this);
   late final contactsDao = ContactsDao(this);
@@ -109,6 +116,7 @@ class AccountDatabase extends _$AccountDatabase {
   late final draftsDao = DraftsDao(this);
   late final historyDao = HistoryDao(this);
   late final messagesDao = MessagesDao(this);
+  late final mediaCache = MediaCacheDao(this);
   late final metadataDao = MetadataDao(this);
   late final outboxDao = OutboxDao(this);
   late final pinsDao = PinsDao(this);

@@ -149,9 +149,6 @@ class Messages extends Table {
   /// Original file name when known, else empty.
   TextColumn get mediaName => text().withDefault(const Constant(''))();
 
-  /// Absolute path of a downloaded/cached copy on this device, else empty.
-  TextColumn get localPath => text().withDefault(const Constant(''))();
-
   /// True when this inbound group message highlighted us (nick match or MUC PM).
   ///
   /// Stored at insert time (Conversations detects at paint; Telegram stores
@@ -244,4 +241,22 @@ extension PublicMessageRoute on Message {
   bool get publicRoomMessage =>
       mucRoute == publicRoomRoute ||
       (mucRoute.isEmpty && roomStanzaId.isNotEmpty);
+}
+
+/// Each database belongs to one account. The event key is the XMPP local
+/// row id or the Matrix event id, never an untrusted XMPP stanza id.
+@TableIndex(name: 'download_path', columns: {#path})
+class MessageDownloads extends Table {
+  TextColumn get chat => text()();
+  TextColumn get event => text()();
+  TextColumn get path => text()();
+
+  IntColumn get size => integer().nullable()();
+  // Zero means an authenticated scan found no supported duration.
+  IntColumn get durationMs => integer().nullable()();
+  IntColumn get width => integer().nullable()();
+  IntColumn get height => integer().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {chat, event};
 }

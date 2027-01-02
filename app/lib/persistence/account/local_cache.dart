@@ -33,6 +33,7 @@ Future<Uint8List?> cacheAvatar(
 // The order is the eviction policy. Only disposable snapshots belong here.
 // Membership and roster versions are coherent sets, never prune half of one.
 enum CacheGroup {
+  thumbnails('media_thumbnails', '1', 'length(bytes)'),
   avatars('avatar_cache', '1', 'length(bytes)'),
   stickers(
     'sticker_resources',
@@ -70,7 +71,8 @@ enum CacheGroup {
   }
 
   Future<void> evict(AccountDatabase db, int bytes) => db.transaction(() async {
-    if (this == avatars || this == rooms) {
+    if (this == thumbnails) db.mediaCache.invalidateThumbnails();
+    if (this == thumbnails || this == avatars || this == rooms) {
       // REPLACE gives refreshed thumbnails a new rowid.
       await db.customStatement(
         '''DELETE FROM $table WHERE rowid IN (

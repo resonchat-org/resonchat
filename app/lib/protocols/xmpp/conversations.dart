@@ -13,6 +13,7 @@ import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/app_notifications.dart';
+import 'package:resonchat/protocols/xmpp/chat/destination.dart';
 import 'package:resonchat/protocols/xmpp/connection/connection.dart';
 
 /// Exposes stored direct and group chats through the shared inbox interface.
@@ -31,6 +32,20 @@ class XmppConversations implements ConversationService {
     // A resource identifies a device or an occupant, not the conversation.
     final key = JID.fromString(id).toBare().toString();
     return (await db.cacheDao.cachedAvatar(key))?.bytes;
+  }
+
+  @override
+  Future<bool?> sendsEncrypted(String id) async {
+    final chat = await db.conversationsDao.getChat(id);
+    if (chat == null || chat.archived || xmpp.blockedJids.contains(id)) {
+      return null;
+    }
+    final destination = XmppDestination(
+      id,
+      group: chat.isGroup,
+      encryptable: chat.mucPrivateNonAnonymous,
+    );
+    return (await destination.selectedTrack(db)).scheme.enabled;
   }
 
   Future<void> answerMessage(String id, {required bool accept}) async {
@@ -96,21 +111,24 @@ class XmppConversations implements ConversationService {
                 for (final r in await db.contactsDao.allRosterEntries())
                   r.jid: r.name,
               };
-        final matches = rows.where(
-          (m) => filter.matches(
-            author:
-                '${m.sender} ${m.incoming ? names[m.sender.split('/').first] ?? '' : _owner}',
-            time: m.timestamp,
-            body: m.body,
-            mime: m.mediaMime.isEmpty && m.mediaName.isNotEmpty
-                ? lookupMimeType(m.mediaName) ?? ''
-                : m.mediaMime,
-            attached:
-                m.mediaName.isNotEmpty ||
-                m.mediaUrl.isNotEmpty ||
-                m.localPath.isNotEmpty,
-          ),
-        );
+        final matches = rows
+            .where((row) {
+              final m = row.message;
+              return filter.matches(
+                author:
+                    '${m.sender} ${m.incoming ? names[m.sender.split('/').first] ?? '' : _owner}',
+                time: m.timestamp,
+                body: m.body,
+                mime: m.mediaMime.isEmpty && m.mediaName.isNotEmpty
+                    ? lookupMimeType(m.mediaName) ?? ''
+                    : m.mediaMime,
+                attached:
+                    m.mediaName.isNotEmpty ||
+                    m.mediaUrl.isNotEmpty ||
+                    row.path.isNotEmpty,
+              );
+            })
+            .map((row) => row.message);
         return [
           for (final m in filter.allMatches ? matches : matches.take(200))
             MessageMatch(

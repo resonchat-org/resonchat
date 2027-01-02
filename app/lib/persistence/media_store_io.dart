@@ -156,41 +156,57 @@ class MediaStore {
   // External viewers need a short-lived, clear copy, never the cache path.
   Future<String> forViewer(String path, String preferredName) => _viewerFile(
     preferredName.isEmpty ? p.basename(path) : preferredName,
-    () => readBytes(path),
+    openRead(path),
   );
 
   /// System notification APIs may read the image after show() returns.
   Future<Uri> previewPng(Uint8List png) async =>
-      Uri.file(await _viewerFile('preview.png', () async => png));
+      Uri.file(await _viewerFile('preview.png', Stream.value(png)));
 
-  Future<String> _viewerFile(
-    String name,
-    Future<Uint8List?> Function() load,
-  ) async {
+  /// Do not expose a partial file. Authentication can fail at the very end
+  /// of the stream, including for legacy attachments with a single tag.
+  Future<File> _stageFile(String name, Stream<Uint8List> blocks) async {
     final session = Vault.instance.session;
     final generation = _viewerGeneration;
-    final data = await load();
-    if (data == null) throw StateError('Unavailable media');
     final temp = await getApplicationCacheDirectory();
     final dir = await temp.createTemp('resonchat-view-');
     final file = File(p.join(dir.path, _safeName(name)));
     try {
       Vault.instance.checkSession(session);
-      await file.writeAsBytes(data, flush: true);
+      final sink = await file.open(mode: FileMode.write);
+      try {
+        await for (final block in blocks) {
+          Vault.instance.checkSession(session);
+          if (generation != _viewerGeneration) {
+            throw StateError('Viewer closed');
+          }
+          await sink.writeFrom(block);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
       Vault.instance.checkSession(session);
       if (generation != _viewerGeneration) throw StateError('Viewer closed');
+      return file;
     } catch (_) {
-      await dir.delete(recursive: true);
+      await _discardStage(dir);
       rethrow;
     }
-    Timer(const Duration(minutes: 5), () async {
-      try {
-        await dir.delete(recursive: true);
-      } on FileSystemException {
-        /* Viewer still has it open. */
-      }
-    });
+  }
+
+  Future<String> _viewerFile(String name, Stream<Uint8List> blocks) async {
+    final file = await _stageFile(name, blocks);
+    Timer(const Duration(minutes: 5), () => _discardStage(file.parent));
     return file.path;
+  }
+
+  Future<void> _discardStage(Directory dir) async {
+    try {
+      await dir.delete(recursive: true);
+    } on FileSystemException {
+      // Already cleared or still in use. Startup retries leftover directories.
+    }
   }
 
   Future<void> initialize() async {
@@ -203,13 +219,26 @@ class MediaStore {
     final temp = await getApplicationCacheDirectory();
     await for (final f in temp.list(followLinks: false)) {
       if (f is Directory && p.basename(f.path).startsWith('resonchat-view-')) {
-        try {
-          await f.delete(recursive: true);
-        } on FileSystemException {
-          continue;
-        }
+        await _discardStage(f);
       }
     }
+  }
+
+  /// Inspect only encrypted attachments directly inside the private directory.
+  Future<int?> storedSize(String path) async {
+    final name = p.basename(path);
+    if ((!name.startsWith('rc1_') && !name.startsWith('rc2_')) ||
+        p.normalize(path) != path ||
+        p.dirname(path) != (await _mediaDir()).path ||
+        await FileSystemEntity.isLink(path)) {
+      return null;
+    }
+    final stat = await File(path).stat();
+    return stat.type == FileSystemEntityType.file ? stat.size : null;
+  }
+
+  Future<void> removeStoredFile(String path) async {
+    if (await storedSize(path) != null) await File(path).delete();
   }
 
   bool existsSync(String path) => path.isNotEmpty && File(path).existsSync();
@@ -241,24 +270,35 @@ class MediaStore {
     String? preferredName,
   }) async {
     final session = Vault.instance.session;
-    final data = await readBytes(sourcePath);
-    if (data == null) {
-      throw StateError('file not found: $sourcePath');
-    }
     final suggested = _safeName(preferredName ?? p.basename(sourcePath));
-    if (Platform.isMacOS) {
-      final path = await macSaveDestination(suggested);
-      Vault.instance.checkSession(session);
-      if (path != sourcePath) await File(path).writeAsBytes(data, flush: true);
-      return path;
-    }
-    final dir = await _publicDir(mime);
-    if (!await dir.exists()) await dir.create(recursive: true);
-    final name = _uniquePublicName(dir, suggested);
-    final dest = File(p.join(dir.path, name));
+    final String? chosen = Platform.isMacOS
+        ? await macSaveDestination(suggested)
+        : null;
     Vault.instance.checkSession(session);
-    await dest.writeAsBytes(data, flush: true);
-    return dest.path;
+    if (chosen == sourcePath) return sourcePath;
+    final staged = await _stageFile(suggested, openRead(sourcePath));
+    try {
+      if (chosen != null) {
+        // NSSavePanel grants access only to the selected path.
+        Vault.instance.checkSession(session);
+        await staged.copy(chosen);
+        return chosen;
+      }
+      final dir = await _publicDir(mime);
+      await dir.create(recursive: true);
+      final dest = File(p.join(dir.path, _uniquePublicName(dir, suggested)));
+      await dest.create(exclusive: true);
+      try {
+        Vault.instance.checkSession(session);
+        await staged.copy(dest.path);
+        return dest.path;
+      } catch (_) {
+        if (await dest.exists()) await dest.delete();
+        rethrow;
+      }
+    } finally {
+      await _discardStage(staged.parent);
+    }
   }
 
   Future<Directory> _mediaDir() async {
@@ -269,7 +309,12 @@ class MediaStore {
   }
 
   Future<Directory> _publicDir(String? mime) async {
-    final downloads = await getDownloadsDirectory();
+    Directory? downloads;
+    try {
+      downloads = await getDownloadsDirectory();
+    } on UnsupportedError {
+      // Use the documents folder when the platform exposes no downloads API.
+    }
     final base =
         downloads ??
         Directory(

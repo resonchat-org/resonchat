@@ -9,6 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/state/chat_preferences.dart';
+import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/state/security_defaults.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
@@ -28,9 +31,42 @@ class WelcomePage extends ConsumerStatefulWidget {
 
 class _WelcomePageState extends ConsumerState<WelcomePage>
     with BackupRestoreAction {
-  static const _pageCount = 3;
+  static const _pageCount = 4;
   final _controller = PageController();
   int _page = 0;
+  bool? _strict;
+  bool _saving = false;
+  bool _failed = false;
+  bool? _pendingChoice;
+
+  @override
+  void initState() {
+    super.initState();
+    _security();
+  }
+
+  Future<void> _security([bool? choice]) async {
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _failed = false;
+      _pendingChoice = choice;
+    });
+    try {
+      final db = ref.read(globalDatabaseProvider);
+      final prefs = db.preferencesDao;
+      if (choice != null) {
+        await prefs.setStrictSecurity(choice);
+        await refreshSecurityDefaults(db);
+        if (mounted) ref.invalidate(automaticLinkPreviewsProvider);
+      }
+      _strict = choice ?? await prefs.strictSecurity();
+    } catch (_) {
+      _failed = true;
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -84,7 +120,16 @@ class _WelcomePageState extends ConsumerState<WelcomePage>
                           children: [
                             _WelcomeSlide(desktop: desktop),
                             _NetworkSlide(desktop: desktop),
-                            _ReadySlide(desktop: desktop),
+                            _SecuritySlide(
+                              desktop: desktop,
+                              strict: _strict,
+                              failed: _failed,
+                              onChanged: _saving
+                                  ? null
+                                  : (value) =>
+                                        _security(value ?? _pendingChoice),
+                            ),
+                            if (!_failed) _ReadySlide(desktop: desktop),
                           ],
                         ),
                       ),
@@ -95,7 +140,9 @@ class _WelcomePageState extends ConsumerState<WelcomePage>
                   page: _page,
                   pageCount: _pageCount,
                   desktop: desktop,
-                  onNext: () => _goToPage(_page + 1),
+                  onNext: _failed && _page == 2
+                      ? null
+                      : () => _goToPage(_page + 1),
                   onCreateAccount: importingBackup ? null : _createAccount,
                   onSignIn: importingBackup ? null : _signIn,
                   restoreButton: restoreBackupButton(
@@ -116,6 +163,12 @@ class _WelcomePageState extends ConsumerState<WelcomePage>
                 child: Padding(
                   padding: const EdgeInsets.all(8),
                   child: BackButton(onPressed: () => _goToPage(_page - 1)),
+                ),
+              ),
+            if (_saving && _page >= 2)
+              const Positioned.fill(
+                child: AbsorbPointer(
+                  child: Center(child: CircularProgressIndicator()),
                 ),
               ),
             if (backupImportWorking)
@@ -382,6 +435,83 @@ class _NetworkCard extends StatelessWidget {
   }
 }
 
+class _SecuritySlide extends StatelessWidget {
+  const _SecuritySlide({
+    required this.desktop,
+    required this.strict,
+    required this.failed,
+    required this.onChanged,
+  });
+
+  final bool desktop;
+  final bool? strict;
+  final bool failed;
+  final ValueChanged<bool?>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return _SlideFrame(
+      desktop: desktop,
+      child: Column(
+        children: [
+          const SizedBox(height: 32),
+          Icon(Icons.shield_outlined, color: scheme.primary, size: 52),
+          const SizedBox(height: 16),
+          Text(
+            l.securityDefaults,
+            style: theme.textTheme.headlineSmall,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 20),
+          RadioGroup<bool>(
+            groupValue: strict,
+            onChanged: (value) => onChanged?.call(value),
+            child: Column(
+              children: [
+                for (final value in [true, false])
+                  ExpressiveCard(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: EdgeInsets.zero,
+                    color: strict == value
+                        ? scheme.secondaryContainer
+                        : scheme.surfaceContainerLow,
+                    child: RadioListTile<bool>(
+                      value: value,
+                      title: Text(
+                        value ? l.strictSecurity : l.standardSecurity,
+                      ),
+                      subtitle: Text(
+                        value ? l.strictSecurityHint : l.standardSecurityHint,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Text(
+            l.securityDefaultsHint,
+            style: theme.textTheme.bodySmall,
+            textAlign: TextAlign.center,
+          ),
+          if (failed) ...[
+            Text(
+              l.securitySettingFailed,
+              style: TextStyle(color: scheme.error),
+            ),
+            TextButton(
+              onPressed: () => onChanged?.call(null),
+              child: Text(l.retry),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _ReadySlide extends StatelessWidget {
   const _ReadySlide({required this.desktop});
 
@@ -435,7 +565,7 @@ class _ActionPanel extends StatelessWidget {
   final int page;
   final int pageCount;
   final bool desktop;
-  final VoidCallback onNext;
+  final VoidCallback? onNext;
   final VoidCallback? onCreateAccount;
   final VoidCallback? onSignIn;
   final Widget restoreButton;

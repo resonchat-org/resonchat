@@ -20,8 +20,8 @@ import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/navigation/shared_draft.dart';
-import 'package:resonchat/ui_core/navigation/xmpp_share_review.dart';
 import 'package:resonchat/ui_features/chat/xmpp/uri_actions.dart';
+import 'package:resonchat/ui_features/chats/batch_review.dart';
 import 'package:resonchat/ui_features/chats/conversation_picker.dart';
 import 'package:resonchat/ui_features/contacts/matrix/matrix_link.dart';
 
@@ -94,20 +94,28 @@ class ExternalInput {
       final files = sharedFiles(data);
       pending = null;
       if (text.isEmpty && files.isEmpty) return;
-      final target = await pickConversation(
+      final selection = await pickTargets(
         context,
-        sharePreview: [
+        preview: [
           if (text.isNotEmpty) text,
           ...files.map((f) => f.name),
         ].join('\n'),
-        reviewXmppShare: (targets) => XmppShareReview(
-          targets: targets,
-          text: text,
-          files: files,
-          canOpen: () => _active && context.mounted,
-        ),
       );
-      if (target == null || !_active || !context.mounted) return;
+      if (selection == null || !_active || !context.mounted) return;
+      final target = selection.single;
+      if (target == null) {
+        await reviewBatch(
+          context,
+          selection.multiple,
+          title: context.l10n.shareTarget,
+          text: text,
+          files: [
+            for (final file in files) (name: file.name, read: file.readAsBytes),
+          ],
+          active: () => _active && context.mounted,
+        );
+        return;
+      }
       final container = ProviderScope.containerOf(context, listen: false);
       final chat = target.ref;
       if (container.read(accountSessionProvider(chat.accountId)) == null ||

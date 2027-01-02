@@ -385,7 +385,7 @@ Future<int> importCeb(
 ) async {
   final chats = <String, String>{};
   final files = <String, String>{};
-  final pending = <String, List<int>>{};
+  final pending = <String, List<DownloadKey>>{};
   final used = <String>{};
   final identities = <Json>[];
   final pqIdentities = <Json>[];
@@ -417,7 +417,13 @@ Future<int> importCeb(
       timestamp: DateTime.fromMillisecondsSinceEpoch(stamp * 1000),
       body: body,
     );
-    if (hasFile(existing?.localPath)) return;
+    if (hasFile(
+      existing == null
+          ? null
+          : await db.downloadsDao.path(existing.downloadKey),
+    )) {
+      return;
+    }
     var local = '';
     if (path != null && files.containsKey(path)) {
       local = files[path]!;
@@ -425,9 +431,9 @@ Future<int> importCeb(
     }
     if (existing != null) {
       if (local.isNotEmpty) {
-        await db.messagesDao.setMessageLocalPath(existing.id, local);
+        await db.downloadsDao.put(existing.downloadKey, local);
       } else if (path != null) {
-        (pending[path] ??= []).add(existing.id);
+        (pending[path] ??= []).add(existing.downloadKey);
       }
       return;
     }
@@ -452,7 +458,7 @@ Future<int> importCeb(
           : '',
     );
     if (path != null && local.isEmpty) {
-      (pending[path] ??= []).add(rowId);
+      (pending[path] ??= []).add(xmppDownloadKey(jid, rowId));
     }
     count++;
   }
@@ -503,8 +509,8 @@ Future<int> importCeb(
         await discard(local);
       } else {
         files[path] = local;
-        for (final id in pending.remove(path) ?? const <int>[]) {
-          await db.messagesDao.setMessageLocalPath(id, local);
+        for (final key in pending.remove(path) ?? const <DownloadKey>[]) {
+          await db.downloadsDao.put(key, local);
           used.add(path);
         }
       }

@@ -79,7 +79,8 @@ class _ChunkedPut extends http.BaseRequest {
 
 /// Opaque local media handle (native file path or browser storage key).
 class CachedMedia {
-  const CachedMedia(this.path);
+  const CachedMedia(this.path, {this.facts});
+  final MediaFacts? facts;
   final String path;
 }
 
@@ -203,10 +204,10 @@ class HttpFileService {
         preferredName ??
         p.basename(https.path).replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
     final path = await mediaStore.writeBytes(
-      Uint8List.fromList(bytes),
+      bytes,
       base.isEmpty ? 'file' : base,
     );
-    return CachedMedia(path);
+    return CachedMedia(path, facts: MediaProbe.inspect(bytes));
   }
 
   /// Download a plain `http(s)` resource into memory, bounded by [maxBytes].
@@ -238,6 +239,6 @@ class HttpFileService {
     String? preferredName,
   }) async {
     final path = await mediaStore.writeBytes(bytes, preferredName ?? 'file');
-    return CachedMedia(path);
+    return CachedMedia(path, facts: MediaProbe.inspect(bytes));
   }
 }

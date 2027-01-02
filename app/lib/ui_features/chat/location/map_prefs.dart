@@ -74,7 +74,7 @@ Future<MapPreviewSettings> loadMapPreviewSettings([
       templateRaw: saved.template,
     );
   } catch (_) {
-    return const MapPreviewSettings();
+    return const MapPreviewSettings(enabled: false);
   }
 }
 

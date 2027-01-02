@@ -9,9 +9,12 @@ import 'package:drift/drift.dart';
 import 'package:resonchat/domain/messaging/message_preview.dart';
 import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/protocols/xmpp/chat/group_read.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
 import 'package:resonchat/protocols/xmpp/muc/occupant_nick.dart';
+
+typedef IndexedMessage = ({Message message, String path});
 
 typedef MessageDeletion = ({int count, List<String> paths});
 
@@ -278,13 +281,34 @@ class MessagesDao extends DatabaseAccessor<AccountDatabase> {
   /// history sorts correctly), then `id` as the insertion-order
   /// tiebreaker for same-second messages.
   Stream<List<Message>> watchMessages(String chatJid) =>
-      (select(attachedDatabase.messages)
-            ..where((m) => m.chatJid.equals(chatJid))
-            ..orderBy([
-              (m) => OrderingTerm.asc(m.timestamp),
-              (m) => OrderingTerm.asc(m.id),
-            ]))
-          .watch();
+      watchTimeline(chatJid)
+          .map((rows) => [for (final row in rows) row.message]);
+
+  Stream<List<IndexedMessage>> watchTimeline(String chatJid) => _withDownloads(
+    select(attachedDatabase.messages)
+      ..where((m) => m.chatJid.equals(chatJid))
+      ..orderBy([
+        (m) => OrderingTerm.asc(m.timestamp),
+        (m) => OrderingTerm.asc(m.id),
+      ]),
+  );
+
+  Expression<bool> get _downloadMatch {
+    final d = attachedDatabase.messageDownloads;
+    final m = attachedDatabase.messages;
+    return d.chat.equalsExp(m.chatJid) & d.event.equalsExp(m.id.cast<String>());
+  }
+
+  Stream<List<IndexedMessage>> _withDownloads(
+    SimpleSelectStatement<$MessagesTable, Message> query,
+  ) {
+    final d = attachedDatabase.messageDownloads;
+    final m = attachedDatabase.messages;
+    return query
+        .join([leftOuterJoin(d, _downloadMatch)])
+        .map((row) => (message: row.readTable(m), path: row.read(d.path) ?? ''))
+        .watch();
+  }
 
   /// Up to [limit] distinct non-empty threads in [chatJid], newest last-message first.
   ///
@@ -359,7 +383,7 @@ class MessagesDao extends DatabaseAccessor<AccountDatabase> {
   /// Only ever consulted from a search, never on the message-list path: a `LIKE`
   /// scan per keystroke over a table that grows with the archive is fine, but
   /// running it for every conversation in the chat list is not.
-  Stream<List<Message>> searchMessages(
+  Stream<List<IndexedMessage>> searchMessages(
     String needle, {
     int limit = 200,
     String? chatJid,
@@ -391,32 +415,48 @@ class MessagesDao extends DatabaseAccessor<AccountDatabase> {
       query.where((m) => m.body.like(_likePattern(text), escapeChar: r'\'));
     }
     if (!filtered) query.limit(limit);
-    return query.watch();
+    return _withDownloads(query);
   }
 
   /// Inserts one message row (no pending-correction merge).
-  Future<int> insertMessageRow(MessagesCompanion message) =>
-      into(attachedDatabase.messages).insert(message);
+  Future<int> insertMessageRow(
+    MessagesCompanion message, {
+    String localPath = '',
+    MediaFacts? facts,
+  }) {
+    if (localPath.isEmpty) {
+      return into(attachedDatabase.messages).insert(message);
+    }
+    return transaction(() async {
+      final id = await into(attachedDatabase.messages).insert(message);
+      await attachedDatabase.downloadsDao.put(
+        xmppDownloadKey(message.chatJid.value, id),
+        localPath,
+        facts: facts,
+      );
+      return id;
+    });
+  }
 
-  /// Run inside the caller's transaction. Only unlink the returned private
-  /// files after commit, and only when no surviving message uses the path.
+  /// Run inside the caller's transaction. The delete trigger removes index
+  /// entries. Only unlink files with no remaining references after commit.
   Future<MessageDeletion> _removeMessages(Expression<bool> filter) async {
-    final path = attachedDatabase.messages.localPath;
-    final retained = selectOnly(attachedDatabase.messages)
-      ..addColumns([path])
-      ..where(filter.not() & path.equals('').not());
+    final m = attachedDatabase.messages;
+    final d = attachedDatabase.messageDownloads;
     final paths =
-        await (selectOnly(attachedDatabase.messages, distinct: true)
-              ..addColumns([path])
-              ..where(
-                filter & path.equals('').not() & path.isNotInQuery(retained),
-              ))
-            .map((row) => row.read(path)!)
+        await (selectOnly(m, distinct: true)
+              ..join([innerJoin(d, _downloadMatch, useColumns: false)])
+              ..addColumns([d.path])
+              ..where(filter))
+            .map((r) => r.read(d.path)!)
             .get();
     final count = await (delete(
       attachedDatabase.messages,
     )..where((_) => filter)).go();
-    return (count: count, paths: paths);
+    return (
+      count: count,
+      paths: await attachedDatabase.downloadsDao.unreferenced(paths),
+    );
   }
 
   Future<void> _deleteRelated(
@@ -502,13 +542,6 @@ class MessagesDao extends DatabaseAccessor<AccountDatabase> {
       }
       return _removeMessages(expired);
     });
-  }
-
-  /// Records the local cache path after a successful download.
-  Future<int> setMessageLocalPath(int messageId, String path) {
-    return (update(attachedDatabase.messages)
-          ..where((m) => m.id.equals(messageId)))
-        .write(MessagesCompanion(localPath: Value(path)));
   }
 
   // Rows without a protocol ID must never match one another.

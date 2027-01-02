@@ -29,6 +29,19 @@ class MatrixConversations implements ConversationService {
     cacheOnly: true,
   );
 
+  @override
+  Future<bool?> sendsEncrypted(String id) async {
+    final room = session.room(id);
+    if (room == null ||
+        room.membership != mx.Membership.join ||
+        room.isSpace ||
+        !room.canSendDefaultMessages ||
+        session.blocks.contains(room.directChatMatrixID)) {
+      return null;
+    }
+    return room.encrypted;
+  }
+
   final _archived = <String, DateTime>{};
   Future<void> restorePreferences() async {
     final stored = await session.store.archivedRooms();

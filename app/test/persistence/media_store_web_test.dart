@@ -81,7 +81,9 @@ void main() {
         expect(last.existsSync(path), isFalse);
         expect(await last.readBytes(path), isNull);
         expect(await last.readBytes(other), bytes);
-        await last.deletePath(other);
+        expect(await last.storedSize(other), greaterThan(bytes.length));
+        await last.removeStoredFile(other);
+        expect(await last.storedSize(other), isNull);
       },
     );
 
@@ -104,6 +106,18 @@ void main() {
       },
     );
   }
+
+  test('cleanup forgets a file evicted after the storage scan', () async {
+    final store = MediaStore();
+    final path = await store.writeBytes(Uint8List(64), 'evicted');
+    expect(await store.storedSize(path), isNotNull);
+    await (await directory()).removeEntry(path).toDart;
+    await store.removeStoredFile(path);
+    expect(store.existsSync(path), isFalse);
+    final reopened = MediaStore();
+    await reopened.initialize();
+    expect(reopened.existsSync(path), isFalse);
+  });
 
   test('missing OPFS files stop being advertised as available', () async {
     final store = MediaStore();

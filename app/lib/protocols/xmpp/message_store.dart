@@ -60,19 +60,13 @@ class XmppMessageStore {
     }
   });
 
-  Future<String?> attachDownload(int id, String path) =>
-      mediaStore.attachDownload(
-        path,
-        () => _db.transaction(() async {
-          final message = await _db.messagesDao.messageById(id);
-          if (message == null || message.retracted) return null;
-          if (mediaStore.existsSync(message.localPath)) {
-            return message.localPath;
-          }
-          await _db.messagesDao.setMessageLocalPath(id, path);
-          return path;
-        }),
-      );
+  Future<String?> attachDownload(int id, String path, {MediaFacts? facts}) =>
+      _db.downloadsDao.attach(mediaStore, path, () async {
+        final message = await _db.messagesDao.messageById(id);
+        return message == null || message.retracted
+            ? null
+            : message.downloadKey;
+      }, facts: facts);
 
   /// Marks the message addressed by [targetId] as retracted for everyone.
   ///
@@ -231,6 +225,8 @@ class XmppMessageStore {
     RoomRecipient? privateRecipient,
     OutgoingJob? expected,
     String? submittedDraft,
+    String localPath = '',
+    MediaFacts? facts,
   }) => _db.transaction(() async {
     final chat = message.chatJid.value;
     final group = (await _db.conversationsDao.getChat(chat))?.isGroup == true;
@@ -243,6 +239,8 @@ class XmppMessageStore {
           privateRecipient?.encode() ?? (group ? publicRoomRoute : ''),
         ),
       ),
+      localPath: localPath,
+      facts: facts,
     );
     if (!message.incoming.value && message.stanzaId.present) {
       await _db.outboxDao.handoff(
@@ -263,9 +261,15 @@ class XmppMessageStore {
   Future<int> _insertMessage(
     MessagesCompanion message, {
     String? inboundAuthor,
+    String localPath = '',
+    MediaFacts? facts,
   }) async {
     final targetId = message.stanzaId.present ? message.stanzaId.value : '';
-    final id = await _db.messagesDao.insertMessageRow(message);
+    final id = await _db.messagesDao.insertMessageRow(
+      message,
+      localPath: localPath,
+      facts: facts,
+    );
     if (targetId.isNotEmpty &&
         (!message.mucRoute.present ||
             message.mucRoute.value.isEmpty ||

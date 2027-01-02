@@ -146,10 +146,63 @@
   "clipboardEmpty": "No image or files on the clipboard.",
   "shareFailed": "Cannot read shared files. Share up to 16 readable files totalling 32 MiB.",
   "shareTarget": "Share to chat",
-  "shareMultipleXmpp": "Select multiple XMPP chats",
-  "shareReviewHint": "Open each chat to review and send. Return here for the next chat.",
-  "shareCaption": "Add a note",
-  "shareFilesHint": "Send your note separately from the files.",
+  "securityDefaults": "Choose your security settings",
+  "strictSecurity": "Strict security",
+  "strictSecurityHint": "Limit exposure of identifying information. Some features may be unavailable.",
+  "standardSecurity": "Default security",
+  "standardSecurityHint": "Balance identity protection and everyday features.",
+  "securityDefaultsHint": "Strict mode checks for tracking before sending and turns off calls, OS and time zone sharing, and automatic link and map previews. You can change each setting later.",
+  "storageSpace": "Manage storage",
+  "storageCache": "Cache",
+  "storageThumbnails": "Thumbnails",
+  "storageAvatars": "Avatars",
+  "storageCacheHint": "Data that can be regenerated or fetched again.",
+  "storageDocuments": "Documents",
+  "storageOther": "Other",
+  "storageAllAccounts": "All accounts",
+  "storageAllChats": "All chats",
+  "storageFilesHint": "Local attachments, excluding pending and failed sends.",
+  "storageClear": "Clear {size}",
+  "@storageClear": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "storageConfirm": "Clear {size} from this device?",
+  "@storageConfirm": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "storageWarning": "Messages and exported copies will stay. If the original is no longer available, you may lose the attachment permanently.",
+  "storagePartial": "Some items could not be cleared. Review the remaining files and cache.",
+  "storageCleared": "Storage cleared",
+  "securitySettingFailed": "Could not access security settings. Try again.",
+  "shareMultiple": "Select multiple chats",
+  "broadcastMessage": "Broadcast message",
+  "shareReviewHint": "Each chat receives a separate message. Recipients cannot see the other chats.",
+  "shareFilesHint": "Text and attachments will be sent as separate messages.",
+  "batchConfirm": "Confirm recipients",
+  "batchResults": "Submission results",
+  "batchAccepted": "Submitted",
+  "batchQueued": "Queued",
+  "batchFailed": "Failed",
+  "batchCancelled": "Cancelled",
+  "batchRetry": "Retry failed items",
+  "batchPartial": "Partially forwarded. Check the chat before sending again.",
+  "batchGroup": "Group",
+  "batchEncrypted": "Encrypted",
+  "batchPlain": "Unencrypted",
+  "batchMessage": "Write a message",
+  "batchSend": "Send to {count} chats",
+  "@batchSend": {"placeholders": {"count": {"type": "int"}}},
+  "batchGroups": "Groups included: {count}",
+  "@batchGroups": {"placeholders": {"count": {"type": "int"}}},
+  "batchPending": "Pending",
   "shareTargetUnavailable": "This chat or account is no longer available.",
   "voicePreview": "Review voice message",
   "photoQuality": "Image quality",

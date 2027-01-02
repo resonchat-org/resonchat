@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/media/attachment_image.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/save_destination.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
@@ -26,10 +27,18 @@ import 'package:resonchat/ui_features/chat/stickers/sticker_album_dialogs.dart';
 Future<void> openChatImage(
   BuildContext context,
   ChatMessage m,
-  Uint8List bytes, {
+  AttachmentImage preview, {
   String heroTag = '',
   required String chatKey,
-}) {
+}) async {
+  final bytes = preview.original
+      ? preview.bytes
+      : await mediaStore.readBytes(m.localPath);
+  if (!context.mounted) return;
+  if (bytes == null) {
+    AppNotice.of(context).error(context.l10n.fileOpenFailed);
+    return;
+  }
   Widget viewer(BuildContext context) => MediaViewerPage(
     bytes: bytes,
     title: m.mediaName,

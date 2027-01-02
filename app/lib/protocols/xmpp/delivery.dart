@@ -22,6 +22,9 @@ import 'package:resonchat/protocols/xmpp/session.dart';
 class _Approved extends PreparedDelivery {
   const _Approved(super.job, this.preparation);
   final SendPreparation preparation;
+  @override
+  bool get encrypted =>
+      Track.fromStored(job.track ?? '')?.scheme.enabled == true;
 }
 
 class _KeysChanged implements SubmissionFailure {
@@ -244,7 +247,7 @@ class XmppDelivery implements DeliveryAdapter {
   }
 
   // A still-pending echo or one without the retry payload must retain its job.
-  ChatSendResult? _owned(Message row, OutgoingJob job) {
+  Future<ChatSendResult?> _owned(Message row, OutgoingJob job) async {
     const detached = ChatSendResult(queued: true);
     if (row.sendStatus == MessageSendStatus.send ||
         MessageSendStatus.isDelivered(row.sendStatus)) {
@@ -255,7 +258,7 @@ class XmppDelivery implements DeliveryAdapter {
       return null;
     }
     if (job.hasFile &&
-        row.localPath.isEmpty &&
+        await db.downloadsDao.path(row.downloadKey) == null &&
         (row.mediaUrl.isEmpty ||
             job.sticker != null &&
                 jsonDecode(job.sticker!)['asImage'] != true)) {

@@ -26,8 +26,8 @@ void main() {
           sender: 'me',
           body: 'file',
           incoming: false,
-          localPath: const Value('shared'),
         ),
+        localPath: 'shared',
       );
     }
     expect((await db.messagesDao.clearChatMessages(id)).paths, isEmpty);

@@ -48,7 +48,7 @@ void main() {
       await seed('a@example.org', 'the meeting is at noon');
       await seed('a@example.org', 'unrelated');
       final hits = await db.messagesDao.searchMessages('meeting').first;
-      expect(hits.map((m) => m.body), ['the meeting is at noon']);
+      expect(hits.map((m) => m.message.body), ['the meeting is at noon']);
     });
 
     test(
@@ -89,7 +89,7 @@ void main() {
       await seed('a@example.org', 'needle two', at: 20);
       await seed('a@example.org', 'needle three', at: 30);
       final hits = await db.messagesDao.searchMessages('needle').first;
-      expect(hits.map((m) => m.body), [
+      expect(hits.map((m) => m.message.body), [
         'needle three',
         'needle two',
         'needle one',
@@ -170,7 +170,7 @@ void main() {
       final hits = await db.messagesDao
           .searchMessages('shared', chatJid: 'a@example.org')
           .first;
-      expect(hits.map((m) => m.chatJid), ['a@example.org']);
+      expect(hits.map((m) => m.message.chatJid), ['a@example.org']);
     });
   });
 

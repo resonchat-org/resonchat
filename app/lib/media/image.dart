@@ -12,15 +12,19 @@ Future<Uint8List?> resizedPng(
   Uint8List source, {
   required int maxSide,
   bool square = false,
+  void Function(int width, int height, int frames)? onInfo,
 }) async {
   if (maxSide <= 0 || source.isEmpty) return null;
   ui.Codec? codec;
   ui.Image? image;
   Uint8List? thumbnail;
   try {
+    late int width, height;
     codec = await ui.instantiateImageCodecWithSize(
       await ui.ImmutableBuffer.fromUint8List(source),
       getTargetSize: (w, h) {
+        width = w;
+        height = h;
         if (square) return ui.TargetImageSize(width: maxSide, height: maxSide);
         if (w <= maxSide && h <= maxSide) {
           return const ui.TargetImageSize();
@@ -31,6 +35,7 @@ Future<Uint8List?> resizedPng(
       },
     );
     image = (await codec.getNextFrame()).image;
+    onInfo?.call(width, height, codec.frameCount);
     final png = await image.toByteData(format: ui.ImageByteFormat.png);
     thumbnail = png?.buffer.asUint8List();
   } catch (_) {

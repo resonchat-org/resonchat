@@ -51,7 +51,9 @@ void main() {
       for (final attempt in [0, 1, if (version == '2') 2]) {
         if (attempt == 2) {
           final previous = await db.select(db.messages).getSingle();
-          await cache.deletePath(previous.localPath);
+          await cache.deletePath(
+            (await db.downloadsDao.path(previous.downloadKey))!,
+          );
         }
         final expected = attempt == 0 ? 1 : 0;
         final input = await MigrationInput.open(
@@ -66,7 +68,14 @@ void main() {
         expect(await input.restore(db, account, media: cache), expected);
       }
       final msg = await db.select(db.messages).getSingle();
-      expect(utf8.decode((await cache.readBytes(msg.localPath))!), 'abc');
+      expect(
+        utf8.decode(
+          (await cache.readBytes(
+            (await db.downloadsDao.path(msg.downloadKey))!,
+          ))!,
+        ),
+        'abc',
+      );
       expect(Directory('${temp.path}/media').listSync(), hasLength(1));
       expect(msg.body, '你好');
     });
@@ -166,10 +175,10 @@ void main() {
     final path = await cache.writeBytes(Uint8List.fromList([1, 2, 3]), 'a.jpg');
     final db = database(), to = database();
     await db.customStatement("INSERT INTO chats(jid) VALUES ('peer')");
-    await db.customStatement(
-      "INSERT INTO messages(chat_jid,sender,body,incoming,local_path) VALUES ('peer','peer','body',1,?)",
-      [path],
+    final rowId = await db.customInsert(
+      "INSERT INTO messages(chat_jid,sender,body,incoming) VALUES ('peer','peer','body',1)",
     );
+    await db.downloadsDao.put((chat: 'peer', event: rowId.toString()), path);
     await db.roomsDao.saveRoomMembers('peer', 'cached-member');
     await db.roomsDao.saveRoomDescription('peer', 'cached-description');
     await db.cacheDao.storeThumbnail(
@@ -220,12 +229,21 @@ void main() {
     await (await open()).restore(to, target, media: cache);
     await (await open()).restore(to, target, media: cache);
     final msg = await to.select(to.messages).getSingle();
-    expect(msg.localPath, isNot(path));
-    expect(await cache.readBytes(msg.localPath), [1, 2, 3]);
-    await cache.deletePath(msg.localPath);
+    expect((await to.downloadsDao.path(msg.downloadKey))!, isNot(path));
+    expect((await to.select(to.messageDownloads).getSingle()).size, 3);
+    expect(
+      await cache.readBytes((await to.downloadsDao.path(msg.downloadKey))!),
+      [1, 2, 3],
+    );
+    await cache.deletePath((await to.downloadsDao.path(msg.downloadKey))!);
     await (await open()).restore(to, target, media: cache);
     final repaired = await to.select(to.messages).getSingle();
-    expect(await cache.readBytes(repaired.localPath), [1, 2, 3]);
+    expect(
+      await cache.readBytes(
+        (await to.downloadsDao.path(repaired.downloadKey))!,
+      ),
+      [1, 2, 3],
+    );
   });
 
   test('Matrix attachment import repairs a stale path and preserves existing files', () async {
@@ -238,16 +256,13 @@ void main() {
     addTearDown(() => temp.delete(recursive: true));
     final cache = MediaStore(supportDirectory: () async => temp);
     final source = database(), target = database();
-    const bucket = 'media:!room:example.org';
+    const key = (chat: '!room:example.org', event: 'event');
     final original = await cache.writeBytes(
       Uint8List.fromList([7, 8, 9]),
       'file',
     );
-    await DriftMatrixStore(source)
-        .openBox<String>(bucket)
-        .put('event', original);
-    final dest = DriftMatrixStore(target).openBox<String>(bucket);
-    await dest.put('event', '${temp.path}/missing');
+    await source.downloadsDao.put(key, original);
+    await target.downloadsDao.put(key, '${temp.path}/missing');
     final blocks = await exportMigration(
       source,
       account,
@@ -261,11 +276,12 @@ void main() {
         password,
       );
       await input.restore(target, account, media: cache);
-      return (await dest.get('event'))!;
+      return (await target.downloadsDao.path(key))!;
     }
 
     final path = await restore();
     expect(await cache.readBytes(path), [7, 8, 9]);
+    expect((await target.select(target.messageDownloads).getSingle()).size, 3);
     expect(await restore(), path);
   });
 

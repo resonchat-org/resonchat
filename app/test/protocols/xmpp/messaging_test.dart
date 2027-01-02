@@ -356,10 +356,10 @@ void main() {
             encMode: Value(Track.omemo.stored),
             mediaName: const Value('a.txt'),
             mediaMime: const Value('text/plain'),
-            localPath: Value(path),
             threadId: const Value('topic'),
             threadParent: const Value('parent'),
           ),
+          localPath: path,
         );
       }
       expect(await db.messagesDao.failInterruptedSends(), 1);
@@ -426,8 +426,8 @@ void main() {
           encMode: Value(Track.omemo.stored),
           mediaName: Value(meta.encode()),
           mediaMime: const Value('image/png'),
-          localPath: Value(path),
         ),
+        localPath: path,
       );
       expect(await db.messagesDao.failInterruptedSends(), 1);
       final row = (await db.messagesDao.messageWithStanzaId(

@@ -101,6 +101,8 @@ void main() {
       // single-chat menu or toggling the row.
       await secondaryTap(tester, 'Carol');
       expect(find.text(l.clearSelection), findsOneWidget);
+      expect(find.text(l.broadcastMessage), findsOneWidget);
+      expect(find.byTooltip(l.broadcastMessage), findsOneWidget);
       expect(find.text(l.mute), findsOneWidget);
       expect(find.text(l.archive), findsOneWidget);
       await tester.tap(find.text(l.clearSelection));

@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/account/batch_submission.dart';
 import 'package:resonchat/domain/conversation/conversation.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/l10n/l10n.dart';
@@ -25,8 +26,10 @@ import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/navigation/open_chat.dart';
 import 'package:resonchat/ui_core/overlays/context_menu.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
+import 'package:resonchat/ui_features/chats/batch_review.dart';
 import 'package:resonchat/ui_features/chats/chat_row.dart';
 import 'package:resonchat/ui_features/chats/chats_filter_bar.dart';
+import 'package:resonchat/ui_features/chats/conversation_picker.dart';
 import 'package:resonchat/ui_features/chats/search.dart';
 import 'package:resonchat/ui_features/contacts/contact_actions.dart';
 import 'package:resonchat/ui_features/home/workspace_list.dart';
@@ -59,7 +62,11 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
   bool _rowsSeeded = false;
 
   /// Nagram/Telegram dialog action mode. Empty = normal list.
-  final Set<String> _selectedKeys = <String>{};
+  final _selection = <String, SendTarget?>{};
+
+  void _select(AccountChat entry) {
+    _selection.putIfAbsent(entry.ref.key, () => bindTarget(ref, entry));
+  }
 
   /// Anchor for Shift-click range selection in the chat list.
   String? _selectionAnchorKey;
@@ -73,7 +80,7 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
   bool _onHardwareKey(KeyEvent event) {
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape &&
-        _selectedKeys.isNotEmpty) {
+        _selection.isNotEmpty) {
       if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
         _clearSelection();
         return true;
@@ -104,7 +111,7 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
     if (HardwareKeyboard.instance.isShiftPressed &&
         anchor != null &&
         anchor != key &&
-        _selectedKeys.contains(anchor)) {
+        _selection.containsKey(anchor)) {
       final list = _applyFilters(
         ref.read(chatsProvider).asData?.value ?? const <AccountChat>[],
       );
@@ -116,17 +123,18 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
         setState(() {
           for (var i = from; i <= to; i++) {
             final candidate = list[i].ref.key;
-            if (candidate.isNotEmpty) _selectedKeys.add(candidate);
+            if (candidate.isNotEmpty) _select(list[i]);
           }
         });
         return;
       }
     }
     setState(() {
-      if (_selectedKeys.remove(key)) {
+      if (_selection.containsKey(key)) {
+        _selection.remove(key);
         if (_selectionAnchorKey == key) _selectionAnchorKey = null;
       } else {
-        _selectedKeys.add(key);
+        _select(entry);
         _selectionAnchorKey = key;
       }
     });
@@ -136,20 +144,20 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
     if (entry.ref.key.isEmpty) return;
     unawaited(HapticFeedback.mediumImpact());
     setState(() {
-      if (_selectedKeys.isEmpty) {
+      if (_selection.isEmpty) {
         _debounce?.cancel();
         _query.clear();
         _needle = '';
       }
-      _selectedKeys.add(entry.ref.key);
+      _select(entry);
       _selectionAnchorKey = entry.ref.key;
     });
   }
 
   void _clearSelection() {
-    if (_selectedKeys.isEmpty) return;
+    if (_selection.isEmpty) return;
     setState(() {
-      _selectedKeys.clear();
+      _selection.clear();
       _selectionAnchorKey = null;
     });
   }
@@ -158,19 +166,31 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
     final list = ref.read(chatsProvider).asData?.value ?? const <AccountChat>[];
     return [
       for (final entry in list)
-        if (_selectedKeys.contains(entry.ref.key)) entry,
+        if (_selection.containsKey(entry.ref.key)) entry,
     ];
+  }
+
+  Future<void> _broadcast() async {
+    final targets = _selection.values.nonNulls.toList();
+    if (targets.isEmpty || targets.length != _selection.length) {
+      AppNotice.of(context).error(context.l10n.shareTargetUnavailable);
+      return;
+    }
+    final sent = await reviewBatch(
+      context,
+      targets,
+      title: context.l10n.broadcastMessage,
+    );
+    if (sent && mounted) _clearSelection();
   }
 
   Future<void> _bulkRestore() async {
     await _runBulk((service, entry) => service.restore(entry.chat.id));
   }
 
-  /// Telegram Desktop selection right-click menu: every bulk action available
-  /// on the selected chats plus Clear selection.
-  Future<void> _showSelectionContextMenu(Offset globalPosition) async {
-    final entries = _selectedEntries();
-    if (entries.isEmpty) return;
+  List<({IconData icon, String label, VoidCallback run})> _bulkActions(
+    List<AccountChat> entries,
+  ) {
     final l10n = context.l10n;
     final allPinned = entries.every((entry) => entry.chat.pinned);
     final allMuted = entries.every(
@@ -178,7 +198,12 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
     );
     final anyUnread = entries.any((entry) => entry.chat.hasUnread);
     final allArchived = entries.every((entry) => entry.chat.archived);
-    final actions = <({IconData icon, String label, VoidCallback run})>[
+    return [
+      (
+        icon: Icons.campaign_outlined,
+        label: l10n.broadcastMessage,
+        run: _broadcast,
+      ),
       (
         icon: allPinned ? Icons.push_pin_outlined : Icons.push_pin,
         label: allPinned ? l10n.unpin : l10n.pin,
@@ -215,6 +240,13 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
         run: () => unawaited(allArchived ? _bulkRestore() : _bulkArchive()),
       ),
     ];
+  }
+
+  Future<void> _showSelectionContextMenu(Offset globalPosition) async {
+    final entries = _selectedEntries();
+    if (entries.isEmpty) return;
+    final l10n = context.l10n;
+    final actions = _bulkActions(entries);
     final clearIndex = actions.length;
     final picked = await showAppContextMenuAt<int>(
       context,
@@ -356,21 +388,12 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
     final knownChats = chats.asData?.value ?? const <AccountChat>[];
     final selectedEntries = [
       for (final entry in knownChats)
-        if (_selectedKeys.contains(entry.ref.key)) entry,
+        if (_selection.containsKey(entry.ref.key)) entry,
     ];
-    final selecting = _selectedKeys.isNotEmpty;
-    final allPinned =
-        selectedEntries.isNotEmpty &&
-        selectedEntries.every((entry) => entry.chat.pinned);
-    final anyUnread = selectedEntries.any((entry) => entry.chat.hasUnread);
-    final allMuted =
-        selectedEntries.isNotEmpty &&
-        selectedEntries.every(
-          (entry) => entry.chat.notifyMode == ChatNotifyMode.never,
-        );
-    final allArchived =
-        selectedEntries.isNotEmpty &&
-        selectedEntries.every((entry) => entry.chat.archived);
+    final selecting = _selection.isNotEmpty;
+    final actions = selectedEntries.isEmpty
+        ? null
+        : _bulkActions(selectedEntries);
     // If the filtered account was disabled, drop the filter so we do not
     // show an empty list while other enabled accounts still have chats —
     // and so we never keep pinning the UI to a session that no longer exists.
@@ -387,156 +410,150 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
     return PopScope(
       canPop: !selecting,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _selectedKeys.isNotEmpty) _clearSelection();
+        if (!didPop && _selection.isNotEmpty) _clearSelection();
       },
-      child: WorkspaceList(
-        title: l10n.tabChats,
-        selectionCount: selecting ? _selectedKeys.length : 0,
-        onClearSelection: _clearSelection,
-        selectionActions: [
-          if (selecting) ...[
-            IconButton(
-              tooltip: allPinned ? l10n.unpin : l10n.pin,
-              icon: Icon(allPinned ? Icons.push_pin_outlined : Icons.push_pin),
-              onPressed: () => unawaited(
-                _runBulk(
-                  (service, entry) => service.pin(entry.chat.id, !allPinned),
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: allMuted ? l10n.unmute : l10n.mute,
-              icon: Icon(
-                allMuted ? Icons.notifications_none : Icons.notifications_off,
-              ),
-              onPressed: () => unawaited(
-                _runBulk(
-                  (service, entry) => service.setNotifyMode(
-                    entry.chat.id,
-                    allMuted ? ChatNotifyMode.all : ChatNotifyMode.never,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact =
+              constraints.maxWidth <
+              320 + MediaQuery.textScalerOf(context).scale(120);
+          return WorkspaceList(
+            title: l10n.tabChats,
+            selectionCount: selecting ? _selection.length : 0,
+            onClearSelection: _clearSelection,
+            selectionActions: [
+              if (actions != null) ...[
+                for (final action in compact ? actions.take(1) : actions)
+                  IconButton(
+                    icon: Icon(action.icon),
+                    tooltip: action.label,
+                    onPressed: action.run,
+                  ),
+                if (compact)
+                  Builder(
+                    builder: (anchor) => IconButton(
+                      icon: const Icon(Icons.more_vert),
+                      tooltip: MaterialLocalizations.of(context)
+                          .moreButtonTooltip,
+                      onPressed: () {
+                        final box = anchor.findRenderObject()! as RenderBox;
+                        _showSelectionContextMenu(
+                          box.localToGlobal(Offset(0, box.size.height)),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ],
+            actions: [
+              if (!desktop)
+                IconButton(
+                  icon: const Icon(Icons.edit_square),
+                  tooltip: l10n.newChat,
+                  onPressed: () => unawaited(
+                    showNewChatSheet(context, ref, accountId: _accountId),
                   ),
                 ),
-              ),
-            ),
-            IconButton(
-              tooltip: anyUnread ? l10n.markRead : l10n.markUnread,
-              icon: Icon(
-                anyUnread
-                    ? Icons.mark_chat_read_outlined
-                    : Icons.mark_chat_unread_outlined,
-              ),
-              onPressed: () => unawaited(
-                _runBulk(
-                  (service, entry) =>
-                      service.setUnread(entry.chat.id, !anyUnread),
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: allArchived ? l10n.unarchive : l10n.archive,
-              icon: Icon(
-                allArchived ? Icons.unarchive_outlined : Icons.archive_outlined,
-              ),
-              onPressed: () =>
-                  unawaited(allArchived ? _bulkRestore() : _bulkArchive()),
-            ),
-          ],
-        ],
-        actions: [
-          if (!desktop)
-            IconButton(
-              icon: const Icon(Icons.edit_square),
-              tooltip: l10n.newChat,
-              onPressed: () => unawaited(
-                showNewChatSheet(context, ref, accountId: _accountId),
-              ),
-            ),
-        ],
-        onOpenSearch: openSearch,
-        accounts: hub.accounts,
-        accountId: _accountId,
-        onAccountChanged: (id) => setState(() => _accountId = id),
-        query: _query,
-        hint: l10n.searchMessages,
-        onChanged: _onQueryChanged,
-        onClear: () {
-          _debounce?.cancel();
-          _query.clear();
-          setState(() => _needle = '');
-        },
-        child: results != null
-            ? _filteredScroll(body: results)
-            : chats.when(
-                data: (list) {
-                  final filtered = _applyFilters(list);
-                  final enteringRows = _rowEntrances(filtered);
-                  final emptyLabel = list.isEmpty
-                      ? l10n.noConversationsYet
-                      : (_scope == ChatsListScope.unread
-                            ? l10n.noUnreadConversations
-                            : l10n.noConversationsYet);
-                  return SlidableAutoCloseBehavior(
-                    child: CustomScrollView(
-                      slivers: [
-                        if (!selecting) SliverToBoxAdapter(child: _filterBar()),
-                        if (filtered.isEmpty)
-                          SliverToBoxAdapter(
-                            child: EmptyWorkspaceList(emptyLabel),
-                          )
-                        else
-                          SliverPadding(
-                            padding: const EdgeInsets.only(top: 6, bottom: 96),
-                            sliver: SliverList.builder(
-                              itemCount: filtered.length,
-                              itemBuilder: (context, i) {
-                                final entry = filtered[i];
-                                final key = entry.ref.key;
-                                return _ChatRowEntrance(
-                                  key: ValueKey('row-entrance-$key'),
-                                  animate: enteringRows.contains(key),
-                                  child: ChatRow(
-                                    key: ValueKey(key),
-                                    entry: entry,
-                                    showAccountChrome: _accountId == null,
-                                    selectionMode: selecting,
-                                    selected: selecting
-                                        ? _selectedKeys.contains(key)
-                                        : widget.activeChatKey == key,
-                                    onLongPress: () => _startSelection(entry),
-                                    onToggleSelected: () =>
-                                        _toggleSelection(entry),
-                                    onSelect: () => _startSelection(entry),
-                                    onSelectionMenu: (position) => unawaited(
-                                      _showSelectionContextMenu(position),
-                                    ),
-                                    onOpen: () => openChat(
-                                      context,
-                                      key,
-                                      onSelect: widget.onSelect,
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                      ],
-                    ),
-                  );
-                },
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (e, _) => Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      '$e',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ],
+            onOpenSearch: openSearch,
+            accounts: hub.accounts,
+            accountId: _accountId,
+            onAccountChanged: (id) => setState(() => _accountId = id),
+            query: _query,
+            hint: l10n.searchMessages,
+            onChanged: _onQueryChanged,
+            onClear: () {
+              _debounce?.cancel();
+              _query.clear();
+              setState(() => _needle = '');
+            },
+            child: results != null
+                ? _filteredScroll(body: results)
+                : chats.when(
+                    data: (list) {
+                      final filtered = _applyFilters(list);
+                      final enteringRows = _rowEntrances(filtered);
+                      final emptyLabel = list.isEmpty
+                          ? l10n.noConversationsYet
+                          : (_scope == ChatsListScope.unread
+                                ? l10n.noUnreadConversations
+                                : l10n.noConversationsYet);
+                      return SlidableAutoCloseBehavior(
+                        child: CustomScrollView(
+                          slivers: [
+                            if (!selecting)
+                              SliverToBoxAdapter(child: _filterBar()),
+                            if (filtered.isEmpty)
+                              SliverToBoxAdapter(
+                                child: EmptyWorkspaceList(emptyLabel),
+                              )
+                            else
+                              SliverPadding(
+                                padding: const EdgeInsets.only(
+                                  top: 6,
+                                  bottom: 96,
+                                ),
+                                sliver: SliverList.builder(
+                                  itemCount: filtered.length,
+                                  itemBuilder: (context, i) {
+                                    final entry = filtered[i];
+                                    final key = entry.ref.key;
+                                    return _ChatRowEntrance(
+                                      key: ValueKey('row-entrance-$key'),
+                                      animate: enteringRows.contains(key),
+                                      child: ChatRow(
+                                        key: ValueKey(key),
+                                        entry: entry,
+                                        showAccountChrome: _accountId == null,
+                                        selectionMode: selecting,
+                                        selected: selecting
+                                            ? _selection.containsKey(key)
+                                            : widget.activeChatKey == key,
+                                        onLongPress: () =>
+                                            _startSelection(entry),
+                                        onToggleSelected: () =>
+                                            _toggleSelection(entry),
+                                        onSelect: () => _startSelection(entry),
+                                        onSelectionMenu: (position) =>
+                                            unawaited(
+                                              _showSelectionContextMenu(
+                                                position,
+                                              ),
+                                            ),
+                                        onOpen: () => openChat(
+                                          context,
+                                          key,
+                                          onSelect: widget.onSelect,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (e, _) => Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          '$e',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyLarge
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ),
+          );
+        },
       ),
     );
   }

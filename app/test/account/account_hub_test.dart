@@ -414,7 +414,16 @@ void main() {
       "INSERT INTO roster_entries(jid,name) VALUES ('peer',?)",
       ['x' * 500000],
     );
+    final usage = await hub.storageUsage();
+    final matrix = usage.entries.singleWhere((e) => e.key.id == 'm');
+    expect(matrix.value.cacheBytes, greaterThan(600000));
     await hub.setCacheLimitMb(1);
+    final after = await hub.storageUsage();
+    expect(after[matrix.key]!.cacheBytes, 0);
+    final xmpp = after.entries.singleWhere((e) => e.key.id == 'a');
+    expect(xmpp.value.cacheBytes, greaterThan(500000));
+    expect(await hub.clearSelectedStorage({xmpp.key: xmpp.value}), isTrue);
+    expect((await hub.storageUsage())[xmpp.key]!.cacheBytes, 0);
     expect(hub.session('m'), isNull);
     final reopened = AccountDatabase(NativeDatabase(file));
     addTearDown(reopened.close);

@@ -15,11 +15,15 @@ import 'package:resonchat/ui_features/chat/media/photo_editor.dart';
 
 typedef PendingAttachment = ({String name, Future<Uint8List> Function() read});
 
-bool canEditPhoto(String name, [Uint8List? bytes]) => const {
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-}.contains(lookupMimeType(name, headerBytes: bytes));
+enum PhotoPreview { editable, originalOnly }
+
+PhotoPreview? photoPreview(String name, [Uint8List? bytes]) =>
+    switch (lookupMimeType(name, headerBytes: bytes)) {
+      'image/jpeg' || 'image/png' || 'image/webp' => PhotoPreview.editable,
+      // The editor and quality presets render a single frame.
+      'image/gif' => PhotoPreview.originalOnly,
+      _ => null,
+    };
 
 class AttachmentPreview extends StatefulWidget {
   const AttachmentPreview(this.files, {super.key, this.single});
@@ -35,15 +39,17 @@ class _AttachmentPreviewState extends State<AttachmentPreview> {
   PhotoQuality? _quality;
   bool _qualityChanged = false;
   bool _busy = false, _failed = false;
-  late final _photos = {
+  late final _editable = {
     for (final (i, file) in widget.files.indexed)
-      if (canEditPhoto(file.name, widget.single?.bytes)) i,
+      if (photoPreview(file.name, widget.single?.bytes) ==
+          PhotoPreview.editable)
+        i,
   };
 
   @override
   void initState() {
     super.initState();
-    if (_photos.isEmpty) return;
+    if (_editable.isEmpty) return;
     globalDatabase.preferencesDao.photoQuality().then((saved) {
       if (mounted && _quality == null && !_busy) {
         setState(
@@ -76,6 +82,10 @@ class _AttachmentPreviewState extends State<AttachmentPreview> {
       }
     }
     if (!mounted || !_isCurrent) return;
+    if (photoPreview(source.name, source.bytes) != PhotoPreview.editable) {
+      setState(() => _editable.remove(index));
+      return;
+    }
     final result = await showAdaptiveForm<PreparedPhoto>(
       context: context,
       size: FormSize.large,
@@ -97,13 +107,15 @@ class _AttachmentPreviewState extends State<AttachmentPreview> {
     });
     try {
       final files = widget.files.toList();
-      for (final index in _photos) {
+      for (final index in _editable) {
         final file = files[index];
         var photo = _edited[index] ?? widget.single;
         if (quality != PhotoQuality.original) {
           photo ??= (name: file.name, bytes: await file.read());
           if (!mounted || !_isCurrent) return;
-          photo = await compute(renderPhoto, (photo, <PhotoEdit>[], quality));
+          if (photoPreview(photo.name, photo.bytes) == PhotoPreview.editable) {
+            photo = await compute(renderPhoto, (photo, <PhotoEdit>[], quality));
+          }
           if (!mounted || !_isCurrent) return;
         }
         if (photo != null) {
@@ -128,11 +140,13 @@ class _AttachmentPreviewState extends State<AttachmentPreview> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final single = _edited[0] ?? widget.single;
-    final showImage = widget.single != null && _photos.contains(0);
+    final single = widget.files.length == 1
+        ? _edited[0] ?? widget.single
+        : null;
+
     return AdaptiveDialog(
       title: Text(
-        showImage ? single!.name : l.sendDroppedFiles,
+        single?.name ?? l.sendDroppedFiles,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
@@ -145,7 +159,7 @@ class _AttachmentPreviewState extends State<AttachmentPreview> {
           if (i == widget.files.length) {
             return Column(
               children: [
-                if (_photos.isNotEmpty)
+                if (_editable.isNotEmpty)
                   OptionField<PhotoQuality>(
                     title: l.photoQuality,
                     value: _quality ?? PhotoQuality.original,
@@ -164,9 +178,9 @@ class _AttachmentPreviewState extends State<AttachmentPreview> {
               ],
             );
           }
-          if (showImage) {
+          if (single != null) {
             return AdaptiveImage(
-              single!.bytes,
+              single.bytes,
               fit: BoxFit.contain,
               height: MediaQuery.sizeOf(context).height * .42,
               errorBuilder: (_, _, _) => const Icon(Icons.broken_image),
@@ -183,7 +197,7 @@ class _AttachmentPreviewState extends State<AttachmentPreview> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            trailing: _photos.contains(i)
+            trailing: _editable.contains(i)
                 ? IconButton(
                     tooltip: l.edit,
                     icon: const Icon(Icons.edit_outlined),
@@ -198,7 +212,7 @@ class _AttachmentPreviewState extends State<AttachmentPreview> {
           onPressed: () => Navigator.pop(context),
           child: Text(l.cancel),
         ),
-        if (showImage)
+        if (single != null && _editable.contains(0))
           TextButton.icon(
             onPressed: _busy ? null : () => _edit(0),
             icon: const Icon(Icons.edit_outlined),

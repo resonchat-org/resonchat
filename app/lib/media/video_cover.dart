@@ -8,6 +8,9 @@ import 'package:flutter/painting.dart';
 
 import 'package:synchronized/synchronized.dart';
 
+import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/media/attachment_image.dart';
+import 'package:resonchat/persistence/account/media_cache_dao.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/video_cover_io.dart'
     if (dart.library.js_interop) 'package:resonchat/platform/video_cover_web.dart';
@@ -15,7 +18,8 @@ import 'package:resonchat/platform/video_cover_io.dart'
 /// Let Flutter's image cache coalesce requests and reuse the decoded frame
 /// when a message scrolls back into view.
 class VideoCover extends ImageProvider<VideoCover> {
-  const VideoCover(this.path, this.mime, this.pixels);
+  const VideoCover(this.path, this.mime, this.pixels, {this.chatKey});
+  final String? chatKey;
   final String path;
   final String mime;
   final ui.Size pixels;
@@ -31,18 +35,28 @@ class VideoCover extends ImageProvider<VideoCover> {
       MultiFrameImageStreamCompleter(codec: key._load(decode), scale: 1);
 
   Future<ui.Codec> _load(ImageDecoderCallback decode) async {
-    final bytes = await _decoder.synchronized(
-      () => extractVideoCover(
-        mediaStore.openRead(path),
+    final cache = mediaCacheFor(chatKey);
+    Future<MediaThumbnail?> generate() => _decoder.synchronized(() async {
+      final probe = MediaProbe();
+      final bytes = await extractVideoCover(
+        mediaStore.openRead(path).map(probe.add),
         mime,
-        pixels.width.ceil(),
-        pixels.height.ceil(),
-      ),
-    );
-    if (bytes == null || bytes.isEmpty) {
+        cache == null ? pixels.width.ceil() : mediaThumbnailSide,
+        cache == null ? pixels.height.ceil() : mediaThumbnailSide,
+      );
+      if (bytes == null || bytes.isEmpty) return null;
+      final facts = probe.finish();
+      return MediaThumbnail(
+        bytes,
+        size: facts.size,
+        durationMs: facts.durationMs,
+      );
+    });
+    final image = await (cache?.thumbnail(path, generate) ?? generate());
+    if (image == null) {
       throw const FormatException('Video frame unavailable');
     }
-    return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+    return decode(await ui.ImmutableBuffer.fromUint8List(image.bytes));
   }
 
   @override

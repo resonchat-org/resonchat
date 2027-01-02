@@ -12,7 +12,12 @@ extension MediaSettings on PreferencesDao {
   Future<void> setPhotoQuality(String value) => setString(_qualityKey, value);
   Future<({String? enabled, String? template})> mapPreview() => transaction(
     () async => (
-      enabled: await getString(prefMapPreviewsKey),
+      enabled: await readSetting(
+        prefMapPreviewsKey,
+        decode: (value) => value,
+        defaultValue: '1',
+        strictDefaultValue: '0',
+      ),
       template: await getString(prefMapTileUrlKey),
     ),
   );

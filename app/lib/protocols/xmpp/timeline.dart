@@ -20,7 +20,7 @@ import 'package:resonchat/protocols/xmpp/muc/private_message.dart';
 import 'package:resonchat/protocols/xmpp/muc/room_activity.dart';
 import 'package:resonchat/protocols/xmpp/stickers/sticker_pack_service.dart';
 
-ChatMessage mapXmppMessage(Message row) => ChatMessage(
+ChatMessage mapXmppMessage(Message row, {String localPath = ''}) => ChatMessage(
   id: row.id.toString(),
   conversationId: row.chatJid,
   sender: row.sender,
@@ -54,7 +54,7 @@ ChatMessage mapXmppMessage(Message row) => ChatMessage(
   mediaUrl: row.mediaUrl,
   mediaMime: row.mediaMime,
   mediaName: row.mediaName,
-  localPath: row.localPath,
+  localPath: localPath,
   mentionsMe: row.mentionsMe,
 );
 
@@ -83,7 +83,7 @@ class XmppTimeline implements Timeline {
       await download(message);
       final row = await db.messagesDao.messageById(localId);
       if (row == null || row.chatJid != id) return null;
-      path = row.localPath;
+      path = await db.downloadsDao.path(row.downloadKey) ?? '';
     }
     if (path.isEmpty || !mediaStore.existsSync(path)) return null;
     return mediaStore.readBytes(path);
@@ -115,9 +115,11 @@ class XmppTimeline implements Timeline {
     db,
     id,
     db.messagesDao
-        .watchMessages(id)
+        .watchTimeline(id)
         .map(
-          (rows) => List<ChatMessage>.unmodifiable(rows.map(mapXmppMessage)),
+          (rows) => List<ChatMessage>.unmodifiable(
+            rows.map((r) => mapXmppMessage(r.message, localPath: r.path)),
+          ),
         ),
     sender: 'me',
     decodeRecipient: decodeRecipient,
@@ -209,6 +211,7 @@ class XmppTimeline implements Timeline {
           : message.mediaUrl.split('/').last.split('#').first,
       maxBytes: maxBytes,
     );
-    await XmppMessageStore(db).attachDownload(int.parse(message.id), file.path);
+    await XmppMessageStore(db)
+        .attachDownload(int.parse(message.id), file.path, facts: file.facts);
   }
 }

@@ -31,21 +31,23 @@ abstract interface class Account {
 
 /// Global sharing choices. Protocol-specific options are ignored by other sessions.
 enum StatusSharing {
-  presence('share_status'),
-  readReceipts('pref_read_receipts'),
-  typing('pref_chat_states'),
-  deliveryReceipts('pref_delivery_receipts', xmppOnly: true),
-  appInfo('share_app_info'),
-  osInfo('share_os_info', defaultValue: false),
-  timeZone('share_zone', xmppOnly: true, defaultValue: false);
+  presence('share_status', true),
+  readReceipts('pref_read_receipts', true),
+  typing('pref_chat_states', true),
+  deliveryReceipts('pref_delivery_receipts', true, xmppOnly: true),
+  appInfo('share_app_info', true),
+  osInfo('share_os_info', true, strictDefaultValue: false),
+  timeZone('share_zone', true, xmppOnly: true, strictDefaultValue: false);
 
   const StatusSharing(
-    this.key, {
-    this.defaultValue = true,
+    this.key,
+    this.defaultValue, {
+    this.strictDefaultValue,
     this.xmppOnly = false,
   });
   final String key;
   final bool defaultValue, xmppOnly;
+  final bool? strictDefaultValue;
 
   bool appliesTo(ProtocolId protocol) =>
       !xmppOnly || protocol == ProtocolId.xmpp;

@@ -115,6 +115,11 @@ class MatrixSession implements AccountSession {
     this.store,
     this.visibility,
   ) {
+    store.db.onMediaRemoved = (paths) {
+      for (final timeline in _timelines.values) {
+        timeline.forgetMedia(paths);
+      }
+    };
     calls = MatrixCalls(this);
     _subs.add(client.onNotification.stream.listen(_notify));
     final replies = MatrixAutoReply(this);
@@ -486,6 +491,7 @@ class MatrixSession implements AccountSession {
 
   @override
   Future<void> dispose() async {
+    store.db.onMediaRemoved = null;
     closed = true;
     await closeSessionResources([
       outbox.close,

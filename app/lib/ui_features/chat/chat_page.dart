@@ -16,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mime/mime.dart';
 
 import 'package:resonchat/account/account_hub.dart';
+import 'package:resonchat/account/batch_submission.dart';
 import 'package:resonchat/account/delivery_adapter.dart' show SubmissionFailure;
 import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/messaging/location.dart';
@@ -87,6 +88,7 @@ import 'package:resonchat/ui_features/chat/timeline/chat_scroll.dart';
 import 'package:resonchat/ui_features/chat/timeline/chat_transcript.dart';
 import 'package:resonchat/ui_features/chat/timeline/transcript_rows.dart';
 import 'package:resonchat/ui_features/chat/xmpp/chat_actions.dart';
+import 'package:resonchat/ui_features/chats/batch_review.dart';
 import 'package:resonchat/ui_features/chats/chats_viewmodel.dart';
 import 'package:resonchat/ui_features/chats/conversation_picker.dart';
 import 'package:resonchat/ui_features/chats/search.dart';
@@ -1398,17 +1400,20 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     PreparedPhoto? single;
     if (files.length == 1 &&
         (!confirmFiles ||
-            canEditPhoto(files.first.name) ||
+            photoPreview(files.first.name) != null ||
             lookupMimeType(files.first.name) == null)) {
       final bytes = await read(files.first);
       if (!mounted || owner != _vm || bytes == null || bytes.isEmpty) return;
       final name = files.first.name;
       files = [(name: name, read: () async => bytes)];
-      if (canEditPhoto(name, bytes)) single = (name: name, bytes: bytes);
+      if (photoPreview(name, bytes) != null) {
+        single = (name: name, bytes: bytes);
+      }
     }
     if (confirmFiles ||
         single != null ||
-        (files.length > 1 && files.any((file) => canEditPhoto(file.name)))) {
+        (files.length > 1 &&
+            files.any((file) => photoPreview(file.name) != null))) {
       final confirmed = await showAdaptiveForm<List<PendingAttachment>>(
         size: FormSize.large,
         context: context,
@@ -1424,7 +1429,8 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       if (bytes == null || bytes.isEmpty) continue;
       final cleaned = await prepareMediaForSend(context, bytes);
       if (!mounted || owner != _vm || !_sameRecipient(recipient)) return;
-      if (cleaned != null) await _uploadAndSend(cleaned, fileName: file.name);
+      if (cleaned == null) continue;
+      await _uploadAndSend(cleaned, fileName: file.name);
     }
   }
 
@@ -2459,7 +2465,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   }
 
   /// Optional comment for XEP-0297 outer message. Null = cancelled.
-  Future<String?> _askForwardComment() async {
+  Future<String?> _askForwardComment({required bool multiple}) async {
     final l10n = context.l10n;
     final controller = TextEditingController();
     final comment = await showAdaptiveForm<String>(
@@ -2481,7 +2487,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(controller.text),
-            child: Text(l10n.sendAction),
+            child: Text(multiple ? l10n.nextAction : l10n.sendAction),
           ),
         ],
       ),
@@ -2496,21 +2502,29 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     required int selectionCount,
   }) async {
     if (!mounted || items.isEmpty) return false;
-    final target = await pickForwardTarget(
+    final selection = await pickForwardTargets(
       context,
       selectionCount: selectionCount,
       subtitle: context.l10n.forwardSubtitle,
     );
-    if (target == null || !mounted) return false;
-    final notices = AppNotice.of(context);
-    final l10n = context.l10n;
-    final result = await _vm.xmpp!.forwardToChat(
-      l10n: l10n,
-      confirm: sendConfirmation(context, chatJid: target),
-      items: items,
-      targetKey: target,
+    if (selection == null || !mounted) return false;
+    final actions = _vm.xmpp!;
+    final l = context.l10n;
+    return forwardSelection(
+      context,
+      selection,
+      preview: items.join('\n'),
+      forward: (ctx, key) async => _forwardResult(
+        await actions.forwardToChat(
+          l10n: l,
+          confirm: sendConfirmation(ctx, chatJid: key),
+          items: items,
+          targetKey: key,
+        ),
+        items.length,
+        l,
+      ),
     );
-    return _reportForward(result, items.length, notices, l10n);
   }
 
   /// Long-press XEP-0297: target picker, optional comment, then send.
@@ -2519,37 +2533,52 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     required int selectionCount,
   }) async {
     if (!mounted || items.isEmpty) return false;
-    final target = await pickForwardTarget(
+    final selection = await pickForwardTargets(
       context,
       selectionCount: selectionCount,
       subtitle: context.l10n.forwardStanzaSubtitle,
     );
-    if (target == null || !mounted) return false;
-    final comment = await _askForwardComment();
-    if (comment == null || !mounted) return false;
-    final notices = AppNotice.of(context);
-    final l10n = context.l10n;
-    final result = await _vm.xmpp!.forwardStanzaToChat(
-      items: items,
-      targetKey: target,
-      comment: comment,
+    if (selection == null || !mounted) return false;
+    final comment = await _askForwardComment(
+      multiple: selection.single == null,
     );
-    return _reportForward(result, items.length, notices, l10n);
+    if (comment == null || !mounted) return false;
+    final actions = _vm.xmpp!;
+    final l = context.l10n;
+    return forwardSelection(
+      context,
+      selection,
+      plaintext: true,
+      preview: [
+        if (comment.isNotEmpty) comment,
+        for (final item in items) item.body,
+      ].join('\n'),
+      forward: (ctx, key) async => _forwardResult(
+        await actions.forwardStanzaToChat(
+          items: items,
+          targetKey: key,
+          comment: comment,
+        ),
+        items.length,
+        l,
+      ),
+    );
   }
 
-  bool _reportForward(
+  BatchResult _forwardResult(
     ChatForwardResult result,
     int total,
-    AppNotice notices,
     AppLocalizations l10n,
   ) {
     final destPeer = result.destPeer;
     if (result.blocked) {
-      notices.error(l10n.unblockBeforeForward(destPeer));
-      return false;
+      return BatchResult(
+        BatchStatus.failed,
+        l10n.unblockBeforeForward(destPeer),
+      );
     }
     final outcome = result.outcome;
-    if (outcome == null) return false;
+    if (outcome == null) return const BatchResult(BatchStatus.cancelled);
     if (!outcome.ok) {
       final text = result.refusedEncrypted
           ? l10n.cannotForwardEncrypted
@@ -2560,11 +2589,14 @@ class _ChatPageState extends ConsumerState<_ChatContent>
               total,
               destPeer,
             );
-      notices.error(text);
-      return false;
+      return BatchResult(
+        result.storageFailed || outcome.forwarded > 0
+            ? BatchStatus.partial
+            : BatchStatus.failed,
+        text,
+      );
     }
-    notices.success(l10n.forwardedTo(destPeer));
-    return true;
+    return const BatchResult(BatchStatus.submitted);
   }
 
   List<ChatMessage> _selectedMessages(List<String> ids) {

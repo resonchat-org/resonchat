@@ -3,6 +3,8 @@
 
 import 'dart:typed_data';
 
+import 'package:mime/mime.dart';
+
 import 'package:resonchat/domain/messaging/sticker.dart';
 
 /// The message being replied to: its id, its text, and who wrote it.
@@ -56,8 +58,14 @@ final class TextContent extends OutgoingContent {
 }
 
 final class AttachmentContent extends OutgoingContent {
-  AttachmentContent(List<int> bytes, {required this.fileName, this.mimeType})
-    : bytes = Uint8List.fromList(bytes).asUnmodifiableView();
+  AttachmentContent(List<int> bytes, {required this.fileName, String? mimeType})
+    : bytes = Uint8List.fromList(bytes).asUnmodifiableView(),
+      // Shares can have generated names with no extension.
+      mimeType =
+          mimeType ??
+          (lookupMimeType('', headerBytes: bytes) == 'image/gif'
+              ? 'image/gif'
+              : null);
 
   final Uint8List bytes;
   final String fileName;
@@ -93,7 +101,8 @@ sealed class SubmissionResult {
 }
 
 final class Accepted extends SubmissionResult {
-  const Accepted(this.id);
+  const Accepted(this.id, {this.queued = false});
+  final bool queued;
   final OutgoingId id;
 }
 

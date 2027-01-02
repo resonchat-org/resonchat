@@ -392,6 +392,24 @@ void main() {
       },
     );
 
+    test(
+      'changed protection cannot enter the queue after batch review',
+      () async {
+        session.outboxReady = false;
+        await db.conversationsDao.setTrackOverride(id, Track.none);
+        await db.conversationsDao.acknowledgePlaintext(id);
+        final result = await box.submit(
+          id,
+          const TextContent('private'),
+          l,
+          expectedEncryption: true,
+        );
+        expect(result, isA<Rejected>());
+        expect(await db.outboxDao.pending(id), isEmpty);
+        expect(session.sent, isEmpty);
+      },
+    );
+
     test('offline submission hands off the exact draft and preserves thread and reply', () async {
       session.outboxReady = false;
       await db.draftsDao.setDraft(id, ' raw ');
@@ -404,6 +422,7 @@ void main() {
       );
       final job = (await db.outboxDao.pending(id)).single;
       expect(job.token, (result as Accepted).id.token);
+      expect(result.queued, isTrue);
       expect((job.thread, job.parent, job.replyId), ('topic', 'root', 'r'));
       expect(await db.draftsDao.draft(id), isNull);
       expect(session.sent, isEmpty);
@@ -1217,8 +1236,8 @@ void main() {
             incoming: false,
             stanzaId: Value(token),
             sendStatus: Value(status),
-            localPath: const Value('local:a.txt'),
           ),
+          localPath: 'local:a.txt',
         );
         session.status = ConnectionStatus.connected;
         session.outboxReady = true;
@@ -1270,9 +1289,9 @@ void main() {
           sendStatus: const Value(MessageSendStatus.sendFailed),
           mediaName: const Value('secret.txt'),
           mediaMime: const Value('text/plain'),
-          localPath: const Value('local:secret.txt'),
           mucRoute: Value(route),
         ),
+        localPath: 'local:secret.txt',
       );
       session.status = ConnectionStatus.connected;
       session.outboxReady = true;
@@ -1282,7 +1301,10 @@ void main() {
       expect(await db.outboxDao.queuedFile(id, token), isNull);
       final row = (await db.messagesDao.messageWithStanzaId(id, token))!;
       expect(row.sendStatus, MessageSendStatus.sendFailed);
-      expect(row.localPath, 'local:secret.txt');
+      expect(
+        (await db.downloadsDao.path(row.downloadKey))!,
+        'local:secret.txt',
+      );
       expect(row.mediaName, 'secret.txt');
       expect(row.mucRoute, route);
     },
@@ -1344,9 +1366,9 @@ void main() {
           stanzaId: Value(private.token),
           sendStatus: const Value(MessageSendStatus.sendFailed),
           mediaName: const Value('secret.txt'),
-          localPath: const Value('local:secret.txt'),
           mucRoute: const Value(publicRoomRoute),
         ),
+        localPath: 'local:secret.txt',
       );
       session.status = ConnectionStatus.connected;
       session.outboxReady = true;
@@ -1419,8 +1441,8 @@ void main() {
           incoming: false,
           stanzaId: Value(discarded),
           sendStatus: const Value(MessageSendStatus.sendFailed),
-          localPath: const Value('local:a.txt'),
         ),
+        localPath: 'local:a.txt',
       );
       expect((await db.messagesDao.discardFailed(row, id)).count, 1);
       expect(await db.messagesDao.messageWithStanzaId(id, discarded), isNull);

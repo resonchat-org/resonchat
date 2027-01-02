@@ -10,6 +10,7 @@ import 'package:resonchat/state/providers.dart';
 final automaticLinkPreviewsProvider = _toggle(
   'pref_auto_link_previews',
   defaultEnabled: true,
+  strictDefaultValue: false,
 );
 final stickersAsImagesProvider = _toggle('pref_stickers_as_images');
 final sendWithEnterProvider = _toggle('pref_send_with_enter');
@@ -19,11 +20,13 @@ final followThreadInChannelProvider = _toggle('pref_follow_thread_in_channel');
 StateNotifierProvider<ChatToggle, bool> _toggle(
   String key, {
   bool defaultEnabled = false,
+  bool? strictDefaultValue,
 }) => StateNotifierProvider(
   (ref) => ChatToggle(
     ref.watch(globalDatabaseProvider).preferencesDao,
     key,
     defaultEnabled: defaultEnabled,
+    strictDefaultValue: strictDefaultValue,
   ),
 );
 
@@ -31,8 +34,13 @@ StateNotifierProvider<ChatToggle, bool> _toggle(
 /// database read takes precedence over that snapshot.
 class ChatToggle extends StateNotifier<bool> {
   final bool defaultEnabled;
-  ChatToggle(this._db, this._key, {this.defaultEnabled = false})
-    : super(false) {
+  final bool? strictDefaultValue;
+  ChatToggle(
+    this._db,
+    this._key, {
+    this.defaultEnabled = false,
+    this.strictDefaultValue,
+  }) : super(false) {
     _load();
   }
 
@@ -43,9 +51,13 @@ class ChatToggle extends StateNotifier<bool> {
 
   Future<void> _load() async {
     try {
-      final value = await _db.getString(_key);
+      final value = await _db.readBool(
+        _key,
+        defaultValue: defaultEnabled,
+        strictDefaultValue: strictDefaultValue,
+      );
       if (mounted && !_edited) {
-        state = value == null ? defaultEnabled : value == '1';
+        state = value;
       }
     } catch (_) {
       // Keep the default when the initial snapshot is unavailable.

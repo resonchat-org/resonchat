@@ -46,10 +46,7 @@ void main() {
         tester.getTopLeft(find.text(l.shareOsInfo)).dx,
       );
       expect(tile(app).value, isTrue);
-      expect(tile(os).value, isFalse);
-      await tester.ensureVisible(os);
-      await tester.tap(os);
-      await tester.pumpAndSettle();
+
       expect(tile(os).value, isTrue);
       await tester.tap(app);
       await tester.pumpAndSettle();

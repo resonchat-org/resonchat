@@ -451,16 +451,12 @@ class StickerPackService {
     final mime = meta.mediaType.isNotEmpty
         ? meta.mediaType
         : sniffStickerFormat(bytes).mediaType;
-    final extension = switch (mime.toLowerCase()) {
-      'image/jpeg' || 'image/jpg' => 'jpg',
-      'image/webp' => 'webp',
-      _ => 'png',
-    };
     final cached = await xmpp.httpFiles.cacheLocalBytes(
       bytes,
-      preferredName: 'sticker-$messageId.$extension',
+      preferredName: stickerUploadName(messageId, mime),
     );
-    return await XmppMessageStore(db).attachDownload(messageId, cached.path) !=
+    return await XmppMessageStore(db)
+            .attachDownload(messageId, cached.path, facts: cached.facts) !=
         null;
   }
 
