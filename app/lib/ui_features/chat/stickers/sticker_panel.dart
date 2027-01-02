@@ -137,7 +137,6 @@ class _StickerPanelState extends State<StickerPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
     final content = DefaultTabController(
       length: 3,
@@ -147,45 +146,13 @@ class _StickerPanelState extends State<StickerPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(8, widget.desktop ? 0 : 8, 8, 0),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 8),
             child: Center(
               child: SizedBox(
-                width: widget.desktop ? 288 : double.infinity,
-                height: widget.desktop ? kMinInteractiveDimension : null,
-                child: TabBar(
-                  dividerHeight: 0,
-                  labelPadding: EdgeInsets.zero,
-                  labelColor: colors.onPrimary,
-                  unselectedLabelColor: colors.onSurfaceVariant,
-                  indicatorSize: TabBarIndicatorSize.tab,
-                  indicatorPadding: widget.desktop
-                      ? const EdgeInsets.symmetric(horizontal: 4, vertical: 8)
-                      : EdgeInsets.zero,
-                  indicator: ShapeDecoration(
-                    color: colors.primary,
-                    shape: const StadiumBorder(),
-                  ),
-                  splashBorderRadius: BorderRadius.circular(
-                    kMinInteractiveDimension / 2,
-                  ),
-                  tabs: [
-                    for (final label in [
-                      l10n.stickerEmoji,
-                      l10n.stickerKaomoji,
-                      l10n.stickers,
-                    ])
-                      Tab(
-                        height: kMinInteractiveDimension,
-                        child: Text(
-                          label,
-                          textAlign: TextAlign.center,
-                          maxLines: widget.desktop ? 1 : 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                ),
+                width: 288,
+                height: kMinInteractiveDimension,
+                child: _PickerTabs(),
               ),
             ),
           ),
@@ -467,6 +434,68 @@ class _StickerPanelState extends State<StickerPanel> {
           onSend: () => widget.onSend(PackSticker(record, index)),
         );
       },
+    );
+  }
+}
+
+class _PickerTabs extends StatefulWidget {
+  const _PickerTabs();
+
+  @override
+  State<_PickerTabs> createState() => _PickerTabsState();
+}
+
+class _PickerTabsState extends State<_PickerTabs> {
+  static const _insets = EdgeInsets.symmetric(horizontal: 4, vertical: 8);
+  static const _shape = StadiumBorder();
+  int? _hovered;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final colors = Theme.of(context).colorScheme;
+    final labels = [l.stickerEmoji, l.stickerKaomoji, l.stickers];
+    return TabBar(
+      dividerHeight: 0,
+      labelColor: colors.onPrimary,
+      unselectedLabelColor: colors.onSurfaceVariant,
+      indicatorSize: TabBarIndicatorSize.tab,
+      indicatorWeight: 0,
+      indicatorPadding: _insets,
+      indicator: ShapeDecoration(color: colors.primary, shape: _shape),
+      // TabBar paints hover over the whole hit target, ignoring indicatorPadding.
+      overlayColor: const WidgetStateProperty<Color?>.fromMap({
+        WidgetState.hovered: Colors.transparent,
+      }),
+      splashBorderRadius: BorderRadius.circular(kMinInteractiveDimension / 2),
+      onHover: (hovering, index) {
+        if (hovering || _hovered == index) {
+          setState(() => _hovered = hovering ? index : null);
+        }
+      },
+      labelPadding: _insets,
+      tabs: [
+        for (final (index, label) in labels.indexed)
+          Tab(
+            height: kMinInteractiveDimension - _insets.vertical,
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: _hovered == index
+                    ? colors.onSurface.withValues(alpha: 0.08)
+                    : Colors.transparent,
+                shape: _shape,
+              ),
+              child: Center(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

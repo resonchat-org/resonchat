@@ -3,6 +3,7 @@
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -205,6 +206,66 @@ void main() {
       TargetPlatform.android,
     }),
   );
+
+  testWidgets('viewer top bar stays readable over a bright image', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 800);
+    addTearDown(tester.view.reset);
+    final white = img.encodePng(
+      img.Image(width: 390, height: 800, numChannels: 3)
+        ..clear(img.ColorRgb8(255, 255, 255)),
+    );
+    final boundary = GlobalKey();
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: boundary,
+        child: wrap(
+          MediaViewerPage(
+            bytes: white,
+            title: 'photo.png',
+            onSave: () async => '/tmp/photo.png',
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.runAsync(
+      () => precacheImage(
+        DisplayImage(white, const Size(390, 800), viewer: true),
+        tester.element(find.byType(MediaViewerPage)),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    final appBar = tester.widget<AppBar>(find.byType(AppBar));
+    expect(appBar.iconTheme?.color, Colors.white);
+    expect(appBar.actionsIconTheme?.color, Colors.white);
+    final action = find.byIcon(Icons.download_rounded);
+    expect(IconTheme.of(tester.element(action)).color, Colors.white);
+    await tester.runAsync(() async {
+      final box =
+          boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final image = await box.toImage();
+      final bytes = (await image.toByteData())!;
+      image.dispose();
+      Color pixel(int x, int y) {
+        final i = 4 * (y * 390 + x);
+        return Color.fromARGB(
+          bytes.getUint8(i + 3),
+          bytes.getUint8(i),
+          bytes.getUint8(i + 1),
+          bytes.getUint8(i + 2),
+        );
+      }
+
+      // The white photo fills the screen, including behind the app bar.
+      expect(pixel(195, 400), const Color(0xFFFFFFFF));
+      final top = pixel(195, 10).computeLuminance();
+      final contrast = (1.0 + 0.05) / (top + 0.05);
+      expect(contrast, greaterThanOrEqualTo(4.5));
+    });
+  });
 
   testWidgets('viewer omits save when no callback is given', (tester) async {
     await tester.pumpWidget(wrap(MediaViewerPage(bytes: _png)));

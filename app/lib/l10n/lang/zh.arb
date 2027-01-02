@@ -683,6 +683,8 @@
   "forwardCommentHint": "添加备注（可选）",
   "forwardMerged": "合并转发",
   "forwardMergedSummary": "合并为一条引用摘录。",
+  "forwardedTranscript": "转发的聊天记录",
+  "previewTranscript": "[聊天记录]",
   "forwardSeparately": "逐条转发",
   "forwardSeparatelySummary": "每条选中的消息各自转发一条。",
   "forwardedLabel": "转发自",

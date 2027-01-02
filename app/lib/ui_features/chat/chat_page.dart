@@ -962,13 +962,13 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     );
     if (!mounted || choice == null || owner != _vm) return null;
     if (choice != StickerChoice.crop) return (choice: choice, crop: null);
-    final crop = await showAdaptiveForm<Uint8List>(
-      context: context,
-      size: FormSize.large,
-      builder: (_) => StickerCropEditor(bytes),
+    final crop = await showStickerCropEditor(
+      context,
+      bytes,
+      showSaveHint: true,
     );
     if (!mounted || crop == null || owner != _vm) return null;
-    return (choice: choice, crop: crop);
+    return (choice: choice, crop: crop.bytes);
   }
 
   Future<void> _sendSticker(StickerSource source) async {

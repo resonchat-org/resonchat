@@ -30,6 +30,7 @@ import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/emoji/emoji_picker_panel.dart';
 import 'package:resonchat/ui_features/chat/emoji/reaction_recents.dart';
 import 'package:resonchat/ui_features/chat/message/message_security.dart';
+import 'package:resonchat/ui_features/chat/message/reply_quote.dart';
 
 /// The actions available on one message.
 class MessageActions {
@@ -1591,70 +1592,33 @@ class ReplyPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final l10n = context.l10n;
+    final colors = BubbleColors.message(
+      Theme.of(context).colorScheme,
+      mine: false,
+      mentionsMe: false,
+    );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       child: Material(
-        color: theme.colorScheme.surfaceContainerHigh,
+        color: colors.background,
         borderRadius: BorderRadius.circular(AppDimens.inputRadius),
         clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              const SizedBox(width: 12),
-              Icon(Icons.reply, size: 20, color: theme.colorScheme.primary),
-              Expanded(
-                child: InkWell(
-                  onTap: onTap,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(13, 7, 15, 7),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (author.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 2),
-                            child: Text(
-                              author,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                    color: theme.colorScheme.primary,
-                                  ),
-                            ),
-                          ),
-                        if (body.isNotEmpty)
-                          Text(
-                            body,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              height: 1.3,
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
+        child: Row(
+          children: [
+            Expanded(
+              child: QuoteContent(
+                colors: colors,
+                author: author,
+                body: body,
+                onTap: onTap,
               ),
-              IconButton(
-                onPressed: onCancel,
-                icon: const Icon(Icons.cancel_outlined, size: 22),
-                tooltip: l10n.cancelReply,
-                visualDensity: VisualDensity.compact,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-              ),
-              const SizedBox(width: 4),
-            ],
-          ),
+            ),
+            IconButton(
+              onPressed: onCancel,
+              icon: const Icon(Icons.close_rounded, size: 20),
+              tooltip: context.l10n.cancelReply,
+            ),
+          ],
         ),
       ),
     );

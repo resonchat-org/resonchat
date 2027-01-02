@@ -25,6 +25,37 @@ import 'package:resonchat/ui_features/chat/message/message_text_selection.dart';
 import 'package:resonchat/ui_features/chat/xmpp/uri_actions.dart';
 import 'package:resonchat/ui_features/contacts/matrix/matrix_link.dart';
 
+/// A directional quote marker sized by its text, including wrapped lines.
+class QuoteRail extends StatelessWidget {
+  const QuoteRail({super.key, required this.color, required this.child});
+
+  final Color color;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.passthrough,
+    children: [
+      PositionedDirectional(
+        start: 0,
+        width: 3,
+        top: 0,
+        bottom: 0,
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            color: color,
+            shape: const StadiumBorder(),
+          ),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsetsDirectional.only(start: 11),
+        child: child,
+      ),
+    ],
+  );
+}
+
 /// Message body with Gajim-unified styling.
 class LinkifiedText extends StatefulWidget {
   const LinkifiedText({
@@ -188,13 +219,7 @@ List<Widget> _widgetsForBlocks(
                 mainAxisSize: MainAxisSize.min,
                 children: inner,
               );
-        child = Container(
-          decoration: BoxDecoration(
-            border: Border(left: BorderSide(color: quoteColor, width: 2)),
-          ),
-          padding: const EdgeInsets.only(left: 8),
-          child: quoted,
-        );
+        child = QuoteRail(color: linkStyle.color ?? quoteColor, child: quoted);
 
       case PlainBlock():
         var plainStyle = quoteDepth > 0

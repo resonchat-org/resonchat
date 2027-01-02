@@ -804,6 +804,8 @@
   "forwardCommentHint": "Add a comment (optional)",
   "forwardMerged": "Forward as one message",
   "forwardMergedSummary": "Combine into one quoted transcript.",
+  "forwardedTranscript": "Forwarded messages",
+  "previewTranscript": "[Forwarded messages]",
   "forwardSeparately": "Forward separately",
   "forwardSeparatelySummary": "Send each selected message as its own forward.",
   "forwardedLabel": "Forwarded from",

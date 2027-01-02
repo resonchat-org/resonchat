@@ -1,6 +1,10 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:typed_data';
+
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -13,6 +17,7 @@ import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/persistence/account/sticker_library.dart';
 import 'package:resonchat/protocols/xmpp/stickers/sticker_image.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/adaptive_image.dart';
 import 'package:resonchat/ui_features/chat/media/crop_selection.dart';
 import 'package:resonchat/ui_features/chat/media/photo_editor.dart';
 import 'package:resonchat/ui_features/chat/stickers/sticker_album_dialogs.dart';
@@ -138,7 +143,12 @@ void main() {
     },
   );
 
-  for (final (desktop, dark) in [(false, false), (true, false), (true, true)]) {
+  for (final (desktop, dark) in [
+    (false, false),
+    (false, true),
+    (true, false),
+    (true, true),
+  ]) {
     testWidgets(
       'picker tabs and send mode at large text scale, desktop=$desktop dark=$dark',
       (tester) async {
@@ -180,20 +190,50 @@ void main() {
         final l = tester.element(bar).l10n;
         final tabs = tester.widget<TabBar>(bar);
         final bounds = tester.getRect(bar);
-        expect(bounds.height, greaterThanOrEqualTo(kMinInteractiveDimension));
+        expect(
+          bounds.center.dx,
+          tester.getCenter(find.byType(StickerPanel)).dx,
+        );
+        expect(bounds.height, kMinInteractiveDimension);
         final indicator = tabs.indicator! as ShapeDecoration;
         expect(indicator.shape, isA<StadiumBorder>());
         expect(indicator.color, theme.colorScheme.primary);
         expect(tabs.labelColor, theme.colorScheme.onPrimary);
-        if (desktop) {
-          expect(bounds.height, kMinInteractiveDimension);
-          final tab = Rect.fromLTWH(0, 0, bounds.width / 3, bounds.height);
-          final inset = tabs.indicatorPadding.resolve(TextDirection.ltr);
-          expect(inset.deflateRect(tab).size, const Size(88, 32));
-        } else {
-          expect(bounds.width, 320 - 16);
-          expect(tabs.indicatorPadding, EdgeInsets.zero);
+        final tab = Rect.fromLTWH(0, 0, bounds.width / 3, bounds.height);
+        final inset = tabs.indicatorPadding.resolve(TextDirection.ltr);
+        expect(inset.deflateRect(tab).size, const Size(88, 32));
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer();
+        addTearDown(mouse.removePointer);
+        final hover = find.descendant(
+          of: bar,
+          matching: find.byWidgetPredicate(
+            (widget) => switch (widget) {
+              DecoratedBox(
+                decoration: ShapeDecoration(
+                  shape: StadiumBorder(),
+                  :final color,
+                ),
+              ) =>
+                color != Colors.transparent,
+              _ => false,
+            },
+          ),
+        );
+        expect(
+          tabs.overlayColor?.resolve({WidgetState.hovered}),
+          Colors.transparent,
+        );
+        for (var i = 0; i < tabs.tabs.length; i++) {
+          final target = tab.shift(bounds.topLeft + Offset(i * tab.width, 0));
+          await mouse.moveTo(target.center);
+          await tester.pumpAndSettle();
+          expect(tester.getRect(hover), inset.deflateRect(target));
         }
+        await mouse.moveTo(bounds.bottomCenter + const Offset(0, 2));
+        await tester.pumpAndSettle();
+        expect(hover, findsNothing);
+
         // The area outside the compact indicator still activates the tab.
         await tester.tapAt(
           Offset(tester.getCenter(find.text(l.stickers)).dx, bounds.top + 2),
@@ -309,6 +349,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.longPress(find.byType(Image).first);
       await tester.pumpAndSettle();
+      expect(find.text('Crop'), findsNothing);
       final boxes = find.byType(CheckboxListTile);
       expect(tester.widgetList<CheckboxListTile>(boxes).map((e) => e.value), [
         true,
@@ -332,22 +373,29 @@ void main() {
     },
   );
 
-  testWidgets('saving a new image can target only a custom album', (
-    tester,
-  ) async {
-    final id = (await database.stickersDao.saveStickerAlbum('Cats'))!;
-    final bytes = img.encodePng(img.Image(width: 8, height: 8));
+  Future<void> openAdd(
+    WidgetTester tester,
+    Uint8List bytes, {
+    int initialAlbumId = defaultStickerAlbumId,
+    bool dark = false,
+    Locale locale = const Locale('en'),
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
-        theme: AppThemeTokens.light(),
-        locale: const Locale('en'),
+        theme: dark ? AppThemeTokens.dark() : AppThemeTokens.light(),
+        locale: locale,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
-              onPressed: () =>
-                  saveStickerToAlbums(context, library, bytes, 'image/png'),
+              onPressed: () => saveStickerToAlbums(
+                context,
+                library,
+                bytes,
+                stickerMimeType(bytes),
+                initialAlbumId: initialAlbumId,
+              ),
               child: const Text('Add'),
             ),
           ),
@@ -356,6 +404,15 @@ void main() {
     );
     await tester.tap(find.text('Add'));
     await tester.pumpAndSettle();
+  }
+
+  testWidgets('saving a new image can target only a custom album', (
+    tester,
+  ) async {
+    final id = (await database.stickersDao.saveStickerAlbum('Cats'))!;
+    final bytes = img.encodePng(img.Image(width: 8, height: 8));
+    await openAdd(tester, bytes);
+    expect(find.text('Crop'), findsOneWidget);
     await tester.tap(find.text('Saved'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cats'));
@@ -364,6 +421,107 @@ void main() {
     await tester.pumpAndSettle();
     expect(await database.stickersDao.albumStickers(), isEmpty);
     expect((await database.stickersDao.albumStickers(id)).single.image, bytes);
+  });
+
+  for (final (platform, cancel) in [
+    (TargetPlatform.android, false),
+    (TargetPlatform.iOS, true),
+    (TargetPlatform.linux, false),
+  ]) {
+    testWidgets(
+      'preview a sticker crop before saving on $platform, cancel=$cancel',
+      (tester) async {
+        final mobile = platform != TargetPlatform.linux;
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(mobile ? 320 : 1200, 720);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final id = (await library.saveAlbum('Cats'))!;
+        final bytes = img.encodeJpg(img.Image(width: 200, height: 100));
+        await openAdd(
+          tester,
+          bytes,
+          initialAlbumId: id,
+          dark: !mobile,
+          locale: mobile ? const Locale('zh') : const Locale('en'),
+        );
+        final preview = find.byType(AdaptiveImage);
+        final l = tester.element(preview).l10n;
+        await tester.runAsync(
+          () => precacheImage(
+            ResizeImage(MemoryImage(bytes), width: 1000),
+            tester.element(preview),
+          ),
+        );
+        Future<void> tap(String label) async {
+          final button = find.text(label).last;
+          await tester.ensureVisible(button);
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+        }
+
+        await tap(l.stickerDefaultAlbum);
+        await tap(l.photoCrop);
+        final frame = find.byType(CropSelection);
+        await tester.dragFrom(
+          tester.getRect(frame).centerRight - const Offset(2, 0),
+          Offset(-tester.getSize(frame).width / 2, 0),
+        );
+        await tester.pumpAndSettle();
+        final selection = tester.widget<CropSelection>(frame).selection;
+        expect(selection.width, closeTo(.5, .01));
+        // The crop runs in an isolate outside the widget test clock.
+        await tester.tap(find.text(l.photoApply));
+        await tester.pump();
+        for (var i = 0; i < 100 && frame.evaluate().isNotEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(frame, findsNothing);
+        await tester.pumpAndSettle();
+        final draft = tester.widget<AdaptiveImage>(preview).bytes;
+        expect(img.decodePng(draft)!.width, 100);
+        expect(await database.stickersDao.albumStickers(id), isEmpty);
+        if (cancel) {
+          await tap(l.cancel);
+          expect(
+            await database.select(database.stickerResources).get(),
+            isEmpty,
+          );
+          return;
+        }
+        await tap(l.photoCrop);
+        expect(tester.widget<CropSelection>(frame).selection, selection);
+        await tap(l.cancel);
+        expect(tester.widget<AdaptiveImage>(preview).bytes, same(draft));
+        if (!mobile) {
+          await tester.tap(find.byTooltip(l.photoReset));
+          await tester.pumpAndSettle();
+          expect(tester.widget<AdaptiveImage>(preview).bytes, same(bytes));
+        }
+        await tap(l.save);
+        final saved = (await database.stickersDao.albumStickers(id)).single;
+        expect(saved.image, mobile ? draft : bytes);
+        expect(saved.mime, mobile ? 'image/png' : 'image/jpeg');
+        expect(await library.albumIds(saved.id), {defaultStickerAlbumId, id});
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+  }
+
+  testWidgets('adding an animation keeps every frame without offering a crop', (
+    tester,
+  ) async {
+    final animation = img.Image(width: 8, height: 8)..addFrame();
+    final bytes = img.encodeGif(animation);
+    await openAdd(tester, bytes);
+    expect(find.text('Crop'), findsNothing);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect((await database.stickersDao.albumStickers()).single.image, bytes);
   });
 
   testWidgets('add pack opens import and create choices', (tester) async {

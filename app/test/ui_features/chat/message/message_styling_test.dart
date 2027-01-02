@@ -88,6 +88,28 @@ void main() {
       final r = processMessageStyling('» quoted');
       expect(r.blocks.single, isA<QuoteBlock>());
     });
+
+    test('quote blocks drop the separator line breaks', () {
+      final r = processMessageStyling('> hello\n\nworld');
+      final quote = r.blocks[0] as QuoteBlock;
+      expect((quote.blocks.single as PlainBlock).text, 'hello');
+      expect((r.blocks[1] as PlainBlock).text, 'world');
+    });
+
+    test('nested quotes drop their trailing line break too', () {
+      final r = processMessageStyling('>> deep\n> mid');
+      final outer = r.blocks.single as QuoteBlock;
+      final inner = outer.blocks.whereType<QuoteBlock>().single;
+      expect((inner.blocks.single as PlainBlock).text, 'deep');
+      expect((outer.blocks.whereType<PlainBlock>().single).text, 'mid');
+    });
+
+    test('plain blocks keep inner blank lines but lose block separators', () {
+      final r = processMessageStyling('first\n\nsecond\n> quote');
+      expect((r.blocks[0] as PlainBlock).text, 'first\n\nsecond');
+      final quote = r.blocks[1] as QuoteBlock;
+      expect((quote.blocks.single as PlainBlock).text, 'quote');
+    });
   });
 
   group('uris', () {

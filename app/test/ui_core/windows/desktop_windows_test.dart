@@ -224,6 +224,32 @@ void main() {
     await closed;
   });
 
+  testWidgets('task windows with different content can stack', (tester) async {
+    await mount(tester);
+    final first = windows.showTask(
+      DesktopTask.pending,
+      (_) => const Text('first pending'),
+      reuseExisting: false,
+    );
+    final second = windows.showTask(
+      DesktopTask.pending,
+      (_) => const Text('second pending'),
+      reuseExisting: false,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('first pending'), findsOneWidget);
+    expect(find.text('second pending').hitTestable(), findsOneWidget);
+    expect(find.text('first pending').hitTestable(), findsNothing);
+    await tester.tap(find.byTooltip(l.close).hitTestable());
+    await tester.pumpAndSettle();
+    await second;
+    expect(find.text('second pending'), findsNothing);
+    expect(find.text('first pending').hitTestable(), findsOneWidget);
+    await tester.tap(find.byTooltip(l.close).hitTestable());
+    await tester.pumpAndSettle();
+    await first;
+  });
+
   testWidgets('opening a chat releases the whole modal stack', (tester) async {
     await mount(tester);
     final first = windows.showTask(

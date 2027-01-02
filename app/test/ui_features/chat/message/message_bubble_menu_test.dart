@@ -11,18 +11,28 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/ui_core/overlays/shell_overlay.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_core/windows/window_frame.dart';
 import 'package:resonchat/ui_features/chat/message/message_bubble.dart';
+import 'package:resonchat/ui_features/chat/message/quoted_transcript.dart';
 
-Widget wrap(Widget child) => MaterialApp(
-  debugShowCheckedModeBanner: false,
-  theme: AppThemeTokens.light(),
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  locale: const Locale('zh'),
-  home: Scaffold(body: Center(child: child)),
-);
+Widget wrap(Widget child, {bool dark = false, bool windows = false}) =>
+    MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: dark ? AppThemeTokens.dark() : AppThemeTokens.light(),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      locale: const Locale('zh'),
+      builder: windows
+          ? (context, child) =>
+                ShellOverlay(child: DesktopWindows(child: child!))
+          : null,
+      home: Scaffold(body: Center(child: child)),
+    );
 
 void useDesktop(WidgetTester tester) {
   debugDefaultTargetPlatformOverride = TargetPlatform.linux;
@@ -33,6 +43,233 @@ void useDesktop(WidgetTester tester) {
 }
 
 void main() {
+  const transcript =
+      '2026-12-01 09:15 - A very long sender name:\n'
+      '> First line\n> Second line\n\n'
+      '2026-12-01 09:17 - Bob:\n> Hello\n\n'
+      '2026-12-01 09:18 - Carol:\n> Yes\n\n'
+      '2026-12-01 09:20 - Dave:\n> Last entry';
+
+  for (final desktop in [false, true]) {
+    testWidgets(
+      'merged forward opens all groups on ${desktop ? 'desktop' : 'mobile'}',
+      (tester) async {
+        if (desktop) {
+          useDesktop(tester);
+        } else {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = const Size(320, 700);
+          addTearDown(tester.view.reset);
+          tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        }
+        var menus = 0;
+        var selections = 0;
+        await tester.pumpWidget(
+          wrap(
+            MessageBubble(
+              text: transcript,
+              time: DateTime(2026, 12, 1, 10, 25),
+              side: desktop ? BubbleSide.incoming : BubbleSide.outgoing,
+              reserveAvatarGutter: true,
+              onMenu: (_, {pointer}) => menus++,
+              onLongSelect: () => selections++,
+            ),
+            dark: !desktop,
+          ),
+        );
+        final title = find.text('转发的聊天记录');
+        expect(title, findsOneWidget);
+        expect(find.text('10:25'), findsOneWidget);
+        expect(find.text('2026-12-01 09:15'), findsNothing);
+        expect(find.text('First line Second line'), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.text('Hello')).dx,
+          tester.getTopLeft(find.text('Yes')).dx,
+        );
+        expect(find.text('Carol'), findsOneWidget);
+        expect(find.text('Last entry'), findsNothing);
+        if (desktop) {
+          await tester.tap(
+            title,
+            kind: PointerDeviceKind.mouse,
+            buttons: kSecondaryMouseButton,
+          );
+          expect(menus, 1);
+        } else {
+          await tester.longPress(title);
+          expect(selections, 1);
+        }
+        await tester.tap(find.text('Hello'));
+        await tester.pumpAndSettle();
+        expect(menus, desktop ? 1 : 0);
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(find.byType(desktop ? Dialog : AppBar), findsOneWidget);
+        expect(find.text('2026-12-01 09:15'), findsOneWidget);
+        expect(find.text('First line\nSecond line'), findsOneWidget);
+        expect(find.text('Last entry'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'nested forwards open and return one layer at a time on ${desktop ? 'desktop' : 'mobile'}',
+      (tester) async {
+        if (desktop) useDesktop(tester);
+        String layer(String body, int hour) =>
+            '2026-12-01 $hour:00 - Alex:\n${quoteMessageBody(body)}\n'
+            '2026-12-01 $hour:01 - Bob:\n> Note $hour';
+        await tester.pumpWidget(
+          wrap(
+            MessageBubble(
+              text: layer(layer(transcript, 10), 11),
+              time: DateTime(2026, 12, 1, 12),
+              side: BubbleSide.incoming,
+            ),
+          ),
+        );
+        expect(find.text('[聊天记录]'), findsOneWidget);
+        for (final time in ['11:00', '10:00', '09:15']) {
+          await tester.tap(find.byIcon(Icons.chevron_right).hitTestable());
+          await tester.pumpAndSettle();
+          expect(find.text('2026-12-01 $time').hitTestable(), findsOneWidget);
+          expect(find.byType(BottomSheet), findsNothing);
+        }
+        expect(find.text('Last entry').hitTestable(), findsOneWidget);
+        for (final time in ['10:00', '11:00', '12:00']) {
+          if (desktop) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          } else {
+            await tester.tap(find.byType(BackButton));
+          }
+          await tester.pumpAndSettle();
+          expect(
+            find
+                .text(time == '12:00' ? time : '2026-12-01 $time')
+                .hitTestable(),
+            findsOneWidget,
+          );
+        }
+      },
+    );
+  }
+
+  testWidgets('desktop merged forward opens in a draggable window', (
+    tester,
+  ) async {
+    useDesktop(tester);
+    await tester.pumpWidget(
+      wrap(
+        MessageBubble(
+          text: transcript,
+          time: DateTime(2026, 12, 1, 10, 25),
+          side: BubbleSide.incoming,
+        ),
+        windows: true,
+      ),
+    );
+    await tester.tap(find.text('转发的聊天记录'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TaskWindowDragArea), findsOneWidget);
+    final window = find.byType(Dialog);
+    final before = tester.getRect(window);
+    final title = find.descendant(
+      of: find.byType(TaskWindowDragArea),
+      matching: find.text('转发的聊天记录'),
+    );
+    await tester.drag(title, const Offset(90, 45));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(window), before.shift(const Offset(90, 45)));
+  });
+
+  testWidgets('desktop nested forwards stack their windows', (tester) async {
+    useDesktop(tester);
+    String layer(String body, int hour) =>
+        '2026-12-01 $hour:00 - Alex:\n${quoteMessageBody(body)}\n'
+        '2026-12-01 $hour:01 - Bob:\n> Note $hour';
+    await tester.pumpWidget(
+      wrap(
+        MessageBubble(
+          text: layer(layer(transcript, 10), 11),
+          time: DateTime(2026, 12, 1, 12),
+          side: BubbleSide.incoming,
+        ),
+        windows: true,
+      ),
+    );
+    for (var opened = 1; opened <= 3; opened++) {
+      await tester.tap(find.byIcon(Icons.chevron_right).hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.byType(TaskWindowDragArea), findsNWidgets(opened));
+    }
+    expect(find.text('Last entry').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('keyboard opens and dismisses a long merged transcript', (
+    tester,
+  ) async {
+    useDesktop(tester);
+    final entries = List.generate(
+      50,
+      (i) => '2026-12-01 09:15 - User $i:\n> Entry $i',
+    );
+    await tester.pumpWidget(
+      wrap(
+        MessageBubble(
+          text: entries.join('\n\n'),
+          time: DateTime(2026),
+          side: BubbleSide.incoming,
+        ),
+      ),
+    );
+    expect(
+      tester.getSemantics(find.text('转发的聊天记录')),
+      isSemantics(isButton: true, hasTapAction: true),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    final last = find.text('Entry 49');
+    expect(last, findsNothing);
+    await tester.scrollUntilVisible(last, 400);
+    await tester.pumpAndSettle();
+    expect(last.hitTestable(), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+  });
+
+  testWidgets('merged preview leaves selection and retry taps to the bubble', (
+    tester,
+  ) async {
+    var menus = 0;
+    var toggles = 0;
+    for (final selecting in [true, false]) {
+      await tester.pumpWidget(
+        wrap(
+          MessageBubble(
+            text: '2026-12-01 09:15 - Alice:\n> one\n> two',
+            time: DateTime(2026),
+            side: BubbleSide.outgoing,
+            sendStatus: selecting
+                ? MessageSendStatus.send
+                : MessageSendStatus.sendFailed,
+            selectionMode: selecting,
+            onMenu: (_, {pointer}) => menus++,
+            onTap: selecting ? () => toggles++ : null,
+          ),
+        ),
+      );
+      await tester.tap(find.text('转发的聊天记录'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AppBar), findsNothing);
+      expect(toggles, 1);
+      expect(menus, selecting ? 0 : 1);
+    }
+  });
+
   testWidgets(
     'mouse drag copies only the selection and preserves the normal menu',
     (tester) async {

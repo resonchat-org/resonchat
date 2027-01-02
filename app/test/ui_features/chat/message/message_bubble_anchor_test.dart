@@ -14,6 +14,7 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/actions/message_actions.dart';
 import 'package:resonchat/ui_features/chat/message/message_bubble.dart';
+import 'package:resonchat/ui_features/chat/message/reply_quote.dart';
 
 MessageActions actions() => MessageActions.for_(
   mine: true,
@@ -201,6 +202,113 @@ void main() {
       expect(bubbleBounds('Next').top - bubbleBounds(text).bottom, 6);
     },
   );
+
+  testWidgets(
+    'a long quote can widen a short answer without filling a desktop pane',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const author = 'A very long name that must leave the reply icon visible';
+      const original = 'Please bring the camera to the east entrance tomorrow.';
+      for (final narrow in [true, false]) {
+        tester.view.physicalSize = Size(narrow ? 320 : 1100, 700);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: narrow ? AppThemeTokens.dark() : AppThemeTokens.light(),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: MediaQuery(
+              data: MediaQueryData(
+                textScaler: TextScaler.linear(narrow ? 1.3 : 1),
+              ),
+              child: Scaffold(
+                body: MessageBubble(
+                  text: 'OK',
+                  time: DateTime(2026),
+                  side: narrow ? BubbleSide.outgoing : BubbleSide.incoming,
+                  reserveAvatarGutter: true,
+                  replyTo: 'original',
+                  replyAuthor: author,
+                  replyBody: '> Previous message\n\n$original',
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final preview = tester.getRect(find.byType(QuoteContent));
+        expect(preview.width, inInclusiveRange(210, 300));
+        expect(preview.height, greaterThanOrEqualTo(kMinInteractiveDimension));
+        expect(
+          tester.getTopLeft(find.text('OK')).dy,
+          greaterThan(preview.bottom),
+        );
+        expect(find.text(original), findsOneWidget);
+        expect(find.textContaining('Previous message'), findsNothing);
+        expect(
+          tester.getRect(find.text(author)).right,
+          lessThan(tester.getRect(find.byIcon(Icons.reply_rounded)).left),
+        );
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
+
+  testWidgets(
+    'a quoted transcript shows its label and jumps to the original message',
+    (tester) async {
+      var jumps = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppThemeTokens.light(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('zh'),
+          home: Scaffold(
+            body: MessageBubble(
+              text: '好',
+              time: DateTime(2026),
+              side: BubbleSide.incoming,
+              replyTo: 'original',
+              replyAuthor: '小林',
+              replyBody: '2026-01-02 09:15 - Alice:\n> one\n> two',
+              onReplyTap: () => jumps++,
+            ),
+          ),
+        ),
+      );
+      expect(find.textContaining('09:15'), findsNothing);
+      await tester.tap(find.text('[聊天记录]'));
+      expect(jumps, 1);
+    },
+  );
+
+  testWidgets('a standalone forward keeps its own quoted text and origin tap', (
+    tester,
+  ) async {
+    var taps = 0;
+    const body = '> Original text\nForwarded answer';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeTokens.light(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: MessageBubble(
+            text: '',
+            time: DateTime(2026),
+            side: BubbleSide.incoming,
+            forwardAuthor: 'Alice',
+            forwardBody: body,
+            onForwardTap: () => taps++,
+          ),
+        ),
+      ),
+    );
+    expect(find.byIcon(Icons.forward_rounded), findsOneWidget);
+    await tester.tap(find.text(body));
+    expect(taps, 1);
+  });
 
   testWidgets('text quotes stay readable and both card types handle taps', (
     tester,
