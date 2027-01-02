@@ -69,7 +69,12 @@ final matrixRoomAvatarProvider = StreamProvider.autoDispose
       final session = ref.watch(accountSessionProvider(chat.accountId));
       if (session is! MatrixSession) return Stream.value(null);
       return session.rooms
-          .watchRooms(() => session.room(chat.conversationId)?.avatar)
+          .watchRooms(
+            () => matrixConversationAvatar(
+              session.room(chat.conversationId),
+              requestMissing: true,
+            ),
+          )
           .distinct()
           .asyncMap((uri) => matrixThumbnail(session, uri));
     });

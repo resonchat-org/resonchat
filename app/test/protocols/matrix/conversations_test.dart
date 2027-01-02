@@ -1,6 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:typed_data';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart' as mx;
@@ -14,6 +16,58 @@ import 'package:resonchat/protocols/matrix/rooms.dart';
 import 'session_fixture.dart';
 
 void main() {
+  test(
+    'cached avatar uses the DM peer only until the room becomes a group',
+    () async {
+      final db = AccountDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final session = createMatrixSession(
+        const StoredAccount(
+          id: 'm',
+          config: MatrixConfig('@alice:example.org'),
+        ),
+        db,
+        ConversationVisibility(),
+      );
+      addTearDown(session.dispose);
+      final room = session.client.rooms.single;
+      const peer = mx.UserId('@bob:example.org');
+      const photo = 'mxc://example.org/bob';
+      const group = 'mxc://example.org/group';
+      session.client.accountData['m.direct'] = mx.BasicEvent(
+        type: 'm.direct',
+        content: {
+          peer: [room.id],
+        },
+      );
+      applyMatrixState(
+        room,
+        mx.User(peer, room: room, membership: 'join', avatarUrl: photo),
+      );
+      Future<Uint8List?> avatar() =>
+          session.conversations.cachedAvatar(room.id);
+      expect(await avatar(), isNull);
+      await db.cacheDao.storeThumbnail(photo, photo, Uint8List.fromList([1]));
+      expect(await avatar(), [1]);
+      room.summary.mJoinedMemberCount = 3;
+      expect(await avatar(), isNull);
+      applyMatrixState(
+        room,
+        mx.Event(
+          type: mx.EventTypes.RoomAvatar,
+          room: room,
+          senderId: peer,
+          stateKey: '',
+          content: {'url': group},
+          eventId: const mx.EventId(r'$avatar'),
+          originServerTs: DateTime.utc(2026),
+        ),
+      );
+      await db.cacheDao.storeThumbnail(group, group, Uint8List.fromList([2]));
+      expect(await avatar(), [2]);
+    },
+  );
+
   test(
     'a direct label alone cannot authorize a private send or call',
     () async {
