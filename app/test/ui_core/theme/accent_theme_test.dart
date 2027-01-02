@@ -106,6 +106,8 @@ void main() {
               colors.bubbleLink,
               colors.bubbleMeta,
               colors.bubbleError,
+              colors.senderLabel(colors.background),
+              colors.senderLabel(Colors.green),
             ]) {
               expect(ink.a, 1);
               expect(

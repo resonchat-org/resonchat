@@ -256,6 +256,7 @@ void main() {
         const url = 'https://example.org/file.pdf';
         Future<void> show({
           bool sticker = false,
+          String? sender,
           String text = url,
           String link = url,
           String reply = '',
@@ -293,6 +294,7 @@ void main() {
                       message: message,
                       text: message.body,
                       time: message.timestamp,
+                      senderName: sender,
                       side: outgoing
                           ? BubbleSide.outgoing
                           : BubbleSide.incoming,
@@ -367,6 +369,22 @@ void main() {
             );
             expect(ink.hoverColor, Colors.transparent);
           }
+        }
+        if (!outgoing) {
+          await show(sticker: true, sender: 'Alice');
+          final label = find
+              .ancestor(
+                of: find.text('Alice'),
+                matching: find.byType(DecoratedBox),
+              )
+              .first;
+          final decoration =
+              tester.widget<DecoratedBox>(label).decoration as BoxDecoration;
+          expect(decoration.color?.a, 1);
+          final sticker = tester.getRect(find.byType(StickerMessageView));
+          expect(tester.getRect(label).left, sticker.left);
+          expect(tester.getRect(label).bottom, lessThan(sticker.top));
+          expect(sticker.left - tester.getRect(find.byKey(avatar)).right, 6);
         }
         await show(text: '$url\nCaption');
         expect(find.text('Caption', findRichText: true), findsOneWidget);

@@ -12,6 +12,7 @@ class TimedLabel extends StatelessWidget {
     this.time, {
     super.key,
     this.style,
+    this.timeColor,
     this.duration,
     this.center = false,
   });
@@ -19,6 +20,7 @@ class TimedLabel extends StatelessWidget {
   final String label;
   final String time;
   final TextStyle? style;
+  final Color? timeColor;
   final String? duration;
   final bool center;
 
@@ -29,7 +31,8 @@ class TimedLabel extends StatelessWidget {
     final timeStyle = TextStyle(
       fontSize: (size - 1.5).clamp(10.0, AppDimens.timeFontSize + 1),
       fontWeight: FontWeight.normal,
-      color: context.appColors.textSecondary.withValues(alpha: .85),
+      color:
+          timeColor ?? context.appColors.textSecondary.withValues(alpha: .85),
     );
     return Wrap(
       alignment: center ? WrapAlignment.center : WrapAlignment.start,

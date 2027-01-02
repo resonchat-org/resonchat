@@ -203,6 +203,10 @@ void main() {
           }
         } else {
           expect(find.byType(ContactAvatar), findsOneWidget);
+          expect(find.text('Peer'), findsOneWidget);
+          final first = bubbles.singleWhere((b) => b.leadingAvatar != null);
+          expect(first.senderName, 'Peer');
+          expect(bubbles.where((b) => b.senderName != null), hasLength(1));
         }
         for (final bubble in bubbles) {
           if (!bubble.encMode.decryptionFailed) continue;

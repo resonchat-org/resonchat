@@ -32,10 +32,12 @@ import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/text_scale.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/widgets/expressive.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/accounts/xmpp/account_profile_page.dart';
 import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
 import 'package:resonchat/ui_features/chat/appearance/chat_wallpaper.dart';
 import 'package:resonchat/ui_features/chat/appearance/wallpaper_preferences.dart';
+import 'package:resonchat/ui_features/chat/message/message_bubble.dart';
 import 'package:resonchat/ui_features/home/shell_chrome.dart';
 import 'package:resonchat/ui_features/settings/auto_reply_rules.dart';
 import 'package:resonchat/ui_features/settings/automation_page.dart';
@@ -359,6 +361,7 @@ void main() {
     required Locale locale,
     bool reduceMotion = true,
     bool dark = true,
+    bool asWindow = false,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
@@ -382,12 +385,19 @@ void main() {
               textScaler: const TextScaler.linear(1.3),
               disableAnimations: reduceMotion,
             ),
-            child: child!,
+            child: asWindow
+                ? ShellOverlay(child: DesktopWindows(child: child!))
+                : child!,
           ),
-          home: const SettingsPage(),
+          home: asWindow ? const SizedBox.shrink() : const SettingsPage(),
         ),
       ),
     );
+    if (asWindow) {
+      tester
+          .state<DesktopWindowsState>(find.byType(DesktopWindows))
+          .showTask(DesktopTask.settings, (_) => const SettingsPage());
+    }
     await tester.pumpAndSettle();
     return tester.element(find.byType(SettingsPage)).l10n;
   }
@@ -405,6 +415,7 @@ void main() {
           size: size,
           locale: Locale(lang),
           dark: dark,
+          asWindow: platform == TargetPlatform.linux,
         );
         Future<void> tap(Finder target) async {
           await tester.ensureVisible(target);
@@ -435,11 +446,45 @@ void main() {
         expect(find.byType(ChoiceChip), findsNothing);
         expect(find.text(l.wallpaperBlur), findsNothing);
         final mobile = platform == TargetPlatform.android;
+        if (!mobile) {
+          expect(find.byType(MessageBubble), findsNWidgets(2));
+          final canvas = tester.getRect(preview);
+          expect(canvas.height, greaterThan(300));
+          expect(
+            tester.getTopLeft(find.text(l.wallpaperPhoto)).dx,
+            greaterThan(canvas.right),
+          );
+          expect(find.text(l.wallpaperApply).hitTestable(), findsOneWidget);
+
+          // Moving the preview must not move the settings window behind it.
+          tester.view.physicalSize = const Size(1280, 880);
+          await tester.pumpAndSettle();
+          final settings = find.byType(SettingsPage);
+          final parent = tester.getRect(settings);
+          final windows = find.byType(Dialog);
+          expect(windows, findsNWidgets(2));
+          final settingsSize = tester.getSize(windows.first);
+          final previewSize = tester.getSize(windows.last);
+          expect(previewSize.width, lessThan(settingsSize.width));
+          expect(previewSize.height, lessThan(settingsSize.height));
+          final before = tester.getRect(preview);
+          const delta = Offset(100, 60);
+          await tester.drag(find.text(l.wallpaperPreview), delta);
+          await tester.pumpAndSettle();
+          expect(tester.getRect(preview), before.shift(delta));
+          expect(tester.getRect(settings), parent);
+          await tap(find.byTooltip(l.close).last);
+          expect(preview, findsNothing);
+          expect(entry.hitTestable(), findsOneWidget);
+          expect(container.read(globalWallpaperProvider).requireValue, isNull);
+          await tap(entry);
+        }
         await tap(mobile ? find.byType(BackButton) : find.text(l.cancel));
         expect(container.read(globalWallpaperProvider).requireValue, isNull);
         await tap(entry);
-        await tap(find.text(mobile ? l.wallpaperApply : l.save));
+        await tap(find.text(l.wallpaperApply));
         expect(preview, findsNothing);
+        expect(entry.hitTestable(), findsOneWidget);
         expect(
           container.read(globalWallpaperProvider).requireValue!.wallpaper,
           Wallpaper.none,

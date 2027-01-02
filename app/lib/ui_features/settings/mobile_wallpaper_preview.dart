@@ -3,12 +3,11 @@
 
 import 'package:material_ui/material_ui.dart';
 
-import 'package:resonchat/domain/messaging/message_send_status.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/ui_core/overlays/context_menu.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/chat/layout/glass_panel.dart';
-import 'package:resonchat/ui_features/chat/message/message_bubble.dart';
+import 'package:resonchat/ui_features/settings/wallpaper_preview.dart';
 
 /// The preview stays the size of the transcript, even with a tool open.
 class MobileWallpaperPreview extends StatefulWidget {
@@ -35,8 +34,6 @@ class MobileWallpaperPreview extends StatefulWidget {
 }
 
 class _MobileWallpaperPreviewState extends State<MobileWallpaperPreview> {
-  final _time = DateTime.now();
-
   Future<void> _openMenu() async {
     final action = await showAppContextMenu<VoidCallback>(
       context,
@@ -45,28 +42,6 @@ class _MobileWallpaperPreviewState extends State<MobileWallpaperPreview> {
       entries: widget.menu,
     );
     if (mounted) action?.call();
-  }
-
-  Widget _messages(BuildContext context) {
-    final l = context.l10n;
-    return IgnorePointer(
-      child: Column(
-        children: [
-          MessageBubble(
-            text: l.wallpaperPreviewQuestion,
-            time: _time.subtract(const Duration(minutes: 1)),
-            side: BubbleSide.incoming,
-          ),
-          MessageBubble(
-            text: l.wallpaperPositionHint,
-            time: _time,
-            side: BubbleSide.outgoing,
-            sendStatus: MessageSendStatus.sendReceived,
-          ),
-          const SizedBox(height: 12),
-        ],
-      ),
-    );
   }
 
   @override
@@ -147,8 +122,10 @@ class _MobileWallpaperPreviewState extends State<MobileWallpaperPreview> {
                           reverse: true,
                           child: Column(
                             children: [
-                              if (photo && bounds.maxHeight >= 250)
-                                _messages(context),
+                              if (photo && bounds.maxHeight >= 250) ...[
+                                const WallpaperPreviewMessages(),
+                                const SizedBox(height: 12),
+                              ],
                               if (widget.error case final error?)
                                 Semantics(
                                   liveRegion: true,

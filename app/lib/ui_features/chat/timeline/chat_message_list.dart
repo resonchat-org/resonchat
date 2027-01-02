@@ -161,7 +161,7 @@ class ChatMessageList extends ConsumerStatefulWidget {
   /// Tap a forward card → open/join origin; [roomStanzaId] only for MUC jump.
   final void Function(String forwardFromJid, String roomStanzaId) onForwardTap;
 
-  /// MODE_MULTI: show occupant nicks above incoming bubbles.
+  /// Room messages use the occupant identity instead of the chat title.
   final bool isGroup;
 
   /// Private and non-anonymous: draw the read ring and record readers.
@@ -173,7 +173,7 @@ class ChatMessageList extends ConsumerStatefulWidget {
   /// Our nick / localpart for bolding @-highlights in body text.
   final List<String> highlightNicks;
 
-  /// 1:1 display name, used when they retract a message.
+  /// 1:1 display name for incoming messages, replies and retractions.
   final String peerName;
 
   /// Our room nick, so a moderation we issued reads as "you".
@@ -635,8 +635,11 @@ class _ChatReactionBubble extends ConsumerWidget {
     final chromeNick =
         member?.address ??
         (showMember ? recipient?.nick ?? occupantNick(message.sender) : null);
+    final directName = showSenderChrome && !isGroup && peerName.isNotEmpty
+        ? peerName
+        : null;
     final senderLabel = recipient == null
-        ? member?.name ?? chromeNick
+        ? member?.name ?? chromeNick ?? directName
         : recipient.nick.isEmpty
         ? context.l10n.privateMessageUnknown
         : message.incoming

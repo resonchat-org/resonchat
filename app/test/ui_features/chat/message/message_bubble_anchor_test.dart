@@ -149,7 +149,7 @@ void main() {
   );
 
   testWidgets(
-    'group avatar aligns with the nickname and merged bubbles keep their spacing',
+    'the nickname is inside the first bubble and lines up with the avatar',
     (tester) async {
       const avatar = ValueKey('avatar');
       const text = 'First line\nSecond line\nThird line';
@@ -199,8 +199,75 @@ void main() {
             .ancestor(of: find.text(body), matching: find.byType(CustomPaint))
             .first,
       );
+      final name = tester.getRect(find.text('Alice'));
+      final body = tester.getRect(find.text(text));
+      expect(bubbleBounds('Alice'), bubbleBounds(text));
+      expect(name.top, greaterThan(bubbleBounds(text).top));
+      expect(name.left, body.left);
+      expect(name.bottom, lessThan(body.top));
       expect(bubbleBounds('Next').top - bubbleBounds(text).bottom, 6);
     },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.linux,
+    }),
+  );
+
+  testWidgets(
+    'long names and mention icons precede the quote inside a compact bubble',
+    (tester) async {
+      const name = 'Alice with a very long display name and a coffee cup ☕';
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      for (final width in [320.0, 1100.0]) {
+        tester.view.physicalSize = Size(width, 700);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: width == 320
+                ? AppThemeTokens.dark()
+                : AppThemeTokens.light(),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: MessageBubble(
+                text: 'OK',
+                time: DateTime(2026),
+                side: BubbleSide.incoming,
+                senderName: name,
+                mentionsMe: true,
+                reserveAvatarGutter: true,
+                replyTo: 'target',
+                replyAuthor: 'Bob',
+                replyBody: 'Hello',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final bounds = tester.getRect(
+          find
+              .ancestor(of: find.text('OK'), matching: find.byType(CustomPaint))
+              .first,
+        );
+        final sender = find.text(name);
+        final label = tester.getRect(sender);
+        final mention = tester.getRect(find.byIcon(Icons.alternate_email));
+        expect(bounds.width, lessThanOrEqualTo(320));
+        expect(bounds.contains(mention.topLeft), isTrue);
+        expect(mention.right, lessThan(label.left));
+        expect(label.right, lessThan(bounds.right));
+        expect(
+          label.bottom,
+          lessThan(tester.getTopLeft(find.byType(QuoteContent)).dy),
+        );
+        expect(tester.widget<Text>(sender).maxLines, 1);
+        expect(tester.widget<Text>(sender).overflow, TextOverflow.ellipsis);
+        expect(tester.takeException(), isNull);
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
   );
 
   testWidgets(

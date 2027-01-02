@@ -472,6 +472,8 @@ class BubbleColors {
   late final Color bubbleMeta = _readable(_scheme.onSurfaceVariant);
   late final Color bubbleError = _readable(_scheme.error);
 
+  Color senderLabel(Color? tint) => tint == null ? bubbleLink : _readable(tint);
+
   TextStyle linkStyle(TextStyle base) => base.copyWith(
     color: bubbleLink,
     decoration: TextDecoration.underline,

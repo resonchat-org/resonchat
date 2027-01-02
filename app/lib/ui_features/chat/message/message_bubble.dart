@@ -84,8 +84,7 @@ class _BubblePainter extends CustomPainter {
   bool shouldRepaint(_BubblePainter old) => old.color != color;
 }
 
-/// One message row: optional sender name (group chats), the bubble, and
-/// the delivery/receipt ticks.
+/// One message row with an optional sender header inside the bubble.
 class MessageBubble extends StatelessWidget {
   const MessageBubble({
     super.key,
@@ -250,7 +249,7 @@ class MessageBubble extends StatelessWidget {
   /// Brief flash after jumping here from a reply card (monocles scale flash).
   final bool highlighted;
 
-  /// Shown above the bubble in group chats, tinted per sender.
+  /// The sender or private-message label, before quotes and message content.
   final String? senderName;
   final Color? senderColor;
 
@@ -385,14 +384,16 @@ class MessageBubble extends StatelessWidget {
             vertical: AppDimens.bubblePaddingV,
           );
 
-    Widget metadataSurface(Widget child) {
+    Widget metadataSurface(Widget child, {bool sender = false}) {
       if (!unframed) {
+        if (sender) return child;
         return Padding(padding: const EdgeInsets.only(top: 1), child: child);
       }
-      // The media stays flush with the gutter. Only its captionless metadata
-      // needs a predictable background over wallpaper and selection overlays.
+      // Keep bare media flush while protecting its labels from the wallpaper.
       return Align(
-        alignment: AlignmentDirectional.centerEnd,
+        alignment: sender && !mine
+            ? AlignmentDirectional.centerStart
+            : AlignmentDirectional.centerEnd,
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: metadata.background,
@@ -406,6 +407,45 @@ class MessageBubble extends StatelessWidget {
       );
     }
 
+    // A long name or reply preview should not widen a short message to the
+    // entire desktop pane. Longer body text can still use the available width.
+    const headerMaxWidth = 292.0;
+    Widget senderHeader(String name) => Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: metadataSurface(
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: headerMaxWidth),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: mine
+                ? MainAxisAlignment.end
+                : MainAxisAlignment.start,
+            children: [
+              if (mentionsMe) ...[
+                Icon(
+                  Icons.alternate_email,
+                  size: 14,
+                  color: metadata.bubbleLink,
+                ),
+                const SizedBox(width: 4),
+              ],
+              Flexible(
+                child: ColoredEmojiText(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: metadata.senderLabel(senderColor),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        sender: true,
+      ),
+    );
+
     Widget bubble(double availableWidth) => Builder(
       builder: (context) {
         bubbleContext = context;
@@ -418,6 +458,7 @@ class MessageBubble extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (senderName case final name?) senderHeader(name),
                   if (threadIdenticon != null)
                     Align(
                       alignment: mine
@@ -431,11 +472,12 @@ class MessageBubble extends StatelessWidget {
                   if (quote != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 6),
-                      // A preview may widen a short reply, but should not force
-                      // a desktop bubble to span the pane. Full quotes wrap normally.
                       child: ConstrainedBox(
                         constraints: quote.preview
-                            ? const BoxConstraints(minWidth: 132, maxWidth: 292)
+                            ? const BoxConstraints(
+                                minWidth: 132,
+                                maxWidth: headerMaxWidth,
+                              )
                             : const BoxConstraints(),
                         child: Material(
                           color: quote.colors.background,
@@ -581,30 +623,6 @@ class MessageBubble extends StatelessWidget {
               ? CrossAxisAlignment.end
               : CrossAxisAlignment.start,
           children: [
-            if (senderName != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 2, left: 4, right: 12),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (mentionsMe) ...[
-                      Icon(Icons.alternate_email, size: 14, color: tg.accent),
-                      const SizedBox(width: 4),
-                    ],
-                    Flexible(
-                      child: Text(
-                        senderName!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: senderColor ?? scheme.primary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             Row(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -680,6 +698,7 @@ class MessageBubble extends StatelessWidget {
                 ? null
                 : Padding(
                     padding: EdgeInsetsDirectional.only(
+                      top: senderName == null ? 0 : bubblePadding.top,
                       start: mine ? 6 : 0,
                       end: mine ? 0 : 6,
                     ),

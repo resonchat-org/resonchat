@@ -41,6 +41,7 @@ enum DesktopTask {
   search(Icons.search, _searchSize),
   forwardedTranscript(Icons.forum_outlined, Size(560, 640)),
   settings(Icons.settings_outlined, Size(820, 600)),
+  wallpaper(Icons.wallpaper_outlined, Size(760, 540)),
   automation(Icons.schedule, Size(660, 510)),
   pending(Icons.person_add_alt, Size(600, 510));
 
@@ -73,6 +74,7 @@ enum DesktopTask {
     search => l.searchMessages,
     forwardedTranscript => l.forwardedTranscript,
     settings => l.settings,
+    wallpaper => l.wallpaperPreview,
     automation => l.automatedSending,
     pending => l.pendingRequests,
   };

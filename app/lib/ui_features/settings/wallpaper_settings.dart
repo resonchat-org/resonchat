@@ -1,6 +1,8 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:flutter/services.dart';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,10 +11,13 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/media/wallpaper_image.dart';
 import 'package:resonchat/persistence/constants.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
+import 'package:resonchat/ui_core/navigation/app_navigator.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/overlays/context_menu.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/widgets/expressive.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
 import 'package:resonchat/ui_features/chat/appearance/chat_wallpaper.dart';
 import 'package:resonchat/ui_features/chat/appearance/wallpaper_preferences.dart';
@@ -20,6 +25,7 @@ import 'package:resonchat/ui_features/chat/media/mobile_photo_crop.dart';
 import 'package:resonchat/ui_features/chat/media/photo_editor.dart';
 import 'package:resonchat/ui_features/chat/media/photo_transform.dart';
 import 'package:resonchat/ui_features/settings/mobile_wallpaper_preview.dart';
+import 'package:resonchat/ui_features/settings/wallpaper_preview.dart';
 import 'package:resonchat/ui_features/settings/wallpaper_viewport.dart';
 
 class WallpaperSetting extends ConsumerWidget {
@@ -42,16 +48,10 @@ class WallpaperSetting extends ConsumerWidget {
                 return;
               }
               final initial = value.value ?? const ChatAppearance();
-              Widget editor(BuildContext _) => _WallpaperEditor(initial);
-              if (AppLayout.isDesktop) {
-                showAdaptiveForm<void>(
-                  context: context,
-                  size: FormSize.large,
-                  builder: editor,
-                );
-              } else {
-                Navigator.of(context).push(AppPageRoute<void>(builder: editor));
-              }
+              AppNavigator.of(context).openTaskForResult<void>(
+                DesktopTask.wallpaper,
+                (_) => _WallpaperEditor(initial),
+              );
             },
     );
   }
@@ -71,6 +71,7 @@ class _WallpaperEditorState extends ConsumerState<_WallpaperEditor> {
   late WallpaperFilter _filter = widget.initial.filter;
   late double _strength = widget.initial.strength;
   late final _crop = ValueNotifier(widget.initial.crop);
+  final _previewScroll = ScrollController();
   late PhotoTransform _transform = widget.initial.transform;
   late int? _slot = widget.initial.imageSlot;
   WallpaperImage? _replacement;
@@ -79,8 +80,14 @@ class _WallpaperEditorState extends ConsumerState<_WallpaperEditor> {
 
   @override
   void dispose() {
+    _previewScroll.dispose();
     _crop.dispose();
     super.dispose();
+  }
+
+  // The picker and crop button can be below the canvas in a narrow window.
+  void _revealPreview() {
+    if (_previewScroll.hasClients) _previewScroll.jumpTo(0);
   }
 
   ChatAppearance _draft({Rect? crop}) => ChatAppearance(
@@ -124,16 +131,21 @@ class _WallpaperEditorState extends ConsumerState<_WallpaperEditor> {
       _crop.value = ChatAppearance.fullImage;
       _transform = const PhotoTransform();
     });
+    _revealPreview();
   });
 
   Future<void> _save() => _run(context.l10n.operationFailed, () async {
     await ref
         .read(globalWallpaperProvider.notifier)
         .save(_draft(), replacement: _replacement);
-    if (mounted && ModalRoute.isCurrentOf(context) == true) {
-      Navigator.pop(context);
-    }
+    _finish();
   });
+
+  void _finish() {
+    if (mounted && ModalRoute.isCurrentOf(context) == true) {
+      DesktopWindows.finish(context);
+    }
+  }
 
   void _removeImage() {
     _error = null;
@@ -170,6 +182,7 @@ class _WallpaperEditorState extends ConsumerState<_WallpaperEditor> {
     const SizedBox(height: 4),
     Wrap(
       spacing: 8,
+      runSpacing: AppLayout.isDesktop ? 4 : 0,
       children: [
         for (final (choice, label) in [
           (WallpaperFilter.none, l.wallpaperOriginal),
@@ -216,7 +229,7 @@ class _WallpaperEditorState extends ConsumerState<_WallpaperEditor> {
       base: scheme.surface,
       accent: scheme.primary,
     );
-    Widget preview(Rect crop) => ClipRRect(
+    Widget cropPreview(Rect crop) => ClipRRect(
       borderRadius: BorderRadius.circular(AppDimens.menuRadius),
       child: surface(crop),
     );
@@ -245,9 +258,12 @@ class _WallpaperEditorState extends ConsumerState<_WallpaperEditor> {
         image,
         _crop.value,
         transform: _transform,
-        preview: preview,
+        preview: cropPreview,
       );
-      if (next != null && mounted) setState(() => _crop.value = next);
+      if (next != null && mounted) {
+        setState(() => _crop.value = next);
+        _revealPreview();
+      }
     }
 
     final canSave = !_busy && (!_usePhoto || bytes != null);
@@ -325,106 +341,113 @@ class _WallpaperEditorState extends ConsumerState<_WallpaperEditor> {
         ),
       );
     }
-    final compact =
-        MediaQuery.sizeOf(context).height < 500 ||
-        MediaQuery.textScalerOf(context).scale(16) > 24;
-    return AdaptiveDialog(
-      title: Text(l.appearanceBackground),
+
+    final controls = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        FilledButton.tonalIcon(
+          onPressed: _choose,
+          icon: const Icon(Icons.add_photo_alternate_outlined),
+          label: Text(_slot == null ? l.wallpaperPhoto : l.wallpaperReplace),
+        ),
+        const SizedBox(height: 8),
+        if (error != null)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              error,
+              style: theme.textTheme.bodyMedium?.copyWith(color: scheme.error),
+            ),
+          )
+        else if (_slot == null)
+          Text(
+            l.wallpaperSummary,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        if (_slot != null)
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              ChoiceChip(
+                label: Text(l.wallpaperPlain),
+                selected: !_usePhoto,
+                onSelected: (_) => setState(() => _usePhoto = false),
+              ),
+              ChoiceChip(
+                label: Text(l.wallpaperCustom),
+                selected: _usePhoto,
+                onSelected: bytes == null
+                    ? null
+                    : (_) => setState(() => _usePhoto = true),
+              ),
+            ],
+          ),
+        if (_slot != null || widget.initial.imageSlot != null)
+          Wrap(
+            spacing: 4,
+            children: [
+              if (bytes != null && _usePhoto)
+                TextButton.icon(
+                  icon: const Icon(Icons.crop),
+                  label: Text(l.photoCrop),
+                  onPressed: cropPhoto,
+                ),
+              TextButton.icon(
+                icon: const Icon(Icons.restart_alt),
+                label: Text(l.reset),
+                onPressed: _reset,
+              ),
+              if (_slot != null)
+                IconButton(
+                  tooltip: l.deleteBackground,
+                  onPressed: () => setState(_removeImage),
+                  icon: const Icon(Icons.delete_outline),
+                ),
+            ],
+          ),
+        if (_usePhoto && bytes != null) ...[
+          const SizedBox(height: 8),
+          _blurControl(l),
+          ..._filterControls(l),
+        ],
+      ],
+    );
+    final editor = AdaptiveDialog(
       scrollable: false,
       content: AbsorbPointer(
         absorbing: _busy,
-        child: LayoutBuilder(
-          builder: (context, bounds) {
-            final controls = Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(height: 12),
-                if (_slot != null)
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      ChoiceChip(
-                        label: Text(l.wallpaperPlain),
-                        selected: !_usePhoto,
-                        onSelected: (_) => setState(() => _usePhoto = false),
-                      ),
-                      ChoiceChip(
-                        label: Text(l.wallpaperCustom),
-                        selected: _usePhoto,
-                        onSelected: bytes == null
-                            ? null
-                            : (_) => setState(() => _usePhoto = true),
-                      ),
-                    ],
-                  ),
-                Wrap(
-                  spacing: 4,
-                  children: [
-                    TextButton.icon(
-                      onPressed: _choose,
-                      icon: const Icon(Icons.add_photo_alternate_outlined),
-                      label: Text(
-                        _slot == null ? l.wallpaperPhoto : l.wallpaperReplace,
-                      ),
-                    ),
-                    if (bytes != null && _usePhoto)
-                      TextButton.icon(
-                        icon: const Icon(Icons.crop),
-                        label: Text(l.photoCrop),
-                        onPressed: cropPhoto,
-                      ),
-                    if (_slot != null)
-                      IconButton(
-                        tooltip: l.deleteBackground,
-                        onPressed: () => setState(_removeImage),
-                        icon: const Icon(Icons.delete_outline),
-                      ),
-                  ],
-                ),
-                if (error != null)
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      error,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: scheme.error,
-                      ),
-                    ),
-                  ),
-                if (_usePhoto && bytes != null) ...[
-                  const SizedBox(height: 8),
-                  _blurControl(l),
-                  ..._filterControls(l),
-                ],
-              ],
-            );
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  height: (bounds.maxHeight * (compact ? .28 : .32)).clamp(
-                    0.0,
-                    200.0,
-                  ),
-                  child: preview(_crop.value),
-                ),
-                if (_busy || loading) const LinearProgressIndicator(),
-                Flexible(child: SingleChildScrollView(child: controls)),
-              ],
-            );
-          },
+        child: DesktopWallpaperPreview(
+          background: surface(_crop.value),
+          controls: ChipTheme(
+            data: ChipTheme.of(context).copyWith(showCheckmark: true),
+            child: controls,
+          ),
+          controller: _previewScroll,
+          busy: _busy || loading,
         ),
       ),
       actions: [
-        TextButton(onPressed: _busy ? null : _reset, child: Text(l.reset)),
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.pop(context),
-          child: Text(l.cancel),
+        TextButton(onPressed: _busy ? null : _finish, child: Text(l.cancel)),
+        FilledButton(
+          onPressed: canSave ? _save : null,
+          child: Text(l.wallpaperApply),
         ),
-        FilledButton(onPressed: canSave ? _save : null, child: Text(l.save)),
       ],
+    );
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): _finish},
+      child: Focus(
+        autofocus: true,
+        child: ExpressiveScaffold(
+          standalone: true,
+          title: l.wallpaperPreview,
+          body: editor,
+        ),
+      ),
     );
   }
 }

@@ -1,7 +1,10 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:flutter/services.dart';
+
 import 'package:drift/native.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -11,7 +14,10 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/media/wallpaper_image.dart';
 import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/ui_core/overlays/shell_overlay.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_core/windows/window_frame.dart';
 import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
 import 'package:resonchat/ui_features/chat/appearance/chat_wallpaper.dart';
 import 'package:resonchat/ui_features/chat/appearance/wallpaper_preferences.dart';
@@ -20,6 +26,42 @@ import 'package:resonchat/ui_features/chat/media/crop_selection.dart';
 import 'package:resonchat/ui_features/chat/message/message_bubble.dart';
 import 'package:resonchat/ui_features/settings/mobile_wallpaper_preview.dart';
 import 'package:resonchat/ui_features/settings/wallpaper_settings.dart';
+
+Widget _desktopHost(BuildContext context, Widget? child) =>
+    ShellOverlay(child: DesktopWindows(child: child!));
+
+final class _Photo extends PlatformFile with Fake {
+  _Photo(this.bytes);
+  final Uint8List bytes;
+
+  @override
+  int lengthSync() => bytes.length;
+
+  @override
+  Stream<Uint8List> readAsByteStream() => Stream.value(bytes);
+}
+
+class _Picker extends FilePickerPlatform {
+  PlatformFile? result;
+
+  @override
+  Future<PlatformFile?> pickFile({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    int compressionQuality = 0,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    expect(type, FileType.image);
+    return result;
+  }
+}
 
 void main() {
   for (final (width, lang, scale) in [(442.0, 'zh', 1.0), (296.0, 'en', 1.3)]) {
@@ -73,6 +115,115 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   }
 
+  testWidgets(
+    'desktop photo preview scrolls at 130% and discards edits on Escape',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 500);
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final db = GlobalDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final originalPicker = FilePickerPlatform.instance;
+      final picker = _Picker();
+      FilePickerPlatform.instance = picker;
+      addTearDown(() => FilePickerPlatform.instance = originalPicker);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [globalDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            builder: _desktopHost,
+            theme: AppThemeTokens.dark(),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const Scaffold(body: WallpaperSetting()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final entry = find.byType(WallpaperSetting);
+      final l = tester.element(entry).l10n;
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+      final preview = find.byType(WallpaperSurface);
+      WallpaperSurface surface() => tester.widget<WallpaperSurface>(preview);
+      final choose = find.text(l.wallpaperPhoto);
+      final apply = find.text(l.wallpaperApply);
+      final cancel = find.text(l.cancel);
+      final canvas = tester.getRect(preview);
+      expect(canvas.height, greaterThan(200));
+      expect(tester.getTopLeft(choose).dy, greaterThan(canvas.bottom));
+      expect(apply.hitTestable(), findsOneWidget);
+      expect(cancel.hitTestable(), findsOneWidget);
+      final footer = tester.getRect(apply);
+
+      await tester.ensureVisible(choose);
+      await tester.pumpAndSettle();
+      expect(choose.hitTestable(), findsOneWidget);
+      final bytes = img.encodePng(img.Image(width: 90, height: 60));
+      picker.result = _Photo(bytes);
+      // Await the real image codec outside the test's fake clock.
+      final button = tester.widget<FilledButton>(
+        find.ancestor(
+          of: choose,
+          matching: find.byWidgetPredicate((w) => w is FilledButton),
+        ),
+      );
+      await tester.runAsync(button.onPressed! as Future<void> Function());
+      await tester.pumpAndSettle();
+      expect(surface().bytes, bytes);
+      expect(surface().appearance.wallpaper, Wallpaper.custom);
+      expect(tester.getRect(preview), canvas);
+      expect(await db.preferencesDao.getString(prefChatWallpaperKey), isNull);
+
+      final warm = find.text(l.wallpaperWarm);
+      await tester.ensureVisible(warm);
+      await tester.tap(warm);
+      await tester.pumpAndSettle();
+      expect(surface().appearance.filter, WallpaperFilter.warm);
+      expect(tester.getRect(preview).top, lessThan(canvas.top));
+      expect(tester.getRect(apply), footer);
+      expect(apply.hitTestable(), findsOneWidget);
+      expect(cancel.hitTestable(), findsOneWidget);
+
+      final replace = find.text(l.wallpaperReplace);
+      picker.result = null;
+      await tester.ensureVisible(replace);
+      await tester.tap(replace);
+      await tester.pumpAndSettle();
+      expect(surface().bytes, bytes);
+      expect(surface().appearance.filter, WallpaperFilter.warm);
+      expect(find.text(l.wallpaperInvalidPhoto), findsNothing);
+      tester.view.physicalSize = const Size(820, 560);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(replace).dx,
+        greaterThan(tester.getRect(preview).right),
+      );
+      final frame = tester.getRect(find.byType(WindowFrame));
+      await tester.dragFrom(
+        frame.centerRight - const Offset(3, 0),
+        const Offset(-300, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(replace).dy,
+        greaterThan(tester.getRect(preview).bottom),
+      );
+      expect(surface().bytes, bytes);
+      expect(surface().appearance.filter, WallpaperFilter.warm);
+      expect(apply.hitTestable(), findsOneWidget);
+      expect(cancel.hitTestable(), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(preview, findsNothing);
+      expect(await db.preferencesDao.getString(prefChatWallpaperKey), isNull);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
   for (final (platform, size) in [
     (TargetPlatform.android, const Size(320, 580)),
     (TargetPlatform.linux, const Size(1080, 720)),
@@ -107,6 +258,7 @@ void main() {
                   .overrideWith((_) => bytes),
             ],
             child: MaterialApp(
+              builder: mobile ? null : _desktopHost,
               theme: platform == TargetPlatform.android
                   ? AppThemeTokens.dark()
                   : AppThemeTokens.light(),
@@ -136,11 +288,15 @@ void main() {
         final cropButton = mobile
             ? find.byTooltip(l.photoCrop)
             : find.text(l.photoCrop);
-        final apply = find.text(mobile ? l.wallpaperApply : l.save);
+        final apply = find.text(l.wallpaperApply);
         if (mobile) {
           expect(tester.getSize(preview), size);
           expect(find.byType(BottomSheet), findsNothing);
           expect(find.byType(MessageBubble), findsNWidgets(2));
+          expect(
+            tester.widget<MessageBubble>(find.byType(MessageBubble).last).text,
+            l.wallpaperPositionHint,
+          );
           await tap(find.byTooltip(l.moreOptions));
         }
         await tap(find.text(l.wallpaperPlain));
@@ -212,6 +368,25 @@ void main() {
           find.descendant(of: preview, matching: find.byType(ColorFiltered)),
           findsOneWidget,
         );
+        if (!mobile) {
+          final samples = find.byType(MessageBubble);
+          final messages = tester.widgetList<MessageBubble>(samples);
+          expect(messages.map((m) => (m.side, m.text)), [
+            (BubbleSide.incoming, l.wallpaperSampleIncoming),
+            (BubbleSide.outgoing, l.wallpaperSampleOutgoing),
+          ]);
+          final canvas = tester.getRect(preview);
+          for (final message in messages) {
+            final rect = tester.getRect(find.byWidget(message));
+            expect(canvas.intersect(rect), rect);
+          }
+          for (final type in [WallpaperSurface, ImageFiltered, ColorFiltered]) {
+            expect(
+              find.ancestor(of: samples, matching: find.byType(type)),
+              findsNothing,
+            );
+          }
+        }
         expect(
           await db.preferencesDao.getString(prefChatWallpaperKey),
           initial.toPreference(),
@@ -284,6 +459,10 @@ void main() {
           expect(offset.x, closeTo(1, 1e-9));
           expect(offset.y, closeTo(1, 1e-9));
         }
+        expect(
+          await db.preferencesDao.getString(prefChatWallpaperKey),
+          initial.toPreference(),
+        );
         await tap(apply);
         final stored = ChatAppearance.fromPreference(
           (await db.preferencesDao.getString(prefChatWallpaperKey))!,
@@ -308,6 +487,21 @@ void main() {
         await tap(find.text(l.cancel).last);
         expect(tester.widget<WallpaperSurface>(preview).appearance.crop, crop);
         expect(draft().transform.angle, angle);
+        if (!mobile) {
+          await tap(cropButton);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(frame, findsNothing);
+          expect(draft().crop, crop);
+          await tap(find.text(l.wallpaperPlain));
+          await tap(find.text(l.cancel));
+          expect(
+            await db.preferencesDao.getString(prefChatWallpaperKey),
+            stored.toPreference(),
+          );
+          await tap(entry);
+          expect(draft().toPreference(), stored.toPreference());
+        }
         if (mobile) await tap(find.byTooltip(l.moreOptions));
         await tap(find.text(l.reset));
         await tap(apply);
